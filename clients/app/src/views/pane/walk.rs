@@ -69,27 +69,21 @@ impl Walk {
         }
     }
 
-    /// The first stop of a turn after `turn`, and the last of one before it:
-    /// where a walk from something of `turn` that is no stop goes.
-    fn around(&self, turn: usize, next: bool) -> Option<usize> {
-        if next {
-            self.starts
-                .get(turn + 1..)?
-                .iter()
-                .copied()
-                .find(|at| *at < self.count)
-        } else {
-            self.starts.get(turn)?.checked_sub(1)
-        }
+    /// Where turn `turn`'s stops begin in the walk (the end, past the last
+    /// turn read).
+    fn start_of(&self, turn: usize) -> usize {
+        self.starts.get(turn).copied().unwrap_or(self.count)
     }
 
-    /// The last stop that opens a step, else the last stop: what the pane
-    /// shows when it opens on nothing.
-    fn last_step(&self) -> Option<usize> {
-        (0..self.count)
-            .rev()
-            .find(|at| matches!(self.get(*at).map(|stop| &stop.opens), Some(Opens::Step(_))))
-            .or(self.count.checked_sub(1))
+    /// Where turn `turn`'s stops end: the next turn's first stop.
+    fn end_of(&self, turn: usize) -> usize {
+        self.starts.get(turn + 1).copied().unwrap_or(self.count)
+    }
+
+    /// The last stop: what the pane opens on in a conversation with no
+    /// step (a saved one).
+    fn last(&self) -> Option<usize> {
+        self.count.checked_sub(1)
     }
 }
 
@@ -248,71 +242,78 @@ impl Workspace {
     /// next have somewhere to go, and where.
     pub(super) fn neighbours(&mut self, key: &StepKey) -> (Option<Stop>, Option<Stop>) {
         let (walk, at) = self.walk_at(key);
-        let (before, after) = match at {
-            Some(at) => (at.checked_sub(1), Some(at + 1)),
-            None => self.around_unwalked(&walk, key),
+        let (before, after) = if let Some(at) = at {
+            (at.checked_sub(1), Some(at + 1))
+        } else {
+            // Where it would stand among the stops.
+            let at = self.place_unwalked(&walk, key);
+            (
+                at.and_then(|at| at.checked_sub(1)),
+                at.filter(|at| *at < walk.len()),
+            )
         };
         let stop = |at: Option<usize>| at.and_then(|at| walk.get(at)).cloned();
         (stop(before), stop(after))
     }
 
-    /// A step the walk does not hold (your own `!cmd`, a thought the trace
-    /// could not place): the stops nearest it among the conversation's
-    /// steps, else the turns round it.
-    fn around_unwalked(&self, walk: &Walk, key: &StepKey) -> (Option<usize>, Option<usize>) {
+    /// Where something the walk does not hold would stand in it: the stop
+    /// that would come after it. A page of a turn that runs (a block at Far)
+    /// or of a node that is gone stands after its turn's stops; a step the
+    /// trace has no node for (your own `!cmd`, a thought before any request)
+    /// right after the nearest stop of a step before it in its turn, else
+    /// after the turn's message, so the pages around it are not passed over.
+    fn place_unwalked(&self, walk: &Walk, key: &StepKey) -> Option<usize> {
+        if key.is_page() {
+            return key.turn().map(|turn| walk.end_of(turn));
+        }
         let steps = self.transcript.steps_by_turn();
-        let Some(here) = steps.iter().position(|(_, step, _)| step == key) else {
-            return (None, None);
-        };
+        let here = steps.iter().position(|(_, step, _)| step == key)?;
         let turn = steps[here].0;
-        let before = steps[..here]
+        let after_step = steps[..here]
             .iter()
             .rev()
-            .find_map(|(_, step, _)| walk.position(step))
-            .or_else(|| walk.around(turn, false));
-        let after = steps[here + 1..]
-            .iter()
-            .find_map(|(_, step, _)| walk.position(step))
-            .or_else(|| walk.around(turn, true));
-        (before, after)
+            .take_while(|(of, _, _)| *of == turn)
+            .find_map(|(_, step, _)| walk.position(step));
+        Some(after_step.map_or_else(
+            || {
+                let start = walk.start_of(turn);
+                let message = self.conversation.message_of(turn).is_some();
+                start + usize::from(message && walk.end_of(turn) > start)
+            },
+            |at| at + 1,
+        ))
     }
 
-    /// The stop the pane opens on when it shows none (or one that is gone):
-    /// the last step, else the last stop. A page stays: one whose node is
-    /// gone says so.
+    /// The stop the pane opens on: the one it shows, chosen on the plane
+    /// again (the choice may have been cleared since); else the last step
+    /// (your own `!cmd` too), else the last stop. A page whose node is gone
+    /// stays, and says so.
     pub(super) fn show_last_step_unless_shown(&mut self, cx: &mut Context<Self>) {
-        let shown = self.pane.shown.clone();
-        if shown.as_ref().is_some_and(StepKey::is_page) {
-            return;
+        if let Some(key) = self.pane.shown.clone() {
+            if let Some(stop) = self.stop_of(&key) {
+                let state = self.trace_state();
+                if state.chosen() != Some(stop.drawn_as) || state.stop() != Some(stop.node) {
+                    self.choose_stop(&stop, Choosing::KEEP, None, cx);
+                }
+                return;
+            }
+            if key.is_page() || self.transcript.steps().iter().any(|(step, _)| *step == key) {
+                return;
+            }
         }
+        let last = self.transcript.steps().last().map(|(key, _)| key.clone());
         let walk = self.walk();
-        if shown
-            .as_ref()
-            .is_some_and(|key| walk.position(key).is_some())
-        {
-            return;
-        }
-        let steps = self.transcript.steps();
-        if shown
-            .as_ref()
-            .is_some_and(|key| steps.iter().any(|(step, _)| step == key))
-        {
-            return;
-        }
-        let last = steps.last().map(|(key, _)| key.clone());
-        let stop = last
-            .as_ref()
-            .and_then(|key| walk.position(key))
-            .or_else(|| walk.last_step())
-            .and_then(|at| walk.get(at))
-            .cloned();
-        match (stop, last) {
-            (Some(stop), _) => self.choose_stop(&stop, Choosing::KEEP, None, cx),
-            (None, Some(key)) => {
+        // A step there is: the last, as it is, walked or not.
+        if let Some(key) = last {
+            if let Some(stop) = walk.position(&key).and_then(|at| walk.get(at)).cloned() {
+                self.choose_stop(&stop, Choosing::KEEP, None, cx);
+            } else {
+                self.trace.choose(None);
                 self.pane.shown = Some(key);
                 self.pane.scroll = ScrollHandle::new();
             }
-            (None, None) => {}
+        } else if let Some(stop) = walk.last().and_then(|at| walk.get(at)).cloned() {
+            self.choose_stop(&stop, Choosing::KEEP, None, cx);
         }
     }
 
@@ -340,6 +341,16 @@ impl Workspace {
     pub(in crate::views) fn show_turn_page(&mut self, turn: usize, cx: &mut Context<Self>) {
         self.choose_step(StepKey::Turn(turn));
         self.show_pane(Tab::Steps, cx);
+    }
+
+    /// The page of turn `turn`, which has no end yet, is what the pane
+    /// shows when it opens: the turn chosen alone, the pane left as it is.
+    pub(in crate::views) fn hold_turn_page(&mut self, turn: usize) {
+        let key = StepKey::Turn(turn);
+        if self.pane.shown.as_ref() != Some(&key) {
+            self.pane.shown = Some(key);
+            self.pane.scroll = ScrollHandle::new();
+        }
     }
 
     /// Open `key` in the pane, from a row of the conversation or of a page:

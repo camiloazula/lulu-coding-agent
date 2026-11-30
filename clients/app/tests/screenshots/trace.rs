@@ -2476,10 +2476,42 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
     );
 }
 
-/// The facts block never breaks a word: at a 320 px pane at the largest text
-/// size and a 760 px one at the smallest, every value's box is at least as
-/// wide as its widest word, and in the wide pane two short facts share a
-/// row.
+/// A model's id with no space in it, as local engines name their models.
+const LONG_ID: &str = "mlx-community/Qwen3-30B-A3B-4bit";
+/// A model's name in a script that runs on with no space, one long word.
+const RUN_ON: &str = "日本語のとても長いモデルの名前はここで折り返さなければならない";
+
+/// A turn of two requests to two models, a long id and a run-on name, the
+/// first with a thought and a read: what the facts block is tried on.
+fn long_names_turn() -> Vec<Beat> {
+    let start = |n: u32, model: &str| AgentEvent::RequestStart {
+        n,
+        model: model.to_string(),
+    };
+    vec![
+        Beat::Events(vec![start(1, LONG_ID)]),
+        wait(400),
+        Beat::Events(vec![thought("The card first.")]),
+        wait(1_500),
+        Beat::Events(vec![called(1, 12_400, 96, 9_000, 420)]),
+        Beat::Events(vec![read("a", "clients/cli/src/tui/shell.rs")]),
+        wait(30),
+        Beat::Events(vec![read_end("a", 212)]),
+        Beat::Events(vec![start(2, RUN_ON)]),
+        wait(900),
+        Beat::Events(vec![text("It is in tui/shell.rs.")]),
+        Beat::Events(vec![answered(2, 13_100, 148, 12_000, 380)]),
+        Beat::Events(done(25_500, 244)),
+    ]
+}
+
+/// The facts block never breaks a word that fits, and never leaves the
+/// pane: at a 320 px pane at the largest text size and a 760 px one at the
+/// smallest, on the pages of a request to a model with a long id and of one
+/// to a model whose name runs on with no space, every value's box ends
+/// inside the pane, and a value whose widest word is wider than its box
+/// takes the row to its end (the word is wider than the row, and breaks by
+/// character); two short facts share a row only in the wide pane.
 pub(crate) fn the_facts_never_break_a_word(mut cx: HeadlessAppContext) {
     for (size, width) in [
         (lulu_app::theme::TextSize::MAX, 320.),
@@ -2489,50 +2521,77 @@ pub(crate) fn the_facts_never_break_a_word(mut cx: HeadlessAppContext) {
             let look = lulu_app::theme::look(cx).clone().with_size(size);
             lulu_app::theme::apply(look, None, cx);
         });
-        let (handle, ws) = fan_session(&mut cx, 1440.);
+        let (handle, ws) = trace_of(&mut cx, 1440., "which model is it?", long_names_turn());
         cx.update(|cx| ws.update(cx, |ws, cx| ws.set_pane_width(width, cx)));
-        let first = node_of(&mut cx, &ws, request_node(1));
-        click(&mut cx, handle, card(first));
-        render(&mut cx, handle);
-        let mut rows = Vec::new();
-        for at in 0usize.. {
-            let id = ("pane-fact-value", at);
-            if !has(&mut cx, handle, id) {
-                break;
-            }
-            let value = label_of(&mut cx, handle, id);
-            let bounds = bounds_of(&mut cx, handle, id);
-            let widest = cx
-                .update_window(handle.into(), |_, window, cx| {
-                    let t = *lulu_app::theme::tokens(cx);
-                    value
-                        .split_whitespace()
-                        .map(|word| {
-                            lulu_app::theme::text_width(
-                                word,
-                                lulu_app::theme::Slot::Meta,
-                                &t,
-                                window,
-                                cx,
-                            )
-                        })
-                        .fold(0., f32::max)
-                })
-                .unwrap();
-            assert!(
-                bounds.size.width.as_f32() + 0.5 >= widest,
-                "{value:?} at {width} px: {:?} for a word {widest} wide",
-                bounds.size.width
+        for n in [1, 2] {
+            let request = node_of(&mut cx, &ws, request_node(n));
+            click(&mut cx, handle, card(request));
+            render(&mut cx, handle);
+            let (pane, facts) = (
+                bounds_of(&mut cx, handle, "pane"),
+                bounds_of(&mut cx, handle, "pane-facts"),
             );
-            rows.push(bounds.top());
+            // Where a value's row ends: the block less its padding.
+            let row_end = facts.right().as_f32() - 16.;
+            let mut rows = Vec::new();
+            let mut model = None;
+            for at in 0usize.. {
+                let id = ("pane-fact-value", at);
+                if !has(&mut cx, handle, id) {
+                    break;
+                }
+                let value = label_of(&mut cx, handle, id);
+                let bounds = bounds_of(&mut cx, handle, id);
+                let widest = cx
+                    .update_window(handle.into(), |_, window, cx| {
+                        let t = *lulu_app::theme::tokens(cx);
+                        value
+                            .split_whitespace()
+                            .map(|word| {
+                                lulu_app::theme::text_width(
+                                    word,
+                                    lulu_app::theme::Slot::Meta,
+                                    &t,
+                                    window,
+                                    cx,
+                                )
+                            })
+                            .fold(0., f32::max)
+                    })
+                    .unwrap();
+                let (left, right) = (bounds.left().as_f32(), bounds.right().as_f32());
+                assert!(
+                    right <= pane.right().as_f32() + 0.5,
+                    "{value:?} at {width} px ends past the pane: {right} > {:?}",
+                    pane.right()
+                );
+                assert!(
+                    right - left + 0.5 >= widest || right >= row_end - 9.,
+                    "{value:?} at {width} px: a word {widest} wide that fits the row, in a box {}",
+                    right - left
+                );
+                if value == LONG_ID || value == RUN_ON {
+                    model = Some((widest, right - left));
+                }
+                rows.push(bounds.top());
+            }
+            let (word, boxed) = model.expect("the model's fact");
+            if width < 400. {
+                assert!(
+                    word > boxed,
+                    "the model's name is wider than the row at 320 px, and breaks"
+                );
+            } else {
+                assert!(word <= boxed + 0.5, "whole at 760 px");
+            }
+            assert!(rows.len() >= 9, "the request's facts: {rows:?}");
+            let shared = rows.windows(2).any(|pair| pair[0] == pair[1]);
+            assert_eq!(
+                shared,
+                width > 400.,
+                "two to a row only with room: {rows:?}"
+            );
         }
-        assert!(rows.len() >= 9, "the request's facts: {rows:?}");
-        let shared = rows.windows(2).any(|pair| pair[0] == pair[1]);
-        assert_eq!(
-            shared,
-            width > 400.,
-            "two to a row only with room: {rows:?}"
-        );
     }
 }
 
@@ -2579,7 +2638,8 @@ pub(crate) fn thought_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
 }
 
 /// The facts block in a 320 px pane at the largest text size: a request's
-/// facts one to a row, its model's name whole.
+/// facts one to a row, its model's long id broken where it must be, inside
+/// the pane.
 pub(crate) fn facts_narrow_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     cx.update(|cx| {
         let look = lulu_app::theme::look(cx)
@@ -2590,7 +2650,7 @@ pub(crate) fn facts_narrow_board(mut cx: HeadlessAppContext, out: &Path, dark: b
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let (handle, ws) = trace_of(&mut cx, 1440., "which model is it?", long_names_turn());
     cx.update(|cx| ws.update(cx, |ws, cx| ws.set_pane_width(320., cx)));
     let first = node_of(&mut cx, &ws, request_node(1));
     click(&mut cx, handle, card(first));
@@ -2600,5 +2660,238 @@ pub(crate) fn facts_narrow_board(mut cx: HeadlessAppContext, out: &Path, dark: b
         handle,
         out,
         &super::golden::named("app-trace-facts-narrow", dark),
+    );
+}
+
+/// The ways in `one_walk_one_selection` does not take, each leaving the
+/// pane's stop and the plane's choice the same:
+/// - in a narrow window a click only chooses (the pane holds the stop) and
+///   a double click opens it;
+/// - a row of a page's calls opens its call;
+/// - with the pane beside on Changes, the plane's arrows choose and leave the
+///   tab, the stop being what Steps shows when the reader goes back;
+/// - a call chosen that folds under the pane: the fold chosen, the pane on
+///   the call;
+/// - `⇧⌘O` after `esc` closed the pane and cleared the choice chooses again;
+/// - at Far `↑↓` show each turn's end, and a running turn's page, whose
+///   previous and next go to the stops around it;
+/// - a step the trace has no node for (a thought before any request):
+///   previous and next go to the pages around it, your message and the
+///   request;
+/// - `/expand` opens your own `!cmd` when it is the last step.
+pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    // A narrow window.
+    let (narrow, ws) = fan_session(&mut cx, 1100.);
+    let run = node_of(&mut cx, &ws, call("c"));
+    click(&mut cx, narrow, card(run));
+    cx.update(|cx| assert!(!ws.read(cx).pane_open(), "a click only chooses"));
+    assert_eq!(one_selection(&mut cx, &ws).node, run);
+    cx.update_window(narrow.into(), |_, window, cx| {
+        window.double_click(card(run), cx);
+    })
+    .unwrap();
+    render(&mut cx, narrow);
+    cx.update(|cx| assert!(ws.read(cx).pane_open()));
+    assert_eq!(one_selection(&mut cx, &ws).node, run);
+
+    // A page's row, then Changes beside the plane.
+    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let (you, first, b) = (
+        node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::You)),
+        node_of(&mut cx, &ws, request_node(1)),
+        node_of(&mut cx, &ws, call("b")),
+    );
+    click(&mut cx, handle, card(first));
+    click(&mut cx, handle, ("pane-call", 1usize));
+    assert_eq!(one_selection(&mut cx, &ws).node, b, "the row's call");
+    click(&mut cx, handle, card(you));
+    click(&mut cx, handle, "tab-changes");
+    // A press on a control gives the plane the keys and chooses nothing.
+    click(&mut cx, handle, "trace-zoom-step");
+    press_key(&mut cx, handle, "down");
+    cx.update(|cx| assert_eq!(ws.read(cx).pane_tab(), lulu_app::views::Tab::Changes));
+    assert_eq!(one_selection(&mut cx, &ws).node, first);
+    click(&mut cx, handle, "tab-steps");
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Node { turn: 0, id: first }),
+        "Steps shows the stop chosen"
+    );
+    // Reopening after the choice was cleared (the middle call: the run is
+    // under the pane beside the plane).
+    click(&mut cx, handle, card(b));
+    press_key(&mut cx, handle, "escape");
+    press_key(&mut cx, handle, "escape");
+    assert_eq!(chosen(&mut cx, &ws), None, "the choice cleared");
+    press_key(&mut cx, handle, "cmd-shift-o");
+    cx.update(|cx| assert!(ws.read(cx).pane_open()));
+    assert_eq!(one_selection(&mut cx, &ws).node, b, "chosen again");
+
+    // A call chosen, and the sixth call of its reply folds it.
+    let mut beats = vec![
+        Beat::Events(vec![request(1)]),
+        wait(300),
+        Beat::Events(vec![called(1, 9_000, 80, 6_000, 300)]),
+    ];
+    for id in ["a", "b", "c", "d", "e"] {
+        beats.push(Beat::Events(vec![read(id, &format!("src/{id}.rs"))]));
+    }
+    let (handle, ws) = trace_of(&mut cx, 1440., "read them all", beats);
+    let a = node_of(&mut cx, &ws, call("a"));
+    click(&mut cx, handle, card(a));
+    assert_eq!(one_selection(&mut cx, &ws).node, a);
+    play(
+        &mut cx,
+        handle,
+        &ws,
+        vec![Beat::Events(vec![read("f", "src/f.rs")])],
+    );
+    render(&mut cx, handle);
+    let fold = node_of(&mut cx, &ws, |node| {
+        matches!(node.kind, NodeKind::Fold { .. })
+    });
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Call("a".to_string()))
+    );
+    let stop = one_selection(&mut cx, &ws);
+    assert_eq!((stop.node, stop.drawn_as), (a, fold), "the fold chosen");
+
+    // Far: the arrows show each turn's end, then the running turn's page
+    // (no call id said twice: a call is known by its id alone).
+    let (handle, ws) = sessions_of(
+        &mut cx,
+        vec![
+            ("explain the turn reducer", short_turn()),
+            ("explain it again", short_turn()),
+            ("run the shell card tests", running_turn()),
+        ],
+    );
+    press_ground(&mut cx, handle);
+    press_key(&mut cx, handle, "-");
+    press_key(&mut cx, handle, "-");
+    click(&mut cx, handle, ("trace-frame", 1usize));
+    assert_eq!(pane_step(&mut cx, &ws), Some(StepKey::Turn(1)));
+    one_selection(&mut cx, &ws);
+    press_key(&mut cx, handle, "down");
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Turn(2)),
+        "the next end"
+    );
+    one_selection(&mut cx, &ws);
+    press_key(&mut cx, handle, "down");
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Turn(3)),
+        "the running turn"
+    );
+    cx.update(|cx| {
+        let state = ws.read(cx).trace_state();
+        assert_eq!((state.marked_turn(), state.chosen()), (Some(3), None));
+    });
+    assert_eq!(place(&mut cx, handle), "turn 4");
+    let walk = cx.update(|cx| ws.read(cx).conversation.trace().walk());
+    click(&mut cx, handle, "pane-previous");
+    assert_eq!(
+        one_selection(&mut cx, &ws),
+        walk[walk.len() - 1],
+        "the last stop of the running turn"
+    );
+
+    // A thought before any request: a step with no node.
+    let early = vec![
+        Beat::Events(vec![thought("Before any request.")]),
+        wait(400),
+        Beat::Events(vec![request(1)]),
+        wait(300),
+        Beat::Events(vec![called(1, 9_000, 80, 6_000, 300)]),
+        Beat::Events(vec![read("a", "src/a.rs")]),
+        Beat::Events(vec![read_end("a", 12)]),
+        Beat::Events(vec![request(2)]),
+        Beat::Events(vec![text("Done.")]),
+        Beat::Events(vec![answered(2, 9_000, 10, 6_000, 300)]),
+        Beat::Events(done(18_000, 90)),
+    ];
+    let (handle, ws) = sessions_of(
+        &mut cx,
+        vec![("explain the turn reducer", short_turn()), ("go on", early)],
+    );
+    let at = cx.update(|cx| {
+        ws.read(cx).conversation.turns()[2]
+            .blocks
+            .iter()
+            .position(|block| matches!(block, agent::turn::Block::Thinking { .. }))
+            .expect("the thought")
+    });
+    let thought_key = StepKey::Block(2, at);
+    let open = |cx: &mut HeadlessAppContext| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            ws.update(cx, |ws, cx| ws.open_step(thought_key.clone(), window, cx));
+        })
+        .unwrap();
+        render(cx, handle);
+    };
+    open(&mut cx);
+    assert_eq!(pane_step(&mut cx, &ws), Some(thought_key.clone()));
+    assert_eq!(chosen(&mut cx, &ws), None, "nothing on the plane is it");
+    assert_eq!(place(&mut cx, handle), "turn 3");
+    let walk = cx.update(|cx| ws.read(cx).conversation.trace().walk());
+    let you = walk
+        .iter()
+        .position(|stop| stop.turn == 2 && stop.opens == agent::turn::trace::Opens::Page)
+        .expect("the third turn's message");
+    click(&mut cx, handle, "pane-previous");
+    assert_eq!(
+        one_selection(&mut cx, &ws),
+        walk[you],
+        "your message before it"
+    );
+    click(&mut cx, handle, "pane-next");
+    assert_eq!(
+        one_selection(&mut cx, &ws),
+        walk[you + 1],
+        "then the request, the next stop"
+    );
+    open(&mut cx);
+    click(&mut cx, handle, "pane-next");
+    assert_eq!(
+        one_selection(&mut cx, &ws),
+        walk[you + 1],
+        "the request after it"
+    );
+    click(&mut cx, handle, "pane-previous");
+    assert_eq!(one_selection(&mut cx, &ws), walk[you]);
+
+    // Your own `!cmd`, the last step: `/expand` opens it.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.conversation.push_blocks([agent::turn::Block::ToolCall {
+                call_id: "shell-1".to_string(),
+                name: agent::turn::LOCAL_RUN.to_string(),
+                label: ToolLabel {
+                    verb: "Run".to_string(),
+                    target: agent::model::LabelTarget::Text("ls".to_string()),
+                },
+                args: json!({ "command": "ls" }),
+                status: agent::turn::ToolStatus::Done,
+                result: Some(json!({"code": "ok", "summary": "a b"}).to_string()),
+                progress: agent::turn::Progress::default(),
+                elapsed_ms: Some(5),
+            }]);
+            ws.apply_events(Vec::new(), cx);
+        });
+    });
+    press_key(&mut cx, handle, "escape");
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.expand(window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Call("shell-1".to_string())),
+        "the last step, your own run"
     );
 }

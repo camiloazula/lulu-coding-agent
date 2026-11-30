@@ -357,3 +357,80 @@ fn the_order_holds_as_a_running_turn_grows() {
         ]
     );
 }
+
+/// Whether `before`'s stops are, in their order, among `after`'s: each the
+/// same node opening the same thing (a call that folded is drawn as its
+/// fold now).
+fn kept_in_order(before: &[Stop], after: &[Stop]) -> bool {
+    let mut rest = after.iter();
+    before
+        .iter()
+        .all(|stop| rest.any(|other| other.node == stop.node && other.opens == stop.opens))
+}
+
+/// Three ways a running turn's walk grows other than at its end: a sixth
+/// call folds the reply (the fold's stop comes before its first call), a
+/// wait comes on a call already read (before it), a draft is rejected
+/// after its reply's calls were read (before them). What was there keeps
+/// its order: only where a stop is counted from moves.
+#[test]
+fn what_came_keeps_its_order_when_a_stop_comes_before_it() {
+    // A sixth call folds the reply.
+    let mut held = Held::new();
+    held.begin(0, "read them all");
+    held.on(10, &request_start(1));
+    held.on(500, &request_end(1, 900, 60, 0, 120));
+    for (at, id) in (1_000..).zip(["1", "2", "3", "4", "5"]) {
+        held.on(at, &start_read(id, &format!("{id}.rs")));
+    }
+    let five = held.trace(1_100).turns[0].walk();
+    held.on(1_200, &start_read("6", "6.rs"));
+    let trace = held.trace(1_300);
+    let six = trace.turns[0].walk();
+    assert!(!six.starts_with(&five));
+    assert!(kept_in_order(&five, &six), "{five:#?} in {six:#?}");
+    assert_eq!(
+        read(&trace.turns[0])[..4],
+        ["you", "request 1", "fold", "call 1"]
+    );
+
+    // A wait comes on a call already read.
+    let mut held = Held::new();
+    held.begin(0, "run it");
+    held.on(10, &request_start(1));
+    held.on(500, &request_end(1, 900, 60, 0, 120));
+    held.on(600, &start_bash("c"));
+    let asked = held.trace(650).turns[0].walk();
+    held.on(700, &ask_bash("c"));
+    let trace = held.trace(800);
+    let waiting = trace.turns[0].walk();
+    assert!(!waiting.starts_with(&asked));
+    assert!(kept_in_order(&asked, &waiting));
+    assert_eq!(
+        read(&trace.turns[0]),
+        ["you", "request 1", "wait c", "call c"]
+    );
+
+    // A draft is rejected after its reply's calls were read.
+    let mut held = Held::new();
+    held.begin(0, "explain");
+    held.on(10, &request_start(1));
+    held.on(100, &text_delta("A guess."));
+    held.on(200, &request_end(1, 900, 10, 0, 50));
+    held.on(300, &start_read("a", "a.rs"));
+    let called = held.trace(350).turns[0].walk();
+    held.on(400, &draft_rejected());
+    let trace = held.trace(450);
+    let rejected = trace.turns[0].walk();
+    assert!(
+        kept_in_order(&called, &rejected),
+        "{called:#?} in {rejected:#?}"
+    );
+    let words = read(&trace.turns[0]);
+    let (draft, call) = (
+        words.iter().position(|word| word == "draft"),
+        words.iter().position(|word| word == "call a"),
+    );
+    assert!(draft.is_some() && draft < call, "{words:?}");
+    assert!(!rejected.starts_with(&called));
+}

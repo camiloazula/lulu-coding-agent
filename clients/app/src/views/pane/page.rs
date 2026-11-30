@@ -31,6 +31,9 @@ use crate::icons::Kind;
 use crate::theme::{space, text_width, Colour, Slot, Tokens, Type as _};
 use crate::views::{View, Workspace};
 
+/// How many turns' traces the pane keeps read ([`Workspace::pane_trace_turn`]).
+const TRACED: usize = 2;
+
 /// A call a page lists: a row that opens its step.
 pub(super) struct CallRow {
     pub key: StepKey,
@@ -92,7 +95,9 @@ impl Workspace {
     /// it is on and has read it, else read here once per change of the
     /// conversation (its revision, and the tick while it runs, which moves
     /// a running step's time), and kept once it has ended (a turn that ended
-    /// never changes).
+    /// never changes). The last [`TRACED`] turns read are kept: the turn
+    /// that runs (the walk's) and the one the step shown is of (its facts')
+    /// are read once each, not each in turn.
     pub(super) fn pane_trace_turn(&mut self, turn: usize) -> Option<Rc<TraceTurn>> {
         // The plane's read, once it has read the conversation as it is now.
         if self.view() == View::Trace && self.trace.is_current() {
@@ -101,13 +106,19 @@ impl Workspace {
             }
         }
         let (revision, tick) = (self.transcript.revision(), self.tick());
-        if let Some(kept) = &self.pane.traced {
-            if kept.turn == turn && (kept.ended || (kept.revision, kept.tick) == (revision, tick)) {
+        let kept = self.pane.traced.iter().position(|kept| kept.turn == turn);
+        if let Some(kept) = kept.map(|at| &self.pane.traced[at]) {
+            if kept.ended || (kept.revision, kept.tick) == (revision, tick) {
                 return Some(kept.read.clone());
             }
         }
         let read = Rc::new(self.conversation.trace_turn(turn)?);
-        self.pane.traced = Some(super::Traced {
+        if let Some(at) = kept {
+            self.pane.traced.remove(at);
+        } else if self.pane.traced.len() >= TRACED {
+            self.pane.traced.remove(0);
+        }
+        self.pane.traced.push(super::Traced {
             turn,
             ended: read.outcome != Outcome::Running,
             revision,
@@ -285,7 +296,9 @@ pub(in crate::views) fn kind_word(kind: Kind, word: &str, t: &Tokens) -> AnyElem
 /// How the facts block lays its facts out in a row `room` wide, from how
 /// wide their words are drawn (`width`): the name column, as wide as the
 /// longest name; each fact's least width, its name column and its widest
-/// word (a value never breaks inside a word); and whether it shares its row
+/// word (a value never breaks inside a word that fits the row), never more
+/// than the row (a word wider than the row, a long id or a run of text with
+/// no space, breaks by character as the last resort); and whether it shares its row
 /// with the next: two short facts to a row when every short value fits
 /// whole in half of it (so the names of both columns line up), else one. A
 /// long value (a model's name) takes a row of its own, and a fact left alone
@@ -317,7 +330,9 @@ impl FactsLayout {
                     .map(&width)
                     .fold(0., f32::max)
                     .ceil();
-                around + word
+                // A word wider than the row breaks where it must, and
+                // never leaves the pane.
+                (around + word).min(room)
             })
             .collect();
         let long = |fact: &Fact| fact.value.chars().count() > LONG_VALUE;
@@ -348,7 +363,8 @@ pub(super) fn facts_block(
     window: &Window,
     cx: &App,
 ) -> AnyElement {
-    let room = width - 2. * space::L;
+    // The pane's padding at each side and its rule at the left.
+    let room = width - 2. * space::L - 1.;
     let layout = FactsLayout::of(facts, room, |text| {
         text_width(text, Slot::Meta, t, window, cx)
     });
@@ -390,7 +406,7 @@ pub(super) fn facts_block(
                         one,
                         at,
                         layout.name_w,
-                        least - layout.name_w - 2. * FACT_GAP,
+                        (least - layout.name_w - 2. * FACT_GAP).max(0.),
                         t,
                     ))
                 })),
@@ -652,8 +668,9 @@ mod tests {
     }
 
     /// The name column is the longest name; a value's least room is its
-    /// widest word; short facts share a row only when every short value
-    /// fits whole in half of it; a long value never shares.
+    /// widest word, never more than the row; short facts share a row only
+    /// when every short value fits whole in half of it; a long value never
+    /// shares.
     #[test]
     fn facts_share_a_row_only_when_they_fit_whole() {
         let facts = [
@@ -678,6 +695,14 @@ mod tests {
         // Half the row is less than a name and the widest short value whole.
         let narrow = FactsLayout::of(&facts, 288., width);
         assert_eq!(narrow.shares, [false; 4]);
-        assert_eq!(narrow.least, wide.least, "what a value needs is the room's");
+        assert_eq!(
+            narrow.least[1..],
+            wide.least[1..],
+            "a word that fits keeps its room"
+        );
+        assert_eq!(
+            narrow.least[0], 288.,
+            "a word wider than the row takes the row and no more: it breaks"
+        );
     }
 }

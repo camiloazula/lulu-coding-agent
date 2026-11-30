@@ -2475,7 +2475,7 @@ Seventy-four boards, a hundred and forty-eight references (each board is `app-<n
 | Trace, caption at Mid | `app-trace-caption-mid-dark.png`, `app-trace-caption-mid-light.png` | 1440 × 900 | The Mid board with the pointer at rest on the fold's chip: the caption names what the chip does not, `6 files`, with `Done`, `60ms` and `6` calls |
 | Trace, walk | `app-trace-walk-dark.png`, `app-trace-walk-light.png` | 1440 × 900 | Your message chosen with a click, then the pane's next: the first request's page in the pane, `2 of 9 · turn 1` on its rule, and the same request's card chosen on the plane, its border and ports in its kind's colour (§14, §16) |
 | Trace, thought | `app-trace-thought-dark.png`, `app-trace-thought-light.png` | 1440 × 900 | Next once more from the request: the pane on its thought, `Thought for 1.5s` and `3 of 9 · turn 1`, the request's card still chosen (the thought has none of its own) and the caption beside it naming the thought, `Thinking` and its words |
-| Trace, facts narrow | `app-trace-facts-narrow-dark.png`, `app-trace-facts-narrow-light.png` | 1440 × 900 | The request's page in a 320 px pane at the largest text size (17 px): its facts one to a row, the name column as wide as its longest name, `nemotron-3.5-lightning` and every other value whole, no word broken |
+| Trace, facts narrow | `app-trace-facts-narrow-dark.png`, `app-trace-facts-narrow-light.png` | 1440 × 900 | A request to a model whose id is `mlx-community/Qwen3-30B-A3B-4bit`, its page in a 320 px pane at the largest text size (17 px): its facts one to a row, the name column as wide as its longest name, every other value whole, and the id, one word wider than the row, broken where it must be (here at its `/`), inside the pane |
 | Turn rail, Trace | `app-rail-trace-dark.png`, `app-rail-trace-light.png` | 1440 × 900 | Five turns on the plane (two done, one failed, one done, one running): the turn rail at the plane's right edge, centred down it, the ticks 16 px apart with their right ends aligned, the first two in `hint`, the failed third in `err`, the fourth (its frame's foot in view) in `muted`, and the running fifth, current, longer and in `accent` (§7) |
 | Turn rail, caption | `app-rail-caption-dark.png`, `app-rail-caption-light.png` | 1440 × 900 | The same plane with the pointer on the third tick: the rail's ground on `surface` in a `line` border, every tick grown, and to its left the caption level with the tick, `Turn 3 · 1.2s` in `muted` and `failed` in `err` over your message cut with `…` (§7) |
 | Turn rail, Chat | `app-rail-chat-dark.png`, `app-rail-chat-light.png` | 1440 × 900 | The same session on the conversation: the rail in the same place, left of the list's scrollbar, every turn on screen, the last current (§7, §15) |
@@ -2500,8 +2500,9 @@ picture: that the theme's roles agree (§4), the icons (§5), that `auto` follow
 the system, and the flows each section of this file describes.
 
 Partial runs, `cargo test -p lulu-app --test screenshots -- settings`, `-- sessions`, `-- archive`,
-`-- selection`, `-- switchers` (the tray's provider, model and effort menus)
-and `-- live`, run one window's checks and compare the boards they render.
+`-- selection`, `-- switchers` (the tray's provider, model and effort menus),
+`-- walk` (the Trace view's walk and one selection, with no board) and
+`-- live`, run one window's checks and compare the boards they render.
 
 ## 12. What the window adds, and what it does not
 
@@ -3090,7 +3091,7 @@ Where the pane differs from the first design, and why:
   a click on a step row, a thought or a rejected draft opens that step (and
   chooses it on the Trace view's plane), the turn footer's `N
   files changed` opens Changes, and `/expand` typed in the composer opens the
-  last step (`ctrl+o` in the terminal). `/expand` is not listed in the palette
+  last step (your own `!cmd` too) (`ctrl+o` in the terminal). `/expand` is not listed in the palette
   or the menu bar: `⇧⌘O` is the window's name for it. `esc` is the ladder's
   next rung inside it: the commit dialog or the revert question, then the
   search, then the pane; `⌘W` closes the same things. The pane takes the
@@ -3639,7 +3640,12 @@ only places and draws them (`views/trace/`).
   sees which part of the card the pane is on. A step opened on the chat is
   chosen too, and comes into view when the Trace view is put on; the chat
   keeps the pane's stop when the view goes back. Clearing the choice (`esc`,
-  a click on the ground) leaves the pane as it is.
+  a click on the ground) leaves the pane as it is, and the pane opening on
+  its stop again chooses it again. A step the trace has no node for (your
+  own `!cmd`, a thought before any request) stands right after the stop of
+  the step before it in its turn, else after the turn's message; a page the
+  walk does not hold (a running turn's, a node that is gone) stands after
+  its turn's stops: previous and next go to the stops around them.
 - **Reading a node.** The Steps tab is the inspector: there is no other. Over
   a step, whether it was opened from the plane or from the conversation, a
   facts block says what the trace knows of it (`TraceTurn::facts`, the
@@ -3670,7 +3676,10 @@ only places and draws them (`views/trace/`).
   widest word, two facts share a row only when every short value fits whole
   in half of it (else one to a row), a long value (a model's name) and a fact
   left alone take a row of their own, and a value longer than the row wraps
-  at its spaces; from a 320 px pane at 17 px text to a 760 px pane at 13 px.
+  at its spaces. A single word wider than the whole row (a model's id such as
+  `mlx-community/Qwen3-30B-A3B-4bit` in a narrow pane, a run of text with no
+  space) breaks by character as the last resort, and no value ever reaches
+  past the pane; from a 320 px pane at 17 px text to a 760 px pane at 13 px.
 - **The caption.** A pointer at rest on a card, a chip, a wait, an aside or a
   block at Far for 350 ms, or the keyboard arriving on it, shows a small card
   beside it (`views/trace/caption.rs`): on `surface` in a `hint` border, the
@@ -3783,9 +3792,12 @@ only places and draws them (`views/trace/`).
   from that card goes onto it, `←→` along the waits of its chip, `↓` back
   onto the card. With nothing chosen the first arrow chooses the card nearest
   the view's middle. The node chosen by a key comes just inside the view and
-  shows its caption; with the pane open beside the plane, the pane shows it
-  at once, and with the pane closed (or where it would take the plane's
-  place) the key only chooses. `enter` opens the stop chosen as a click does (at Far it fits the
+  shows its caption; with the pane open beside the plane on its Steps tab,
+  the pane shows it at once, and with the pane closed, on Changes or Files
+  (where the stop is what Steps shows when the reader goes back to it), or
+  where it would take the plane's place, the key only chooses. At Far `↑↓`
+  choose a turn as a click on its block does: its end is the stop chosen,
+  and a turn that runs, having none, is chosen with its page. `enter` opens the stop chosen as a click does (at Far it fits the
   turn chosen, as a double click on its block does). `esc` walks the
   plane's ladder (`agent::ladder::canvas`): the pane closes if it is open,
   else the choice is cleared, else the conversation's ladder answers (a
@@ -3826,10 +3838,19 @@ only places and draws them (`views/trace/`).
   ceiling, the turn rail drawn with it (its turns are summed up once each
   turn that ended, and a frame places a tick a turn shown). Its tests (`reading_a_node`) open each kind from the plane, walk
   the keys, the ladder of `esc` and the search, and show the caption after a
-  rest; `one_walk_one_selection` checks that each way of choosing leaves the
-  pane's stop and the plane's choice the same, and `the_facts_never_break_a_word`
-  measures every value's box against its widest word at both ends of the
-  pane's widths and text sizes; the running line is the proposal's next step.
+  rest. `one_walk_one_selection` and `every_way_in_keeps_one_selection`
+  (`-- walk` runs them alone) check that the pane's stop and the plane's
+  choice stay the same after a press, a double click in a narrow window,
+  the pane's previous and next (across turns, onto a wait and a thought,
+  from a step and a page the walk does not hold), the plane's arrows at Near
+  and at Far with the pane beside, closed and on Changes, `enter`, a search
+  hit, a row of a page, a step opened on the chat, a call folding under the
+  pane, and `⇧⌘O` after the choice was cleared; `/expand` on your own
+  `!cmd`. `the_facts_never_break_a_word` checks on a long model id and a
+  name with no space, at both ends of the pane's widths and text sizes,
+  that every value ends inside the pane and that a word that fits the row
+  is never narrower than its box. The running line is the proposal's next
+  step.
 
 ## Sources of the sessions sidebar
 

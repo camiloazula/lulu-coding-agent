@@ -1153,6 +1153,7 @@ impl Workspace {
         self.trace.hide_caption();
         if replaces {
             self.trace.put_caption(Target::Turn(turn), false);
+            self.hold_turn_page(turn);
         } else {
             self.show_turn_page(turn, cx);
         }
@@ -1245,10 +1246,7 @@ impl Workspace {
                 None => drawn.plane.frame_at(middle.y).or(last),
             };
             if let Some(turn) = to {
-                self.trace.choose_turn(Some(turn));
-                self.trace.put_caption(Target::Turn(turn), false);
-                self.trace.show_chosen = true;
-                cx.notify();
+                self.choose_turn_by_key(turn, window, cx);
             }
             return;
         }
@@ -1270,11 +1268,39 @@ impl Workspace {
         }
     }
 
+    /// `↑↓` at Far onto turn `turn`: as a press on its block, the turn's end
+    /// is the stop chosen (shown in the pane beside the plane on its Steps
+    /// tab) when it has ended; a turn that runs is chosen alone, its page
+    /// shown the same way. Its caption shows.
+    fn choose_turn_by_key(&mut self, turn: usize, window: &Window, cx: &mut Context<Self>) {
+        let pane = self.beside_or_keep(window);
+        if let Some(end) = self.stop_of(&StepKey::Turn(turn)) {
+            let choosing = Choosing {
+                pane,
+                caption: true,
+                rail: true,
+            };
+            self.choose_stop(&end, choosing, None, cx);
+            return;
+        }
+        self.trace.choose_turn(Some(turn));
+        self.trace.put_caption(Target::Turn(turn), false);
+        self.trace.show_chosen = true;
+        if pane == Showing::Show {
+            self.show_turn_page(turn, cx);
+        } else {
+            self.hold_turn_page(turn);
+        }
+        cx.notify();
+    }
+
     /// What a choice made on the plane by a key or a search hit does with
-    /// the pane: shows the stop when the pane is open beside the plane, and
-    /// leaves it as it is otherwise.
+    /// the pane: shows the stop when the pane is open beside the plane on
+    /// its Steps tab, and leaves it as it is otherwise (closed, in the
+    /// plane's place, or on Changes or Files, where the stop is what Steps
+    /// shows when the reader goes back to it).
     fn beside_or_keep(&self, window: &Window) -> Showing {
-        if self.pane_open() && !self.pane_replaces_plane(window) {
+        if self.pane_shows_steps() && !self.pane_replaces_plane(window) {
             Showing::Show
         } else {
             Showing::Keep

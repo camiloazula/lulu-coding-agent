@@ -846,6 +846,7 @@ mod macos {
             trace::reading_a_node(context());
             trace::asides_far_search_and_gone(context());
             trace::one_walk_one_selection(context());
+            trace::every_way_in_keeps_one_selection(context());
             trace::the_facts_never_break_a_word(context());
             trace::the_zoom_steps_fits_and_follows(context());
             trace::a_press_on_the_plane_takes_the_keys_from_the_composer(context());
@@ -854,6 +855,13 @@ mod macos {
             trace::forty_turns_idle(context());
             trace::a_running_turn_after_forty(context());
             golden::finish(false);
+            return;
+        }
+        // `-- walk`: the walk and the one selection's flows alone.
+        if std::env::args().nth(1).as_deref() == Some("walk") {
+            trace::one_walk_one_selection(context());
+            trace::every_way_in_keeps_one_selection(context());
+            trace::the_facts_never_break_a_word(context());
             return;
         }
         // `-- rail`: the turn rail's boards and flows, in both views.
@@ -951,6 +959,7 @@ mod macos {
         trace::reading_a_node(context());
         trace::asides_far_search_and_gone(context());
         trace::one_walk_one_selection(context());
+        trace::every_way_in_keeps_one_selection(context());
         trace::the_facts_never_break_a_word(context());
         trace::the_zoom_steps_fits_and_follows(context());
         trace::a_press_on_the_plane_takes_the_keys_from_the_composer(context());

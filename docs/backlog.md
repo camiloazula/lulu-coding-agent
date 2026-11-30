@@ -175,6 +175,15 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   reading a node (Trace view PR 4). *Done when:* the facts read each moment at
   the offset in force then (the SDK takes a way to find it, not one offset),
   with a test across a change of clocks.
+- **A call's step is known by its id alone, across turns.** The pane's
+  `StepKey::Call` names no turn, so where the walk finds it
+  (`Walk::position`, `clients/app/src/views/pane/walk.rs`) and where the
+  Steps tab finds its block, a call id a run used again in a later turn
+  resolves to the first turn's call, if a run ever issues an id again (an
+  engine that numbers its calls per reply, passed through unchanged).
+  *From:* the trace's one walk (trace PR 1 of 4). *Done when:* a call's key
+  carries its turn (or the run makes ids unique per session), with a test of
+  two turns whose calls share an id, each opened and walked to.
 
 ## 2. Needs live answers or the cloud
 

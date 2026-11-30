@@ -254,7 +254,7 @@ pub struct Pane {
     wide: bool,
     /// The trace of the turn the Steps tab last read for its facts, by
     /// turn, with whether that turn had ended (and so is read once).
-    traced: Option<Traced>,
+    traced: Vec<Traced>,
     /// The walk previous and next go along, as last read.
     walked: walk::Walked,
 }
@@ -293,7 +293,7 @@ impl Pane {
             front: None,
             file_find: None,
             wide: false,
-            traced: None,
+            traced: Vec::new(),
             walked: walk::Walked::default(),
         }
     }
@@ -326,7 +326,7 @@ impl Pane {
     /// Forget everything about the conversation that was cleared.
     pub(in crate::views) fn reset(&mut self) {
         self.shown = None;
-        self.traced = None;
+        self.traced.clear();
         self.walked = walk::Walked::default();
         self.back_to_steps();
         self.files.clear();
@@ -443,6 +443,12 @@ impl Workspace {
         }
         self.pane.wide = on;
         cx.notify();
+    }
+
+    /// The pane is open on the Steps tab, on a step or a page (not an
+    /// image): what a choice on the plane shows at once.
+    pub(in crate::views) fn pane_shows_steps(&self) -> bool {
+        self.pane.open && self.pane.tab == Tab::Steps && !self.pane.opened()
     }
 
     /// The tab the pane is on.
