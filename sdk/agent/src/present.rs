@@ -209,6 +209,15 @@ pub fn footer(elapsed_ms: u64, input: u64, output: u64) -> String {
     facts.join(FACT_SEPARATOR)
 }
 
+/// What a fold of a reply's calls counts (the trace's `Fold` node): `6
+/// files` when they are all reads (`noun`, a [`crate::turn::Verb`]'s fold
+/// noun), else `6 calls`.
+#[must_use]
+pub fn folded_calls(count: usize, noun: Option<(&str, &str)>) -> String {
+    let (one, many) = noun.unwrap_or(("call", "calls"));
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
 /// What ran a step, which decides the words its result gives (§9.6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {

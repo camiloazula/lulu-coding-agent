@@ -113,6 +113,28 @@ async fn a_stream_past_the_allowance_is_stopped_and_asked_again_with_reasoning_o
     .await;
     assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
     assert_eq!(run.requests.len(), 2);
+    // The cut request ended stopped by the run, and its input (a stream
+    // cut before any frame reported it) is the run's estimate, with no
+    // cache known; the re-ask answered.
+    assert_eq!(
+        endings(&run.events),
+        [(1, RequestEnding::Stopped), (2, RequestEnding::Answered)]
+    );
+    let cut = run
+        .events
+        .iter()
+        .find_map(|event| match event {
+            RunEvent::RequestEnd {
+                n: 1,
+                usage,
+                cache_reported,
+                ..
+            } => Some((usage.input_tokens, *cache_reported)),
+            _ => None,
+        })
+        .expect("the cut request ended");
+    assert!(cut.0 > 0, "the estimate of what was sent");
+    assert!(!cut.1, "no closing frame reported the cache");
     assert_eq!(
         run.requests[0].reasoning,
         Some(Reasoning::Effort("high".into()))

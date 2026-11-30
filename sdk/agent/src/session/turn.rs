@@ -147,6 +147,31 @@ async fn forward_agent_events(
             RunEvent::ToolEnd { call_id, result } => {
                 let _ = tx.send(AgentEvent::ToolEnd { call_id, result }).await;
             }
+            // A request's boundaries, for the trace (`crate::turn`). The
+            // filter's held text is left as it is: the stream that follows
+            // it is the same as before these events existed.
+            RunEvent::RequestStart { n, model } => {
+                let _ = tx.send(AgentEvent::RequestStart { n, model }).await;
+            }
+            RunEvent::RequestEnd {
+                n,
+                ending,
+                usage,
+                cache_reported,
+                first_token_ms,
+                stop,
+            } => {
+                let _ = tx
+                    .send(AgentEvent::RequestEnd {
+                        n,
+                        ending,
+                        usage,
+                        cache_reported,
+                        first_token_ms,
+                        stop,
+                    })
+                    .await;
+            }
             RunEvent::UsageUpdate { input, output } => {
                 let _ = tx
                     .send(AgentEvent::UsageUpdate {

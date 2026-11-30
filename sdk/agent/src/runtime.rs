@@ -190,6 +190,25 @@ pub enum RunEvent<O> {
     /// follows. None of these calls ran. The first one may already have had
     /// a `ToolStart` (it is emitted before the gate); it gets no `ToolEnd`.
     Deferred(Vec<DeferredCall>),
+    /// Request `n` of the run (its iteration `n`, one request each) is sent
+    /// to `model`: sent where the `gen_ai.call` span opens.
+    RequestStart {
+        n: u32,
+        model: String,
+    },
+    /// Request `n` is over, `ending` says how: `usage` is its own (the cache
+    /// counts only when `cache_reported`), `first_token_ms` the time to its
+    /// first output, `stop` the reason the server reported. Sent after the
+    /// stream ends, once the request's usage is settled, after its
+    /// `RequestCounted`; a cancelled run sends none.
+    RequestEnd {
+        n: u32,
+        ending: RequestEnding,
+        usage: Usage,
+        cache_reported: bool,
+        first_token_ms: Option<u64>,
+        stop: Option<model::StopReason>,
+    },
     /// Mid-stream usage update — forwarded from the provider so the UI
     /// can display live token counts in the "Working" indicator. Not
     /// every provider sends these per-chunk; if absent, the live count
@@ -258,6 +277,21 @@ pub enum RunEvent<O> {
         usage: Usage,
     },
     Error(AgentError),
+}
+
+/// How a request's stream ended ([`RunEvent::RequestEnd`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RequestEnding {
+    /// The stream ran to its end: the model answered.
+    Answered,
+    /// The stream failed: the server refused the request (its context full,
+    /// out of memory), returned an error, or the stream broke. The run may
+    /// send it again, as the next request.
+    Failed,
+    /// The run stopped the stream itself: the model thought past its limit,
+    /// its thinking repeated, or its reply did (that reply is kept, cut where
+    /// the loop began).
+    Stopped,
 }
 
 pub struct RunnerBuilder<D, O> {

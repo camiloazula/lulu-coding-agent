@@ -138,6 +138,10 @@ impl Phase {
             // the call's start did.
             | AgentEvent::ToolProgress { .. }
             | AgentEvent::UsageUpdate { .. }
+            // A request's boundaries say nothing the events around them do
+            // not: the read before a reply, the call it ends on.
+            | AgentEvent::RequestStart { .. }
+            | AgentEvent::RequestEnd { .. }
             | AgentEvent::SlashCommandsUpdated { .. }
             | AgentEvent::SessionSaved { .. }
             | AgentEvent::SessionCleared

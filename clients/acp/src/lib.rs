@@ -31,7 +31,8 @@ use terminal::bang_shell_command;
 use turn::route_agent_events;
 #[cfg(test)]
 use turn::{
-    is_terminal_event, is_turn_event, wait_for_permission_or_terminal, PermissionResolution,
+    is_terminal_event, is_turn_event, settle_answer, wait_for_permission_or_terminal,
+    PermissionResolution,
 };
 
 pub use server::{serve, ServeConfig};

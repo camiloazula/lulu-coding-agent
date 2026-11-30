@@ -13,4 +13,5 @@ mod settling;
 mod status;
 mod steps;
 mod support;
+mod trace;
 mod turns;

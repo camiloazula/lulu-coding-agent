@@ -56,6 +56,25 @@ a rule it wants changed is changed there (below).
 - The footer is token counts and time, present only when there is something to
   say; notices (a compaction, a cut, a repeating reply) are blocks in order
   with the text around them.
+- A turn's trace is `Transcript::trace` (`agent::turn::trace`): the same turn
+  as typed nodes (your message, each request to the model, the calls its reply
+  made, a wait on you, the end), each with when it began from the turn's
+  start, how long it took and the cell it sits in, and the edges between
+  them. The reducer learns where a request begins and ends from
+  `RequestStart`, which the run sends just before the request's stream (and
+  its `gen_ai.call` span) opens, and `RequestEnd`, which it sends once the
+  stream has ended and the request's usage is settled, after its
+  `ContextUsage`, saying whether the request was answered, failed or stopped
+  by the run. It learns that a question was answered from `Prompt::settle`
+  (`Transcript::answered`; ACP, which answers without a `Prompt`, says it
+  too): the time between the question and the answer is a wait of its own,
+  never the call's. Every frontend's reducer applies the two events, so each
+  holds the same trace. Its
+  layout is decided here too: rows run down in time, your message, each
+  request and the end sit on the spine, one reply's calls share a row and
+  fold past five, and a request's thoughts and text ride inside it. A saved
+  turn is your message and the answer, marked saved. No frontend draws it
+  yet ([app-trace-proposal.md](app-trace-proposal.md)).
 
 **A change to a turn's rules is one pull request in the reducer, with its test
 there, plus a drawing test per client**: what the TUI draws for the new block
