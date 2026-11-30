@@ -104,10 +104,11 @@ impl Change {
 }
 
 /// How a client counts the skills a session reads: the names of `profile`'s
-/// skills in `workspace_dirs`, the plugins' skill roots included. A client
-/// passes `capability_skills::skill_names`, so the forms count as
-/// `/skills reload` does and this crate does not depend on the skills one.
-pub type SkillNames = fn(Profile, &[PathBuf], &[PluginSkillRoot]) -> Vec<String>;
+/// skills in `workspace_dirs` under a config (whose skill folders are on), the
+/// plugins' skill roots included. A client passes
+/// `capability_skills::skill_names`, so the forms count as `/skills reload`
+/// does and this crate does not depend on the skills one.
+pub type SkillNames = fn(&Config, Profile, &[PathBuf], &[PluginSkillRoot]) -> Vec<String>;
 
 /// Where a `/plugins` form acts: the config in use, the session's profile (the
 /// skills it reads) and the agent's workspace folders (the ones its plugins
@@ -143,7 +144,7 @@ impl Place<'_> {
         let count = self.skill_names?;
         let roots = session_skill_roots(config, self.workspace_dirs);
         Some(
-            count(self.profile, self.workspace_dirs, &roots)
+            count(config, self.profile, self.workspace_dirs, &roots)
                 .into_iter()
                 .collect(),
         )

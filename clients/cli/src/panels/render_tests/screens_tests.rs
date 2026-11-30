@@ -69,6 +69,9 @@ enum Screen {
     Providers,
     /// `/plugins`: three plugins in three states, each with its hooks.
     Plugins,
+    /// `/skills`: the Folders group, a convention's folder on and others off,
+    /// two folders the user added, a plugin's and lulu's own.
+    Skills,
     /// A new provider's form, its API key being typed.
     ProviderNew,
     /// An existing provider's form.
@@ -117,7 +120,7 @@ enum Paint {
 }
 
 impl Screen {
-    const ALL: [Screen; 34] = [
+    const ALL: [Screen; 35] = [
         Screen::Welcome,
         Screen::WelcomeProject,
         Screen::Working,
@@ -132,6 +135,7 @@ impl Screen {
         Screen::ModelNoKey,
         Screen::Providers,
         Screen::Plugins,
+        Screen::Skills,
         Screen::ProviderNew,
         Screen::ProviderEdit,
         Screen::ProviderSaving,
@@ -170,6 +174,7 @@ impl Screen {
             Screen::ModelNoKey => "model-no-key",
             Screen::Providers => "providers",
             Screen::Plugins => "plugins",
+            Screen::Skills => "skills",
             Screen::ProviderNew => "provider-new",
             Screen::ProviderEdit => "provider-edit",
             Screen::ProviderSaving => "provider-saving",
@@ -200,6 +205,7 @@ impl Screen {
             | Screen::ModelNoKey
             | Screen::Providers
             | Screen::Plugins
+            | Screen::Skills
             | Screen::ProviderNew
             | Screen::ProviderEdit
             | Screen::ProviderSaving
@@ -405,6 +411,12 @@ impl Screen {
                 ("Plugins", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("redact-paths", Fg(Text)),
+            ],
+            Screen::Skills => &[
+                ("╭", Fg(Rule)),
+                ("Skills", Bold(Text)),
+                ("saved to", Fg(Hint)),
+                ("Folders", Bold(Hint)),
             ],
             Screen::ProviderNew => &[
                 ("╭", Fg(Rule)),
@@ -623,6 +635,13 @@ impl Screen {
                     crate::panels::PluginsSheet::new(&cfg, agent::config::Profile::Off, dirs);
                 SheetOwner::sheet_mut(&mut page).set_focus("project:shell-guard");
                 app.panel = crate::panels::ActivePanel::Plugins(page);
+                terminal(&mut app, Vec::new(), size)
+            }
+            Screen::Skills => {
+                let mut app = after_a_turn(crate::app::manual_test_config());
+                let mut page = crate::panels::skills::testing::listing();
+                SheetOwner::sheet_mut(&mut page).set_focus("folder:~/shared-skills");
+                app.panel = crate::panels::ActivePanel::Skills(page);
                 terminal(&mut app, Vec::new(), size)
             }
             Screen::ProviderNew => {

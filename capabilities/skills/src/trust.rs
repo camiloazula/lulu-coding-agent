@@ -69,20 +69,11 @@ pub fn skill_trust_key(skill: &Skill) -> Option<String> {
     if skill.root != SkillRoot::Project {
         return None;
     }
-    project_trust_key(&skill.dir, &skill.name)
-}
-
-/// The trust key of the project skill `name` in the folder `dir`
-/// (`<workspace>/<root>/<name>`): its workspace, read off its folder, so a
-/// pin written for a skill lulu just made matches the key its discovery
-/// computes.
-#[must_use]
-pub(crate) fn project_trust_key(dir: &Path, name: &str) -> Option<String> {
-    project_workspace_from_skill_dir(dir).map(|workspace| trust_key(&workspace, name))
-}
-
-fn project_workspace_from_skill_dir(dir: &Path) -> Option<std::path::PathBuf> {
-    dir.parent()?.parent()?.parent().map(Path::to_path_buf)
+    // The workspace discovery found it in, whatever the depth of its folder.
+    skill
+        .workspace
+        .as_deref()
+        .map(|workspace| trust_key(workspace, &skill.name))
 }
 
 /// The key a skill is switched on and off by: its own folder. Two skills of

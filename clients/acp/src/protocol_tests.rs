@@ -4215,6 +4215,61 @@ async fn skills_forms_save_the_switch_and_refuse_another_agents_skill() {
         .exists());
 }
 
+/// `/skills folder add <path>` saves the folder to the config and rebuilds the
+/// agent, in the skills capability's words, and the skills in it are read; a
+/// form the capability refuses (a path that leaves the workspace, removing a
+/// convention's folder) changes and rebuilds nothing and says why; `folder
+/// off` keeps the folder listed and stops reading it.
+#[tokio::test]
+async fn skills_folder_forms_save_the_folder_and_refuse_in_words() {
+    let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let skill = harness.dir.0.join("tools/one");
+        std::fs::create_dir_all(&skill).map_err(|e| util::internal_error(e.to_string()))?;
+        std::fs::write(
+            skill.join("SKILL.md"),
+            "---\nname: one\ndescription: One\n---\nBody\n",
+        )
+        .map_err(|e| util::internal_error(e.to_string()))?;
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/skills folder add ./tools/").await?;
+        prompt(&cx, &sid, "/skills folder add ../outside").await?;
+        prompt(&cx, &sid, "/skills folder remove .agents/skills").await?;
+        prompt(&cx, &sid, "/skills folder add").await?;
+        prompt(&cx, &sid, "/skills folder off tools").await?;
+        Ok(harness.dir.0.join("config.yaml"))
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(
+        text.contains(
+            "Reading skills from tools in each workspace: its skills ask before they load."
+        ),
+        "{text}"
+    );
+    assert!(text.contains("`..` is not allowed"), "{text}");
+    assert!(
+        text.contains("turn it off with /skills folder off .agents/skills"),
+        "{text}"
+    );
+    assert!(text.contains("Usage: /skills"), "{text}");
+    assert!(
+        text.contains("Skills folder tools is off: its skills are not read."),
+        "{text}"
+    );
+    assert_eq!(
+        harness.seen.lock().unwrap().refreshes,
+        2,
+        "one rebuild a change, none for a refusal"
+    );
+    let saved = std::fs::read_to_string(&config_file).expect("the folder is saved");
+    assert!(
+        saved.contains("folders:") && saved.contains("path: tools") && saved.contains("on: false"),
+        "{saved}"
+    );
+    assert!(harness.dir.0.join("tools/one/SKILL.md").exists());
+}
+
 /// `/skills remove` of a skill lulu made asks the editor, and Remove deletes
 /// its folder and rebuilds the agent.
 #[tokio::test]

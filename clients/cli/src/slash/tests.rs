@@ -23,14 +23,19 @@ fn write_project_skill(workspace: &std::path::Path, name: &str, description: &st
 }
 
 fn skills_slash_commands(workspace_dirs: &[std::path::PathBuf]) -> Vec<SlashCommandSpec> {
-    capability_skills::discover_for_profile(agent::config::DEFAULT_PROFILE, workspace_dirs, &[])
-        .into_iter()
-        .map(|skill| {
-            SlashCommandSpec::new(skill.name, skill.description)
-                .input_hint("optional instructions")
-                .model_turn()
-        })
-        .collect()
+    capability_skills::discover_for_profile(
+        &agent::Config::default(),
+        agent::config::DEFAULT_PROFILE,
+        workspace_dirs,
+        &[],
+    )
+    .into_iter()
+    .map(|skill| {
+        SlashCommandSpec::new(skill.name, skill.description)
+            .input_hint("optional instructions")
+            .model_turn()
+    })
+    .collect()
 }
 
 #[test]
@@ -2337,6 +2342,74 @@ async fn skills_remove_asks_first_and_never_for_another_agents_skill() {
         .config
         .skills_off()
         .contains(&theirs.display().to_string()));
+}
+
+/// `/skills folder add <path>` writes the folder to the config and reloads
+/// the agent from it, saying the capability's words once it has; a form the
+/// capability refuses writes nothing, sends nothing and says why as an error.
+#[tokio::test]
+async fn skills_folder_forms_save_and_reload_or_refuse_in_words() {
+    let workspace = tempfile::tempdir().unwrap();
+    let workspace_dirs = vec![workspace.path().to_path_buf()];
+    let mut app = App::new_with_workspace_dirs(
+        Some(agent::ModelRef::new(
+            agent::ProviderName::openai(),
+            "test-model",
+        )),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
+        None,
+        Vec::new(),
+        Arc::from(workspace_dirs),
+    );
+    let (op_tx, mut op_rx) = mpsc::channel(4);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+    let errors = |app: &App| -> Vec<String> {
+        app.conversation
+            .transcript
+            .pending_blocks
+            .iter()
+            .filter_map(|block| match block {
+                TurnBlock::Error { text } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+
+    // Save: the config holds the folder, and the agent is handed it.
+    skills::skills(&mut app, &op_tx, &pending_tx, "folder add ./tools/").await;
+    let kept = |app: &App| -> Vec<(String, bool)> {
+        app.settings
+            .config
+            .skills_folders()
+            .into_iter()
+            .map(|folder| (folder.path, folder.on))
+            .collect()
+    };
+    assert_eq!(kept(&app), [("tools".to_string(), true)]);
+    let Ok(AgentOp::ReloadConfig { cfg, .. }) = op_rx.try_recv() else {
+        panic!("the agent reloads from the saved config");
+    };
+    assert_eq!(cfg.skills_folders().len(), 1);
+    assert!(errors(&app).is_empty());
+
+    // Refuse: nothing is written or sent, and the capability says why.
+    for (form, words) in [
+        ("folder add ../x", "`..` is not allowed"),
+        ("folder add tools", "listed already"),
+        (
+            "folder remove .agents/skills",
+            "turn it off with /skills folder off",
+        ),
+        ("folder on nowhere/else", "not a listed skills folder"),
+        ("folder add", "Usage: /skills"),
+    ] {
+        skills::skills(&mut app, &op_tx, &pending_tx, form).await;
+        let said = errors(&app).pop().unwrap_or_default();
+        assert!(said.contains(words), "{form}: {said}");
+        assert_eq!(kept(&app), [("tools".to_string(), true)], "{form}");
+        assert!(op_rx.try_recv().is_err(), "{form} sends nothing");
+    }
 }
 
 /// `/plugins` is a catalog command like `/skills`: it wins over the plugins

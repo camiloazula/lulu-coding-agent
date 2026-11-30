@@ -1,0 +1,40 @@
+  Added a line for --json to lulu status --help.
+
+  1.1s · 2k in · 64 out
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Skills   saved to ~/.lulu/config.yaml                                                                      esc close │
+│                                                                                                                      │
+│ filter  type to narrow the list                                                                                      │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│                                                                                                                      │
+│    … 3 above                                                                                                         │
+│ Folders                                                                                                              │
+│    ~/.lulu/skills                                                                                           1 skill  │
+│    ~/.agents/skills              missing                                                                         on  │
+│    ~/.claude/skills                                                                                             off  │
+│    ~/.codex/skills                                                                                              off  │
+│  › ~/shared-skills               3 skills                                                                        on  │
+│    ~/.lulu/plugins/notes/skills                                                                            2 skills  │
+│    .lulu/skills                                                                                                none  │
+│    .agents/skills                1 skill                                                                         on  │
+│    .claude/skills                                                                                               off  │
+│    … 3 more                                                                                                          │
+│                                                                                                                      │
+│ Add a folder with /skills folder add <path>                                                                          │
+│                                                                                                                      │
+│ ↑↓ move  ·  enter turn on or off  ·  ctrl+d delete  ·  esc close                                                     │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ● Manual  ·  nemotron-3.5-lightning  ·  Effort: low  ·  Agents                                       ▰▰▰▰▰▰▰▰▰▰  47%
+
+
+
+
+
+
+
+
+
