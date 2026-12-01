@@ -2125,7 +2125,37 @@ pub(super) fn corner_button(
     t: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    corner_control(id, icon, label, tip, true, t, on_click)
+    corner_control(id, icon, label, tip, Corner::Button, t, on_click)
+}
+
+/// One of a set of corner buttons, of which one is on (the strip's view
+/// switch): the same button, and the one in use is on `raised` with its icon
+/// painted by the caller in `accent`.
+pub(super) fn corner_choice(
+    id: &'static str,
+    icon: Icon,
+    label: &'static str,
+    on: bool,
+    t: &Tokens,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    corner_control(
+        id,
+        icon,
+        label,
+        label.to_string(),
+        Corner::Choice(on),
+        t,
+        on_click,
+    )
+}
+
+/// What a corner button is: a press, one of a set of which one is on, or dead.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Corner {
+    Button,
+    Choice(bool),
+    Dead,
 }
 
 /// A corner button that may have nowhere to go: then it is `line`, with no
@@ -2136,11 +2166,12 @@ fn corner_control(
     icon: Icon,
     label: &'static str,
     tip: String,
-    enabled: bool,
+    kind: Corner,
     t: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let (raised, text) = (t.raised, t.text);
+    let enabled = kind != Corner::Dead;
     div()
         .id(id)
         .test_support()
@@ -2151,6 +2182,14 @@ fn corner_control(
         .size(px(CORNER))
         .rounded(px(5.))
         .text_color(if enabled { t.hint } else { t.line })
+        .when(kind == Corner::Choice(true), |button| button.bg(raised))
+        .when_some(
+            match kind {
+                Corner::Choice(on) => Some(on),
+                _ => None,
+            },
+            gpui_kit::StatefulInteractiveElement::aria_selected,
+        )
         .when(enabled, |button| {
             button
                 .cursor_pointer()
@@ -2212,7 +2251,11 @@ fn history_button(shell: &Shell, way: Way, t: &Tokens) -> impl IntoElement {
         chrome.icon(),
         way.words(),
         way.words().to_string(),
-        shell.can_go(way),
+        if shell.can_go(way) {
+            Corner::Button
+        } else {
+            Corner::Dead
+        },
         t,
         move |_, window, cx| {
             window.dispatch_action(Box::new(Do(Act::Go(way))), cx);

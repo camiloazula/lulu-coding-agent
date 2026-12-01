@@ -5,7 +5,7 @@
 //! sidebar is hidden and Back and Forward (which start the strip in the rail),
 //! the session's title (a click opens the session's menu, hung from it), the
 //! workspace's folder (a click reveals it) and its branch; at the right the
-//! view switch (`Chat | Trace`), the changes the session's tools made (`2 files · +14 −3`, a
+//! view switch (Chat and Trace, icon buttons), the changes the session's tools made (`2 files · +14 −3`, a
 //! click opens the pane on Changes), the window's corner (Open workspace,
 //! Settings and Help) and the review pane's toggle. With the pane beside the
 //! session the strip is two headers with a `line` rule between them: the
@@ -24,7 +24,7 @@ use gpui_kit::{
 };
 
 use super::shell::{Shell, STRIP_TITLE};
-use super::sidebar::{corner_button, panel_toggle, title_buttons};
+use super::sidebar::{corner_button, corner_choice, panel_toggle, title_buttons};
 use super::View;
 use crate::icons::{Chrome, Glyph};
 use crate::keymap::{Act, Do};
@@ -34,11 +34,6 @@ use agent::commands::Builtin;
 /// The room after the window's own controls (the traffic lights) when the
 /// sidebar that holds them is hidden.
 const AFTER_CONTROLS: f32 = 80.;
-
-/// Under this width of the strip the view switch drops its words and keeps
-/// its icons, which name themselves in their tooltips: the strip is tight,
-/// and the title keeps its room.
-pub(super) const SWITCH_WORDS_FROM: f32 = 720.;
 
 /// A press on one of the strip's buttons is no press on the strip: it never
 /// starts a drag of the window.
@@ -70,14 +65,9 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         ws.pane_beside(viewport)
             .then(|| ws.pane_shown_width(viewport))
     });
-    let strip_width = front
-        .as_ref()
-        .map_or(viewport - shell.sidebar_width(), |ws| {
-            ws.read(cx).column_width(viewport)
-        });
     let switch = front
         .as_ref()
-        .map(|ws| view_switch(ws, ws.read(cx).view(), strip_width >= SWITCH_WORDS_FROM, &t));
+        .map(|ws| view_switch(ws, ws.read(cx).view(), &t));
     let title = front
         .as_ref()
         .map(|_| shell.title_of_slot(shell.front_index(), cx))
@@ -253,67 +243,36 @@ fn expand_button(
     corner_button(id, chrome.icon(), label, label.to_string(), t, press).into_any_element()
 }
 
-/// The view switch (§7, §16): `Chat | Trace`, an icon and a word each in one
-/// box. The part in use is on `raised`, its word in `text` and its icon in
-/// `accent`; the other is `muted`. With `words` off the icons stay, and each
-/// part's tooltip is its name, as it always is (never its key).
-fn view_switch(
-    ws: &gpui_kit::Entity<super::Workspace>,
-    current: View,
-    words: bool,
-    t: &Tokens,
-) -> AnyElement {
+/// The view switch (§7, §16): Chat and Trace, two icon buttons of the size of
+/// the strip's others, side by side. The one in use is on `raised` with its
+/// icon in `accent`; the other is `hint`, `text` under the pointer. Each
+/// names itself in its tooltip and its label, never its key.
+fn view_switch(ws: &gpui_kit::Entity<super::Workspace>, current: View, t: &Tokens) -> AnyElement {
     let part = |view: View, chrome: Chrome, id: &'static str| {
         let on = view == current;
-        let (raised, text) = (t.raised, t.text);
         let ws = ws.clone();
-        let name = view.name();
-        no_drag(
-            h_flex()
-                .id(id)
-                .gap(px(6.))
-                .items_center()
-                .h(px(space::compact(t.size) - 4.))
-                .px(px(if words { space::S } else { 5. }))
-                .rounded(px(4.))
-                .slot(Slot::Ui, t)
-                .emphasis(on)
-                .text_color(if on { text } else { t.muted })
-                .when(on, |part| part.bg(raised))
-                .when(!on, |part| {
-                    part.cursor_pointer()
-                        .hover(move |part| part.text_color(text))
-                }),
+        corner_choice(
+            id,
+            if on {
+                chrome.painted(t.accent)
+            } else {
+                chrome.icon()
+            },
+            view.name(),
+            on,
+            t,
+            move |_: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                ws.update(cx, |ws, cx| ws.set_view(view, cx));
+            },
         )
-        .aria_label(name)
-        .aria_selected(on)
-        .child(if on {
-            chrome.painted(t.accent)
-        } else {
-            chrome.icon()
-        })
-        .when(words, |part| part.child(name))
-        .tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(name).build(window, cx)
-        })
-        .on_click(move |_: &ClickEvent, _, cx| {
-            cx.stop_propagation();
-            ws.update(cx, |ws, cx| ws.set_view(view, cx));
-        })
-        .test_support()
     };
-    // The whole box swallows a press, its gap and its edge too: none of it
-    // starts a drag of the window.
-    no_drag(h_flex().id("view-switch"))
+    h_flex()
+        .id("view-switch")
         .test_support()
         .flex_none()
         .items_center()
-        .gap(px(2.))
-        .h(px(space::compact(t.size)))
-        .p(px(1.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(t.line)
+        .gap(px(4.))
         .child(part(View::Chat, Chrome::ViewChat, "view-chat"))
         .child(part(View::Trace, Chrome::ViewTrace, "view-trace"))
         .into_any_element()

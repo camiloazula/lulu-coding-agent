@@ -637,13 +637,10 @@ by default.
   hidden or a rail) and, muted, the workspace's **folder** (a click reveals it)
   and its **branch** with the branch icon in `hint`, mono, from the same live
   reading as the sidebar's header; at the right, first, the **view switch**
-  `Chat | Trace` (§16): two parts in one box with a 1 px `line` border, 6 px
-  round, each an icon (`Chrome::ViewChat`, `ViewTrace`) and its word in `Ui`;
-  the part in use on `raised`, its word in `text` and Medium, its icon in
-  `accent`, the other `muted` (`text` under the pointer); its tooltip is its
-  name alone. Where the strip is under 720 px (`strip::SWITCH_WORDS_FROM`, the
-  window less the sidebar or the rail, and less the pane while it is beside)
-  the words go and the icons stay. A
+  (§16): two icon buttons, Chat and Trace (`Chrome::ViewChat`, `ViewTrace`),
+  the size of the corner's, 4 px apart, no words and no box; the one in use on
+  `raised` with its icon in `accent`, the other `hint` (`text` under the
+  pointer); its tooltip and its label are its name alone. A
   press on it never drags the window; it shows the session in front's view
   and sets it. **With the pane beside the session** the strip is two headers
   with a 1 px `line` rule between them, the same line as the pane's own edge
