@@ -24,7 +24,7 @@ use super::changes::{
 use super::sent::{SentRefs, Taken};
 use super::{NodeId, NodeStatus, PromptFacts};
 use crate::turn::{Block, Transcript};
-use crate::{present, AgentEvent, RequestEnding};
+use crate::{present, AgentEvent, ApprovalAnswer, RequestEnding};
 
 /// How much of a part's text is kept for its first line: past this, or once
 /// a line with words in it is whole, the rest is not.
@@ -146,6 +146,17 @@ pub(super) struct WaitLog<T = Instant> {
     /// deny, `None` while it is open or when it closed unanswered (the call
     /// or the turn ended first).
     pub(super) allowed: Option<bool>,
+    /// Allowed for this session, not once: every call its rule covers
+    /// runs from then on without asking.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) for_session: bool,
+    /// What an allow for this session covers, in words (`cargo test`): the
+    /// question's `session_rule`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) rule: Option<String>,
+    /// What made the gate judge the call risky, one finding per reason.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) findings: Vec<model::RiskFinding>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -289,6 +300,9 @@ impl<T: Copy> TraceLog<T> {
                     began: at(w.began),
                     ended: opt(w.ended),
                     allowed: w.allowed,
+                    for_session: w.for_session,
+                    rule: w.rule.clone(),
+                    findings: w.findings.clone(),
                 })
                 .collect(),
             parts: self
@@ -542,7 +556,13 @@ impl TraceLog {
 
     /// The waits on the call `call_id` names that are still open close at
     /// `at`, answered or not.
-    fn close_waits(&mut self, call_id: &str, at: Instant, allowed: Option<bool>) {
+    fn close_waits(
+        &mut self,
+        call_id: &str,
+        at: Instant,
+        allowed: Option<bool>,
+        for_session: bool,
+    ) {
         let Some(call) = self.call_mut(call_id).map(|call| call.id) else {
             return;
         };
@@ -550,6 +570,7 @@ impl TraceLog {
             if wait.call == call && wait.ended.is_none() {
                 wait.ended = Some(at);
                 wait.allowed = allowed;
+                wait.for_session = for_session;
             }
         }
     }
@@ -960,6 +981,8 @@ impl Transcript {
                 call_id,
                 tool_name,
                 label,
+                session_rule,
+                findings,
                 ..
             } => {
                 // The question may come before the call's start: the call is
@@ -990,6 +1013,9 @@ impl Transcript {
                         began: now,
                         ended: None,
                         allowed: None,
+                        for_session: false,
+                        rule: session_rule.clone(),
+                        findings: findings.clone(),
                     });
                 }
             }
@@ -1272,17 +1298,17 @@ impl Transcript {
         });
     }
 
-    /// The person answered the question on `call_id` (`allowed`, or not):
-    /// the turn stops waiting on them now, and the call's own time starts.
+    /// The person answered the question on `call_id` with `answer`: the
+    /// turn stops waiting on them now, and the call's own time starts.
     /// [`crate::question::Prompt::settle`] says it for every frontend that
     /// answers through it.
-    pub fn answered(&mut self, call_id: &str, allowed: bool) {
+    pub fn answered(&mut self, call_id: &str, answer: ApprovalAnswer) {
         let now = self.now();
-        self.answered_at(call_id, allowed, now);
+        self.answered_at(call_id, answer, now);
     }
 
     /// The person answered the question on `call_id` (the call `unstarted`
-    /// names), allowing it or not, at `at`: the turn stops waiting on them
+    /// names) with `answer`, at `at`: the turn stops waiting on them
     /// ([`Self::answered_at`]), and a deny settles the call's step as
     /// denied now ([`Self::deny`]), because the stop that follows usually
     /// ends the turn before the call's own end arrives. What every reducer
@@ -1291,20 +1317,25 @@ impl Transcript {
     pub fn answer_question(
         &mut self,
         call_id: &str,
-        allowed: bool,
+        answer: ApprovalAnswer,
         unstarted: super::super::Unstarted,
         at: Instant,
     ) {
-        self.answered_at(call_id, allowed, at);
-        if !allowed {
+        self.answered_at(call_id, answer, at);
+        if !allows(answer) {
             self.deny(call_id, Some(unstarted));
         }
     }
 
     /// [`Self::answered`] at `at`.
-    pub fn answered_at(&mut self, call_id: &str, allowed: bool, at: Instant) {
+    pub fn answered_at(&mut self, call_id: &str, answer: ApprovalAnswer, at: Instant) {
         if let Some(log) = self.log_mut() {
-            log.close_waits(call_id, at, Some(allowed));
+            log.close_waits(
+                call_id,
+                at,
+                Some(allows(answer)),
+                answer == ApprovalAnswer::AllowForSession,
+            );
         }
     }
 
@@ -1393,7 +1424,7 @@ impl Transcript {
         let Some(log) = self.log_mut() else {
             return;
         };
-        log.close_waits(call_id, now, None);
+        log.close_waits(call_id, now, None, false);
         if log
             .call_mut(call_id)
             .is_none_or(|call| call.ended.is_some())
@@ -1482,4 +1513,13 @@ impl Transcript {
             part.ended.get_or_insert(now);
         }
     }
+}
+
+/// Whether `answer` lets the call run: an allow, once or for the session.
+/// Nobody to ask (`Unattended`) denies it as a no does.
+const fn allows(answer: ApprovalAnswer) -> bool {
+    matches!(
+        answer,
+        ApprovalAnswer::AllowOnce | ApprovalAnswer::AllowForSession
+    )
 }

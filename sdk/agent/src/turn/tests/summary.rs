@@ -62,7 +62,8 @@ fn a_question_stands_the_turn_as_waiting() {
     assert_eq!(Standing::Waiting.words(), "waiting on you");
     assert_eq!(summary(&held, 0).title, "Turn 1 · running · 900 → 60");
     let at = held.at(2_000);
-    held.t.answered_at("c1", true, at);
+    held.t
+        .answered_at("c1", crate::ApprovalAnswer::AllowOnce, at);
     assert_eq!(summary(&held, 0).standing, Standing::Running);
 }
 

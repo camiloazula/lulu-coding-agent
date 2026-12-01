@@ -232,12 +232,17 @@ impl TraceTurn {
         let waits: Vec<&TraceNode> = self
             .nodes
             .iter()
-            .filter(|node| matches!(node.kind, NodeKind::Waiting { held } if held == id))
+            .filter(|node| matches!(node.kind, NodeKind::Waiting { held, .. } if held == id))
             .collect();
         let last = waits.last()?;
         let total = waits.iter().map(|wait| wait.elapsed_ms).sum();
+        let for_session = matches!(
+            &last.kind,
+            NodeKind::Waiting { asked, .. } if asked.for_session
+        );
         let answer = match last.status {
             NodeStatus::Waiting => return Some(waiting(total)),
+            NodeStatus::Done if for_session => "allowed for this session",
             NodeStatus::Done => "allowed",
             NodeStatus::Denied => "denied",
             _ => "no answer",
@@ -246,6 +251,15 @@ impl TraceTurn {
             "Waited on you",
             format!("{}, {answer}", present::duration(total)),
         ))
+    }
+
+    /// What the last question on the call `id` said beyond the call, when
+    /// it was asked about.
+    fn asked_on(&self, id: NodeId) -> Option<&super::Asked> {
+        self.nodes.iter().rev().find_map(|node| match &node.kind {
+            NodeKind::Waiting { held, asked } if *held == id => Some(asked),
+            _ => None,
+        })
     }
 
     /// The caption of `node`, one of this turn's: its type, its title and
@@ -292,7 +306,7 @@ impl TraceTurn {
                     .nodes
                     .iter()
                     .filter(|wait| {
-                        matches!(wait.kind, NodeKind::Waiting { held } if calls.contains(&held))
+                        matches!(wait.kind, NodeKind::Waiting { held, .. } if calls.contains(&held))
                     })
                     .map(|wait| wait.elapsed_ms)
                     .sum();
@@ -300,9 +314,10 @@ impl TraceTurn {
                     facts.push(waiting(waited));
                 }
             }
-            NodeKind::Waiting { .. } => {
+            NodeKind::Waiting { asked, .. } => {
                 facts.push(status(node.status));
                 facts.push(waiting(node.elapsed_ms));
+                facts.extend(asked_facts(asked));
             }
             NodeKind::End(_) => {
                 facts.push(Fact::new("Took", present::duration(self.elapsed_ms)));
@@ -417,9 +432,13 @@ impl TraceTurn {
                     self.waited_on(node.id)
                         .map(|fact| fact.toned(FactTone::Warn)),
                 );
+                if let Some(asked) = self.asked_on(node.id) {
+                    facts.extend(asked_facts(asked));
+                }
             }
-            NodeKind::Waiting { held } => {
+            NodeKind::Waiting { held, asked } => {
                 facts.extend(self.waited_on(*held).map(|fact| fact.toned(FactTone::Warn)));
+                facts.extend(asked_facts(asked));
             }
             NodeKind::Fold { calls } => facts.push(Fact::new("Calls", count(calls.len()))),
             _ => {}
@@ -604,7 +623,7 @@ impl TraceTurn {
     }
 
     /// The node `node` is drawn as when nothing is opened: itself, or what
-    /// it rides in (a thought its request, a folded call its fold). A wait
+    /// it rides in (a folded call its fold, a request's text its request). A wait
     /// is drawn on its edge however its call is.
     #[must_use]
     pub fn drawn_as(&self, node: &TraceNode) -> NodeId {
@@ -682,6 +701,26 @@ fn unplaced(counts: &[(super::Unplaced, u32)]) -> Vec<Fact> {
 
 fn status(status: NodeStatus) -> Fact {
     Fact::new("Status", status.fact()).toned(status.tone())
+}
+
+/// What a question said beyond its call: how far an allow for this session
+/// reached (`Allowed from then on` · `cargo test`), then each reason the gate
+/// found the call risky, in `warn` (`Risk` · `deletes your home directory ·
+/// ~`).
+fn asked_facts(asked: &super::Asked) -> impl Iterator<Item = Fact> + '_ {
+    let rule = asked
+        .rule
+        .as_ref()
+        .filter(|_| asked.for_session)
+        .map(|rule| Fact::new("Allowed from then on", rule.clone()));
+    let risks = asked.findings.iter().map(|finding| {
+        let value = match &finding.target {
+            Some(target) => format!("{} · {target}", finding.reason),
+            None => finding.reason.clone(),
+        };
+        Fact::new("Risk", value).toned(FactTone::Warn)
+    });
+    rule.into_iter().chain(risks)
 }
 
 fn waiting(ms: u64) -> Fact {

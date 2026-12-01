@@ -8,9 +8,10 @@
 //! - your message;
 //! - what a request was sent, where it changed (a Prompt node), just before
 //!   the request;
-//! - each request, then the thoughts and rejected drafts that ride inside it
-//!   (each a step of the detail view), in the order it streamed them; its
-//!   text is read on the request's own page, and is no stop of its own;
+//! - each request, then its thoughts with words and its rejected drafts
+//!   (each a card under it and a step of the detail view), in the order it
+//!   streamed them; its text is read on the request's own page, and is no
+//!   stop of its own;
 //! - the calls of one reply, left to right, a wait on you just before the
 //!   call it held;
 //! - a fold, then each call it holds (a wait just before its call): the fold
@@ -33,7 +34,7 @@
 //! text) is no stop.
 //!
 //! Each stop says which drawn node carries it ([`TraceTurn::drawn_as`]: a
-//! thought its request, a folded call its fold) and what the detail view
+//! folded call its fold, a thought's piece carried on its request) and what the detail view
 //! opens for it ([`Opens`]). A node kind added to the trace joins the walk by
 //! being given its place here and what it opens.
 
@@ -68,8 +69,8 @@ pub struct Stop {
 }
 
 impl Stop {
-    /// It has no card of its own: a thought or a draft in its request, a
-    /// call in its fold.
+    /// It has no card of its own: a call in its fold, a thought's piece
+    /// carried on into the next request.
     #[must_use]
     pub fn rides(&self) -> bool {
         self.node != self.drawn_as
@@ -156,7 +157,9 @@ impl TraceTurn {
         let mut waits: HashMap<NodeId, Vec<&TraceNode>> = HashMap::new();
         for node in &self.nodes {
             match (&node.kind, node.cell.lane, node.inside) {
-                (NodeKind::Waiting { held }, _, _) => waits.entry(*held).or_default().push(node),
+                (NodeKind::Waiting { held, .. }, _, _) => {
+                    waits.entry(*held).or_default().push(node);
+                }
                 (_, Lane::Aside { .. }, _) => asides.push(node),
                 (_, _, Some(container)) => riders.entry(container).or_default().push(node),
                 (_, _, None) => cards.push(node),

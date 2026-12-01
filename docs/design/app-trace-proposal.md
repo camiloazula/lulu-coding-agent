@@ -542,7 +542,10 @@ Decided on 2026-11-29, each as recommended above:
 2. **Time runs top to bottom on one plane for the whole session.**
 3. **Zoom is in three steps.** A free zoom is not taken.
 4. **Nodes stay where the layout puts them.**
-5. **Thoughts and text ride inside their request's card.**
+5. **Thoughts and text ride inside their request's card.** Reversed later
+   for thoughts and rejected drafts: on the canvas nothing said the model
+   had thought at all, so each thought with words and each rejected draft
+   is a card under its request (`app.md` §16). The text still rides in it.
 6. **Saved sessions: live only, at first.** A turn replayed from disk was a
    frame of two nodes and said so. Reversed later: the record on disk (§6)
    is built, and a saved turn is drawn from it as it ran; one with no record

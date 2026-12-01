@@ -77,7 +77,8 @@ fn held_turn() -> Held {
     );
     held.on(1_500, &end_ok("b"));
     let at = held.at(4_310);
-    held.t.answered_at("c", true, at);
+    held.t
+        .answered_at("c", crate::ApprovalAnswer::AllowOnce, at);
     held.on(4_810, &end_ok("c"));
     held.on(4_900, &request_start(2));
     held.on(5_000, &text_delta("It is in a.rs.\nLine 41 says so."));
@@ -316,7 +317,7 @@ fn a_turns_facts_say_where_the_time_went() {
 }
 
 /// A search finds nodes by their type or title, ignoring case, in reading
-/// order, each as the node it is drawn as: a thought as its request.
+/// order, each as the node it is drawn as: a thought as its own card.
 #[test]
 fn a_search_finds_nodes_as_they_are_drawn() {
     let held = held_turn();
@@ -326,8 +327,8 @@ fn a_search_finds_nodes_as_they_are_drawn() {
     assert_eq!(reads, [call(turn, "a").id, call(turn, "b").id]);
     assert_eq!(
         turn.find("where is"),
-        [request(turn, 1).id],
-        "the thought's request"
+        [find(turn, |node| matches!(node.kind, NodeKind::Thinking)).id],
+        "the thought's own card"
     );
     assert_eq!(turn.find("run"), [call(turn, "c").id]);
     assert!(turn.find("  ").is_empty());
@@ -422,4 +423,131 @@ fn a_saved_turn_says_its_times_are_not_kept() {
         tone: FactTone::Plain,
     }));
     assert!(turn.shares().is_empty(), "no times, no shares");
+}
+
+/// A question on `c1` that names a rule an allow for this session would
+/// cover, and the gate's findings, answered with `answer` at 3,000.
+fn asked_and_answered(
+    answer: crate::ApprovalAnswer,
+    rule: Option<&str>,
+    findings: Vec<model::RiskFinding>,
+) -> Held {
+    let mut held = Held::new();
+    held.begin(0, "clean up");
+    held.on(10, &request_start(1));
+    held.on(500, &request_end(1, 900, 60, 0, 120));
+    held.on(1_000, &start_bash("c1"));
+    let AgentEvent::ApprovalRequest {
+        approval_id,
+        call_id,
+        tool_name,
+        args,
+        label,
+        ..
+    } = ask_bash("c1")
+    else {
+        unreachable!()
+    };
+    held.on(
+        1_000,
+        &AgentEvent::ApprovalRequest {
+            approval_id,
+            call_id,
+            tool_name,
+            args,
+            label,
+            session_rule: rule.map(str::to_string),
+            findings,
+        },
+    );
+    let at = held.at(3_000);
+    held.t.answered_at("c1", answer, at);
+    if answer != crate::ApprovalAnswer::Deny {
+        held.on(3_100, &end_ok("c1"));
+    }
+    held
+}
+
+fn finding(reason: &str, target: Option<&str>) -> model::RiskFinding {
+    model::RiskFinding {
+        rule: "delete".to_string(),
+        reason: reason.to_string(),
+        target: target.map(str::to_string),
+        instead: None,
+    }
+}
+
+/// How far an allow reached is said on the wait and on its call: once, for
+/// this session with the rule it covers, or denied; a question with no rule
+/// allowed for the session still says it was for the session.
+#[test]
+fn a_wait_says_how_far_its_allow_reached() {
+    use crate::ApprovalAnswer::{AllowForSession, AllowOnce, Deny};
+    for (answer, rule, waited, from_then_on) in [
+        (AllowOnce, Some("cargo test"), "2s, allowed", None),
+        (
+            AllowForSession,
+            Some("cargo test"),
+            "2s, allowed for this session",
+            Some("cargo test"),
+        ),
+        (AllowForSession, None, "2s, allowed for this session", None),
+        (Deny, Some("cargo test"), "2s, denied", None),
+    ] {
+        let held = asked_and_answered(answer, rule, Vec::new());
+        let trace = held.trace(4_000);
+        let turn = &trace.turns[0];
+        let wait = find(turn, |node| matches!(node.kind, NodeKind::Waiting { .. }));
+        for node in [wait, call(turn, "c1")] {
+            let facts = said(&turn.facts(node, utc()));
+            assert!(
+                facts.contains(&("Waited on you", waited.to_string())),
+                "{answer:?}: {facts:?}"
+            );
+            let reach = facts
+                .iter()
+                .find(|(name, _)| *name == "Allowed from then on")
+                .map(|(_, value)| value.as_str());
+            assert_eq!(reach, from_then_on, "{answer:?}");
+        }
+    }
+}
+
+/// What made the gate ask is kept on the wait and said, a fact a reason in
+/// `warn`, on the wait's caption and on its call's facts.
+#[test]
+fn a_wait_says_what_made_the_gate_ask() {
+    let held = asked_and_answered(
+        crate::ApprovalAnswer::AllowOnce,
+        None,
+        vec![
+            finding("deletes your home directory", Some("~")),
+            finding("runs as root", None),
+        ],
+    );
+    let trace = held.trace(4_000);
+    let turn = &trace.turns[0];
+    let wait = find(turn, |node| matches!(node.kind, NodeKind::Waiting { .. }));
+    let risks = |facts: Vec<Fact>| -> Vec<(String, FactTone)> {
+        facts
+            .into_iter()
+            .filter(|fact| fact.name == "Risk")
+            .map(|fact| (fact.value, fact.tone))
+            .collect()
+    };
+    let expected = [
+        (
+            "deletes your home directory · ~".to_string(),
+            FactTone::Warn,
+        ),
+        ("runs as root".to_string(), FactTone::Warn),
+    ];
+    assert_eq!(risks(turn.facts(wait, utc())), expected);
+    assert_eq!(risks(turn.facts(call(turn, "c1"), utc())), expected);
+    let caption = turn.caption(wait, utc());
+    assert_eq!(
+        risks(caption.facts).first(),
+        expected.first(),
+        "the first reason fits the caption"
+    );
 }

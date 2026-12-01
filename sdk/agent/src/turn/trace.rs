@@ -12,8 +12,11 @@
 //!   than [`FAN_MAX`] fold into one [`NodeKind::Fold`] that holds them;
 //! - the time between a question and its answer is a [`NodeKind::Waiting`]
 //!   on the edge into the call it held, and is not the call's time;
-//! - a request's thoughts, text and rejected drafts ride inside its node
-//!   ([`TraceNode::inside`]), beside it when opened;
+//! - a request's thoughts with words and its rejected drafts sit on the
+//!   spine under it, each in a row of its own, in the order it streamed
+//!   them (a thought carried on into the next request is one node, where
+//!   it began); its text, and a thought with no words, ride inside its node
+//!   ([`TraceNode::inside`]);
 //! - a slow hook and what was cut or compacted sit aside the row they
 //!   happened in, with no edge;
 //! - what a request was sent sits just before it on the spine, as a
@@ -263,9 +266,11 @@ pub enum NodeKind {
     Fold {
         calls: Vec<NodeId>,
     },
-    /// The turn stood waiting on you to answer the question about `held`.
+    /// The turn stood waiting on you to answer the question about `held`;
+    /// `asked` is what made the gate ask and how far your allow reached.
     Waiting {
         held: NodeId,
+        asked: Asked,
     },
     /// A capability's hook that ran past 300 ms, by its label.
     Hook,
@@ -283,6 +288,21 @@ pub enum NodeKind {
     End(Outcome),
 }
 
+/// What a question on a call said beyond the call, and how far its allow
+/// reached: what the trace shows of a wait besides its time.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Asked {
+    /// Allowed for this session: every call its rule covers ran from then
+    /// on without asking.
+    pub for_session: bool,
+    /// What an allow for this session covers, in words (`cargo test`):
+    /// `None` when no rule could cover the call.
+    pub rule: Option<String>,
+    /// What made the gate judge the call risky, one finding per reason
+    /// (`deletes your home directory` · `~`).
+    pub findings: Vec<model::RiskFinding>,
+}
+
 /// Where a node sits in its row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lane {
@@ -292,7 +312,7 @@ pub enum Lane {
     /// spine.
     Fan { at: usize, of: usize },
     /// Beside the request it rides in, to the left of the spine: `at` counts
-    /// out from it. Drawn when the request is opened.
+    /// out from it. Its text, and a thought with no words; not drawn.
     Beside { at: usize },
     /// To the right of the spine, `at` counting out: something that happened
     /// during the row, not a step of it.
@@ -337,8 +357,8 @@ pub struct TraceNode {
     /// any request.
     pub request: Option<u32>,
     pub cell: Cell,
-    /// The node it rides in by default: a request for its thoughts, text and
-    /// drafts, a fold for its calls (and the waits on them). Such a node has
+    /// The node it rides in by default: a request for its text and a
+    /// thought with no words, a fold for its calls (and the waits on them). Such a node has
     /// no edges of its own; it takes its container's place when opened.
     pub inside: Option<NodeId>,
     /// What opens it in the detail view, when anything does.
@@ -377,7 +397,7 @@ pub struct NodeWords {
     /// count.
     pub title: String,
     /// What qualifies it, when anything does: a request's tokens in and out,
-    /// a call's size.
+    /// a call's size, what failed or was denied among a fold's calls.
     pub meta: Option<String>,
     /// How long it took, or has taken so far; `None` for your message, a
     /// text and the end, which take no time of their own.
@@ -466,9 +486,12 @@ impl TraceTurn {
             }
             NodeKind::Fold { calls } => {
                 // The verb its calls share (`Read`), else what they are.
-                let verbs: Vec<&str> = calls
+                let held: Vec<&TraceNode> = calls
                     .iter()
                     .filter_map(|id| self.nodes.iter().find(|node| node.id == *id))
+                    .collect();
+                let verbs: Vec<&str> = held
+                    .iter()
                     .filter_map(|node| match &node.kind {
                         NodeKind::Tool(facts) => Some(facts.label.verb.as_str()),
                         _ => None,
@@ -480,7 +503,22 @@ impl TraceTurn {
                     }
                     _ => "Calls".to_string(),
                 };
-                (word, node.label.clone(), None, took)
+                // What went wrong among its calls, so a failure or a deny
+                // is not hidden in the fold: `1 failed · 2 denied`.
+                let counted =
+                    |status: NodeStatus| held.iter().filter(|n| n.status == status).count();
+                let meta = [
+                    (NodeStatus::Failed, "failed"),
+                    (NodeStatus::Denied, "denied"),
+                ]
+                .into_iter()
+                .filter_map(|(status, word)| {
+                    let n = counted(status);
+                    (n > 0).then(|| format!("{n} {word}"))
+                })
+                .collect::<Vec<_>>();
+                let meta = (!meta.is_empty()).then(|| meta.join(" · "));
+                (word, node.label.clone(), meta, took)
             }
             NodeKind::Waiting { .. } => ("Waiting".to_string(), node.label.clone(), None, took),
             NodeKind::Hook => ("Hook".to_string(), node.label.clone(), None, took),
@@ -616,6 +654,41 @@ fn outcome(view: &TurnView<'_>) -> Outcome {
         Some(Block::Incomplete { .. }) => Outcome::Incomplete,
         Some(_) => Outcome::Failed,
     }
+}
+
+/// Whether `part`, one of `parts`, is a card of its own: a rejected draft
+/// where it began, and a thought at its first piece with words (where it
+/// began, or the piece a reply continued in the next request when what came
+/// before the cut had none). The text, and a thought's other pieces, ride in
+/// their request's card.
+fn is_own_card<T>(part: &record::PartLog<T>, parts: &[record::PartLog<T>]) -> bool {
+    match part.kind {
+        PartKind::Draft { .. } => !part.continues,
+        PartKind::Text => false,
+        PartKind::Thinking => part.shown && !shown_before(part, parts),
+    }
+}
+
+/// Whether a piece before `part` of the same thought, carried on across
+/// requests, had words.
+fn shown_before<T>(part: &record::PartLog<T>, parts: &[record::PartLog<T>]) -> bool {
+    if !part.continues {
+        return false;
+    }
+    let at = parts.iter().position(|p| p.id == part.id).unwrap_or(0);
+    for before in parts[..at]
+        .iter()
+        .rev()
+        .filter(|p| p.kind == PartKind::Thinking)
+    {
+        if before.shown {
+            return true;
+        }
+        if !before.continues {
+            return false;
+        }
+    }
+    false
 }
 
 /// The first line of `text` with words in it, as a node's title.
@@ -1299,7 +1372,8 @@ fn live(
             step: None,
         });
         let row = layout.rows.len() - 1;
-        for (at, part) in parts.into_iter().enumerate() {
+        let mut beside = 0;
+        for part in parts {
             let (kind, label) = match &part.kind {
                 PartKind::Thinking => (NodeKind::Thinking, first_line_of(&part.head)),
                 PartKind::Text => (NodeKind::Text { answer }, first_line_of(&part.head)),
@@ -1310,7 +1384,7 @@ fn live(
                     first_line_of(reason),
                 ),
             };
-            layout.nodes.push(TraceNode {
+            let node = TraceNode {
                 id: part.id,
                 kind,
                 label,
@@ -1324,14 +1398,27 @@ fn live(
                 request: part.request,
                 cell: Cell {
                     row,
-                    lane: Lane::Beside { at },
+                    lane: Lane::Beside { at: beside },
                 },
                 inside: Some(request.id),
                 step: refs
                     .iter()
                     .find(|(id, _)| *id == part.id)
                     .map(|(_, step)| step.clone()),
-            });
+            };
+            // A thought with words and a rejected draft are cards of their
+            // own, on the spine under their request in the order it
+            // streamed them, a thought once ([`is_own_card`]); the text is
+            // the request's title.
+            if is_own_card(part, &log.parts) {
+                layout.spine(TraceNode {
+                    inside: None,
+                    ..node
+                });
+            } else {
+                beside += 1;
+                layout.nodes.push(node);
+            }
         }
         layout.fan(calls, request.fold, opened(Some(request.n)));
         nudges(&mut layout, Some(request.n));
@@ -1363,7 +1450,14 @@ fn live(
         };
         waits.push(TraceNode {
             id: wait.id,
-            kind: NodeKind::Waiting { held: held.id },
+            kind: NodeKind::Waiting {
+                held: held.id,
+                asked: Asked {
+                    for_session: wait.for_session,
+                    rule: wait.rule.clone(),
+                    findings: wait.findings.clone(),
+                },
+            },
             label: held.label.clone(),
             began_ms: clock.at(wait.began),
             elapsed_ms: clock.took(wait.began, wait.ended),

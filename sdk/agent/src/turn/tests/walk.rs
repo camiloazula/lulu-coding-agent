@@ -32,7 +32,7 @@ fn said(turn: &TraceTurn, stop: &Stop) -> String {
         NodeKind::Draft { .. } => "draft".to_string(),
         NodeKind::Tool(facts) => format!("call {}", facts.call.id),
         NodeKind::Fold { .. } => "fold".to_string(),
-        NodeKind::Waiting { held } => format!("wait {}", call_of(*held)),
+        NodeKind::Waiting { held, .. } => format!("wait {}", call_of(*held)),
         NodeKind::Hook => "hook".to_string(),
         NodeKind::Context(_) => "cut".to_string(),
         NodeKind::Nudge(_) => "nudge".to_string(),
@@ -89,7 +89,8 @@ fn a_fan_is_read_left_to_right_a_wait_before_its_call() {
     held.on(660, &end_ok("b"));
     held.on(700, &ask_bash("c"));
     let at = held.at(3_700);
-    held.t.answered_at("c", true, at);
+    held.t
+        .answered_at("c", crate::ApprovalAnswer::AllowOnce, at);
     held.on(3_800, &end_ok("c"));
     held.on(3_900, &request_start(2));
     held.on(4_000, &text_delta("It is in a.rs."));
@@ -114,12 +115,12 @@ fn a_fan_is_read_left_to_right_a_wait_before_its_call() {
         ]
     );
     let walk = turn.walk();
-    let (request, thought) = (stop(turn, &walk, "request 1"), stop(turn, &walk, "thought"));
+    let thought = stop(turn, &walk, "thought");
     assert_eq!(
-        thought.drawn_as, request.node,
-        "a thought is drawn as its request"
+        thought.drawn_as, thought.node,
+        "a thought is a card of its own"
     );
-    assert!(thought.rides());
+    assert!(!thought.rides());
     assert!(matches!(
         thought.opens,
         Opens::Step(StepRef::Block { turn: 0, .. })
@@ -146,7 +147,8 @@ fn a_fold_is_a_stop_then_each_call_it_holds() {
     held.on(1_010, &start_bash("6"));
     held.on(1_020, &ask_bash("6"));
     let at = held.at(2_000);
-    held.t.answered_at("6", true, at);
+    held.t
+        .answered_at("6", crate::ApprovalAnswer::AllowOnce, at);
     for (at, id) in (2_100..).step_by(100).zip(ids.into_iter().chain(["6"])) {
         held.on(at, &end_ok(id));
     }
@@ -214,7 +216,7 @@ fn a_rejected_draft_is_a_stop_after_its_request() {
     );
     let walk = turn.walk();
     let draft = stop(turn, &walk, "draft");
-    assert_eq!(draft.drawn_as, stop(turn, &walk, "request 1").node);
+    assert_eq!(draft.drawn_as, draft.node, "a draft is a card of its own");
     assert!(matches!(draft.opens, Opens::Step(StepRef::Block { .. })));
 }
 

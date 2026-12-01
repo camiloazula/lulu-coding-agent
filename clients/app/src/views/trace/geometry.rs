@@ -802,7 +802,7 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, m: &Metrics) -> TurnLayout
     // the call when it is folded: one chip to an edge, however many.
     let mut sides = 0_f32;
     for (at, node) in turn.nodes.iter().enumerate() {
-        let NodeKind::Waiting { held } = node.kind else {
+        let NodeKind::Waiting { held, .. } = node.kind else {
             continue;
         };
         let target = turn
@@ -1352,7 +1352,7 @@ fn stops(plane: &Plane, turns: &[std::rc::Rc<TraceTurn>]) -> (Vec<Stop>, Vec<Sto
     // The card a wait's chip sits over: the call it held, or its fold.
     let over = |turn: usize, node: usize| {
         let wait = turns.get(turn)?.nodes.get(node)?;
-        let NodeKind::Waiting { held } = wait.kind else {
+        let NodeKind::Waiting { held, .. } = wait.kind else {
             return None;
         };
         plane
@@ -1704,7 +1704,15 @@ mod tests {
                 call
             })
             .collect();
-        let mut wait = node(20, NodeKind::Waiting { held: NodeId(12) }, 1, Lane::OnEdge);
+        let mut wait = node(
+            20,
+            NodeKind::Waiting {
+                held: NodeId(12),
+                asked: agent::turn::trace::Asked::default(),
+            },
+            1,
+            Lane::OnEdge,
+        );
         wait.inside = Some(NodeId(9));
         let mut nodes = vec![
             node(1, NodeKind::You, 0, Lane::Spine),
@@ -1766,6 +1774,7 @@ mod tests {
                 20 + at,
                 NodeKind::Waiting {
                     held: NodeId(10 + at),
+                    asked: agent::turn::trace::Asked::default(),
                 },
                 1,
                 Lane::OnEdge,
@@ -1798,7 +1807,15 @@ mod tests {
                 node(1, NodeKind::You, 0, Lane::Spine),
                 fan(2, 0),
                 fan(3, 1),
-                node(4, NodeKind::Waiting { held: NodeId(3) }, 1, Lane::OnEdge),
+                node(
+                    4,
+                    NodeKind::Waiting {
+                        held: NodeId(3),
+                        asked: agent::turn::trace::Asked::default(),
+                    },
+                    1,
+                    Lane::OnEdge,
+                ),
             ],
             &[(1, 2), (1, 3)],
         )]);
@@ -2373,14 +2390,38 @@ mod tests {
     fn arrow_keys_reach_the_waits() {
         let mut folded = node(9, NodeKind::Hook, 2, Lane::Fan { at: 0, of: 6 });
         folded.inside = Some(NodeId(8));
-        let mut on_folded = node(10, NodeKind::Waiting { held: NodeId(9) }, 2, Lane::OnEdge);
+        let mut on_folded = node(
+            10,
+            NodeKind::Waiting {
+                held: NodeId(9),
+                asked: agent::turn::trace::Asked::default(),
+            },
+            2,
+            Lane::OnEdge,
+        );
         on_folded.inside = Some(NodeId(8));
         let nodes = vec![
             node(1, NodeKind::You, 0, Lane::Spine),
             node(2, NodeKind::Hook, 1, Lane::Fan { at: 0, of: 2 }),
             node(3, NodeKind::Hook, 1, Lane::Fan { at: 1, of: 2 }),
-            node(4, NodeKind::Waiting { held: NodeId(3) }, 1, Lane::OnEdge),
-            node(5, NodeKind::Waiting { held: NodeId(3) }, 1, Lane::OnEdge),
+            node(
+                4,
+                NodeKind::Waiting {
+                    held: NodeId(3),
+                    asked: agent::turn::trace::Asked::default(),
+                },
+                1,
+                Lane::OnEdge,
+            ),
+            node(
+                5,
+                NodeKind::Waiting {
+                    held: NodeId(3),
+                    asked: agent::turn::trace::Asked::default(),
+                },
+                1,
+                Lane::OnEdge,
+            ),
             node(
                 8,
                 NodeKind::Fold {

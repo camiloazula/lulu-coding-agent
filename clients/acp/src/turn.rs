@@ -1381,7 +1381,7 @@ pub(super) fn advertise_live_commands(
 /// the turn stops waiting on its user (the wait ends now, and the call's own
 /// time starts), and a deny settles the call as denied at once.
 pub(super) fn settle_answer(turn: &mut Transcript, call_id: &str, answer: ApprovalAnswer) {
-    turn.answered(call_id, answer != ApprovalAnswer::Deny);
+    turn.answered(call_id, answer);
     if answer == ApprovalAnswer::Deny {
         turn.settle_unfinished(call_id, Unfinished::Denied, None);
     }
