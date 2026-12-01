@@ -212,13 +212,17 @@ You move over it, in and out of it, and choose a node to read it.
   `Turn 2 · 18.4s · 41k → 1.1k`. Frames follow each other top to bottom
   with a gap, so the whole session is one column of frames. Opening the view
   shows the last turn, its top in view (the whole session when it fits).
-- **The turn rail.** What is built in place of a map of the plane: the
-  column's turn rail (app.md §7), the same on the conversation, a quiet tick
-  a turn at the right edge, the turn at the middle of the view longer and in
-  `text`, a turn that runs, waits or failed in its colour, a caption under
-  the pointer, and a press or a drag goes to a turn. Whatever the view places
-  (opening, Fit, a turn shown, the node chosen kept in view) is placed in the
-  part of the view clear of the controls at the top and of the rail.
+- **The timeline.** What is built in place of a map of the plane (app.md
+  §16): a strip across the view's top with the Far step's lanes (Model,
+  Tools, Waiting), every turn a block as wide as its share of the time lulu
+  worked, the time between turns a fixed gap. A window on it marks the part
+  of the plane in view, and a drag of it, a press on a bar (which chooses its
+  node) or on a turn's name moves the plane. It took the place the turn rail
+  had on the plane (the rail stays the conversation's, app.md §7): the rail
+  said where the reader was among the turns, the timeline says that and where
+  the time went. Whatever the view places (opening, Fit, a turn shown, the
+  node chosen kept in view) is placed in the part of the view clear of the
+  controls at the top.
 - **Live.** A running node has the turning ring of a running step, and the
   edge into it carries a dash that moves on with the window's 80 ms tick (no
   frame callback: app.md §5). The plane follows the newest node unless the

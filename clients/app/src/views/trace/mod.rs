@@ -14,9 +14,10 @@
 //! - [`zoom`] draws the zoom control, Fit and the `Follow` chip, and turns a
 //!   pinch or `⌘` with the wheel into steps.
 //!
-//! The turn rail at the plane's right edge is the column's, the same in the
-//! conversation (`views::rail`); the plane says which turn is at its middle
-//! and which are on screen ([`TraceState::rail_seen`]).
+//! - [`timeline`] draws the strip across the plane's top, the session by
+//!   time: a window on it marks what of the plane is in view, and a drag of
+//!   it, or a press on a bar, moves the plane. It takes the place the turn
+//!   rail has in the conversation.
 //!
 //! The state is the session's own ([`TraceState`], one per `Workspace`): which
 //! view is on, the zoom step, where the plane is, whether it follows the
@@ -36,6 +37,7 @@ pub mod geometry;
 mod ground;
 pub mod lanes;
 mod node;
+pub mod timeline;
 pub mod zoom;
 
 use std::cell::Cell;
@@ -225,6 +227,8 @@ pub struct TraceState {
     show_chosen: bool,
     /// The plane's `Search nodes` field, made the first time it is drawn.
     find: Option<PlaneFind>,
+    /// The timeline over the plane: its lanes and a drag of its window.
+    strip: timeline::Strip,
 }
 
 impl Default for TraceState {
@@ -270,6 +274,7 @@ impl TraceState {
             caption_h: Rc::new(Cell::new(None)),
             show_chosen: false,
             find: None,
+            strip: timeline::Strip::default(),
         }
     }
 
@@ -775,9 +780,8 @@ impl TraceState {
             return Pan::default();
         };
         let (plane, metrics) = (drawn.plane.clone(), drawn.metrics);
-        // Content is placed clear of the controls at the top and, when it is
-        // drawn, the turn rail at the right.
-        let safe = geometry::Safe::of(&metrics, drawn.turns.len() >= super::rail::LEAST);
+        // Content is placed clear of the controls at the top.
+        let safe = geometry::Safe::of(&metrics, false);
         let before = self.placed_in.replace(view);
         let resized = before.is_some_and(|before| before != view);
         let foot = plane.foot();
@@ -900,32 +904,6 @@ impl TraceState {
         let pan = geometry::clamp(pan, plane.bounds, view);
         self.pan = Some(pan);
         pan
-    }
-
-    /// Which turn holds the middle of the plane's view at `pan` in a view
-    /// of `view` (the frame there, the nearer across a gap: the helper the
-    /// zoom's anchor uses), and which turns are on screen: what the turn
-    /// rail marks. `None` before the plane is laid out.
-    #[must_use]
-    pub(in crate::views) fn rail_seen(
-        &self,
-        pan: Pan,
-        view: geometry::View,
-    ) -> Option<super::rail::Seen> {
-        let plane = &self.drawn.as_ref()?.plane;
-        let frames = &plane.frames;
-        let current = frames[plane.frame_at(view.h / 2. - pan.y)?].turn;
-        // The frames are stacked down the plane: those that meet the view
-        // are one run of them.
-        let (top, bottom) = (-pan.y, view.h - pan.y);
-        let first = frames.partition_point(|frame| frame.rect.bottom() <= top);
-        let end = frames.partition_point(|frame| frame.rect.y < bottom);
-        let on_screen = if first < end {
-            frames[first].turn.min(current)..frames[end - 1].turn.max(current) + 1
-        } else {
-            current..current + 1
-        };
-        Some(super::rail::Seen { current, on_screen })
     }
 
     /// Whether the `Follow` chip shows: a turn runs, the plane does not
@@ -1649,20 +1627,34 @@ pub(super) fn render(
     ws.ensure_trace_find(window, cx);
     let place = ws.trace_find_place();
     let live = super::transcript::live_area(ws, cx);
-    // The turn rail at the plane's right edge, where the conversation has it.
-    let seen = ws.trace.rail_seen(pan, view);
-    let rail = super::rail::render(ws, seen, super::rail::Spot::Plane(pan.x, pan.y), None, cx);
     let plane = match &ws.trace.drawn {
-        Some(drawn) => plane(ws, drawn, (pan, view), running, keys, place, cx)
-            .children(rail)
-            .into_any_element(),
+        Some(drawn) => plane(ws, drawn, (pan, view), running, keys, place, cx).into_any_element(),
         None => div().flex_1().into_any_element(),
     };
+    // The timeline over the plane, in the place the conversation's turn
+    // rail has.
+    let strip = timeline::render(ws, cx);
     v_flex()
         .id("trace")
         .test_support()
         .flex_1()
         .min_h_0()
+        // A drag of the timeline's window goes on over the plane.
+        .on_mouse_move(cx.listener(|ws, event: &gpui_kit::MouseMoveEvent, _, cx| {
+            if !ws.trace.strip.is_held() {
+                return;
+            }
+            if event.pressed_button == Some(MouseButton::Left) {
+                ws.drag_strip(event.position.x.as_f32(), cx);
+            } else {
+                ws.trace.strip.let_go();
+            }
+        }))
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|ws, _, _, _| ws.trace.strip.let_go()),
+        )
+        .children(strip)
         .child(plane)
         .children(live)
 }
@@ -2338,41 +2330,43 @@ mod tests {
         assert!(state.is_following(), "the newest stayed in view");
     }
 
-    /// The turn rail's marks on the plane: the turn whose frame holds the
-    /// view's middle is current, every frame the view meets is on screen.
+    /// The timeline's window on a session of six turns: over the fourth
+    /// turn's block when the fourth turn fills the view, moving on along the
+    /// strip as the plane moves down, and read back as the pan it came from.
     #[test]
-    fn the_rail_marks_the_middle_frame_and_the_frames_in_view() {
+    fn the_timeline_window_is_the_part_of_the_plane_in_view() {
         let conversation = session(6, 4, false);
         let size = view(1_000., 700.);
-        let mut state = drawn(&conversation, size);
+        let state = drawn(&conversation, size);
         let plane = state.plane().unwrap();
+        let m = state.drawn.as_ref().unwrap().metrics;
+        let lanes: Vec<Rc<agent::turn::trace::Lanes>> = state
+            .turns()
+            .iter()
+            .map(|turn| Rc::new(turn.lanes()))
+            .collect();
+        let clocks: Vec<(u64, bool)> = lanes.iter().map(|l| (l.span_ms, l.saved)).collect();
+        let blocks = timeline::blocks(&clocks, 600.);
+        let map = timeline::Map::of(&plane, &lanes, &blocks);
         let fourth = plane.frames[3].rect;
-        // The fourth turn's middle at the view's.
         let pan = Pan {
             x: 0.,
             y: (size.h / 2. - (fourth.y + fourth.h / 2.)).round(),
         };
-        let seen = state.rail_seen(pan, size).unwrap();
-        assert_eq!(seen.current, 3);
-        let met: Vec<usize> = plane
-            .frames
-            .iter()
-            .filter(|frame| frame.rect.bottom() + pan.y > 0. && frame.rect.y + pan.y < size.h)
-            .map(|frame| frame.turn)
-            .collect();
-        assert_eq!(seen.on_screen, met[0]..met[met.len() - 1] + 1);
-        assert!(seen.on_screen.contains(&3) && seen.on_screen.len() < 6);
-        // Over the first frame, the first; under the last, the last.
-        let top = Pan { x: 0., y: 5_000. };
-        assert_eq!(state.rail_seen(top, size).unwrap().current, 0);
-        let foot = Pan {
+        let window = timeline::window(&map, pan, size, &m, 600.);
+        let middle = window.x + window.w / 2.;
+        let block = blocks[3];
+        assert!(
+            (block.x..=block.x + block.w).contains(&middle),
+            "{window:?} in {block:?}"
+        );
+        let lower = Pan {
             x: 0.,
-            y: -100_000.,
+            y: pan.y - 200.,
         };
-        assert_eq!(state.rail_seen(foot, size).unwrap().current, 5);
-        // Nothing laid out: nothing to say.
-        state.drawn = None;
-        assert_eq!(state.rail_seen(pan, size), None);
+        assert!(timeline::window(&map, lower, size, &m, 600.).x > window.x);
+        let back = timeline::pan_for(&map, window.x, pan, &m);
+        assert!((back.y - pan.y).abs() < 2., "{back:?} for {pan:?}");
     }
 
     /// A cleared conversation is back on the chat with nothing chosen.

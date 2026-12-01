@@ -1,8 +1,9 @@
-//! The turn rail's boards and flows (`docs/design/app.md` §7, §15, §16):
-//! the rail at the centre column's right edge on a session of several turns,
-//! in the Trace view and in the conversation, under the pointer with its
-//! caption, and as a window of a long session; where it is, what a press and
-//! a drag do, what it keeps clear of and what its ticks say.
+//! The column's navigators (`docs/design/app.md` §7, §16): the turn rail at
+//! the conversation's right edge on a session of several turns, under the
+//! pointer with its caption, and as a window of a long session, where it is,
+//! what a press and a drag do, what it keeps clear of and what its ticks say;
+//! and the timeline across the Trace view's top, which takes the rail's
+//! place there, its window and what a press and a drag on it do.
 
 use std::path::Path;
 
@@ -15,7 +16,7 @@ use lulu_app::views::{Tab, View, Workspace};
 use super::boards::{capture, done, open, play, repo, run, text, wait, Beat};
 use super::trace::{
     answered, asks_to_run, bounds_of, called, calls_turn, click, draft, has, label_of, render,
-    request, running_turn, selected, short_turn, value_of,
+    request, running_turn, short_turn, value_of,
 };
 
 /// A turn that failed: its request wrote a line, then the model's server
@@ -80,39 +81,43 @@ fn centre(bounds: Bounds<Pixels>) -> gpui_kit::Point<Pixels> {
     bounds.center()
 }
 
-/// Trace: the rail at the plane's right edge on five turns, the last
-/// running (`accent`, the current one, longer) and the third failed (`err`).
-pub(crate) fn trace_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+/// Trace: the timeline over the plane on five turns, no rail; the last
+/// turn running (its name in `accent`), the third failed (its bar in `err`),
+/// and the window over the last turn, where the plane opens.
+pub(crate) fn timeline_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     let (handle, ws) = session(&mut cx, 1440.);
     view(&mut cx, handle, &ws, View::Trace);
-    assert!(has(&mut cx, handle, "turn-rail"));
-    for turn in 0..5usize {
-        assert!(has(&mut cx, handle, ("rail-tick", turn)), "{turn}");
-    }
-    assert_eq!(value_of(&mut cx, handle, ("rail-tick", 2usize)), "failed");
-    assert_eq!(value_of(&mut cx, handle, ("rail-tick", 4usize)), "running");
-    assert_eq!(
-        selected(&mut cx, handle, ("rail-tick", 4usize)),
-        Some(true),
-        "the plane opens on the last turn"
-    );
-    let (running, done) = (
-        bounds_of(&mut cx, handle, ("rail-tick", 4usize)),
-        bounds_of(&mut cx, handle, ("rail-tick", 0usize)),
-    );
     assert!(
-        running.size.width > done.size.width,
-        "the current one longer"
+        !has(&mut cx, handle, "turn-rail"),
+        "the timeline has its place"
     );
-    assert_eq!(running.right(), done.right(), "right ends aligned");
+    assert!(has(&mut cx, handle, "timeline"));
+    for turn in 0..5usize {
+        assert!(has(&mut cx, handle, ("timeline-turn", turn)), "{turn}");
+    }
+    let (strip, plane) = (
+        bounds_of(&mut cx, handle, "timeline"),
+        bounds_of(&mut cx, handle, "trace-plane"),
+    );
+    assert!(strip.bottom() <= plane.top(), "{strip:?} over {plane:?}");
+    let (window, track, last) = (
+        bounds_of(&mut cx, handle, "timeline-window"),
+        bounds_of(&mut cx, handle, "timeline-track"),
+        bounds_of(&mut cx, handle, ("timeline-turn", 4usize)),
+    );
+    assert!(window.left() >= track.left() && window.right() <= track.right() + px(1.));
+    assert!(
+        window.right() > last.left(),
+        "the window over the last turn: {window:?}, {last:?}"
+    );
     capture(
         &mut cx,
         handle,
         out,
-        &super::golden::named("app-rail-trace", dark),
+        &super::golden::named("app-trace-timeline", dark),
     );
 }
 
@@ -123,7 +128,6 @@ pub(crate) fn caption_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     let (handle, ws) = session(&mut cx, 1440.);
-    view(&mut cx, handle, &ws, View::Trace);
     let before = bounds_of(&mut cx, handle, ("rail-tick", 0usize));
     cx.update_window(handle.into(), |_, window, cx| {
         window.hover(("rail-tick", 2usize), cx);
@@ -189,17 +193,13 @@ fn long_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Work
     (handle, ws)
 }
 
-/// Long: a session of many turns on the plane, the rail a window of 41 of
-/// them round the turn gone to in the middle of the session, both ends
-/// fading.
-/// (On the plane: a list scrolled by a press shows its scrollbar for a time
-/// the held clock does not hold.)
+/// Long: a session of many turns, the rail a window of 41 of them round the
+/// turn gone to in the middle of the session, both ends fading.
 pub(crate) fn long_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     let (handle, ws) = long_session(&mut cx);
-    view(&mut cx, handle, &ws, View::Trace);
     cx.update(|cx| ws.update(cx, |ws, cx| ws.go_to_turn(LONG / 2, cx)));
     render(&mut cx, handle);
     let layout = cx.update(|cx| ws.read(cx).rail_state().layout().expect("drawn"));
@@ -228,16 +228,16 @@ pub(crate) fn long_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 }
 
-/// The rail's boards, in `dark` or light.
+/// The navigators' boards, in `dark` or light.
 pub(crate) fn boards(context: fn() -> HeadlessAppContext, out: &Path, dark: bool) {
-    trace_board(context(), out, dark);
+    timeline_board(context(), out, dark);
     caption_board(context(), out, dark);
     chat_board(context(), out, dark);
     long_board(context(), out, dark);
 }
 
-/// One turn has no rail, in either view; a second brings it, in both, in
-/// the same place.
+/// One turn has no rail and no timeline; a second brings the rail on the
+/// conversation and the timeline on the plane, never the rail there.
 pub(crate) fn it_comes_with_a_second_turn_and_stays_put(mut cx: HeadlessAppContext) {
     let mut ws = None;
     let handle = open(&mut cx, 1440., repo(), &mut ws);
@@ -248,30 +248,26 @@ pub(crate) fn it_comes_with_a_second_turn_and_stays_put(mut cx: HeadlessAppConte
     assert!(!has(&mut cx, handle, "turn-rail"), "one turn, on the chat");
     view(&mut cx, handle, &ws, View::Trace);
     assert!(!has(&mut cx, handle, "turn-rail"), "one turn, on the plane");
+    assert!(
+        !has(&mut cx, handle, "timeline"),
+        "one turn: the plane alone"
+    );
     view(&mut cx, handle, &ws, View::Chat);
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(PROMPTS[1], cx)));
     play(&mut cx, handle, &ws, short_turn());
     render(&mut cx, handle);
     assert!(has(&mut cx, handle, "turn-rail"), "two turns, on the chat");
-    let chat = bounds_of(&mut cx, handle, "turn-rail");
-    let tick = bounds_of(&mut cx, handle, ("rail-tick", 0usize));
+    assert!(
+        !has(&mut cx, handle, "timeline"),
+        "the timeline is the plane's"
+    );
     view(&mut cx, handle, &ws, View::Trace);
-    assert!(has(&mut cx, handle, "turn-rail"), "two turns, on the plane");
-    assert_eq!(
-        bounds_of(&mut cx, handle, "turn-rail"),
-        chat,
-        "it did not move"
-    );
-    let on_plane = bounds_of(&mut cx, handle, ("rail-tick", 0usize));
-    assert_eq!(
-        (on_plane.top(), on_plane.right()),
-        (tick.top(), tick.right())
-    );
+    assert!(has(&mut cx, handle, "timeline"), "two turns, on the plane");
+    assert!(!has(&mut cx, handle, "turn-rail"), "no rail on the plane");
 }
 
-/// A press on a tick goes to its turn and stops following, in Trace and on
-/// the chat; a drag scrubs; the press pans nothing, chooses nothing and
-/// leaves the keyboard where it was.
+/// A press on a tick goes to its turn and stops following; a drag scrubs;
+/// the press chooses nothing and leaves the keyboard where it was.
 pub(crate) fn a_press_goes_to_its_turn_and_a_drag_scrubs(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     let (handle, ws) = session(&mut cx, 1440.);
@@ -285,62 +281,8 @@ pub(crate) fn a_press_goes_to_its_turn_and_a_drag_scrubs(mut cx: HeadlessAppCont
         "the composer has the keyboard"
     );
 
-    // Trace: the frame comes into view, its top under the controls.
-    view(&mut cx, handle, &ws, View::Trace);
-    cx.update(|cx| assert!(ws.read(cx).trace_state().is_following()));
-    click(&mut cx, handle, ("rail-tick", 0usize));
-    cx.update(|cx| {
-        let ws = ws.read(cx);
-        let state = ws.trace_state();
-        assert!(!state.is_following(), "it stopped following");
-        assert!(!state.is_panning());
-        assert_eq!(state.chosen(), None, "no node chosen");
-        assert_eq!(state.marked_turn(), None);
-        assert!(!ws.pane_open());
-    });
-    let (frame, plane, zoom) = (
-        bounds_of(&mut cx, handle, ("trace-frame", 0usize)),
-        bounds_of(&mut cx, handle, "trace-plane"),
-        bounds_of(&mut cx, handle, "trace-zoom"),
-    );
-    assert!(
-        frame.top() >= zoom.bottom() && frame.top() < plane.top() + px(80.),
-        "its top in the safe part: {frame:?} under {zoom:?}"
-    );
-    assert_eq!(current(&mut cx, &ws), 0);
-    assert_eq!(selected(&mut cx, handle, ("rail-tick", 0usize)), Some(true));
-    cx.update_window(handle.into(), |_, window, cx| window.input("ge", cx))
-        .unwrap();
-    assert_eq!(draft(&mut cx, &ws), "half a messge", "the keyboard stayed");
-
-    // A drag along the rail shows each turn under the pointer.
-    let (from, to) = (
-        centre(bounds_of(&mut cx, handle, ("rail-tick", 0usize))),
-        centre(bounds_of(&mut cx, handle, ("rail-tick", 3usize))),
-    );
-    cx.update_window(handle.into(), |_, window, cx| window.drag(from, to, cx))
-        .unwrap();
-    render(&mut cx, handle);
-    assert_eq!(current(&mut cx, &ws), 3, "scrubbed to the fourth turn");
-    let frame = bounds_of(&mut cx, handle, ("trace-frame", 3usize));
-    assert!(frame.top() >= zoom.bottom() && frame.top() < plane.bottom());
-    cx.update(|cx| {
-        let state = ws.read(cx).trace_state();
-        assert_eq!(state.chosen(), None);
-        assert!(!state.is_panning());
-    });
-    // Panned by hand, the middle is current again.
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.pan_trace(0., -40., cx)));
-    render(&mut cx, handle);
-    cx.update(|cx| {
-        let ws = ws.read(cx);
-        let seen = ws.rail_state().seen().unwrap();
-        assert!(seen.on_screen.contains(&seen.current));
-    });
-
-    // The chat: a press goes to the turn's row, here where all of it is in
-    // view; the drag scrubs.
-    view(&mut cx, handle, &ws, View::Chat);
+    // A press goes to the turn's row, here where all of it is in view; the
+    // drag scrubs.
     click(&mut cx, handle, ("rail-tick", 1usize));
     assert_eq!(current(&mut cx, &ws), 1);
     let (from, to) = (
@@ -351,11 +293,7 @@ pub(crate) fn a_press_goes_to_its_turn_and_a_drag_scrubs(mut cx: HeadlessAppCont
         .unwrap();
     render(&mut cx, handle);
     assert_eq!(current(&mut cx, &ws), 3, "scrubbed on the chat");
-    assert_eq!(
-        draft(&mut cx, &ws),
-        "half a messge",
-        "nothing typed or taken"
-    );
+    assert_eq!(draft(&mut cx, &ws), "half a mess", "nothing typed or taken");
 
     // A session longer than the view: the list scrolls to the turn's row
     // and stops following the end; the turn stays current until the reader
@@ -387,8 +325,9 @@ pub(crate) fn a_press_goes_to_its_turn_and_a_drag_scrubs(mut cx: HeadlessAppCont
     assert_ne!(seen.current, turn, "scrolled away: the middle again");
 }
 
-/// The rail keeps clear of the pane's resize edge (which still resizes),
-/// the list's scrollbar, the zoom control and the `Follow` chip.
+/// The rail keeps clear of the pane's resize edge (which still resizes) and
+/// the list's scrollbar; on the plane there is none, and the timeline is
+/// over the plane's controls.
 pub(crate) fn it_keeps_clear_of_the_edges_and_the_controls(mut cx: HeadlessAppContext) {
     let (handle, ws) = session(&mut cx, 1440.);
     let list = bounds_of(&mut cx, handle, "transcript");
@@ -418,18 +357,14 @@ pub(crate) fn it_keeps_clear_of_the_edges_and_the_controls(mut cx: HeadlessAppCo
     })
     .unwrap();
     render(&mut cx, handle);
-    // Trace: under the zoom control, over the `Follow` chip.
+    // Trace: no rail; the timeline over the plane, the controls under it.
     view(&mut cx, handle, &ws, View::Trace);
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.pan_trace(0., 1_400., cx)));
-    render(&mut cx, handle);
-    assert!(has(&mut cx, handle, "trace-follow"));
-    let (rail, zoom, follow) = (
-        bounds_of(&mut cx, handle, "turn-rail"),
+    assert!(!has(&mut cx, handle, "turn-rail"));
+    let (strip, zoom) = (
+        bounds_of(&mut cx, handle, "timeline"),
         bounds_of(&mut cx, handle, "trace-zoom"),
-        bounds_of(&mut cx, handle, "trace-follow"),
     );
-    assert!(rail.top() > zoom.bottom(), "{rail:?} under {zoom:?}");
-    assert!(rail.bottom() < follow.top(), "{rail:?} over {follow:?}");
+    assert!(strip.bottom() <= zoom.top(), "{strip:?} over {zoom:?}");
 }
 
 /// The pointer on a tick shows its turn's caption to the rail's left,
@@ -549,70 +484,83 @@ fn pointer(
     .unwrap();
 }
 
-fn pan_x(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> f32 {
-    cx.update(|cx| ws.read(cx).trace_state().pan().unwrap().x)
-}
-
-/// A drag of the plane that crosses the rail pans all the way, with no
-/// stall over it, and leaves the rail at rest; a scrub let go over another
-/// control ends; the wheel over the rail scrolls the list and pans the
-/// plane under it.
-pub(crate) fn a_drag_across_it_pans_and_the_wheel_goes_through(mut cx: HeadlessAppContext) {
+/// The timeline moves the plane: a drag of its window pans the plane down
+/// and stops following, a press on a turn's name brings its frame's top
+/// under the controls and leaves the keyboard where it was, and a press on a
+/// bar chooses its node as a press on its card does. The wheel over the
+/// rail, on the chat, scrolls the list.
+pub(crate) fn the_timeline_moves_the_plane(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
     let (handle, ws) = session(&mut cx, 1440.);
-    view(&mut cx, handle, &ws, View::Trace);
-    let zone = bounds_of(&mut cx, handle, "turn-rail");
-    let y = zone.center().y;
-    let from = gpui_kit::point(zone.left() - px(160.), y);
-    let over = gpui_kit::point(zone.center().x, y);
-    let past = gpui_kit::point(zone.right() + px(6.), y);
-    let before = pan_x(&mut cx, &ws);
-    pointer(&mut cx, handle, Pointer::Move(false), from);
-    pointer(&mut cx, handle, Pointer::Down, from);
-    pointer(&mut cx, handle, Pointer::Move(true), over);
-    assert_eq!(
-        pan_x(&mut cx, &ws) - before,
-        (over.x - from.x).as_f32(),
-        "the pan goes on over the rail"
-    );
-    cx.update(|cx| assert!(!ws.read(cx).rail_state().is_hovered(), "at rest"));
-    assert!(!has(&mut cx, handle, "rail-caption"));
-    pointer(&mut cx, handle, Pointer::Move(true), past);
-    assert_eq!(
-        pan_x(&mut cx, &ws) - before,
-        (past.x - from.x).as_f32(),
-        "and past it"
-    );
-    pointer(&mut cx, handle, Pointer::Up, past);
-    cx.update(|cx| assert!(!ws.read(cx).trace_state().is_panning(), "let go"));
-
-    // A scrub let go over the zoom control ends.
-    let tick = bounds_of(&mut cx, handle, ("rail-tick", 1usize)).center();
-    let zoom = bounds_of(&mut cx, handle, "trace-zoom-step").center();
-    pointer(&mut cx, handle, Pointer::Move(false), tick);
-    pointer(&mut cx, handle, Pointer::Down, tick);
-    cx.update(|cx| assert!(ws.read(cx).rail_state().is_scrubbing()));
-    pointer(&mut cx, handle, Pointer::Move(true), zoom);
-    pointer(&mut cx, handle, Pointer::Up, zoom);
-    cx.update(|cx| assert!(!ws.read(cx).rail_state().is_scrubbing(), "the scrub ended"));
-
-    // The wheel over the rail pans the plane under it.
-    let before = cx.update(|cx| ws.read(cx).trace_state().pan().unwrap().y);
     cx.update_window(handle.into(), |_, window, cx| {
-        window.scroll(
-            "turn-rail",
-            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(120.))),
-            cx,
-        );
+        window.input("half a mess", cx);
     })
     .unwrap();
-    render(&mut cx, handle);
-    let after = cx.update(|cx| ws.read(cx).trace_state().pan().unwrap().y);
-    assert!(
-        (after - before).abs() > 1.,
-        "the plane panned: {before} to {after}"
-    );
+    view(&mut cx, handle, &ws, View::Trace);
+    cx.update(|cx| assert!(ws.read(cx).trace_state().is_following()));
 
-    // And on the chat it scrolls the list.
+    // A press on the first turn's name: its frame comes into view.
+    click(&mut cx, handle, ("timeline-turn", 0usize));
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        let state = ws.trace_state();
+        assert!(!state.is_following(), "it stopped following");
+        assert_eq!(state.chosen(), None, "no node chosen");
+        assert!(!ws.pane_open());
+    });
+    render(&mut cx, handle);
+    let (frame, plane, zoom) = (
+        bounds_of(&mut cx, handle, ("trace-frame", 0usize)),
+        bounds_of(&mut cx, handle, "trace-plane"),
+        bounds_of(&mut cx, handle, "trace-zoom"),
+    );
+    assert!(
+        frame.top() >= zoom.bottom() && frame.top() < plane.top() + px(80.),
+        "its top in the safe part: {frame:?} under {zoom:?}"
+    );
+    cx.update_window(handle.into(), |_, window, cx| window.input("ge", cx))
+        .unwrap();
+    assert_eq!(draft(&mut cx, &ws), "half a messge", "the keyboard stayed");
+
+    // A drag of the window to the right: the plane goes down the session.
+    let pan_y =
+        |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).trace_state().pan().unwrap().y);
+    let before = pan_y(&mut cx);
+    let window = bounds_of(&mut cx, handle, "timeline-window");
+    let from = gpui_kit::point(window.left() + px(2.), window.center().y);
+    let to = gpui_kit::point(from.x + px(240.), from.y);
+    pointer(&mut cx, handle, Pointer::Move(false), from);
+    pointer(&mut cx, handle, Pointer::Down, from);
+    pointer(&mut cx, handle, Pointer::Move(true), to);
+    pointer(&mut cx, handle, Pointer::Up, to);
+    let after = pan_y(&mut cx);
+    assert!(
+        after < before - 50.,
+        "the plane went down: {before} to {after}"
+    );
+    let moved = bounds_of(&mut cx, handle, "timeline-window");
+    assert!(moved.left() > window.left(), "{window:?} to {moved:?}");
+    cx.update(|cx| assert!(!ws.read(cx).trace_state().is_following()));
+
+    // A press on the failed turn's request chooses it.
+    let (id, began) = cx.update(|cx| {
+        let turn = ws.read(cx).trace_state().turns()[2].clone();
+        let bar = turn
+            .lanes()
+            .bars
+            .into_iter()
+            .find(|bar| bar.track == agent::turn::trace::Track::Model)
+            .expect("a model bar");
+        (bar.node, bar.began_ms)
+    });
+    click(&mut cx, handle, format!("timeline-bar-{}-{began}", id.0));
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_eq!(ws.trace_state().chosen(), Some(id), "the bar's node chosen");
+        assert!(ws.pane_open(), "and opened beside the plane");
+    });
+
+    // And on the chat the wheel over the rail scrolls the list.
     let (handle, ws) = long_session(&mut cx);
     let list = cx.update(|cx| ws.read(cx).transcript.list().clone());
     let before = cx.update(|cx| list.read(cx).spot());

@@ -115,8 +115,8 @@ pub(super) fn caption(
         Some((seen, h)) if seen == target => h,
         _ => estimate(&said, m, t),
     };
-    // Clear of the controls at the top and of the turn rail at the right.
-    let safe = geometry::Safe::of(m, drawn.turns.len() >= super::super::rail::LEAST);
+    // Clear of the controls at the top.
+    let safe = geometry::Safe::of(m, false);
     let at = geometry::caption_at(on_screen, m.caption_w, h, view, safe);
     let measure = ws.trace.caption_h.clone();
     let card = card_look(v_flex(), t)

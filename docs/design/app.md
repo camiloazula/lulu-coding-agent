@@ -712,12 +712,11 @@ by default.
   function of the turn's time (`run_line::band_at`), and it is painted as four
   two-stop gradients (`Tokens::running_band`). The red goes out by one timer
   set for its end, none on a held clock (`views/run_line.rs`).
-- **The turn rail.** At the centre column's right edge, in the content's
-  height (the transcript on Chat, the plane on Trace), a session of two turns
-  or more has a quiet column of short ticks, one a turn in order from the
-  top (`views/rail.rs`). It is the column's, not a view's: both views mount it
-  in the same place, so it does not move when the switch is flipped, and it
-  never moves anything. At rest it is the ticks alone, 2 px with round ends,
+- **The turn rail.** At the conversation's right edge, in the transcript's
+  height, a session of two turns or more has a quiet column of short ticks,
+  one a turn in order from the top (`views/rail.rs`). It is the
+  conversation's: the Trace view has its timeline in its place (§16), which
+  shows the session by time. The rail never moves anything. At rest it is the ticks alone, 2 px with round ends,
   their right ends aligned, centred down the content: 14 px long and 16 px
   apart at the default text size, every size from the type and space scales.
   The turn at the middle of what is on screen is the current one, its tick
@@ -739,7 +738,7 @@ by default.
   of the list's scrollbar and the pane's resize edge (the ground's right edge
   is the scrollbar's 16 px and 4 px in from the column's), and of a control's
   row at the content's top and foot (12 px, a control's height and 8 px):
-  the plane's zoom control and Fit, its `Follow` chip, the list's `Latest`.
+  the list's `Latest`.
   At rest the part that hears the pointer is the current tick and 4 px
   before it, inside the transcript's gutter (§15). Under the pointer the
   rail has a ground (`surface` in a `line` border, 8 px round), every tick
@@ -752,20 +751,18 @@ by default.
   colour (`failed` in `err`, `waiting on you` in `warn`), over the first line
   of your message, each one line cut with `…`; it is held inside the column
   and between those rows. Hover snaps. The current turn's tick never fades.
-  A drag that did not begin on the rail (a pan of the plane, the pane's
+  A drag that did not begin on the rail (the pane's
   edge) goes on over it as if it were not there, and the rail shows no hover
   for it; a release anywhere ends a drag of the rail, and the rail is at
   rest again whenever it comes back after the pane or the room had the
   column. A press on a tick goes to its
-  turn: on Trace the plane brings the turn's frame into view, its top under
-  the controls; on Chat the list scrolls to the turn's first row, folded or
-  open as it is. Either stops following, and the turn gone to stays the
+  turn: the list scrolls to the turn's first row, folded or
+  open as it is. It stops following, and the turn gone to stays the
   current one until the view moves. A drag along the rail, and past it while
   the press is held, shows each turn as it comes under the pointer. A press on
-  the rail never pans the plane, chooses a node, moves the window or takes
-  the keyboard; it adds no key (the arrows at Far walk turns), and the wheel
-  over it still scrolls what is under it. Which turn is current is read from
-  the plane's frames (`TraceState::rail_seen`, the frame at the middle) or
+  the rail never moves the window or takes
+  the keyboard; it adds no key, and the wheel
+  over it still scrolls the list. Which turn is current is read
   from the list's place and the heights it measured, never by measuring a
   row (`TranscriptState::rail_seen`).
 - **Sidebar** (260 px, or as dragged, `sunk`, `⌘B` hides it): its right edge
@@ -2513,14 +2510,14 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 | File viewer, expanded | `app-file-viewer-expanded-dark.png`, `app-file-viewer-expanded-light.png` | 1440 × 820 | The File viewer board after Expand Side Panel: the pane in the session's place, beside the sidebar, the transcript and the composer out of sight, and Show session (an icon, its name in the tooltip) before the strip's Hide Side Panel |
 | Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
 | Done, large text | `app-done-large-dark.png`, `app-done-large-light.png` | 1100 × 900 | The Done board at 17 px, the largest size: the same finished turn with its thumbnail, steps, answer and footer, the rows grown with the text |
-| Trace, done | `app-trace-done-dark.png`, `app-trace-done-light.png` | 1440 × 1100 | The Trace view (§16) on a session resumed from disk with a turn after it, the board as tall as the session: the quiet row saying its saved turn has no record of its steps (`present::UNRECORDED`), the saved turn's frame of your message and the answer, then `Turn 2 · 2.7s · 9.8k → 142` with You, the conversation's first Prompt node (`Initial system prompt`, its tokens and `5 tools`), the request (its text cut with `…`, its tokens in `muted`, `2.7s` at its right end), its thought (`Thinking` and its first line) and Done, joined by edges at their ports, each frame's title inside it at its top left; the switch on Trace in the strip, and `Fit turn` and the zoom control on Near in one row at the top right |
+| Trace, done | `app-trace-done-dark.png`, `app-trace-done-light.png` | 1440 × 1180 | The Trace view (§16) on a session resumed from disk with a turn after it, the board as tall as the session, the timeline over it (a dashed block for the saved turn, then the second turn's block): the quiet row saying its saved turn has no record of its steps (`present::UNRECORDED`), the saved turn's frame of your message and the answer, then `Turn 2 · 2.7s · 9.8k → 142` with You, the conversation's first Prompt node (`Initial system prompt`, its tokens and `5 tools`), the request (its text cut with `…`, its tokens in `muted`, `2.7s` at its right end), its thought (`Thinking` and its first line) and Done, joined by edges at their ports, each frame's title inside it at its top left; the switch on Trace in the strip, and `Fit turn` and the zoom control on Near in one row at the top right |
 | Trace, fan | `app-trace-fan-dark.png`, `app-trace-fan-light.png` | 1100 × 900 | A request that wrote no text, `Called 3 tools`, whose reply made three calls side by side, centred on the spine (Read with its path cut from the left, Search, Run, each with its kind's tile), the run's wait of `3.1s` on the edge into it, the next request joining the three, and the run chosen with a click in a narrow window: its border and ports in its kind's colour, the edges touching it brighter, the pane not opened, and its caption beside it (shown at once by a click where the pane would take the plane's place); the plane's `Search nodes` field at its top left, as on every Trace board |
 | Trace, crowded | `app-trace-crowded-dark.png`, `app-trace-crowded-light.png` | 1440 × 900 | One long turn: six reads folded into `Read · 6 files` on the spine, a slow hook as a quiet chip aside that row, two edits with long paths cut from the left, their file names whole, and a run that failed (the circled cross at its right end, the `err` edge down its left side, `exit 101`), the plane opened on the turn's top with its foot under the composer; one turn, so no turn rail |
 | Trace, running | `app-trace-running-dark.png`, `app-trace-running-light.png` | 1440 × 900 | A turn that runs: `Turn 1 · running`, a read done and a run going on beside it, the ring at the run's right end, the `accent` edge down its left side and the dashed `accent` edge into it; under the plane the live line with Stop, as under the transcript |
 | Trace, switch | `app-trace-switch-dark.png`, `app-trace-switch-light.png` | 1440 × 900 | A finished turn on the chat: the strip's switch with Chat in use (on `raised`, its icon in `accent`) and the pointer on Trace, its tooltip `Trace`, the name alone (§7) |
 | Trace, Mid | `app-trace-mid-dark.png`, `app-trace-mid-light.png` | 1440 × 900 | The zoom control's `−` and then Fit on a turn of each shape Mid is for: every node a chip of its tile and its word, a fan of three side by side, the wait on the edge into the run the glyph alone, six reads one `Read` chip, the run that failed with its `err` edge, the whole turn in the middle of the view and the control saying `Mid` |
 | Trace, Far | `app-trace-far-dark.png`, `app-trace-far-light.png` | 1440 × 900 | The keys `-` twice on a session of a saved turn, two that ended and one that runs: the quiet row, then each turn a block of four lanes, the saved one a mark and one bar, a request's two tones, a failed run's bar in `err`, the running run's in `accent`, and the third turn chosen with a click, its border `accent` (the click opened the turn's facts in the pane, and `esc` closed it again) |
-| Trace, Follow | `app-trace-follow-dark.png`, `app-trace-follow-light.png` | 1440 × 900 | A turn that runs with the plane moved up to the session's top, away from the newest node: the `Follow` chip at the plane's foot, the turn rail over it with the first (saved) turn current and the fourth, running, in `accent` |
+| Trace, Follow | `app-trace-follow-dark.png`, `app-trace-follow-light.png` | 1440 × 900 | A turn that runs with the plane moved up to the session's top, away from the newest node: the `Follow` chip at the plane's foot, and the timeline at the top with its window over the saved turn's foot and the second turn, whose name is in `text`, and the fourth's name, running, in `accent` |
 | Trace, Mid large | `app-trace-mid-large-dark.png`, `app-trace-mid-large-light.png` | 1440 × 900 | The Mid board at the largest text size (17 px): every chip 34 px high, its tile and its word whole in its nine letters of width, the fan, the wait's glyph and the fold as at the default size |
 | Trace, call | `app-trace-call-dark.png`, `app-trace-call-light.png` | 1440 × 900 | The fan's run chosen with a click at full width: the pane beside the plane on its step, the run whole in the narrowed plane, and over the step its facts block, the `Run` tile and word, `Done`, when it started by the clock, `40ms`, `Waited on you 3.1s, allowed` in `warn` and `Request 1` (§14) |
 | Trace, request | `app-trace-request-dark.png`, `app-trace-request-light.png` | 1440 × 1000 | The request that wrote no text chosen: its page in the Steps tab, `Model Called 3 tools` and `3 of 10 · turn 1` on the rule, its facts two to a row (the model on a row of its own, `Answered`, when it started, `1.9s`, its tokens in and out, `72%` read from the cache, its first token, its thought, `Tool calls`), then `Sent with this request` (its system prompt, tools and context each `changed here` in `chip_paste`, its reasoning, max tokens, tool choice and the memory's block at its end), its Reply and Context for this request tabs on Reply, and `Calls it made`, a row a call with its tile, word, title and size |
@@ -2539,10 +2536,10 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 | Trace, facts narrow | `app-trace-facts-narrow-dark.png`, `app-trace-facts-narrow-light.png` | 1440 × 900 | A request to a model whose id is `mlx-community/Qwen3-30B-A3B-4bit`, its page in a 320 px pane at the largest text size (17 px): its facts one to a row, the name column as wide as its longest name, every other value whole, and the id, one word wider than the row, broken where it must be (here at its `/`), inside the pane |
 | Trace, recorded | `app-trace-recorded-dark.png`, `app-trace-recorded-light.png` | 1440 × 1500 | A session an earlier launch saved, opened as the sidebar opens it, on the Trace view: its first turn, saved before the record was kept, a frame of your message and the answer under the quiet row saying `present::UNRECORDED`, over it alone; its second drawn whole from its record as it ran, the Shed board's turn with its `Shed 2 old t…` chip aside its request's row (§13, §16) |
 | Chat, recorded | `app-chat-recorded-dark.png`, `app-chat-recorded-light.png` | 1440 × 1000 | The same session in the conversation: the quiet row before the first turn, folded, its fold row leaving empty the place of the steps and the time; the recorded turn, the last, open on its two `Run` step rows with their times, its answer and its footer, as a turn this launch ran is (§13, §15) |
-| Turn rail, Trace | `app-rail-trace-dark.png`, `app-rail-trace-light.png` | 1440 × 900 | Five turns on the plane (two done, one failed, one done, one running): the turn rail at the plane's right edge, centred down it, the ticks 16 px apart with their right ends aligned, the first two in `hint`, the failed third in `err`, the fourth (its frame's foot in view) in `muted`, and the running fifth, current, longer and in `accent` (§7) |
-| Turn rail, caption | `app-rail-caption-dark.png`, `app-rail-caption-light.png` | 1440 × 900 | The same plane with the pointer on the third tick: the rail's ground on `surface` in a `line` border, every tick grown, and to its left the caption level with the tick, `Turn 3 · 1.2s` in `muted` and `failed` in `err` over your message cut with `…` (§7) |
+| Trace, timeline | `app-trace-timeline-dark.png`, `app-trace-timeline-light.png` | 1440 × 900 | Five turns on the plane (two done, one failed, one done, one running) and no turn rail: the timeline across the top, its three lanes named at the left, each turn a block as wide as its share of the time (the third, short, its number alone), the second turn's failed run a bar in `err`, the running fifth's call in `accent` and its name in `accent`, and the window over the fifth turn, where the plane opens (§16) |
+| Turn rail, caption | `app-rail-caption-dark.png`, `app-rail-caption-light.png` | 1440 × 900 | The same session on the conversation with the pointer on the third tick: the rail's ground on `surface` in a `line` border, every tick grown, and to its left the caption level with the tick, `Turn 3 · 1.2s` in `muted` and `failed` in `err` over your message cut with `…` (§7) |
 | Turn rail, Chat | `app-rail-chat-dark.png`, `app-rail-chat-light.png` | 1440 × 900 | The same session on the conversation: the rail in the same place, left of the list's scrollbar, every turn on screen, the last current (§7, §15) |
-| Turn rail, long | `app-rail-long-dark.png`, `app-rail-long-light.png` | 1440 × 900 | A hundred and forty short turns on the plane after a press went to the seventy-first, its frame's top under the controls: a window of forty-one ticks at their 6 px floor round it, the current one in the window's middle, both ends fading over three ticks, the turns on screen under it in `muted` (§7) |
+| Turn rail, long | `app-rail-long-dark.png`, `app-rail-long-light.png` | 1440 × 900 | A hundred and forty short turns on the conversation after a press went to the seventy-first, its first row at the list's top: a window of forty-one ticks at their 6 px floor round it, the current one in the window's middle, both ends fading over three ticks, the turns on screen under it in `muted` (§7) |
 | Running line, running | `app-line-running-dark.png`, `app-line-running-light.png` | 1100 × 900 | A turn reading on a held clock: the running line still, full width over the centre column along the strip's rule, 2 px of one colour (`accent` mixed at 45 % onto `bg`); the sidebar's rule plain |
 | Running line, waiting | `app-line-waiting-dark.png`, `app-line-waiting-light.png` | 1440 × 900 | A question on an edit with the pane open beside the column: the line full width in `warn` from the sidebar's edge to the pane's, the pane's rule plain |
 | Running line, failed | `app-line-failed-dark.png`, `app-line-failed-light.png` | 1100 × 900 | A turn that failed, under Trace: the line full width in `err`, as it shows for 5 s |
@@ -3620,15 +3617,56 @@ only places and draws them (`views/trace/`).
 - **The safe part.** Content is placed clear of what is drawn over the
   plane: the one row of its controls at the top (the `Search nodes` field at
   the left, `Fit turn` and the zoom control at the right: 12 px, a control's
-  height and 8 px)
-  and, when the turn rail is drawn, the rail's room at the right (its
-  20 px from the edge, its 48 px ground under the pointer and 8 px more:
-  76 px at the default text size, `rail::Metrics::room`) (`geometry::Safe`). Opening the view, showing a turn (a search hit
-  opened, a press on the rail), Fit, and keeping the node chosen in view (after a click,
+  height and 8 px) (`geometry::Safe`). Opening the view, showing a turn (a search hit
+  opened, a press on a turn's name on the timeline), Fit, and keeping the node chosen in view (after a click,
   an arrow, a search hit, a step of zoom, the pane opening or closing beside
   the plane) all place within it, so a frame's top, border and title are
-  under the controls, never under the field, and the node chosen is whole and
-  clear of the rail. A pan by hand goes where the reader takes it.
+  under the controls, never under the field, and the node chosen is whole. A
+  pan by hand goes where the reader takes it.
+- **The timeline** (`views/trace/timeline.rs`). A session of two turns or
+  more has a strip across the view's top, over the plane and its controls,
+  in the place the conversation has its turn rail (§7): the session by time,
+  and how the plane is browsed by it. It is three lanes, `Model`, `Tools`
+  and `Waiting`, 8 px high and 4 px apart, each named in `Meta` `hint` at its
+  left (as wide as the Far step's lane names), under a row of the turns'
+  names, on `bg` with a `line` rule under it. Your message has no lane: it is
+  where a turn's block begins. Every turn is a block along the lanes as wide
+  as its share of the time the session's turns ran, the time between turns
+  not drawn (6 px stand for it, less on a session of many); a turn is never
+  narrower than 28 px, so it stays a place to press, and one saved without a
+  clock is a 12 px dashed block in `hint`; a session too long for those sizes
+  gets less of each and still fits. A lane's ground in a block is `raised`,
+  and its bars are the Far step's (`TraceTurn::lanes`, `views/trace/lanes.rs`):
+  a request in two tones split where it began to write, a call in
+  `tag_path`, `accent` while it runs, `err` once it failed or was denied, a
+  wait in `warn`, a nudge or the machinery a 2 px mark. Bars that would land
+  on the same pixels in the same tone are one, so a long session is as many
+  elements as the strip is wide. A turn's name is `Turn 3 · 48s`
+  (`running` for its time while it runs, a saved turn's number alone), its
+  number alone under 64 px; the turn at the middle of the plane's view is in
+  `text`, a running one in `accent`, the rest `muted`. A search hit is a 2 px
+  `warn` tick over its bar, and the node chosen's bars have a 1 px `text`
+  border.
+  - **The window** marks the part of the plane in view, from its top under
+    the controls to its foot: a 1 px `text` border, 4 px round, on `raised`,
+    3 px over and under the lanes, never narrower than 6 px. The plane and
+    the strip are joined row by row (`timeline::Map`): each frame's top is
+    its block's start and its foot its block's end, and each row of cards
+    (and each wait's chip) is the time its nodes ran, from the first to begin
+    to the last to end; between two of those points each is read from the
+    other along the line through them. At Far, where no card is drawn, the
+    frames alone join them.
+  - **The pointer.** A drag of the window pans the plane down the session and
+    stops following, and goes on over the plane while it is held; a press on
+    the track away from the window takes the plane there (the window centred
+    on it) and the drag goes on from the window's middle; both give the plane
+    the keyboard. A press on a bar chooses its node as a click on its card
+    does (the pane opens on it beside the plane, and the plane brings it into
+    view). A press on a turn's name brings its frame's top under the
+    controls, stops following and leaves the keyboard where it was. The
+    pointer resting on a bar shows a tooltip, the node's caption in words
+    (`Run · cargo test -p lulu`, then its facts), the plane's caption being
+    for a node in view.
 - **The layout** is the reducer's cells: a row for each step in time (the
   card's height and 48 px for the edge to curve through), the spine down the
   middle for your message, each request and the end, a reply's calls in the
@@ -3766,8 +3804,8 @@ only places and draws them (`views/trace/`).
   by a press on the plane, its arrows, `enter`, a search hit, a row of the
   conversation or of a page, and the pane's previous and next: the plane
   chooses the card drawn for the stop and brings it into the safe part, and
-  the turn rail marks its turn once the pane's previous and next or the
-  plane's arrows have gone to it. A stop with no card of its own (a call in
+  the timeline names its turn in `text` once the plane has brought it to
+  the middle of the view. A stop with no card of its own (a call in
   its fold, a thought's piece carried on into the next request) has its card
   chosen and the caption beside it names the stop itself, so the reader
   sees which part of the card the pane is on. A step opened on the chat is
@@ -3925,7 +3963,7 @@ only places and draws them (`views/trace/`).
   end. Their tooltips name them (`Zoom out`, `Zoom in`), never a key. Fit
   takes the turn of the node chosen (or the turn chosen at Far, else the turn
   at the middle of the view) to Near when its whole frame fits the view less
-  the rail's room at each side, else to Mid, fitting or not (Far draws
+  76 px at each side (`geometry::fit_room`), else to Mid, fitting or not (Far draws
   no node, so Fit never goes there), and puts it in the middle of the view, or
   its top in view when it is taller. A press on the control is never a press
   on the plane.
@@ -3940,7 +3978,8 @@ only places and draws them (`views/trace/`).
   control) gives it the keyboard (its own key context, `Trace`), except while
   a question waits: the question card keeps the keyboard, so its letters
   still answer, and the press still pans, chooses and steps. A press on the
-  turn rail leaves the keyboard where it was.
+  timeline's track gives the plane the keyboard too; a press on a turn's
+  name there leaves the keyboard where it was.
   With the keyboard, `=` (or `+`) is a step nearer, `-` a step farther, `0`
   is Fit, `/` is the search (above), and `⌘=`, `⌘−` and `⌘0` stay the
   window's text size (a key with `⌘`, `⌃` or `⌥` is never the plane's).
@@ -3968,15 +4007,13 @@ only places and draws them (`views/trace/`).
   raises the others' to `hint`). A double click on it,
   or `enter` with it chosen, is Fit on that turn. A node chosen before going
   to Far stays chosen, and its turn's block is the one marked.
-- **The turn rail** (§7) sits at the plane's right edge, where the
-  conversation has it: the turn whose frame holds the middle of the view is current (the frame there, or
-  the nearer across a gap: `Plane::frame_at`, as the zoom's anchor finds it),
-  every frame the view meets is a turn on screen, and a press on a tick
-  brings that turn's frame into view, its top under the controls, as a
-  search hit does, and the plane stops following. It is drawn at every zoom
-  step. The rail, the zoom control and the `Follow` chip cover what is under
-  them: a card there neither shows the pointer nor takes a press, and the
-  wheel still reaches the plane.
+- **No turn rail.** The timeline (above) takes its place on the plane: the
+  turn whose frame holds the middle of the view is the one it names in
+  `text` (the frame there, or the nearer across a gap: `Plane::frame_at`, as
+  the zoom's anchor finds it), and it is drawn at every zoom step. The zoom
+  control and the `Follow` chip cover what is under them: a card there
+  neither shows the pointer nor takes a press, and the wheel still reaches
+  the plane.
 - **What it costs.** Only the Trace view reads the whole trace; the transcript
   pays nothing for it, and a session on the chat with the pane on a step reads
   the one turn of that step for its facts (once, when the turn has ended). A turn that ended is read once
@@ -3995,8 +4032,9 @@ only places and draws them (`views/trace/`).
   (`forty_turns_idle`) and with a forty-first running
   (`a_running_turn_after_forty`): each checks that the cards built are the
   ones on screen, a few dozen at most, and that a frame stays under a
-  ceiling, the turn rail drawn with it (its turns are summed up once each
-  turn that ended, and a frame places a tick a turn shown). Its tests (`reading_a_node`) open each kind from the plane, walk
+  ceiling, the timeline drawn with it (a turn's lanes are read again only
+  when the turn changed, and bars that land on the same pixels are drawn
+  once). Its tests (`reading_a_node`) open each kind from the plane, walk
   the keys, the ladder of `esc` and the search, and show the caption after a
   rest. `one_walk_one_selection` and `every_way_in_keeps_one_selection`
   (`-- walk` runs them alone) check that the pane's stop and the plane's
