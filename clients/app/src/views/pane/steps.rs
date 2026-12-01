@@ -66,7 +66,10 @@ pub(super) fn tab(
     let place = shown.map_or_else(String::new, |(turn, key)| ws.place_of(&key, Some(turn)));
     let width = ws.pane_room(window);
     let Workspace {
-        transcript, pane, ..
+        transcript,
+        pane,
+        conversation,
+        ..
     } = ws;
     let steps = transcript.steps();
     let count = steps.len();
@@ -85,7 +88,11 @@ pub(super) fn tab(
     // A running command that printed more while the reader was at the end of
     // what it had printed: the tab goes on showing the end.
     let following = block.is_running_step() && at_end(&pane.scroll, t.size);
-    if refresh(pane, key, block, t, cx) && following {
+    // A turn read back from its record says what the record did not keep.
+    let not_kept = key
+        .step_ref()
+        .and_then(|step| conversation.transcript().not_kept(&step).cloned());
+    if refresh(pane, key, block, not_kept.as_ref(), t, cx) && following {
         pane.scroll.scroll_to_bottom();
     }
     if pane.drawn.is_none() {
@@ -246,7 +253,14 @@ fn printed(block: &Block) -> Option<(bool, usize, bool)> {
 /// Draw `block` again if it is not what the pane drew last: another step, a
 /// step that settled or printed more, a theme that changed. Says whether it
 /// did.
-fn refresh(pane: &mut Pane, key: &StepKey, block: &Block, t: &Tokens, cx: &App) -> bool {
+fn refresh(
+    pane: &mut Pane,
+    key: &StepKey,
+    block: &Block,
+    not_kept: Option<&agent::turn::trace::NotKept>,
+    t: &Tokens,
+    cx: &App,
+) -> bool {
     let id = std::ptr::from_ref(block).addr();
     let progress = printed(block);
     let same = pane.drawn.as_ref().is_some_and(|drawn| {
@@ -270,7 +284,7 @@ fn refresh(pane: &mut Pane, key: &StepKey, block: &Block, t: &Tokens, cx: &App) 
         block: id,
         progress,
         dark: t.dark,
-        lines: Rc::new(content.lines()),
+        lines: Rc::new(kept_lines(content.lines(), not_kept)),
         diff,
         tab: None,
     });
@@ -449,6 +463,26 @@ fn marks_in(
             (start..end, style)
         })
         .collect()
+}
+
+/// `lines`, then what the record of a turn read back did not keep of the
+/// step, each in a hint under a blank row.
+fn kept_lines(
+    mut lines: Vec<detail::Row>,
+    not_kept: Option<&agent::turn::trace::NotKept>,
+) -> Vec<detail::Row> {
+    let said = not_kept.map(detail::not_kept).unwrap_or_default();
+    if !said.is_empty() {
+        lines.push(detail::Row {
+            text: String::new(),
+            tone: Tone::Hint,
+        });
+        lines.extend(said.into_iter().map(|piece| detail::Row {
+            text: piece.text,
+            tone: piece.tone,
+        }));
+    }
+    lines
 }
 
 #[cfg(test)]

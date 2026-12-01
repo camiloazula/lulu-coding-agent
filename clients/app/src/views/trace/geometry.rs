@@ -379,7 +379,9 @@ pub struct Shown {
     pub edges: Vec<usize>,
     pub waits: Vec<usize>,
     pub asides: Vec<usize>,
-    pub notice: bool,
+    /// The quiet rows over saved turns with no record, by their place in
+    /// [`Plane::notices`].
+    pub notices: Vec<usize>,
 }
 
 /// A node drawn as a card.
@@ -442,9 +444,12 @@ pub struct Plane {
     pub edges: Vec<EdgePlace>,
     pub waits: Vec<ChipPlace>,
     pub asides: Vec<ChipPlace>,
-    /// The quiet row over the first saved turn (`present::SAVED_KEEPS`).
-    pub notice: Option<Rect>,
-    /// What the plane holds, every frame and the notice: what a pan keeps in
+    /// The quiet row over each run of saved turns that have no record of
+    /// their steps (`present::UNRECORDED`).
+    pub notices: Vec<Rect>,
+    /// The last turn pushed was such a turn: the next one continues its run.
+    pub last_saved: bool,
+    /// What the plane holds, every frame and the notices: what a pan keeps in
     /// view.
     pub bounds: Rect,
     /// Where each node drawn is, by its id: a card, or in a wait's chip.
@@ -506,7 +511,9 @@ impl Plane {
     pub fn shown(&self, view: Rect, margin: f32) -> Shown {
         let view = view.grown(margin);
         let mut shown = Shown {
-            notice: self.notice.is_some_and(|notice| notice.meets(&view)),
+            notices: (0..self.notices.len())
+                .filter(|at| self.notices[*at].meets(&view))
+                .collect(),
             ..Shown::default()
         };
         let first = self
@@ -635,12 +642,14 @@ impl Plane {
             .last()
             .map_or(0., |frame| frame.rect.bottom() + m.frame_gap);
         // The bounds hold nothing yet on a plane of nothing.
-        let mut fresh = self.frames.is_empty() && self.notice.is_none();
+        let mut fresh = self.frames.is_empty() && self.notices.is_empty();
         let mut grow = |rect: Rect, bounds: &mut Rect| {
             *bounds = if fresh { rect } else { bounds.union(&rect) };
             fresh = false;
         };
-        if saved && self.notice.is_none() {
+        let opens_run = saved && !self.last_saved;
+        self.last_saved = saved;
+        if opens_run {
             let width = m.notice_w;
             let rect = Rect {
                 x: -width / 2.,
@@ -648,7 +657,7 @@ impl Plane {
                 w: width,
                 h: m.notice_h,
             };
-            self.notice = Some(rect);
+            self.notices.push(rect);
             grow(rect, &mut self.bounds);
             y += m.notice_h + space::S;
         }
@@ -1833,7 +1842,8 @@ mod tests {
         let trace = of(vec![saved(1), saved(2), live]);
         let m = m();
         let plane = lay_out(&trace, &m);
-        let notice = plane.notice.expect("the saved row");
+        assert_eq!(plane.notices.len(), 1, "one row over a run of saved turns");
+        let notice = plane.notices[0];
         let frames: Vec<Rect> = plane.frames.iter().map(|frame| frame.rect).collect();
         assert_eq!(frames.len(), 3);
         assert!(notice.bottom() <= frames[0].y, "over the first saved turn");
@@ -1844,7 +1854,11 @@ mod tests {
         assert_eq!(plane.bounds.bottom(), frames[2].bottom());
         // A turn of one card is one row tall.
         assert_eq!(frames[2].h, m.frame_top + m.node_h + m.frame_pad);
-        assert!(lay_out(&of(vec![turn(vec![], &[])]), &m).notice.is_none());
+        assert!(lay_out(&of(vec![turn(vec![], &[])]), &m).notices.is_empty());
+        // A saved turn after a recorded one opens a run of its own.
+        let live = turn(vec![node(98, NodeKind::You, 0, Lane::Spine)], &[]);
+        let again = lay_out(&of(vec![saved(1), live, saved(3)]), &m);
+        assert_eq!(again.notices.len(), 2);
     }
 
     /// A hook stands aside its row, right of the row's cards, inside the

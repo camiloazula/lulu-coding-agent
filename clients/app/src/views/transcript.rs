@@ -596,7 +596,7 @@ fn row_view(p: &Paint, ix: usize, row: &Row, cx: &mut App) -> AnyElement {
         Place::Saved => prose::notice(
             Glyph::Notice,
             &p.t,
-            agent::present::SAVED_KEEPS.to_string(),
+            agent::present::UNRECORDED.to_string(),
             ix,
         ),
         Place::Folded(at) => turn::folded(p, ix, at, &p.frame.turns[at]),

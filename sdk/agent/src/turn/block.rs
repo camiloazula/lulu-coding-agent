@@ -7,7 +7,8 @@ use serde_json::Value;
 use crate::TurnIncomplete;
 
 /// Where a step stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ToolStatus {
     /// Started, no result yet.
     Running,
@@ -48,7 +49,8 @@ impl Unfinished {
 /// Where a failed turn failed: the run or its server running out of memory
 /// (both worth running again), or the session layer around it (it would fail
 /// the same way).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Failure {
     Run,
     OutOfMemory,

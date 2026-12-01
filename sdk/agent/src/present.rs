@@ -1113,13 +1113,39 @@ pub const CONVERSATION_CLEARED: &str = "Conversation cleared.";
 /// What `/clear` says when the agent was not there to reset.
 pub const CLEARED_AGENT_GONE: &str = "The local view was cleared, but the agent is unavailable.";
 
-/// What a frontend that opens a saved session says about what it shows of it,
-/// once: above the replayed turns in the app, the notice a load leaves in the
-/// TUI and over ACP (`docs/design/sessions.md`). The steps are not gone (the
-/// session's journal and spilled output stay on disk and the model can look
-/// them up), only not shown.
-pub const SAVED_KEEPS: &str =
-    "A saved session shows your messages and its answers, not the steps behind them.";
+/// What the TUI and an editor say, once, of a saved session they open: the
+/// notice a load leaves in the TUI, the first message ACP replays
+/// (`docs/design/sessions.md`). Neither draws the steps of an earlier turn;
+/// the steps are not gone (the session keeps a record of what each turn
+/// did, the app draws it, and the model can look up the journal), only not
+/// shown here.
+pub const SAVED_KEEPS: &str = "The steps of earlier turns are not shown here.";
+
+/// What the app says, once over each run of saved turns that have no record
+/// of what they did (saved before the record was kept, or let go past its
+/// bound): they are your messages and the answers alone.
+pub const UNRECORDED: &str =
+    "Saved without a record of their steps: these turns show your messages and the answers only.";
+
+/// What a step's page says of a turn read back from its record where the
+/// record did not keep the rest of a text: a saved turn keeps the first
+/// lines of a thought, a draft and a text.
+pub const TEXT_NOT_KEPT: &str = "Not kept: a saved turn keeps the first lines of this.";
+
+/// What it says where the record did not keep a call's arguments (past
+/// 2 KB).
+pub const ARGS_NOT_KEPT: &str = "Its arguments were not kept: a saved turn keeps them up to 2 KB.";
+
+/// What it says where the record did not keep the rest of a call's output
+/// (an edit's diff included: the Changes tab shows what a session wrote).
+pub const OUTPUT_NOT_KEPT: &str =
+    "The rest of its output was not kept: a saved turn keeps the first lines of each text.";
+
+/// Where a call's whole output was saved, as a page of a saved turn says it.
+#[must_use]
+pub fn output_saved_at(path: &str) -> String {
+    format!("Its whole output was saved to {path}.")
+}
 
 /// What the TUI says once a saved session is loaded.
 #[must_use]

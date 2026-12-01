@@ -8,6 +8,7 @@
 //! activity, and the streamed answer live. This layer adds event translation
 //! and the inline route's approval policy: a run that defers is an error here.
 
+use super::record::{EventOut, EventSink};
 use std::sync::Arc;
 
 use crate::{
@@ -33,8 +34,9 @@ pub(crate) struct AgentTurn {
 impl AgentTurn {
     pub(crate) async fn run(
         self,
-        event_tx: mpsc::Sender<AgentEvent>,
+        event_tx: impl Into<EventSink>,
     ) -> Result<SettledTurn, TurnError> {
+        let event_tx: EventSink = event_tx.into();
         // The run loop emits `RunEvent<String>`; a forwarding future
         // translates those into `AgentEvent`s (filtering leaked
         // reasoning/tool meta-tags out of the streamed text). `run_turn`
@@ -72,10 +74,7 @@ impl AgentTurn {
 /// usage, and the streamed answer. `FinalOutput` / `Done` / `Error` are not
 /// forwarded — they are consumed by `run_with_events`'s return value (the
 /// assembled output, the usage, and any error).
-async fn forward_agent_events(
-    mut rx: mpsc::Receiver<RunEvent<String>>,
-    tx: mpsc::Sender<AgentEvent>,
-) {
+async fn forward_agent_events(mut rx: mpsc::Receiver<RunEvent<String>>, tx: impl EventOut) {
     // Weak local models sometimes leak `<thinking>` / `</thinking>` / tool-call
     // markers as raw text; strip them from what reaches the screen.
     let mut filter = ShownText::new();
@@ -393,7 +392,7 @@ impl ShownText {
 }
 
 /// Send whatever text `filter` still holds back.
-async fn flush_text(filter: &mut ShownText, tx: &mpsc::Sender<AgentEvent>) {
+async fn flush_text(filter: &mut ShownText, tx: &impl EventOut) {
     let remainder = filter.flush();
     if !remainder.is_empty() {
         let _ = tx.send(AgentEvent::TextDelta { data: remainder }).await;

@@ -3,8 +3,9 @@
 Status: built. The app's spec for the Trace view is [app.md](app.md) §16, and
 for the running line §7; this page keeps the reasoning and what was weighed.
 It amended [app.md](app.md) §5, §7, §14 and §15, [frontends.md](frontends.md)
-(what the reducer holds) and, for saved sessions only, the decision on #488 in
-[sessions.md](sessions.md).
+(what the reducer holds) and, for saved sessions, reversed the decision on
+#488 in [sessions.md](sessions.md): a session now keeps a record of what each
+turn did, and a saved turn is drawn from it (§6).
 
 Asked for after a trajectory view in another harness was put beside Lulu's
 window: a timeline band over a list of typed rows, and an inspector with the
@@ -23,9 +24,9 @@ In short:
 3. **A canvas.** The session is a plane you pan and zoom: every turn a frame,
    every request, call and wait a typed node with ports, joined by curved
    edges, time running top to bottom (§4).
-4. **Live sessions first.** A saved session has no steps on disk (#488), so
-   the view draws what this launch saw. Keeping a trace on disk is a
-   second decision, with its cost (§6).
+4. **Live sessions first.** A saved session had no steps on disk (#488), so
+   the view first drew what this launch saw. Keeping a trace on disk was a
+   second decision, with its cost, and is now built (§6).
 5. **One more, on its own:** a running line along the top of the content
    area, the TUI's progress bar brought into the window (§10).
 
@@ -472,35 +473,45 @@ does nothing.
 
 ## 6. Saved sessions
 
-A saved session is your message and the answer; its steps are not on disk,
-by decision (#488). So the view draws:
+A saved session was your message and the answer; its steps were not on disk,
+by decision (#488). So the view first drew:
 
 - a turn this launch ran has its trace;
 - a turn replayed from disk is a frame of two nodes, your message and the
-  answer, and the view says the sentence the transcript says
-  (`present::SAVED_KEEPS`).
+  answer, and the view says so in a quiet row, as the transcript does.
 
-That is honest, and it is thin: the session you most want to look at is often
-yesterday's. Keeping a trace is possible, and reopens #488, whose reasons
-against a record were its cost and its small value. A view built on it
-changes the value; the cost stands. If it is wanted:
+That was honest, and it was thin: the session you most want to look at is
+often yesterday's. Keeping a trace reopened #488, whose reasons against a
+record were its cost and its small value. The view changed the value; the
+cost stands, and is paid. The record is built
+([sessions.md](sessions.md), "What a turn did is kept beside the
+transcript"):
 
-- **Memory owns it**: `trace.jsonl` in the session's folder in the home
-  store, beside the transcript, never in the workspace, so it is not
-  workspace-writable and can be drawn as fact. Deleted, archived and
-  searched (or not) with the session.
-- **A line per node**, schema-versioned: kind, label, times, status, tokens,
-  request and cell. No thoughts and no text beyond a first line.
-- **Payloads by reference, not by value.** Arguments up to a small bound;
-  a result as its size and its first lines, and the path of its spill when it
-  has one. The view says `Result not kept` where there is none.
-- **Bounded** per session (lines and bytes, oldest turns first), and
+- **Memory owns it**: `<id>.trace` in the home store, beside the transcript,
+  never in the workspace, so it is not workspace-writable and can be drawn as
+  fact. Deleted with the session; archiving moves nothing; search does not
+  read it.
+- **A line per turn**, in a versioned envelope memory owns (`TraceLine`,
+  `TRACE_VERSION`), its body the reducer's own state at the turn's end (its
+  blocks and the trace's log, `RECORD_SCHEMA`), so a turn read back is the
+  state a live turn ends in and every reader is the live one. What a request
+  was sent is kept once per record, by version. Text, thoughts and drafts
+  keep their first lines.
+- **Payloads by reference, not by value.** Arguments up to 2 KB; a result as
+  its envelope with each text cut to its first lines, and the path of its
+  spill when it has one. A page says what was not kept where the record did
+  not keep it.
+- **Bounded** per session (2 MiB and 100 turns, cut back to the newest), and
   compaction leaves it alone: it is a record of what ran, not of what the
   model is sent.
-- **Scrubbed** as the journal's fields are, before it is written.
+- **Scrubbed**: memory redacts every string of a line before it is written.
 
-Decided: the live view first (§7); the record is a later decision, with the
-view in hand.
+A turn with no readable record (saved before the record was kept, or let go
+past its bound) is still a frame of two nodes, under one quiet row over each
+run of such turns (`present::UNRECORDED`).
+
+Decided: the live view first (§7); the record followed, with the view in
+hand.
 
 ## 7. Order of work
 
@@ -520,7 +531,7 @@ It was built in five steps, each behind the one gate, in this order:
 5. **The running line** (§10), which needs none of the above.
 
 Not in this order of work: the record on disk and the view of a saved turn
-(§6), which stay a later decision.
+(§6), built after it.
 
 ## 8. Decided
 
@@ -532,8 +543,10 @@ Decided on 2026-11-29, each as recommended above:
 3. **Zoom is in three steps.** A free zoom is not taken.
 4. **Nodes stay where the layout puts them.**
 5. **Thoughts and text ride inside their request's card.**
-6. **Saved sessions: live only.** A turn replayed from disk is a frame of
-   two nodes and says so; the record on disk (§6) is not built.
+6. **Saved sessions: live only, at first.** A turn replayed from disk was a
+   frame of two nodes and said so. Reversed later: the record on disk (§6)
+   is built, and a saved turn is drawn from it as it ran; one with no record
+   is still the two nodes.
 7. **The running line moves in a smooth pass** (§10).
 
 ## 9. Not done

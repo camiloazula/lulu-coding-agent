@@ -2,7 +2,7 @@
 //! hears of each change to its record as `AgentEvent::WorkingSetChanged`, in
 //! place of asking `AgentOp::WorkingSet` again each time it might have moved.
 
-use tokio::sync::mpsc;
+use super::record::EventOut;
 
 use super::{events::AgentEvent, Agent};
 
@@ -10,11 +10,7 @@ impl Agent {
     /// Forward the changes of `session_id`'s record to `event_tx` from now
     /// on. Asking again replaces the earlier watch (the record of a session
     /// that was cleared is a new one, and the old watch ended with it).
-    pub(super) async fn watch_changes(
-        &mut self,
-        session_id: &str,
-        event_tx: &mpsc::Sender<AgentEvent>,
-    ) {
+    pub(super) async fn watch_changes(&mut self, session_id: &str, event_tx: &impl EventOut) {
         self.change_watchers.retain(|_, task| !task.is_finished());
         if let Some(earlier) = self.change_watchers.remove(session_id) {
             earlier.abort();

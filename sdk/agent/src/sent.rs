@@ -58,8 +58,37 @@ impl fmt::Display for Version {
     }
 }
 
+impl Version {
+    /// The version its 32 hex digits ([`fmt::Display`]) name, or `None`.
+    #[must_use]
+    pub fn parse(hex: &str) -> Option<Self> {
+        (hex.len() == 32)
+            .then(|| u128::from_str_radix(hex, 16).ok())
+            .flatten()
+            .map(Self)
+    }
+}
+
+/// A version is kept on disk as its 32 hex digits: a session's trace
+/// record refers to the texts it keeps by them.
+impl serde::Serialize for Version {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Version {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let hex = String::deserialize(deserializer)?;
+        Self::parse(&hex).ok_or_else(|| serde::de::Error::custom("not a version"))
+    }
+}
+
 /// Who added a block to a request.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum Source {
     /// A capability, by its name (`workspace-context`, `memory`); every
     /// plugin's block is the `plugins` capability's.
@@ -84,7 +113,7 @@ impl Source {
 }
 
 /// A tool as a request offered it: what the model reads of it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ToolText {
     pub name: String,
     pub description: String,

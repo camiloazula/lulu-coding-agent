@@ -1320,16 +1320,21 @@ impl Shell {
         };
         let memory = Arc::clone(&env.memory);
         let wanted = resume.id.clone();
+        // The transcript and what its turns did, read together off the
+        // window's thread: a record that does not read is turns shown as
+        // saved, never a failed open.
         let loaded = env.bridge.run(async move {
-            memory
+            let messages = memory
                 .load_transcript(&wanted)
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string())?;
+            let recorded = agent::turn::trace::Recorded::read(&memory.load_trace(&wanted).await);
+            Ok::<_, String>((messages, recorded))
         });
         let ws = ws.downgrade();
         cx.spawn(async move |_, cx| {
-            let messages = match loaded.await {
-                Ok(Ok(messages)) => messages,
+            let (messages, recorded) = match loaded.await {
+                Ok(Ok(loaded)) => loaded,
                 Ok(Err(why)) => return fail_in(&ws, why, cx),
                 Err(failed) => return fail_in(&ws, failed.to_string(), cx),
             };
@@ -1338,7 +1343,7 @@ impl Shell {
                 .as_deref()
                 .and_then(|find| turn_holding(&messages, find));
             let _ = ws.update(cx, |ws, cx| {
-                ws.resume_saved(resume.id, &messages, cx);
+                ws.resume_saved(resume.id, &messages, &recorded, cx);
                 if let Some(turn) = turn {
                     ws.reveal_turn(turn);
                 }

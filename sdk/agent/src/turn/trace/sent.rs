@@ -13,6 +13,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
 use super::{Fact, FactTone, NodeId};
 use crate::present::{self, FileChange};
 use crate::sent::{RequestSent, Source, ToolText, Version};
@@ -24,8 +26,9 @@ use crate::turn::Transcript;
 pub const KEPT_BYTES: usize = 8 * 1024 * 1024;
 
 /// One piece kept: a text, or a tool.
-#[derive(Debug, Clone)]
-enum Kept {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(in crate::turn) enum Kept {
     Text(Arc<str>),
     Tool(Arc<ToolText>),
 }
@@ -117,7 +120,7 @@ impl SentStore {
 }
 
 /// A block by who added it, its version and its size.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::turn) struct BlockRef {
     source: Source,
     version: Version,
@@ -125,7 +128,7 @@ pub(in crate::turn) struct BlockRef {
 }
 
 /// A tool by its name and version.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::turn) struct ToolRef {
     name: Arc<str>,
     version: Version,
@@ -134,7 +137,7 @@ pub(in crate::turn) struct ToolRef {
 /// Where a piece of a request was first sent as it is: the request (its
 /// turn, when one was open, and its number) and the Prompt node that says
 /// so, when there is one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SentOrigin {
     pub turn: Option<usize>,
     pub n: u32,
@@ -142,7 +145,7 @@ pub struct SentOrigin {
 }
 
 /// What one request was sent, by version.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(in crate::turn) struct SentRefs {
     system: (Version, usize),
     blocks: Arc<[BlockRef]>,
@@ -156,6 +159,35 @@ pub(in crate::turn) struct SentRefs {
     from: [SentOrigin; 3],
 }
 
+impl SentRefs {
+    /// Where its pieces were first sent, read through `turn` (a turn's
+    /// index) and `node` (a Prompt node of that turn): what a saved record
+    /// read back does to them. An origin in a turn that is not there any
+    /// more keeps its request's number alone.
+    pub(in crate::turn) fn renumber(
+        &mut self,
+        node: &impl Fn(Option<usize>, NodeId) -> Option<NodeId>,
+        turn: &impl Fn(Option<usize>) -> Option<usize>,
+    ) {
+        for origin in &mut self.from {
+            let was = origin.turn;
+            origin.turn = was.and_then(|at| turn(Some(at)));
+            origin.node = match (origin.turn, origin.node) {
+                (Some(_), Some(id)) => node(was, id),
+                _ => None,
+            };
+        }
+    }
+
+    /// Every version it refers to.
+    pub(in crate::turn) fn versions(&self) -> impl Iterator<Item = Version> + '_ {
+        std::iter::once(self.system.0)
+            .chain(self.blocks.iter().map(|block| block.version))
+            .chain(self.tools.iter().map(|tool| tool.version))
+            .chain(self.tail.iter().map(|block| block.version))
+    }
+}
+
 /// The pieces a Prompt node is about, as indexes into [`SentRefs::from`].
 const SYSTEM: usize = 0;
 const TOOLS: usize = 1;
@@ -163,7 +195,7 @@ const CONTEXT: usize = 2;
 
 /// What a Prompt node says: what changed since the request before, and
 /// the request's system prompt, tools and blocks in numbers.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PromptFacts {
     /// The request it was sent with (its number in its turn).
     pub n: u32,
@@ -194,7 +226,7 @@ pub struct PromptFacts {
     pub blocks: Vec<String>,
     pub blocks_changed: Vec<String>,
     pub reasoning: String,
-    pub tool_choice: &'static str,
+    pub tool_choice: model::ToolChoice,
 }
 
 impl PromptFacts {
@@ -347,7 +379,10 @@ impl PromptFacts {
             facts.push(Fact::new("Context changed", self.blocks_changed.join(", ")));
         }
         facts.push(Fact::new("Reasoning", self.reasoning.clone()));
-        facts.push(Fact::new("Tool choice", self.tool_choice));
+        facts.push(Fact::new(
+            "Tool choice",
+            present::tool_choice_words(self.tool_choice),
+        ));
         facts
     }
 }
@@ -358,6 +393,27 @@ pub(in crate::turn) struct SentLedger {
     store: SentStore,
     /// The last request taken, and where it was.
     last: Option<(SentRefs, Option<usize>, u32)>,
+}
+
+impl SentLedger {
+    /// What `version` is, while it is kept.
+    pub(in crate::turn) fn piece(&self, version: Version) -> Option<Kept> {
+        self.store.kept.get(&version).map(|(kept, ..)| kept.clone())
+    }
+
+    /// Keep `kept` as `version` (a saved record read back), to the bound.
+    pub(in crate::turn) fn keep(&mut self, version: Version, kept: Kept) {
+        let from = self.store.tick + 1;
+        self.store.refer(version, Some(kept));
+        self.store.bound(from);
+    }
+
+    /// Forget the last request taken: the next is the conversation's first,
+    /// as it is for a run that loads a saved session with nothing sent. What
+    /// is kept stays, for the pages of the turns read back.
+    pub(in crate::turn) fn start_over(&mut self) {
+        self.last = None;
+    }
 }
 
 /// What [`Transcript::take_sent`] gives the request's record: what it was
@@ -551,7 +607,7 @@ impl Transcript {
                 .collect(),
             blocks_changed,
             reasoning: present::reasoning_words(refs.reasoning.as_ref()),
-            tool_choice: present::tool_choice_words(refs.tool_choice),
+            tool_choice: refs.tool_choice,
         }
     }
 

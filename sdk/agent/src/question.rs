@@ -287,19 +287,15 @@ impl Prompt {
     /// held one, in a scripted window).
     pub fn settle_at(&self, choice: Choice, transcript: &mut Transcript, at: Instant) {
         if let Some(call_id) = &self.call_id {
-            transcript.answered_at(call_id, choice != Choice::Deny, at);
-        }
-        if choice != Choice::Deny {
-            return;
-        }
-        if let Some(call_id) = &self.call_id {
-            transcript.deny(
+            transcript.answer_question(
                 call_id,
-                Some(Unstarted::new(
+                choice != Choice::Deny,
+                Unstarted::new(
                     self.tool_name.clone(),
                     self.label.clone(),
                     self.args.clone(),
-                )),
+                ),
+                at,
             );
         }
     }

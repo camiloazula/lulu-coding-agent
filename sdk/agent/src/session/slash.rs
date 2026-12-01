@@ -7,6 +7,7 @@
 //! only covers what has a meaningful headless form — the agent's built-in
 //! verbs plus every capability verb, routed through the bundle.
 
+use super::record::EventOut;
 use std::collections::HashSet;
 
 use capabilities_core::plugin_wire::SessionSource;
@@ -80,7 +81,7 @@ impl Agent {
         verb: &str,
         arg: &str,
         op_rx: &mut mpsc::Receiver<AgentOp>,
-        event_tx: &mpsc::Sender<AgentEvent>,
+        event_tx: &impl EventOut,
     ) -> Result<SlashOutcome, String> {
         let verb = verb.trim().trim_start_matches('/').to_lowercase();
         let canonical = BUILTINS

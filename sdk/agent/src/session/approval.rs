@@ -19,6 +19,7 @@
 //!   4. The provider's `.approve` wakes from the oneshot await with the
 //!      answer and returns an `ApprovalDecision`.
 
+use super::record::{EventOut as _, EventSink};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc, Mutex, PoisonError,
@@ -29,7 +30,9 @@ use capabilities_core::SessionRule;
 use model::{ApprovalDecision, ApprovalProvider, RiskFinding, ToolLabel};
 use serde_json::Value;
 use std::collections::HashMap;
-use tokio::sync::{mpsc, oneshot};
+#[cfg(test)]
+use tokio::sync::mpsc;
+use tokio::sync::oneshot;
 
 use super::events::AgentEvent;
 use super::ops::ApprovalAnswer;
@@ -42,7 +45,7 @@ pub(super) type ApprovalSenders = Arc<Mutex<HashMap<u64, oneshot::Sender<Approva
 pub(super) type CallLabels = Arc<dyn Fn(&str, &Value) -> ToolLabel + Send + Sync>;
 
 pub(super) struct InlineApprovalProvider {
-    event_tx: mpsc::Sender<AgentEvent>,
+    event_tx: EventSink,
     pending: ApprovalSenders,
     next_id: Arc<AtomicU64>,
     labels: CallLabels,
@@ -54,13 +57,13 @@ pub(super) struct InlineApprovalProvider {
 impl InlineApprovalProvider {
     /// The channel of a model's turn: a denial reads to the model.
     pub(super) fn new(
-        event_tx: mpsc::Sender<AgentEvent>,
+        event_tx: impl Into<EventSink>,
         pending: ApprovalSenders,
         next_id: Arc<AtomicU64>,
         labels: CallLabels,
     ) -> Self {
         Self {
-            event_tx,
+            event_tx: event_tx.into(),
             pending,
             next_id,
             labels,
@@ -136,7 +139,22 @@ impl ApprovalProvider for InlineApprovalProvider {
             return nobody();
         }
 
-        match reply_rx.await {
+        let answer = reply_rx.await;
+        // The record of a model's turn hears the answer as a frontend's
+        // reducer does; a frontend's own run (a revert, a commit) is not
+        // recorded.
+        if let (Ok(answer), denial::Reader::Model) = (&answer, self.reader) {
+            if !matches!(answer, ApprovalAnswer::Unattended) {
+                self.event_tx.answered(
+                    call_id,
+                    tool_name,
+                    &(self.labels)(tool_name, args),
+                    args,
+                    !matches!(answer, ApprovalAnswer::Deny),
+                );
+            }
+        }
+        match answer {
             Ok(ApprovalAnswer::AllowOnce) => ApprovalDecision::Allow,
             Ok(ApprovalAnswer::AllowForSession) => ApprovalDecision::AllowForSession,
             Ok(ApprovalAnswer::Deny) => ApprovalDecision::Deny(denial::reason(

@@ -8,4 +8,6 @@
 
 pub mod store;
 
-pub use store::{RemovedTranscript, SessionClaim, SessionError, SessionStore};
+pub use store::{
+    RemovedTranscript, SessionClaim, SessionError, SessionStore, TRACE_MAX_BYTES, TRACE_MAX_TURNS,
+};

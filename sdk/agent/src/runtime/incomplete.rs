@@ -12,7 +12,7 @@ pub(crate) const TITLE_AGAIN: &str = "Stopped again before finishing";
 
 /// Why a turn ended incomplete. Each cause had one retry inside the turn
 /// before the run gave up on it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IncompleteReason {
     /// The reply announced an action but made no tool call (or stopped to
@@ -106,7 +106,7 @@ pub fn first_line(text: &str) -> &str {
 /// A turn that ended without finishing: why, and what the model had promised
 /// to do. Carried by [`super::RunEnd::Incomplete`] and
 /// [`super::RunEvent::TurnIncomplete`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct TurnIncomplete {
     pub reason: IncompleteReason,
     /// What the model said it would do, or the tool it was calling; may be

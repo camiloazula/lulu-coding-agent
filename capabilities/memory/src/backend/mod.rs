@@ -5,7 +5,9 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use capabilities_core::{MemoryError, SessionLayout, SessionMemory, SessionMeta};
+use capabilities_core::{
+    MemoryError, SessionLayout, SessionMemory, SessionMeta, TraceFile, TraceLine,
+};
 use model::Message;
 
 pub(crate) mod file;
@@ -212,6 +214,18 @@ impl SessionMemory for MemoryHandle {
 
     async fn delete_session(&self, session_id: &str) -> Result<bool, MemoryError> {
         self.backend().delete_session(session_id).await
+    }
+
+    async fn append_trace(
+        &self,
+        session_id: &str,
+        lines: Vec<TraceLine>,
+    ) -> Result<(), MemoryError> {
+        self.backend().append_trace(session_id, lines).await
+    }
+
+    async fn load_trace(&self, session_id: &str) -> TraceFile {
+        self.backend().load_trace(session_id).await
     }
 
     fn layout(&self, session_id: &str) -> Option<SessionLayout> {

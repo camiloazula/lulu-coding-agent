@@ -103,7 +103,7 @@ impl HistoryMaintenanceContext {
 /// The model call a compaction made to write its summary: the model, its
 /// tokens in and out, and how long it took. A model call of the session's
 /// that is no request of a turn, so a trace shows it beside the compaction.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SummaryCall {
     pub model: String,
     pub input_tokens: u32,

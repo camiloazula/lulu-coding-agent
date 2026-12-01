@@ -5,9 +5,19 @@ compacted.
 
 ## A session has one owner: the memory capability
 
-Session ids, transcripts, and every session path (spills, artifacts, the events
-journal) come from the memory capability's `capabilities_core::SessionMemory`
-resource and its `SessionLayout`. Never build a `.lulu/sessions` path by hand.
+Session ids, transcripts, and every session path come from the memory
+capability's `capabilities_core::SessionMemory` resource and its
+`SessionLayout`. Never build a `.lulu/sessions` path by hand. A session is
+kept in two places:
+
+- **The home store** (`~/.lulu/sessions`) holds the transcript, `<id>.json`,
+  and the files beside it: `<id>.title`, `<id>.archived`, `<id>.pinned` and
+  `<id>.trace`, each owner-only. What a window draws as fact is here.
+- **The workspace folder** (`<workspace>/.lulu/sessions/<id>/`, the
+  `SessionLayout`) holds the session's spills, artifacts, the events journal,
+  the changes record and images. The session's own tools can write there, so
+  a window never draws what a turn did from it.
+
 A picture a tool returns is a file in `SessionLayout::images`: an MCP server's
 `image` block is written there as `<tool>-<n>.<ext>` and the tool's result
 names the path, which the model gives to `describe_image`
@@ -20,9 +30,9 @@ tool's image is not built (decided on #727).
 - The session layer goes through the bundle: `reserve_session_id`,
   `open_session`, `clear_session`, and the turn methods.
 - Frontends list, load for replay, and delete through the resource.
-- Deleting a session removes its transcript and the workspace directory it last
-  saved from. Others fall to memory's 7-day orphan sweep; logs fall to
-  `logger.retention_days`.
+- Deleting a session removes its transcript, the files beside it and the
+  workspace directory it last saved from. Others fall to memory's 7-day
+  orphan sweep; logs fall to `logger.retention_days`.
 - A frontend never deletes the session it is talking to while a turn runs (the
   turn's save would bring it back). Deleting it when idle moves the frontend to
   a fresh session id. The app's sidebar refuses the same way: Delete… on a
@@ -176,22 +186,149 @@ workspace (`app.md` §7).
   `new_messages`.
 - The bundle's conversation layer records durable cross-turn history as
   user/final-assistant pairs taken from `new_messages` (ids kept, tool calls
-  and results dropped, [below](#a-saved-session-is-shown-as-your-words-and-the-answer-and-says-so))
-  and saves them through the memory resource.
+  and results dropped; what a turn did is kept
+  [beside it](#what-a-turn-did-is-kept-beside-the-transcript)) and saves them
+  through the memory resource.
 - Between turns the conversation lives only in memory's store. Never cache it
   in the session layer or in a frontend, and no session-layer function reads or
   writes it.
 
-## A saved session is shown as your words and the answer, and says so
+## What a turn did is kept beside the transcript
 
-Decided on #488 (epic #483, decision 3): a frontend that opens a saved session
-shows each turn as your message and its final answer, and says that is all it
-shows. It does not draw what a turn did (steps, thoughts, diff counts, time, a
-problem).
+The transcript holds each turn as your message and its final answer, and
+nothing else. Beside it the memory capability keeps a record of what each turn
+did, so a saved session shows its turns' steps and not only the words.
 
-**What is on disk.** The transcript holds each turn as that pair, and nothing
-else in it. Beside it the memory capability already owns, in
-`.lulu/sessions/<id>/` (deleted with the session):
+Decided on #488 (epic #483, decision 3) not to keep one: a frontend showed a
+saved turn as your message and the answer, and said so. Reversed once the
+Trace view ([app-trace-proposal.md](app-trace-proposal.md) §6) made yesterday's
+session the one most worth looking at: that changed the record's value, and
+its cost is paid as below.
+
+**Where it is.** `<id>.trace` in the home store, beside `<id>.json`, with the
+same owner-only mode as `<id>.title`. Never in the workspace: a window draws
+it as fact, so the session's own tools must not be able to write it. Its path
+comes from the memory capability's file backend (`trace_file_path_in`, in the
+`sessions` crate) like every session path, and the resource writes and reads
+it: `SessionMemory::append_trace(id, lines)` and
+`SessionMemory::load_trace(id)`, which gives a `TraceFile`. Their defaults
+keep nothing and read nothing, so a backend that keeps no record shows every
+turn it saved as the words.
+
+**What a line is.** One JSON line per entry, in an envelope memory owns
+(`capabilities_core::TraceLine`, `TRACE_VERSION` 1; its schema is pinned with
+memory's in `capabilities/memory/tests/golden/memory.json`):
+
+- `{"v":1,"kind":"version","key":…,"body":…}`: a text or a tool a request was
+  sent, written once in the record, by its version (32 hex digits of a
+  SHA-256). A piece over 64 KiB is `null`: not kept.
+- `{"v":1,"kind":"turn","run":…,"refs":[…],"body":…}`: one turn, by the
+  `run_id` its messages carry, with the versions it refers to.
+- `{"v":1,"kind":"after","run":…,"body":…}`: a change to the session or a
+  compaction that came after the turn and before the next, written when the
+  next turn ends.
+
+Memory never reads a body. A turn's body is the agent's
+(`agent::turn::trace::RECORD_SCHEMA` 1, pinned by the agent's round-trip
+tests): the wall time the turn began (milliseconds since the epoch), how long
+it took, whether it opened with your message, the turns it refers to, its
+blocks (bounded) and the trace's log, with times in milliseconds from the
+turn's start, and the lines each edit added and removed. The log holds the
+requests (usage, ending, stop reason, first token, the versions each was
+sent), the calls (labels, statuses, sizes, rewrites), the waits on you and the
+answers, the first lines and times of thoughts and drafts, hooks, context
+asides, nudges with their text, changes to the settings, and what could not
+be placed.
+
+**What it keeps, and by reference.**
+
+- Your message and the answer of a turn that answered are the transcript's,
+  not written again.
+- A text, a thought and a rejected draft keep their first lines (20 lines,
+  2 KB).
+- A call's arguments are kept up to 2 KB, else not at all. Its result is kept
+  as its envelope with every text cut to its first lines and every list to 20
+  items, so its size, status and exit code read the same; an edit's or a
+  write's file before and after is dropped (the line counts are kept, and the
+  Changes tab shows what a session wrote), and the path of its spill in the
+  tool cache is kept when it has one. Progress lines are dropped, except a
+  failed call's partial output.
+- Per session the record holds at most 2 MiB and 100 turns
+  (`TRACE_MAX_BYTES`, `TRACE_MAX_TURNS`). Past either it is rewritten with the
+  newest turns, down to 75 % of the bound, and the versions and `after` lines
+  they need; a turn the transcript no longer holds (compacted away, edited)
+  goes then too.
+
+**Scrubbed.** Memory redacts every string of every line on its way to disk
+(`redaction::scrub_text`), a tool's description and schema included.
+
+**Who writes it.** The session layer. Every event it sends a frontend passes
+an `EventSink` that folds it into a reducer of its own for the session (a
+`Recorder` in the session's state: the same `Transcript` every frontend
+runs), and an approval's answer settles it as a frontend's does
+(`Transcript::answer_question`, which `question::Prompt::settle` uses too).
+When a turn whose conversation was saved ends (done, cancelled, incomplete or
+failed), its line is written before its `TurnIdle` goes out, so a frontend
+that opens the session next finds it. A turn not saved (no session id, no
+memory) keeps none. A crash mid-turn writes no line; a line cut short is
+passed over, and the next write starts on a line of its own. The events
+reach a frontend in the same order and at the same time as without it.
+
+**Not recorded.** Your own `!cmd`, and the window's own runs (a revert or a
+commit from the Changes tab, `Transcript::window_run`), reach only the app's
+reducer, never the session layer, so a recorded turn has no node for them
+(`docs/backlog.md`).
+
+**How a saved turn is read back.** A turn is matched to its line by the
+`run_id` its messages carry (the user message's, else the answer's), never by
+position; a turn written twice is the later line.
+`Transcript::replay_recorded(message, answer, run, &Recorded)` puts the reducer
+in the state a live turn ends in: the same blocks, trace, walk and pages, with
+real times of day, the node ids keeping their gaps. Where the record did not
+keep something, the step's page says so (`Transcript::not_kept(step)`, drawn by
+`detail::not_kept`: `present::TEXT_NOT_KEPT`, `ARGS_NOT_KEPT`,
+`OUTPUT_NOT_KEPT`, and `output_saved_at(path)` for a spill). The Prompt node of
+a recorded request reads what it was sent back from the record's versions. A
+turn with no readable record (saved before the record was kept, let go past
+the bound, a line that does not read or is of another version, a body of
+another schema) is replayed as before: your message and the answer
+(`Transcript::replay_saved`, `TurnView::saved`). A record missing, cut short
+or garbage never stops a session from opening.
+
+**What each frontend shows.** Only the app draws an earlier turn's steps.
+
+- The app replays every turn, from its record where it has one. A recorded
+  turn is drawn as it ran: Chat folds it to `N steps · time` and unfolds it
+  into its step rows, and the Trace view draws its nodes. Over each run of
+  saved turns with no record it says once `present::UNRECORDED` (`Saved
+  without a record of their steps: these turns show your messages and the
+  answers only.`): in Chat a row before the run (`Place::Saved`), in the Trace
+  view one quiet row (`Plane::notices`). The Changes tab lists the files of
+  the io record, as for any session.
+- The TUI shows no earlier turns on `/resume` or `lulu --session <id>` (the
+  agent has them as context; the TUI fills the input history with your
+  messages). The load notice, and a notice at startup for `--session`, say
+  `present::SAVED_KEEPS`: `Session loaded: <id>. The steps of earlier turns are not
+  shown here.`
+- ACP's `session/load` sends `present::SAVED_KEEPS` as one
+  `agent_message_chunk` ahead of the replayed turns, your messages and the
+  answers, and `/resume load` carries it in its reply.
+- One-shot continues a session with `--session` but prints none of its turns,
+  so it has nothing to say.
+
+`SAVED_KEEPS` says what shows here, never that a session keeps no more.
+
+**With the session.** Deleting a session removes `<id>.trace` with the
+transcript, and so do the store's prune past 500 sessions and its sweep of the
+files whose transcript is gone; archiving and restoring move nothing. A
+headless or ACP `/clear` deletes the session, record included; the TUI's
+`/clear` starts a new id and the old session keeps its record. Compaction
+never touches the record. A resumed session's turns are appended to the same
+file, and what changed before its first new turn is written as an `after`
+line of the record's last turn.
+
+**What else is on disk.** The memory capability also owns, in the workspace
+folder `.lulu/sessions/<id>/` (deleted with the session):
 
 - `events.jsonl`, the execution journal: a line per tool run (the tool, its
   target (a command line or a path, up to 160 characters), exit code, status, a
@@ -210,57 +347,32 @@ else in it. Beside it the memory capability already owns, in
   path: the saved output is in the workspace, not there. Pass path
   ".lulu/sessions/<id>/tool-cache/<file>".` It is not served from the
   workspace instead: the gate judged the path as written;
-- `changes/`, the io record's bases ([above](#the-working-set-the-files-a-sessions-tools-wrote)).
+- `changes/`, the io record's bases ([below](#the-working-set-the-files-a-sessions-tools-wrote)).
 
 Memory's recall puts the session's task state and its spills back in front of
 the model before every request after a resume, less what the request already
 shows ([the system prompt](system-prompt.md#the-tail-says-nothing-the-request-already-says)),
 and `history_lookup` queries the
 journal (a deferred tool: the tool-search note names it, and its first call
-loads it). So the steps of a past turn are not gone and the model can find them;
-the decision is only about what a frontend **draws** of a saved turn, and
-`present::SAVED_KEEPS` says "shows", never that a session keeps no more.
+loads it). That is the model's way back to a past turn; the record is the
+window's.
 
-Where it is said, once in each frontend and in the same words
-(`present::SAVED_KEEPS`):
+**Why the record, and not the journal.**
 
-- the app replays the turns through the reducer (`Transcript::replay_saved`:
-  `TurnView::saved` is set, the turn has no steps, lines or time, and holds no
-  notice of its own); a folded replayed turn leaves empty the place where a
-  live one says `3 steps · 8.1s`, and the notice `A saved session shows your
-  messages and its answers, not the steps behind them.` is one row above the
-  first saved turn. The Changes tab still lists the
-  files of the io record (above), so what a past turn *wrote* is shown;
-- the TUI shows no earlier turns on `/resume` or `lulu --session <id>` (the
-  agent has them as context; the TUI fills the input history with your
-  messages); the load notice, and a notice at startup for `--session`, carry
-  the same sentence;
-- ACP's `session/load` sends the sentence as one `agent_message_chunk` ahead of
-  the replayed turns, and `/resume load` carries it in its reply;
-- one-shot continues a session with `--session` but prints none of its turns,
-  so it has nothing to say.
-
-**Why not draw steps from the journal** (or from a new record of what a turn
-did, replayed through the reducer):
-
-- The journal is not a record of a turn. It is trimmed to 400 lines, so an old
-  turn loses its lines first; it is lossy (no thoughts, no order against the
-  text, a 180-character summary, no diffs); and it is workspace-writable input,
-  which is fine as a hint to a model that checks it and not as the source of
-  rows a window draws as fact. The io record drops a loaded line that names a
-  path outside the workspace for the same reason.
-- It feeds recall, not the reducer. A step the reducer never saw needs a second
-  input with the rules of every block kind, to show a count of steps and a time
-  on a folded row. A record made for the reducer instead is one more thing for
-  memory to own, version, bound and keep in step with compaction (a compacted
-  turn whose steps remain), search and delete.
-- Its value is small: the words are in the transcript, the files a turn wrote
-  are in the io record and its Changes tab, and the model reads the rest back
-  itself.
-
-A later change may replay steps from `events.jsonl` (`docs/backlog.md`); it
-would read through the memory capability, treat a line as untrusted, and say
-what the journal could not keep.
+- The journal is not a record of a turn, and nothing is drawn from it. It is
+  trimmed to 400 lines, so an old turn loses its lines first; it is lossy (no
+  thoughts, no order against the text, a 180-character summary, no diffs); and
+  it is workspace-writable input, which is fine as a hint to a model that
+  checks it and not as the source of rows a window draws as fact. The io
+  record drops a loaded line that names a path outside the workspace for the
+  same reason.
+- The record is one more thing for memory to own, and each part of that is
+  paid: it is versioned (the envelope's `TRACE_VERSION` and the body's
+  `RECORD_SCHEMA`; a line of another is a turn with no record), bounded
+  (above), left alone by compaction (a compacted turn's line stays until the
+  bound lets it go, and is never drawn, since no message of the transcript
+  carries its run), not searched (search reads the transcripts only), and
+  deleted with the session.
 
 ## Compaction rewrites memory's store
 

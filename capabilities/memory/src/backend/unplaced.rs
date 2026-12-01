@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use capabilities_core::{MemoryError, SessionLayout, SessionMemory, SessionMeta};
+use capabilities_core::{MemoryError, SessionLayout, SessionMemory, SessionMeta, TraceLine};
 use model::Message;
 
 use super::MemoryBackend;
@@ -45,6 +45,14 @@ impl SessionMemory for UnplacedMemory {
     }
 
     async fn set_title(&self, _session_id: &str, _title: &str) -> Result<(), MemoryError> {
+        Err(no_storage())
+    }
+
+    async fn append_trace(
+        &self,
+        _session_id: &str,
+        _lines: Vec<TraceLine>,
+    ) -> Result<(), MemoryError> {
         Err(no_storage())
     }
 

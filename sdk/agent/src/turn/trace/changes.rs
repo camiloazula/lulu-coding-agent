@@ -7,6 +7,7 @@
 //! frontend that draws the trace says the same.
 
 use model::{ModelRef, ToolLabel};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::Fact;
@@ -37,7 +38,7 @@ impl CallRef {
 }
 
 /// What a Nudge node is: why lulu spoke to the model, and what it sent.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NudgeFacts {
     pub kind: NudgeKind,
     /// What lulu added, as the model was sent it; `None` when it sent the
@@ -75,7 +76,8 @@ impl NudgeFacts {
 const MODE_SETTING: &str = "mode";
 
 /// A live setting of a session, by its name.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Setting {
     /// The permission mode.
     Mode,
@@ -119,7 +121,8 @@ impl Setting {
 }
 
 /// Which way a rebuild changed tools.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ToolChange {
     Added,
     Removed,
@@ -128,7 +131,8 @@ pub enum ToolChange {
 }
 
 /// A change to the session the trace draws as a Setting node.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Change {
     /// The agent's model, before and after.
     Model {
@@ -241,7 +245,7 @@ impl Change {
 }
 
 /// What a request was shed of to fit the window.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShedFacts {
     /// The request it was shed for, by its number in its turn.
     pub request: u32,
@@ -254,7 +258,8 @@ pub struct ShedFacts {
 }
 
 /// What a Context aside is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ContextAside {
     /// The conversation was compacted (or is being), with the model call
     /// that wrote its summary when one did.
@@ -305,7 +310,8 @@ impl ContextAside {
 }
 
 /// What the reducer could not place in a turn's trace.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Unplaced {
     /// A call's end, with no start for it.
     CallEnd,
@@ -332,7 +338,7 @@ impl Unplaced {
 
 /// A call whose arguments a hook rewrote before it ran: what the model sent,
 /// and what ran, each as JSON on one line with secrets redacted.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rewrite {
     /// The model's own label.
     pub label: ToolLabel,

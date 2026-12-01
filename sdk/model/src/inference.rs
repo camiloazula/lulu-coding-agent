@@ -21,7 +21,8 @@ use std::pin::Pin;
 /// a no-op / "narrate instead of act" stall. Each provider maps it to its own
 /// wire value (`OpenAI` `"required"`, Anthropic `{"type":"any"}`) and omits it
 /// for `Auto` or when no tools are advertised.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ToolChoice {
     #[default]
     Auto,
@@ -32,7 +33,8 @@ pub enum ToolChoice {
 /// How each instruction is written is the provider's and the engine's: the
 /// level goes out verbatim where the model takes it, and the engine's adapter
 /// writes `Off` and the cap where its profile records them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Reasoning {
     /// Reason as little as the engine allows; write nothing the engine does
     /// not honour.
@@ -104,7 +106,8 @@ pub struct CompletionRequest {
     pub tool_choice: ToolChoice,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum StopReason {
     EndTurn,
     ToolUse,

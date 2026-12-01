@@ -1,9 +1,10 @@
 //! `AgentOp::RevertChange`: a revert is a write of the session's, so it asks
 //! the permission gate and is ordered against turns like any other write.
 
+use super::record::EventOut;
 use tokio::sync::mpsc;
 
-use super::{events::AgentEvent, ops::AgentOp, support::BusyResult, Agent};
+use super::{ops::AgentOp, support::BusyResult, Agent};
 use crate::RevertError;
 
 impl Agent {
@@ -17,7 +18,7 @@ impl Agent {
         path: &str,
         call_id: &str,
         op_rx: &mut mpsc::Receiver<AgentOp>,
-        event_tx: &mpsc::Sender<AgentEvent>,
+        event_tx: &impl EventOut,
     ) -> BusyResult<Result<(), RevertError>> {
         let approval = self.frontend_approval_channel(event_tx);
         // The future borrows the bundle handle, not `self`, so `self` is free

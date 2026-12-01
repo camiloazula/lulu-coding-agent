@@ -20,6 +20,7 @@ use crate::{
     build_agent, AgentBundle, BuildAgentOptions, RevertError, ShellError, ShutdownBoundary,
 };
 use approval::{ApprovalSenders, InlineApprovalProvider};
+use record::{EventOut, EventSink};
 
 mod approval;
 mod busy;
@@ -28,6 +29,7 @@ mod compaction;
 mod events;
 mod kept;
 mod ops;
+mod record;
 mod revert;
 mod shell;
 mod slash;
@@ -304,24 +306,21 @@ impl Agent {
     /// capability calls it), so a bundle rebuild needs no re-install — the
     /// channel is rebuilt fresh per turn from the agent's stable `event_tx`
     /// and pending map.
-    fn approval_channel(&self, event_tx: &mpsc::Sender<AgentEvent>) -> Arc<dyn ApprovalProvider> {
+    fn approval_channel(&self, event_tx: &impl EventOut) -> Arc<dyn ApprovalProvider> {
         Arc::new(self.inline_approval(event_tx))
     }
 
     /// [`Self::approval_channel`] for a frontend's own gated action (its
     /// shell run, a revert), where a denial is shown to the person who
     /// started it and not read by the model.
-    fn frontend_approval_channel(
-        &self,
-        event_tx: &mpsc::Sender<AgentEvent>,
-    ) -> Arc<dyn ApprovalProvider> {
+    fn frontend_approval_channel(&self, event_tx: &impl EventOut) -> Arc<dyn ApprovalProvider> {
         Arc::new(self.inline_approval(event_tx).for_frontend())
     }
 
-    fn inline_approval(&self, event_tx: &mpsc::Sender<AgentEvent>) -> InlineApprovalProvider {
+    fn inline_approval(&self, event_tx: &impl EventOut) -> InlineApprovalProvider {
         let runner = Arc::clone(&self.bundle.runner);
         InlineApprovalProvider::new(
-            event_tx.clone(),
+            event_tx.sink(),
             self.approval_pending.clone(),
             self.approval_next_id.clone(),
             Arc::new(move |name, args| runner.tool_label(name, args)),
@@ -531,7 +530,8 @@ impl Agent {
         // ordinary op channel. The borrowed reactor future is dropped before
         // `self` is used for bounded teardown below.
         {
-            let reactor = self.run_reactor(op_rx, event_tx);
+            // Every event passes the sink that keeps what each turn did.
+            let reactor = self.run_reactor(op_rx, EventSink::recording(event_tx));
             tokio::pin!(reactor);
             tokio::select! {
                 biased;
@@ -545,11 +545,7 @@ impl Agent {
         self.bundle.shutdown(ShutdownBoundary::AgentShutdown).await;
     }
 
-    async fn run_reactor(
-        &mut self,
-        mut op_rx: mpsc::Receiver<AgentOp>,
-        event_tx: mpsc::Sender<AgentEvent>,
-    ) {
+    async fn run_reactor(&mut self, mut op_rx: mpsc::Receiver<AgentOp>, event_tx: EventSink) {
         // Establish the initial boundary here: every public `start` and direct
         // run path must reset stable externally-held capability instances
         // before the first op.
@@ -627,6 +623,8 @@ impl Agent {
                             self.bundle
                                 .reset_session_of(&session_id, SessionSource::Resume)
                                 .await;
+                            // What happens from here on is this session's.
+                            event_tx.follow(&session_id, &self.bundle);
                             let _ = event_tx
                                 .send(AgentEvent::SessionReset {
                                     session_id: session_id.clone(),
@@ -645,6 +643,7 @@ impl Agent {
                     self.bundle
                         .reset_session_of(&session_id, SessionSource::New)
                         .await;
+                    event_tx.follow(&session_id, &self.bundle);
                     let _ = event_tx
                         .send(AgentEvent::SessionReset {
                             session_id: session_id.clone(),

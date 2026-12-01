@@ -114,9 +114,9 @@ pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
             &mut prev,
         );
     }
-    let first_saved = frame.turns.iter().position(|turn| turn.saved);
     for (at, turn) in frame.turns.iter().enumerate() {
-        if first_saved == Some(at) {
+        // Over each run of saved turns with no record of their steps.
+        if turn.saved && (at == 0 || !frame.turns[at - 1].saved) {
             push(&mut rows, Place::Saved, 0, Class::Notice, &mut prev);
         }
         if folded(frame, at, opened) {
@@ -374,12 +374,15 @@ mod tests {
     #[test]
     fn a_saved_session_says_what_it_keeps_once_above_its_turns() {
         let mut conversation = Conversation::default();
-        conversation.replay(crate::conversation::saved_turns(&[
-            agent::model::Message::user("first"),
-            agent::model::Message::assistant_text("One."),
-            agent::model::Message::user("second"),
-            agent::model::Message::assistant_text("Two."),
-        ]));
+        conversation.replay(
+            crate::conversation::saved_turns(&[
+                agent::model::Message::user("first"),
+                agent::model::Message::assistant_text("One."),
+                agent::model::Message::user("second"),
+                agent::model::Message::assistant_text("Two."),
+            ]),
+            &agent::turn::trace::Recorded::default(),
+        );
         conversation.begin("now".to_string());
         let mut frame = Frame::default();
         frame.sync(&conversation.turns());

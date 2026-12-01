@@ -1,3 +1,4 @@
+use super::record::EventOut;
 use crate::{SettledTurn, TurnError, TurnRecord, TurnRequest};
 use capabilities_core::HistoryMaintenanceTrigger;
 use model::Part;
@@ -63,7 +64,7 @@ impl Agent {
         &self,
         record: TurnRecord,
         turn_span: &tracing::Span,
-        event_tx: &mpsc::Sender<AgentEvent>,
+        event_tx: &impl EventOut,
         context: &'static str,
     ) -> bool {
         // Instrument with `turn_span` so the save is a child of the turn, not
@@ -136,7 +137,7 @@ impl Agent {
         &mut self,
         turn: AgentTurn,
         op_rx: &mut mpsc::Receiver<AgentOp>,
-        event_tx: &mpsc::Sender<AgentEvent>,
+        event_tx: &impl EventOut,
         turn_span: &tracing::Span,
     ) -> TurnDisposition {
         let tx_clone = event_tx.clone();
@@ -149,7 +150,7 @@ impl Agent {
                 // Sender drop records completion even if this task is aborted
                 // before its first poll.
                 let _completion = completion_tx;
-                turn.run(tx_clone).await
+                turn.run(tx_clone.sink()).await
             }
             .instrument(turn_span.clone()),
         ));
@@ -201,7 +202,7 @@ impl Agent {
         run_id: &str,
         input: TurnInput,
         turn_span: &tracing::Span,
-        event_tx: &mpsc::Sender<AgentEvent>,
+        event_tx: &impl EventOut,
     ) {
         let TurnInput { text, images, .. } = input;
         let recorded = if cancelled {
@@ -266,7 +267,7 @@ impl Agent {
         settled: SettledTurn,
         turn_span: &tracing::Span,
         op_rx: &mut mpsc::Receiver<AgentOp>,
-        event_tx: &mpsc::Sender<AgentEvent>,
+        event_tx: &impl EventOut,
     ) -> TurnFlow {
         let (input_tokens, output_tokens) =
             (settled.usage().input_tokens, settled.usage().output_tokens);
@@ -348,7 +349,7 @@ impl Agent {
         text: String,
         attachments: Vec<Part>,
         op_rx: &mut mpsc::Receiver<AgentOp>,
-        event_tx: &mpsc::Sender<AgentEvent>,
+        event_tx: &impl EventOut,
     ) -> TurnFlow {
         let (expanded, text_images) = self.bundle.expand_input(&text).await;
         // Composer attachments (drag-drop chips) lead, then any images inlined
@@ -373,7 +374,7 @@ impl Agent {
         &mut self,
         session_id: &str,
         op_rx: &mut mpsc::Receiver<AgentOp>,
-        event_tx: &mpsc::Sender<AgentEvent>,
+        event_tx: &impl EventOut,
     ) -> TurnFlow {
         let Some((question, images)) = self.bundle.retry_question(session_id).await else {
             return Self::fail_turn(
@@ -398,7 +399,7 @@ impl Agent {
     /// carries them. It runs between turns, before the turn starts, never
     /// during one. The rebuild takes the config and model the bundle already
     /// has; if it fails, the turn goes on with the tools it has.
-    async fn refresh_stale_tools(&mut self, session_id: &str, event_tx: &mpsc::Sender<AgentEvent>) {
+    async fn refresh_stale_tools(&mut self, session_id: &str, event_tx: &impl EventOut) {
         if !self.bundle.tools_are_stale() {
             return;
         }
@@ -423,7 +424,7 @@ impl Agent {
         input: TurnInput,
         turn_span: tracing::Span,
         op_rx: &mut mpsc::Receiver<AgentOp>,
-        event_tx: &mpsc::Sender<AgentEvent>,
+        event_tx: &impl EventOut,
     ) -> TurnFlow {
         self.refresh_stale_tools(session_id, event_tx).await;
         // The run tree, history/spill artifacts, and trailing save all key off
@@ -435,6 +436,9 @@ impl Agent {
         // Chosen here, not by the run, so a cancelled turn (whose run returns
         // nothing) is recorded under the same run id.
         let run_id = crate::tool_offload::new_run_id();
+        // What the turn does is recorded for its session, under its run.
+        event_tx.follow(session_id, &self.bundle);
+        event_tx.begin(&run_id, !input.retry);
         let turn = AgentTurn {
             bundle: self.bundle.clone(),
             request: TurnRequest {
@@ -523,7 +527,7 @@ impl Agent {
     /// boundary now, exactly as the success path does, which is what lets a
     /// frontend rely on it.
     async fn fail_turn(
-        event_tx: &mpsc::Sender<AgentEvent>,
+        event_tx: &impl EventOut,
         source: AgentErrorSource,
         message: impl Into<String>,
     ) -> TurnFlow {

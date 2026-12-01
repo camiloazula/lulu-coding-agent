@@ -371,7 +371,16 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             "It runs the agent on a runtime of its own and hands calls over as futures.",
         ),
     ];
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.resume_saved("s-0".to_string(), &saved, cx)));
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.resume_saved(
+                "s-0".to_string(),
+                &saved,
+                &agent::turn::trace::Recorded::default(),
+                cx,
+            );
+        });
+    });
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("explain the turn reducer", cx)));
     play(&mut cx, handle, &ws, short_turn());
     cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
@@ -1004,7 +1013,16 @@ fn sessions_of(
             "It runs the agent on a runtime of its own and hands calls over as futures.",
         ),
     ];
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.resume_saved("s-0".to_string(), &saved, cx)));
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.resume_saved(
+                "s-0".to_string(),
+                &saved,
+                &agent::turn::trace::Recorded::default(),
+                cx,
+            );
+        });
+    });
     for (prompt, beats) in played {
         cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
         play(cx, handle, &ws, beats);
@@ -1118,6 +1136,8 @@ pub(crate) fn boards(context: fn() -> HeadlessAppContext, out: &Path, dark: bool
     nudge_board(context(), out, dark);
     settings_board(context(), out, dark);
     shed_board(context(), out, dark);
+    recorded_trace_board(context(), out, dark);
+    recorded_chat_board(context(), out, dark);
 }
 
 /// The zoom's every way in: the control's `−` and `+` (inert at their
@@ -3680,5 +3700,121 @@ pub(crate) fn a_call_is_one_call_across_turns(mut cx: HeadlessAppContext) {
             call_key(1, "call_0"),
             call_key(1, "call_1")
         ]
+    );
+}
+
+/// A session an earlier launch saved: its first turn from before the record
+/// was kept (your words and the answer), its second with its record
+/// (`shed_turn`, run `r2`), opened as the sidebar opens it.
+fn recorded_session(
+    cx: &mut HeadlessAppContext,
+    width: f32,
+    height: f32,
+) -> (WindowHandle<Root>, Entity<Workspace>) {
+    let mut scratch = agent::turn::Transcript::new();
+    let t0 = Instant::now();
+    scratch.set_clock_origin(
+        t0,
+        std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_764_431_089),
+    );
+    let mut at = t0;
+    scratch.begin_at(
+        Some(agent::turn::UserMessage {
+            text: "explain this project".to_string(),
+            verb_len: None,
+        }),
+        at,
+    );
+    for beat in shed_turn() {
+        match beat {
+            Beat::Events(events) => {
+                for event in events {
+                    scratch.apply_at(&event, at);
+                }
+            }
+            Beat::Wait(gap) => at += gap,
+        }
+    }
+    let recorded = agent::turn::trace::Recorded::of(&scratch, &["r2"]);
+    let answer = scratch.turn_view(0).unwrap().answer();
+    let run: Arc<str> = Arc::from("r2");
+    let saved = [
+        agent::model::Message::user("what does the bridge do?"),
+        agent::model::Message::assistant_text(
+            "It runs the agent on a runtime of its own and hands calls over as futures.",
+        ),
+        agent::model::Message::user("explain this project").stamped(Some(&run), None),
+        agent::model::Message::assistant_text(answer).stamped(Some(&run), None),
+    ];
+    let mut ws = None;
+    let handle = super::boards::open_sized(cx, width, height, repo(), &mut ws);
+    let ws = ws.unwrap();
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.resume_saved("s-0".to_string(), &saved, &recorded, cx);
+        });
+    });
+    render(cx, handle);
+    (handle, ws)
+}
+
+/// The saved session on the plane: the quiet row over the first turn only,
+/// which kept no record, and the second drawn whole from its record.
+pub(crate) fn recorded_trace_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = recorded_session(&mut cx, 1440., 1500.);
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    render(&mut cx, handle);
+    assert!(
+        has(&mut cx, handle, "trace-saved"),
+        "over the unrecorded turn"
+    );
+    let trace = cx.update(|cx| ws.read(cx).conversation.transcript().trace());
+    assert!(trace.turns[0].saved && !trace.turns[1].saved);
+    assert!(
+        trace.turns[1].nodes.iter().any(|node| matches!(
+            node.kind,
+            NodeKind::Context(agent::turn::trace::ContextAside::Shed(_))
+        )),
+        "the record keeps the shed aside"
+    );
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-recorded", dark),
+    );
+}
+
+/// The same session in the conversation: the saved turn folded under the
+/// quiet row, the recorded one open on its step rows, its answer and its
+/// footer, as a turn this launch ran is.
+pub(crate) fn recorded_chat_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = recorded_session(&mut cx, 1440., 1000.);
+    let turns = cx.update(|cx| {
+        ws.read(cx)
+            .conversation
+            .turns()
+            .iter()
+            .map(|turn| (turn.saved, turn.steps))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(turns, [(true, 0), (false, 2)]);
+    // The saved turn is folded; the recorded one, the last, is open on its
+    // step rows, its answer and its footer.
+    assert_eq!(
+        super::boards::rows_of(&mut cx, handle, "folded", 40).len(),
+        1
+    );
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-chat-recorded", dark),
     );
 }

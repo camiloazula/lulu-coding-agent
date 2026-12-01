@@ -7,7 +7,10 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
-use capabilities_core::{workspace_fs, MemoryError, SessionLayout, SessionMemory, SessionMeta};
+use capabilities_core::{
+    workspace_fs, MemoryError, SessionLayout, SessionMemory, SessionMeta, TraceEntry, TraceFile,
+    TraceLine,
+};
 use model::Message;
 use sessions::{RemovedTranscript, SessionClaim, SessionError, SessionStore};
 
@@ -157,6 +160,26 @@ pub(crate) async fn remove_workspace_tree(
     Ok(())
 }
 
+/// Redact every string a trace line holds, keys aside: what a turn said,
+/// the arguments and results it kept, a tool's description and schema.
+fn scrub_line(line: &mut TraceLine) {
+    fn scrub(value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::String(text) => {
+                redaction::scrub_text(text);
+            }
+            serde_json::Value::Array(items) => items.iter_mut().for_each(scrub),
+            serde_json::Value::Object(fields) => fields.values_mut().for_each(scrub),
+            _ => {}
+        }
+    }
+    match &mut line.entry {
+        TraceEntry::Version { body, .. }
+        | TraceEntry::Turn { body, .. }
+        | TraceEntry::After { body, .. } => scrub(body),
+    }
+}
+
 fn backend_error(error: SessionError) -> MemoryError {
     match error {
         SessionError::NotFound(id) => MemoryError::NotFound(id),
@@ -253,6 +276,26 @@ impl SessionMemory for FileMemory {
         };
         self.remove_workspace_state(&removed).await;
         Ok(true)
+    }
+
+    async fn append_trace(
+        &self,
+        session_id: &str,
+        mut lines: Vec<TraceLine>,
+    ) -> Result<(), MemoryError> {
+        // Redaction is final: nothing reaches the disk unscrubbed, a tool's
+        // description and schema included.
+        for line in &mut lines {
+            scrub_line(line);
+        }
+        self.store
+            .append_trace(session_id, &lines)
+            .await
+            .map_err(backend_error)
+    }
+
+    async fn load_trace(&self, session_id: &str) -> TraceFile {
+        self.store.load_trace(session_id).await
     }
 
     fn layout(&self, session_id: &str) -> Option<SessionLayout> {

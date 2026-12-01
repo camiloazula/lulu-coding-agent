@@ -115,7 +115,8 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   serialized (`sdk/agent/src/runtime/request_cycle.rs`, the
   `redaction::scrub_messages_for_session` pass), never over its tools, so a
   secret in a server's or a plugin's tool description or schema is sent as
-  it is (and the trace shows it as sent: `agent::sent`). *From:* the trace's
+  it is (and the trace shows it as sent: `agent::sent`; the session's record
+  on disk is scrubbed). *From:* the trace's
   record of what each request was sent (PR 2 of the trace roadmap).
   *Done when:* the tools part of a request goes through the same redaction
   as its messages, with a test that plants a secret in a tool's description
@@ -195,6 +196,15 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   call (its model, its time, its tokens) and the trace draws it where it
   happened (an aside of the turn's row, or after the turn it followed), with
   a test feeding each.
+- **Your own runs are not in a saved turn's record.** Your own `!cmd`, and a
+  revert or a commit from the Changes pane (the window's own runs,
+  `Transcript::window_run`), reach only the app's reducer, never the session
+  layer that writes the record, so a turn read back from it has no node for
+  them ([sessions.md](design/sessions.md), "What a turn did is kept beside
+  the transcript"). *From:* the trace record on disk. *Where:*
+  `sdk/agent/src/shell.rs` and the session layer (`sdk/agent/src/session/`).
+  *Done when:* a `!cmd`, and a revert or a commit from the Changes pane, are
+  recorded like a turn's calls, with a test that reads each back.
 
 ## 2. Needs live answers or the cloud
 
@@ -839,16 +849,6 @@ badge and its notifications are written against the Metal path.
   #451 (PR #468). *Done when:* a person has opened `just run-app` on a local
   provider, typed a turn, dropped a file, answered a question from the other
   session's notification and seen the badge.
-- **A saved session could replay its steps from the journal.** The decision on
-  #488 is that a frontend shows a saved turn as your message and the answer
-  ([sessions.md](design/sessions.md)). The memory capability's `events.jsonl`
-  holds a line per tool run (tool, target, exit code, a short summary,
-  timestamps) and the turn's problem, so a replay of steps from it is possible
-  if wanted. *From:* #488 (PR #507). *Where:* the memory capability (a read of
-  the journal through the `SessionMemory` resource) and the reducer's replay
-  input (`Transcript::replay_saved`). *Done when:* a replayed turn draws the
-  steps the journal still holds, treats a line as untrusted (it is
-  workspace-writable and trimmed to 400 lines), and says what it could not keep.
 
 
 ## Left by sessions in the sidebar (#517)

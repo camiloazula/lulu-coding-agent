@@ -11,7 +11,10 @@
 //! `DraftRejected`) is not a nudge too.
 
 /// Why the run spoke to the model, by the guard that did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum NudgeKind {
     /// A structured run's reply called no tool to return its output.
     StructuredRepair,
