@@ -30,6 +30,7 @@ fn compacted_renders_as_a_notice() {
             before: 42,
             after: 6,
             in_turn,
+            summary: None,
         });
 
         assert!(

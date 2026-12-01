@@ -7,6 +7,7 @@
 use agent::capabilities_core::ToolIdentity;
 use agent::model::LabelTarget;
 use agent::present;
+use agent::turn::trace::CallRef;
 use agent::turn::{steps, Block, ToolStatus, Verb};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -243,16 +244,17 @@ fn output_rows(p: &Paint, ix: usize, block: &Block) -> Option<AnyElement> {
     )
 }
 
-/// A single step's row, with its diff and its output under it. `nested`:
-/// it sits inside an unfolded run of reads, one level in.
+/// A single step's row, the call `call`, with its diff and its output under
+/// it. `nested`: it sits inside an unfolded run of reads, one level in.
 pub(super) fn step_row(
     p: &Paint,
     ix: usize,
-    turn: usize,
+    call: &CallRef,
     block: &Block,
     nested: bool,
 ) -> AnyElement {
     let t = p.t;
+    let turn = call.turn;
     let Block::ToolCall {
         call_id,
         name,
@@ -267,22 +269,21 @@ pub(super) fn step_row(
     // The call a question is about says so, where its ring would turn.
     let waits = *status == ToolStatus::Running && p.waiting.as_deref() == Some(call_id.as_str());
     let edit = (*status == ToolStatus::Done)
-        .then(|| p.edit(turn, call_id, name, result.as_deref()))
+        .then(|| p.edit(call, name, result.as_deref()))
         .flatten();
-    let key = (turn, call_id.clone());
-    let diff_open = edit.is_some() && p.opened.diffs.contains(&key);
+    let diff_open = edit.is_some() && p.opened.diffs.contains(call);
     let verb = verb_of(name, label, edit.as_deref(), result.as_deref());
     let group: SharedString = format!("step-{ix}").into();
     let path = matches!(label.target, LabelTarget::Path(_));
     let words = target_words(&label.target);
-    let copy_key: SharedString = format!("copy-step-{turn}-{call_id}").into();
+    let copy_key: SharedString = format!("copy-step-{turn}-{call_id}-{}", call.nth).into();
     let toggle = edit.is_some().then(|| {
-        let id = call_id.clone();
-        p.act(move |state| state.toggle_diff(turn, &id))
+        let call = call.clone();
+        p.act(move |state| state.toggle_diff(&call))
     });
     // A click on the row opens the step in the pane (§9.6); the chevron at
     // its end alone shows or hides the diff under it.
-    let step_key = StepKey::Call(call_id.clone());
+    let step_key = StepKey::Call(call.clone());
     let in_pane = p.pane_shown.as_ref() == Some(&step_key);
     let row = h_flex()
         .id(("step", ix))
@@ -357,15 +358,15 @@ pub(super) fn step_row(
     let mut column = v_flex().gap(px(4.)).child(row);
     if diff_open {
         if let Some(edit) = &edit {
-            let whole = p.opened.whole_diffs.contains(&key);
+            let whole = p.opened.whole_diffs.contains(call);
             let shown = edit.block(whole, &p.highlight, &t);
-            let id = call_id.clone();
+            let id = call.clone();
             column = column.child(diff::render(
                 ("diff", ix),
                 &shown,
                 &t,
                 &p.mono,
-                p.act(move |state| state.open_whole_diff(turn, &id)),
+                p.act(move |state| state.open_whole_diff(&id)),
             ));
         }
     }

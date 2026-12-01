@@ -308,9 +308,16 @@ impl TraceTurn {
                 facts.push(Fact::new("Took", present::duration(self.elapsed_ms)));
                 facts.push(tokens(self.tokens_in, self.tokens_out));
             }
-            NodeKind::Thinking | NodeKind::Draft { .. } | NodeKind::Hook | NodeKind::Context => {
+            NodeKind::Thinking | NodeKind::Draft { .. } | NodeKind::Hook => {
                 facts.push(Fact::new("Took", took(node.elapsed_ms, running)));
             }
+            NodeKind::Context(context) => {
+                facts.push(Fact::new("Took", took(node.elapsed_ms, running)));
+                facts.extend(context.facts());
+            }
+            NodeKind::Nudge(nudge) => facts.extend(nudge.facts(node.request)),
+            NodeKind::Setting(change) => facts.extend(change.facts(self.after_end(node))),
+            NodeKind::Unplaced(counts) => facts.extend(unplaced(counts)),
             NodeKind::Text { .. } => {}
         }
         facts.truncate(CAPTION_FACTS);
@@ -363,6 +370,19 @@ impl TraceTurn {
         if let NodeKind::Prompt(prompt) = &node.kind {
             return prompt.facts();
         }
+        // What the trace draws beside the chain: its own facts, and when.
+        let beside = match &node.kind {
+            NodeKind::Nudge(nudge) => Some(nudge.facts(node.request)),
+            NodeKind::Setting(change) => Some(change.facts(self.after_end(node))),
+            NodeKind::Unplaced(counts) => Some(unplaced(counts)),
+            _ => None,
+        };
+        if let Some(mut facts) = beside {
+            if !matches!(node.kind, NodeKind::Unplaced(_)) {
+                facts.push(self.when("When", node.began_ms, offset));
+            }
+            return facts;
+        }
         let running = node.status == NodeStatus::Running;
         let mut facts = Vec::new();
         match &node.kind {
@@ -401,8 +421,26 @@ impl TraceTurn {
             if !call.size.is_empty() {
                 facts.push(Fact::new("Result", call.size.clone()));
             }
+            if call.family == present::Step::Shell {
+                facts.push(Fact::new("Ran by", "you"));
+            }
+            facts.extend(call.rewrite.iter().flat_map(super::Rewrite::facts));
+        }
+        if let NodeKind::Context(context) = &node.kind {
+            facts.extend(context.facts());
         }
         facts
+    }
+
+    /// `node` is drawn after the turn's end: it happened between this turn
+    /// and the next.
+    pub(super) fn after_end(&self, node: &TraceNode) -> bool {
+        let end_row = self
+            .nodes
+            .iter()
+            .find(|end| matches!(end.kind, NodeKind::End(_)))
+            .map(|end| end.cell.row);
+        end_row.is_some_and(|row| node.cell.row > row)
     }
 
     /// A request's own facts: its model, how it ended, when it started (by
@@ -468,10 +506,23 @@ impl TraceTurn {
             .iter()
             .filter(|node| matches!(node.kind, NodeKind::Request(_)))
             .count();
+        // The model's calls: your own runs are not its.
         let calls = self
             .nodes
             .iter()
-            .filter(|node| matches!(node.kind, NodeKind::Tool(_)))
+            .filter(|node| {
+                matches!(&node.kind, NodeKind::Tool(call) if call.family != present::Step::Shell)
+            })
+            .count();
+        let nudges = self
+            .nodes
+            .iter()
+            .filter(|node| matches!(node.kind, NodeKind::Nudge(_)))
+            .count();
+        let changes = self
+            .nodes
+            .iter()
+            .filter(|node| matches!(node.kind, NodeKind::Setting(_)))
             .count();
         let mut facts = vec![
             Fact::new("Status", self.outcome.fact()).toned(self.outcome.tone()),
@@ -491,6 +542,12 @@ impl TraceTurn {
         if !self.saved {
             facts.push(Fact::new("Requests", count(requests)));
             facts.push(Fact::new("Calls", count(calls)));
+            if nudges > 0 {
+                facts.push(Fact::new("Nudges", count(nudges)));
+            }
+        }
+        if changes > 0 {
+            facts.push(Fact::new("Settings changed", count(changes)));
         }
         facts
     }
@@ -589,6 +646,14 @@ const fn reading(lane: super::Lane) -> (u8, usize) {
         super::Lane::Beside { at } => (2, at),
         super::Lane::Aside { at } => (3, at),
     }
+}
+
+/// What could not be placed, a fact a kind.
+fn unplaced(counts: &[(super::Unplaced, u32)]) -> Vec<Fact> {
+    counts
+        .iter()
+        .map(|(what, n)| Fact::new("Not placed", format!("{} × {n}", what.words())))
+        .collect()
 }
 
 fn status(status: NodeStatus) -> Fact {

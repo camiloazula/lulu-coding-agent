@@ -792,7 +792,11 @@ impl AcpState {
                 | AgentEvent::SessionSettingKept { .. }
                 | AgentEvent::SessionReset { .. }
                 | AgentEvent::WorkingSetChanged { .. }
-                | AgentEvent::SessionCleared => {}
+                | AgentEvent::SessionCleared
+                | AgentEvent::Nudged { .. }
+                | AgentEvent::Shed { .. }
+                | AgentEvent::ModelChanged { .. }
+                | AgentEvent::ToolsChanged { .. } => {}
             }
         }
     }
@@ -1298,6 +1302,7 @@ pub(super) async fn route_agent_events(
                 session_id,
                 name,
                 value,
+                ..
             } if name == capability_permission::MODE_SETTING => {
                 session_settings.routed(&session_id, Mode::from_config_str(&value));
             }
@@ -1428,6 +1433,13 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         | AgentEvent::SessionReset { .. } => false,
         // A frontend's own list (the app's Changes tab); ACP sends no such thing.
         AgentEvent::WorkingSetChanged { .. } => false,
+        // What the trace draws: lulu's own message to the model, a request
+        // shed to fit, a rebuild's model and tools. ACP has no trace and
+        // sends none of them.
+        AgentEvent::Nudged { .. }
+        | AgentEvent::Shed { .. }
+        | AgentEvent::ModelChanged { .. }
+        | AgentEvent::ToolsChanged { .. } => false,
     }
 }
 

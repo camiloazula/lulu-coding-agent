@@ -34,6 +34,7 @@ impl HistoryMaintainer for ReplaceMaintainer {
         HistoryMaintenanceOutcome::Replaced {
             before: messages.len(),
             after: kept.len(),
+            summary: None,
         }
     }
 }

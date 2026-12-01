@@ -616,7 +616,13 @@ where
         // agent that must finish via `_return_output` isn't pushed into a
         // prose-only turn.
         if let Some((made, left)) = state.gathering.notice() {
-            history.push(Message::user(budget_notice(made, left)));
+            super::finish::nudge(
+                tx,
+                history,
+                crate::NudgeKind::Gathering,
+                budget_notice(made, left),
+            )
+            .await;
         }
         ControlFlow::Continue(())
     }

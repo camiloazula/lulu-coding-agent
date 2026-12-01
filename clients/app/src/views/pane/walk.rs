@@ -56,17 +56,12 @@ impl Walk {
 
     /// Where the stop `key` opens is in the walk, when it is one.
     pub(in crate::views) fn position(&self, key: &StepKey) -> Option<usize> {
-        let find = |turn: usize| {
-            self.turns
-                .get(turn)?
-                .iter()
-                .position(|stop| key.is(stop))
-                .map(|at| self.starts[turn] + at)
-        };
-        match key.turn() {
-            Some(turn) => find(turn),
-            None => (0..self.turns.len()).find_map(find),
-        }
+        let turn = key.turn();
+        self.turns
+            .get(turn)?
+            .iter()
+            .position(|stop| key.is(stop))
+            .map(|at| self.starts[turn] + at)
     }
 
     /// Where turn `turn`'s stops begin in the walk (the end, past the last
@@ -103,7 +98,7 @@ impl StepKey {
     #[must_use]
     pub fn of_stop(stop: &Stop) -> Self {
         match &stop.opens {
-            Opens::Step(StepRef::Call(id)) => Self::Call(id.clone()),
+            Opens::Step(StepRef::Call(call)) => Self::Call(call.clone()),
             Opens::Step(StepRef::Block { turn, at }) => Self::Block(*turn, *at),
             Opens::Page => Self::Node {
                 turn: stop.turn,
@@ -116,7 +111,7 @@ impl StepKey {
     /// Whether this is what `stop` opens.
     fn is(&self, stop: &Stop) -> bool {
         match (self, &stop.opens) {
-            (Self::Call(id), Opens::Step(StepRef::Call(other))) => id == other,
+            (Self::Call(call), Opens::Step(StepRef::Call(other))) => call == other,
             (Self::Block(turn, at), Opens::Step(StepRef::Block { turn: of, at: was })) => {
                 turn == of && at == was
             }
@@ -126,11 +121,11 @@ impl StepKey {
         }
     }
 
-    /// The turn it is of, when the key says it (a call does not).
-    const fn turn(&self) -> Option<usize> {
+    /// The turn it is of.
+    const fn turn(&self) -> usize {
         match self {
-            Self::Block(turn, _) | Self::Node { turn, .. } | Self::Turn(turn) => Some(*turn),
-            Self::Call(_) => None,
+            Self::Block(turn, _) | Self::Node { turn, .. } | Self::Turn(turn) => *turn,
+            Self::Call(call) => call.turn,
         }
     }
 }
@@ -264,7 +259,7 @@ impl Workspace {
     /// after the turn's message, so the pages around it are not passed over.
     fn place_unwalked(&self, walk: &Walk, key: &StepKey) -> Option<usize> {
         if key.is_page() {
-            return key.turn().map(|turn| walk.end_of(turn));
+            return Some(walk.end_of(key.turn()));
         }
         let steps = self.transcript.steps_by_turn();
         let here = steps.iter().position(|(_, step, _)| step == key)?;

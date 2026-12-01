@@ -69,6 +69,11 @@ in the footer. ACP also tells its reducer when the editor answers a
 permission request (`Transcript::answered`), so a wait on the editor's user
 is never counted as the call's time.
 
+`Nudged` (lulu's own message to the model), `Shed` (what a request was shed
+of to fit), `ModelChanged` and `ToolsChanged` (what a rebuild changed) are not
+sent either: they feed the trace too. The turn's reducer applies the first two,
+and the router passes the other two over (`is_turn_event`).
+
 `ToolProgress`, the lines a running command (`bash`) has printed, is not sent,
 as `UsageUpdate` and `ContextUsage` are not: the editor shows the step once,
 when it ends, with the result (`ToolEnd`), which holds the whole output.

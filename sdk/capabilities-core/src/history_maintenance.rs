@@ -100,6 +100,17 @@ impl HistoryMaintenanceContext {
     }
 }
 
+/// The model call a compaction made to write its summary: the model, its
+/// tokens in and out, and how long it took. A model call of the session's
+/// that is no request of a turn, so a trace shows it beside the compaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SummaryCall {
+    pub model: String,
+    pub input_tokens: u32,
+    pub output_tokens: u32,
+    pub took_ms: u64,
+}
+
 /// The result of a [`HistoryMaintainer::maintain`] pass. Only
 /// [`Self::Replaced`] means the store changed; every other variant leaves the
 /// saved conversation untouched.
@@ -112,8 +123,13 @@ pub enum HistoryMaintenanceOutcome {
     /// `after`. The maintainer guarantees the rewrite is a strict improvement
     /// (it actually shrank the estimated history), is not empty, and preserves
     /// transcript invariants (role alternation, `ToolCall`/`ToolResult`
-    /// pairing, the recent tail).
-    Replaced { before: usize, after: usize },
+    /// pairing, the recent tail). `summary` is the model call that wrote the
+    /// summary, `None` when no model wrote one (the mechanical compactor).
+    Replaced {
+        before: usize,
+        after: usize,
+        summary: Option<SummaryCall>,
+    },
     /// This capability cannot perform maintenance right now (e.g. disabled by
     /// config). Distinct from [`Self::Unchanged`] so the agent can tell
     /// "declined to act" from "nothing to do".

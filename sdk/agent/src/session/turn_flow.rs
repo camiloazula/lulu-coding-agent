@@ -405,7 +405,7 @@ impl Agent {
         let cfg = (*self.bundle.config).clone();
         match self.reload_from_config(cfg, &[], session_id).await {
             Ok(_) => {
-                self.emit_kept_settings(event_tx).await;
+                self.emit_after_rebuild(event_tx).await;
                 self.emit_context_usage(session_id, event_tx).await;
                 self.emit_slash_commands(session_id, event_tx).await;
             }

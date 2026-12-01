@@ -10,7 +10,7 @@ use super::support::{
     Held,
 };
 use crate::turn::trace::{
-    Caption, Fact, FactTone, NodeKind, NodeStatus, StepRef, TraceNode, TraceTurn, Track,
+    CallRef, Caption, Fact, FactTone, NodeKind, NodeStatus, StepRef, TraceNode, TraceTurn, Track,
     CAPTION_FACTS,
 };
 use crate::AgentEvent;
@@ -44,7 +44,7 @@ fn request(turn: &TraceTurn, n: u32) -> &TraceNode {
 fn call<'a>(turn: &'a TraceTurn, call_id: &str) -> &'a TraceNode {
     find(
         turn,
-        |node| matches!(&node.kind, NodeKind::Tool(facts) if facts.call_id == call_id),
+        |node| matches!(&node.kind, NodeKind::Tool(facts) if facts.call.id == call_id),
     )
 }
 
@@ -190,7 +190,7 @@ fn a_steps_facts_say_where_it_stands_in_its_turn() {
     let trace = held.trace(7_000);
     let turn = &trace.turns[0];
     let run = turn
-        .node_of_step(&StepRef::Call("c".to_string()))
+        .node_of_step(&StepRef::Call(CallRef::new(0, "c")))
         .expect("the run, not its wait");
     assert!(matches!(run.kind, NodeKind::Tool(_)));
     let facts = turn.facts(run, utc());

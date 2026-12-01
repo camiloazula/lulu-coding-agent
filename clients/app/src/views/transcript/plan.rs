@@ -9,6 +9,7 @@
 
 use std::collections::HashSet;
 
+use agent::turn::trace::CallRef;
 use agent::turn::Block;
 
 use super::frame::{Frame, FrameTurn};
@@ -21,10 +22,10 @@ pub(super) struct Opened {
     pub turns: HashSet<usize>,
     /// Folds of three or more reads, as `(turn, block)`.
     pub folds: HashSet<(usize, usize)>,
-    /// Edits whose diff is shown, by turn and call id.
-    pub diffs: HashSet<(usize, String)>,
-    /// Diffs shown past their fold, by turn and call id.
-    pub whole_diffs: HashSet<(usize, String)>,
+    /// Edits whose diff is shown, by their call.
+    pub diffs: HashSet<CallRef>,
+    /// Diffs shown past their fold, by their call.
+    pub whole_diffs: HashSet<CallRef>,
 }
 
 /// A row's place.
@@ -129,12 +130,13 @@ pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
                 continue;
             }
             let class = class_of(index, block);
-            let stamp = entry.stamp ^ openness(at, index, block, opened);
+            let stamp = entry.stamp ^ openness(at, index, entry.calls.first(), opened);
             push(&mut rows, Place::Block(at, index), stamp, class, &mut prev);
             if let Block::Steps { steps } = block {
                 if opened.folds.contains(&(at, index)) {
                     for (member, step) in steps.iter().enumerate() {
-                        let stamp = super::frame::stamp(step) ^ openness(at, index, step, opened);
+                        let stamp = super::frame::stamp(step)
+                            ^ openness(at, index, entry.calls.get(member), opened);
                         push(
                             &mut rows,
                             Place::Member(at, index, member),
@@ -175,7 +177,7 @@ fn hidden(block: &Block) -> bool {
 }
 
 /// What the person has opened in a row, folded into its stamp.
-fn openness(turn: usize, block: usize, shown: &Block, opened: &Opened) -> u64 {
+fn openness(turn: usize, block: usize, call: Option<&CallRef>, opened: &Opened) -> u64 {
     let mut bits = 0u64;
     if opened.turns.contains(&turn) {
         bits |= 1;
@@ -183,12 +185,11 @@ fn openness(turn: usize, block: usize, shown: &Block, opened: &Opened) -> u64 {
     if opened.folds.contains(&(turn, block)) {
         bits |= 2;
     }
-    if let Some(id) = shown.call_id() {
-        let key = (turn, id.to_string());
-        if opened.diffs.contains(&key) {
+    if let Some(call) = call {
+        if opened.diffs.contains(call) {
             bits |= 8;
         }
-        if opened.whole_diffs.contains(&key) {
+        if opened.whole_diffs.contains(call) {
             bits |= 16;
         }
     }

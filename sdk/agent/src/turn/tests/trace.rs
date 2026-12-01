@@ -10,8 +10,8 @@ use super::support::{
 };
 use crate::question::{Choice, Prompt};
 use crate::turn::trace::{
-    Cell, EdgeKind, Lane, NodeId, NodeKind, NodeStatus, Outcome, StepRef, TraceEdge, TraceNode,
-    TraceTurn,
+    CallRef, Cell, EdgeKind, Lane, NodeId, NodeKind, NodeStatus, Outcome, StepRef, TraceEdge,
+    TraceNode, TraceTurn,
 };
 use crate::turn::Block;
 use crate::AgentEvent;
@@ -44,7 +44,7 @@ fn request(turn: &TraceTurn, n: u32) -> &TraceNode {
 fn call<'a>(turn: &'a TraceTurn, call_id: &str) -> &'a TraceNode {
     only(
         turn,
-        |node| matches!(&node.kind, NodeKind::Tool(facts) if facts.call_id == call_id),
+        |node| matches!(&node.kind, NodeKind::Tool(facts) if facts.call.id == call_id),
     )
 }
 
@@ -187,7 +187,7 @@ fn one_call_sits_on_the_spine_between_its_request_and_the_next() {
     assert_eq!(read.status, NodeStatus::Done);
     assert_eq!(read.request, Some(1), "the reply that made it");
     assert_eq!(read.cell, spine(3));
-    assert_eq!(read.step, Some(StepRef::Call("c1".to_string())));
+    assert_eq!(read.step, Some(StepRef::Call(CallRef::new(0, "c1"))));
     assert_eq!(
         second.cell,
         spine(4),
@@ -573,6 +573,7 @@ fn hooks_and_cuts_sit_aside_their_row() {
             before: 40,
             after: 6,
             in_turn: true,
+            summary: None,
         },
     );
     held.on(1_900, &request_start(2));
@@ -586,7 +587,7 @@ fn hooks_and_cuts_sit_aside_their_row() {
     let contexts: Vec<&TraceNode> = turn
         .nodes
         .iter()
-        .filter(|node| matches!(node.kind, NodeKind::Context))
+        .filter(|node| matches!(node.kind, NodeKind::Context(_)))
         .collect();
     let [cut, compacted] = contexts.as_slice() else {
         panic!("a cut and a compaction: {contexts:#?}");
@@ -757,6 +758,7 @@ fn cuts_renames_and_calls_before_any_request() {
             before: 9,
             after: 3,
             in_turn: false,
+            summary: None,
         },
     );
     held.begin(1_000, "next");
@@ -785,7 +787,7 @@ fn cuts_renames_and_calls_before_any_request() {
     let labels: Vec<&str> = turn
         .nodes
         .iter()
-        .filter(|node| matches!(node.kind, NodeKind::Context))
+        .filter(|node| matches!(node.kind, NodeKind::Context(_)))
         .map(|node| node.label.as_str())
         .collect();
     assert_eq!(

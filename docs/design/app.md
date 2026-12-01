@@ -485,7 +485,10 @@ window, that each icon is 14 px wide and high.
   | Fold | `layers` | `tag_path` | new |
   | Waiting | the circled question mark | `warn` | the waiting-on-you glyph |
   | Hook | `webhook` | `hint` | new |
-  | Context (a compaction, a cut) | `fold-vertical` | `chip_paste` | new |
+  | Nudge (lulu speaking to the model on its own) | `reply` | `accent` | new |
+  | Setting (the model, a setting, the tools changed) | `sliders-vertical` | `chip_paste` | new |
+  | Context (a compaction, a shed, a cut) | `fold-vertical` | `chip_paste` | new |
+  | Not placed (what the trace could not place) | `circle-dashed` | `hint` | new |
   | End | the circled check, the circled cross, the pause, the triangle | the glyph's | done, failed, stopped by you, stopped early |
 
 The sidebar uses the same icons for a session's state. Every icon-only
@@ -2402,7 +2405,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the seventy-nine boards again and writes the references that no longer match
+renders the eighty-two boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -2500,6 +2503,9 @@ Seventy-nine boards, a hundred and fifty-eight references (each board is `app-<n
 | Trace, initial prompt | `app-trace-prompt-dark.png`, `app-trace-prompt-light.png` | 1440 × 900 | A short turn with the conversation's first Prompt node chosen: its card on the spine between your message and the request, the `file-sliders` tile in `chip_paste`, `Initial system prompt` with its tokens and `5 tools`; its page with its facts and three tabs (no Diff), on System prompt whole |
 | Trace, prompt diff | `app-trace-prompt-diff-dark.png`, `app-trace-prompt-diff-light.png` | 1440 × 900 | A second turn whose request was sent another model's system prompt and no web search: its Prompt node chosen, `System prompt and tools updated · 1 line · −1 tool`, the pane on its Diff, the system prompt's changed line and the tools a line each, the web search removed |
 | Trace, prompt tools | `app-trace-prompt-tools-dark.png`, `app-trace-prompt-tools-light.png` | 1440 × 900 | The same node on its Tools view: each tool's name in bold, its description, then its schema in `muted` |
+| Trace, nudge | `app-trace-nudge-dark.png`, `app-trace-nudge-light.png` | 1440 × 900 | A reply that announced a read and made no call: `Lulu asked again · Announced an action, made no call` chosen on the spine between that request and the one that read, the `reply` tile in `accent`; its page `4 of 8 · turn 1`, its facts (why, sent as a message to the model, after request 1, when) and what lulu sent the model, whole |
+| Trace, settings | `app-trace-settings-dark.png`, `app-trace-settings-light.png` | 1440 × 900 | Two turns, and between them the model switched and the web search tool turned off: `Model changed · deepseek-flash → nemotron-3.5-lightning` and `Tool removed · web_search` after the first turn's end inside its frame, joined to nothing, the `sliders-vertical` tiles in `chip_paste`; the model change chosen, its page saying was and is (each with its provider), that it applies from the next turn, and when |
+| Trace, shed | `app-trace-shed-dark.png`, `app-trace-shed-light.png` | 1440 × 900 | A turn whose third request was shed of two old tool results: the `Shed 2 old t…` chip aside that request's row, chosen; its page saying 2 old tool results, 6.1k tokens freed, why, and the two runs it cut by their labels |
 | Trace, facts narrow | `app-trace-facts-narrow-dark.png`, `app-trace-facts-narrow-light.png` | 1440 × 900 | A request to a model whose id is `mlx-community/Qwen3-30B-A3B-4bit`, its page in a 320 px pane at the largest text size (17 px): its facts one to a row, the name column as wide as its longest name, every other value whole, and the id, one word wider than the row, broken where it must be (here at its `/`), inside the pane |
 | Turn rail, Trace | `app-rail-trace-dark.png`, `app-rail-trace-light.png` | 1440 × 900 | Five turns on the plane (two done, one failed, one done, one running): the turn rail at the plane's right edge, centred down it, the ticks 16 px apart with their right ends aligned, the first two in `hint`, the failed third in `err`, the fourth (its frame's foot in view) in `muted`, and the running fifth, current, longer and in `accent` (§7) |
 | Turn rail, caption | `app-rail-caption-dark.png`, `app-rail-caption-light.png` | 1440 × 900 | The same plane with the pointer on the third tick: the rail's ground on `surface` in a `line` border, every tick grown, and to its left the caption level with the tick, `Turn 3 · 1.2s` in `muted` and `failed` in `err` over your message cut with `…` (§7) |
@@ -3608,7 +3614,9 @@ only places and draws them (`views/trace/`).
   waits on you, `err` once it failed, was denied or was stopped. The colours
   are the kinds' (§5's Trace table): You `text` on `raised`, a request
   `ahead`, text `accent`, a call and a fold `tag_path`, a wait `warn`, a hook
-  `hint`, a cut and a Prompt node `chip_paste`. A reader of the plane hears each card's type and
+  `hint`, a cut, a shed, a change to the session and a Prompt node
+  `chip_paste`, lulu's own message to the model `accent` (lulu speaking, as
+  the answer is), what could not be placed `hint`. A reader of the plane hears each card's type and
   title, and its status or time, in the SDK's words (`NodeStatus::words`).
 - **Edges** are painted (`views/trace/ground.rs`): a cubic from a card's out
   port, the middle of its bottom edge, to the next card's in port, the middle
@@ -3629,7 +3637,32 @@ only places and draws them (`views/trace/`).
   are quiet chips aside the row they happened in, right of its cards: the
   kind's icon and its words in `muted`. A saved turn is a frame of your
   message and the answer, and one quiet row over the first saved frame says
-  `present::SAVED_KEEPS`, as the transcript does. **A Prompt node** sits on
+  `present::SAVED_KEEPS`, as the transcript does. **A nudge**, lulu's own
+  message to the model to make it go on (a reply cut at the length limit, a
+  call written as text, an action announced and not made, an empty reply,
+  the gathering notice; or the same request sent again after a broken
+  stream), sits on the spine between the request that prompted it and the
+  next, in the SDK's words (`Lulu asked again`, and why: `Announced an
+  action, made no call`); its page says why and what lulu sent, as the model
+  was sent it. A draft a capability sent back keeps its own node and is not
+  a nudge too. **A change to the session** (the model, the mode, the effort,
+  the thinking switch, the profile, a default the session kept, the tools a
+  rebuild added, removed or changed) is a Setting chip aside the row it
+  happened in while a turn runs; **a change between turns is drawn after the
+  turn it followed**, after its end inside its frame, a card a row joined to
+  nothing, so nothing moves when the next turn begins; before the session's
+  first turn it sits above that turn's message. Its page says was and is.
+  **What a request was shed of** to fit the window is a Context chip aside
+  that request's row (`Shed 2 old tool results`, `6.1k freed`), its page the
+  results, the tokens and the calls; a compaction's page says the model call
+  that wrote its summary (its model, its time, its tokens). **Your own
+  `!cmd`** is a Run aside the row it ended in, or after the turn's end when
+  it ran between turns; it opens its step once its row is in the
+  conversation, and a page of its own before (or when it was skipped).
+  **What the trace could not place** (a call's end with no start, text before
+  any request, a turn's event with no turn open) is counted in one quiet
+  `circle-dashed` chip aside the turn's last row, `2 events could not be
+  placed`, the kinds on its page: nothing is dropped in silence. **A Prompt node** sits on
   the spine just before the request it was sent with, where what that
   request was sent differs from the request before it: the conversation's
   first (`Initial system prompt`), then only when the system prompt, the tool
@@ -3662,8 +3695,13 @@ only places and draws them (`views/trace/`).
   sequence, the walk (`TraceTurn::walk`, the SDK's): your message; a Prompt
   node just before its request; each request, then the thoughts with words and the rejected drafts that ride
   inside it; a reply's calls left to right, a wait just before the call it
-  held; a fold, then each call it holds; the hooks and cuts of a row after
-  its cards; the end. A request's text is read on its page and is no stop of
+  held; a fold, then each call it holds; a nudge where it is drawn; the
+  hooks, cuts, sheds, changes and your own runs of a row after its cards;
+  the end; then what happened after it, before the next turn, and what could
+  not be placed. A call is known by its turn, its id and how many of the
+  turn's calls had that id before it (`CallRef`): an engine that names its
+  calls `call_0`, `call_1` in every reply never has a press, the walk, the
+  pane or a row of the conversation land on another turn's call. A request's text is read on its page and is no stop of
   its own, a thought carried on into the next request is one stop, and a
   saved turn is its two nodes. The node the plane has chosen and the stop the
   pane shows are one selection, set in one place (`Workspace::choose_stop`)
@@ -3701,7 +3739,9 @@ only places and draws them (`views/trace/`).
   calls the same way; a wait's page its facts (how long it waited and your
   answer) and `The call it held`, a row that opens its step; your message's
   page and a saved answer's hold their text whole; a hook's and a cut's their
-  facts; a Prompt node's page its facts (since which request, the system
+  facts; a nudge's its facts and what lulu sent; a change's was and is; a
+  call a hook rewrote says so in its facts, with what the model sent and
+  what ran; a Prompt node's page its facts (since which request, the system
   prompt's size and the lines that changed, the tools offered and those
   added, removed and changed by name, the blocks and whose changed, the
   reasoning and the tool choice) and four views under them as tabs, the one

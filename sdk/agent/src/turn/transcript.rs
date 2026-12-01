@@ -116,6 +116,9 @@ pub struct Live {
     /// Calls announced by their permission request whose start has not come.
     announced: HashMap<String, Unstarted>,
     settled: HashSet<String>,
+    /// The model's own label and arguments of a started call a question or
+    /// a rewrite renamed, until a rewrite says a hook changed them.
+    models_own: HashMap<String, (ToolLabel, Value)>,
     thinking_began: Option<Instant>,
 }
 
@@ -132,6 +135,7 @@ impl Live {
             started: HashMap::new(),
             announced: HashMap::new(),
             settled: HashSet::new(),
+            models_own: HashMap::new(),
             thinking_began: None,
         }
     }
@@ -204,6 +208,13 @@ pub struct Transcript {
     pub(super) active_part: Option<NodeId>,
     /// What the conversation's requests were sent.
     pub(super) sent: super::trace::SentLedger,
+    /// What happened before the conversation's first turn (a model
+    /// switch, a setting, your own `!cmd`), for the trace: the first turn
+    /// takes it when it begins.
+    pub(super) early: Option<TraceLog>,
+    /// The session this conversation follows, once an event named it: a
+    /// setting of another session of the same agent is not its.
+    pub(super) session: Option<String>,
     /// One instant and the wall-clock time it was, so a turn's start on the
     /// reducer's clock reads as a time of day.
     origin: (Instant, SystemTime),
@@ -237,6 +248,8 @@ impl Transcript {
             node_ids: 0,
             active_part: None,
             sent: super::trace::SentLedger::default(),
+            early: None,
+            session: None,
             origin: (Instant::now(), SystemTime::now()),
         }
     }
@@ -311,7 +324,13 @@ impl Transcript {
             mark.log.close(now);
             mark.ended = Some(now);
         }
-        let log = TraceLog::new(&mut self.node_ids);
+        let mut log = TraceLog::new(&mut self.node_ids);
+        // What happened before the first turn sits above its message.
+        if self.marks.is_empty() {
+            if let Some(early) = self.early.take() {
+                log.take_early(early);
+            }
+        }
         let wall = self.wall_at(now);
         let start = self.stream_len();
         let text = message.as_ref().map(|message| message.text.clone());
@@ -335,6 +354,7 @@ impl Transcript {
         self.live.started.clear();
         self.live.announced.clear();
         self.live.settled.clear();
+        self.live.models_own.clear();
         self.narration_solid = 0;
         // What `/copy` carried on belonged to the last turn.
         self.copy_continues = false;
@@ -389,6 +409,7 @@ impl Transcript {
         self.live.started.clear();
         self.live.announced.clear();
         self.live.settled.clear();
+        self.live.models_own.clear();
         self.live.began = None;
     }
 
@@ -424,6 +445,8 @@ impl Transcript {
     /// either, so its first request is the conversation's first again.
     pub fn clear(&mut self) {
         self.dropped = 0;
+        self.early = None;
+        self.session = None;
         self.sent = super::trace::SentLedger::default();
         self.marks.clear();
         self.pending_blocks.clear();
@@ -555,7 +578,7 @@ impl Transcript {
                 args,
             } => {
                 if !self.live.settled.contains(call_id) {
-                    self.rewrite_step(call_id, label, args);
+                    self.rewrite_step(call_id, label, args, true);
                 }
             }
             // The question names the call by the arguments that would run,
@@ -569,7 +592,7 @@ impl Transcript {
                 ..
             } => {
                 if !self.live.settled.contains(call_id) {
-                    self.rewrite_step(call_id, label, args);
+                    self.rewrite_step(call_id, label, args, false);
                 }
             }
             AgentEvent::ToolProgress {
@@ -693,7 +716,14 @@ impl Transcript {
             | AgentEvent::SessionSettingChanged { .. }
             | AgentEvent::SessionSettingKept { .. }
             | AgentEvent::SessionReset { .. }
-            | AgentEvent::WorkingSetChanged { .. } => {}
+            | AgentEvent::WorkingSetChanged { .. }
+            // Lulu's own message to the model, a request shed to fit, a
+            // rebuild's changes: the trace reads them, the blocks say
+            // nothing of them.
+            | AgentEvent::Nudged { .. }
+            | AgentEvent::Shed { .. }
+            | AgentEvent::ModelChanged { .. }
+            | AgentEvent::ToolsChanged { .. } => {}
         }
         applied
     }
@@ -705,6 +735,14 @@ impl Transcript {
         let applied = self.apply(event);
         self.at = None;
         applied
+    }
+
+    /// [`Self::ran_locally`] for a run that ended at `at` (a frontend's
+    /// clock).
+    pub fn ran_locally_at(&mut self, block: &Block, at: Instant) {
+        self.at = Some(at);
+        self.ran_locally(block);
+        self.at = None;
     }
 
     /// Move the turn to `phase`. A new word restarts the light's sweep; the
@@ -902,8 +940,42 @@ impl Transcript {
     /// arguments that would run, wherever it is held (started, announced by
     /// its permission request, running in the active block or pushed out of
     /// it). A call that is not live (it ended, or never started) is left.
-    fn rewrite_step(&mut self, call_id: &str, new_label: &ToolLabel, new_args: &Value) {
+    /// `rewritten`: a hook's rewrite said so (`ToolArgsRewritten`), not the
+    /// question, which may come first with the same arguments.
+    fn rewrite_step(
+        &mut self,
+        call_id: &str,
+        new_label: &ToolLabel,
+        new_args: &Value,
+        rewritten: bool,
+    ) {
         self.trace_call_renamed(call_id, new_label);
+        // The model's own arguments, before the question or a hook's rewrite
+        // replaces them: kept until the rewrite says it, and then the trace
+        // keeps both. A question with other arguments and no rewrite after
+        // it renames the call and says nothing of a hook.
+        let model = self
+            .live
+            .started
+            .get(call_id)
+            .filter(|started| started.args != *new_args)
+            .map(|started| (started.label.clone(), started.args.clone()));
+        if let Some(model) = model {
+            self.live
+                .models_own
+                .entry(call_id.to_string())
+                .or_insert(model);
+        }
+        if rewritten {
+            if let Some((label, args)) = self
+                .live
+                .models_own
+                .remove(call_id)
+                .filter(|(_, args)| args != new_args)
+            {
+                self.trace_call_rewritten(call_id, &label, &args, new_args);
+            }
+        }
         if let Some(started) = self.live.started.get_mut(call_id) {
             started.label = new_label.clone();
             started.args = new_args.clone();
@@ -976,8 +1048,10 @@ impl Transcript {
                 elapsed_ms,
             });
         } else {
-            // An end with no start has no words to show.
+            // An end with no start has no words to show: the trace counts
+            // it among what it could not place.
             tracing::warn!(%call_id, "a tool call ended that never started");
+            self.count_unplaced(super::trace::Unplaced::CallEnd);
         }
     }
 

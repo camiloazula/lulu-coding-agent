@@ -384,7 +384,7 @@ async fn a_running_turn_switched_out_of_bypass_asks_on_its_next_write() {
     .await;
     assert!(matches!(
         changed,
-        AgentEvent::SessionSettingChanged { session_id, name, value }
+        AgentEvent::SessionSettingChanged { session_id, name, value, .. }
             if session_id == "s-1" && name == "mode" && value == "manual"
     ));
     release.notify_one();
@@ -790,7 +790,7 @@ async fn a_running_turn_switched_to_a_new_effort_sends_it_on_its_next_request() 
     .await;
     assert!(matches!(
         changed,
-        AgentEvent::SessionSettingChanged { session_id, name, value }
+        AgentEvent::SessionSettingChanged { session_id, name, value, .. }
             if session_id == "s-1" && name == "effort" && value == "xhigh"
     ));
     release.notify_one();

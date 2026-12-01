@@ -3,14 +3,26 @@
 //! the reducer's clock ([`Transcript::apply_at`]). The blocks keep what a
 //! turn says; this keeps when, and which request each part belongs to.
 //! [`Transcript::trace`] reads the two together.
+//!
+//! What happens between turns (a model switch, a setting, a rebuild's tools,
+//! a `/compact`, your own `!cmd`) is kept with the turn it followed, after
+//! its end ([`Placed::After`]); before the conversation's first turn, it is
+//! kept until that turn begins, and sits before its message
+//! ([`Placed::Before`]). Nothing that has no place is dropped in silence: it
+//! is counted by kind ([`Unplaced`]).
 
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use model::{StopReason, ToolLabel, Usage};
+use serde_json::Value;
 
+use super::changes::{
+    Change, ContextAside, NudgeFacts, Rewrite, Setting, ShedFacts, ToolChange, Unplaced,
+};
 use super::sent::{SentRefs, Taken};
 use super::{NodeId, NodeStatus, PromptFacts};
-use crate::turn::Transcript;
+use crate::turn::{Block, Transcript};
 use crate::{present, AgentEvent, RequestEnding};
 
 /// How much of a part's text is kept for its first line: past this, or once
@@ -24,6 +36,8 @@ pub(in crate::turn) struct TraceLog {
     pub(super) end: NodeId,
     /// The fold of calls made before any request (none is a request's).
     pub(super) loose_fold: NodeId,
+    /// The aside that counts what could not be placed.
+    pub(super) gap: NodeId,
     pub(super) requests: Vec<RequestLog>,
     pub(super) calls: Vec<CallLog>,
     pub(super) waits: Vec<WaitLog>,
@@ -31,11 +45,33 @@ pub(in crate::turn) struct TraceLog {
     pub(super) asides: Vec<AsideLog>,
     /// The Prompt nodes: what a request was sent, where it changed.
     pub(super) prompts: Vec<PromptLog>,
+    /// Lulu's own messages to the model.
+    pub(super) nudges: Vec<NudgeLog>,
+    /// Changes to the session: in the turn, after it, or before the first.
+    pub(super) changes: Vec<ChangeLog>,
+    /// Your own `!cmd` runs.
+    pub(super) local: Vec<LocalLog>,
+    /// What the next request had shed to fit, until it starts.
+    pub(super) shed: Option<(NodeId, Instant, ShedFacts)>,
+    /// What could not be placed, by kind.
+    pub(super) unplaced: BTreeMap<Unplaced, u32>,
     /// The request what streams now belongs to: the last one started. The
     /// calls its reply makes start after its end and are still its own.
     pub(super) current: Option<u32>,
     /// The turn's tokens, in and out, once `Done` says them.
     pub(super) totals: Option<(u32, u32)>,
+}
+
+/// When something the trace draws beside the chain happened, against its
+/// turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Placed {
+    /// Before the conversation's first turn: above its message.
+    Before,
+    /// While the turn ran: aside the row it happened in.
+    During,
+    /// After the turn ended, before the next began: after its end.
+    After,
 }
 
 #[derive(Debug, Clone)]
@@ -63,7 +99,7 @@ pub(super) struct RequestLog {
     pub(super) sent: Option<SentRefs>,
 }
 
-/// A Prompt node: request `n` was sent another system prompt, tool set or
+/// A Prompt node: a request was sent another system prompt, tool set or
 /// blocks than the request before it (or is the conversation's first).
 #[derive(Debug, Clone)]
 pub(super) struct PromptLog {
@@ -81,6 +117,8 @@ pub(super) struct PromptLog {
 pub(super) struct CallLog {
     pub(super) id: NodeId,
     pub(super) call_id: String,
+    /// How many calls of the turn had its id before it.
+    pub(super) nth: usize,
     pub(super) request: Option<u32>,
     pub(super) name: String,
     pub(super) label: ToolLabel,
@@ -91,12 +129,15 @@ pub(super) struct CallLog {
     pub(super) status: Option<NodeStatus>,
     /// The size its result reports (`112 lines`), once it has ended.
     pub(super) size: String,
+    /// What the model sent, when a hook rewrote it before it ran.
+    pub(super) rewrite: Option<Rewrite>,
 }
 
 #[derive(Debug, Clone)]
 pub(super) struct WaitLog {
     pub(super) id: NodeId,
-    pub(super) call_id: String,
+    /// The call it held, by its node.
+    pub(super) call: NodeId,
     pub(super) began: Instant,
     pub(super) ended: Option<Instant>,
     /// What the person answered: `Some(true)` an allow, `Some(false)` a
@@ -144,6 +185,46 @@ pub(super) struct AsideLog {
     pub(super) ended: Option<Instant>,
     /// A compaction still running: its `Compacted` gives its words.
     pub(super) compacting: bool,
+    /// What a Context aside is.
+    pub(super) context: ContextAside,
+    /// The node whose row it sits on, rather than the row its time is in:
+    /// a shed's request.
+    pub(super) on: Option<NodeId>,
+    pub(super) placed: Placed,
+}
+
+/// Lulu's own message to the model, after request `request`.
+#[derive(Debug, Clone)]
+pub(super) struct NudgeLog {
+    pub(super) id: NodeId,
+    pub(super) facts: NudgeFacts,
+    pub(super) request: Option<u32>,
+    pub(super) at: Instant,
+}
+
+/// A change to the session.
+#[derive(Debug, Clone)]
+pub(super) struct ChangeLog {
+    pub(super) id: NodeId,
+    pub(super) change: Change,
+    pub(super) at: Instant,
+    pub(super) placed: Placed,
+}
+
+/// Your own `!cmd`, as it ended.
+#[derive(Debug, Clone)]
+pub(super) struct LocalLog {
+    pub(super) id: NodeId,
+    /// The id of its step (its own: no other run shares it).
+    pub(super) call_id: String,
+    pub(super) name: String,
+    pub(super) label: ToolLabel,
+    pub(super) status: NodeStatus,
+    pub(super) size: String,
+    pub(super) elapsed_ms: u64,
+    /// When it ended.
+    pub(super) at: Instant,
+    pub(super) placed: Placed,
 }
 
 impl TraceLog {
@@ -156,12 +237,18 @@ impl TraceLog {
             you: next(),
             end: next(),
             loose_fold: next(),
+            gap: next(),
             requests: Vec::new(),
             calls: Vec::new(),
             waits: Vec::new(),
             parts: Vec::new(),
             asides: Vec::new(),
             prompts: Vec::new(),
+            nudges: Vec::new(),
+            changes: Vec::new(),
+            local: Vec::new(),
+            shed: None,
+            unplaced: BTreeMap::new(),
             current: None,
             totals: None,
         }
@@ -197,6 +284,7 @@ impl TraceLog {
         self.request_mut(n)
     }
 
+    /// The call `call_id` names now: the last the turn heard of with it.
     fn call_mut(&mut self, call_id: &str) -> Option<&mut CallLog> {
         self.calls
             .iter_mut()
@@ -204,10 +292,25 @@ impl TraceLog {
             .find(|call| call.call_id == call_id)
     }
 
-    /// The waits on `call_id` still open close at `at`, answered or not.
+    /// A new call `call_id`, with what it is numbered among the turn's
+    /// calls of that id.
+    fn push_call(&mut self, mut call: CallLog) {
+        call.nth = self
+            .calls
+            .iter()
+            .filter(|other| other.call_id == call.call_id)
+            .count();
+        self.calls.push(call);
+    }
+
+    /// The waits on the call `call_id` names that are still open close at
+    /// `at`, answered or not.
     fn close_waits(&mut self, call_id: &str, at: Instant, allowed: Option<bool>) {
+        let Some(call) = self.call_mut(call_id).map(|call| call.id) else {
+            return;
+        };
         for wait in &mut self.waits {
-            if wait.call_id == call_id && wait.ended.is_none() {
+            if wait.call == call && wait.ended.is_none() {
                 wait.ended = Some(at);
                 wait.allowed = allowed;
             }
@@ -224,8 +327,32 @@ impl TraceLog {
         Some(aside)
     }
 
+    /// One more of `what` could not be placed.
+    pub(super) fn count(&mut self, what: Unplaced) {
+        *self.unplaced.entry(what).or_default() += 1;
+    }
+
+    /// A shed whose request never started sits aside at its own time.
+    fn settle_shed(&mut self) {
+        if let Some((id, at, facts)) = self.shed.take() {
+            self.asides.push(AsideLog {
+                id,
+                kind: AsideKind::Context,
+                label: present::shed(facts.results),
+                request: self.current,
+                began: at,
+                ended: Some(at),
+                compacting: false,
+                context: ContextAside::Shed(facts),
+                on: None,
+                placed: Placed::During,
+            });
+        }
+    }
+
     /// Everything still open ends at `at`: the turn is over.
     pub(in crate::turn) fn close(&mut self, at: Instant) {
+        self.settle_shed();
         for request in &mut self.requests {
             request.ended.get_or_insert(at);
         }
@@ -241,6 +368,17 @@ impl TraceLog {
         }
         for aside in &mut self.asides {
             aside.ended.get_or_insert(at);
+        }
+    }
+
+    /// What the conversation recorded before its first turn joins it: the
+    /// turn this log is.
+    pub(in crate::turn) fn take_early(&mut self, early: Self) {
+        self.changes.extend(early.changes);
+        self.asides.extend(early.asides);
+        self.local.extend(early.local);
+        for (what, count) in early.unplaced {
+            *self.unplaced.entry(what).or_default() += count;
         }
     }
 }
@@ -262,6 +400,90 @@ fn grow_head(head: &mut String, data: &str) {
     head.push_str(&data[..end]);
 }
 
+/// The changes to the session `event` says, for a conversation following
+/// `session` (`None`: any): a model or a setting, a kept default, the tools
+/// a rebuild added, removed and changed. Nothing for any other event, or a
+/// setting of another session's.
+fn changes_of(event: &AgentEvent, session: Option<&str>) -> Vec<Change> {
+    let ours = |id: &str| session.is_none_or(|session| session == id);
+    match event {
+        AgentEvent::ModelChanged { was, is } => vec![Change::Model {
+            was: was.clone(),
+            is: is.clone(),
+        }],
+        AgentEvent::ToolsChanged {
+            added,
+            removed,
+            changed,
+        } => [
+            (ToolChange::Added, added),
+            (ToolChange::Removed, removed),
+            (ToolChange::Changed, changed),
+        ]
+        .into_iter()
+        .filter(|(_, names)| !names.is_empty())
+        .map(|(how, names)| Change::Tools {
+            how,
+            names: names.clone(),
+        })
+        .collect(),
+        AgentEvent::SessionSettingChanged {
+            session_id,
+            name,
+            value,
+            was,
+        } if ours(session_id) => vec![Change::Setting {
+            setting: Setting::named(name),
+            was: was.clone(),
+            is: value.clone(),
+        }],
+        AgentEvent::SessionSettingKept {
+            session_id,
+            name,
+            value,
+            ..
+        } if ours(session_id) => vec![Change::Kept {
+            setting: Setting::named(name),
+            value: value.clone(),
+        }],
+        _ => Vec::new(),
+    }
+}
+
+/// An event only a turn sends: one that arrives with no turn open has no
+/// place, and is counted ([`Unplaced::OutsideTurn`]).
+const fn turns_own(event: &AgentEvent) -> bool {
+    matches!(
+        event,
+        AgentEvent::TextDelta { .. }
+            | AgentEvent::ThinkingDelta { .. }
+            | AgentEvent::ToolStart { .. }
+            | AgentEvent::ToolArgsRewritten { .. }
+            | AgentEvent::ToolCalling { .. }
+            | AgentEvent::ToolProgress { .. }
+            | AgentEvent::ToolEnd { .. }
+            | AgentEvent::DraftRejected { .. }
+            | AgentEvent::TurnIncomplete { .. }
+            | AgentEvent::RequestStart { .. }
+            | AgentEvent::RequestEnd { .. }
+            | AgentEvent::HookRunning { label: Some(_) }
+            | AgentEvent::Nudged { .. }
+            | AgentEvent::Shed { .. }
+            | AgentEvent::Compacting
+            | AgentEvent::PromptCut { .. }
+            | AgentEvent::ThinkingCut { .. }
+            | AgentEvent::ThinkingRepeat { .. }
+            | AgentEvent::RepeatCut { .. }
+    )
+}
+
+/// What a Context aside is, by the event that made it.
+fn compaction(summary: Option<&capabilities_core::SummaryCall>) -> ContextAside {
+    ContextAside::Compaction {
+        summary: summary.cloned(),
+    }
+}
+
 impl Transcript {
     pub(super) fn next_node(&mut self) -> NodeId {
         self.node_ids += 1;
@@ -276,18 +498,78 @@ impl Transcript {
             .map(|mark| &mut mark.log)
     }
 
+    /// Where what happens with no turn open is kept, and how it is placed:
+    /// after the last turn, or before the first.
+    fn between_mut(&mut self) -> (&mut TraceLog, Placed) {
+        let (log, placed) = self.record_mut();
+        (
+            log,
+            if placed == Placed::During {
+                Placed::After
+            } else {
+                placed
+            },
+        )
+    }
+
+    /// The record what happens now goes to: the running turn's, else the
+    /// one kept between turns (after the last turn, or before the first).
+    fn record_mut(&mut self) -> (&mut TraceLog, Placed) {
+        let placed = match self.marks.last() {
+            Some(mark) if mark.ended.is_none() => Placed::During,
+            Some(_) => Placed::After,
+            None => Placed::Before,
+        };
+        if let Some(mark) = self.marks.last_mut() {
+            (&mut mark.log, placed)
+        } else {
+            let ids = &mut self.node_ids;
+            (self.early.get_or_insert_with(|| TraceLog::new(ids)), placed)
+        }
+    }
+
+    /// One more of `what` could not be placed, in the turn that runs or the
+    /// one kept between turns.
+    pub(in crate::turn) fn count_unplaced(&mut self, what: Unplaced) {
+        self.record_mut().0.count(what);
+    }
+
     /// Record what `event` says of the turn's time beyond its blocks: a
-    /// request's boundaries, a question, a rejected draft, a hook, a cut.
-    /// The calls, thoughts and text are recorded where their blocks are
-    /// made, so a call settled already is passed over as it is there.
+    /// request's boundaries, a question, a rejected draft, a hook, a cut, a
+    /// nudge, a change to the session. The calls, thoughts and text are
+    /// recorded where their blocks are made, so a call settled already is
+    /// passed over as it is there.
     pub(in crate::turn) fn trace_event(&mut self, event: &AgentEvent) {
         let now = self.now();
+        // The session this conversation follows: a setting of another one
+        // (an agent may run several) is not this conversation's.
+        if let AgentEvent::SessionSaved { session_id } | AgentEvent::SessionReset { session_id } =
+            event
+        {
+            self.session = Some(session_id.clone());
+        }
         // What a request was sent is kept whether or not a turn is open, so
         // a later request that refers to it finds it.
         let mut taken: Option<Taken> = match event {
             AgentEvent::RequestStart { n, sent, .. } => Some(self.take_sent(*n, sent)),
             _ => None,
         };
+        let changes = changes_of(event, self.session.as_deref());
+        if self.log_mut().is_none() {
+            self.trace_between(event, changes, now);
+            return;
+        }
+        for change in changes {
+            let id = self.next_node();
+            if let Some(log) = self.log_mut() {
+                log.changes.push(ChangeLog {
+                    id,
+                    change,
+                    at: now,
+                    placed: Placed::During,
+                });
+            }
+        }
         // The events that make a node take their ids (a request three: its
         // own, its fold's and the part it carries on); the rest take none.
         let makes_node = matches!(
@@ -302,8 +584,10 @@ impl Transcript {
                 | AgentEvent::ThinkingCut { .. }
                 | AgentEvent::ThinkingRepeat { .. }
                 | AgentEvent::RepeatCut { .. }
+                | AgentEvent::Nudged { .. }
+                | AgentEvent::Shed { .. }
         );
-        let (id, fold, carried) = if makes_node && self.log_mut().is_some() {
+        let (id, fold, carried) = if makes_node {
             (self.next_node(), self.next_node(), self.next_node())
         } else {
             (NodeId(0), NodeId(0), NodeId(0))
@@ -321,6 +605,9 @@ impl Transcript {
             began: now,
             ended: Some(now),
             compacting: false,
+            context: ContextAside::Cut,
+            on: None,
+            placed: Placed::During,
         };
         match event {
             AgentEvent::RequestStart { n, model, .. } => {
@@ -354,6 +641,27 @@ impl Transcript {
                         refs: prompt.refs,
                         before: prompt.before,
                     });
+                }
+                // What it had shed to fit sits on its row.
+                match log.shed.take() {
+                    Some((shed, _, facts)) if facts.request == *n => {
+                        log.asides.push(AsideLog {
+                            id: shed,
+                            kind: AsideKind::Context,
+                            label: present::shed(facts.results),
+                            request: Some(*n),
+                            began: now,
+                            ended: Some(now),
+                            compacting: false,
+                            context: ContextAside::Shed(facts),
+                            on: Some(id),
+                            placed: Placed::During,
+                        });
+                    }
+                    other => {
+                        log.shed = other;
+                        log.settle_shed();
+                    }
                 }
                 log.current = Some(*n);
                 // A block still open (a reply cut at the length limit, which
@@ -408,10 +716,14 @@ impl Transcript {
             } => {
                 // The question may come before the call's start: the call is
                 // heard of here, and its start times it.
-                if log.call_mut(call_id).is_none() {
-                    log.calls.push(CallLog {
+                if log
+                    .call_mut(call_id)
+                    .is_none_or(|call| call.ended.is_some())
+                {
+                    log.push_call(CallLog {
                         id: fold,
                         call_id: call_id.clone(),
+                        nth: 0,
                         request: current,
                         name: tool_name.clone(),
                         label: label.clone(),
@@ -419,15 +731,14 @@ impl Transcript {
                         ended: None,
                         status: None,
                         size: String::new(),
+                        rewrite: None,
                     });
                 }
-                if log
-                    .call_mut(call_id)
-                    .is_some_and(|call| call.ended.is_none())
-                {
+                if let Some(call) = log.call_mut(call_id).filter(|call| call.ended.is_none()) {
+                    let call = call.id;
                     log.waits.push(WaitLog {
                         id,
-                        call_id: call_id.clone(),
+                        call,
                         began: now,
                         ended: None,
                         allowed: None,
@@ -488,9 +799,15 @@ impl Transcript {
             AgentEvent::Compacting => log.asides.push(AsideLog {
                 ended: None,
                 compacting: true,
+                context: compaction(None),
                 ..point(AsideKind::Context, present::COMPACTING.to_string())
             }),
-            AgentEvent::Compacted { before, after, .. } => {
+            AgentEvent::Compacted {
+                before,
+                after,
+                summary,
+                ..
+            } => {
                 let words = present::compacted(*before, *after);
                 match log
                     .close_aside(AsideKind::Context, now)
@@ -499,8 +816,12 @@ impl Transcript {
                     Some(aside) => {
                         aside.label = words;
                         aside.compacting = false;
+                        aside.context = compaction(summary.as_ref());
                     }
-                    None => log.asides.push(point(AsideKind::Context, words)),
+                    None => log.asides.push(AsideLog {
+                        context: compaction(summary.as_ref()),
+                        ..point(AsideKind::Context, words)
+                    }),
                 }
             }
             AgentEvent::PromptCut { expected, reported } => log.asides.push(point(
@@ -518,6 +839,48 @@ impl Transcript {
             AgentEvent::RepeatCut { dropped, .. } => log
                 .asides
                 .push(point(AsideKind::Context, present::repeat_cut(*dropped))),
+            AgentEvent::Nudged { kind, text, calls } => log.nudges.push(NudgeLog {
+                id,
+                facts: NudgeFacts {
+                    kind: *kind,
+                    text: text.clone(),
+                    calls: calls.clone(),
+                },
+                request: current,
+                at: now,
+            }),
+            AgentEvent::Shed {
+                n,
+                results,
+                tokens,
+                calls,
+            } => {
+                // A call of this turn's is named by its label, an earlier
+                // one by its id.
+                let calls = calls
+                    .iter()
+                    .map(|call_id| {
+                        log.calls
+                            .iter()
+                            .rev()
+                            .find(|call| &call.call_id == call_id)
+                            .map_or_else(|| call_id.clone(), |call| call.label.text())
+                    })
+                    .collect();
+                // The request built again (after a compaction) says it again:
+                // the last stands.
+                let id = log.shed.take().map_or(id, |(was, ..)| was);
+                log.shed = Some((
+                    id,
+                    now,
+                    ShedFacts {
+                        request: *n,
+                        results: *results,
+                        tokens: *tokens,
+                        calls,
+                    },
+                ));
+            }
             AgentEvent::Done {
                 input_tokens,
                 output_tokens,
@@ -525,6 +888,93 @@ impl Transcript {
             _ => {}
         }
         self.active_part = active;
+    }
+
+    /// `event` came with no turn open: a change to the session, or a
+    /// `/compact`, is kept with the turn before (after its end), or before
+    /// the first turn; a turn's own event has no place and is counted;
+    /// anything else (the gauge, a save, the command list) is the
+    /// conversation's, not a turn's.
+    fn trace_between(&mut self, event: &AgentEvent, changes: Vec<Change>, now: Instant) {
+        for change in changes {
+            let id = self.next_node();
+            let (log, placed) = self.between_mut();
+            log.changes.push(ChangeLog {
+                id,
+                change,
+                at: now,
+                placed,
+            });
+        }
+        match event {
+            AgentEvent::Compacted {
+                before,
+                after,
+                summary,
+                ..
+            } => {
+                let id = self.next_node();
+                let (log, placed) = self.between_mut();
+                log.asides.push(AsideLog {
+                    id,
+                    kind: AsideKind::Context,
+                    label: present::compacted(*before, *after),
+                    request: None,
+                    began: now,
+                    ended: Some(now),
+                    compacting: false,
+                    context: compaction(summary.as_ref()),
+                    on: None,
+                    placed,
+                });
+            }
+            event if turns_own(event) => self.between_mut().0.count(Unplaced::OutsideTurn),
+            _ => {}
+        }
+    }
+
+    /// Your own `!cmd` ended as `block`: it joins the turn that runs (aside
+    /// the row it ended in), or the turn before (after its end), or the
+    /// first turn (before its message). Its step is the block, once the
+    /// block is in the conversation (a run skipped never is).
+    pub fn ran_locally(&mut self, block: &Block) {
+        let Block::ToolCall {
+            call_id,
+            name,
+            label,
+            status,
+            result,
+            elapsed_ms,
+            ..
+        } = block
+        else {
+            return;
+        };
+        let now = self.now();
+        let id = self.next_node();
+        let failed = *status != super::super::ToolStatus::Done;
+        let size = present::size(
+            super::super::steps::present_step(name),
+            failed,
+            result.as_deref().unwrap_or_default(),
+        )
+        .unwrap_or_default();
+        let (log, placed) = self.record_mut();
+        log.local.push(LocalLog {
+            id,
+            call_id: call_id.clone(),
+            name: name.clone(),
+            label: label.clone(),
+            status: if failed {
+                NodeStatus::Failed
+            } else {
+                NodeStatus::Done
+            },
+            size,
+            elapsed_ms: elapsed_ms.unwrap_or(0),
+            at: now,
+            placed,
+        });
     }
 
     /// The person answered the question on `call_id` (`allowed`, or not):
@@ -563,10 +1013,11 @@ impl Transcript {
                 call.name = name.to_string();
                 call.label = label.clone();
             }
-            Some(_) => {}
-            None => log.calls.push(CallLog {
+            // A new call, or one that gives an ended call's id again.
+            _ => log.push_call(CallLog {
                 id,
                 call_id: call_id.to_string(),
+                nth: 0,
                 request: current,
                 name: name.to_string(),
                 label: label.clone(),
@@ -574,6 +1025,7 @@ impl Transcript {
                 ended: None,
                 status: None,
                 size: String::new(),
+                rewrite: None,
             }),
         }
     }
@@ -586,6 +1038,34 @@ impl Transcript {
             .filter(|call| call.ended.is_none())
         {
             call.label = label.clone();
+        }
+    }
+
+    /// A hook rewrote the arguments of the running call `call_id`, which the
+    /// model sent as `label` and `args`, to `ran`. The model's are the first
+    /// heard; a later rewrite moves what ran.
+    pub(in crate::turn) fn trace_call_rewritten(
+        &mut self,
+        call_id: &str,
+        label: &ToolLabel,
+        args: &Value,
+        ran: &Value,
+    ) {
+        if let Some(call) = self
+            .log_mut()
+            .and_then(|log| log.call_mut(call_id))
+            .filter(|call| call.ended.is_none())
+        {
+            match &mut call.rewrite {
+                Some(rewrite) => rewrite.ran = ran.clone(),
+                None => {
+                    call.rewrite = Some(Rewrite {
+                        label: label.clone(),
+                        args: args.clone(),
+                        ran: ran.clone(),
+                    });
+                }
+            }
         }
     }
 
@@ -605,14 +1085,18 @@ impl Transcript {
             return;
         };
         log.close_waits(call_id, now, None);
-        if log.call_mut(call_id).is_none() {
+        if log
+            .call_mut(call_id)
+            .is_none_or(|call| call.ended.is_some())
+        {
             let Some((name, label, since)) = unstarted else {
                 return;
             };
             let current = log.current;
-            log.calls.push(CallLog {
+            log.push_call(CallLog {
                 id,
                 call_id: call_id.to_string(),
+                nth: 0,
                 request: current,
                 name: name.to_string(),
                 label: label.clone(),
@@ -620,6 +1104,7 @@ impl Transcript {
                 ended: None,
                 status: None,
                 size: String::new(),
+                rewrite: None,
             });
         }
         if let Some(call) = log.call_mut(call_id).filter(|call| call.ended.is_none()) {

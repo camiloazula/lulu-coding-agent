@@ -60,8 +60,9 @@ impl HistoryMaintainer for CompactionMaintainer {
         // Run the LLM-summary strategy (mechanical fallback inside). It never
         // returns an empty history, and its mechanical path guarantees
         // no-op-or-shrink by construction.
+        let mut summary = None;
         let candidate = LlmSummaryCompactor
-            .compact(messages, ctx.model.clone())
+            .compact(messages, ctx.model.clone(), &mut summary)
             .await;
         let candidate = match classify(before_tokens, candidate) {
             Ok(candidate) => candidate,
@@ -95,6 +96,7 @@ impl HistoryMaintainer for CompactionMaintainer {
         HistoryMaintenanceOutcome::Replaced {
             before,
             after: candidate.len(),
+            summary,
         }
     }
 
@@ -455,12 +457,19 @@ mod tests {
             ))
             .await;
         let stored = memory.stored().expect("the session is still saved");
+        let HistoryMaintenanceOutcome::Replaced {
+            before,
+            after,
+            summary,
+        } = out
+        else {
+            panic!("{out:?}");
+        };
+        assert_eq!((before, after), (20, stored.len()));
+        // The model call that wrote the summary is said, by its model.
         assert_eq!(
-            out,
-            HistoryMaintenanceOutcome::Replaced {
-                before: 20,
-                after: stored.len(),
-            }
+            summary.map(|call| call.model),
+            Some("short-summary-model".to_string())
         );
         assert!(stored.len() < 20, "the saved conversation shrank");
         assert!(stored

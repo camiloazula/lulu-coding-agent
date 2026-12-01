@@ -230,7 +230,7 @@ impl Frame {
             RunEvent::Compacting => Some(Self::Compacting {
                 notice: agent::present::COMPACTING.to_string(),
             }),
-            RunEvent::Compacted { before, after } => Some(Self::Compacted {
+            RunEvent::Compacted { before, after, .. } => Some(Self::Compacted {
                 before,
                 after,
                 notice: agent::present::compacted(before, after),
@@ -250,6 +250,9 @@ impl Frame {
             // A request's boundaries: this host draws no trace, and the
             // terminal frame carries the run's usage.
             RunEvent::RequestStart { .. } | RunEvent::RequestEnd { .. } => None,
+            // Lulu's own message to the model and a request shed to fit:
+            // what a trace draws, which this host has not.
+            RunEvent::Nudged { .. } | RunEvent::Shed { .. } => None,
             RunEvent::FinalOutput(_)
             | RunEvent::Deferred(_)
             | RunEvent::TurnIncomplete(_)

@@ -130,6 +130,40 @@ async fn empty_terminal_turn_is_nudged_and_recovers() {
     );
 }
 
+/// The empty-reply nudge is said, with what the model was sent, after the
+/// request it answered and before the one it asked: the trace's node. The
+/// nudge itself is the guard's, unchanged.
+#[tokio::test]
+async fn the_empty_reply_nudge_is_said_between_its_requests() {
+    use std::sync::atomic::AtomicU32;
+
+    let agent = Arc::new(
+        Runner::<(), String>::builder()
+            .model_arc(Arc::new(EmptyThenTextModel(Arc::new(AtomicU32::new(0)))))
+            .system_prompt("sys")
+            .max_iterations(20)
+            .build()
+            .expect("test agent has a model"),
+    );
+    let (mut rx, handle) = agent.run_stream((), "go", vec![]);
+    let mut said = Vec::new();
+    while let Some(event) = rx.recv().await {
+        match event {
+            RunEvent::RequestStart { n, .. } => said.push(format!("start {n}")),
+            RunEvent::RequestEnd { n, .. } => said.push(format!("end {n}")),
+            RunEvent::Nudged { kind, text, calls } => {
+                assert_eq!(kind, crate::NudgeKind::EmptyReply);
+                assert_eq!(text.as_deref(), Some(finish::EMPTY_REPLY_NUDGE));
+                assert!(calls.is_empty());
+                said.push("nudge".to_string());
+            }
+            _ => {}
+        }
+    }
+    let _ = handle.await;
+    assert_eq!(said, ["start 1", "end 1", "nudge", "start 2", "end 2"]);
+}
+
 #[tokio::test]
 async fn too_small_window_fails_fast_without_calling_model() {
     use std::sync::atomic::{AtomicBool, Ordering};

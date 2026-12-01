@@ -292,6 +292,7 @@ impl Workspace {
                     session_id,
                     name,
                     value,
+                    ..
                 } if self
                     .current
                     .as_ref()

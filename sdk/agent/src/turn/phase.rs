@@ -142,6 +142,13 @@ impl Phase {
             // not: the read before a reply, the call it ends on.
             | AgentEvent::RequestStart { .. }
             | AgentEvent::RequestEnd { .. }
+            // What the trace reads: lulu's own message to the model, a request
+            // shed to fit, a rebuild's changes. The request after a nudge says
+            // what comes next.
+            | AgentEvent::Nudged { .. }
+            | AgentEvent::Shed { .. }
+            | AgentEvent::ModelChanged { .. }
+            | AgentEvent::ToolsChanged { .. }
             | AgentEvent::SlashCommandsUpdated { .. }
             | AgentEvent::SessionSaved { .. }
             | AgentEvent::SessionCleared

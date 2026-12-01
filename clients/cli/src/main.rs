@@ -2790,6 +2790,7 @@ mod cli_tests {
                 before: 4,
                 after: 2,
                 in_turn: false,
+                summary: None,
             },
             AgentEvent::Compacting,
             AgentEvent::PromptCut {
@@ -2823,8 +2824,29 @@ mod cli_tests {
                 session_id: "s".to_string(),
                 name: "effort".to_string(),
                 value: "high".to_string(),
+                was: None,
             },
             AgentEvent::SessionCleared,
+            AgentEvent::Nudged {
+                kind: agent::NudgeKind::EmptyReply,
+                text: Some("Your last reply was empty.".into()),
+                calls: Vec::new(),
+            },
+            AgentEvent::Shed {
+                n: 2,
+                results: 1,
+                tokens: 100,
+                calls: Vec::new(),
+            },
+            AgentEvent::ModelChanged {
+                was: None,
+                is: None,
+            },
+            AgentEvent::ToolsChanged {
+                added: vec!["bash".into()],
+                removed: Vec::new(),
+                changed: Vec::new(),
+            },
             AgentEvent::WorkingSetChanged {
                 session_id: "s".to_string(),
                 change: agent::capabilities_core::ChangeEvent {
@@ -2894,11 +2916,15 @@ mod cli_tests {
                 AgentEvent::SessionCleared => "SessionCleared",
                 AgentEvent::WorkingSetChanged { .. } => "WorkingSetChanged",
                 AgentEvent::ApprovalRequest { .. } => "ApprovalRequest",
+                AgentEvent::Nudged { .. } => "Nudged",
+                AgentEvent::Shed { .. } => "Shed",
+                AgentEvent::ModelChanged { .. } => "ModelChanged",
+                AgentEvent::ToolsChanged { .. } => "ToolsChanged",
             })
             .collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 29, "one of each variant");
+        assert_eq!(names.len(), 33, "one of each variant");
 
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (event_tx, mut event_rx) = mpsc::channel(events.len());
@@ -3176,6 +3202,7 @@ mod cli_tests {
                 before: 30,
                 after: 2,
                 in_turn: true,
+                summary: None,
             },
             AgentEvent::TextDelta {
                 data: "answer".to_string(),
@@ -3188,6 +3215,7 @@ mod cli_tests {
                 before: 9,
                 after: 3,
                 in_turn: false,
+                summary: None,
             },
             AgentEvent::TurnIdle,
         ] {
@@ -3231,6 +3259,7 @@ mod cli_tests {
                 session_id: "s-1".to_string(),
                 name: "mode".to_string(),
                 value: "bypass".to_string(),
+                was: None,
             },
             AgentEvent::TextDelta {
                 data: "w".to_string(),
@@ -3239,6 +3268,7 @@ mod cli_tests {
                 session_id: "s-1".to_string(),
                 name: agent::EFFORT_SETTING.to_string(),
                 value: "high".to_string(),
+                was: None,
             },
             AgentEvent::TextDelta {
                 data: "er".to_string(),

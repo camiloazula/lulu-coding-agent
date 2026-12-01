@@ -1,0 +1,125 @@
+//! Lulu's own messages to the model: each time the run adds a message of its
+//! own to make the model go on (a reply cut off at the length limit, a call
+//! written as text, an action announced and never made, an empty reply, the
+//! gathering notice), or sends the same request again, it says so
+//! ([`crate::RunEvent::Nudged`], [`crate::AgentEvent::Nudged`]), and the
+//! trace draws it between the request that prompted it and the next one.
+//!
+//! The weak-model guards decide when and what the run sends
+//! (`docs/design/weak-model-guards.md`); this only names it. A re-ask that
+//! has a word of its own already (a capability sending a draft back,
+//! `DraftRejected`) is not a nudge too.
+
+/// Why the run spoke to the model, by the guard that did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum NudgeKind {
+    /// A structured run's reply called no tool to return its output.
+    StructuredRepair,
+    /// A structured run's output did not match its schema.
+    SchemaRepair,
+    /// The reply stopped at the length limit: the rest is asked for.
+    LengthContinue,
+    /// The reply stopped at the length limit while it was still reasoning:
+    /// an answer is asked for, without reasoning.
+    LengthAnswer,
+    /// The reply wrote a tool call as text, so nothing ran.
+    MalformedCall,
+    /// The reply announced an action and made no tool call.
+    Announced,
+    /// The server said the model stopped to call a tool, and no call came.
+    ToolUseWithoutCall,
+    /// The reply was empty: no text, no call.
+    EmptyReply,
+    /// Most of the read and search calls allowed before a change are spent.
+    Gathering,
+    /// The stream broke while the model was writing a call: the same
+    /// request went again, with nothing added.
+    Resent,
+}
+
+impl NudgeKind {
+    /// Every kind, in the order a reader meets them.
+    pub const ALL: [Self; 10] = [
+        Self::StructuredRepair,
+        Self::SchemaRepair,
+        Self::LengthContinue,
+        Self::LengthAnswer,
+        Self::MalformedCall,
+        Self::Announced,
+        Self::ToolUseWithoutCall,
+        Self::EmptyReply,
+        Self::Gathering,
+        Self::Resent,
+    ];
+
+    /// The node's word: what lulu did.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Resent => "Lulu sent it again",
+            Self::LengthContinue | Self::LengthAnswer => "Lulu asked for the rest",
+            Self::Gathering => "Lulu said how many are left",
+            _ => "Lulu asked again",
+        }
+    }
+
+    /// Why, in a few words: the node's title.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::StructuredRepair => "No structured output",
+            Self::SchemaRepair => "Output did not match its schema",
+            Self::LengthContinue => "Cut off at the length limit",
+            Self::LengthAnswer => "Cut off while still reasoning",
+            Self::MalformedCall => "A call written as text",
+            Self::Announced => "Announced an action, made no call",
+            Self::ToolUseWithoutCall => "Stopped to call a tool, no call came",
+            Self::EmptyReply => "Empty reply",
+            Self::Gathering => "Reads and searches running out",
+            Self::Resent => "The stream broke during a call",
+        }
+    }
+
+    /// Why, in full: the page's `Why`.
+    #[must_use]
+    pub const fn reason(self) -> &'static str {
+        match self {
+            Self::StructuredRepair => {
+                "the reply did not call the tool that returns the structured output"
+            }
+            Self::SchemaRepair => "the structured output the reply gave did not match its schema",
+            Self::LengthContinue => "the reply was cut off at the length limit",
+            Self::LengthAnswer => {
+                "the reply was cut off at the length limit while the model was still reasoning, \
+                 before any answer"
+            }
+            Self::MalformedCall => "the reply wrote a tool call as text, so nothing ran",
+            Self::Announced => "the reply announced an action and made no tool call",
+            Self::ToolUseWithoutCall => {
+                "the server said the model stopped to call a tool, and no call arrived"
+            }
+            Self::EmptyReply => "the reply was empty: no text and no tool call",
+            Self::Gathering => {
+                "two thirds of the read and search calls allowed before a change were spent"
+            }
+            Self::Resent => {
+                "the stream broke while the model was writing a tool call, so the call never \
+                 arrived whole"
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_kind_has_words() {
+        for kind in NudgeKind::ALL {
+            assert!(!kind.word().is_empty());
+            assert!(!kind.title().is_empty());
+            assert!(!kind.reason().ends_with('.'), "{kind:?}");
+        }
+    }
+}

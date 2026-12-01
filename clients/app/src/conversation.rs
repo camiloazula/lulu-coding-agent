@@ -231,6 +231,13 @@ impl Conversation {
         }
     }
 
+    /// Your own `!cmd` ended as `block`: the trace draws it where it ended
+    /// (`agent::turn::Transcript::ran_locally`), before its row is printed.
+    pub fn ran_locally(&mut self, block: &Block) {
+        let now = self.now();
+        self.transcript.ran_locally_at(block, now);
+    }
+
     /// Put `blocks` into the conversation, settled, in order with the rest
     /// (a command's output, a kept aside, a notice). Between turns they
     /// belong to the turn before them.

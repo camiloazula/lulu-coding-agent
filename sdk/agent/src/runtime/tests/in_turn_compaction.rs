@@ -48,6 +48,12 @@ impl HistoryMaintainer for Maintainer {
         HistoryMaintenanceOutcome::Replaced {
             before,
             after: summary.len(),
+            summary: Some(capabilities_core::SummaryCall {
+                model: "summarizer".to_string(),
+                input_tokens: 1200,
+                output_tokens: 80,
+                took_ms: 0,
+            }),
         }
     }
 }
@@ -211,8 +217,17 @@ async fn run_turn_with(
                 }
             }
             RunEvent::Compacting => order.push("compacting"),
-            RunEvent::Compacted { before, after } => {
+            RunEvent::Compacted {
+                before,
+                after,
+                summary,
+            } => {
                 assert!(compacted.is_none(), "one compaction a turn");
+                assert_eq!(
+                    summary.map(|call| call.model).as_deref(),
+                    Some("summarizer"),
+                    "the summary call is said"
+                );
                 compacted = Some((before, after));
                 order.push("compacted");
             }

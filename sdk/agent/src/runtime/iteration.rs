@@ -315,11 +315,17 @@ where
         // The summary takes a model call: say so before it.
         let _ = tx.send(RunEvent::Compacting).await;
         state.in_turn_pass = InTurnPass::Failed;
-        let Some((before, after)) = pass.run(history).await else {
+        let Some((before, after, summary)) = pass.run(history).await else {
             return false;
         };
         state.in_turn_pass = InTurnPass::Compacted;
-        let _ = tx.send(RunEvent::Compacted { before, after }).await;
+        let _ = tx
+            .send(RunEvent::Compacted {
+                before,
+                after,
+                summary,
+            })
+            .await;
         true
     }
 

@@ -17,13 +17,52 @@ use super::{Agent, AgentEvent};
 use crate::session_states::SessionStates;
 
 impl Agent {
-    /// Tell the frontend what the last rebuild kept, after the op that asked
-    /// for it: a model switch or a new config.
-    pub(super) async fn emit_kept_settings(&mut self, event_tx: &mpsc::Sender<AgentEvent>) {
-        for event in std::mem::take(&mut self.kept_settings) {
+    /// Tell the frontend what the last rebuild changed (the model, the tools)
+    /// and kept, after the op that asked for it: a model switch or a new
+    /// config.
+    pub(super) async fn emit_after_rebuild(&mut self, event_tx: &mpsc::Sender<AgentEvent>) {
+        for event in std::mem::take(&mut self.after_rebuild) {
             let _ = event_tx.send(event).await;
         }
     }
+}
+
+/// What a rebuild changed of the tools the agent has, `before` against
+/// `after`, by name: those added, those removed, and those whose definition
+/// changed (by its version, [`crate::sent::Version::of_tool`], the one a
+/// request's trace compares tools by). `None` when nothing changed.
+pub(super) fn tools_changed(
+    before: &[model::ToolDef],
+    after: &[model::ToolDef],
+) -> Option<AgentEvent> {
+    use crate::sent::Version;
+    let version =
+        |tool: &model::ToolDef| Version::of_tool(&tool.name, &tool.description, &tool.parameters);
+    let find = |tools: &[model::ToolDef], name: &str| {
+        tools.iter().find(|tool| tool.name == name).map(version)
+    };
+    let added: Vec<String> = after
+        .iter()
+        .filter(|tool| find(before, &tool.name).is_none())
+        .map(|tool| tool.name.clone())
+        .collect();
+    let removed: Vec<String> = before
+        .iter()
+        .filter(|tool| find(after, &tool.name).is_none())
+        .map(|tool| tool.name.clone())
+        .collect();
+    let changed: Vec<String> = after
+        .iter()
+        .filter(|tool| find(before, &tool.name).is_some_and(|was| was != version(tool)))
+        .map(|tool| tool.name.clone())
+        .collect();
+    (!added.is_empty() || !removed.is_empty() || !changed.is_empty()).then_some(
+        AgentEvent::ToolsChanged {
+            added,
+            removed,
+            changed,
+        },
+    )
 }
 
 /// The settings of `before` whose default `after` changed, with the default
@@ -74,6 +113,38 @@ mod tests {
 
     fn effort(provider: &str, default: &'static str) -> LiveSetting {
         LiveSetting::new("effort", vec!["low", "high"], default).keyed(format!("effort.{provider}"))
+    }
+
+    fn tool(name: &str, description: &str) -> model::ToolDef {
+        model::ToolDef {
+            name: name.to_string(),
+            description: description.to_string(),
+            parameters: serde_json::json!({"type": "object"}),
+            deferred: false,
+            unlisted: false,
+            group: None,
+            display: None,
+            guarded: Vec::new(),
+            display_only: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_rebuild_says_the_tools_it_added_removed_and_changed() {
+        let before = [tool("read", "Read a file"), tool("web_search", "Search")];
+        let after = [tool("read", "Read a text file"), tool("bash", "Run")];
+        let Some(AgentEvent::ToolsChanged {
+            added,
+            removed,
+            changed,
+        }) = tools_changed(&before, &after)
+        else {
+            panic!("the tools changed");
+        };
+        assert_eq!(added, ["bash"]);
+        assert_eq!(removed, ["web_search"]);
+        assert_eq!(changed, ["read"]);
+        assert!(tools_changed(&before, &before).is_none(), "nothing changed");
     }
 
     #[test]

@@ -119,6 +119,7 @@ fn a_request_sent_again_is_read_again() {
             before: 4,
             after: 2,
             in_turn: true,
+            summary: None,
         },
     ];
     for event in &again {

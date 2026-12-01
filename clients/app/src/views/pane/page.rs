@@ -128,7 +128,7 @@ fn call_rows<'a>(
             };
             let words = turn.words(node);
             Some(CallRow {
-                key: StepKey::Call(facts.call_id.clone()),
+                key: StepKey::Call(facts.call.clone()),
                 kind: Kind::of(&node.kind),
                 word: words.word,
                 title: words.title,
@@ -280,7 +280,16 @@ impl Workspace {
                         calls_title = present::CALL_HELD;
                         (None, call_rows(&read, read.node(*held).into_iter()))
                     }
-                    NodeKind::Hook | NodeKind::Context => (None, Vec::new()),
+                    // What lulu sent the model on its own, as it was sent.
+                    NodeKind::Nudge(nudge) => (nudge.text.clone(), Vec::new()),
+                    // Its facts say it all: what was, what is, what was shed,
+                    // what could not be placed; your own run whose row is not
+                    // in the conversation.
+                    NodeKind::Hook
+                    | NodeKind::Context(_)
+                    | NodeKind::Setting(_)
+                    | NodeKind::Unplaced(_)
+                    | NodeKind::Tool(_) => (None, Vec::new()),
                     _ => return None,
                 };
                 Some(PageView {

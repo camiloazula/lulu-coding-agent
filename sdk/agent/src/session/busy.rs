@@ -36,6 +36,8 @@ impl Agent {
         reply: tokio::sync::oneshot::Sender<Result<String, String>>,
         event_tx: &mpsc::Sender<AgentEvent>,
     ) {
+        // What it ran at before, for a reader of the change.
+        let was = self.bundle.session_setting(session_id, name);
         let result = self
             .bundle
             .set_session_setting(session_id, name, value)
@@ -46,6 +48,7 @@ impl Agent {
                     session_id: session_id.to_string(),
                     name: name.to_string(),
                     value: value.clone(),
+                    was: was.map(str::to_string),
                 })
                 .await;
         }

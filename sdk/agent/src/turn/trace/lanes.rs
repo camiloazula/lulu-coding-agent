@@ -54,6 +54,11 @@ pub enum Tone {
     Stopped,
     /// The turn waiting on you.
     Wait,
+    /// Lulu speaking to the model on its own (a nudge): a mark.
+    Nudge,
+    /// The machinery: a change to the session, a request shed to fit. A
+    /// mark.
+    Machinery,
 }
 
 /// One bar of a lane: a node's time.
@@ -122,6 +127,10 @@ impl TraceTurn {
     pub fn lanes(&self) -> Lanes {
         let mut bars = Vec::new();
         for node in &self.nodes {
+            // What happened after the turn ended is not of its time.
+            if self.after_end(node) {
+                continue;
+            }
             match &node.kind {
                 NodeKind::You => bars.push(bar(Track::You, node, 0, 0, Tone::Mark)),
                 NodeKind::Text { .. } if self.saved => {
@@ -152,6 +161,18 @@ impl TraceTurn {
                     node.elapsed_ms,
                     Tone::Wait,
                 )),
+                // Lulu's own message, between two of the model's requests.
+                NodeKind::Nudge(_) => {
+                    bars.push(bar(Track::Model, node, node.began_ms, 0, Tone::Nudge));
+                }
+                // A change to the session is yours, or the agent's: a mark
+                // on your lane; what a request was shed of, on the model's.
+                NodeKind::Setting(_) => {
+                    bars.push(bar(Track::You, node, node.began_ms, 0, Tone::Machinery));
+                }
+                NodeKind::Context(super::ContextAside::Shed(_)) => {
+                    bars.push(bar(Track::Model, node, node.began_ms, 0, Tone::Machinery));
+                }
                 _ => {}
             }
         }

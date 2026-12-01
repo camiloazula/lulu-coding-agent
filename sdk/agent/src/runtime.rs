@@ -45,6 +45,7 @@ mod resume;
 mod run_loop;
 mod run_state;
 mod sent;
+mod shed_report;
 mod stream;
 mod tool_calls;
 mod tool_dispatch;
@@ -276,6 +277,30 @@ pub enum RunEvent<O> {
     Compacted {
         before: usize,
         after: usize,
+        /// The model call that wrote the summary, when one did.
+        summary: Option<capabilities_core::SummaryCall>,
+    },
+    /// The run spoke to the model on its own to make it go on (a guard's
+    /// nudge, [`crate::nudge`]), after request `n`'s reply: `text` is what it
+    /// added, as the model is sent it (redacted), `None` when it added
+    /// nothing and sent the same request again; `calls` names the calls a
+    /// broken stream was writing ([`crate::NudgeKind::Resent`]). Sent where
+    /// the message is added, before the next request starts.
+    Nudged {
+        kind: crate::NudgeKind,
+        text: Option<String>,
+        calls: Vec<String>,
+    },
+    /// Request `n` was made to fit the window by shedding old tool output:
+    /// `results` tool results were cut to a stub (the calls `calls`, by
+    /// their ids), freeing about `tokens`. Sent while the request is built,
+    /// before its `RequestStart`; a request built twice (after an in-turn
+    /// compaction) says it again, and the last one stands.
+    Shed {
+        n: u32,
+        results: usize,
+        tokens: usize,
+        calls: Vec<String>,
     },
     Done {
         usage: Usage,

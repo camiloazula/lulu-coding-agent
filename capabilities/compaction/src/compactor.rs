@@ -16,7 +16,7 @@
 
 use std::sync::Arc;
 
-use capabilities_core::CompactionEstimate;
+use capabilities_core::{CompactionEstimate, SummaryCall};
 use model::{CompletionRequest, Message, Model, Part, Role};
 use tracing::{warn, Instrument};
 
@@ -121,11 +121,13 @@ impl LlmSummaryCompactor {
     /// the input unchanged (too short to summarize, or the summary wouldn't
     /// shrink it). Never returns an empty conversation. Its caller
     /// ([`crate::maintainer::CompactionMaintainer`]) owns the accept/reject
-    /// decision on the result.
+    /// decision on the result. `called` is set to the model call it made,
+    /// when the model answered (its summary may still be set aside).
     pub(crate) async fn compact(
         &self,
         messages: Vec<Message>,
         model: Arc<dyn Model>,
+        called: &mut Option<SummaryCall>,
     ) -> Vec<Message> {
         // Don't even try for trivially short histories.
         if messages.len() < LLM_MIN_MESSAGES {
@@ -170,6 +172,7 @@ impl LlmSummaryCompactor {
             compact.tail_messages = tail.len() as i64,
         );
 
+        let asked = std::time::Instant::now();
         let response = match model.complete(request).instrument(span.clone()).await {
             Ok(r) => r,
             Err(e) => {
@@ -177,6 +180,14 @@ impl LlmSummaryCompactor {
                 return mechanical_compact(messages);
             }
         };
+        // The model answered: its call is the session's, whatever becomes of
+        // the summary.
+        *called = Some(SummaryCall {
+            model: model.name().to_string(),
+            input_tokens: response.usage.input_tokens,
+            output_tokens: response.usage.output_tokens,
+            took_ms: u64::try_from(asked.elapsed().as_millis()).unwrap_or(u64::MAX),
+        });
 
         let summary = response.message.text_content().trim().to_string();
         if summary.is_empty() {
@@ -319,9 +330,11 @@ mod tests {
             requests: Mutex::new(Vec::new()),
         });
 
+        let mut called = None;
         let compacted = LlmSummaryCompactor
-            .compact(messages, model.clone() as Arc<dyn Model>)
+            .compact(messages, model.clone() as Arc<dyn Model>, &mut called)
             .await;
+        assert!(called.is_some(), "the summary call is said");
         assert!(compacted[1].text_content().contains("Short safe summary"));
 
         let requests = model

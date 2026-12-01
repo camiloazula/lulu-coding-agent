@@ -70,7 +70,7 @@ pub use defaults::materialize_defaults;
 pub use external_content::{mark_external_content, EXTERNAL_CONTENT_NOTICE};
 pub use history_maintenance::{
     CompactionEstimate, HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
-    HistoryMaintenanceTrigger,
+    HistoryMaintenanceTrigger, SummaryCall,
 };
 pub use hook_status::{HookStatus, HookStatusGuard, SHOW_AFTER};
 pub use hooks::{

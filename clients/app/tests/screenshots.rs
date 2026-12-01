@@ -863,6 +863,7 @@ mod macos {
             trace::asides_far_search_and_gone(context());
             trace::one_walk_one_selection(context());
             trace::every_way_in_keeps_one_selection(context());
+            trace::a_call_is_one_call_across_turns(context());
             trace::reading_what_was_sent(context());
             trace::the_facts_never_break_a_word(context());
             trace::the_zoom_steps_fits_and_follows(context());
@@ -878,6 +879,7 @@ mod macos {
         if std::env::args().nth(1).as_deref() == Some("walk") {
             trace::one_walk_one_selection(context());
             trace::every_way_in_keeps_one_selection(context());
+            trace::a_call_is_one_call_across_turns(context());
             trace::reading_what_was_sent(context());
             trace::the_facts_never_break_a_word(context());
             return;
@@ -978,6 +980,7 @@ mod macos {
         trace::asides_far_search_and_gone(context());
         trace::one_walk_one_selection(context());
         trace::every_way_in_keeps_one_selection(context());
+        trace::a_call_is_one_call_across_turns(context());
         trace::reading_what_was_sent(context());
         trace::the_facts_never_break_a_word(context());
         trace::the_zoom_steps_fits_and_follows(context());

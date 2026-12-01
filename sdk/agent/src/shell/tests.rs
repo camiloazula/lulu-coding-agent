@@ -577,3 +577,28 @@ async fn a_stale_end_does_not_count_print_or_ask() {
     assert!(!runs.is_running());
     gone(&[&shell]).await;
 }
+
+/// Each run's step has an id of its own, so the trace and the pane never take
+/// one run for another; the last run ended is handed over once.
+#[test]
+fn each_run_has_an_id_of_its_own() {
+    let mut runs = Runs::default();
+    let first = runs.finished(block("ls", ToolStatus::Done, "a"), false);
+    assert_eq!(
+        runs.take_last().as_ref().and_then(Block::call_id),
+        Some(local_call_id(1).as_str())
+    );
+    assert!(runs.take_last().is_none(), "once");
+    let second = runs.finished(block("ls", ToolStatus::Done, "a"), true);
+    assert!(second.is_empty(), "a run during a turn waits");
+    let last = runs.take_last().expect("the run that ended");
+    assert_eq!(first[0].call_id(), Some(local_call_id(1).as_str()));
+    assert_eq!(last.call_id(), Some(local_call_id(2).as_str()));
+    // A conversation left keeps counting: an id is never given twice.
+    runs.clear();
+    runs.finished(block("ls", ToolStatus::Done, "a"), false);
+    assert_eq!(
+        runs.take_last().as_ref().and_then(Block::call_id),
+        Some(local_call_id(3).as_str())
+    );
+}
