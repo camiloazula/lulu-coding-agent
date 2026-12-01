@@ -506,7 +506,7 @@ pub(super) fn saved_notice(look: &Look, rect: Rect) -> AnyElement {
         .child(
             div()
                 .truncate()
-                .child(SharedString::from(agent::present::SAVED_KEEPS)),
+                .child(SharedString::from(agent::present::UNRECORDED)),
         )
         .into_any_element()
 }

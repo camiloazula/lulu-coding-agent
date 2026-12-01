@@ -122,6 +122,28 @@ pub enum Content {
     Pieces(Vec<Piece>),
 }
 
+/// What a step's page adds under its content for a turn read back from its
+/// record, where the record did not keep all of it
+/// ([`super::Transcript::not_kept`]): each thing not kept, in a hint, and
+/// where a call's whole output was saved. Nothing for a step kept whole.
+#[must_use]
+pub fn not_kept(kept: &super::trace::NotKept) -> Vec<Piece> {
+    let mut out = Vec::new();
+    if kept.text {
+        out.push(Piece::new(present::TEXT_NOT_KEPT, Tone::Hint));
+    }
+    if kept.args {
+        out.push(Piece::new(present::ARGS_NOT_KEPT, Tone::Hint));
+    }
+    if kept.output {
+        out.push(Piece::new(present::OUTPUT_NOT_KEPT, Tone::Hint));
+    }
+    if let Some(path) = &kept.spill {
+        out.push(Piece::new(present::output_saved_at(path), Tone::Hint));
+    }
+    out
+}
+
 /// The content of the step `block`; nothing for a block that is not one.
 #[must_use]
 pub fn content(block: &Block) -> Content {

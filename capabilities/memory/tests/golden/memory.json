@@ -96,5 +96,90 @@
       ],
       "type": "object"
     }
+  },
+  "trace_record": {
+    "line": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "One line of a session's trace record (`docs/design/sessions.md`, \"What\na turn did is kept beside the transcript\"): the record of what each turn\nran, kept by the memory capability beside the transcript so a saved\nsession shows its steps. Memory owns this envelope; what a turn's `body`\nholds is the agent's, and memory never reads it.",
+      "oneOf": [
+        {
+          "description": "A text or a tool a request was sent, once, by its version (32 hex\ndigits): the turns refer to it by `key`.",
+          "properties": {
+            "body": true,
+            "key": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "version",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "key",
+            "body"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "One turn: the run it was (the `run_id` its messages in the\ntranscript carry), the versions it refers to, and what it did.",
+          "properties": {
+            "body": true,
+            "kind": {
+              "const": "turn",
+              "type": "string"
+            },
+            "refs": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "run": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "run",
+            "refs",
+            "body"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "What happened after the turn `run` ended and before the next began.",
+          "properties": {
+            "body": true,
+            "kind": {
+              "const": "after",
+              "type": "string"
+            },
+            "run": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "run",
+            "body"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "v": {
+          "description": "[`TRACE_VERSION`].",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v"
+      ],
+      "title": "TraceLine",
+      "type": "object"
+    }
   }
 }

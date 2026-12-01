@@ -13,6 +13,7 @@ mod progress;
 mod prompt;
 mod reach;
 mod rewrite;
+mod saved;
 mod settling;
 mod status;
 mod steps;

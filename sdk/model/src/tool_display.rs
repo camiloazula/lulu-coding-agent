@@ -61,14 +61,15 @@ pub enum ToolTarget {
 }
 
 /// What a step shows for one call: the verb and the target.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ToolLabel {
     pub verb: String,
     pub target: LabelTarget,
 }
 
 /// A step's target, resolved from the call's arguments.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LabelTarget {
     None,
     /// A path as the call gave it; a frontend shortens it (relative, from

@@ -82,14 +82,16 @@ a rule it wants changed is changed there (below).
   reducer holds that store, the TUI's, ACP's and each open app session's
   alike, up to its bound, though only the app draws it: accepted, so each
   holds the same trace. The store starts over with the conversation
-  (`Transcript::clear`, and a saved session put in by `replay_saved`), as
-  the run's record of what it sent does. Every frontend's reducer applies
+  (`Transcript::clear`, and a saved session put in by `replay_saved` or
+  `replay_recorded`, which keep the versions a recorded turn's pages read),
+  as the run's record of what it sent does. Every frontend's reducer applies
   the two events, so each holds the same trace. Its
   layout is decided here too: rows run down in time, your message, each
   request (with what it was sent just before it, where that changed) and
   the end sit on the spine, one reply's calls share a row and
   fold past five, and a request's thoughts and text ride inside it. A saved
-  turn is your message and the answer, marked saved. So are the words a
+  turn read back from the session's record is the turn as it ran; one with
+  no record is your message and the answer, marked saved. So are the words a
   drawing says (`TraceTurn::title`, the frame's `Turn 2 · 18.4s · 41k → 1.1k`,
   and `TraceTurn::words`, a node's type, title, qualifier and time, and
   `NodeStatus::words`); one turn reads alone (`Transcript::trace_turn_at`),
@@ -242,19 +244,33 @@ settled as failed by that turn's end); a held commit is checked against what
 the person reviewed first ([app.md](app.md) §14). A `bash` run that writes files, and a change made
 outside the session's tools, are not in the record, in any frontend.
 
-### A saved session is shown as the words only
+### A saved session is shown from its record
 
-The transcript holds each turn as your message and the answer, and no frontend
-draws what a turn did from what else a session has on disk (its journal,
-spilled output; [sessions.md](sessions.md) says what is there and why it is not
-drawn from). The ones that open a session say so once, in the same words
-(`present::SAVED_KEEPS`): the app replays the turns through the reducer
-(`Transcript::replay_saved`, `TurnView::saved`), marks each one and says the
-sentence in one row above them; the TUI leaves the sentence in the notice a `/resume` load
-leaves and in one at startup for `--session`; ACP sends it as a message ahead
-of the replay on `session/load` and in the reply of `/resume load`; one-shot
-prints no turns of a session it continues. A change here is a change in the SDK
-and one drawing test per frontend, as for any turn.
+The transcript holds each turn as your message and the answer; what a turn did
+is the session's record beside it ([sessions.md](sessions.md), "What a turn
+did is kept beside the transcript"). The SDK writes it for every frontend: the
+session layer folds every event it sends into a reducer of its own for the
+session (`EventSink`, a `Recorder` running the same `Transcript`), an
+approval's answer settles it as a frontend's does
+(`Transcript::answer_question`, which `question::Prompt::settle` uses), and a
+saved turn's line is written through the memory capability before its
+`TurnIdle` goes out. The events reach a frontend in the same order and at the
+same time, except `TurnIdle` (and a change between turns, written as it
+happens), which waits for the line, never longer than two seconds. Your own `!cmd` and the window's own runs never reach the session
+layer, so they are not in it.
+
+No frontend draws a turn from the journal or from spilled output. The app
+reads the record back through the reducer: a turn matched to its line by its
+run is `Transcript::replay_recorded`, in the state a live turn ends in, its
+pages saying what the record did not keep; a turn with no readable line is
+`Transcript::replay_saved` (`TurnView::saved`), and over each run of those
+the app says `present::UNRECORDED` once. The TUI and ACP draw no earlier
+turn's steps and say so once, in the same words (`present::SAVED_KEEPS`): the
+TUI in the notice a `/resume` load leaves and in one at startup for
+`--session`; ACP as a message ahead of the replay on `session/load` and in
+the reply of `/resume load`. One-shot prints no turns of a session it
+continues. A change here is a change in the SDK and one drawing test per
+frontend, as for any turn.
 
 ## What ACP and one-shot do not show, and why
 

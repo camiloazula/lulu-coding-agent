@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use model::{StopReason, ToolLabel, Usage};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::changes::{
@@ -30,29 +31,29 @@ use crate::{present, AgentEvent, RequestEnding};
 const HEAD_BYTES: usize = 512;
 
 /// One turn's record.
-#[derive(Debug, Clone)]
-pub(in crate::turn) struct TraceLog {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(in crate::turn) struct TraceLog<T = Instant> {
     pub(super) you: NodeId,
     pub(super) end: NodeId,
     /// The fold of calls made before any request (none is a request's).
     pub(super) loose_fold: NodeId,
     /// The aside that counts what could not be placed.
     pub(super) gap: NodeId,
-    pub(super) requests: Vec<RequestLog>,
-    pub(super) calls: Vec<CallLog>,
-    pub(super) waits: Vec<WaitLog>,
-    pub(super) parts: Vec<PartLog>,
-    pub(super) asides: Vec<AsideLog>,
+    pub(super) requests: Vec<RequestLog<T>>,
+    pub(super) calls: Vec<CallLog<T>>,
+    pub(super) waits: Vec<WaitLog<T>>,
+    pub(super) parts: Vec<PartLog<T>>,
+    pub(super) asides: Vec<AsideLog<T>>,
     /// The Prompt nodes: what a request was sent, where it changed.
-    pub(super) prompts: Vec<PromptLog>,
+    pub(super) prompts: Vec<PromptLog<T>>,
     /// Lulu's own messages to the model.
-    pub(super) nudges: Vec<NudgeLog>,
+    pub(super) nudges: Vec<NudgeLog<T>>,
     /// Changes to the session: in the turn, after it, or before the first.
-    pub(super) changes: Vec<ChangeLog>,
+    pub(super) changes: Vec<ChangeLog<T>>,
     /// Your own `!cmd` runs.
-    pub(super) local: Vec<LocalLog>,
+    pub(super) local: Vec<LocalLog<T>>,
     /// What the next request had shed to fit, until it starts.
-    pub(super) shed: Option<(NodeId, Instant, ShedFacts)>,
+    pub(super) shed: Option<(NodeId, T, ShedFacts)>,
     /// What could not be placed, by kind.
     pub(super) unplaced: BTreeMap<Unplaced, u32>,
     /// The request what streams now belongs to: the last one started. The
@@ -64,7 +65,8 @@ pub(in crate::turn) struct TraceLog {
 
 /// When something the trace draws beside the chain happened, against its
 /// turn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(super) enum Placed {
     /// Before the conversation's first turn: above its message.
     Before,
@@ -74,16 +76,16 @@ pub(super) enum Placed {
     After,
 }
 
-#[derive(Debug, Clone)]
-pub(super) struct RequestLog {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct RequestLog<T = Instant> {
     pub(super) id: NodeId,
     /// The fold its reply's calls make when there are more than
     /// [`super::FAN_MAX`].
     pub(super) fold: NodeId,
     pub(super) n: u32,
     pub(super) model: String,
-    pub(super) began: Instant,
-    pub(super) ended: Option<Instant>,
+    pub(super) began: T,
+    pub(super) ended: Option<T>,
     /// How it ended, when its own `RequestEnd` said (not the turn's end).
     pub(super) ending: Option<RequestEnding>,
     pub(super) usage: Usage,
@@ -94,27 +96,27 @@ pub(super) struct RequestLog {
     /// The start of the text it streamed.
     pub(super) head: String,
     /// When a capability or the run last sent its text back.
-    pub(super) drafted: Option<Instant>,
+    pub(super) drafted: Option<T>,
     /// What it was sent, by version.
     pub(super) sent: Option<SentRefs>,
 }
 
 /// A Prompt node: a request was sent another system prompt, tool set or
 /// blocks than the request before it (or is the conversation's first).
-#[derive(Debug, Clone)]
-pub(super) struct PromptLog {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct PromptLog<T = Instant> {
     pub(super) id: NodeId,
     /// The request it was sent with, by its node.
     pub(super) request: NodeId,
-    pub(super) began: Instant,
+    pub(super) began: T,
     pub(super) facts: PromptFacts,
     /// What the request was sent, and what the request before it was.
     pub(super) refs: SentRefs,
     pub(super) before: Option<SentRefs>,
 }
 
-#[derive(Debug, Clone)]
-pub(super) struct CallLog {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct CallLog<T = Instant> {
     pub(super) id: NodeId,
     pub(super) call_id: String,
     /// How many calls of the turn had its id before it.
@@ -123,8 +125,8 @@ pub(super) struct CallLog {
     pub(super) name: String,
     pub(super) label: ToolLabel,
     /// When it started, or was first heard of (its question).
-    pub(super) began: Instant,
-    pub(super) ended: Option<Instant>,
+    pub(super) began: T,
+    pub(super) ended: Option<T>,
     /// How it ended, once it has.
     pub(super) status: Option<NodeStatus>,
     /// The size its result reports (`112 lines`), once it has ended.
@@ -133,33 +135,34 @@ pub(super) struct CallLog {
     pub(super) rewrite: Option<Rewrite>,
 }
 
-#[derive(Debug, Clone)]
-pub(super) struct WaitLog {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct WaitLog<T = Instant> {
     pub(super) id: NodeId,
     /// The call it held, by its node.
     pub(super) call: NodeId,
-    pub(super) began: Instant,
-    pub(super) ended: Option<Instant>,
+    pub(super) began: T,
+    pub(super) ended: Option<T>,
     /// What the person answered: `Some(true)` an allow, `Some(false)` a
     /// deny, `None` while it is open or when it closed unanswered (the call
     /// or the turn ended first).
     pub(super) allowed: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(super) enum PartKind {
     Thinking,
     Text,
     Draft { capability: String, reason: String },
 }
 
-#[derive(Debug, Clone)]
-pub(super) struct PartLog {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct PartLog<T = Instant> {
     pub(super) id: NodeId,
     pub(super) kind: PartKind,
     pub(super) request: Option<u32>,
-    pub(super) began: Instant,
-    pub(super) ended: Option<Instant>,
+    pub(super) began: T,
+    pub(super) ended: Option<T>,
     pub(super) head: String,
     /// It has words in it, not only whitespace: a thought that is a step of
     /// the detail view ([`crate::turn::detail::is_step`]).
@@ -169,20 +172,21 @@ pub(super) struct PartLog {
     pub(super) continues: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(super) enum AsideKind {
     Hook,
     Context,
 }
 
-#[derive(Debug, Clone)]
-pub(super) struct AsideLog {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct AsideLog<T = Instant> {
     pub(super) id: NodeId,
     pub(super) kind: AsideKind,
     pub(super) label: String,
     pub(super) request: Option<u32>,
-    pub(super) began: Instant,
-    pub(super) ended: Option<Instant>,
+    pub(super) began: T,
+    pub(super) ended: Option<T>,
     /// A compaction still running: its `Compacted` gives its words.
     pub(super) compacting: bool,
     /// What a Context aside is.
@@ -194,26 +198,26 @@ pub(super) struct AsideLog {
 }
 
 /// Lulu's own message to the model, after request `request`.
-#[derive(Debug, Clone)]
-pub(super) struct NudgeLog {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct NudgeLog<T = Instant> {
     pub(super) id: NodeId,
     pub(super) facts: NudgeFacts,
     pub(super) request: Option<u32>,
-    pub(super) at: Instant,
+    pub(super) at: T,
 }
 
 /// A change to the session.
-#[derive(Debug, Clone)]
-pub(super) struct ChangeLog {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct ChangeLog<T = Instant> {
     pub(super) id: NodeId,
     pub(super) change: Change,
-    pub(super) at: Instant,
+    pub(super) at: T,
     pub(super) placed: Placed,
 }
 
 /// Your own `!cmd`, as it ended.
-#[derive(Debug, Clone)]
-pub(super) struct LocalLog {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct LocalLog<T = Instant> {
     pub(super) id: NodeId,
     /// The id of its step (its own: no other run shares it).
     pub(super) call_id: String,
@@ -223,8 +227,241 @@ pub(super) struct LocalLog {
     pub(super) size: String,
     pub(super) elapsed_ms: u64,
     /// When it ended.
-    pub(super) at: Instant,
+    pub(super) at: T,
     pub(super) placed: Placed,
+}
+
+impl<T: Copy> TraceLog<T> {
+    /// The same record with every time read through `at`: from the
+    /// reducer's clock to milliseconds from the turn's start, as a saved
+    /// record keeps it, and back.
+    pub(in crate::turn) fn timed<U: Copy>(&self, at: impl Fn(T) -> U) -> TraceLog<U> {
+        let at = &at;
+        let opt = |time: Option<T>| time.map(at);
+        TraceLog {
+            you: self.you,
+            end: self.end,
+            loose_fold: self.loose_fold,
+            gap: self.gap,
+            requests: self
+                .requests
+                .iter()
+                .map(|r| RequestLog {
+                    id: r.id,
+                    fold: r.fold,
+                    n: r.n,
+                    model: r.model.clone(),
+                    began: at(r.began),
+                    ended: opt(r.ended),
+                    ending: r.ending,
+                    usage: r.usage.clone(),
+                    cache_reported: r.cache_reported,
+                    first_token_ms: r.first_token_ms,
+                    stop: r.stop.clone(),
+                    head: r.head.clone(),
+                    drafted: opt(r.drafted),
+                    sent: r.sent.clone(),
+                })
+                .collect(),
+            calls: self
+                .calls
+                .iter()
+                .map(|c| CallLog {
+                    id: c.id,
+                    call_id: c.call_id.clone(),
+                    nth: c.nth,
+                    request: c.request,
+                    name: c.name.clone(),
+                    label: c.label.clone(),
+                    began: at(c.began),
+                    ended: opt(c.ended),
+                    status: c.status,
+                    size: c.size.clone(),
+                    rewrite: c.rewrite.clone(),
+                })
+                .collect(),
+            waits: self
+                .waits
+                .iter()
+                .map(|w| WaitLog {
+                    id: w.id,
+                    call: w.call,
+                    began: at(w.began),
+                    ended: opt(w.ended),
+                    allowed: w.allowed,
+                })
+                .collect(),
+            parts: self
+                .parts
+                .iter()
+                .map(|p| PartLog {
+                    id: p.id,
+                    kind: p.kind.clone(),
+                    request: p.request,
+                    began: at(p.began),
+                    ended: opt(p.ended),
+                    head: p.head.clone(),
+                    shown: p.shown,
+                    continues: p.continues,
+                })
+                .collect(),
+            asides: self
+                .asides
+                .iter()
+                .map(|a| AsideLog {
+                    id: a.id,
+                    kind: a.kind,
+                    label: a.label.clone(),
+                    request: a.request,
+                    began: at(a.began),
+                    ended: opt(a.ended),
+                    compacting: a.compacting,
+                    context: a.context.clone(),
+                    on: a.on,
+                    placed: a.placed,
+                })
+                .collect(),
+            prompts: self
+                .prompts
+                .iter()
+                .map(|p| PromptLog {
+                    id: p.id,
+                    request: p.request,
+                    began: at(p.began),
+                    facts: p.facts.clone(),
+                    refs: p.refs.clone(),
+                    before: p.before.clone(),
+                })
+                .collect(),
+            nudges: self
+                .nudges
+                .iter()
+                .map(|n| NudgeLog {
+                    id: n.id,
+                    facts: n.facts.clone(),
+                    request: n.request,
+                    at: at(n.at),
+                })
+                .collect(),
+            changes: self
+                .changes
+                .iter()
+                .map(|c| ChangeLog {
+                    id: c.id,
+                    change: c.change.clone(),
+                    at: at(c.at),
+                    placed: c.placed,
+                })
+                .collect(),
+            local: self
+                .local
+                .iter()
+                .map(|l| LocalLog {
+                    id: l.id,
+                    call_id: l.call_id.clone(),
+                    name: l.name.clone(),
+                    label: l.label.clone(),
+                    status: l.status,
+                    size: l.size.clone(),
+                    elapsed_ms: l.elapsed_ms,
+                    at: at(l.at),
+                    placed: l.placed,
+                })
+                .collect(),
+            shed: self
+                .shed
+                .as_ref()
+                .map(|(id, time, facts)| (*id, at(*time), facts.clone())),
+            unplaced: self.unplaced.clone(),
+            current: self.current,
+            totals: self.totals,
+        }
+    }
+
+    /// Every node id the record gives out: its own, not those it refers to
+    /// in other turns.
+    pub(in crate::turn) fn own_ids(&self) -> Vec<NodeId> {
+        let mut ids = vec![self.you, self.end, self.loose_fold, self.gap];
+        for r in &self.requests {
+            ids.extend([r.id, r.fold]);
+        }
+        ids.extend(self.calls.iter().map(|c| c.id));
+        ids.extend(self.waits.iter().map(|w| w.id));
+        ids.extend(self.parts.iter().map(|p| p.id));
+        ids.extend(self.asides.iter().map(|a| a.id));
+        ids.extend(self.prompts.iter().map(|p| p.id));
+        ids.extend(self.nudges.iter().map(|n| n.id));
+        ids.extend(self.changes.iter().map(|c| c.id));
+        ids.extend(self.local.iter().map(|l| l.id));
+        ids.extend(self.shed.as_ref().map(|(id, ..)| *id));
+        ids
+    }
+
+    /// Every node id in the record, its own and those it refers to, read
+    /// through `own` (one of this turn's) and `sent` (the Prompt node of the
+    /// request a piece was first sent with, in turn `turn`): what a record
+    /// saved and read back does to its ids. The turns that origins name
+    /// are read through `turn`.
+    pub(in crate::turn) fn renumber(
+        &mut self,
+        own: &impl Fn(NodeId) -> NodeId,
+        sent: &impl Fn(Option<usize>, NodeId) -> Option<NodeId>,
+        turn: &impl Fn(Option<usize>) -> Option<usize>,
+    ) {
+        for id in [
+            &mut self.you,
+            &mut self.end,
+            &mut self.loose_fold,
+            &mut self.gap,
+        ] {
+            *id = own(*id);
+        }
+        for r in &mut self.requests {
+            r.id = own(r.id);
+            r.fold = own(r.fold);
+            if let Some(refs) = &mut r.sent {
+                refs.renumber(sent, turn);
+            }
+        }
+        for c in &mut self.calls {
+            c.id = own(c.id);
+        }
+        for w in &mut self.waits {
+            w.id = own(w.id);
+            w.call = own(w.call);
+        }
+        for p in &mut self.parts {
+            p.id = own(p.id);
+        }
+        for a in &mut self.asides {
+            a.id = own(a.id);
+            a.on = a.on.map(own);
+        }
+        for p in &mut self.prompts {
+            p.id = own(p.id);
+            p.request = own(p.request);
+            p.refs.renumber(sent, turn);
+            if let Some(before) = &mut p.before {
+                before.renumber(sent, turn);
+            }
+            p.facts.since = p.facts.since.and_then(|(at, n)| match at {
+                Some(at) => turn(Some(at)).map(|at| (Some(at), n)),
+                None => Some((None, n)),
+            });
+        }
+        for n in &mut self.nudges {
+            n.id = own(n.id);
+        }
+        for c in &mut self.changes {
+            c.id = own(c.id);
+        }
+        for l in &mut self.local {
+            l.id = own(l.id);
+        }
+        if let Some((id, ..)) = &mut self.shed {
+            *id = own(*id);
+        }
+    }
 }
 
 impl TraceLog {
@@ -1042,6 +1279,26 @@ impl Transcript {
     pub fn answered(&mut self, call_id: &str, allowed: bool) {
         let now = self.now();
         self.answered_at(call_id, allowed, now);
+    }
+
+    /// The person answered the question on `call_id` (the call `unstarted`
+    /// names), allowing it or not, at `at`: the turn stops waiting on them
+    /// ([`Self::answered_at`]), and a deny settles the call's step as
+    /// denied now ([`Self::deny`]), because the stop that follows usually
+    /// ends the turn before the call's own end arrives. What every reducer
+    /// that hears an answer does: a frontend's
+    /// ([`crate::question::Prompt::settle`]) and the session layer's record.
+    pub fn answer_question(
+        &mut self,
+        call_id: &str,
+        allowed: bool,
+        unstarted: super::super::Unstarted,
+        at: Instant,
+    ) {
+        self.answered_at(call_id, allowed, at);
+        if !allowed {
+            self.deny(call_id, Some(unstarted));
+        }
     }
 
     /// [`Self::answered`] at `at`.

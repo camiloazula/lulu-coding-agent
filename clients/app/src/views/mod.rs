@@ -685,17 +685,19 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Put a saved session's turns in the conversation and tell the agent it
-    /// is the session in use (`AgentOp::LoadSession`): the id every later op
-    /// names. The session is the memory capability's; nothing is saved here.
+    /// Put a saved session's turns in the conversation, each as its trace
+    /// record (`recorded`) keeps it, and tell the agent it is the session in
+    /// use (`AgentOp::LoadSession`): the id every later op names. The
+    /// session is the memory capability's; nothing is saved here.
     pub fn resume_saved(
         &mut self,
         id: String,
         messages: &[agent::model::Message],
+        recorded: &agent::turn::trace::Recorded,
         cx: &mut Context<Self>,
     ) {
         self.conversation
-            .replay(crate::conversation::saved_turns(messages));
+            .replay(crate::conversation::saved_turns(messages), recorded);
         self.current = Some(id.clone());
         self.transcript.touch();
         self.trace.touch();

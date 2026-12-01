@@ -1252,3 +1252,112 @@ async fn a_memory_given_its_directory_ignores_the_agents_storage() {
     assert!(own.path().join("sessions").join("own.json").exists());
     assert!(!agents.path().join("sessions").exists());
 }
+
+/// A turn's line in a session's trace record, of run `run`, holding `said`.
+fn trace_turn(run: &str, said: &str) -> capabilities_core::TraceLine {
+    capabilities_core::TraceLine::new(capabilities_core::TraceEntry::Turn {
+        run: run.into(),
+        refs: Vec::new(),
+        body: serde_json::json!({ "said": said, "nested": [{ "deeper": said }] }),
+    })
+}
+
+/// The trace record is the memory capability's, beside the transcript in
+/// the home store: written only for a saved session, read back whole, and
+/// scrubbed on the way to disk, a tool's description and schema included.
+#[tokio::test]
+async fn a_trace_record_is_kept_beside_the_transcript_and_scrubbed() {
+    let home = tempfile::TempDir::new().unwrap();
+    let workspace = tempfile::TempDir::new().unwrap();
+    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    let memory = cap.handle();
+    let id = memory.reserve_session_id(workspace.path()).await.unwrap();
+    assert!(matches!(
+        memory.append_trace(&id, vec![trace_turn("r1", "x")]).await,
+        Err(capabilities_core::MemoryError::NotFound(_))
+    ));
+    let cwd = workspace.path().to_string_lossy().to_string();
+    memory
+        .save_transcript(&id, &[Message::user("q")], "m", &cwd)
+        .await
+        .unwrap();
+    let secret = "sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    let tool = capabilities_core::TraceLine::new(capabilities_core::TraceEntry::Version {
+        key: "0".repeat(32),
+        body: serde_json::json!({
+            "tool": {
+                "name": "fetch",
+                "description": format!("uses {secret}"),
+                "parameters": { "default": secret },
+            }
+        }),
+    });
+    memory
+        .append_trace(&id, vec![tool, trace_turn("r1", &format!("key {secret}"))])
+        .await
+        .unwrap();
+    let path = home.path().join(format!("{id}.trace"));
+    let written = std::fs::read_to_string(&path).unwrap();
+    assert!(!written.contains(secret), "{written}");
+    assert!(written.contains("[redacted:"), "{written}");
+    assert!(
+        !workspace.path().join(".lulu").exists(),
+        "never in the workspace"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    let read = memory.load_trace(&id).await;
+    assert_eq!((read.lines.len(), read.skipped), (2, 0));
+    // A line cut short by a crash is passed over, and the next starts on a
+    // line of its own.
+    std::fs::write(&path, format!("{written}{{\"v\":1,\"kind\":\"tu")).unwrap();
+    memory
+        .append_trace(&id, vec![trace_turn("r2", "y")])
+        .await
+        .unwrap();
+    let read = memory.load_trace(&id).await;
+    assert_eq!((read.lines.len(), read.skipped), (3, 1));
+}
+
+/// The record goes where the session goes: archived and restored with it
+/// (nothing moves), deleted with it, and pruned with it past the store's
+/// bound; one a delete raced past goes with the next prune.
+#[tokio::test]
+async fn a_trace_record_is_archived_and_deleted_with_its_session() {
+    let home = tempfile::TempDir::new().unwrap();
+    let memory = FileMemory::at(home.path().to_path_buf());
+    let id = memory.reserve_session_id(Path::new("/w")).await.unwrap();
+    memory
+        .save_transcript(&id, &[Message::user("q")], "m", "/w")
+        .await
+        .unwrap();
+    memory
+        .append_trace(&id, vec![trace_turn("r1", "x")])
+        .await
+        .unwrap();
+    let path = home.path().join(format!("{id}.trace"));
+    memory.set_archived(&id, true).await.unwrap();
+    memory.set_archived(&id, false).await.unwrap();
+    assert_eq!(memory.load_trace(&id).await.lines.len(), 1);
+    assert!(memory.delete_session(&id).await.unwrap());
+    assert!(!path.exists());
+    assert!(
+        !home.path().join(format!("{id}.trace.lock")).exists(),
+        "the record's lock goes with it"
+    );
+    assert!(memory.load_trace(&id).await.lines.is_empty());
+
+    // An orphan record (its session deleted under it) goes with the prune
+    // the next save runs.
+    std::fs::write(home.path().join("gone.trace"), "{}\n").unwrap();
+    let other = memory.reserve_session_id(Path::new("/w")).await.unwrap();
+    memory
+        .save_transcript(&other, &[Message::user("q")], "m", "/w")
+        .await
+        .unwrap();
+    assert!(!home.path().join("gone.trace").exists());
+}

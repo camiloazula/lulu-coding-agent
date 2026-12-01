@@ -79,7 +79,7 @@ pub use hooks::{
 pub use live_setting::LiveSetting;
 pub use memory::{
     quote_around, tidy_title, MemoryError, Quote, SessionLayout, SessionMemory, SessionMeta,
-    TranscriptHit, SEARCH_SCOPE, TITLE_MAX_CHARS,
+    TraceEntry, TraceFile, TraceLine, TranscriptHit, SEARCH_SCOPE, TITLE_MAX_CHARS, TRACE_VERSION,
 };
 pub use plain_text::{is_hostile, mark_hostile, sanitize_text};
 pub use plugin_mcp_servers::{

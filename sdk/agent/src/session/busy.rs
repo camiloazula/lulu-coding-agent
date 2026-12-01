@@ -1,3 +1,4 @@
+use super::record::EventOut;
 use std::sync::PoisonError;
 
 use tokio::sync::mpsc;
@@ -34,7 +35,7 @@ impl Agent {
         name: &str,
         value: &str,
         reply: tokio::sync::oneshot::Sender<Result<String, String>>,
-        event_tx: &mpsc::Sender<AgentEvent>,
+        event_tx: &impl EventOut,
     ) {
         // What it ran at before, for a reader of the change.
         let was = self.bundle.session_setting(session_id, name);
@@ -68,18 +69,14 @@ impl Agent {
     /// Emit a fresh `ContextUsage` event. Sized against the same
     /// next-turn request shape as the `/context` report so the gauge and
     /// the report always agree.
-    pub(super) async fn emit_context_usage(
-        &self,
-        session_id: &str,
-        event_tx: &mpsc::Sender<AgentEvent>,
-    ) {
+    pub(super) async fn emit_context_usage(&self, session_id: &str, event_tx: &impl EventOut) {
         let breakdown = self.bundle.context_breakdown(session_id).await;
         Self::send_context_usage(&breakdown, event_tx).await;
     }
 
     pub(super) async fn send_context_usage(
         breakdown: &crate::ContextBreakdown,
-        event_tx: &mpsc::Sender<AgentEvent>,
+        event_tx: &impl EventOut,
     ) {
         let _ = event_tx
             .send(AgentEvent::ContextUsage {
@@ -93,11 +90,7 @@ impl Agent {
     /// Publish the agent-authoritative slash catalog after a bundle rebuild.
     /// This includes runtime-generated commands (currently one per discovered
     /// skill), so a frontend never has to rediscover capabilities on its own.
-    pub(super) async fn emit_slash_commands(
-        &self,
-        session_id: &str,
-        event_tx: &mpsc::Sender<AgentEvent>,
-    ) {
+    pub(super) async fn emit_slash_commands(&self, session_id: &str, event_tx: &impl EventOut) {
         let _ = event_tx
             .send(AgentEvent::SlashCommandsUpdated {
                 commands: self.slash_command_list(session_id),
@@ -114,7 +107,7 @@ impl Agent {
     pub(super) async fn handle_busy_op(
         &mut self,
         op: AgentOp,
-        event_tx: &mpsc::Sender<AgentEvent>,
+        event_tx: &impl EventOut,
     ) -> BusyDisposition {
         match op {
             AgentOp::Cancel => return BusyDisposition::CancelWork,
@@ -255,7 +248,7 @@ impl Agent {
         &mut self,
         op_rx: &mut mpsc::Receiver<AgentOp>,
         mut fut: F,
-        event_tx: &mpsc::Sender<AgentEvent>,
+        event_tx: &impl EventOut,
     ) -> BusyResult<F::Output> {
         loop {
             tokio::select! {

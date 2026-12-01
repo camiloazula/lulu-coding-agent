@@ -1351,6 +1351,7 @@ mod denials;
 mod limits_reread;
 mod live_settings;
 mod memory_limit;
+mod record;
 mod registries;
 mod rename_effort;
 mod shell;

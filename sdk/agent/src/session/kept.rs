@@ -10,8 +10,8 @@
 //! agent says so (`AgentEvent::SessionSettingKept`), so that every frontend
 //! shows what the session runs at.
 
+use super::record::EventOut;
 use capabilities_core::LiveSetting;
-use tokio::sync::mpsc;
 
 use super::{Agent, AgentEvent};
 use crate::session_states::SessionStates;
@@ -20,7 +20,7 @@ impl Agent {
     /// Tell the frontend what the last rebuild changed (the model, the tools)
     /// and kept, after the op that asked for it: a model switch or a new
     /// config.
-    pub(super) async fn emit_after_rebuild(&mut self, event_tx: &mpsc::Sender<AgentEvent>) {
+    pub(super) async fn emit_after_rebuild(&mut self, event_tx: &impl EventOut) {
         for event in std::mem::take(&mut self.after_rebuild) {
             let _ = event_tx.send(event).await;
         }

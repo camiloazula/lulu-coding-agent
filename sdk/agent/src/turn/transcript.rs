@@ -89,6 +89,9 @@ pub(super) struct Mark {
     pub(super) wall: SystemTime,
     /// When each of its parts began and ended, for its trace.
     pub(super) log: TraceLog,
+    /// What a turn read back from its saved record did not keep, by the
+    /// step a page opens ([`Transcript::not_kept`]); empty for any other.
+    pub(super) not_kept: HashMap<super::trace::StepRef, super::trace::NotKept>,
 }
 
 /// What the turn does and has done, apart from its blocks.
@@ -226,6 +229,10 @@ pub struct Transcript {
     /// The calls the frontend said are its own runs ([`Self::window_run`])
     /// whose start has not come yet.
     pub(super) window_marked: HashSet<String>,
+    /// The turns read back from a saved record, by their run: where each
+    /// is and how its node ids moved, so a later turn's record that refers
+    /// to one finds it.
+    pub(super) restored: HashMap<String, super::trace::Restored>,
     /// One instant and the wall-clock time it was, so a turn's start on the
     /// reducer's clock reads as a time of day.
     origin: (Instant, SystemTime),
@@ -264,6 +271,7 @@ impl Transcript {
             provider: None,
             window_runs: HashMap::new(),
             window_marked: HashSet::new(),
+            restored: HashMap::new(),
             origin: (Instant::now(), SystemTime::now()),
         }
     }
@@ -276,7 +284,7 @@ impl Transcript {
         self.origin = (at, wall);
     }
 
-    fn wall_at(&self, at: Instant) -> SystemTime {
+    pub(super) fn wall_at(&self, at: Instant) -> SystemTime {
         let (origin, wall) = self.origin;
         if at >= origin {
             wall + at.duration_since(origin)
@@ -359,6 +367,7 @@ impl Transcript {
             saved: false,
             wall,
             log,
+            not_kept: HashMap::new(),
         });
         self.live.streaming = true;
         self.live.began = Some(now);
@@ -377,19 +386,20 @@ impl Transcript {
         self.live.stopped = None;
     }
 
-    /// Put one turn of a saved session into the conversation, settled. A
-    /// session saves each turn as your message and its answer and nothing
-    /// between (`docs/design/sessions.md`), so the turn has no steps, no
-    /// lines and no time: it is marked ([`TurnView::saved`]) instead of
-    /// showing a count of nothing. What a session keeps is said once, by the
-    /// frontend that opens it (`present::SAVED_KEEPS`), not in every turn.
+    /// Put one turn of a saved session that has no record of what it did
+    /// into the conversation, settled: your message and its answer, nothing
+    /// between (`docs/design/sessions.md`). The turn has no steps, no lines
+    /// and no time: it is marked ([`TurnView::saved`]) instead of showing a
+    /// count of nothing, and the frontend that opens it says so once over
+    /// such turns (`present::UNRECORDED`). A turn with a record is read back
+    /// by [`Self::replay_recorded`].
     ///
     /// A saved session's turns open a session that starts over (the run
-    /// loads it with nothing sent): what earlier requests of this
-    /// conversation were sent is forgotten, so the next request is the
-    /// session's first.
+    /// loads it with nothing sent): the next request is the session's first.
+    /// What earlier requests were sent is kept, for the pages of the turns
+    /// read back.
     pub fn replay_saved(&mut self, message: String, answer: String) {
-        self.sent = super::trace::SentLedger::default();
+        self.sent.start_over();
         let now = self.now();
         self.begin_at(
             Some(UserMessage {
@@ -464,6 +474,7 @@ impl Transcript {
         self.early = None;
         self.window_runs.clear();
         self.window_marked.clear();
+        self.restored.clear();
         self.sent = super::trace::SentLedger::default();
         self.marks.clear();
         self.pending_blocks.clear();

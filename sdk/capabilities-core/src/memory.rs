@@ -193,6 +193,67 @@ fn spoken_text(messages: &[Message]) -> String {
     text
 }
 
+/// The version of a session's trace record ([`TraceLine`]) this build writes
+/// and reads: a line of another version is passed over.
+pub const TRACE_VERSION: u32 = 1;
+
+/// One line of a session's trace record (`docs/design/sessions.md`, "What
+/// a turn did is kept beside the transcript"): the record of what each turn
+/// ran, kept by the memory capability beside the transcript so a saved
+/// session shows its steps. Memory owns this envelope; what a turn's `body`
+/// holds is the agent's, and memory never reads it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+pub struct TraceLine {
+    /// [`TRACE_VERSION`].
+    pub v: u32,
+    #[serde(flatten)]
+    pub entry: TraceEntry,
+}
+
+/// What a line of the trace record is.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TraceEntry {
+    /// A text or a tool a request was sent, once, by its version (32 hex
+    /// digits): the turns refer to it by `key`.
+    Version {
+        key: String,
+        body: serde_json::Value,
+    },
+    /// One turn: the run it was (the `run_id` its messages in the
+    /// transcript carry), the versions it refers to, and what it did.
+    Turn {
+        run: String,
+        refs: Vec<String>,
+        body: serde_json::Value,
+    },
+    /// What happened after the turn `run` ended and before the next began.
+    After {
+        run: String,
+        body: serde_json::Value,
+    },
+}
+
+impl TraceLine {
+    /// A line of this build's version.
+    #[must_use]
+    pub const fn new(entry: TraceEntry) -> Self {
+        Self {
+            v: TRACE_VERSION,
+            entry,
+        }
+    }
+}
+
+/// A session's trace record as it was read: the lines that parsed, in the
+/// order they were written, and how many did not (cut short, garbage, of
+/// another version).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TraceFile {
+    pub lines: Vec<TraceLine>,
+    pub skipped: usize,
+}
+
 /// Why a [`SessionMemory`] operation failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MemoryError {
@@ -415,6 +476,30 @@ pub trait SessionMemory: Send + Sync + 'static {
     /// Remove every trace of a session: its transcript and its workspace-local
     /// directory. `Ok(false)` when no transcript was saved under the id.
     async fn delete_session(&self, session_id: &str) -> Result<bool, MemoryError>;
+
+    /// Add `lines` to the trace record of the saved session `session_id`,
+    /// in one write, every string in them redacted on the way to disk. The
+    /// record is bounded: past its bound the oldest turns go, with the
+    /// versions only they referred to, and so do turns the transcript no
+    /// longer holds. [`MemoryError::NotFound`] when no transcript is saved
+    /// under the id. The default keeps nothing: a backend with no record
+    /// shows a saved turn as your message and the answer.
+    async fn append_trace(
+        &self,
+        session_id: &str,
+        lines: Vec<TraceLine>,
+    ) -> Result<(), MemoryError> {
+        let _ = (session_id, lines);
+        Ok(())
+    }
+
+    /// The trace record of `session_id`: every line that reads, in order.
+    /// A record missing, cut short or partly garbage never fails: what does
+    /// not read is counted in [`TraceFile::skipped`].
+    async fn load_trace(&self, session_id: &str) -> TraceFile {
+        let _ = session_id;
+        TraceFile::default()
+    }
 
     /// Where `session_id`'s workspace-local state lives, or `None` for an id
     /// this backend cannot lay out.

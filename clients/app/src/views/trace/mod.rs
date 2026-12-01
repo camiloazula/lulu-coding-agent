@@ -1718,10 +1718,10 @@ fn plane(
         let turn = &turns[placed.turn];
         node::aside(&look, turn, &turn.nodes[placed.nodes[0]], placed)
     });
-    let notice = plane
-        .notice
-        .filter(|_| shown.notice)
-        .map(|rect| node::saved_notice(&look, rect));
+    let notice = shown
+        .notices
+        .iter()
+        .map(|at| node::saved_notice(&look, plane.notices[*at]));
     // The plane's middle, across: everything is placed from it, so the spine
     // is in the middle of the column at every width without a measure.
     let anchor = div()

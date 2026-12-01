@@ -778,7 +778,14 @@ pub(crate) fn an_image_shows_after_resume(mut cx: HeadlessAppContext) {
         agent::model::Message::assistant_text("A dark panel of text rows."),
     ];
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| ws.resume_saved("s-0".to_string(), &saved, cx));
+        ws.update(cx, |ws, cx| {
+            ws.resume_saved(
+                "s-0".to_string(),
+                &saved,
+                &agent::turn::trace::Recorded::default(),
+                cx,
+            );
+        });
     });
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();

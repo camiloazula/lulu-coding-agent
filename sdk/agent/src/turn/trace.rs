@@ -61,6 +61,7 @@ mod changes;
 mod facts;
 mod lanes;
 mod record;
+mod saved;
 mod sent;
 mod summary;
 mod walk;
@@ -80,6 +81,11 @@ pub(super) use sent::SentLedger;
 pub use sent::{
     DiffSection, PageRead, PageTab, PromptFacts, SentOrigin, SentPiece, SentWith, KEPT_BYTES,
 };
+
+pub(in crate::turn) use saved::Restored;
+pub use saved::{
+    NotKept, RecordWriter, Recorded, ARGS_BYTES, PIECE_BYTES, RECORD_SCHEMA, TURN_MAX_BYTES,
+};
 pub use summary::{Standing, TurnSummary};
 pub use walk::{stop_place, Opens, Stop};
 
@@ -92,7 +98,10 @@ pub const FAN_MAX: usize = 5;
 
 /// A node, by an id no other node of the conversation shares: it stays the
 /// same as the turn grows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(transparent)]
 pub struct NodeId(pub u64);
 
 /// The conversation's trace: its turns, oldest first.
@@ -136,7 +145,8 @@ pub struct TraceTurn {
 }
 
 /// Where a node stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NodeStatus {
     Running,
     /// The turn waits on you: a question, or the call it holds.

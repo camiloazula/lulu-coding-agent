@@ -180,7 +180,7 @@ mod tests {
         let mut resumed = app(Some("3fa2c1"));
         announce_resumed(&mut resumed);
         assert_eq!(said(&resumed), [agent::present::session_loaded("3fa2c1")]);
-        assert!(said(&resumed)[0].contains("not the steps behind them"));
+        assert!(said(&resumed)[0].contains("steps of earlier turns are not shown"));
 
         let mut fresh = app(None);
         announce_resumed(&mut fresh);

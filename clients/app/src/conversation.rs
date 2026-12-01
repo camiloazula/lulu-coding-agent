@@ -211,21 +211,33 @@ impl Conversation {
     }
 
     /// Put a saved session's turns into the conversation, settled: each is
-    /// what you said, the images it carried and the answer it was saved with,
-    /// and says so (a session saves each turn as that pair and nothing
-    /// between: `sessions.md`). Nothing runs.
-    pub fn replay(&mut self, turns: impl IntoIterator<Item = SavedTurn>) {
+    /// what you said, the images it carried and the answer it was saved
+    /// with, and what it did as its record (`recorded`, by the run its
+    /// messages carry) keeps it; a turn with no record is your words and
+    /// the answer alone, and says so (`sessions.md`). Nothing runs.
+    pub fn replay(
+        &mut self,
+        turns: impl IntoIterator<Item = SavedTurn>,
+        recorded: &agent::turn::trace::Recorded,
+    ) {
         for SavedTurn {
             said,
             pictures,
             answer,
+            run,
         } in turns
         {
             self.has_turn = true;
             self.remember_first(&said);
             // The reducer opens, fills and settles the turn; its images go in
             // beside it, one entry to a turn like every other.
-            self.transcript.replay_saved(said, answer);
+            let read = run.as_deref().is_some_and(|run| {
+                self.transcript
+                    .replay_recorded(said.clone(), answer.clone(), run, recorded)
+            });
+            if !read {
+                self.transcript.replay_saved(said, answer);
+            }
             Arc::make_mut(&mut self.pictures).push(pictures);
             self.take_all();
         }
@@ -466,6 +478,8 @@ pub struct SavedTurn {
     pub said: String,
     pub pictures: Vec<Picture>,
     pub answer: String,
+    /// The run its messages carry: what its record is kept under.
+    pub run: Option<String>,
 }
 
 /// The turns a saved transcript holds: a user message begins one (its image
@@ -515,11 +529,15 @@ fn walk(messages: &[agent::model::Message], with_pictures: bool) -> Vec<SavedTur
                         said,
                         pictures,
                         answer: String::new(),
+                        run: message.run_id.as_deref().map(str::to_string),
                     });
                 }
             }
             Role::Assistant => {
                 if let Some(turn) = turns.last_mut() {
+                    if turn.run.is_none() {
+                        turn.run = message.run_id.as_deref().map(str::to_string);
+                    }
                     let more = text_of(message);
                     if !more.trim().is_empty() {
                         if !turn.answer.is_empty() {
@@ -813,6 +831,48 @@ mod tests {
         assert_eq!(conversation.waiting, None);
     }
 
+    /// A saved session whose second turn has a record shows that turn as it
+    /// ran (its steps, its time, its graph) and the first, with none, as
+    /// your words and the answer; turns are matched to the record by the
+    /// run their messages carry.
+    #[test]
+    fn a_saved_turn_with_a_record_shows_its_steps() {
+        use agent::model::Message;
+
+        let mut live = Conversation::default();
+        live.begin("first".to_string());
+        live.apply(&text("One."));
+        live.apply(&AgentEvent::TurnIdle);
+        live.begin("second".to_string());
+        live.apply(&step("c"));
+        live.apply(&AgentEvent::ToolEnd {
+            call_id: "c".to_string(),
+            result: r#"{"code":"ok","data":{"lines":3}}"#.to_string(),
+        });
+        live.apply(&text("Two."));
+        live.apply(&AgentEvent::TurnIdle);
+        let recorded = agent::turn::trace::Recorded::of(live.transcript(), &["r1", "r2"]);
+        let run = |message: Message, run: &str| message.stamped(Some(&Arc::from(run)), None);
+        let messages = [
+            Message::user("first"),
+            Message::assistant_text("One."),
+            run(Message::user("second"), "r2"),
+            run(Message::assistant_text("Two."), "r2"),
+        ];
+        let turns = saved_turns(&messages);
+        assert_eq!(turns[1].run.as_deref(), Some("r2"));
+        let mut back = Conversation::default();
+        back.replay(turns, &recorded);
+        let shown = back.turns();
+        assert!(shown[0].saved && !shown[1].saved);
+        assert_eq!((shown[0].steps, shown[1].steps), (0, 1));
+        assert!(shown[1].elapsed_ms.is_some());
+        let trace = back.transcript().trace();
+        assert_eq!(trace.turns[0].nodes.len(), 2, "your words and the answer");
+        assert!(trace.turns[1].nodes.len() > 2, "{:?}", trace.turns[1].nodes);
+        assert!(!trace.turns[1].saved);
+    }
+
     #[test]
     fn a_saved_session_is_replayed_as_settled_turns() {
         use agent::model::Message;
@@ -827,7 +887,7 @@ mod tests {
         let turns = saved_turns(&messages);
         assert_eq!(turns.len(), 2);
         let mut conversation = Conversation::default();
-        conversation.replay(turns);
+        conversation.replay(turns, &agent::turn::trace::Recorded::default());
         assert!(!conversation.running());
         let shown = conversation.turns();
         assert_eq!(shown.len(), 2);
@@ -903,7 +963,7 @@ mod tests {
         assert_eq!(turns[1].pictures.len(), 1);
         assert!(turns[2].pictures.is_empty());
         let mut conversation = Conversation::default();
-        conversation.replay(turns);
+        conversation.replay(turns, &agent::turn::trace::Recorded::default());
         let pictures = conversation.pictures();
         assert_eq!(
             pictures.len(),

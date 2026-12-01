@@ -18,6 +18,7 @@ sessions          = { path = "../sessions" }
 model             = { path = "../../sdk/model" }
 tool-macro        = { path = "../../sdk/tool-macro" }
 config            = { path = "../../sdk/config" }
+redaction         = { path = "../../sdk/redaction" }
 async-trait       = { workspace = true }
 chrono            = { workspace = true }
 schemars          = { workspace = true }

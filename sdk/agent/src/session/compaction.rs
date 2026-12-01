@@ -1,3 +1,4 @@
+use super::record::EventOut;
 use capabilities_core::{HistoryMaintenanceOutcome, HistoryMaintenanceTrigger};
 use tokio::sync::mpsc;
 
@@ -32,7 +33,7 @@ impl Agent {
         session_id: &str,
         trigger: HistoryMaintenanceTrigger,
         op_rx: &mut mpsc::Receiver<AgentOp>,
-        event_tx: &mpsc::Sender<AgentEvent>,
+        event_tx: &impl EventOut,
     ) -> CompactOutcome {
         // No compaction capability or no session memory: a structural fact
         // (there is no maintainer to ask or no store to compact), not a policy

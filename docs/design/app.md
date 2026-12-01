@@ -1386,7 +1386,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.1 | Input | The composer: `surface`, 10 px radius, full width. Attachments as thumbnails on a row above the text (an image shows itself, a long paste its name and size, each with a remove; a press on an image's card opens it whole in a lightbox, an overlay of §9.12, closed by `esc`, the scrim or `⌘W`, with its name, format, size and weight on its title row); then the text, one to eight rows, typed text in its colours, with the `+` at its left and the send button at its right (§5); then the tray (§7). The `+` is a 30 px square icon button (`muted`, `raised` under the pointer and while its menu is open, tooltip `Add files and more` while its menu is closed) that opens the **Add menu** over the box (§9.12): Add files or photos (`⌘U`, beside it), Add folder, Slash commands, Skills `▸` and Plugins `▸`, each of the last two a submenu (below, "The Add menu"). Files and images drop onto it or paste into it. `enter` sends or queues; `⇧enter` a new line. Placeholder `Ask Lulu anything, or drop files here`; disabled under a question with `Answer the question above to continue` | `Editor` (gpui-component's input in editor mode, the only mode that colours ranges; see below) with the TUI's typed-text colouring; the tray's facts are own buttons |
 | 9.2 | Hint row | None (§6) | |
 | 9.3 | Status line | The tray (§7) | own row in the composer |
-| 9.4 | Your message, and the turn | A turn is the unit. Open: your message behind an `accent` bar, its steps grouped under it, the answer, the footer with `N files changed` linking to the Changes tab. A message that carried images shows a thumbnail each in a row under its words (§15); a click opens the image whole in the pane (§14). Done and not the last, it folds to one row: `▸`, your words cut to a third of the width behind the bar, the summary in muted, `N steps · +A −D · time` on the right (a turn replayed from a saved session has none of those and leaves the place empty; the notice `A saved session shows your messages and its answers, not the steps behind them.` is said once, above the saved turns, §13); click unfolds, and an earlier turn unfolded is drawn in a band, its rows under your words (§15). The last turn stays open; a turn with a problem stays open. A click that unfolds or folds a row leaves the rows in view where they are, the clicked one with them: a reader at the end is held there, not taken to the new end, and the way back shows | GPUI's `list` over a `ListState` the transcript owns (`views/transcript/scroller.rs`: gpui-kit's `MessageScroller` drawn here, since it cannot hold the reader's place), over own rows |
+| 9.4 | Your message, and the turn | A turn is the unit. Open: your message behind an `accent` bar, its steps grouped under it, the answer, the footer with `N files changed` linking to the Changes tab. A message that carried images shows a thumbnail each in a row under its words (§15); a click opens the image whole in the pane (§14). Done and not the last, it folds to one row: `▸`, your words cut to a third of the width behind the bar, the summary in muted, `N steps · +A −D · time` on the right (a turn replayed from its record has them as it had them live; a saved turn with no record has none of those and leaves the place empty, and the notice `Saved without a record of the steps: only what you said and what lulu answered.` is said once above each run of such turns, §13); click unfolds, and an earlier turn unfolded is drawn in a band, its rows under your words (§15). The last turn stays open; a turn with a problem stays open. A click that unfolds or folds a row leaves the rows in view where they are, the clicked one with them: a reader at the end is held there, not taken to the new end, and the way back shows | GPUI's `list` over a `ListState` the transcript owns (`views/transcript/scroller.rs`: gpui-kit's `MessageScroller` drawn here, since it cannot hold the reader's place), over own rows |
 | 9.5 | Reasoning | `◇ Thought for 3s ▸` in hint; live, `◇ Thinking…` and its last three rows; click opens it in the pane | own row |
 | 9.6 | Step | One row: glyph, verb medium, target muted (a path or a command in mono), meta hint. A path in the target is a link to the editor; hover shows open-in-editor for a path and a copy of the target on any row (§15); a running `Run` says `output in the pane`, where its command shows and the lines it has printed so far, then its result once it ends (§14); click opens the step in the pane; three reads fold | own row |
 | 9.7 | Edit and diff | A `surface` block with a 1 px `line` border: number, sign, code in syntax colours; row and word tints; hunk headers; folded after 12 rows with the whole in the pane | `SyntaxHighlighter` (tree-sitter) over the diff's lines |
@@ -2433,7 +2433,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the eighty-two boards again and writes the references that no longer match
+renders the eighty-four boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -2457,7 +2457,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Eighty-two boards, a hundred and sixty-four references (each board is `app-<name>-dark.png` and
+Eighty-four boards, a hundred and sixty-eight references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -2513,7 +2513,7 @@ Eighty-two boards, a hundred and sixty-four references (each board is `app-<name
 | File viewer, expanded | `app-file-viewer-expanded-dark.png`, `app-file-viewer-expanded-light.png` | 1440 × 820 | The File viewer board after Expand Side Panel: the pane in the session's place, beside the sidebar, the transcript and the composer out of sight, and Show session (an icon, its name in the tooltip) before the strip's Hide Side Panel |
 | Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
 | Done, large text | `app-done-large-dark.png`, `app-done-large-light.png` | 1100 × 900 | The Done board at 17 px, the largest size: the same finished turn with its thumbnail, steps, answer and footer, the rows grown with the text |
-| Trace, done | `app-trace-done-dark.png`, `app-trace-done-light.png` | 1440 × 1000 | The Trace view (§16) on a session resumed from disk with a turn after it, the board as tall as the session: the quiet row saying what a saved session keeps, the saved turn's frame of your message and the answer, then `Turn 2 · 2.7s · 9.8k → 142` with You, the conversation's first Prompt node (`Initial system prompt`, its tokens and `5 tools`), the request (its text cut with `…`, its tokens in `muted`, `2.7s` at its right end) and Done, joined by edges at their ports, each frame's title inside it at its top left; the switch on Trace in the strip, and `Fit turn` and the zoom control on Near in one row at the top right |
+| Trace, done | `app-trace-done-dark.png`, `app-trace-done-light.png` | 1440 × 1000 | The Trace view (§16) on a session resumed from disk with a turn after it, the board as tall as the session: the quiet row saying its saved turn has no record of its steps (`present::UNRECORDED`), the saved turn's frame of your message and the answer, then `Turn 2 · 2.7s · 9.8k → 142` with You, the conversation's first Prompt node (`Initial system prompt`, its tokens and `5 tools`), the request (its text cut with `…`, its tokens in `muted`, `2.7s` at its right end) and Done, joined by edges at their ports, each frame's title inside it at its top left; the switch on Trace in the strip, and `Fit turn` and the zoom control on Near in one row at the top right |
 | Trace, fan | `app-trace-fan-dark.png`, `app-trace-fan-light.png` | 1100 × 900 | A request that wrote no text, `Called 3 tools`, whose reply made three calls side by side, centred on the spine (Read with its path cut from the left, Search, Run, each with its kind's tile), the run's wait of `3.1s` on the edge into it, the next request joining the three, and the run chosen with a click in a narrow window: its border and ports in its kind's colour, the edges touching it brighter, the pane not opened, and its caption beside it (shown at once by a click where the pane would take the plane's place); the plane's `Search nodes` field at its top left, as on every Trace board |
 | Trace, crowded | `app-trace-crowded-dark.png`, `app-trace-crowded-light.png` | 1440 × 900 | One long turn: six reads folded into `Read · 6 files` on the spine, a slow hook as a quiet chip aside that row, two edits with long paths cut from the left, their file names whole, and a run that failed (the circled cross at its right end, the `err` edge down its left side, `exit 101`), the plane opened on the turn's top with its foot under the composer; one turn, so no turn rail |
 | Trace, running | `app-trace-running-dark.png`, `app-trace-running-light.png` | 1440 × 900 | A turn that runs: `Turn 1 · running`, a read done and a run going on beside it, the ring at the run's right end, the `accent` edge down its left side and the dashed `accent` edge into it; under the plane the live line with Stop, as under the transcript |
@@ -2537,6 +2537,8 @@ Eighty-two boards, a hundred and sixty-four references (each board is `app-<name
 | Trace, settings | `app-trace-settings-dark.png`, `app-trace-settings-light.png` | 1440 × 900 | Two turns, and between them the model switched and the web search tool turned off: `Model changed · deepseek-flash → nemotron-3.5-lightning` and `Tool removed · web_search` after the first turn's end inside its frame, joined to nothing, the `sliders-vertical` tiles in `chip_paste`; the model change chosen, its page saying was and is (each with its provider), that it applies from the next turn, and when |
 | Trace, shed | `app-trace-shed-dark.png`, `app-trace-shed-light.png` | 1440 × 900 | A turn whose third request was shed of two old tool results: the `Shed 2 old t…` chip aside that request's row, chosen; its page saying 2 old tool results, 6.1k tokens freed, why, and the two runs it cut by their labels |
 | Trace, facts narrow | `app-trace-facts-narrow-dark.png`, `app-trace-facts-narrow-light.png` | 1440 × 900 | A request to a model whose id is `mlx-community/Qwen3-30B-A3B-4bit`, its page in a 320 px pane at the largest text size (17 px): its facts one to a row, the name column as wide as its longest name, every other value whole, and the id, one word wider than the row, broken where it must be (here at its `/`), inside the pane |
+| Trace, recorded | `app-trace-recorded-dark.png`, `app-trace-recorded-light.png` | 1440 × 1500 | A session an earlier launch saved, opened as the sidebar opens it, on the Trace view: its first turn, saved before the record was kept, a frame of your message and the answer under the quiet row saying `present::UNRECORDED`, over it alone; its second drawn whole from its record as it ran, the Shed board's turn with its `Shed 2 old t…` chip aside its request's row (§13, §16) |
+| Chat, recorded | `app-chat-recorded-dark.png`, `app-chat-recorded-light.png` | 1440 × 1000 | The same session in the conversation: the quiet row before the first turn, folded, its fold row leaving empty the place of the steps and the time; the recorded turn, the last, open on its two `Run` step rows with their times, its answer and its footer, as a turn this launch ran is (§13, §15) |
 | Turn rail, Trace | `app-rail-trace-dark.png`, `app-rail-trace-light.png` | 1440 × 900 | Five turns on the plane (two done, one failed, one done, one running): the turn rail at the plane's right edge, centred down it, the ticks 16 px apart with their right ends aligned, the first two in `hint`, the failed third in `err`, the fourth (its frame's foot in view) in `muted`, and the running fifth, current, longer and in `accent` (§7) |
 | Turn rail, caption | `app-rail-caption-dark.png`, `app-rail-caption-light.png` | 1440 × 900 | The same plane with the pointer on the third tick: the rail's ground on `surface` in a `line` border, every tick grown, and to its left the caption level with the tick, `Turn 3 · 1.2s` in `muted` and `failed` in `err` over your message cut with `…` (§7) |
 | Turn rail, Chat | `app-rail-chat-dark.png`, `app-rail-chat-light.png` | 1440 × 900 | The same session on the conversation: the rail in the same place, left of the list's scrollbar, every turn on screen, the last current (§7, §15) |
@@ -2596,9 +2598,10 @@ replaces the screen, chips as the only face of an attachment.
 ## 13. Sessions
 
 A session is the memory capability's, as in every frontend (one owner); the
-app adds nothing to what is saved, and shows a saved session as your messages
-and the answers (`sessions.md`; how a replay says so is under Search, below). What the app adds is running several at
-once:
+app adds nothing to what is saved, and shows a saved session's turns as they
+ran where the session's record of them holds them, else as your messages and
+the answers (`sessions.md`; how a replay draws them is under Search, below).
+What the app adds is running several at once:
 
 - Each session is its own agent on the bridge's runtime, with its own
   state, queue, pane and composer text; switching sessions switches all of
@@ -2803,15 +2806,23 @@ Where several sessions and workspaces differ from the first design, and why:
   read (off the window's thread), never while drawing. `enter` or a click
   opens the match; a transcript match opens at the first turn whose message or
   answer holds the words, unfolded and scrolled to. A session opened from
-  disk is replayed from what is saved: each turn as your message and the answer,
-  never its steps (the transcript holds nothing else and the journal beside it
-  is not drawn from, `sessions.md`, which says why), and it says so. A replayed turn is the reducer's (`Transcript::replay_saved`,
-  `TurnView::saved`): folded, its right-hand cell is empty where a live one
-  reads `3 steps · +4 −2 · 8.1s` (it has no steps, lines or time, and a count
-  of nothing would read as a turn that did nothing). The notice `A saved
-  session shows your messages and its answers, not the steps behind them.` is
-  said once, as a row above the first saved turn (`Place::Saved`), not in each
-  turn. Its Changes still come from the io record.
+  disk is replayed from what is saved: each turn from the session's record of
+  what it did, matched by its run, where the record holds it
+  (`Transcript::replay_recorded`, `sessions.md`), else as your message and the
+  answer (the journal is not drawn from, `sessions.md`, which says why). A
+  recorded turn is in the state a live turn ends in: folded, it reads
+  `3 steps · +4 −2 · 8.1s` and unfolds into its step rows, the Trace view
+  draws its nodes, and its times of day are real. Where the record did not keep a text,
+  a call's arguments or the rest of its output, the step's page says so
+  (`present::TEXT_NOT_KEPT`, `ARGS_NOT_KEPT`, `OUTPUT_NOT_KEPT`, or where the
+  whole output was saved). A turn with no record is the reducer's
+  `Transcript::replay_saved` (`TurnView::saved`): folded, its right-hand cell
+  is empty where a live one reads its steps (it has no steps, lines or time,
+  and a count of nothing would read as a turn that did nothing). The notice
+  `Saved without a record of the steps: only what you said and what lulu
+  answered.` (`present::UNRECORDED`) is said once, as a row before
+  each run of such turns (`Place::Saved`), not in each turn. Its Changes still
+  come from the io record.
 - **Notifications.** A question or a finished turn in a session that is not in
   front (or with the window behind) is announced: while the window is in front as
   a card at its top right, as the first design draws it; while it is behind as the
@@ -3095,8 +3106,10 @@ sequence, the trace's walk (`TraceTurn::walk`, the SDK's): every place a
 reader can land on, steps and pages alike, across the session's turns, in
 the order things happened and are drawn (§16). `←` after `→` comes back to
 where it was, and the buttons are inert only at the session's first and
-last stop. The tab's count is the number of stops, so a saved session counts
-its messages and answers. A step the trace has no node for (your own
+last stop. The tab's count is the number of stops, so a turn saved without a
+record counts its message and its answer, and a recorded one its stops as it
+ran; where the record did not keep a payload, the page says so in its place
+(§13). A step the trace has no node for (your own
 `!cmd`) still opens, its turn on the rule, and previous and next go from it
 to the stops nearest it. Whatever the pane shows is what the Trace view's
 plane has chosen (§16), on either view; a running command shows
@@ -3586,8 +3599,8 @@ only places and draws them (`views/trace/`).
   theme's `trace_frame` (`hint` at 55 % on the dark ground and 70 % on the
   light, where `line` would vanish), and its title inside it at its top left,
   clear of the border, in `Meta` `muted`: `Turn 2 · 18.4s · 41k → 1.1k`,
-  `running` in place of the time while it runs, a saved turn its number
-  alone. Frames follow each other down the plane, 32 px apart, each centred
+  `running` in place of the time while it runs, a turn saved without a record
+  its number alone. Frames follow each other down the plane, 32 px apart, each centred
   on the spine.
 - **Where the plane is.** Opening the view shows the last turn, its top in
   view with the spine in the middle, or the whole session from its top when
@@ -3665,9 +3678,10 @@ only places and draws them (`views/trace/`).
   a stop on the way and not as work; the frame and the plane are wide enough
   for it. **A hook** that ran long and **a cut** (a compaction, a prompt cut)
   are quiet chips aside the row they happened in, right of its cards: the
-  kind's icon and its words in `muted`. A saved turn is a frame of your
-  message and the answer, and one quiet row over the first saved frame says
-  `present::SAVED_KEEPS`, as the transcript does. **A nudge**, lulu's own
+  kind's icon and its words in `muted`. A saved turn read back from its
+  record is drawn as it ran. A turn saved without a record is a frame of your
+  message and the answer, and one quiet row over each run of such frames says
+  `present::UNRECORDED`, as the transcript does (`Plane::notices`). **A nudge**, lulu's own
   message to the model to make it go on (a reply cut at the length limit, a
   call written as text, an action announced and not made, an empty reply,
   the gathering notice; or the same request sent again after a broken
@@ -3691,7 +3705,9 @@ only places and draws them (`views/trace/`).
   page has no status or time of its own. **Your own
   `!cmd`** is a Run aside the row it ended in, or after the turn's end when
   it ran between turns, and so is a revert or a commit the Changes tab ran; it opens its step once its row is in the
-  conversation, and a page of its own before (or when it was skipped).
+  conversation, and a page of its own before (or when it was skipped). These
+  reach the window's reducer alone, so the session's record does not hold
+  them and a turn read back from it has no node for them (`sessions.md`).
   **What the trace could not place** (a call's end with no start, text before
   any request, a turn's event with no turn open) is counted in one quiet
   `circle-dashed` chip aside the turn's last row, `2 events could not be
@@ -3736,7 +3752,7 @@ only places and draws them (`views/trace/`).
   calls `call_0`, `call_1` in every reply never has a press, the walk, the
   pane or a row of the conversation land on another turn's call. A request's text is read on its page and is no stop of
   its own, a thought carried on into the next request is one stop, and a
-  saved turn is its two nodes. The node the plane has chosen and the stop the
+  turn saved without a record is its two nodes. The node the plane has chosen and the stop the
   pane shows are one selection, set in one place (`Workspace::choose_stop`)
   by a press on the plane, its arrows, `enter`, a search hit, a row of the
   conversation or of a page, and the pane's previous and next: the plane
@@ -3818,7 +3834,8 @@ only places and draws them (`views/trace/`).
   (`TraceTurn::caption`): a request's time, tokens in and out, cache read and
   thought (while it runs, its time so far and its thought: the rest comes
   with its end); a call's status, time, result and the time it waited on
-  you; your message's time of day (`not kept` for a saved turn); the end's
+  you; your message's time of day (`not kept` for a turn saved without a
+  record); the end's
   time and tokens; a turn's block its status, time and tokens. It holds no
   payload. It sits to the node's right, to its left when there is no room,
   under it on a narrow plane and over it when there is no room under it
@@ -3876,9 +3893,9 @@ only places and draws them (`views/trace/`).
   wait on you in `warn`. A bar is never thinner than 2 px and never leaves its
   track, and the longer bars of a lane are drawn first, so a short call that
   began with a long one shows over it (of two as long, a failed or running
-  one is on top). A saved turn's block is the mark and one bar, its answer, across the
-  lane. The quiet row over the first saved turn stays one row over it at every
-  step.
+  one is on top). The block of a turn saved without a record is the mark and
+  one bar, its answer, across the lane. The quiet row over each run of such
+  turns stays one row over it at every step.
 - **Changing step keeps the reader's place.** The turn at the middle of the
   view stays there, at the same share of its height, the spine back in the
   middle; a pinch or the wheel keeps the turn under the pointer under it

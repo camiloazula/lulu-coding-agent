@@ -419,8 +419,11 @@ async fn write_atomic(
 }
 
 mod retention;
+mod trace;
 
 use retention::{delete_session_record, prune_sessions, scan_sessions_by_mtime};
+use trace::{is_trace_leftover, trace_file_path_in, trace_lock_path_in};
+pub use trace::{TRACE_MAX_BYTES, TRACE_MAX_TURNS};
 
 /// Build the on-disk path for a session id, rejecting anything that could
 /// escape the sessions directory. Minted ids are alnum/`-`/`_` only, but
