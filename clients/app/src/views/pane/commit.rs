@@ -18,6 +18,7 @@ use gpui_kit::{
 
 use super::widgets::{button, Look};
 use crate::icons;
+use crate::keymap;
 use crate::theme::{mono, tokens, Slot, Type as _};
 use crate::views::popover::{overlay, shell, Place};
 use crate::views::Workspace;
@@ -88,6 +89,8 @@ pub(in crate::views) fn render(
         });
     let card = shell("commit-dialog", WIDTH, &t)
         .test_support()
+        // Where `⌘⏎` commits, not the message box's own (`keymap::bind`).
+        .key_context(keymap::COMMIT)
         .on_action(cx.listener(|ws, _: &Escape, window, cx| ws.close_pane_top(window, cx)))
         .child(
             div()

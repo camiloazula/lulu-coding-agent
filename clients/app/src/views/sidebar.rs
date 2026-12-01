@@ -55,7 +55,7 @@ use crate::directory::{ArchivedRow, Day, Entry, Listing, State, View};
 use crate::glint;
 use crate::history::Way;
 use crate::icons::{self, Chrome, Glyph};
-use crate::keymap::{Act, Do};
+use crate::keymap::{self, Act, Do};
 use crate::sessions::Age;
 use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
 
@@ -116,6 +116,9 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
     v_flex()
         .id("sidebar")
         .test_support()
+        // Where `⇧⇥` moves the row focus back, not the permission mode
+        // (`keymap::bind`).
+        .key_context(keymap::SIDEBAR)
         .w(px(shell.sidebar_width()))
         .h_full()
         .flex_none()

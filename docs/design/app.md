@@ -1224,9 +1224,9 @@ by default.
     is not lost. Per window, in memory, at most 100 entries. Settings and Help
     are not entries (a sheet, with its own keys: Back and Forward are not heard
     under it), nor are the sidebar's view, the review pane or a popover. In the
-    composer `⌘[` and `⌘]` are the window's, not the editor's block outdent and
-    indent: a message has no blocks (bound in the composer's key context,
-    `keymap::bind`). The mouse's back and forward buttons and the system's
+    composer, and in every text box of the window, `⌘[` and `⌘]` are the window's,
+    not the editor's block outdent and indent: a message has no blocks (bound in
+    the window's context for every `Input`, `keymap::bind`). The mouse's back and forward buttons and the system's
     three-finger swipe between pages (when the system sends it as a swipe
     event) reach the window as navigation presses and are heard; the two-finger
     trackpad swipe reaches it as a scroll and is not.

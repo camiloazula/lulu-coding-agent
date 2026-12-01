@@ -1552,7 +1552,7 @@ pub(super) fn render(
                     .child(super::add_menu::button(ws, &t, cx))
                     .child(
                         div()
-                            // Where `⌘[` and `⌘]` are the window's (`keymap::bind`).
+                            // The composer's key context (Help's Composer keys).
                             .key_context(COMPOSER)
                             .flex_1()
                             .min_w_0()

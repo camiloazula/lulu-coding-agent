@@ -194,12 +194,19 @@ impl Act {
 pub const WORKSPACE: &str = "Workspace";
 /// The key context of the composer's message box, around its editor.
 pub const COMPOSER: &str = "Composer";
+/// The key context of the sidebar, around its search field and rows.
+pub const SIDEBAR: &str = "Sidebar";
+/// The key context of the commit dialog, around its message box.
+pub const COMMIT: &str = "Commit";
 /// The key context of the Help sheet.
 pub const HELP: &str = "Help";
 /// The key context of the Settings sheet.
 pub const SETTINGS: &str = "Settings";
 /// The key context of the Trace view's plane, while it has the keyboard.
 pub const TRACE: &str = "Trace";
+
+/// [`Do`]'s name in a keymap, for the bindings that take it away.
+const DO: &str = "lulu::Do";
 
 /// The one GPUI action: a key, a menu item or a button asks for an [`Act`].
 #[derive(Debug, Clone, PartialEq, gpui_kit::Action)]
@@ -752,15 +759,41 @@ pub fn bind(cx: &mut App) {
             .flat_map(|binding| binding.chords)
             .map(|chord| KeyBinding::new(chord.stroke, Do(chord.act), chord.act.context())),
     );
-    // `⌘[` and `⌘]` in the message box are the window's Back and Forward, not
-    // the editor's block outdent and indent (a message has no blocks). Bound
-    // after the editor's own, to the same depth, so these win; every other
-    // input keeps them.
-    let in_composer = format!("{COMPOSER} > Input");
+    // A text box (`Input`) binds keys of its own deeper than the window's. Where
+    // the box takes a key and handles it, the window's item never runs from a
+    // box; where it hands the key on, both run. So a chord is settled here
+    // for the boxes, after the box's own bindings, to the same depth:
+    // `⌘[` and `⌘]` are the window's Back and Forward, not the editor's block
+    // outdent and indent (a message has no blocks). (`⇧⌘F` is the editor's
+    // replace, which a box that is not searchable hands on: the window's.)
+    let in_input = format!("{WORKSPACE} > Input");
     cx.bind_keys([
-        KeyBinding::new("cmd-[", Do(Act::Go(Way::Back)), Some(&in_composer)),
-        KeyBinding::new("cmd-]", Do(Act::Go(Way::Forward)), Some(&in_composer)),
+        KeyBinding::new("cmd-[", Do(Act::Go(Way::Back)), Some(&in_input)),
+        KeyBinding::new("cmd-]", Do(Act::Go(Way::Forward)), Some(&in_input)),
     ]);
+    // `⌘⏎` in a text box is the box's own (`PressEnter`, which a single line
+    // hands on, and a newline in a message): the window's Commit does not
+    // run with it. In the commit dialog's message, a box of its own, it is
+    // that dialog's Commit.
+    cx.bind_keys([KeyBinding::new(
+        "cmd-enter",
+        gpui_kit::Unbind(DO.into()),
+        Some(&in_input),
+    )]);
+    let in_commit = format!("{COMMIT} > Input");
+    cx.bind_keys([KeyBinding::new(
+        "cmd-enter",
+        Do(Act::Commit),
+        Some(&in_commit),
+    )]);
+    // `⇧⇥` in the sidebar goes back along its rows (a key handler of theirs, or
+    // the window's tab stops): the window's Cycle mode, bound beneath it, is
+    // taken away here. `Unbind` only drops it, and leaves the tab stops.
+    cx.bind_keys([KeyBinding::new(
+        "shift-tab",
+        gpui_kit::Unbind(DO.into()),
+        Some(SIDEBAR),
+    )]);
     // `esc` in the Help sheet, wherever its keyboard is: the sheet's own
     // ladder (clear the search, then close).
     cx.bind_keys([KeyBinding::new(

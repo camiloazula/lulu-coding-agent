@@ -383,6 +383,17 @@ impl Typing {
     }
 }
 
+/// The words the keys sheet gives a caret key under Sheets: in a list sheet
+/// that offers `edit provider`, `ctrl+e` is that, and the filter does not take
+/// it as the end of the line; a field being edited does.
+pub(crate) fn sheet_caret_words(key: Key, words: &'static str) -> &'static str {
+    if key == Key::ctrl('e') {
+        "end of line, in a field (`edit provider` where a list offers it)"
+    } else {
+        words
+    }
+}
+
 /// A field's caret moves (§6.1): typing keys, not actions, so no hint row
 /// shows them; the keys sheet lists them under Input, Sheets and Detail.
 pub(crate) const CARET_KEYS: [(Key, &str); 2] = [
