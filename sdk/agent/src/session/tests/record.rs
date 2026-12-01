@@ -376,7 +376,7 @@ async fn a_cancelled_turn_keeps_its_record() {
 
     let workspace = WorkspaceGuard::new("trace-cancelled");
     let store = workspace.memory().handle();
-    let release = std::sync::Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
     let ((op_tx, mut event_rx, task, _), ..) = start_with(
         "bypass",
         vec![write_call("c1")],
