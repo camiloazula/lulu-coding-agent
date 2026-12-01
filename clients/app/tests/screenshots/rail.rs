@@ -202,6 +202,11 @@ pub(crate) fn long_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let (handle, ws) = long_session(&mut cx);
     cx.update(|cx| ws.update(cx, |ws, cx| ws.go_to_turn(LONG / 2, cx)));
     render(&mut cx, handle);
+    // The list's scrollbar shows after a scroll until it has been idle for
+    // 2 s by the wall clock, which the held clock does not hold: wait it
+    // out, so the board never catches it on its way.
+    std::thread::sleep(std::time::Duration::from_millis(2_600));
+    render(&mut cx, handle);
     let layout = cx.update(|cx| ws.read(cx).rail_state().layout().expect("drawn"));
     assert_eq!(
         layout.shown.len(),
@@ -236,8 +241,9 @@ pub(crate) fn boards(context: fn() -> HeadlessAppContext, out: &Path, dark: bool
     long_board(context(), out, dark);
 }
 
-/// One turn has no rail and no timeline; a second brings the rail on the
-/// conversation and the timeline on the plane, never the rail there.
+/// One turn has no rail, and the timeline on the plane is a ghost with no
+/// window; a second brings the rail on the conversation and makes the
+/// timeline whole, never the rail on the plane.
 pub(crate) fn it_comes_with_a_second_turn_and_stays_put(mut cx: HeadlessAppContext) {
     let mut ws = None;
     let handle = open(&mut cx, 1440., repo(), &mut ws);
@@ -248,9 +254,11 @@ pub(crate) fn it_comes_with_a_second_turn_and_stays_put(mut cx: HeadlessAppConte
     assert!(!has(&mut cx, handle, "turn-rail"), "one turn, on the chat");
     view(&mut cx, handle, &ws, View::Trace);
     assert!(!has(&mut cx, handle, "turn-rail"), "one turn, on the plane");
+    assert!(has(&mut cx, handle, "timeline"), "one turn: a ghost");
+    assert_eq!(value_of(&mut cx, handle, "timeline"), "ghost");
     assert!(
-        !has(&mut cx, handle, "timeline"),
-        "one turn: the plane alone"
+        !has(&mut cx, handle, "timeline-window"),
+        "a ghost has no window"
     );
     view(&mut cx, handle, &ws, View::Chat);
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(PROMPTS[1], cx)));
@@ -263,6 +271,8 @@ pub(crate) fn it_comes_with_a_second_turn_and_stays_put(mut cx: HeadlessAppConte
     );
     view(&mut cx, handle, &ws, View::Trace);
     assert!(has(&mut cx, handle, "timeline"), "two turns, on the plane");
+    assert_eq!(value_of(&mut cx, handle, "timeline"), "", "whole now");
+    assert!(has(&mut cx, handle, "timeline-window"));
     assert!(!has(&mut cx, handle, "turn-rail"), "no rail on the plane");
 }
 

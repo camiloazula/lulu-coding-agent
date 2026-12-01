@@ -256,6 +256,15 @@ fn at(color: Hsla, share: f32) -> Hsla {
     color.opacity(share)
 }
 
+/// How strong a ghost is: a part drawn quiet until it is needed (`app.md`
+/// §16, the timeline under two turns).
+pub const GHOST: f32 = 0.45;
+
+/// `element` as a ghost: at [`GHOST`], whole again under the pointer.
+pub fn ghost<E: gpui_kit::InteractiveElement + Styled>(element: E) -> E {
+    element.opacity(GHOST).hover(|whole| whole.opacity(1.))
+}
+
 impl Tokens {
     /// How many colours [`Self::tint`] chooses from.
     pub const TINTS: usize = 8;

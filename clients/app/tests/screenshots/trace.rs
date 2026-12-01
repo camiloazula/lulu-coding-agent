@@ -1385,7 +1385,7 @@ pub(crate) fn the_switch_and_its_key_change_the_view(mut cx: HeadlessAppContext)
 /// opens. A click on the ground clears the choice, and a drag pans the plane
 /// and stops it following.
 pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppContext) {
-    let (handle, ws) = fan_sized(&mut cx, 1440., 1000.);
+    let (handle, ws) = fan_sized(&mut cx, 1440., 1080.);
     let run = node_of(&mut cx, &ws, call("c"));
     cx.update_window(handle.into(), |_, window, cx| window.click(card(run), cx))
         .unwrap();
@@ -1977,7 +1977,7 @@ fn rest_on(
 pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     // As tall as the turn, so every card it presses is in view.
-    let (handle, ws) = fan_sized(&mut cx, 1440., 1000.);
+    let (handle, ws) = fan_sized(&mut cx, 1440., 1080.);
     let zoom = |cx: &mut HeadlessAppContext, ws: &Entity<Workspace>| {
         cx.update(|cx| ws.read(cx).trace_state().zoom())
     };
@@ -2211,7 +2211,7 @@ pub(crate) fn request_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = fan_sized(&mut cx, 1440., 1000.);
+    let (handle, ws) = fan_sized(&mut cx, 1440., 1080.);
     let first = node_of(&mut cx, &ws, request_node(1));
     click(&mut cx, handle, card(first));
     assert!(has(&mut cx, handle, ("pane-call", 2usize)));
@@ -2475,7 +2475,7 @@ fn in_view(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: NodeId) 
 /// nodes counted, the rail following; Chat and Trace keep the stop.
 pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
-    let (handle, ws) = fan_sized(&mut cx, 1440., 1000.);
+    let (handle, ws) = fan_sized(&mut cx, 1440., 1080.);
     let (you, first, second, end) = (
         node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::You)),
         node_of(&mut cx, &ws, request_node(1)),
@@ -2712,7 +2712,12 @@ pub(crate) fn the_facts_never_break_a_word(mut cx: HeadlessAppContext) {
         cx.update(|cx| ws.update(cx, |ws, cx| ws.set_pane_width(width, cx)));
         for n in [1, 2] {
             let request = node_of(&mut cx, &ws, request_node(n));
-            click(&mut cx, handle, card(request));
+            // As a click on its card does, wherever the card is: at the
+            // largest size the second is under the plane's foot.
+            cx.update_window(handle.into(), |_, window, cx| {
+                ws.update(cx, |ws, cx| ws.press_node(request, 1, window, cx));
+            })
+            .unwrap();
             render(&mut cx, handle);
             let (pane, facts) = (
                 bounds_of(&mut cx, handle, "pane"),
@@ -2789,7 +2794,7 @@ pub(crate) fn walk_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = fan_sized(&mut cx, 1440., 1000.);
+    let (handle, ws) = fan_sized(&mut cx, 1440., 1080.);
     let you = node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::You));
     let sent = node_of(&mut cx, &ws, prompt_node);
     let first = node_of(&mut cx, &ws, request_node(1));
@@ -3184,7 +3189,7 @@ pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
     assert_eq!(one_selection(&mut cx, &ws).node, run);
 
     // A page's row, then Changes beside the plane.
-    let (handle, ws) = fan_sized(&mut cx, 1440., 1000.);
+    let (handle, ws) = fan_sized(&mut cx, 1440., 1080.);
     let (you, first, b) = (
         node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::You)),
         node_of(&mut cx, &ws, request_node(1)),
@@ -3792,7 +3797,7 @@ pub(crate) fn recorded_trace_board(mut cx: HeadlessAppContext, out: &Path, dark:
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = recorded_session(&mut cx, 1440., 1500.);
+    let (handle, ws) = recorded_session(&mut cx, 1440., 1560.);
     cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
     render(&mut cx, handle);
     assert!(
