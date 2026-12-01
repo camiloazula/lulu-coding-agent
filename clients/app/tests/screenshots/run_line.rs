@@ -358,6 +358,156 @@ pub(crate) fn the_line_spans_the_column(mut cx: HeadlessAppContext) {
     assert_drawn_over_the_rule(&mut cx, handle, look, 0., 1440. - pane, true);
 }
 
+/// While a turn runs on a moving clock, the line asks for every frame and the
+/// shell is drawn on each: the sidebar's and the side panel's toggles still
+/// answer the mouse, as they do between turns.
+pub(crate) fn the_toggles_answer_while_a_turn_runs(mut cx: HeadlessAppContext) {
+    let (handle, ws, shell) = window(&mut cx, 1440., false, super::boards::sessions());
+    cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
+    // Turns before this one: the rail is drawn beside the chat.
+    for n in 0..3 {
+        cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(&format!("turn {n}"), cx)));
+        let mut beats = reading();
+        beats.push(Beat::Events(vec![text("Done."), AgentEvent::TurnIdle]));
+        play(&mut cx, handle, &ws, beats);
+    }
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("a turn", cx)));
+    play(&mut cx, handle, &ws, reading());
+    render(&mut cx, handle);
+    assert_eq!(line(&mut cx, handle, &shell).0, Look::Band, "running");
+    assert!(
+        cx.update_window(handle.into(), |_, window, _| window
+            .try_find("turn-rail")
+            .is_some())
+            .unwrap(),
+        "the rail is drawn"
+    );
+    // As a hand does it: the pointer comes to rest on the button (its tooltip
+    // shows), presses, wobbles a pixel over a few of the line's frames, and
+    // lets go.
+    let click = |cx: &mut HeadlessAppContext, id: &'static str| {
+        use gpui_kit::{
+            InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+        };
+        let at = cx
+            .update_window(handle.into(), |_, window, cx| {
+                window.render_frame(cx);
+                window.find(id).bounds().center()
+            })
+            .unwrap();
+        let frames = |cx: &mut HeadlessAppContext, n: u32| {
+            for _ in 0..n {
+                // The model writes as the frames go by.
+                cx.update(|cx| {
+                    ws.update(cx, |ws, cx| {
+                        ws.apply_events(vec![text("and the bar turns red when ")], cx);
+                    });
+                });
+                cx.advance_clock(Duration::from_millis(16));
+                cx.settle();
+                // The line's frame, drawn as the window draws it: only what is
+                // dirty, the session from its cache.
+                cx.update_window(handle.into(), |_, window, cx| {
+                    window.simulate_next_frame(cx);
+                })
+                .unwrap();
+                cx.settle();
+            }
+        };
+        let send = |cx: &mut HeadlessAppContext, event: gpui_kit::PlatformInput| {
+            cx.update_window(handle.into(), |_, window, cx| {
+                window.dispatch_event(event, cx);
+            })
+            .unwrap();
+            cx.settle();
+        };
+        let mv = |position, pressed_button| {
+            MouseMoveEvent {
+                position,
+                pressed_button,
+                modifiers: gpui_kit::Modifiers::default(),
+            }
+            .to_platform_input()
+        };
+        send(cx, mv(at, None));
+        frames(cx, 45);
+        // The keyboard is used with the pointer at rest on the button.
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.input("more words", cx);
+        })
+        .unwrap();
+        frames(cx, 3);
+        send(
+            cx,
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: gpui_kit::Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+        );
+        frames(cx, 2);
+        let wobble = at + gpui_kit::point(px(1.), px(0.));
+        send(cx, mv(wobble, Some(MouseButton::Left)));
+        frames(cx, 3);
+        send(
+            cx,
+            MouseUpEvent {
+                button: MouseButton::Left,
+                position: wobble,
+                modifiers: gpui_kit::Modifiers::default(),
+                click_count: 1,
+            }
+            .to_platform_input(),
+        );
+        frames(cx, 2);
+    };
+    click(&mut cx, "pane-toggle");
+    assert!(
+        cx.update(|cx| ws.read(cx).pane_open()),
+        "the side panel opens"
+    );
+    click(&mut cx, "pane-toggle");
+    assert!(!cx.update(|cx| ws.read(cx).pane_open()), "and closes");
+    click(&mut cx, "sidebar-toggle");
+    assert!(
+        cx.update(|cx| shell.read(cx).sidebar_hidden()),
+        "the sidebar hides"
+    );
+    click(&mut cx, "show-sidebar");
+    assert!(
+        !cx.update(|cx| shell.read(cx).sidebar_hidden()),
+        "and shows"
+    );
+
+    // A question waits on the same turn.
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(vec![approval(9, "c2")], cx)));
+    render(&mut cx, handle);
+    assert_eq!(line(&mut cx, handle, &shell).0, Look::Waiting, "waiting");
+    click(&mut cx, "pane-toggle");
+    assert!(
+        cx.update(|cx| ws.read(cx).pane_open()),
+        "the side panel opens (waiting)"
+    );
+    click(&mut cx, "pane-toggle");
+    assert!(
+        !cx.update(|cx| ws.read(cx).pane_open()),
+        "and closes (waiting)"
+    );
+    click(&mut cx, "sidebar-toggle");
+    assert!(
+        cx.update(|cx| shell.read(cx).sidebar_hidden()),
+        "the sidebar hides (waiting)"
+    );
+    click(&mut cx, "show-sidebar");
+    assert!(
+        !cx.update(|cx| shell.read(cx).sidebar_hidden()),
+        "and shows (waiting)"
+    );
+}
+
 /// The turn failed, its error and its end.
 fn failure() -> Vec<AgentEvent> {
     vec![

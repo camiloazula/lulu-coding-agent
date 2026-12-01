@@ -553,7 +553,14 @@ impl Workspace {
             }
             Act::CloseTop => window.remove_window(),
             Act::CloseSession | Act::CloseWorkspace => self.ask_shell(act, window, cx),
-            Act::ReviewPane => self.toggle_pane(window, cx),
+            Act::ReviewPane => {
+                tracing::debug!(
+                    target: super::shell::POINTER_LOG,
+                    open = !self.pane_open(),
+                    "the side panel's toggle was heard"
+                );
+                self.toggle_pane(window, cx);
+            }
             Act::TraceView => self.toggle_view(cx),
             Act::Commit => self.commit_key(window, cx),
         }

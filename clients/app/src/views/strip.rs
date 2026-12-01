@@ -11,14 +11,13 @@
 //! its buttons it is the window's handle: a press and a move drag the window
 //! and a double click zooms it, as the sidebar's row does.
 
-use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::component::input::{Escape, Input};
 use gpui_kit::component::{h_flex, TITLE_BAR_HEIGHT};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window, WindowControlArea,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _, Window,
 };
 
 use super::shell::{Shell, STRIP_TITLE};
@@ -101,7 +100,7 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         Some(renaming) => rename_field(renaming, &t, cx).into_any_element(),
         None => title_button(&title, front.is_some(), shell, &t, cx).into_any_element(),
     };
-    h_flex()
+    let row = h_flex()
         .id("strip")
         .flex_none()
         .w_full()
@@ -112,19 +111,8 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         .pl(px(if hidden { AFTER_CONTROLS } else { 12. }))
         .pr(px(12.))
         .border_b_1()
-        .border_color(t.line)
-        .window_control_area(WindowControlArea::Drag)
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|shell, _: &MouseDownEvent, _, _| shell.press_strip(true)),
-        )
-        .on_mouse_up(
-            MouseButton::Left,
-            cx.listener(|shell, _, _, _| shell.press_strip(false)),
-        )
-        .on_mouse_down_out(cx.listener(|shell, _, _, _| shell.press_strip(false)))
-        .on_mouse_move(cx.listener(|shell, _, window, _| shell.drag_strip(window)))
-        .on_double_click(cx.listener(|shell, _: &ClickEvent, window, _| shell.zoom(window)))
+        .border_color(t.line);
+    Shell::moves_window(row, cx)
         // After `on_double_click`, which is implemented for `Stateful` only.
         .test_support()
         .child(

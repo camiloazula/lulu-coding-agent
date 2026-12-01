@@ -2372,6 +2372,106 @@ pub(crate) fn the_rows_say_when_the_sessions_were_saved_and_no_heading_is_drawn(
     }
 }
 
+/// A top row, the strip's or the sidebar's, moves the window only while its
+/// press is held: a press let go off the row is forgotten, and a move with no
+/// button down never starts a window move (on macOS one holds the pointer's
+/// events, so the toggles there neither hover nor click until the next
+/// release).
+pub(crate) fn a_top_row_moves_the_window_only_while_held(mut cx: HeadlessAppContext) {
+    use gpui_kit::{
+        point, InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    };
+    let lulu = super::boards::repo();
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+        vec![session(window, cx, &lulu, Some("s-1"), None)]
+    });
+    let handle = rig.handle;
+    let send = |cx: &mut HeadlessAppContext, event: gpui_kit::PlatformInput| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.dispatch_event(event, cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+    };
+    let down = |at| {
+        MouseDownEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: gpui_kit::Modifiers::default(),
+            click_count: 1,
+            first_mouse: false,
+        }
+        .to_platform_input()
+    };
+    let up = |at| {
+        MouseUpEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: gpui_kit::Modifiers::default(),
+            click_count: 1,
+        }
+        .to_platform_input()
+    };
+    let move_to = |at, held: bool| {
+        MouseMoveEvent {
+            position: at,
+            pressed_button: held.then_some(MouseButton::Left),
+            modifiers: gpui_kit::Modifiers::default(),
+        }
+        .to_platform_input()
+    };
+    let moves = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).move_requests());
+    let pressed =
+        |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).top_row_pressed());
+    render(&mut cx, handle);
+    // A spot on each row with nothing on it: past the strip's title and
+    // folder, and the far end of the sidebar's, past Back and Forward.
+    let strip = bounds_of(&mut cx, handle, "strip");
+    let gutter = bounds_of(&mut cx, handle, "gutter");
+    let top = bounds_of(&mut cx, handle, "sidebar-top");
+    let spots = [
+        ("strip", point(gutter.right() + px(6.), strip.center().y)),
+        ("sidebar", point(top.right() - px(8.), top.center().y)),
+    ];
+    for (row, at) in spots {
+        let near = at + point(px(3.), px(0.));
+        let below = point(at.x, px(400.));
+
+        // (A held press that moves starts a window move: the test window
+        // cannot, and panics if asked, so every case here must ask for none.)
+
+        // Pressed, its first move already off the row, let go over the chat:
+        // the press is forgotten, and a move back over the row moves nothing.
+        send(&mut cx, down(at));
+        assert!(pressed(&mut cx), "{row}: pressed");
+        send(&mut cx, move_to(below, true));
+        send(&mut cx, up(below));
+        assert!(
+            !pressed(&mut cx),
+            "{row}: a release off the row ends the press"
+        );
+        send(&mut cx, move_to(at, false));
+        send(&mut cx, move_to(near, false));
+
+        // A release the window never heard: the next move has no button
+        // down, and starts no window move.
+        send(&mut cx, down(at));
+        send(&mut cx, move_to(near, false));
+        assert!(!pressed(&mut cx), "{row}: the stale press is dropped");
+        send(&mut cx, up(near));
+    }
+    assert_eq!(moves(&mut cx), 0, "no window move without a held press");
+
+    // The toggles in both rows still hear the mouse.
+    click(&mut cx, handle, "sidebar-toggle");
+    assert!(cx.update(|cx| rig.shell.read(cx).sidebar_hidden()));
+    click(&mut cx, handle, "show-sidebar");
+    assert!(!cx.update(|cx| rig.shell.read(cx).sidebar_hidden()));
+    click(&mut cx, handle, "pane-toggle");
+    assert!(cx.update(|cx| rig.sessions[0].read(cx).pane_open()));
+    assert!(!pressed(&mut cx), "a toggle's press is not its row's");
+}
+
 /// The sidebar's toggle at the top of the sidebar, always there, and the
 /// review pane's in the corner of the transcript: both with the mouse.
 pub(crate) fn the_panel_toggles(mut cx: HeadlessAppContext) {

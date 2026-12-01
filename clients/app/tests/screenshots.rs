@@ -545,6 +545,7 @@ mod macos {
         sidebar::the_centre_column_has_the_rails_width(context());
         sidebar::the_sidebar_edge_drags(context());
         sidebar::the_panel_toggles(context());
+        sidebar::a_top_row_moves_the_window_only_while_held(context());
         sidebar::the_strip_is_the_windows_handle(context());
         sidebar::the_strip_says_where_you_are(context());
         sidebar::the_workspace_header_swaps_its_branch_for_a_menu(context());
@@ -910,6 +911,7 @@ mod macos {
             run_line::the_line_spans_the_column(context());
             run_line::the_red_goes_out_and_the_line_follows_the_front(context());
             run_line::only_the_line_asks_for_frames(context());
+            run_line::the_toggles_answer_while_a_turn_runs(context());
             golden::finish(false);
             return;
         }
@@ -993,6 +995,7 @@ mod macos {
         run_line::the_line_spans_the_column(context());
         run_line::the_red_goes_out_and_the_line_follows_the_front(context());
         run_line::only_the_line_asks_for_frames(context());
+        run_line::the_toggles_answer_while_a_turn_runs(context());
         // The live turn runs once: it chooses the Lulu home, which a process
         // does once, so it is dark only.
         live::turn(context(), out_dir());

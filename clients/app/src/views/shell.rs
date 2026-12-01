@@ -47,12 +47,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use agent::capabilities_core::{SessionMemory, SessionMeta};
+use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::TITLE_BAR_HEIGHT;
 use gpui_kit::{
-    div, App, AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, ModifiersChangedEvent, ParentElement as _, PathPromptOptions, Pixels, Render,
+    div, App, AppContext as _, Bounds, ClickEvent, Context, Div, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, ModifiersChangedEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, PathPromptOptions, Pixels, Render, Stateful,
     StyleRefinement, Styled as _, Subscription, Task, TestSupportExt as _, WeakEntity, Window,
+    WindowControlArea,
 };
 
 use self::trees::Place;
@@ -70,6 +73,12 @@ use crate::settings::Saver;
 use crate::starters;
 use crate::theme::{self, tokens, Type as _};
 use crate::window_state::WindowState;
+
+/// The target of what the window's top rows log of the pointer: each press
+/// and release there, each window move, each toggle heard. Off unless the
+/// logger's `level` asks for it: `info,lulu_app::pointer=debug` writes it to
+/// `~/.lulu/logs`.
+pub(crate) const POINTER_LOG: &str = "lulu_app::pointer";
 
 /// How long the search waits after a keystroke before it reads transcripts.
 const SEARCH_PAUSE: Duration = Duration::from_millis(150);
@@ -310,10 +319,13 @@ pub struct Shell {
     ranged: Vec<String>,
     /// Settings or Help over the window, while one is up (see [`sheet`]).
     sheet: Option<sheet::Sheet>,
-    /// The strip is pressed: a move now drags the window.
-    strip_pressed: bool,
+    /// A top row (the strip, or the sidebar's) is pressed: a move with the
+    /// button held now drags the window.
+    top_pressed: bool,
     /// How many double clicks on the strip asked the window to zoom.
     zoomed: u32,
+    /// How many window moves a top row started.
+    moved: u32,
     /// The rows drawn, in order, by their keys: what `↑` and `↓` move along.
     row_order: Vec<String>,
     /// Where each row was last laid out, by the row's key: the menu hangs from
@@ -417,8 +429,9 @@ impl Shell {
             selection: Vec::new(),
             anchor: None,
             ranged: Vec::new(),
-            strip_pressed: false,
+            top_pressed: false,
             zoomed: 0,
+            moved: 0,
             row_order: Vec::new(),
             row_bounds: Rc::default(),
             hovered_row: None,
@@ -581,17 +594,95 @@ impl Shell {
         self.toasts.iter().map(|toast| &toast.notice).collect()
     }
 
-    /// The strip is pressed (`true`) or let go: while it is, a move drags the
-    /// window.
-    pub(super) fn press_strip(&mut self, pressed: bool) {
-        self.strip_pressed = pressed;
+    /// A top row is pressed (`true`) or let go: while it is, a move with the
+    /// button held drags the window.
+    fn press_top_row(&mut self, pressed: bool) {
+        self.top_pressed = pressed;
     }
 
-    /// The pointer moves over the strip: with it pressed, the window follows.
-    pub(super) fn drag_strip(&mut self, window: &mut Window) {
-        if std::mem::take(&mut self.strip_pressed) {
-            window.start_window_move();
+    /// The pointer moves over a top row. A press on it still held moves the
+    /// window. A press whose release was never heard there is dropped: a move
+    /// with no button down never starts a window move, which on macOS holds
+    /// the pointer's events (no hover, no click) until the next release.
+    fn drag_top_row(&mut self, event: &MouseMoveEvent, window: &mut Window) {
+        if !std::mem::take(&mut self.top_pressed) {
+            return;
         }
+        if event.pressed_button == Some(MouseButton::Left) {
+            tracing::debug!(
+                target: POINTER_LOG,
+                at = ?event.position,
+                "a top row moves the window"
+            );
+            self.moved += 1;
+            window.start_window_move();
+        } else {
+            tracing::debug!(
+                target: POINTER_LOG,
+                at = ?event.position,
+                "a top row's press was let go elsewhere: no window move"
+            );
+        }
+    }
+
+    /// Log a press or a release that lands on the window's top rows, with what
+    /// decides whether it is heard: a drag the window holds, the keyboard as
+    /// the last input (no hover then), a top row's press still held.
+    fn log_top_row(
+        &self,
+        what: &'static str,
+        button: MouseButton,
+        at: gpui_kit::Point<Pixels>,
+        window: &Window,
+        cx: &App,
+    ) {
+        if at.y >= TITLE_BAR_HEIGHT {
+            return;
+        }
+        tracing::debug!(
+            target: POINTER_LOG,
+            ?button,
+            ?at,
+            dragging = cx.has_active_drag(),
+            keyboard_last = window.last_input_was_keyboard(),
+            top_pressed = self.top_pressed,
+            sidebar_hidden = self.sidebar_hidden,
+            "{what} on a top row"
+        );
+    }
+
+    /// A top row is pressed and not yet let go.
+    #[must_use]
+    pub const fn top_row_pressed(&self) -> bool {
+        self.top_pressed
+    }
+
+    /// The window's top rows, the strip and the sidebar's: a press there that
+    /// moves moves the window, a double click zooms it. A press is the row's
+    /// alone (what holds the row hears none, so `TitleBar`'s own move never
+    /// starts), and a release anywhere ends it.
+    pub(super) fn moves_window(row: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        row.window_control_area(WindowControlArea::Drag)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|shell, _: &MouseDownEvent, _, cx| {
+                    shell.press_top_row(true);
+                    cx.stop_propagation();
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|shell, _, _, _| shell.press_top_row(false)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|shell, _, _, _| shell.press_top_row(false)),
+            )
+            .on_mouse_down_out(cx.listener(|shell, _, _, _| shell.press_top_row(false)))
+            .on_mouse_move(cx.listener(|shell, event: &MouseMoveEvent, window, _| {
+                shell.drag_top_row(event, window);
+            }))
+            .on_double_click(cx.listener(|shell, _: &ClickEvent, window, _| shell.zoom(window)))
     }
 
     /// A double click on the strip: the window zooms (or minimizes, as the
@@ -609,6 +700,12 @@ impl Shell {
     #[must_use]
     pub fn zoom_requests(&self) -> u32 {
         self.zoomed
+    }
+
+    /// How many window moves a top row started.
+    #[must_use]
+    pub const fn move_requests(&self) -> u32 {
+        self.moved
     }
 
     /// Which list the column shows.
@@ -1516,6 +1613,11 @@ impl Shell {
             Act::CloseWorkspace => self.close_front_workspace(window, cx),
             Act::ToggleSidebar => {
                 self.sidebar_hidden = !self.sidebar_hidden;
+                tracing::debug!(
+                    target: POINTER_LOG,
+                    hidden = self.sidebar_hidden,
+                    "the sidebar's toggle was heard"
+                );
                 self.keep_soon(cx);
                 cx.notify();
             }
@@ -2048,22 +2150,32 @@ impl Render for Shell {
                     .bg(t.bg)
                     .text_color(t.text)
                     .on_action(cx.listener(Self::on_do))
+                    // Each press and release on the top rows, as the window
+                    // got it, before anything under it does (`POINTER_LOG`).
+                    .capture_any_mouse_down(cx.listener(
+                        |shell, event: &MouseDownEvent, window, cx| {
+                            shell.log_top_row("press", event.button, event.position, window, cx);
+                        },
+                    ))
+                    .capture_any_mouse_up(cx.listener(|shell, event: &MouseUpEvent, window, cx| {
+                        shell.log_top_row("release", event.button, event.position, window, cx);
+                    }))
                     // The mouse's back and forward buttons (and the system's
                     // swipe, which arrives as them) go along the history. A
                     // layer over the window takes the press before it gets here.
                     .on_mouse_down(
-                        gpui_kit::MouseButton::Navigate(gpui_kit::NavigationDirection::Back),
+                        MouseButton::Navigate(gpui_kit::NavigationDirection::Back),
                         cx.listener(|shell, _, window, cx| shell.go(Way::Back, window, cx)),
                     )
                     .on_mouse_down(
-                        gpui_kit::MouseButton::Navigate(gpui_kit::NavigationDirection::Forward),
+                        MouseButton::Navigate(gpui_kit::NavigationDirection::Forward),
                         cx.listener(|shell, _, window, cx| shell.go(Way::Forward, window, cx)),
                     )
                     // The sidebar's edge, held, follows the pointer over the
                     // whole window; let go anywhere, it is dropped.
                     .on_mouse_move(cx.listener(Self::drag_sidebar_edge))
                     .on_mouse_up(
-                        gpui_kit::MouseButton::Left,
+                        MouseButton::Left,
                         cx.listener(|shell, _, _, cx| shell.drop_sidebar_edge(cx)),
                     )
                     // `ctrl` let go ends the cycle through the recent sessions.
