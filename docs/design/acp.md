@@ -60,8 +60,9 @@ is never stale.
 the terminal's and the window's live-line word, and an editor has none.
 
 `RequestStart` and `RequestEnd`, where each request to the model begins and
-ends with its own tokens, are not sent: they feed the trace of a turn, which
-ACP has no message for. The router hands them to the turn and the turn's
+ends with its own tokens, are not sent, nor what `RequestStart` says the
+request was sent (its system prompt, tools and blocks): they feed the trace
+of a turn, which ACP has no message for. The router hands them to the turn and the turn's
 reducer applies them, so its trace is the same as any frontend's, and
 nothing goes on the wire for them. The turn's tokens still reach the editor
 in the footer. ACP also tells its reducer when the editor answers a

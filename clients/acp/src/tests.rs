@@ -1691,6 +1691,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
         AgentEvent::RequestStart {
             n: 1,
             model: "m".into(),
+            sent: Arc::new(agent::sent::RequestSent::of_system("sys")),
         },
         AgentEvent::RequestEnd {
             n: 1,

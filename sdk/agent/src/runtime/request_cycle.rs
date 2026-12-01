@@ -3,7 +3,7 @@ use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 
 use capabilities_core::{history, RequestEdit, ToolIdentity};
-use model::{CompletionRequest, ToolChoice, ToolDef, Usage};
+use model::{CompletionRequest, Part, Role, ToolChoice, ToolDef, Usage};
 
 use super::call_memory::CallMemory;
 use super::request::{
@@ -12,6 +12,7 @@ use super::request::{
     validate_and_repair_request_working_copy,
 };
 use super::run_state::InTurnPass;
+use super::sent::{Added, Parts, Unscrubbed};
 use super::turn_history::TurnHistory;
 use super::{AgentError, RunEvent, Runner, PROACTIVE_KEEP_RECENT};
 
@@ -86,7 +87,7 @@ where
         request_count: &capabilities_core::budget::RequestCount,
         in_turn_pass: InTurnPass,
         tx: &mpsc::Sender<RunEvent<O>>,
-    ) -> Result<CompletionRequest, RequestBuildAbort> {
+    ) -> Result<(CompletionRequest, Parts), RequestBuildAbort> {
         let mut window_plan = capabilities_core::budget::effective_plan(self.model.as_ref());
         // Every size below is the estimate corrected by what the server last
         // reported (`RequestCount`). The ratio was learned on a whole request
@@ -215,6 +216,8 @@ where
         // never touched, so the prefix/tail contract and tool-call/result
         // pairing both hold.
         let mut req_messages = history.request_messages(&self.system_prompt);
+        // What was added to the request, and by whom, for the trace.
+        let mut added = Added::default();
         let mut ledger = memory.ledger.render();
         if let Some(ledger) = &ledger {
             append_transient_user_context(&mut req_messages, ledger);
@@ -235,22 +238,26 @@ where
         );
         // A revert since the last answer goes at the end of this request; it
         // is forgotten once the model has answered (`process_iteration`).
+        let mut system_suffix = String::new();
         if let Some(ctx) = &request_context {
-            let mut system_suffix = String::new();
-            {
-                let mut edit = RequestEdit {
-                    messages: &mut req_messages,
-                    system_suffix: &mut system_suffix,
-                    tool_defs: &mut req_tools,
-                };
-                if let Some(note) = crate::revert_note::pending(&ctx.session_state) {
-                    edit.append_tail_context(&note);
-                }
-                self.capabilities.before_request(ctx, &mut edit).await;
+            let mut edit = RequestEdit {
+                messages: &mut req_messages,
+                system_suffix: &mut system_suffix,
+                tool_defs: &mut req_tools,
+            };
+            if let Some(note) = crate::revert_note::pending(&ctx.session_state) {
+                edit.append_tail_context(&note);
+                added.tail_from(crate::sent::Source::RevertNote, &note);
             }
-            if !system_suffix.is_empty() {
-                fold_system_suffix(&mut req_messages, &system_suffix);
-            }
+            self.capabilities
+                .before_request(ctx, &mut edit, &mut added)
+                .await;
+        }
+        // The run's own system prompt, as the hooks left it, before their
+        // blocks are folded into it.
+        let base = first_system_text(&req_messages);
+        if !system_suffix.is_empty() {
+            fold_system_suffix(&mut req_messages, &system_suffix);
         }
         // A spent gathering budget takes the read/search tools off the
         // request: a weak model is not offered what it may no longer use.
@@ -378,6 +385,8 @@ where
             needed
         };
 
+        added.ledger(ledger.as_deref());
+        let unscrubbed = Unscrubbed::of(&req_messages);
         let redaction_hits = if let Some(context) = &request_context {
             redaction::scrub_messages_for_session(&mut req_messages, &context.session_state)
         } else {
@@ -401,7 +410,8 @@ where
             answer_without_reasoning,
             Some(max_tokens),
         );
-        Ok(CompletionRequest {
+        let parts = Parts::of(&base, added, &unscrubbed, &req_messages);
+        let request = CompletionRequest {
             messages: req_messages,
             tools: req_tools,
             reasoning: req_reasoning,
@@ -414,8 +424,23 @@ where
                 ToolChoice::Required if gathering_spent => ToolChoice::Auto,
                 choice => choice,
             },
-        })
+        };
+        Ok((request, parts))
     }
+}
+
+/// The text of a request's leading system message: empty when it has none.
+fn first_system_text(messages: &[model::Message]) -> std::sync::Arc<str> {
+    messages
+        .first()
+        .filter(|first| first.role == Role::System)
+        .and_then(|first| {
+            first.parts.iter().find_map(|part| match part {
+                Part::Text { content } => Some(content.clone()),
+                _ => None,
+            })
+        })
+        .unwrap_or_else(|| std::sync::Arc::from(""))
 }
 
 /// Why a request is refused for size, and what makes room: the person can

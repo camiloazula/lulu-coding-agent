@@ -474,6 +474,8 @@ impl Page {
 pub enum Kind {
     /// Your message.
     You,
+    /// What a request was sent, where it changed.
+    Prompt,
     /// A request to the model.
     Request,
     /// A thought of a request.
@@ -526,8 +528,9 @@ pub enum Owner {
 
 impl Kind {
     /// Every kind.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::You,
+        Self::Prompt,
         Self::Request,
         Self::Thinking,
         Self::Text,
@@ -558,6 +561,7 @@ impl Kind {
         use agent::present::Step;
         match kind {
             NodeKind::You => Self::You,
+            NodeKind::Prompt(_) => Self::Prompt,
             NodeKind::Request(_) => Self::Request,
             NodeKind::Thinking => Self::Thinking,
             NodeKind::Text { .. } => Self::Text,
@@ -604,6 +608,7 @@ impl Kind {
             Self::Stopped => Some(Owner::Glyph(Glyph::StoppedByYou)),
             Self::StoppedEarly => Some(Owner::Glyph(Glyph::StoppedEarly)),
             Self::You
+            | Self::Prompt
             | Self::Text
             | Self::Read
             | Self::Search
@@ -623,6 +628,7 @@ impl Kind {
             Some(Owner::Page(page)) => page.shape(),
             None => match self {
                 Self::You => IconName::MessageCircle,
+                Self::Prompt => IconName::FileSliders,
                 Self::Text => IconName::TextAlignStart,
                 Self::Read => IconName::FileText,
                 Self::Search => IconName::TextSearch,
@@ -655,7 +661,8 @@ impl Kind {
             | Self::Tool
             | Self::Fold => Role::TagPath,
             Self::Waiting => Role::Warn,
-            Self::Context => Role::ChipPaste,
+            // Machinery, set back, as a cut or a compaction is.
+            Self::Prompt | Self::Context => Role::ChipPaste,
             Self::Done => Glyph::Done.role(),
             Self::Failed => Glyph::Failed.role(),
             Self::Stopped => Glyph::StoppedByYou.role(),
@@ -940,6 +947,7 @@ mod tests {
     fn each_kind_is_the_icon_and_role_section_5_names() {
         for (kind, name, role) in [
             (Kind::You, IconName::MessageCircle, Role::Text),
+            (Kind::Prompt, IconName::FileSliders, Role::ChipPaste),
             (Kind::Request, IconName::Cpu, Role::Ahead),
             (Kind::Thinking, IconName::Sparkles, Role::Ahead),
             (Kind::Text, IconName::TextAlignStart, Role::Accent),

@@ -16,6 +16,10 @@
 //!   ([`TraceNode::inside`]), beside it when opened;
 //! - a slow hook and what was cut or compacted sit aside the row they
 //!   happened in, with no edge;
+//! - what a request was sent sits just before it on the spine, as a
+//!   [`NodeKind::Prompt`], when it differs from what the request before was
+//!   sent (or is the conversation's first): its system prompt, its tools,
+//!   the blocks added to the system prompt;
 //! - a saved turn is your message and the answer, and says it is saved;
 //! - from far away a turn is four lanes of time ([`TraceTurn::lanes`]);
 //! - a node read closer is a caption and facts ([`TraceTurn::caption`],
@@ -43,6 +47,7 @@
 mod facts;
 mod lanes;
 mod record;
+mod sent;
 mod summary;
 mod walk;
 
@@ -54,6 +59,10 @@ pub use facts::{Caption, Fact, FactTone, Share, CAPTION_FACTS};
 pub use lanes::{Bar, Lanes, Tone, Track};
 pub(super) use record::TraceLog;
 use record::{AsideKind, CallLog, PartKind};
+pub(super) use sent::SentLedger;
+pub use sent::{
+    DiffSection, PageRead, PageTab, PromptFacts, SentOrigin, SentPiece, SentWith, KEPT_BYTES,
+};
 pub use summary::{Standing, TurnSummary};
 pub use walk::{stop_place, Opens, Stop};
 
@@ -199,6 +208,10 @@ pub struct ToolFacts {
 pub enum NodeKind {
     /// Your message.
     You,
+    /// What the request after it was sent, where it differs from the request
+    /// before (or is the conversation's first): its system prompt, its tool
+    /// set, the blocks added to the system prompt.
+    Prompt(PromptFacts),
     Request(RequestFacts),
     /// A thought of its request.
     Thinking,
@@ -351,6 +364,12 @@ impl TraceTurn {
         let took = Some(present::duration(node.elapsed_ms));
         let (word, title, meta, took) = match &node.kind {
             NodeKind::You => ("You".to_string(), node.label.clone(), None, None),
+            NodeKind::Prompt(facts) => (
+                "Prompt".to_string(),
+                node.label.clone(),
+                Some(facts.meta()),
+                None,
+            ),
             NodeKind::Request(facts) => {
                 let meta =
                     (facts.usage.input_tokens > 0 || facts.usage.output_tokens > 0).then(|| {
@@ -941,6 +960,30 @@ fn live(
             (None, Some(_), Outcome::Cancelled) => NodeStatus::Stopped,
             (None, Some(_), _) => NodeStatus::Failed,
         };
+        // What it was sent, where that changed, just before it: found by the
+        // request's node, not its number, which a run resumed in the same
+        // turn gives again from 1.
+        if let Some(prompt) = log
+            .prompts
+            .iter()
+            .find(|prompt| prompt.request == request.id)
+        {
+            layout.spine(TraceNode {
+                id: prompt.id,
+                kind: NodeKind::Prompt(prompt.facts.clone()),
+                label: prompt.facts.title(),
+                began_ms: clock.at(prompt.began),
+                elapsed_ms: 0,
+                status: NodeStatus::Done,
+                request: Some(request.n),
+                cell: Cell {
+                    row: 0,
+                    lane: Lane::Spine,
+                },
+                inside: None,
+                step: None,
+            });
+        }
         let usage = &request.usage;
         // Unknown, not none, where the server did not report it.
         let cache_read_percent = (request.cache_reported && usage.input_tokens > 0).then(|| {

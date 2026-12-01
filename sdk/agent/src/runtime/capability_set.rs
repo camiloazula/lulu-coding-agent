@@ -151,9 +151,21 @@ impl CapabilitySet {
     /// [`Capability::before_request`] as an ordered pipeline: every
     /// capability edits the same working copy in registration order, so a
     /// later capability sees an earlier one's edits. A panic is a no-op.
-    pub(crate) async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+    /// What each capability added to the system prompt and to the request's
+    /// end is noted in `added` under its name: the edit does not know who
+    /// calls it, and a capability may write the suffix itself, so what
+    /// changed while it ran is its own. A caller that keeps nothing (the
+    /// preview) passes a throwaway; the hook order is this loop's alone.
+    pub(crate) async fn before_request(
+        &self,
+        ctx: &CapabilityContext,
+        edit: &mut RequestEdit<'_>,
+        added: &mut super::sent::Added,
+    ) {
         for cap in self.caps.iter() {
+            let before = super::sent::Mark::of(edit);
             catch_hook(cap.before_request(ctx, edit), cap.name(), "before_request").await;
+            added.note(cap.name(), &before, edit);
         }
     }
 

@@ -1737,6 +1737,7 @@ pub(crate) fn the_trace_plane_hears_esc_and_leaves_the_question_its_keys(
             AgentEvent::RequestStart {
                 n: 1,
                 model: "m".to_string(),
+                sent: super::trace::sent(),
             },
             read("r1", SHELL_RS),
         ],

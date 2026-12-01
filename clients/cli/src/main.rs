@@ -2771,6 +2771,7 @@ mod cli_tests {
             AgentEvent::RequestStart {
                 n: 1,
                 model: "m".to_string(),
+                sent: std::sync::Arc::new(agent::sent::RequestSent::of_system("sys")),
             },
             AgentEvent::RequestEnd {
                 n: 1,

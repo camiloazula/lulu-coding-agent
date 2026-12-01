@@ -117,11 +117,17 @@ pub enum AgentEvent {
     /// (a rejected draft, a thought cut off, a broken stream sent again, a
     /// reply continued past the length limit) is the next request, with the
     /// next `n`. The summary
-    /// call of a compaction is not one of the turn's requests. A frontend
-    /// that draws no trace ignores it.
+    /// call of a compaction is not one of the turn's requests. `sent` is
+    /// what the request was sent, after redaction: its system prompt, the
+    /// blocks added to it, its tools and the context at its end, each by its
+    /// version, with the text only when the session's last request was not
+    /// sent that version ([`crate::sent`]). A frontend that draws no trace
+    /// ignores it; the reducer keeps what it carries
+    /// ([`crate::turn::trace`]).
     RequestStart {
         n: u32,
         model: String,
+        sent: std::sync::Arc<crate::sent::RequestSent>,
     },
     /// Request `n` is over: its stream ended, and `ending` says how (it
     /// answered, it failed, or the run stopped it). `usage` is that

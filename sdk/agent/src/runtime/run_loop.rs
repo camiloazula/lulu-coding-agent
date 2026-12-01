@@ -116,6 +116,7 @@ where
             self.max_repair_attempts,
         );
         state.request_count = self.request_count_for(&deps);
+        state.last_sent = self.last_sent_for(&deps);
         // A resumed turn owes an action: its first request requires a call.
         if matches!(
             &input,

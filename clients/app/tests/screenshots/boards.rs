@@ -259,9 +259,20 @@ pub(crate) fn open(
     folder: PathBuf,
     ws_out: &mut Option<Entity<Workspace>>,
 ) -> WindowHandle<Root> {
+    open_sized(cx, width, 900., folder, ws_out)
+}
+
+/// [`open`], `height` tall.
+pub(crate) fn open_sized(
+    cx: &mut HeadlessAppContext,
+    width: f32,
+    height: f32,
+    folder: PathBuf,
+    ws_out: &mut Option<Entity<Workspace>>,
+) -> WindowHandle<Root> {
     let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
     let facts = Facts::new(agent::Config::default(), Some(model));
-    cx.open_window(size(px(width), px(900.)), |window, cx| {
+    cx.open_window(size(px(width), px(height)), |window, cx| {
         let workspace = cx.new(|cx| {
             let mut ws = Workspace::new(None, None, facts, folder, window, cx);
             ws.hold_clock_still();

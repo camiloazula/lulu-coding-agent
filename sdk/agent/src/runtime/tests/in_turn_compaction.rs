@@ -108,6 +108,8 @@ struct Outcome {
     last_sent: String,
     /// The body of every tool result the last request sent.
     last_results: Vec<String>,
+    /// What each request was sent, as the run said it.
+    requests_sent: Vec<Arc<crate::sent::RequestSent>>,
 }
 
 /// One turn over `carried` (with `saved` in the store) on a 16k window, with
@@ -196,8 +198,10 @@ async fn run_turn_with(
     let (mut rx, handle) = agent.run_stream(ctx, &turn.prompt, carried);
     let (mut full, mut compacted, mut order, mut last_error) = (false, None, Vec::new(), None);
     let mut endings = Vec::new();
+    let mut requests_sent = Vec::new();
     while let Some(event) = rx.recv().await {
         match event {
+            RunEvent::RequestStart { sent, .. } => requests_sent.push(sent),
             RunEvent::RequestEnd { n, ending, .. } => endings.push((n, ending)),
             RunEvent::Error(error) => {
                 last_error = Some(error.to_string());
@@ -249,6 +253,7 @@ async fn run_turn_with(
         profiles: maintainer.map_or_else(Vec::new, |m| m.profiles.lock().unwrap().clone()),
         last_sent,
         last_results,
+        requests_sent,
     }
 }
 
@@ -281,6 +286,16 @@ async fn a_large_tool_result_compacts_the_saved_conversation_and_the_turn_goes_o
         "the notice first"
     );
     assert_eq!(outcome.sent, 2, "the compacted request is sent");
+    // The request built again after the compaction is the one recorded: one
+    // start each, and the system prompt and tools it shares with the first
+    // are not carried again.
+    let [first, second] = outcome.requests_sent.as_slice() else {
+        panic!("one start a request sent: {:#?}", outcome.requests_sent);
+    };
+    assert!(first.system.text.is_some());
+    assert_eq!(second.system.version, first.system.version);
+    assert!(second.system.text.is_none());
+    assert!(second.tools.iter().all(|tool| tool.tool.is_none()));
 }
 
 /// A compaction that leaves the request over the limit: the turn ends

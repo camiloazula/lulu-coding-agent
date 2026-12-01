@@ -40,7 +40,7 @@ pub struct Fact {
 }
 
 impl Fact {
-    fn new(name: &'static str, value: impl Into<String>) -> Self {
+    pub(super) fn new(name: &'static str, value: impl Into<String>) -> Self {
         Self {
             name,
             value: value.into(),
@@ -48,7 +48,7 @@ impl Fact {
         }
     }
 
-    fn toned(mut self, tone: FactTone) -> Self {
+    pub(super) fn toned(mut self, tone: FactTone) -> Self {
         self.tone = tone;
         self
     }
@@ -258,6 +258,7 @@ impl TraceTurn {
         let mut facts = Vec::new();
         match &node.kind {
             NodeKind::You => facts.push(self.when("Sent", 0, offset)),
+            NodeKind::Prompt(prompt) => facts.extend(prompt.caption()),
             NodeKind::Request(request) => {
                 facts.push(Fact::new("Took", took(node.elapsed_ms, running)));
                 // Its tokens and its cache read come with its end.
@@ -358,6 +359,9 @@ impl TraceTurn {
         }
         if let NodeKind::End(_) = node.kind {
             return self.turn_facts(offset);
+        }
+        if let NodeKind::Prompt(prompt) = &node.kind {
+            return prompt.facts();
         }
         let running = node.status == NodeStatus::Running;
         let mut facts = Vec::new();

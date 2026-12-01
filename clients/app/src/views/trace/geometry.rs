@@ -1126,19 +1126,33 @@ pub fn revealing(plane: &Plane, m: &Metrics, turn: usize) -> Option<Pan> {
 /// Where the plane is while it follows the turn, from `pan`: where it was
 /// while the newest of the last turn (its foot) is in view; else moved up
 /// just as far as puts that foot at the view's foot. It never moves for what
-/// is already in view.
+/// is already in view, and never takes the turn's top (its title) under the
+/// controls while its newest card is whole in view with the turn's top
+/// under them: the frame's own room at its foot may go past the view's foot
+/// instead.
 #[must_use]
 pub fn follow(pan: Pan, plane: &Plane, m: &Metrics, view: View) -> Pan {
-    let Some(foot) = plane.foot() else {
+    let Some(frame) = plane.frames.last().map(|frame| frame.rect) else {
         return pan;
     };
+    let foot = frame.bottom();
     let room = view.h - m.frame_pad;
     if foot + pan.y <= room {
         return pan;
     }
+    let to_foot = room - foot;
+    // The turn's top under the controls, its newest card (above the frame's
+    // room at its foot) still whole in view.
+    let to_top = top_room(m) - frame.y;
+    let newest = foot - m.frame_pad;
+    let y = if to_top > to_foot && to_top <= pan.y && newest + to_top <= view.h {
+        to_top
+    } else {
+        to_foot
+    };
     Pan {
         x: pan.x,
-        y: (room - foot).round(),
+        y: y.round(),
     }
 }
 
@@ -1939,6 +1953,24 @@ mod tests {
             "its foot at the view's foot"
         );
         assert_eq!(follow(moved, &plane, &m, short), moved, "and stays there");
+        // A turn only a little too tall for the view under the controls:
+        // following shows its newest card whole and keeps its top (its
+        // title) clear of the controls; the frame's own room at its foot
+        // goes past the view's foot.
+        let snug = View {
+            w: 800.,
+            h: Safe::of(&m, false).top + last.h,
+        };
+        let open = Pan {
+            x: 0.,
+            y: Safe::of(&m, false).top - last.y + 40.,
+        };
+        let kept = follow(open, &plane, &m, snug);
+        assert_eq!(last.y + kept.y, Safe::of(&m, false).top, "its top in view");
+        assert!(
+            last.bottom() - m.frame_pad + kept.y <= snug.h,
+            "its newest card whole"
+        );
     }
 
     /// A dash pattern moved along: the dashes are `on` long, `off` apart,

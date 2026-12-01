@@ -56,7 +56,7 @@ where
         state.last_answer_without_reasoning = answer_without_reasoning;
         // A request too large to send may first compact the saved
         // conversation, once a turn, and be built again.
-        let request = loop {
+        let (request, parts) = loop {
             let gathering_spent = state.gathering.budget_spent() && !state.memory.gate_is_waiting();
             match self
                 .build_iteration_request(
@@ -77,7 +77,7 @@ where
                 )
                 .await
             {
-                Ok(request) => break request,
+                Ok(built) => break built,
                 Err(abort) if abort.compact_first => {
                     self.compact_in_turn(deps, state, history, tx).await;
                 }
@@ -111,12 +111,21 @@ where
                 )
             })
             .flatten();
+        // What it was sent, against what the session sent last: the request
+        // built after an in-turn compaction is the one sent, so the build it
+        // replaced is never recorded.
+        let what_sent = state
+            .last_sent
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .sent(&parts, &request);
         // The request's own boundary, beside its `gen_ai.call` span: one
         // request per iteration, so it takes the iteration's number.
         let _ = tx
             .send(RunEvent::RequestStart {
                 n: state.iteration,
                 model: self.model.name().to_string(),
+                sent: std::sync::Arc::new(what_sent),
             })
             .await;
         let stream = self

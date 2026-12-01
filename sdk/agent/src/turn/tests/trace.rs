@@ -48,6 +48,12 @@ fn call<'a>(turn: &'a TraceTurn, call_id: &str) -> &'a TraceNode {
     )
 }
 
+/// The turn's Prompt node, the only one: its first request is the
+/// conversation's.
+fn prompt(turn: &TraceTurn) -> &TraceNode {
+    only(turn, |node| matches!(node.kind, NodeKind::Prompt(_)))
+}
+
 fn you(turn: &TraceTurn) -> &TraceNode {
     only(turn, |node| matches!(node.kind, NodeKind::You))
 }
@@ -99,7 +105,12 @@ fn a_plain_answer_is_your_message_a_request_and_the_end() {
     assert_eq!(model.label, "nemotron");
     assert_eq!((model.began_ms, model.elapsed_ms), (10, 890));
     assert_eq!(model.status, NodeStatus::Done);
-    assert_eq!(model.cell, spine(1));
+    // What it was sent sits just before it: the conversation's first.
+    let sent = prompt(turn);
+    assert_eq!(sent.cell, spine(1));
+    assert_eq!(sent.label, "Initial system prompt");
+    assert_eq!((sent.began_ms, sent.elapsed_ms), (10, 0));
+    assert_eq!(model.cell, spine(2));
     assert_eq!(model.request, Some(1));
     let NodeKind::Request(facts) = &model.kind else {
         unreachable!()
@@ -117,7 +128,7 @@ fn a_plain_answer_is_your_message_a_request_and_the_end() {
     assert_eq!(
         text.cell,
         Cell {
-            row: 1,
+            row: 2,
             lane: Lane::Beside { at: 0 }
         }
     );
@@ -125,13 +136,14 @@ fn a_plain_answer_is_your_message_a_request_and_the_end() {
 
     let end = end(turn);
     assert!(matches!(end.kind, NodeKind::End(Outcome::Done)));
-    assert_eq!(end.cell, spine(2));
+    assert_eq!(end.cell, spine(3));
     assert_eq!(end.began_ms, 1_000);
     assert_eq!(end.label, "1s · 1.2k in · 40 out");
     assert_eq!(
         turn.edges,
         [
-            edge(you.id, model.id, EdgeKind::Next),
+            edge(you.id, sent.id, EdgeKind::Next),
+            edge(sent.id, model.id, EdgeKind::Next),
             edge(model.id, end.id, EdgeKind::Next),
         ]
     );
@@ -174,10 +186,14 @@ fn one_call_sits_on_the_spine_between_its_request_and_the_next() {
     assert_eq!((read.began_ms, read.elapsed_ms), (1_000, 100));
     assert_eq!(read.status, NodeStatus::Done);
     assert_eq!(read.request, Some(1), "the reply that made it");
-    assert_eq!(read.cell, spine(2));
+    assert_eq!(read.cell, spine(3));
     assert_eq!(read.step, Some(StepRef::Call("c1".to_string())));
-    assert_eq!(second.cell, spine(3));
-    assert_eq!(end.cell, spine(4));
+    assert_eq!(
+        second.cell,
+        spine(4),
+        "sent as the first was: no Prompt node"
+    );
+    assert_eq!(end.cell, spine(5));
 
     // Usage and first token land on the request they belong to.
     let (NodeKind::Request(one), NodeKind::Request(two)) = (&first.kind, &second.kind) else {
@@ -215,7 +231,8 @@ fn one_call_sits_on_the_spine_between_its_request_and_the_next() {
     assert_eq!(
         turn.edges,
         [
-            edge(you(turn).id, first.id, EdgeKind::Next),
+            edge(you(turn).id, prompt(turn).id, EdgeKind::Next),
+            edge(prompt(turn).id, first.id, EdgeKind::Next),
             edge(first.id, read.id, EdgeKind::Call),
             edge(read.id, second.id, EdgeKind::Result),
             edge(second.id, end.id, EdgeKind::Next),
@@ -249,7 +266,7 @@ fn a_fan_of_three_calls_shares_a_row_and_joins_the_next_request() {
         assert_eq!(
             node.cell,
             Cell {
-                row: 2,
+                row: 3,
                 lane: Lane::Fan { at, of: 3 }
             }
         );
@@ -261,10 +278,10 @@ fn a_fan_of_three_calls_shares_a_row_and_joins_the_next_request() {
             .contains(&edge(node.id, second.id, EdgeKind::Result)));
     }
     assert_eq!(calls[2].elapsed_ms, 498);
-    assert_eq!(second.cell, spine(3));
+    assert_eq!(second.cell, spine(4));
     assert_eq!(second.status, NodeStatus::Running);
     assert_eq!(second.elapsed_ms, 290, "running: timed to now");
-    assert_eq!(turn.edges.len(), 1 + 3 + 3, "and no end yet");
+    assert_eq!(turn.edges.len(), 2 + 3 + 3, "and no end yet");
 }
 
 /// More than five calls of one reply are one fold on the spine, which
@@ -291,7 +308,7 @@ fn more_than_five_calls_fold_into_one_node() {
         unreachable!()
     };
     assert_eq!(fold.label, "6 files");
-    assert_eq!(fold.cell, spine(2));
+    assert_eq!(fold.cell, spine(3));
     assert_eq!((fold.began_ms, fold.elapsed_ms), (1_000, 1_500));
     assert_eq!(fold.status, NodeStatus::Done);
     assert_eq!(calls.len(), 6);
@@ -302,7 +319,7 @@ fn more_than_five_calls_fold_into_one_node() {
         assert_eq!(
             node.cell,
             Cell {
-                row: 2,
+                row: 3,
                 lane: Lane::Fan { at, of: 6 }
             }
         );
@@ -643,7 +660,8 @@ fn a_rejected_draft_is_not_the_answer() {
     assert_eq!(
         turn.edges,
         [
-            edge(you(turn).id, first.id, EdgeKind::Next),
+            edge(you(turn).id, prompt(turn).id, EdgeKind::Next),
+            edge(prompt(turn).id, first.id, EdgeKind::Next),
             edge(first.id, second.id, EdgeKind::Next),
             edge(second.id, end(turn).id, EdgeKind::Next),
         ]
@@ -755,7 +773,10 @@ fn cuts_renames_and_calls_before_any_request() {
         .contains(&edge(you(turn).id, read.id, EdgeKind::Call)));
     assert!(turn
         .edges
-        .contains(&edge(read.id, request(turn, 1).id, EdgeKind::Result)));
+        .contains(&edge(read.id, prompt(turn).id, EdgeKind::Result)));
+    assert!(turn
+        .edges
+        .contains(&edge(prompt(turn).id, request(turn, 1).id, EdgeKind::Next)));
     assert_eq!(
         request(turn, 1).status,
         NodeStatus::Failed,

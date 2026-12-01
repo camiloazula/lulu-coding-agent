@@ -2053,6 +2053,7 @@ mod tests {
         conversation.apply(&AgentEvent::RequestStart {
             n: 1,
             model: "m".to_string(),
+            sent: std::sync::Arc::new(agent::sent::RequestSent::of_system("sys")),
         });
         for id in ["a", "b", "c", "d", "e"] {
             conversation.apply(&read(id));
@@ -2126,9 +2127,11 @@ mod tests {
             args: serde_json::json!({}),
             call_id: id,
         };
+        let sent = std::sync::Arc::new(agent::sent::RequestSent::of_system("sys"));
         let request = |n: u32| AgentEvent::RequestStart {
             n,
             model: "m".to_string(),
+            sent: sent.clone(),
         };
         for turn in 0..turns + usize::from(running) {
             conversation.begin(format!("turn {turn}"));

@@ -675,6 +675,7 @@ mod repeat_cutoff;
 mod request_boundary;
 mod request_events;
 mod request_history;
+mod request_sent;
 mod run_limits;
 mod sanitizer;
 mod streamed_tool_output;

@@ -66,7 +66,7 @@ async fn each_request_has_its_start_and_its_end_with_its_own_usage() {
     let mut seen = Vec::new();
     for event in &events {
         match event {
-            RunEvent::RequestStart { n, model } => {
+            RunEvent::RequestStart { n, model, .. } => {
                 assert!(!model.is_empty());
                 seen.push(format!("start {n}"));
             }

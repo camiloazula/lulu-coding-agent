@@ -8,7 +8,8 @@ use std::time::Instant;
 
 use model::{StopReason, ToolLabel, Usage};
 
-use super::{NodeId, NodeStatus};
+use super::sent::{SentRefs, Taken};
+use super::{NodeId, NodeStatus, PromptFacts};
 use crate::turn::Transcript;
 use crate::{present, AgentEvent, RequestEnding};
 
@@ -28,6 +29,8 @@ pub(in crate::turn) struct TraceLog {
     pub(super) waits: Vec<WaitLog>,
     pub(super) parts: Vec<PartLog>,
     pub(super) asides: Vec<AsideLog>,
+    /// The Prompt nodes: what a request was sent, where it changed.
+    pub(super) prompts: Vec<PromptLog>,
     /// The request what streams now belongs to: the last one started. The
     /// calls its reply makes start after its end and are still its own.
     pub(super) current: Option<u32>,
@@ -56,6 +59,22 @@ pub(super) struct RequestLog {
     pub(super) head: String,
     /// When a capability or the run last sent its text back.
     pub(super) drafted: Option<Instant>,
+    /// What it was sent, by version.
+    pub(super) sent: Option<SentRefs>,
+}
+
+/// A Prompt node: request `n` was sent another system prompt, tool set or
+/// blocks than the request before it (or is the conversation's first).
+#[derive(Debug, Clone)]
+pub(super) struct PromptLog {
+    pub(super) id: NodeId,
+    /// The request it was sent with, by its node.
+    pub(super) request: NodeId,
+    pub(super) began: Instant,
+    pub(super) facts: PromptFacts,
+    /// What the request was sent, and what the request before it was.
+    pub(super) refs: SentRefs,
+    pub(super) before: Option<SentRefs>,
 }
 
 #[derive(Debug, Clone)]
@@ -142,6 +161,7 @@ impl TraceLog {
             waits: Vec::new(),
             parts: Vec::new(),
             asides: Vec::new(),
+            prompts: Vec::new(),
             current: None,
             totals: None,
         }
@@ -243,7 +263,7 @@ fn grow_head(head: &mut String, data: &str) {
 }
 
 impl Transcript {
-    fn next_node(&mut self) -> NodeId {
+    pub(super) fn next_node(&mut self) -> NodeId {
         self.node_ids += 1;
         NodeId(self.node_ids)
     }
@@ -262,6 +282,12 @@ impl Transcript {
     /// made, so a call settled already is passed over as it is there.
     pub(in crate::turn) fn trace_event(&mut self, event: &AgentEvent) {
         let now = self.now();
+        // What a request was sent is kept whether or not a turn is open, so
+        // a later request that refers to it finds it.
+        let mut taken: Option<Taken> = match event {
+            AgentEvent::RequestStart { n, sent, .. } => Some(self.take_sent(*n, sent)),
+            _ => None,
+        };
         // The events that make a node take their ids (a request three: its
         // own, its fold's and the part it carries on); the rest take none.
         let makes_node = matches!(
@@ -297,7 +323,7 @@ impl Transcript {
             compacting: false,
         };
         match event {
-            AgentEvent::RequestStart { n, model } => {
+            AgentEvent::RequestStart { n, model, .. } => {
                 // A request left open (its end lost) ends where the next
                 // begins.
                 if let Some(open) = log.current_mut().filter(|open| open.ended.is_none()) {
@@ -317,7 +343,18 @@ impl Transcript {
                     stop: None,
                     head: String::new(),
                     drafted: None,
+                    sent: taken.as_ref().map(|taken| taken.refs.clone()),
                 });
+                if let Some(prompt) = taken.take().and_then(|taken| taken.prompt) {
+                    log.prompts.push(PromptLog {
+                        id: prompt.id,
+                        request: id,
+                        began: now,
+                        facts: prompt.facts,
+                        refs: prompt.refs,
+                        before: prompt.before,
+                    });
+                }
                 log.current = Some(*n);
                 // A block still open (a reply cut at the length limit, which
                 // this request continues) is a part of each request: the

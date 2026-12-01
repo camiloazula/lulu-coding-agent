@@ -81,7 +81,11 @@ where
                 system_suffix: &mut system_suffix,
                 tool_defs: &mut tools,
             };
-            self.capabilities.before_request(ctx, &mut edit).await;
+            // Nothing of who added what is kept for a preview.
+            let mut added = super::sent::Added::default();
+            self.capabilities
+                .before_request(ctx, &mut edit, &mut added)
+                .await;
         }
         if !system_suffix.is_empty() {
             fold_system_suffix(&mut messages, &system_suffix);
@@ -159,6 +163,17 @@ where
                 capabilities_core::budget::RequestCount::for_session(
                     &(adapter.hook_context)(deps).session_state,
                 )
+            })
+    }
+
+    /// The versions this run's requests are compared with: the session's,
+    /// so a turn sends again only what changed since the last one, or a
+    /// fresh set when the run has no session (a generic runner).
+    pub(super) fn last_sent_for(&self, deps: &D) -> Arc<std::sync::Mutex<super::sent::LastSent>> {
+        self.capability_adapter
+            .as_ref()
+            .map_or_else(Arc::default, |adapter| {
+                super::sent::LastSent::for_session(&(adapter.hook_context)(deps).session_state)
             })
     }
 
