@@ -374,7 +374,7 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // frame and the turn after it (whose first request has its Prompt node)
     // all show.
     let mut ws = None;
-    let handle = super::boards::open_sized(&mut cx, 1440., 1100., repo(), &mut ws);
+    let handle = super::boards::open_sized(&mut cx, 1440., 1180., repo(), &mut ws);
     let ws = ws.unwrap();
     let saved = [
         agent::model::Message::user("what does the bridge do?"),
@@ -1280,7 +1280,7 @@ pub(crate) fn the_zoom_steps_fits_and_follows(mut cx: HeadlessAppContext) {
     press_key(&mut cx, handle, "enter");
     assert_eq!(zoom(&mut cx), Zoom::Mid, "enter fits the turn chosen");
 
-    // A long session: the turn rail goes to the first turn, and a running
+    // A long session: the timeline goes to the first turn, and a running
     // turn's Follow chip brings the newest back.
     let mut cx2 = cx;
     let (handle, ws) = sessions_of(
@@ -1292,7 +1292,7 @@ pub(crate) fn the_zoom_steps_fits_and_follows(mut cx: HeadlessAppContext) {
             ("run them again", running_turn()),
         ],
     );
-    click(&mut cx2, handle, ("rail-tick", 0usize));
+    click(&mut cx2, handle, ("timeline-turn", 0usize));
     let (frame, plane) = (
         bounds_of(&mut cx2, handle, ("trace-frame", 0usize)),
         bounds_of(&mut cx2, handle, "trace-plane"),
@@ -2600,7 +2600,7 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
     assert_eq!(one_selection(&mut cx, &ws).node, you, "the first hit");
 
     // Turns: a saved one, then two this launch ran; the walk crosses them,
-    // and the rail marks the turn walked to.
+    // and the timeline marks the turn walked to.
     let mut cx2 = cx;
     let (handle, ws) = sessions_of(
         &mut cx2,
@@ -2631,12 +2631,10 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
     assert_eq!(stop, walk[2], "on into the next turn");
     assert_eq!(place(&mut cx2, handle), "3 of 14 · turn 2");
     render(&mut cx2, handle);
-    cx2.update(|cx| {
-        assert_eq!(
-            ws.read(cx).rail_state().seen().map(|seen| seen.current),
-            Some(1)
-        );
-    });
+    assert_eq!(
+        selected(&mut cx2, handle, ("timeline-turn", 1usize)),
+        Some(true)
+    );
     click(&mut cx2, handle, "pane-previous");
     assert_eq!(one_selection(&mut cx2, &ws), answer, "and back");
 
@@ -3684,8 +3682,8 @@ pub(crate) fn a_call_is_one_call_across_turns(mut cx: HeadlessAppContext) {
     for turn in [0, 1] {
         // A press on the turn's own `call_0`.
         let read = call_in(&mut cx, turn, "call_0");
-        // The rail takes the plane to the turn; a press on its read.
-        click(&mut cx, handle, ("rail-tick", turn));
+        // The timeline takes the plane to the turn; a press on its read.
+        click(&mut cx, handle, ("timeline-turn", turn));
         click(&mut cx, handle, card(read));
         assert_eq!(one_selection(&mut cx, &ws).node, read, "turn {turn}");
         assert_eq!(pane_step(&mut cx, &ws), Some(call_key(turn, "call_0")));

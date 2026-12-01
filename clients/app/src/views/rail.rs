@@ -233,7 +233,6 @@ impl Seen {
 /// this moves.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Spot {
-    Plane(f32, f32),
     List(usize, f32),
 }
 

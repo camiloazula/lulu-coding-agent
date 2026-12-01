@@ -1,0 +1,792 @@
+//! The session's timeline over the plane (`app.md` §16, "The timeline"): a
+//! strip across the top of the Trace view with three lanes, Model, Tools and
+//! Waiting, and every turn a block along them as wide as its share of the
+//! time lulu worked. The time between turns is not drawn: a gap stands for
+//! it. Its bars are the SDK's (`TraceTurn::lanes`), as at Far.
+//!
+//! It is how the plane is browsed by time. A window on the strip marks the
+//! part of the plane in view: a drag of it pans the plane, a pan of the plane
+//! moves it, a press on the strip away from it takes the plane there, a press
+//! on a bar chooses its node as a press on its card does, and a press on a
+//! turn's name brings the turn into view. Where the plane is and where the
+//! strip is are joined by [`Map`]: the rows of the plane down, the time of
+//! their nodes across.
+
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use agent::turn::trace::{Lanes, NodeId, Outcome, Tone, TraceTurn, Track};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    canvas, div, px, AnyElement, Context, InteractiveElement as _, IntoElement as _, MouseButton,
+    MouseDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _,
+};
+
+use super::geometry::{self, Metrics, Pan, Plane, Zoom};
+use super::lanes::{tone, BAR_FLOOR};
+use super::Drawn;
+use crate::theme::{space, Slot, Type as _};
+use crate::views::Workspace;
+
+/// The strip's lanes, top to bottom: your message is where a turn's block
+/// begins, so it has none.
+pub const TRACKS: [Track; 3] = [Track::Model, Track::Tools, Track::Waiting];
+
+/// A lane's height, and the room between two lanes.
+pub const LANE_H: f32 = 8.;
+pub const LANE_GAP: f32 = 4.;
+
+/// The room between two turns' blocks, at most: less on a session of many.
+pub const GAP: f32 = 6.;
+/// A saved turn has no clock: a narrow block, as wide as this at most.
+pub const SAVED_W: f32 = 12.;
+/// A turn's block is never narrower than this (less on a session too long
+/// for it), however short the turn: it stays a place to press.
+pub const LEAST_W: f32 = 28.;
+/// The window is never narrower than this, however far the plane is zoomed
+/// in on a long session.
+pub const WINDOW_LEAST: f32 = 6.;
+/// Under this width a turn's name is its number alone.
+const NAME_LEAST: f32 = 64.;
+
+/// The strip shows from this many turns: a session of one turn has the
+/// plane alone.
+pub const LEAST_TURNS: usize = 2;
+
+/// A turn's block along the track: its left and its width.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Block {
+    pub x: f32,
+    pub w: f32,
+}
+
+impl Block {
+    /// Where `share` of the turn's clock (0 to 1) is along the track.
+    #[must_use]
+    pub fn at(&self, share: f32) -> f32 {
+        self.x + share.clamp(0., 1.) * self.w
+    }
+}
+
+/// The turns' blocks along a track `width` wide, from each turn's clock
+/// (`span_ms`) and whether it was saved without one: a saved turn
+/// [`SAVED_W`], every other one its share of the time the session's clocked
+/// turns ran, never narrower than [`LEAST_W`], with [`GAP`] between. A
+/// session too long for those sizes gets less of each, so it always fits.
+#[must_use]
+pub fn blocks(turns: &[(u64, bool)], width: f32) -> Vec<Block> {
+    let n = turns.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let width = width.max(0.);
+    let gap = if n > 1 {
+        GAP.min(width * 0.25 / (n - 1) as f32)
+    } else {
+        0.
+    };
+    let room = (width - gap * (n - 1) as f32).max(0.);
+    let saved = turns.iter().filter(|(_, saved)| *saved).count();
+    let saved_w = SAVED_W.min(room / n as f32);
+    let free = (room - saved_w * saved as f32).max(0.);
+    let clocked = n - saved;
+    let least = LEAST_W.min(free / clocked.max(1) as f32);
+    // Every turn its share; one that would be narrower than `least` is
+    // `least`, and the others share what is left, until none is.
+    let mut floored = vec![false; n];
+    let mut k = 0.;
+    loop {
+        let open = (0..n).filter(|at| !turns[*at].1 && !floored[*at]);
+        let weight: f64 = open.clone().map(|at| turns[at].0.max(1) as f64).sum();
+        if weight == 0. {
+            break;
+        }
+        let fixed = floored.iter().filter(|floored| **floored).count() as f32;
+        k = f64::from((free - least * fixed).max(0.)) / weight;
+        let narrow: Vec<usize> = open
+            .filter(|at| (turns[*at].0.max(1) as f64 * k) < f64::from(least))
+            .collect();
+        if narrow.is_empty() {
+            break;
+        }
+        for at in narrow {
+            floored[at] = true;
+        }
+    }
+    let mut x = 0.;
+    turns
+        .iter()
+        .enumerate()
+        .map(|(at, (span, saved))| {
+            let w = if *saved {
+                saved_w
+            } else if floored[at] {
+                least
+            } else {
+                ((*span).max(1) as f64 * k) as f32
+            };
+            let block = Block { x, w };
+            x += w + gap;
+            block
+        })
+        .collect()
+}
+
+/// Where the plane and the strip meet: points of the plane down (`y`) and
+/// the strip across (`x`), each further down and no further back than the
+/// one before, so one is read from the other along the line through them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Map {
+    points: Vec<(f32, f32)>,
+}
+
+impl Map {
+    /// Join `plane` to the strip: each frame's top at its block's start and
+    /// its foot at its end, and in between each row of cards (and each
+    /// wait's chip) at the time of its nodes, from the first to begin to the
+    /// last to end. At Far, where no card is drawn, the frames alone.
+    #[must_use]
+    pub fn of(plane: &Plane, lanes: &[Rc<Lanes>], blocks: &[Block]) -> Self {
+        let mut points = Vec::new();
+        for frame in &plane.frames {
+            let (Some(lanes), Some(block)) = (lanes.get(frame.turn), blocks.get(frame.turn)) else {
+                continue;
+            };
+            points.push((frame.rect.y, block.x));
+            if !lanes.saved && lanes.span_ms > 0 {
+                let spans = spans(lanes);
+                let cards = plane.nodes[frame.nodes.clone()]
+                    .iter()
+                    .map(|node| (node.rect, vec![node.id]));
+                let waits = plane.waits[frame.waits.clone()]
+                    .iter()
+                    .map(|chip| (chip.rect, chip.ids.clone()));
+                let mut rows: Vec<(f32, f32, f32, f32)> = Vec::new();
+                for (rect, ids) in cards.chain(waits) {
+                    let Some((from, to)) = ids
+                        .iter()
+                        .filter_map(|id| spans.get(id))
+                        .copied()
+                        .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+                    else {
+                        continue;
+                    };
+                    match rows.iter_mut().find(|row| (row.0 - rect.y).abs() < 0.5) {
+                        Some(row) => {
+                            row.1 = row.1.max(rect.bottom());
+                            row.2 = row.2.min(from);
+                            row.3 = row.3.max(to);
+                        }
+                        None => rows.push((rect.y, rect.bottom(), from, to)),
+                    }
+                }
+                for (top, foot, from, to) in rows {
+                    points.push((top, block.at(from)));
+                    points.push((foot, block.at(to)));
+                }
+            }
+            points.push((frame.rect.bottom(), block.x + block.w));
+        }
+        points.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Time only goes on, down the plane.
+        let mut most = f32::MIN;
+        for point in &mut points {
+            most = most.max(point.1);
+            point.1 = most;
+        }
+        Self { points }
+    }
+
+    /// Where `y` down the plane is along the strip.
+    #[must_use]
+    pub fn x_at(&self, y: f32) -> f32 {
+        along(&self.points, y, |p| p.0, |p| p.1)
+    }
+
+    /// Where `x` along the strip is down the plane.
+    #[must_use]
+    pub fn y_at(&self, x: f32) -> f32 {
+        along(&self.points, x, |p| p.1, |p| p.0)
+    }
+}
+
+/// `v`, read along `points` (ordered by `from`) as `to`: on the line between
+/// the two points either side of it, held at the ends.
+fn along(
+    points: &[(f32, f32)],
+    v: f32,
+    from: impl Fn(&(f32, f32)) -> f32,
+    to: impl Fn(&(f32, f32)) -> f32,
+) -> f32 {
+    let (Some(first), Some(last)) = (points.first(), points.last()) else {
+        return 0.;
+    };
+    if v <= from(first) {
+        return to(first);
+    }
+    if v >= from(last) {
+        return to(last);
+    }
+    let at = points.partition_point(|point| from(point) < v);
+    let (a, b) = (&points[at - 1], &points[at]);
+    let run = from(b) - from(a);
+    if run <= f32::EPSILON {
+        return to(b);
+    }
+    to(a) + (to(b) - to(a)) * (v - from(a)) / run
+}
+
+/// Each node's time in `lanes`, from the first of its bars to the last of
+/// them, as shares of the turn's clock.
+fn spans(lanes: &Lanes) -> HashMap<NodeId, (f32, f32)> {
+    let mut spans: HashMap<NodeId, (f32, f32)> = HashMap::new();
+    for bar in &lanes.bars {
+        let (from, to) = lanes.share(bar);
+        spans
+            .entry(bar.node)
+            .and_modify(|span| *span = (span.0.min(from), span.1.max(to)))
+            .or_insert((from, to));
+    }
+    spans
+}
+
+/// Where the window lies along the strip: from the plane's top in view (under
+/// its controls) to its foot in view, never narrower than [`WINDOW_LEAST`].
+#[must_use]
+pub fn window(map: &Map, pan: Pan, view: geometry::View, m: &Metrics, track_w: f32) -> Block {
+    let shown = geometry::visible(pan, view);
+    let top = shown.y + geometry::Safe::of(m, false).top;
+    let (from, to) = (map.x_at(top), map.x_at(shown.bottom()));
+    let w = (to - from).max(WINDOW_LEAST).min(track_w.max(WINDOW_LEAST));
+    let x = (f32::midpoint(from, to) - w / 2.).clamp(0., (track_w - w).max(0.));
+    Block { x, w }
+}
+
+/// The pan that puts the window's left at `x`: the plane at `y_at(x)` just
+/// under its controls.
+#[must_use]
+pub fn pan_for(map: &Map, x: f32, pan: Pan, m: &Metrics) -> Pan {
+    Pan {
+        x: pan.x,
+        y: geometry::Safe::of(m, false).top - map.y_at(x),
+    }
+}
+
+/// The strip's state, the session's: its turns' lanes as last read, where its
+/// track was drawn in the window, and a drag of its window.
+#[derive(Default)]
+pub struct Strip {
+    /// Each turn's lanes, read again only for a turn that changed.
+    lanes: Vec<(Rc<TraceTurn>, Rc<Lanes>)>,
+    /// The track's left in the window and its width, as last drawn.
+    track: Rc<Cell<Option<(f32, f32)>>>,
+    /// A drag of the window: how far from its left it was pressed.
+    hold: Option<f32>,
+}
+
+impl Strip {
+    /// The lanes of `turns`, kept for the turns that did not change.
+    fn lanes(&mut self, turns: &[Rc<TraceTurn>]) -> Vec<Rc<Lanes>> {
+        let kept = std::mem::take(&mut self.lanes);
+        self.lanes = turns
+            .iter()
+            .enumerate()
+            .map(|(at, turn)| match kept.get(at) {
+                Some((seen, lanes)) if Rc::ptr_eq(seen, turn) => (seen.clone(), lanes.clone()),
+                _ => (turn.clone(), Rc::new(turn.lanes())),
+            })
+            .collect();
+        self.lanes.iter().map(|(_, lanes)| lanes.clone()).collect()
+    }
+
+    /// Whether the window is held by a drag.
+    #[must_use]
+    pub const fn is_held(&self) -> bool {
+        self.hold.is_some()
+    }
+
+    /// The drag is over.
+    pub fn let_go(&mut self) {
+        self.hold = None;
+    }
+}
+
+/// What the strip is drawn from at a frame: the blocks, the map and the
+/// window, for the track `track_w` wide.
+struct Laid {
+    lanes: Vec<Rc<Lanes>>,
+    blocks: Vec<Block>,
+    map: Map,
+    window: Block,
+}
+
+fn lay(ws: &mut Workspace, track_w: f32) -> Option<Laid> {
+    let drawn = ws.trace.drawn.as_ref()?;
+    let (pan, view) = (ws.trace.pan?, ws.trace.seen.get()?);
+    let turns = drawn.turns.clone();
+    let plane = drawn.plane.clone();
+    let m = drawn.metrics;
+    let lanes = ws.trace.strip.lanes(&turns);
+    let clocks: Vec<(u64, bool)> = lanes.iter().map(|l| (l.span_ms, l.saved)).collect();
+    let blocks = blocks(&clocks, track_w);
+    let map = Map::of(&plane, &lanes, &blocks);
+    let window = window(&map, pan, view, &m, track_w);
+    Some(Laid {
+        lanes,
+        blocks,
+        map,
+        window,
+    })
+}
+
+impl Workspace {
+    /// A press on the strip's track at `x` (window pixels): on the window, a
+    /// drag of it begins; elsewhere the plane goes there (the window centred
+    /// on it) and the drag goes on from the window's middle.
+    fn press_strip(&mut self, x: f32, cx: &mut Context<Self>) {
+        let Some((left, track_w)) = self.trace.strip.track.get() else {
+            return;
+        };
+        let Some(laid) = lay(self, track_w) else {
+            return;
+        };
+        let x = x - left;
+        let window = laid.window;
+        let offset = if (window.x..=window.x + window.w).contains(&x) {
+            x - window.x
+        } else {
+            let offset = window.w / 2.;
+            self.strip_to(&laid.map, x - offset, cx);
+            offset
+        };
+        self.trace.strip.hold = Some(offset);
+    }
+
+    /// The pointer moved to `x` (window pixels) with the window held.
+    pub(super) fn drag_strip(&mut self, x: f32, cx: &mut Context<Self>) {
+        let (Some(offset), Some((left, track_w))) =
+            (self.trace.strip.hold, self.trace.strip.track.get())
+        else {
+            return;
+        };
+        let Some(laid) = lay(self, track_w) else {
+            return;
+        };
+        self.strip_to(&laid.map, x - left - offset, cx);
+    }
+
+    /// The plane moved so that the window's left is at `x` along the track:
+    /// the reader moved it, so it no longer follows.
+    fn strip_to(&mut self, map: &Map, x: f32, cx: &mut Context<Self>) {
+        let (Some(pan), Some(drawn)) = (self.trace.pan, self.trace.drawn.as_ref()) else {
+            return;
+        };
+        let to = pan_for(map, x, pan, &drawn.metrics);
+        if (to.y - pan.y).abs() >= 0.5 {
+            self.trace.pan_by(0., to.y - pan.y);
+            cx.notify();
+        }
+    }
+}
+
+/// The turn's name on the strip: `Turn 3 · 48s`, `Turn 4 · running`, its
+/// number alone where its block is narrow.
+fn name(turn: &TraceTurn, w: f32) -> String {
+    if w < NAME_LEAST {
+        return turn.n.to_string();
+    }
+    match (turn.saved, turn.outcome) {
+        (true, _) => format!("Turn {}", turn.n),
+        (false, Outcome::Running) => format!("Turn {} · running", turn.n),
+        (false, _) => format!(
+            "Turn {} · {}",
+            turn.n,
+            agent::present::duration(turn.elapsed_ms)
+        ),
+    }
+}
+
+/// The strip, when the session has [`LEAST_TURNS`] turns or more: the names
+/// of the turns over a track of three lanes, each lane named at its left.
+pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+    let t = *crate::theme::tokens(cx);
+    let drawn: &Drawn = ws.trace.drawn.as_ref()?;
+    if drawn.turns.len() < LEAST_TURNS {
+        return None;
+    }
+    let turns = drawn.turns.clone();
+    let plane = drawn.plane.clone();
+    let far = Metrics::at(Zoom::Far, t.size);
+    let label_w = far.lane_label_w;
+    // The track's width as last drawn; before that, the plane's less the
+    // labels and the strip's sides.
+    let track_w = ws.trace.strip.track.get().map_or_else(
+        || {
+            ws.trace
+                .seen
+                .get()
+                .map_or(0., |view| view.w - label_w - 3. * space::M)
+        },
+        |(_, w)| w,
+    );
+    let laid = lay(ws, track_w)?;
+    let current = ws
+        .trace
+        .pan
+        .zip(ws.trace.seen.get())
+        .and_then(|(pan, view)| {
+            let shown = geometry::visible(pan, view);
+            plane.frame_at(shown.y + shown.h / 2.)
+        })
+        .map(|at| plane.frames[at].turn);
+    let chosen = ws.trace.chosen;
+    let stop = ws.trace.stop;
+    let hits: HashSet<NodeId> = ws
+        .trace
+        .find
+        .as_ref()
+        .and_then(|find| find.hits.as_ref())
+        .map(|(_, hits)| hits.iter().copied().collect())
+        .unwrap_or_default();
+    let offset = ws.conversation.clock().offset();
+
+    let names = turns
+        .iter()
+        .zip(&laid.blocks)
+        .enumerate()
+        .map(|(at, (turn, block))| {
+            let colour = if turn.outcome == Outcome::Running {
+                t.accent
+            } else if current == Some(at) {
+                t.text
+            } else {
+                t.muted
+            };
+            div()
+                .id(("timeline-turn", at))
+                .test_support()
+                .aria_label(SharedString::from(turn.title()))
+                .aria_selected(current == Some(at))
+                .absolute()
+                .top_0()
+                .left(px(block.x))
+                .max_w(px(block.w.max(1.)))
+                .truncate()
+                .cursor_pointer()
+                .text_color(colour)
+                .hover(|name| name.text_color(t.text))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |ws, _: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        ws.trace.reveal(at);
+                        ws.trace.following = false;
+                        cx.notify();
+                    }),
+                )
+                .child(SharedString::from(name(turn, block.w)))
+        });
+
+    let lane_top = |track: Track| {
+        TRACKS.iter().position(|each| *each == track).unwrap_or(0) as f32 * (LANE_H + LANE_GAP)
+    };
+    let track_h = TRACKS.len() as f32 * LANE_H + (TRACKS.len() - 1) as f32 * LANE_GAP;
+
+    let mut grounds: Vec<AnyElement> = Vec::new();
+    let mut bars: Vec<AnyElement> = Vec::new();
+    let mut marks: Vec<AnyElement> = Vec::new();
+    for (at, (lanes, block)) in laid.lanes.iter().zip(&laid.blocks).enumerate() {
+        if lanes.saved {
+            grounds.push(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(px(block.x))
+                    .w(px(block.w))
+                    .h(px(track_h))
+                    .border_1()
+                    .border_dashed()
+                    .border_color(t.hint)
+                    .rounded(px(BAR_FLOOR))
+                    .into_any_element(),
+            );
+            continue;
+        }
+        for track in TRACKS {
+            grounds.push(
+                div()
+                    .absolute()
+                    .top(px(lane_top(track)))
+                    .left(px(block.x))
+                    .w(px(block.w))
+                    .h(px(LANE_H))
+                    .rounded(px(BAR_FLOOR))
+                    .bg(t.raised)
+                    .into_any_element(),
+            );
+        }
+        let turn = turns[at].clone();
+        // Bars that would land on the same pixels as one already drawn, in
+        // the same tone, are that one: a long session stays as many
+        // elements as the strip has pixels.
+        let mut seen: HashSet<(Track, i32, i32, u8)> = HashSet::new();
+        for track in TRACKS {
+            for bar in super::lanes::painting_order(&lanes.bars, track) {
+                let (from, to) = lanes.share(bar);
+                let x = block.at(from);
+                let w = (block.at(to) - x).max(BAR_FLOOR);
+                let picked = chosen == Some(bar.node) || stop == Some(bar.node);
+                let key = (track, x.round() as i32, w.round() as i32, bar.tone as u8);
+                if !picked && !seen.insert(key) {
+                    continue;
+                }
+                let id = bar.node;
+                let caption_turn = turn.clone();
+                let mark = matches!(bar.tone, Tone::Nudge | Tone::Machinery);
+                bars.push(
+                    div()
+                        .id(SharedString::from(format!(
+                            "timeline-bar-{}-{}",
+                            id.0, bar.began_ms
+                        )))
+                        .test_support()
+                        .absolute()
+                        .top(px(lane_top(track)))
+                        .left(px(x))
+                        .w(px(if mark { BAR_FLOOR } else { w }))
+                        .h(px(LANE_H))
+                        .rounded(px(BAR_FLOOR))
+                        .bg(tone(bar.tone, &t))
+                        .cursor_pointer()
+                        .when(picked, |bar| bar.border_1().border_color(t.text))
+                        .tooltip(move |window, cx| {
+                            let words = caption_turn
+                                .node(id)
+                                .map(|node| {
+                                    let caption = caption_turn.caption(node, offset);
+                                    let facts = caption
+                                        .facts
+                                        .iter()
+                                        .map(|fact| format!("{} {}", fact.name, fact.value))
+                                        .collect::<Vec<_>>()
+                                        .join(agent::present::FACT_SEPARATOR);
+                                    if facts.is_empty() {
+                                        format!("{} · {}", caption.word, caption.title)
+                                    } else {
+                                        format!("{} · {}\n{facts}", caption.word, caption.title)
+                                    }
+                                })
+                                .unwrap_or_default();
+                            Tooltip::new(words).build(window, cx)
+                        })
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |ws, _: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                ws.press_node(id, 1, window, cx);
+                            }),
+                        )
+                        .into_any_element(),
+                );
+                if hits.contains(&id) {
+                    marks.push(
+                        div()
+                            .absolute()
+                            .top(px(-LANE_GAP))
+                            .left(px(x))
+                            .w(px(BAR_FLOOR))
+                            .h(px(LANE_GAP - 1.))
+                            .bg(t.warn)
+                            .into_any_element(),
+                    );
+                }
+            }
+        }
+    }
+
+    let window = laid.window;
+    let measured = ws.trace.strip.track.clone();
+    let track = div()
+        .id("timeline-track")
+        .test_support()
+        .relative()
+        .flex_1()
+        .min_w_0()
+        .h(px(track_h))
+        .cursor_pointer()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|ws, event: &MouseDownEvent, window, cx| {
+                ws.trace_takes_keys(window, cx);
+                ws.press_strip(event.position.x.as_f32(), cx);
+            }),
+        )
+        .child(
+            canvas(
+                move |bounds, window, _| {
+                    let at = (bounds.origin.x.as_f32(), bounds.size.width.as_f32());
+                    if measured.get() != Some(at) {
+                        measured.set(Some(at));
+                        window.request_animation_frame();
+                    }
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        )
+        .children(grounds)
+        .child(
+            div()
+                .id("timeline-window")
+                .test_support()
+                .aria_label("In view")
+                .absolute()
+                .top(px(-3.))
+                .h(px(track_h + 6.))
+                .left(px(window.x))
+                .w(px(window.w))
+                .border_1()
+                .border_color(t.text)
+                .rounded(px(4.))
+                .bg(t.raised)
+                .cursor_grab(),
+        )
+        .children(bars)
+        .children(marks)
+        .on_mouse_up_out(
+            MouseButton::Left,
+            cx.listener(|ws, _, _, _| ws.trace.strip.let_go()),
+        );
+
+    let labels = v_flex()
+        .flex_none()
+        .w(px(label_w))
+        .gap(px(LANE_GAP))
+        .children(TRACKS.map(|track| {
+            div()
+                .h(px(LANE_H))
+                .flex()
+                .items_center()
+                .justify_end()
+                .text_color(t.hint)
+                .child(track.words())
+        }));
+
+    let names_h = Slot::Meta.line_at(t.size);
+    Some(
+        v_flex()
+            .id("timeline")
+            .test_support()
+            .aria_label("Timeline")
+            .flex_none()
+            .w_full()
+            .px(px(space::M))
+            .pt(px(space::S))
+            .pb(px(space::M))
+            .gap(px(space::XS))
+            .bg(t.bg)
+            .border_b_1()
+            .border_color(t.line)
+            .slot(Slot::Meta, &t)
+            .child(
+                h_flex()
+                    .gap(px(space::M))
+                    .child(div().flex_none().w(px(label_w)))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .h(px(names_h))
+                            .children(names),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .gap(px(space::M))
+                    .items_start()
+                    .child(labels)
+                    .child(track),
+            )
+            .into_any_element(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each turn is its share of the time lulu worked, a short one no
+    /// narrower than the least and a saved one narrow, the gap between
+    /// them; the whole is the track's width.
+    #[test]
+    fn a_turn_is_its_share_of_the_time_with_floors() {
+        let laid = blocks(
+            &[(0, true), (2_700, false), (48_000, false), (15_000, false)],
+            400.,
+        );
+        assert_eq!(laid.len(), 4);
+        assert_eq!(laid[0].w, SAVED_W, "saved: no clock");
+        assert_eq!(laid[1].w, LEAST_W, "a short turn keeps the least");
+        let ratio = laid[2].w / laid[3].w;
+        assert!((ratio - 48. / 15.).abs() < 0.01, "{ratio}");
+        for pair in laid.windows(2) {
+            assert!((pair[1].x - (pair[0].x + pair[0].w) - GAP).abs() < 0.01);
+        }
+        let end = laid[3].x + laid[3].w;
+        assert!((end - 400.).abs() < 0.5, "{end}");
+    }
+
+    /// A session too long for the sizes gets less of each and still fits.
+    #[test]
+    fn a_long_session_fits() {
+        let turns: Vec<(u64, bool)> = (0..300).map(|at| (1_000 + at, at % 7 == 0)).collect();
+        let laid = blocks(&turns, 500.);
+        let last = laid.last().unwrap();
+        assert!(last.x + last.w <= 500.5, "{}", last.x + last.w);
+        assert!(laid.iter().all(|block| block.w > 0.));
+        assert!(laid
+            .windows(2)
+            .all(|pair| pair[1].x >= pair[0].x + pair[0].w));
+    }
+
+    /// Down the plane and along the strip are read from each other on the
+    /// line through the points, held at the ends; a stretch of plane with no
+    /// time (a gap) keeps its place on the strip.
+    #[test]
+    fn the_map_reads_both_ways() {
+        let map = Map {
+            points: vec![(0., 0.), (100., 50.), (140., 50.), (240., 250.)],
+        };
+        assert_eq!(map.x_at(-10.), 0.);
+        assert_eq!(map.x_at(50.), 25.);
+        assert_eq!(map.x_at(120.), 50.);
+        assert_eq!(map.x_at(190.), 150.);
+        assert_eq!(map.x_at(999.), 250.);
+        assert_eq!(map.y_at(25.), 50.);
+        assert_eq!(map.y_at(150.), 190.);
+        assert_eq!(map.y_at(50.), 100.);
+        assert_eq!(Map::default().x_at(10.), 0.);
+    }
+
+    /// A pan read as a window and the window read back as a pan is the same
+    /// pan: dragging the window and panning the plane agree.
+    #[test]
+    fn the_window_and_the_pan_agree() {
+        let m = Metrics::at(Zoom::Near, crate::theme::TextSize::DEFAULT);
+        let map = Map {
+            points: vec![(0., 0.), (2_000., 400.)],
+        };
+        let view = geometry::View { w: 800., h: 600. };
+        let pan = Pan { x: 0., y: -500. };
+        let window = window(&map, pan, view, &m, 400.);
+        let back = pan_for(&map, window.x, pan, &m);
+        assert!((back.y - pan.y).abs() < 1., "{back:?}");
+        assert!(window.w > WINDOW_LEAST);
+    }
+}

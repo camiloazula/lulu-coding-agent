@@ -43,7 +43,7 @@ use image::RgbaImage;
 /// page, the end's page, the caption on a request, on a call and on a
 /// chip at Mid, a request walked to with next, a thought's stop, and the
 /// facts block in a 320 px pane at the largest text size, the first Prompt
-/// node's page, a later one's Diff and its Tools, the turn rail's four (`app-rail-trace`, `-caption`, `-chat`,
+/// node's page, a later one's Diff and its Tools, the timeline (`app-trace-timeline`), the turn rail's three (`app-rail-caption`, `-chat`,
 /// `-long`, §7): five turns on the plane, the same under the pointer with a
 /// caption, on the conversation, and a long session's window of ticks, and
 /// the running line's three
@@ -130,7 +130,7 @@ pub(crate) const BOARDS: [&str; 84] = [
     "app-trace-shed",
     "app-trace-recorded",
     "app-chat-recorded",
-    "app-rail-trace",
+    "app-trace-timeline",
     "app-rail-caption",
     "app-rail-chat",
     "app-rail-long",

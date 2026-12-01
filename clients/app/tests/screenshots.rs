@@ -578,15 +578,16 @@ mod macos {
         worktree_flows();
     }
 
-    /// The turn rail's flows: where it comes and stays, a press and a drag,
-    /// what it keeps clear of, its caption and its ticks' words.
+    /// The navigators' flows: where the rail and the timeline come, a press
+    /// and a drag on each, what the rail keeps clear of, its caption and its
+    /// ticks' words.
     fn rail_flows() {
         rail::it_comes_with_a_second_turn_and_stays_put(context());
         rail::a_press_goes_to_its_turn_and_a_drag_scrubs(context());
         rail::it_keeps_clear_of_the_edges_and_the_controls(context());
         rail::hover_shows_the_caption_and_leaving_hides_it(context());
         rail::the_ticks_say_how_each_turn_stands(context());
-        rail::a_drag_across_it_pans_and_the_wheel_goes_through(context());
+        rail::the_timeline_moves_the_plane(context());
         rail::hover_goes_when_the_rail_is_put_away(context());
     }
 
