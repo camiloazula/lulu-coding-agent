@@ -1364,14 +1364,14 @@ pub(crate) fn the_switch_and_its_key_change_the_view(mut cx: HeadlessAppContext)
     });
     assert_eq!(cx.update(|cx| ws.read(cx).view()), View::Chat);
 
-    // A narrow window: the strip is tight, the words go.
+    // A narrow window: the same icon buttons, as wide as at full width.
     let mut narrow = None;
     let small = open(&mut cx, 700., repo(), &mut narrow);
     render(&mut cx, small);
     let tight = bounds_of(&mut cx, small, "view-trace").size.width.as_f32();
     assert!(
-        tight < 30. && wide > tight + 20.,
-        "icons alone: {tight} against {wide}"
+        tight < 30. && (wide - tight).abs() < 0.5,
+        "icons alone, at every width: {tight} against {wide}"
     );
     assert_eq!(
         label_of(&mut cx, small, "view-trace"),
