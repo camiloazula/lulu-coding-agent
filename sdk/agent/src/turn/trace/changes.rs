@@ -249,8 +249,7 @@ pub struct ShedFacts {
     pub results: usize,
     /// About how many tokens that freed.
     pub tokens: usize,
-    /// The calls whose results were cut: a call of this turn by its label,
-    /// an earlier one by its id.
+    /// The calls whose results were cut, by their labels, one a result.
     pub calls: Vec<String>,
 }
 
@@ -332,25 +331,45 @@ impl Unplaced {
 }
 
 /// A call whose arguments a hook rewrote before it ran: what the model sent,
-/// and what ran.
-#[derive(Debug, Clone, PartialEq)]
+/// and what ran, each as JSON on one line with secrets redacted.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rewrite {
-    /// The model's own label and arguments.
+    /// The model's own label.
     pub label: ToolLabel,
-    pub args: Value,
+    /// The model's own arguments.
+    pub args: String,
     /// The arguments that ran.
-    pub ran: Value,
+    pub ran: String,
 }
 
 impl Rewrite {
+    /// The rewrite of a call the model sent as `label` and `args`, run with
+    /// `ran`: both arguments redacted as they are kept, so no reader of the
+    /// trace is shown a secret either held.
+    #[must_use]
+    pub fn of(label: ToolLabel, args: &Value, ran: &Value) -> Self {
+        Self {
+            label,
+            args: Self::shown(args),
+            ran: Self::shown(ran),
+        }
+    }
+
+    /// `args` as a rewrite keeps them: JSON on one line, secrets redacted.
+    #[must_use]
+    pub fn shown(args: &Value) -> String {
+        let mut text = serde_json::to_string(args).unwrap_or_default();
+        redaction::scrub_text(&mut text);
+        text
+    }
+
     /// The facts a rewritten call adds: that it was, and before and after.
     #[must_use]
     pub fn facts(&self) -> Vec<Fact> {
-        let shown = |args: &Value| serde_json::to_string(args).unwrap_or_default();
         vec![
             Fact::new("Rewritten", "by a hook, before it ran"),
-            Fact::new("Model sent", shown(&self.args)),
-            Fact::new("Ran with", shown(&self.ran)),
+            Fact::new("Model sent", self.args.clone()),
+            Fact::new("Ran with", self.ran.clone()),
         ]
     }
 }

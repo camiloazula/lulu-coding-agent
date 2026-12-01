@@ -259,12 +259,7 @@ where
                 .await;
             // A `ToolUse` stop can carry no text at all.
             backfill_placeholder(history);
-            let kind = if signal == StallSignal::ToolUseWithoutCall {
-                crate::NudgeKind::ToolUseWithoutCall
-            } else {
-                crate::NudgeKind::Announced
-            };
-            nudge(tx, history, kind, signal.nudge().to_string()).await;
+            nudge(tx, history, signal.nudge_kind(), signal.nudge().to_string()).await;
             return TerminalAction::Continue;
         }
 

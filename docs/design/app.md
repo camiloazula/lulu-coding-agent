@@ -2427,7 +2427,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Seventy-nine boards, a hundred and fifty-eight references (each board is `app-<name>-dark.png` and
+Eighty-two boards, a hundred and sixty-four references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -3655,9 +3655,12 @@ only places and draws them (`views/trace/`).
   **What a request was shed of** to fit the window is a Context chip aside
   that request's row (`Shed 2 old tool results`, `6.1k freed`), its page the
   results, the tokens and the calls; a compaction's page says the model call
-  that wrote its summary (its model, its time, its tokens). **Your own
+  that wrote its summary (its model, its time, its tokens). A shed is said
+  the first time a request goes without a result, not on every request that
+  sheds the carried conversation again, and a shed or a cut is a moment: its
+  page has no status or time of its own. **Your own
   `!cmd`** is a Run aside the row it ended in, or after the turn's end when
-  it ran between turns; it opens its step once its row is in the
+  it ran between turns, and so is a revert or a commit the Changes tab ran; it opens its step once its row is in the
   conversation, and a page of its own before (or when it was skipped).
   **What the trace could not place** (a call's end with no start, text before
   any request, a turn's event with no turn open) is counted in one quiet

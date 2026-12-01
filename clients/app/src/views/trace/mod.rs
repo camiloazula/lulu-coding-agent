@@ -2463,6 +2463,7 @@ mod tests {
                 size: String::new(),
                 waited_ms: 0,
                 rewrite: None,
+                yours: true,
             })
         };
         assert_eq!(

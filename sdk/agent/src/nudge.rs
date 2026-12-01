@@ -24,8 +24,15 @@ pub enum NudgeKind {
     LengthAnswer,
     /// The reply wrote a tool call as text, so nothing ran.
     MalformedCall,
-    /// The reply announced an action and made no tool call.
+    /// The reply's last line announced an action ("Let me …", "I'll …")
+    /// and it made no tool call.
     Announced,
+    /// The reply ended on a colon, introducing something that never came,
+    /// and made no tool call.
+    EndsWithColon,
+    /// The reply trailed off into a run of blank lines and made no tool
+    /// call.
+    BlankRun,
     /// The server said the model stopped to call a tool, and no call came.
     ToolUseWithoutCall,
     /// The reply was empty: no text, no call.
@@ -39,13 +46,15 @@ pub enum NudgeKind {
 
 impl NudgeKind {
     /// Every kind, in the order a reader meets them.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::StructuredRepair,
         Self::SchemaRepair,
         Self::LengthContinue,
         Self::LengthAnswer,
         Self::MalformedCall,
         Self::Announced,
+        Self::EndsWithColon,
+        Self::BlankRun,
         Self::ToolUseWithoutCall,
         Self::EmptyReply,
         Self::Gathering,
@@ -73,6 +82,8 @@ impl NudgeKind {
             Self::LengthAnswer => "Cut off while still reasoning",
             Self::MalformedCall => "A call written as text",
             Self::Announced => "Announced an action, made no call",
+            Self::EndsWithColon => "Ended on a colon, made no call",
+            Self::BlankRun => "Trailed off into blank lines",
             Self::ToolUseWithoutCall => "Stopped to call a tool, no call came",
             Self::EmptyReply => "Empty reply",
             Self::Gathering => "Reads and searches running out",
@@ -95,6 +106,13 @@ impl NudgeKind {
             }
             Self::MalformedCall => "the reply wrote a tool call as text, so nothing ran",
             Self::Announced => "the reply announced an action and made no tool call",
+            Self::EndsWithColon => {
+                "the reply ended on a colon, introducing something that never came, and made no \
+                 tool call"
+            }
+            Self::BlankRun => {
+                "the reply trailed off into a run of blank lines and made no tool call"
+            }
             Self::ToolUseWithoutCall => {
                 "the server said the model stopped to call a tool, and no call arrived"
             }

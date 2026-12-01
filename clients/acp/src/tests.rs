@@ -1894,6 +1894,8 @@ async fn every_event_variant_has_its_place_in_the_router() {
             "ThinkingCut",
             "ThinkingRepeat",
             "RepeatCut",
+            "Nudged",
+            "Shed",
             "ApprovalRequest",
         ]
     );

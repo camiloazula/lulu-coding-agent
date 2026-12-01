@@ -777,7 +777,13 @@ impl AcpState {
                 }
                 // A request's boundaries: the reducer holds the same turn
                 // as every frontend's, and nothing goes on the wire.
-                AgentEvent::RequestStart { .. } | AgentEvent::RequestEnd { .. } => {
+                // So does lulu's own message to the model and what a
+                // request was shed of: the reducer holds the same turn as
+                // every frontend's, and nothing goes on the wire.
+                AgentEvent::RequestStart { .. }
+                | AgentEvent::RequestEnd { .. }
+                | AgentEvent::Nudged { .. }
+                | AgentEvent::Shed { .. } => {
                     wire.turn.apply_at(&event, arrived);
                 }
                 // Never forwarded to a turn (`is_turn_event` says why each).
@@ -793,8 +799,6 @@ impl AcpState {
                 | AgentEvent::SessionReset { .. }
                 | AgentEvent::WorkingSetChanged { .. }
                 | AgentEvent::SessionCleared
-                | AgentEvent::Nudged { .. }
-                | AgentEvent::Shed { .. }
                 | AgentEvent::ModelChanged { .. }
                 | AgentEvent::ToolsChanged { .. } => {}
             }
@@ -1408,6 +1412,10 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         // nothing for them.
         | AgentEvent::RequestStart { .. }
         | AgentEvent::RequestEnd { .. }
+        // So do lulu's own message to the model and what a request was shed
+        // of: the trace's, with nothing on the wire.
+        | AgentEvent::Nudged { .. }
+        | AgentEvent::Shed { .. }
         | AgentEvent::ApprovalRequest { .. }
         | AgentEvent::Done { .. }
         | AgentEvent::TurnIdle
@@ -1433,13 +1441,10 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         | AgentEvent::SessionReset { .. } => false,
         // A frontend's own list (the app's Changes tab); ACP sends no such thing.
         AgentEvent::WorkingSetChanged { .. } => false,
-        // What the trace draws: lulu's own message to the model, a request
-        // shed to fit, a rebuild's model and tools. ACP has no trace and
-        // sends none of them.
-        AgentEvent::Nudged { .. }
-        | AgentEvent::Shed { .. }
-        | AgentEvent::ModelChanged { .. }
-        | AgentEvent::ToolsChanged { .. } => false,
+        // A rebuild's model and tools: sent between turns (a switch asked
+        // during a turn waits for its end), so never a turn's. ACP sends
+        // nothing for them.
+        AgentEvent::ModelChanged { .. } | AgentEvent::ToolsChanged { .. } => false,
     }
 }
 

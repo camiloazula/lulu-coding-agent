@@ -126,9 +126,10 @@ impl TraceTurn {
     #[must_use]
     pub fn lanes(&self) -> Lanes {
         let mut bars = Vec::new();
+        let end_row = self.end_row();
         for node in &self.nodes {
             // What happened after the turn ended is not of its time.
-            if self.after_end(node) {
+            if super::facts::is_after(end_row, node) {
                 continue;
             }
             match &node.kind {

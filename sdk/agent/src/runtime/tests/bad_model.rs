@@ -1603,6 +1603,7 @@ fn tail_of(request: &CompletionRequest) -> String {
 mod alias_gates;
 mod guard_texts;
 mod guide_guard;
+mod nudges;
 mod poisoned_results;
 mod recovery;
 mod session_image;

@@ -207,10 +207,11 @@ pub enum AgentEvent {
         calls: Vec<String>,
     },
     /// Request `n` of the turn was made to fit the window by cutting old
-    /// tool output to a stub: `results` results (the calls `calls`, by the
-    /// ids the model gave them), freeing about `tokens`. Arrives before the
-    /// request's `RequestStart`; when the request is built again (after a
-    /// compaction inside the turn) it arrives again, and the last stands.
+    /// tool output to a stub, for the first time this run: `results` results
+    /// (`calls`, the call each answered by its label, one a result), freeing
+    /// about `tokens`. A result shed again on a later request (the carried
+    /// conversation is shed anew each time) is not said again. Arrives once
+    /// the request is final, before its `RequestStart`.
     Shed {
         n: u32,
         results: usize,

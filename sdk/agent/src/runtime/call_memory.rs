@@ -92,6 +92,11 @@ pub(super) struct CallMemory {
     /// again (a request sheds the history's copy anew each time) is the same
     /// stub, and no second shed of its call.
     shed_results: HashMap<Instance, ShedKind>,
+    /// The results a request of this run was already said to go without
+    /// (`RunEvent::Shed`): a request built again from the history sheds
+    /// them again, and that is no news. Kept across changes of the
+    /// workspace.
+    pub(super) shed_said: super::shed_report::ShedSaid,
 }
 
 impl CallMemory {
@@ -106,6 +111,7 @@ impl CallMemory {
             settled: HashMap::new(),
             shed_once: HashSet::new(),
             shed_results: HashMap::new(),
+            shed_said: super::shed_report::ShedSaid::new(),
         }
     }
 

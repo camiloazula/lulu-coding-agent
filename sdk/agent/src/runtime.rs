@@ -291,11 +291,11 @@ pub enum RunEvent<O> {
         text: Option<String>,
         calls: Vec<String>,
     },
-    /// Request `n` was made to fit the window by shedding old tool output:
-    /// `results` tool results were cut to a stub (the calls `calls`, by
-    /// their ids), freeing about `tokens`. Sent while the request is built,
-    /// before its `RequestStart`; a request built twice (after an in-turn
-    /// compaction) says it again, and the last one stands.
+    /// Request `n` was made to fit the window by shedding old tool output
+    /// it had not gone without before: `results` tool results were cut to a
+    /// stub (`calls`, the call each answered by its label, one a result),
+    /// freeing about `tokens`. Sent once the request is final, before its
+    /// `RequestStart`.
     Shed {
         n: u32,
         results: usize,

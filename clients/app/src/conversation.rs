@@ -231,6 +231,13 @@ impl Conversation {
         }
     }
 
+    /// The session this conversation is, and the provider of the model it
+    /// runs on, as the window knows them: the trace draws a setting of this
+    /// session only (`agent::turn::Transcript::follow`).
+    pub fn follow(&mut self, session: Option<&str>, provider: Option<&agent::ProviderName>) {
+        self.transcript.follow(session, provider);
+    }
+
     /// Your own `!cmd` ended as `block`: the trace draws it where it ended
     /// (`agent::turn::Transcript::ran_locally`), before its row is printed.
     pub fn ran_locally(&mut self, block: &Block) {
@@ -365,7 +372,11 @@ impl Conversation {
     /// Apply one event of the agent's.
     pub fn apply(&mut self, event: &AgentEvent) -> Effect {
         match event {
-            AgentEvent::SessionSaved { session_id } => return Effect::Saved(session_id.clone()),
+            AgentEvent::SessionSaved { session_id } => {
+                // The trace learns the session it follows from it too.
+                self.transcript.follow(Some(session_id), None);
+                return Effect::Saved(session_id.clone());
+            }
             AgentEvent::SessionCleared => {
                 self.transcript.clear();
                 self.pictures = Arc::default();
@@ -582,6 +593,128 @@ mod tests {
         let started = conversation.transcript.started("c").expect("running");
         assert_eq!(started.label.text(), "Read docs/lib.rs");
         assert_eq!(started.args["path"], "docs/lib.rs");
+    }
+
+    /// The words of the Setting nodes the trace draws, in every turn.
+    fn settings_drawn(conversation: &Conversation) -> Vec<String> {
+        conversation
+            .trace()
+            .turns
+            .iter()
+            .flat_map(|turn| turn.nodes.iter().map(move |node| (turn, node)))
+            .filter_map(|(turn, node)| match &node.kind {
+                agent::turn::trace::NodeKind::Setting(_) => Some(turn.words(node).word),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn kept(session: &str, provider: Option<&str>) -> AgentEvent {
+        AgentEvent::SessionSettingKept {
+            session_id: session.to_string(),
+            name: "effort".to_string(),
+            value: "high".to_string(),
+            provider: provider.map(|name| agent::ProviderName::new(name).expect("a name")),
+        }
+    }
+
+    fn changed(session: &str) -> AgentEvent {
+        AgentEvent::SessionSettingChanged {
+            session_id: session.to_string(),
+            name: "mode".to_string(),
+            value: "bypass".to_string(),
+            was: Some("auto".to_string()),
+        }
+    }
+
+    fn finish(conversation: &mut Conversation) {
+        conversation.apply(&AgentEvent::Done {
+            input_tokens: 1,
+            output_tokens: 1,
+        });
+        conversation.apply(&AgentEvent::TurnIdle);
+    }
+
+    /// Through the window's own path: the session saved names the session
+    /// the trace follows, so another session's setting (an agent keeps one
+    /// for each session that chose nothing) is not drawn; after `/clear` it
+    /// still is not; and a setting kept for another provider's model is not
+    /// this session's.
+    #[test]
+    fn the_trace_draws_this_sessions_settings_only() {
+        let mut conversation = Conversation::default();
+        conversation.begin("q".to_string());
+        finish(&mut conversation);
+        conversation.apply(&AgentEvent::SessionSaved {
+            session_id: "mine".to_string(),
+        });
+        conversation.apply(&changed("theirs"));
+        conversation.apply(&kept("theirs", None));
+        conversation.apply(&changed("mine"));
+        assert_eq!(settings_drawn(&conversation), ["Mode changed"]);
+
+        // `/clear`: the session's boundary, then the conversation cleared.
+        conversation.apply(&AgentEvent::SessionReset {
+            session_id: "mine".to_string(),
+        });
+        conversation.apply(&AgentEvent::SessionCleared);
+        conversation.begin("again".to_string());
+        conversation.apply(&kept("theirs", None));
+        assert!(settings_drawn(&conversation).is_empty(), "still not theirs");
+
+        // On a model of provider `a`: a kept effort for `b` is not this
+        // session's, one for `a` is.
+        let a = agent::ProviderName::new("a").expect("a name");
+        conversation.follow(Some("mine"), Some(&a));
+        conversation.apply(&kept("mine", Some("b")));
+        conversation.apply(&kept("mine", Some("a")));
+        assert_eq!(settings_drawn(&conversation), ["Effort kept"]);
+    }
+
+    /// A revert and a commit from the Changes tab between turns are the
+    /// window's own runs: drawn after the turn, as your own `!cmd` is, and
+    /// nothing is said to be unplaced.
+    #[test]
+    fn a_revert_and_a_commit_between_turns_are_nodes() {
+        use crate::review;
+        let mut conversation = Conversation::default();
+        conversation.begin("q".to_string());
+        finish(&mut conversation);
+        conversation.apply(&review::revert_started("revert-1", "src/lib.rs"));
+        conversation.apply(&review::revert_ended(
+            "revert-1",
+            agent::capabilities_core::ChangeKind::Modified,
+            &Ok(()),
+        ));
+        conversation.apply(&review::shell_started(
+            "shell-2",
+            "git commit -m x",
+            "commit x",
+        ));
+        conversation.apply(&review::shell_ended(
+            "shell-2",
+            Ok(r#"{"code":"ok","summary":"done"}"#.to_string()),
+        ));
+        let trace = conversation.trace();
+        let turn = &trace.turns[0];
+        let yours: Vec<String> = turn
+            .nodes
+            .iter()
+            .filter_map(|node| match &node.kind {
+                agent::turn::trace::NodeKind::Tool(call) if call.yours => {
+                    Some(call.call.id.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(yours, ["revert-1", "shell-2"]);
+        assert!(
+            !turn
+                .nodes
+                .iter()
+                .any(|node| matches!(node.kind, agent::turn::trace::NodeKind::Unplaced(_))),
+            "nothing unplaced"
+        );
     }
 
     /// The blocks of the last turn after the person's message.

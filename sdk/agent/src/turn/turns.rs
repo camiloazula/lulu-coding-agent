@@ -176,7 +176,10 @@ fn view<'a>(
 ) -> TurnView<'a> {
     let mut steps = 0;
     let (mut added, mut removed) = (0, 0);
-    let mut count = |step: &Block| {
+    // How many calls of the turn had each id so far: an id given again is
+    // another call ([`super::trace::CallRef`]).
+    let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    let mut count = |step: &'a Block| {
         if let Block::ToolCall {
             call_id,
             name,
@@ -186,6 +189,13 @@ fn view<'a>(
         } = step
         {
             steps += 1;
+            let nth = seen.entry(call_id.as_str()).or_default();
+            let key = super::trace::CallRef {
+                turn,
+                id: call_id.clone(),
+                nth: *nth,
+            };
+            *nth += 1;
             if *status != ToolStatus::Done {
                 return;
             }
@@ -193,7 +203,6 @@ fn view<'a>(
                 return;
             };
             // A settled step never changes: read its file once.
-            let key = (turn, call_id.clone());
             let known = counts
                 .lock()
                 .ok()
@@ -211,7 +220,7 @@ fn view<'a>(
             }
         }
     };
-    for block in &blocks {
+    for block in blocks.iter().copied() {
         match block {
             Block::Steps { steps } => steps.iter().for_each(&mut count),
             other => count(other),

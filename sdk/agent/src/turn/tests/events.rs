@@ -330,7 +330,7 @@ fn shedding_is_said_on_the_request_it_was_for() {
             n: 2,
             results: 2,
             tokens: 6_100,
-            calls: vec!["c1".to_string(), "earlier".to_string()],
+            calls: vec!["Read src/a.rs".to_string(), "Read src/old.rs".to_string()],
         },
     );
     held.on(60, &request_start(2));
@@ -353,7 +353,15 @@ fn shedding_is_said_on_the_request_it_was_for() {
     let NodeKind::Context(ContextAside::Shed(facts)) = &shed[0].kind else {
         unreachable!()
     };
-    assert_eq!(facts.calls, ["Read src/a.rs", "earlier"]);
+    assert_eq!(facts.calls, ["Read src/a.rs", "Read src/old.rs"]);
+    // A shed is a moment: no status and no time of its own.
+    let page = turn.facts(shed[0], chrono::FixedOffset::east_opt(0).expect("utc"));
+    assert!(
+        !page
+            .iter()
+            .any(|fact| fact.name == "Took" || fact.name == "Status"),
+        "{page:?}"
+    );
     assert!(turn
         .walk()
         .iter()
@@ -526,8 +534,8 @@ fn a_rewritten_call_keeps_the_models_arguments() {
         unreachable!()
     };
     let rewrite = facts.rewrite.as_ref().expect("the rewrite is kept");
-    assert_eq!(rewrite.args, serde_json::json!({ "command": "echo hi" }));
-    assert_eq!(rewrite.ran, ran);
+    assert_eq!(rewrite.args, r#"{"command":"echo hi"}"#);
+    assert_eq!(rewrite.ran, r#"{"command":"rtk echo hi"}"#);
     let page = turn.facts(call, chrono::FixedOffset::east_opt(0).expect("utc"));
     let value = |name: &str| {
         page.iter()
@@ -755,8 +763,8 @@ fn only_a_rewrite_says_a_hook_rewrote_the_call() {
         },
     );
     let rewrite = rewrite_of(&held).expect("the rewrite is said");
-    assert_eq!(rewrite.args, serde_json::json!({ "command": "echo hi" }));
-    assert_eq!(rewrite.ran, ran);
+    assert_eq!(rewrite.args, r#"{"command":"echo hi"}"#);
+    assert_eq!(rewrite.ran, r#"{"command":"rtk echo hi"}"#);
     // A question alone.
     let mut held = Held::new();
     held.begin(0, "go");
@@ -764,4 +772,154 @@ fn only_a_rewrite_says_a_hook_rewrote_the_call() {
     held.on(20, &start_bash("c1"));
     held.on(30, &asked(&ran));
     assert_eq!(rewrite_of(&held), None);
+}
+
+/// A rewritten call's arguments are kept redacted: a secret the model sent,
+/// or the hook ran, is never shown on its page.
+#[test]
+fn a_rewritten_calls_arguments_are_redacted() {
+    let secret = [
+        "sk-ant-api03-",
+        "aB3dEf6GhIjKlM9nOpQrStUvWxYz",
+        "12cD3456eF7gH8",
+    ]
+    .concat();
+    let model = serde_json::json!({ "command": format!("curl -H 'x-api-key: {secret}' x") });
+    let ran = serde_json::json!({ "command": format!("rtk curl -H 'x-api-key: {secret}' x") });
+    let mut held = Held::new();
+    held.begin(0, "go");
+    held.on(10, &request_start(1));
+    held.on(
+        20,
+        &AgentEvent::ToolStart {
+            name: "bash".to_string(),
+            label: capabilities_core::tool_label("bash", &model),
+            args: model,
+            call_id: "c1".to_string(),
+        },
+    );
+    held.on(
+        30,
+        &AgentEvent::ToolArgsRewritten {
+            call_id: "c1".to_string(),
+            label: capabilities_core::tool_label("bash", &ran),
+            args: ran,
+        },
+    );
+    let trace = held.trace(40);
+    let turn = &trace.turns[0];
+    let call = all(turn, |node| matches!(node.kind, NodeKind::Tool(_)))[0];
+    let page = turn.facts(call, chrono::FixedOffset::east_opt(0).expect("utc"));
+    let shown: Vec<&str> = page
+        .iter()
+        .filter(|fact| fact.name == "Model sent" || fact.name == "Ran with")
+        .map(|fact| fact.value.as_str())
+        .collect();
+    assert_eq!(shown.len(), 2, "{page:?}");
+    for value in shown {
+        assert!(!value.contains(&secret), "{value}");
+    }
+}
+
+/// Two edits a turn names `call_0`: each counts its own lines.
+#[test]
+fn two_edits_with_one_id_count_their_own_lines() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let path = dir.path().join("a.rs");
+    let edit = |old: &str, new: &str, before: &str, after: &str| {
+        std::fs::write(&path, after).expect("written");
+        AgentEvent::ToolEnd {
+            call_id: "call_0".to_string(),
+            result: serde_json::json!({
+                "code": "ok",
+                "summary": "edited",
+                "data": {
+                    "path": path.to_string_lossy(),
+                    "old_str": old,
+                    "new_str": new,
+                    "before": before,
+                    "after": after,
+                }
+            })
+            .to_string(),
+        }
+    };
+    let start = |path: &str| AgentEvent::ToolStart {
+        name: "edit".to_string(),
+        label: capabilities_core::tool_label("edit", &serde_json::json!({ "path": path })),
+        args: serde_json::json!({ "path": path }),
+        call_id: "call_0".to_string(),
+    };
+    let mut held = Held::new();
+    held.begin(0, "go");
+    held.on(10, &request_start(1));
+    held.on(20, &start("a.rs"));
+    held.on(30, &edit("a", "b", "a\n", "b\n"));
+    held.on(40, &request_start(2));
+    held.on(50, &start("a.rs"));
+    held.on(60, &edit("b", "c\nd\ne", "b\n", "c\nd\ne\n"));
+    let alone = |events: &[(&AgentEvent, u64)]| {
+        let mut one = Held::new();
+        one.begin(0, "go");
+        one.on(10, &request_start(1));
+        for (event, at) in events {
+            one.on(*at, event);
+        }
+        let view = &one.t.turns()[0];
+        (view.added, view.removed)
+    };
+    let first = alone(&[(&start("a.rs"), 20), (&edit("a", "b", "a\n", "b\n"), 30)]);
+    let second = alone(&[
+        (&start("a.rs"), 20),
+        (&edit("b", "c\nd\ne", "b\n", "c\nd\ne\n"), 30),
+    ]);
+    let both = {
+        let view = &held.t.turns()[0];
+        (view.added, view.removed)
+    };
+    assert_ne!(first, second, "the two edits differ");
+    assert_eq!(both, (first.0 + second.0, first.1 + second.1));
+}
+
+/// A revert and a commit the window runs between turns (its own events,
+/// with no turn open) are your own runs after the turn, not unplaced.
+#[test]
+fn the_windows_own_runs_between_turns_are_nodes() {
+    let mut held = Held::new();
+    held.begin(0, "go");
+    held.on(10, &request_start(1));
+    held.on(20, &request_end(1, 10, 1, 0, 1));
+    held.on(30, &done());
+    held.on(40, &idle());
+    held.on(
+        100,
+        &AgentEvent::ToolStart {
+            name: "revert".to_string(),
+            label: model::ToolLabel {
+                verb: "Revert".to_string(),
+                target: model::LabelTarget::Path("src/a.rs".to_string()),
+            },
+            args: serde_json::json!({ "path": "src/a.rs" }),
+            call_id: "revert-1".to_string(),
+        },
+    );
+    held.on(
+        130,
+        &AgentEvent::ToolEnd {
+            call_id: "revert-1".to_string(),
+            result: r#"{"code":"ok","summary":"restored"}"#.to_string(),
+        },
+    );
+    held.on(200, &start_bash("shell-2"));
+    held.on(260, &end_ok("shell-2"));
+    let trace = held.trace(300);
+    let turn = &trace.turns[0];
+    let yours = all(
+        turn,
+        |node| matches!(&node.kind, NodeKind::Tool(call) if call.yours),
+    );
+    assert_eq!(yours.len(), 2);
+    assert!(yours.iter().all(|node| node.cell.row > row_of_end(turn)));
+    assert_eq!(yours[0].elapsed_ms, 30);
+    assert!(all(turn, |node| matches!(node.kind, NodeKind::Unplaced(_))).is_empty());
 }

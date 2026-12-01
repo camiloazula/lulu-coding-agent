@@ -3499,7 +3499,10 @@ fn shed_turn() -> Vec<Beat> {
             n: 3,
             results: 2,
             tokens: 6_100,
-            calls: vec!["a".to_string(), "b".to_string()],
+            calls: vec![
+                "Run ls -la".to_string(),
+                "Run find . -name '*.html'".to_string(),
+            ],
         }]),
         Beat::Events(vec![request(3)]),
         wait(1_800),

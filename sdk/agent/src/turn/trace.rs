@@ -221,6 +221,9 @@ pub struct ToolFacts {
     pub waited_ms: u64,
     /// What the model sent, when a hook rewrote it before it ran.
     pub rewrite: Option<Rewrite>,
+    /// You ran it, not the model: your own `!cmd`, or the window's own run
+    /// (a revert, a commit from its Changes tab).
+    pub yours: bool,
 }
 
 /// What a node is: its type, colour and icon come from it.
@@ -844,20 +847,15 @@ pub fn steps_of<'a>(
     turn: usize,
     blocks: impl IntoIterator<Item = &'a Block>,
 ) -> Vec<(usize, StepRef, &'a Block)> {
-    let mut seen: Vec<(&str, usize)> = Vec::new();
+    let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     let mut out = Vec::new();
     for (at, block) in blocks.into_iter().enumerate() {
         for step in detail::steps(std::iter::once(block)) {
             let named = match step.call_id() {
                 Some(id) => {
-                    let nth =
-                        if let Some((_, count)) = seen.iter_mut().find(|(seen, _)| *seen == id) {
-                            *count += 1;
-                            *count - 1
-                        } else {
-                            seen.push((id, 1));
-                            0
-                        };
+                    let count = seen.entry(id).or_default();
+                    let nth = *count;
+                    *count += 1;
                     StepRef::Call(CallRef {
                         turn,
                         id: id.to_string(),
@@ -894,6 +892,7 @@ fn local_node(
             size: local.size.clone(),
             waited_ms: 0,
             rewrite: None,
+            yours: true,
         }),
         label: local.label.text(),
         began_ms: ended_ms.saturating_sub(local.elapsed_ms),
@@ -1078,6 +1077,7 @@ fn call_node(turn: usize, log: &TraceLog, call: &CallLog, clock: Clock) -> Trace
             size: call.size.clone(),
             waited_ms,
             rewrite: call.rewrite.clone(),
+            yours: false,
         }),
         label: call.label.text(),
         began_ms,

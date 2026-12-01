@@ -115,7 +115,7 @@ impl TraceTurn {
             NodeKind::End(_) => Some(Opens::Turn),
             // Your own run whose row is not in the conversation (it waits
             // in its card, or was skipped) has a page of its own.
-            NodeKind::Tool(call) if call.family == present::Step::Shell => {
+            NodeKind::Tool(call) if call.yours => {
                 Some(node.step.clone().map_or(Opens::Page, Opens::Step))
             }
             NodeKind::Tool(_) | NodeKind::Thinking | NodeKind::Draft { .. } => {

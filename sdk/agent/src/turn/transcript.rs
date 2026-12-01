@@ -161,9 +161,10 @@ pub struct Applied {
     pub out_tokens: Option<u32>,
 }
 
-/// What a settled edit added and removed, by turn and call id (`None`: it
-/// left no file to compare).
-pub(super) type LineCounts = std::sync::Mutex<HashMap<(usize, String), Option<(usize, usize)>>>;
+/// What a settled edit added and removed, by its call (`None`: it left no
+/// file to compare).
+pub(super) type LineCounts =
+    std::sync::Mutex<HashMap<super::trace::CallRef, Option<(usize, usize)>>>;
 
 /// The transcript of a conversation as a frontend shows it.
 #[derive(Debug)]
@@ -196,8 +197,8 @@ pub struct Transcript {
     /// bytes, until a consumer takes it ([`Transcript::take_narration`]).
     pub(super) narration_solid: usize,
     /// The lines each settled edit added and removed (`None`: the call left
-    /// no file to compare), by turn and call id (an engine may number its
-    /// calls from the start in each turn): reading them is a parse and a diff
+    /// no file to compare), by its call (an engine may number its calls from
+    /// the start in each reply): reading them is a parse and a diff
     /// of the file, and [`Transcript::turns`] is asked again after every
     /// event.
     pub(super) line_counts: LineCounts,
@@ -215,6 +216,13 @@ pub struct Transcript {
     /// The session this conversation follows, once an event named it: a
     /// setting of another session of the same agent is not its.
     pub(super) session: Option<String>,
+    /// The provider of the model the session runs on, when known: a setting
+    /// kept for another provider's model is not this session's.
+    pub(super) provider: Option<model::ProviderName>,
+    /// The window's own runs (a revert, a commit from its Changes tab)
+    /// started with no turn open, by call id: their tool, label and start,
+    /// until their end makes them a node of the trace.
+    pub(super) window_runs: HashMap<String, (String, ToolLabel, Instant)>,
     /// One instant and the wall-clock time it was, so a turn's start on the
     /// reducer's clock reads as a time of day.
     origin: (Instant, SystemTime),
@@ -250,6 +258,8 @@ impl Transcript {
             sent: super::trace::SentLedger::default(),
             early: None,
             session: None,
+            provider: None,
+            window_runs: HashMap::new(),
             origin: (Instant::now(), SystemTime::now()),
         }
     }
@@ -445,8 +455,10 @@ impl Transcript {
     /// either, so its first request is the conversation's first again.
     pub fn clear(&mut self) {
         self.dropped = 0;
+        // The session followed stays: a `/clear` keeps its id, and a
+        // frontend that starts another says so ([`Self::follow`]).
         self.early = None;
-        self.session = None;
+        self.window_runs.clear();
         self.sent = super::trace::SentLedger::default();
         self.marks.clear();
         self.pending_blocks.clear();
@@ -999,6 +1011,8 @@ impl Transcript {
         // What the call's `ToolStart` said, taken before the active block is
         // borrowed mutably below.
         let started = self.live.started.remove(call_id);
+        // What it was before a question renamed it is no later call's.
+        self.live.models_own.remove(call_id);
         let elapsed_ms = started.as_ref().map(|tool| self.elapsed_ms(tool.at));
         let status = status_of(result);
         let traced = if status == ToolStatus::Done {
@@ -1139,6 +1153,7 @@ impl Transcript {
             return;
         }
         let announced = self.live.announced.remove(call_id);
+        self.live.models_own.remove(call_id);
         let unstarted = unstarted.map(|mut call| {
             call.since = call.since.or(announced.as_ref().and_then(|a| a.since));
             call

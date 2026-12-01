@@ -404,7 +404,11 @@ fn grow_head(head: &mut String, data: &str) {
 /// `session` (`None`: any): a model or a setting, a kept default, the tools
 /// a rebuild added, removed and changed. Nothing for any other event, or a
 /// setting of another session's.
-fn changes_of(event: &AgentEvent, session: Option<&str>) -> Vec<Change> {
+fn changes_of(
+    event: &AgentEvent,
+    session: Option<&str>,
+    provider: Option<&model::ProviderName>,
+) -> Vec<Change> {
     let ours = |id: &str| session.is_none_or(|session| session == id);
     match event {
         AgentEvent::ModelChanged { was, is } => vec![Change::Model {
@@ -437,15 +441,19 @@ fn changes_of(event: &AgentEvent, session: Option<&str>) -> Vec<Change> {
             was: was.clone(),
             is: value.clone(),
         }],
+        // A setting kept for another provider (an effort, the thinking
+        // switch) is not what this session runs at, as the app's tray says.
         AgentEvent::SessionSettingKept {
             session_id,
             name,
             value,
-            ..
-        } if ours(session_id) => vec![Change::Kept {
-            setting: Setting::named(name),
-            value: value.clone(),
-        }],
+            provider: kept_for,
+        } if ours(session_id) && (kept_for.is_none() || kept_for.as_ref() == provider) => {
+            vec![Change::Kept {
+                setting: Setting::named(name),
+                value: value.clone(),
+            }]
+        }
         _ => Vec::new(),
     }
 }
@@ -554,7 +562,10 @@ impl Transcript {
             AgentEvent::RequestStart { n, sent, .. } => Some(self.take_sent(*n, sent)),
             _ => None,
         };
-        let changes = changes_of(event, self.session.as_deref());
+        if let AgentEvent::ModelChanged { is: Some(is), .. } = event {
+            self.provider = Some(is.provider.clone());
+        }
+        let changes = changes_of(event, self.session.as_deref(), self.provider.as_ref());
         if self.log_mut().is_none() {
             self.trace_between(event, changes, now);
             return;
@@ -855,18 +866,6 @@ impl Transcript {
                 tokens,
                 calls,
             } => {
-                // A call of this turn's is named by its label, an earlier
-                // one by its id.
-                let calls = calls
-                    .iter()
-                    .map(|call_id| {
-                        log.calls
-                            .iter()
-                            .rev()
-                            .find(|call| &call.call_id == call_id)
-                            .map_or_else(|| call_id.clone(), |call| call.label.text())
-                    })
-                    .collect();
                 // The request built again (after a compaction) says it again:
                 // the last stands.
                 let id = log.shed.take().map_or(id, |(was, ..)| was);
@@ -877,7 +876,7 @@ impl Transcript {
                         request: *n,
                         results: *results,
                         tokens: *tokens,
-                        calls,
+                        calls: calls.clone(),
                     },
                 ));
             }
@@ -928,8 +927,57 @@ impl Transcript {
                     placed,
                 });
             }
+            // The window's own run (a revert, a commit from its Changes
+            // tab): drawn as your own `!cmd` is, once it ends.
+            AgentEvent::ToolStart {
+                call_id,
+                name,
+                label,
+                ..
+            } => {
+                self.window_runs
+                    .insert(call_id.clone(), (name.clone(), label.clone(), now));
+            }
+            AgentEvent::ToolEnd { call_id, result } if self.window_runs.contains_key(call_id) => {
+                if let Some((name, label, began)) = self.window_runs.remove(call_id) {
+                    let status =
+                        if super::super::status_of(result) == super::super::ToolStatus::Done {
+                            super::super::ToolStatus::Done
+                        } else {
+                            super::super::ToolStatus::Error
+                        };
+                    let elapsed = u64::try_from(now.saturating_duration_since(began).as_millis())
+                        .unwrap_or(u64::MAX);
+                    self.ran_locally(&Block::ToolCall {
+                        call_id: call_id.clone(),
+                        name,
+                        label,
+                        args: Value::Null,
+                        status,
+                        result: Some(result.clone()),
+                        progress: crate::turn::Progress::default(),
+                        elapsed_ms: Some(elapsed),
+                    });
+                }
+            }
+            AgentEvent::ToolProgress { call_id, .. }
+            | AgentEvent::ToolArgsRewritten { call_id, .. }
+                if self.window_runs.contains_key(call_id) => {}
             event if turns_own(event) => self.between_mut().0.count(Unplaced::OutsideTurn),
             _ => {}
+        }
+    }
+
+    /// The session this conversation follows, and the provider of the model
+    /// it runs on, as the frontend knows them: a setting of another session
+    /// of the same agent, or one kept for another provider, is not drawn. A
+    /// `None` leaves what was known.
+    pub fn follow(&mut self, session: Option<&str>, provider: Option<&model::ProviderName>) {
+        if let Some(session) = session {
+            self.session = Some(session.to_string());
+        }
+        if let Some(provider) = provider {
+            self.provider = Some(provider.clone());
         }
     }
 
@@ -1057,14 +1105,8 @@ impl Transcript {
             .filter(|call| call.ended.is_none())
         {
             match &mut call.rewrite {
-                Some(rewrite) => rewrite.ran = ran.clone(),
-                None => {
-                    call.rewrite = Some(Rewrite {
-                        label: label.clone(),
-                        args: args.clone(),
-                        ran: ran.clone(),
-                    });
-                }
+                Some(rewrite) => rewrite.ran = Rewrite::shown(ran),
+                None => call.rewrite = Some(Rewrite::of(label.clone(), args, ran)),
             }
         }
     }

@@ -120,6 +120,7 @@ where
         // What was shed to fit, for the trace: measured before the first cut
         // and after the last, of the history and then of the request.
         let mut shed_report = ShedReport::default();
+        let label = |name: &str, args: &serde_json::Value| self.tool_label(name, args).text();
         {
             let mut keep = PROACTIVE_KEEP_RECENT;
             loop {
@@ -130,7 +131,7 @@ where
                     tool_defs_tokens,
                 ));
                 if size <= window_plan.proactive {
-                    shed_report.after(size, &messages);
+                    shed_report.after(size, &messages, &mut memory.shed_said, &label);
                     break;
                 }
                 shed_report.before(size, &messages);
@@ -141,7 +142,7 @@ where
                 // the first time its result is shed (`CallMemory::on_shed`).
                 let shed = history.shed_tail_tool_results(keep, &mut |shed| memory.on_shed(shed));
                 if shed.is_empty() {
-                    shed_report.after(size, &messages);
+                    shed_report.after(size, &messages, &mut memory.shed_said, &label);
                     break;
                 }
                 keep = keep.saturating_sub(1);
@@ -345,7 +346,7 @@ where
             loop {
                 let size = counted(post_hook_request_tokens(&req_messages, &req_tools));
                 if size <= window_plan.soft_input {
-                    shed_report.after(size, &req_messages);
+                    shed_report.after(size, &req_messages, &mut memory.shed_said, &label);
                     break;
                 }
                 shed_report.before(size, &req_messages);
@@ -362,7 +363,7 @@ where
                     &mut |shed| memory.on_shed(shed),
                 );
                 if shed.is_empty() {
-                    shed_report.after(size, &req_messages);
+                    shed_report.after(size, &req_messages, &mut memory.shed_said, &label);
                     break;
                 }
                 // The ledger this request carries stops listing them.
@@ -372,9 +373,6 @@ where
                 }
                 ledger = now;
                 keep = keep.saturating_sub(1);
-            }
-            if let Some(shed) = shed_report.event(iteration_n) {
-                let _ = tx.send(shed).await;
             }
             let needed = counted(post_hook_request_tokens(&req_messages, &req_tools));
             if needed > window_plan.hard_input {
@@ -401,6 +399,11 @@ where
             }
             needed
         };
+        // The request is final: what it was shed of is said, once (a build
+        // refused or aborted for a compaction says nothing).
+        if let Some(shed) = shed_report.event(iteration_n) {
+            let _ = tx.send(shed).await;
+        }
 
         added.ledger(ledger.as_deref());
         let unscrubbed = Unscrubbed::of(&req_messages);
