@@ -97,6 +97,37 @@ impl Render for Ghost {
     }
 }
 
+/// The room `TitleBar` keeps on its left for the window controls.
+const CONTROLS_ROOM: f32 = if cfg!(target_os = "macos") { 80. } else { 12. };
+
+/// The sidebar's top row (the rail's too): `TitleBar`, for the window
+/// controls, holding a row that takes every press on it, the controls' room
+/// included, so `TitleBar`'s own window move never starts; the shell's does,
+/// only while the press is held (`Shell::moves_window`).
+fn top_row(
+    id: &'static str,
+    content: Option<AnyElement>,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> TitleBar {
+    let row = h_flex()
+        .id(id)
+        .h_full()
+        .items_center()
+        .ml(px(-CONTROLS_ROOM));
+    // The sidebar's row runs from the window's edge to its own; the rail's,
+    // narrower than the controls' room, is the rail's width and no wider.
+    let row = match content {
+        Some(_) => row.flex_1().pl(px(CONTROLS_ROOM)),
+        None => row.flex_none().w(px(RAIL_WIDTH)),
+    };
+    TitleBar::new().bg(t.sunk).border_b_0().child(
+        Shell::moves_window(row, cx)
+            .test_support()
+            .children(content),
+    )
+}
+
 /// The sidebar.
 pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let t = *tokens(cx);
@@ -127,11 +158,12 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
         .border_color(t.line)
         // The window controls sit in the sidebar's top row, the sidebar's
         // toggle, Back and Forward after them; the row moves the window.
-        .child(TitleBar::new().bg(t.sunk).border_b_0().child(title_buttons(
-            shell,
-            Some(("sidebar-toggle", false)),
+        .child(top_row(
+            "sidebar-top",
+            Some(title_buttons(shell, Some(("sidebar-toggle", false)), &t).into_any_element()),
             &t,
-        )))
+            cx,
+        ))
         .child(search_field(shell, window, &t, cx))
         .child(
             v_flex()
@@ -1845,6 +1877,7 @@ fn rail(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement 
             number += 1;
         }
     }
+    let top = top_row("rail-top", None, t, cx);
     let (raised, muted, text) = (t.raised, t.muted, t.text);
     let tool = |id: &'static str, label: &'static str, chrome: Chrome, act: Act| {
         div()
@@ -1874,7 +1907,7 @@ fn rail(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement 
         .bg(t.sunk)
         .border_r_1()
         .border_color(t.line)
-        .child(TitleBar::new().bg(t.sunk).border_b_0())
+        .child(top)
         .child(
             v_flex()
                 .mt(px(4.))
