@@ -186,7 +186,7 @@ down, which is the proof it moved rather than changed.
 - **The sheets of `/status` and `/skills`** (`StatusReport::groups` and its
   notes, `agent::present` for `/clear` and `/copy`, `capability_skills::sheet`):
   the report's groups in their order, the words a clear and a copy say, and the
-  Skills rows with the change each writes (trust, a switch, a folder added,
+  Skills rows with the change each writes (trust, a switch, a folder added or chosen,
   switched or removed, and the sentence that asks before a folder is
   forgotten). A client draws them.
 - **The registry** (`lulu_sdk::capabilities::registry`): the capabilities in the

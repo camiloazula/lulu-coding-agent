@@ -164,11 +164,13 @@ async fn read_request(socket: &mut tokio::net::TcpStream) -> Option<(String, Str
 /// This process's Lulu home, chosen the first time anything asks and never
 /// again: a process does it once, and a test that needs the home (the live
 /// turn, an MCP server the capability reads from the file) shares it. It is a
-/// fresh folder of the boards' scratch, never the user's own.
+/// fresh folder of the boards' scratch, never the user's own: `.lulu` in the
+/// run's home ([`super::golden::user_home`]), where a user's is, so a board
+/// spells its folders as a user sees them (`~/.lulu/skills`).
 pub(crate) fn process_home() -> &'static Path {
     static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     HOME.get_or_init(|| {
-        let home = super::golden::scratch().join("home");
+        let home = super::golden::user_home().join(super::golden::LULU_HOME);
         std::fs::remove_dir_all(&home).ok();
         std::fs::create_dir_all(&home).unwrap();
         agent::StorageDirs::set_lulu_home_override(&home).unwrap();

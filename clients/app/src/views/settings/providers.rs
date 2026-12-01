@@ -587,7 +587,14 @@ impl SettingsSheet {
             .child(kit::field(
                 "provider-key",
                 "API key",
-                kit::input_box(&key_input, "API key", t),
+                kit::secret_box(
+                    &key_input,
+                    "API key",
+                    "API key",
+                    self.reach_of("p.key"),
+                    t,
+                    cx,
+                ),
                 Some((key.detail, key_tone)),
                 t,
             ))

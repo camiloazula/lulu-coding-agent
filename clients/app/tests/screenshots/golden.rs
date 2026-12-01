@@ -345,12 +345,27 @@ pub(crate) fn user_home() -> &'static Path {
     })
 }
 
-/// [`user_home`] with nothing in it: what a board or flow writes under `~`
-/// is its own, whatever another left.
+/// The Lulu home's folder in [`user_home`], where a user's is: a board that
+/// spells a folder of the Lulu home from the home shows `~/.lulu/…`.
+pub(crate) const LULU_HOME: &str = ".lulu";
+
+/// [`user_home`] with nothing in it but the Lulu home ([`LULU_HOME`], which
+/// the whole run shares): what a board or flow writes under `~` is its own,
+/// whatever another left.
 pub(crate) fn clean_user_home() -> &'static Path {
     let home = user_home();
-    std::fs::remove_dir_all(home).ok();
-    std::fs::create_dir_all(home).unwrap();
+    for entry in std::fs::read_dir(home).unwrap().filter_map(Result::ok) {
+        if entry.file_name() == LULU_HOME {
+            continue;
+        }
+        let path = entry.path();
+        let gone = if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        gone.unwrap();
+    }
     home
 }
 
