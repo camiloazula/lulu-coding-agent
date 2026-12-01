@@ -928,13 +928,14 @@ impl Transcript {
                 });
             }
             // The window's own run (a revert, a commit from its Changes
-            // tab): drawn as your own `!cmd` is, once it ends.
+            // tab), as the frontend said: drawn as your own `!cmd` is, once
+            // it ends. A start nobody said is the window's has no place.
             AgentEvent::ToolStart {
                 call_id,
                 name,
                 label,
                 ..
-            } => {
+            } if self.window_marked.remove(call_id) => {
                 self.window_runs
                     .insert(call_id.clone(), (name.clone(), label.clone(), now));
             }
@@ -966,6 +967,15 @@ impl Transcript {
             event if turns_own(event) => self.between_mut().0.count(Unplaced::OutsideTurn),
             _ => {}
         }
+    }
+
+    /// The call `call_id` the frontend is about to play with no turn open is
+    /// its own run (a revert, a commit from its Changes tab), not the
+    /// model's: its start and end make a node of yours after the turn, as
+    /// your own `!cmd` does. A start with no turn open that is not said so
+    /// stays counted among what could not be placed.
+    pub fn window_run(&mut self, call_id: &str) {
+        self.window_marked.insert(call_id.to_string());
     }
 
     /// The session this conversation follows, and the provider of the model

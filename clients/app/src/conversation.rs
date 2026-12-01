@@ -238,6 +238,12 @@ impl Conversation {
         self.transcript.follow(session, provider);
     }
 
+    /// The call `call_id` the window is about to play (a revert, a commit)
+    /// is its own run, drawn as yours (`agent::turn::Transcript::window_run`).
+    pub fn window_run(&mut self, call_id: &str) {
+        self.transcript.window_run(call_id);
+    }
+
     /// Your own `!cmd` ended as `block`: the trace draws it where it ended
     /// (`agent::turn::Transcript::ran_locally`), before its row is printed.
     pub fn ran_locally(&mut self, block: &Block) {
@@ -680,12 +686,14 @@ mod tests {
         let mut conversation = Conversation::default();
         conversation.begin("q".to_string());
         finish(&mut conversation);
+        conversation.window_run("revert-1");
         conversation.apply(&review::revert_started("revert-1", "src/lib.rs"));
         conversation.apply(&review::revert_ended(
             "revert-1",
             agent::capabilities_core::ChangeKind::Modified,
             &Ok(()),
         ));
+        conversation.window_run("shell-2");
         conversation.apply(&review::shell_started(
             "shell-2",
             "git commit -m x",

@@ -223,6 +223,9 @@ pub struct Transcript {
     /// started with no turn open, by call id: their tool, label and start,
     /// until their end makes them a node of the trace.
     pub(super) window_runs: HashMap<String, (String, ToolLabel, Instant)>,
+    /// The calls the frontend said are its own runs ([`Self::window_run`])
+    /// whose start has not come yet.
+    pub(super) window_marked: HashSet<String>,
     /// One instant and the wall-clock time it was, so a turn's start on the
     /// reducer's clock reads as a time of day.
     origin: (Instant, SystemTime),
@@ -260,6 +263,7 @@ impl Transcript {
             session: None,
             provider: None,
             window_runs: HashMap::new(),
+            window_marked: HashSet::new(),
             origin: (Instant::now(), SystemTime::now()),
         }
     }
@@ -459,6 +463,7 @@ impl Transcript {
         // frontend that starts another says so ([`Self::follow`]).
         self.early = None;
         self.window_runs.clear();
+        self.window_marked.clear();
         self.sent = super::trace::SentLedger::default();
         self.marks.clear();
         self.pending_blocks.clear();

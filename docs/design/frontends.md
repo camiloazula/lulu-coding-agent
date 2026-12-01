@@ -122,7 +122,9 @@ a rule it wants changed is changed there (below).
   `!cmd` is a node once the frontend that ran it says so
   (`Transcript::ran_locally`, with the step `shell::Runs` gave an id of its
   own), and so is a run the window starts between turns through its events
-  (a revert, a commit). The app
+  (a revert, a commit) and says is its own (`Transcript::window_run`); a
+  call's start with no turn open that no frontend said is its own is
+  counted, never taken for yours. The app
   draws the trace as its Trace view ([app.md](app.md) §16) and the summaries
   as its turn rail, on either view (§7); the TUI and ACP do not
   ([app-trace-proposal.md](app-trace-proposal.md)).

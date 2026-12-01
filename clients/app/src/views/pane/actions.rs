@@ -657,6 +657,7 @@ impl Workspace {
         let call_id = format!("revert-{}", self.pane.runs);
         let ask_id = call_id.clone();
         self.pane.busy = true;
+        self.conversation.window_run(&call_id);
         self.apply_events(vec![review::revert_started(&call_id, &path)], cx);
         let op_tx = link.op_tx.clone();
         let asked = link.bridge.run(async move {
@@ -814,6 +815,7 @@ impl Workspace {
         let call_id = format!("shell-{}", self.pane.runs);
         let ask_id = call_id.clone();
         self.pane.busy = true;
+        self.conversation.window_run(&call_id);
         self.apply_events(vec![review::shell_started(&call_id, &command, &shown)], cx);
         let op_tx = link.op_tx.clone();
         let asked = link.bridge.run(async move {

@@ -891,6 +891,8 @@ fn the_windows_own_runs_between_turns_are_nodes() {
     held.on(20, &request_end(1, 10, 1, 0, 1));
     held.on(30, &done());
     held.on(40, &idle());
+    held.t.window_run("revert-1");
+    held.t.window_run("shell-2");
     held.on(
         100,
         &AgentEvent::ToolStart {
@@ -922,4 +924,31 @@ fn the_windows_own_runs_between_turns_are_nodes() {
     assert!(yours.iter().all(|node| node.cell.row > row_of_end(turn)));
     assert_eq!(yours[0].elapsed_ms, 30);
     assert!(all(turn, |node| matches!(node.kind, NodeKind::Unplaced(_))).is_empty());
+}
+
+/// A call's start and end with no turn open that the frontend did not say
+/// are its own: counted among what could not be placed, never drawn as
+/// yours.
+#[test]
+fn an_unmarked_start_with_no_turn_open_is_counted_not_yours() {
+    let mut held = Held::new();
+    held.begin(0, "go");
+    held.on(10, &request_start(1));
+    held.on(20, &request_end(1, 10, 1, 0, 1));
+    held.on(30, &done());
+    held.on(40, &idle());
+    held.on(100, &start_bash("stray"));
+    held.on(130, &end_ok("stray"));
+    let trace = held.trace(200);
+    let turn = &trace.turns[0];
+    assert!(all(
+        turn,
+        |node| matches!(&node.kind, NodeKind::Tool(call) if call.yours)
+    )
+    .is_empty());
+    let gap = all(turn, |node| matches!(node.kind, NodeKind::Unplaced(_)));
+    let NodeKind::Unplaced(counts) = &gap[0].kind else {
+        panic!("counted");
+    };
+    assert_eq!(counts.as_slice(), [(Unplaced::OutsideTurn, 2)]);
 }
