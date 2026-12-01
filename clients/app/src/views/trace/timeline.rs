@@ -36,8 +36,10 @@ use crate::views::Workspace;
 /// begins, so it has none.
 pub const TRACKS: [Track; 3] = [Track::Model, Track::Tools, Track::Waiting];
 
-/// A lane's height, and the room between two lanes.
+/// A lane's bar height; each lane sits in a row as tall as its label's line
+/// (never less than this), so the names never crowd each other.
 pub const LANE_H: f32 = 8.;
+/// How far over the lanes a search hit's tick stands.
 pub const LANE_GAP: f32 = 4.;
 
 /// The room between two turns' blocks, at most: less on a session of many.
@@ -53,8 +55,7 @@ pub const WINDOW_LEAST: f32 = 6.;
 /// Under this width a turn's name is its number alone.
 const NAME_LEAST: f32 = 64.;
 
-/// The strip shows from this many turns: a session of one turn has the
-/// plane alone.
+/// The strip is whole from this many turns; under it, it is a ghost.
 pub const LEAST_TURNS: usize = 2;
 
 /// A turn's block along the track: its left and its width.
@@ -410,14 +411,14 @@ fn name(turn: &TraceTurn, w: f32) -> String {
     }
 }
 
-/// The strip, when the session has [`LEAST_TURNS`] turns or more: the names
-/// of the turns over a track of three lanes, each lane named at its left.
+/// The strip: the names of the turns over a track of three lanes, each lane
+/// named at its left. Under [`LEAST_TURNS`] turns it is a ghost
+/// ([`crate::theme::ghost`]) with no window (the session is in view), whole again under
+/// the pointer, so the reader learns it is there before it is needed.
 pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let t = *crate::theme::tokens(cx);
     let drawn: &Drawn = ws.trace.drawn.as_ref()?;
-    if drawn.turns.len() < LEAST_TURNS {
-        return None;
-    }
+    let ghost = drawn.turns.len() < LEAST_TURNS;
     let turns = drawn.turns.clone();
     let plane = drawn.plane.clone();
     let far = Metrics::at(Zoom::Far, t.size);
@@ -491,14 +492,33 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
                 .child(SharedString::from(name(turn, block.w)))
         });
 
+    // Each lane a row as tall as its label's line, its bar in the middle.
+    let row_h = Slot::Meta.line_at(t.size).max(LANE_H);
     let lane_top = |track: Track| {
-        TRACKS.iter().position(|each| *each == track).unwrap_or(0) as f32 * (LANE_H + LANE_GAP)
+        TRACKS.iter().position(|each| *each == track).unwrap_or(0) as f32 * row_h
+            + (row_h - LANE_H) / 2.
     };
-    let track_h = TRACKS.len() as f32 * LANE_H + (TRACKS.len() - 1) as f32 * LANE_GAP;
+    let track_h = TRACKS.len() as f32 * row_h;
 
     let mut grounds: Vec<AnyElement> = Vec::new();
     let mut bars: Vec<AnyElement> = Vec::new();
     let mut marks: Vec<AnyElement> = Vec::new();
+    // No turn yet: the lanes alone, across the track.
+    if laid.blocks.is_empty() {
+        for track in TRACKS {
+            grounds.push(
+                div()
+                    .absolute()
+                    .top(px(lane_top(track)))
+                    .left_0()
+                    .w_full()
+                    .h(px(LANE_H))
+                    .rounded(px(BAR_FLOOR))
+                    .bg(t.raised)
+                    .into_any_element(),
+            );
+        }
+    }
     for (at, (lanes, block)) in laid.lanes.iter().zip(&laid.blocks).enumerate() {
         if lanes.saved {
             grounds.push(
@@ -596,7 +616,7 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
                     marks.push(
                         div()
                             .absolute()
-                            .top(px(-LANE_GAP))
+                            .top(px(lane_top(TRACKS[0]) - LANE_GAP))
                             .left(px(x))
                             .w(px(BAR_FLOOR))
                             .h(px(LANE_GAP - 1.))
@@ -640,22 +660,24 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
             .size_full(),
         )
         .children(grounds)
-        .child(
-            div()
-                .id("timeline-window")
-                .test_support()
-                .aria_label("In view")
-                .absolute()
-                .top(px(-3.))
-                .h(px(track_h + 6.))
-                .left(px(window.x))
-                .w(px(window.w))
-                .border_1()
-                .border_color(t.text)
-                .rounded(px(4.))
-                .bg(t.raised)
-                .cursor_grab(),
-        )
+        .when(!ghost, |track| {
+            track.child(
+                div()
+                    .id("timeline-window")
+                    .test_support()
+                    .aria_label("In view")
+                    .absolute()
+                    .top(px(-3.))
+                    .h(px(track_h + 6.))
+                    .left(px(window.x))
+                    .w(px(window.w))
+                    .border_1()
+                    .border_color(t.text)
+                    .rounded(px(4.))
+                    .bg(t.raised)
+                    .cursor_grab(),
+            )
+        })
         .children(bars)
         .children(marks)
         .on_mouse_up_out(
@@ -666,14 +688,13 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
     let labels = v_flex()
         .flex_none()
         .w(px(label_w))
-        .gap(px(LANE_GAP))
         .children(TRACKS.map(|track| {
             div()
-                .h(px(LANE_H))
+                .h(px(row_h))
                 .flex()
                 .items_center()
                 .justify_end()
-                .text_color(t.hint)
+                .text_color(t.muted)
                 .child(track.words())
         }));
 
@@ -683,6 +704,9 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
             .id("timeline")
             .test_support()
             .aria_label("Timeline")
+            .when(ghost, |strip| {
+                crate::theme::ghost(strip.aria_value("ghost"))
+            })
             .flex_none()
             .w_full()
             .px(px(space::M))

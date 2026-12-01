@@ -69,6 +69,13 @@ fn shape(trace: &Trace) -> Vec<String> {
                     let kind = match &node.kind {
                         NodeKind::Request(_) => "Request".to_string(),
                         NodeKind::Prompt(_) => "Prompt".to_string(),
+                        // How long a call waited on you is the wall clock's,
+                        // the frontend's and the record's apart by a tick.
+                        NodeKind::Tool(facts) => {
+                            let mut facts = facts.clone();
+                            facts.waited_ms = 0;
+                            format!("{:?}", NodeKind::Tool(facts))
+                        }
                         other => format!("{other:?}"),
                     };
                     // The end's label is the turn's time.
