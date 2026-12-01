@@ -65,13 +65,11 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
     // With the side panel beside the session the strip is two headers, the
     // session's and the panel's, with a `line` rule between them (as the rule
     // under the strip, and the panel's own edge below it).
-    let beside = front
-        .as_ref()
-        .and_then(|ws| {
-            let ws = ws.read(cx);
-            ws.pane_beside(viewport)
-                .then(|| ws.pane_shown_width(viewport))
-        });
+    let beside = front.as_ref().and_then(|ws| {
+        let ws = ws.read(cx);
+        ws.pane_beside(viewport)
+            .then(|| ws.pane_shown_width(viewport))
+    });
     let strip_width = front
         .as_ref()
         .map_or(viewport - shell.sidebar_width(), |ws| {
@@ -233,7 +231,6 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         ),
     }
 }
-
 
 /// Before the side panel's toggle while it is open: Expand Side Panel, an
 /// icon that puts the panel in the session's place, and while it is there
