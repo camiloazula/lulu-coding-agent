@@ -205,7 +205,7 @@ async fn drive_turn(
             let answer = reply(call_id);
             frontend.answer_question(
                 call_id,
-                answer != ApprovalAnswer::Deny,
+                answer,
                 crate::turn::Unstarted::new(tool_name.clone(), label.clone(), args.clone()),
                 std::time::Instant::now(),
             );

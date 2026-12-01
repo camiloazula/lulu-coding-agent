@@ -276,7 +276,7 @@ impl Workspace {
                             call_rows(&read, calls.iter().filter_map(|call| read.node(*call))),
                         )
                     }
-                    NodeKind::Waiting { held } => {
+                    NodeKind::Waiting { held, .. } => {
                         calls_title = present::CALL_HELD;
                         (None, call_rows(&read, read.node(*held).into_iter()))
                     }

@@ -289,7 +289,7 @@ impl Prompt {
         if let Some(call_id) = &self.call_id {
             transcript.answer_question(
                 call_id,
-                choice != Choice::Deny,
+                choice.answer(),
                 Unstarted::new(
                     self.tool_name.clone(),
                     self.label.clone(),

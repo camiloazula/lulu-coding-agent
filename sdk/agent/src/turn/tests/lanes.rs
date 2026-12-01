@@ -184,7 +184,8 @@ fn calls_and_waits_are_bars_in_the_tone_of_how_they_ended() {
     assert_eq!(of(&lanes, Track::Waiting), [(1_010, 990, Tone::Wait)]);
 
     let at = held.at(4_010);
-    held.t.answered_at("c1", true, at);
+    held.t
+        .answered_at("c1", crate::ApprovalAnswer::AllowOnce, at);
     let lanes = held.trace(4_200).turns[0].lanes();
     assert_eq!(of(&lanes, Track::Tools), [(4_010, 190, Tone::Running)]);
     assert_eq!(of(&lanes, Track::Waiting), [(1_010, 3_000, Tone::Wait)]);

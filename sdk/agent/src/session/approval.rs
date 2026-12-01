@@ -150,7 +150,7 @@ impl ApprovalProvider for InlineApprovalProvider {
                     tool_name,
                     &(self.labels)(tool_name, args),
                     args,
-                    !matches!(answer, ApprovalAnswer::Deny),
+                    *answer,
                 );
             }
         }

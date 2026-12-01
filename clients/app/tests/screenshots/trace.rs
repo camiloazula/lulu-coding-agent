@@ -327,8 +327,19 @@ fn trace_of(
     prompt: &str,
     beats: Vec<Beat>,
 ) -> (WindowHandle<Root>, Entity<Workspace>) {
+    trace_sized(cx, width, 900., prompt, beats)
+}
+
+/// [`trace_of`], `height` tall.
+fn trace_sized(
+    cx: &mut HeadlessAppContext,
+    width: f32,
+    height: f32,
+    prompt: &str,
+    beats: Vec<Beat>,
+) -> (WindowHandle<Root>, Entity<Workspace>) {
     let mut ws = None;
-    let handle = open(cx, width, repo(), &mut ws);
+    let handle = super::boards::open_sized(cx, width, height, repo(), &mut ws);
     let ws = ws.unwrap();
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
     play(cx, handle, &ws, beats);
@@ -363,7 +374,7 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // frame and the turn after it (whose first request has its Prompt node)
     // all show.
     let mut ws = None;
-    let handle = super::boards::open_sized(&mut cx, 1440., 1000., repo(), &mut ws);
+    let handle = super::boards::open_sized(&mut cx, 1440., 1100., repo(), &mut ws);
     let ws = ws.unwrap();
     let saved = [
         agent::model::Message::user("what does the bridge do?"),
@@ -486,9 +497,20 @@ fn fan_turn_after() -> Vec<Beat> {
 /// Play [`fan_turn`], allow the run, play the rest: in a window `width`
 /// wide, on the Trace view.
 fn fan_session(cx: &mut HeadlessAppContext, width: f32) -> (WindowHandle<Root>, Entity<Workspace>) {
-    let (handle, ws) = trace_of(
+    fan_sized(cx, width, 900.)
+}
+
+/// [`fan_session`], `height` tall: as tall as its turn, so its top and its
+/// end both show.
+fn fan_sized(
+    cx: &mut HeadlessAppContext,
+    width: f32,
+    height: f32,
+) -> (WindowHandle<Root>, Entity<Workspace>) {
+    let (handle, ws) = trace_sized(
         cx,
         width,
+        height,
         "find where the shell card says leave out",
         fan_turn(),
     );
@@ -1363,7 +1385,7 @@ pub(crate) fn the_switch_and_its_key_change_the_view(mut cx: HeadlessAppContext)
 /// opens. A click on the ground clears the choice, and a drag pans the plane
 /// and stops it following.
 pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppContext) {
-    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let (handle, ws) = fan_sized(&mut cx, 1440., 1000.);
     let run = node_of(&mut cx, &ws, call("c"));
     cx.update_window(handle.into(), |_, window, cx| window.click(card(run), cx))
         .unwrap();
@@ -1501,7 +1523,7 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
 
     // In a narrow window a click chooses; a double click opens.
     let mut cx2 = cx;
-    let (narrow, ws2) = fan_session(&mut cx2, 1100.);
+    let (narrow, ws2) = fan_sized(&mut cx2, 1100., 1000.);
     let run = node_of(&mut cx2, &ws2, call("c"));
     cx2.update_window(narrow.into(), |_, window, cx| window.click(card(run), cx))
         .unwrap();
@@ -1954,7 +1976,8 @@ fn rest_on(
 /// in a narrow window a click only chooses and shows the caption.
 pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
-    let (handle, ws) = fan_session(&mut cx, 1440.);
+    // As tall as the turn, so every card it presses is in view.
+    let (handle, ws) = fan_sized(&mut cx, 1440., 1000.);
     let zoom = |cx: &mut HeadlessAppContext, ws: &Entity<Workspace>| {
         cx.update(|cx| ws.read(cx).trace_state().zoom())
     };
@@ -1997,7 +2020,10 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
         pane_step(&mut cx, &ws),
         Some(StepKey::Block(0, _))
     ));
-    click(&mut cx, handle, card(first));
+    // The thought's card under it is chosen and brought into view, which
+    // can scroll the request's card up out of reach: `←` goes back to it.
+    click(&mut cx, handle, "pane-previous");
+    assert_eq!(one_selection(&mut cx, &ws).node, first);
     assert_eq!(
         label_of(&mut cx, handle, ("pane-call", 2usize)),
         "Run: rg -n 'leave out' docs"
@@ -2034,9 +2060,11 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
         node_of(&mut cx, &ws, call("b")),
     );
     let sent = node_of(&mut cx, &ws, prompt_node);
+    let thought = node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::Thinking));
     for (key, to) in [
         ("down", sent),
         ("down", first),
+        ("down", thought),
         ("down", b),
         ("right", run),
         ("left", b),
@@ -2129,7 +2157,7 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     // click opens the pane in the plane's place, with the keyboard; its
     // esc gives the keys back to the plane.
     let mut cx2 = cx;
-    let (narrow, ws2) = fan_session(&mut cx2, 1100.);
+    let (narrow, ws2) = fan_sized(&mut cx2, 1100., 1000.);
     let run = node_of(&mut cx2, &ws2, call("c"));
     click(&mut cx2, narrow, card(run));
     cx2.update(|cx| assert!(!ws2.read(cx).pane_open()));
@@ -2183,7 +2211,7 @@ pub(crate) fn request_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let (handle, ws) = fan_sized(&mut cx, 1440., 1000.);
     let first = node_of(&mut cx, &ws, request_node(1));
     click(&mut cx, handle, card(first));
     assert!(has(&mut cx, handle, ("pane-call", 2usize)));
@@ -2377,7 +2405,7 @@ pub(crate) fn asides_far_search_and_gone(mut cx: HeadlessAppContext) {
     // A narrow window: a double click gives the pane the keyboard (`y`
     // copies the step and says so).
     let mut cx2 = cx;
-    let (narrow, ws2) = fan_session(&mut cx2, 1100.);
+    let (narrow, ws2) = fan_sized(&mut cx2, 1100., 1000.);
     let run = node_of(&mut cx2, &ws2, call("c"));
     cx2.update_window(narrow.into(), |_, window, cx| {
         window.double_click(card(run), cx);
@@ -2442,12 +2470,12 @@ fn in_view(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: NodeId) 
 /// and with it closed, `enter`, a search hit and a step opened from the
 /// conversation all leave the pane's stop and the plane's choice the same;
 /// previous then next comes back; a wait and a thought are stops (the
-/// thought's request chosen, its caption naming the thought); the buttons
+/// thought its own card, under its request); the buttons
 /// are inert only at the ends; the walk crosses turns, a saved one's two
 /// nodes counted, the rail following; Chat and Trace keep the stop.
 pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
-    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let (handle, ws) = fan_sized(&mut cx, 1440., 1000.);
     let (you, first, second, end) = (
         node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::You)),
         node_of(&mut cx, &ws, request_node(1)),
@@ -2489,19 +2517,18 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
     // Next comes back.
     click(&mut cx, handle, "pane-next");
     assert_eq!(one_selection(&mut cx, &ws).node, run);
-    // Back to the thought: its request is chosen, the caption names it.
+    // Back to the thought: its own card is chosen, with no caption.
     for _ in 0..4 {
         click(&mut cx, handle, "pane-previous");
         one_selection(&mut cx, &ws);
     }
     let stop = one_selection(&mut cx, &ws);
-    assert_eq!((stop.node, stop.drawn_as), (thought, first));
+    assert_eq!((stop.node, stop.drawn_as), (thought, thought));
     assert!(matches!(
         pane_step(&mut cx, &ws),
         Some(StepKey::Block(0, _))
     ));
-    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(thought)));
-    assert!(label_of(&mut cx, handle, "trace-caption").starts_with("Thinking: "));
+    assert_eq!(caption_on(&mut cx, &ws), None);
     assert_eq!(place(&mut cx, handle), "4 of 10 · turn 1");
     // The request has a card of its own: no caption.
     click(&mut cx, handle, "pane-previous");
@@ -2537,6 +2564,7 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
     for (key, to) in [
         ("down", sent),
         ("down", first),
+        ("down", thought),
         ("down", b),
         ("right", run),
         ("up", wait),
@@ -2763,7 +2791,7 @@ pub(crate) fn walk_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let (handle, ws) = fan_sized(&mut cx, 1440., 1000.);
     let you = node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::You));
     let sent = node_of(&mut cx, &ws, prompt_node);
     let first = node_of(&mut cx, &ws, request_node(1));
@@ -2787,8 +2815,8 @@ pub(crate) fn walk_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 }
 
-/// A thought's stop: next once more from the request, the request still
-/// chosen and its caption naming the thought the pane is on.
+/// A thought's stop: next once more from the request, the thought's own
+/// card chosen under it.
 pub(crate) fn thought_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -2798,8 +2826,8 @@ pub(crate) fn thought_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     click(&mut cx, handle, card(first));
     click(&mut cx, handle, "pane-next");
     let stop = one_selection(&mut cx, &ws);
-    assert_eq!(stop.drawn_as, first);
-    assert!(has(&mut cx, handle, "trace-caption"));
+    assert!(stop.drawn_as != first, "the thought is a card of its own");
+    assert_eq!(stop.drawn_as, stop.node);
     capture(
         &mut cx,
         handle,
@@ -3063,7 +3091,9 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
             .expect("the second turn's request")
             .id
     });
-    click(&mut cx, handle, card(second));
+    // (Below the view now, the first turn's Prompt node shown: opened as a
+    // row opens it.)
+    open_node(&mut cx, handle, &ws, 1, second);
     assert!(has(&mut cx, handle, "pane-sent"));
     assert_eq!(
         value_of(&mut cx, handle, ("pane-sent-piece", 0usize)),
@@ -3142,7 +3172,7 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
 pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     // A narrow window.
-    let (narrow, ws) = fan_session(&mut cx, 1100.);
+    let (narrow, ws) = fan_sized(&mut cx, 1100., 1000.);
     let run = node_of(&mut cx, &ws, call("c"));
     click(&mut cx, narrow, card(run));
     cx.update(|cx| assert!(!ws.read(cx).pane_open(), "a click only chooses"));
@@ -3156,7 +3186,7 @@ pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
     assert_eq!(one_selection(&mut cx, &ws).node, run);
 
     // A page's row, then Changes beside the plane.
-    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let (handle, ws) = fan_sized(&mut cx, 1440., 1000.);
     let (you, first, b) = (
         node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::You)),
         node_of(&mut cx, &ws, request_node(1)),

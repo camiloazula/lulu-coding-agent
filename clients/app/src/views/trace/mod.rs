@@ -164,8 +164,8 @@ pub struct TraceState {
     /// until the reader moves it; sending a message follows again.
     following: bool,
     chosen: Option<NodeId>,
-    /// The stop chosen: the node chosen, or one that rides in it (a thought
-    /// in its request, a call in its fold), which its caption names.
+    /// The stop chosen: the node chosen, or one that rides in it (a call in
+    /// its fold, a thought's piece carried on in a request), which its caption names.
     stop: Option<NodeId>,
     /// The turn of the node chosen, kept as it is chosen.
     chosen_in: Option<usize>,
@@ -393,7 +393,7 @@ impl TraceState {
     }
 
     /// The card a caption of `id` stands beside on `plane`: its own, or for
-    /// the stop chosen that rides in a card (a thought, a folded call), the
+    /// the stop chosen that rides in a card (a folded call), the
     /// node chosen.
     fn anchor(&self, plane: &Plane, id: NodeId) -> Option<NodeId> {
         if plane.rect_of(id).is_some() {
@@ -2495,7 +2495,13 @@ mod tests {
             id: NodeId(7),
         });
         assert_eq!(
-            key(node(NodeKind::Waiting { held: NodeId(3) }, Some(call))),
+            key(node(
+                NodeKind::Waiting {
+                    held: NodeId(3),
+                    asked: agent::turn::trace::Asked::default()
+                },
+                Some(call)
+            )),
             page,
             "a wait has a page of its own"
         );

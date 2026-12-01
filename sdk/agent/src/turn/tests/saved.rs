@@ -250,7 +250,7 @@ fn conversation(rec: &mut Rec) -> (Held, Vec<(&'static str, &'static str)>, u64)
     let asked = held.at(at + 400);
     held.t.answer_question(
         "y",
-        true,
+        crate::ApprovalAnswer::AllowOnce,
         Unstarted::new(
             "bash".into(),
             capabilities_core::tool_label("bash", &serde_json::json!({"command": "echo hi"})),
@@ -307,7 +307,7 @@ fn conversation(rec: &mut Rec) -> (Held, Vec<(&'static str, &'static str)>, u64)
     let denied = held.at(at + 300);
     held.t.answer_question(
         "z",
-        false,
+        crate::ApprovalAnswer::Deny,
         Unstarted::new(
             "bash".into(),
             capabilities_core::tool_label("bash", &serde_json::json!({"command": "echo hi"})),

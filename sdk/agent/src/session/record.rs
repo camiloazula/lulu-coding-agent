@@ -26,6 +26,7 @@ use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::SendError;
 
 use super::events::AgentEvent;
+use super::ApprovalAnswer;
 use crate::turn::trace::{RecordWriter, Recorded};
 use crate::turn::{Transcript, Unstarted};
 use crate::AgentBundle;
@@ -105,15 +106,15 @@ impl EventSink {
     }
 
     /// The person answered the question about call `call_id` of `tool`,
-    /// named `label`, run with `args`: the recorder settles it as a
-    /// frontend's reducer does.
+    /// named `label`, run with `args`, with `answer`: the recorder settles
+    /// it as a frontend's reducer does.
     pub(crate) fn answered(
         &self,
         call_id: &str,
         tool: &str,
         label: &ToolLabel,
         args: &Value,
-        allowed: bool,
+        answer: ApprovalAnswer,
     ) {
         let Some(recorder) = self.followed().and_then(|f| f.recorder.clone()) else {
             return;
@@ -121,7 +122,7 @@ impl EventSink {
         let mut recorder = recorder.lock().unwrap_or_else(PoisonError::into_inner);
         recorder.transcript.answer_question(
             call_id,
-            allowed,
+            answer,
             Unstarted::new(tool.to_string(), label.clone(), args.clone()),
             Instant::now(),
         );

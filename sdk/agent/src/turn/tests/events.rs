@@ -666,7 +666,8 @@ fn a_call_is_one_call_when_ids_come_again() {
         held.on(at + 40, &end_ok("call_0"));
         held.on(at + 50, &ask_bash("call_1"));
         held.on(at + 60, &start_bash("call_1"));
-        held.t.answered_at("call_1", true, held.at(at + 70));
+        held.t
+            .answered_at("call_1", crate::ApprovalAnswer::AllowOnce, held.at(at + 70));
         held.on(at + 80, &end_ok("call_1"));
         if turn == 1 {
             // The engine numbers its calls per reply: `call_0` again.
@@ -691,7 +692,7 @@ fn a_call_is_one_call_when_ids_come_again() {
         }
         // A wait sits on its own turn's call.
         let wait = all(read, |node| matches!(node.kind, NodeKind::Waiting { .. }))[0];
-        let NodeKind::Waiting { held: on } = wait.kind else {
+        let NodeKind::Waiting { held: on, .. } = wait.kind else {
             unreachable!()
         };
         assert_eq!(

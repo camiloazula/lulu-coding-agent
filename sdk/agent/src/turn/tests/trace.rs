@@ -186,14 +186,14 @@ fn one_call_sits_on_the_spine_between_its_request_and_the_next() {
     assert_eq!((read.began_ms, read.elapsed_ms), (1_000, 100));
     assert_eq!(read.status, NodeStatus::Done);
     assert_eq!(read.request, Some(1), "the reply that made it");
-    assert_eq!(read.cell, spine(3));
+    assert_eq!(read.cell, spine(4), "under the thought");
     assert_eq!(read.step, Some(StepRef::Call(CallRef::new(0, "c1"))));
     assert_eq!(
         second.cell,
-        spine(4),
+        spine(5),
         "sent as the first was: no Prompt node"
     );
-    assert_eq!(end.cell, spine(5));
+    assert_eq!(end.cell, spine(6));
 
     // Usage and first token land on the request they belong to.
     let (NodeKind::Request(one), NodeKind::Request(two)) = (&first.kind, &second.kind) else {
@@ -217,9 +217,11 @@ fn one_call_sits_on_the_spine_between_its_request_and_the_next() {
     assert_eq!(two.thought_ms, 0);
     assert!(two.answer);
 
-    // The thought rides in the first request and opens the turn's thought.
+    // The thought is a card under the first request and opens the turn's
+    // thought.
     let thought = only(turn, |node| matches!(node.kind, NodeKind::Thinking));
-    assert_eq!(thought.inside, Some(first.id));
+    assert_eq!((thought.inside, thought.cell), (None, spine(3)));
+    assert_eq!(thought.request, Some(1));
     assert_eq!(thought.label, "I should read the file.");
     assert_eq!((thought.began_ms, thought.elapsed_ms), (100, 500));
     let blocks = held.t.turns();
@@ -233,7 +235,8 @@ fn one_call_sits_on_the_spine_between_its_request_and_the_next() {
         [
             edge(you(turn).id, prompt(turn).id, EdgeKind::Next),
             edge(prompt(turn).id, first.id, EdgeKind::Next),
-            edge(first.id, read.id, EdgeKind::Call),
+            edge(first.id, thought.id, EdgeKind::Next),
+            edge(thought.id, read.id, EdgeKind::Call),
             edge(read.id, second.id, EdgeKind::Result),
             edge(second.id, end.id, EdgeKind::Next),
         ]
@@ -357,7 +360,8 @@ fn an_approval_wait_is_taken_out_of_its_calls_time() {
     assert_eq!(wait.elapsed_ms, 990);
 
     let at = held.at(4_010);
-    held.t.answered_at("c1", true, at);
+    held.t
+        .answered_at("c1", crate::ApprovalAnswer::AllowOnce, at);
     held.on(4_510, &end_ok("c1"));
     let trace = held.trace(4_600);
     let turn = &trace.turns[0];
@@ -373,7 +377,7 @@ fn an_approval_wait_is_taken_out_of_its_calls_time() {
     assert_eq!(facts.waited_ms, 3_000);
     assert_eq!(run.status, NodeStatus::Done);
     let wait = only(turn, |node| matches!(node.kind, NodeKind::Waiting { .. }));
-    assert!(matches!(wait.kind, NodeKind::Waiting { held } if held == run.id));
+    assert!(matches!(wait.kind, NodeKind::Waiting { held, .. } if held == run.id));
     assert_eq!((wait.began_ms, wait.elapsed_ms), (1_010, 3_000));
     assert_eq!(wait.status, NodeStatus::Done, "allowed");
     assert_eq!(
@@ -620,8 +624,8 @@ fn hooks_and_cuts_sit_aside_their_row() {
     }
 }
 
-/// A rejected draft rides in the request that wrote it, and that request's
-/// text is not the answer: the one asked again is.
+/// A rejected draft is a card under the request that wrote it, and that
+/// request's text is not the answer: the one asked again is.
 #[test]
 fn a_rejected_draft_is_not_the_answer() {
     let mut held = Held::new();
@@ -645,7 +649,7 @@ fn a_rejected_draft_is_not_the_answer() {
     assert!(!one.answer);
     assert!(two.answer);
     let draft = only(turn, |node| matches!(node.kind, NodeKind::Draft { .. }));
-    assert_eq!(draft.inside, Some(first.id));
+    assert_eq!((draft.inside, draft.request), (None, Some(1)));
     // The draft's text is the draft now, as its block is: the only text
     // left is the answer's.
     let text = only(turn, |node| matches!(node.kind, NodeKind::Text { .. }));
@@ -663,7 +667,8 @@ fn a_rejected_draft_is_not_the_answer() {
         [
             edge(you(turn).id, prompt(turn).id, EdgeKind::Next),
             edge(prompt(turn).id, first.id, EdgeKind::Next),
-            edge(first.id, second.id, EdgeKind::Next),
+            edge(first.id, draft.id, EdgeKind::Next),
+            edge(draft.id, second.id, EdgeKind::Next),
             edge(second.id, end(turn).id, EdgeKind::Next),
         ]
     );
@@ -702,7 +707,8 @@ fn a_question_before_its_calls_start_still_times_the_call() {
     held.on(1_000, &ask_bash("c1"));
     held.on(1_200, &start_bash("c1"));
     let at = held.at(2_000);
-    held.t.answered_at("c1", true, at);
+    held.t
+        .answered_at("c1", crate::ApprovalAnswer::AllowOnce, at);
     held.on(2_300, &end_ok("c1"));
     let trace = held.trace(2_300);
     let turn = &trace.turns[0];
@@ -842,7 +848,7 @@ fn a_rejected_stream_takes_only_its_own_text() {
         ]
     );
     let draft = only(turn, |node| matches!(node.kind, NodeKind::Draft { .. }));
-    assert_eq!(draft.inside, Some(request(turn, 2).id));
+    assert_eq!((draft.inside, draft.request), (None, Some(2)));
 }
 
 /// A reply continued past the length limit is one block in the turn and a
@@ -943,7 +949,8 @@ fn a_hook_during_a_wait_sits_in_the_calls_row() {
     );
     held.on(1_600, &AgentEvent::HookRunning { label: None });
     let at = held.at(4_000);
-    held.t.answered_at("c1", true, at);
+    held.t
+        .answered_at("c1", crate::ApprovalAnswer::AllowOnce, at);
     held.on(4_500, &end_ok("c1"));
     let trace = held.trace(4_500);
     let turn = &trace.turns[0];
@@ -1185,4 +1192,83 @@ fn a_status_says_itself_in_words() {
     assert_eq!(NodeStatus::Denied.words(), crate::present::STEP_DENIED);
     assert_eq!(NodeStatus::Running.words(), "running");
     assert_eq!(NodeStatus::Failed.words(), "failed");
+}
+
+/// A fold says what went wrong among its calls on its card, so a failure
+/// is not hidden in it; one where all went well says nothing more.
+#[test]
+fn a_fold_counts_its_failed_calls_on_its_card() {
+    let mut held = Held::new();
+    held.begin(0, "read them all");
+    held.on(10, &request_start(1));
+    held.on(500, &request_end(1, 900, 60, 0, 120));
+    let ids = ["1", "2", "3", "4", "5", "6"];
+    for (at, id) in (1_000..).zip(ids) {
+        held.on(at, &start_read(id, &format!("{id}.rs")));
+    }
+    let clean = held.trace(1_500);
+    let fold = only(&clean.turns[0], |node| {
+        matches!(node.kind, NodeKind::Fold { .. })
+    });
+    assert_eq!(clean.turns[0].words(fold).meta, None, "nothing went wrong");
+    for (at, id) in (2_000..).step_by(100).zip(ids) {
+        let failed = matches!(id, "2" | "5");
+        held.on(
+            at,
+            &if failed {
+                AgentEvent::ToolEnd {
+                    call_id: id.to_string(),
+                    result: r#"{"code":"error","error":"not found"}"#.to_string(),
+                }
+            } else {
+                end_ok(id)
+            },
+        );
+    }
+    let trace = held.trace(2_700);
+    let turn = &trace.turns[0];
+    let fold = only(turn, |node| matches!(node.kind, NodeKind::Fold { .. }));
+    assert_eq!(turn.words(fold).meta.as_deref(), Some("2 failed"));
+}
+
+/// A thought cut at the length limit before it had words is a card where
+/// its words came, in the request that continued it, once.
+#[test]
+fn a_thought_with_words_only_past_a_cut_is_a_card_where_they_came() {
+    let mut held = Held::new();
+    held.begin(0, "think it over");
+    held.on(10, &request_start(1));
+    held.on(100, &thinking("  "));
+    held.on(500, &request_end(1, 900, 2_000, 0, 50));
+    held.on(510, &request_start(2));
+    held.on(600, &thinking("Now it has words."));
+    held.on(800, &text_delta("Done thinking."));
+    held.on(900, &request_end(2, 950, 10, 0, 50));
+    held.on(950, &done());
+    held.on(1_000, &idle());
+
+    let trace = held.trace(1_000);
+    let turn = &trace.turns[0];
+    let cards: Vec<&TraceNode> = turn
+        .nodes
+        .iter()
+        .filter(|node| matches!(node.kind, NodeKind::Thinking) && node.inside.is_none())
+        .collect();
+    let [card] = cards.as_slice() else {
+        panic!("one card for the thought: {cards:#?}");
+    };
+    assert_eq!(card.request, Some(2));
+    assert_eq!(card.label, "Now it has words.");
+    let walk = turn.walk();
+    let thoughts: Vec<_> = walk
+        .iter()
+        .filter(|stop| {
+            matches!(
+                stop.opens,
+                crate::turn::trace::Opens::Step(StepRef::Block { .. })
+            )
+        })
+        .collect();
+    assert_eq!(thoughts.len(), 1, "one stop: {walk:#?}");
+    assert_eq!(thoughts[0].drawn_as, card.id);
 }
