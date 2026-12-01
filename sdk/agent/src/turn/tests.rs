@@ -18,3 +18,4 @@ mod summary;
 mod support;
 mod trace;
 mod turns;
+mod walk;

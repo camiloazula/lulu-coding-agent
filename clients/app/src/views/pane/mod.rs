@@ -5,9 +5,10 @@
 //! click on a row of the transcript or on the turn footer's `N files changed`.
 //!
 //! **Steps** is the TUI's detail view (`agent::turn::detail` holds what is
-//! shared: which steps exist, what a step opens, `step N of M`, search, copy):
-//! the step's row, the whole content, `←→` between steps, `/` search, `y`
-//! copy. **Changes** is the io capability's record of what the session's
+//! shared: which steps exist, what a step opens, search, copy): the step's
+//! row, the whole content, `/` search, `y` copy. Previous and next (`←→`)
+//! walk the trace's stops, steps and pages alike, and whatever the tab
+//! shows is what the Trace view's plane has chosen (`walk`). **Changes** is the io capability's record of what the session's
 //! tools wrote: a row per file, the chosen file's diff against its base,
 //! Open in editor, Revert file (asks) and Commit N files…, which runs through
 //! the shell backend and shows as a `Run` step.
@@ -30,10 +31,12 @@ mod file;
 mod page;
 mod picture;
 mod steps;
+mod walk;
 mod widgets;
 
 pub use file::{read, split_line, Read, ShownFile, MOST_BYTES, MOST_LINES};
 pub(super) use page::{fact_rows, kind_word};
+pub(in crate::views) use walk::{Choosing, Showing};
 pub(super) use widgets::{search_box, Named};
 
 use std::cell::RefCell;
@@ -251,7 +254,9 @@ pub struct Pane {
     wide: bool,
     /// The trace of the turn the Steps tab last read for its facts, by
     /// turn, with whether that turn had ended (and so is read once).
-    traced: Option<Traced>,
+    traced: Vec<Traced>,
+    /// The walk previous and next go along, as last read.
+    walked: walk::Walked,
 }
 
 impl Pane {
@@ -288,7 +293,8 @@ impl Pane {
             front: None,
             file_find: None,
             wide: false,
-            traced: None,
+            traced: Vec::new(),
+            walked: walk::Walked::default(),
         }
     }
 
@@ -320,7 +326,8 @@ impl Pane {
     /// Forget everything about the conversation that was cleared.
     pub(in crate::views) fn reset(&mut self) {
         self.shown = None;
-        self.traced = None;
+        self.traced.clear();
+        self.walked = walk::Walked::default();
         self.back_to_steps();
         self.files.clear();
         self.front = None;
@@ -360,6 +367,17 @@ impl Workspace {
     pub fn pane_shown_width(&self, viewport: f32) -> f32 {
         let room = viewport - self.sidebar_width() - TRANSCRIPT_LEAST;
         self.pane.width.min(room).max(WIDTH_RANGE.0)
+    }
+
+    /// How wide the pane is drawn in `window`: beside the centre column, or
+    /// in its place.
+    fn pane_room(&self, window: &Window) -> f32 {
+        let viewport = window.viewport_size().width.as_f32();
+        if self.pane_beside(viewport) {
+            self.pane_shown_width(viewport)
+        } else {
+            self.column_width(viewport)
+        }
     }
 
     /// Set the pane's width, within what it may be.
@@ -427,6 +445,12 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The pane is open on the Steps tab, on a step or a page (not an
+    /// image): what a choice on the plane shows at once.
+    pub(in crate::views) fn pane_shows_steps(&self) -> bool {
+        self.pane.open && self.pane.tab == Tab::Steps && !self.pane.opened()
+    }
+
     /// The tab the pane is on.
     #[must_use]
     pub fn pane_tab(&self) -> Tab {
@@ -437,6 +461,13 @@ impl Workspace {
     #[must_use]
     pub fn pane_step(&self) -> Option<StepKey> {
         self.pane.shown_key()
+    }
+
+    /// The stop the pane shows when it is open on the Steps tab, open or
+    /// not: the pane's half of the one selection.
+    #[must_use]
+    pub fn pane_shown(&self) -> Option<StepKey> {
+        self.pane.shown.clone()
     }
 
     /// Open the pane on `tab` and give it the keyboard.
@@ -454,7 +485,7 @@ impl Workspace {
         self.pane.tab = tab;
         self.pane.notice = None;
         match tab {
-            Tab::Steps => self.show_last_step_unless_shown(),
+            Tab::Steps => self.show_last_step_unless_shown(cx),
             Tab::Changes => self.read_changes(cx),
             Tab::Files => {}
         }
@@ -520,18 +551,10 @@ impl Workspace {
         }
     }
 
-    /// A click on a row: the pane on that step (or page); for a scripted
-    /// window too.
+    /// A click on a row: the pane on that step (or page), and the plane's
+    /// choice with it (`walk::open_key`); for a scripted window too.
     pub fn open_step(&mut self, key: StepKey, window: &mut Window, cx: &mut Context<Self>) {
-        self.choose_step(key);
-        self.open_pane(Tab::Steps, window, cx);
-    }
-
-    /// The pane on step (or page) `key`, the keyboard left where it is: a
-    /// node opened from the Trace view's plane, which keeps its keys.
-    pub(super) fn show_step(&mut self, key: StepKey, cx: &mut Context<Self>) {
-        self.choose_step(key);
-        self.show_pane(Tab::Steps, cx);
+        self.open_key(key, window, cx);
     }
 
     /// `key` is what the Steps tab shows next, from its top.
@@ -590,57 +613,14 @@ impl Workspace {
         self.pane.has_layer()
     }
 
-    /// Select the last step when none (or one that is gone) is shown.
-    fn show_last_step_unless_shown(&mut self) {
-        // A page stays: one whose node is gone says so (its empty state).
-        if self.pane.shown.as_ref().is_some_and(StepKey::is_page) {
-            return;
-        }
-        let steps = self.transcript.steps();
-        let shown = self
-            .pane
-            .shown
-            .as_ref()
-            .is_some_and(|key| steps.iter().any(|(step, _)| step == key));
-        if !shown {
-            self.pane.shown = steps.last().map(|(key, _)| key.clone());
-            self.pane.scroll = ScrollHandle::new();
-        }
-    }
-
-    /// The ordinal of the step shown among `steps`, the last when none is.
-    fn shown_at(&self, steps: &[(StepKey, &Block)]) -> Option<usize> {
-        self.pane
-            .shown
-            .as_ref()
-            .and_then(|key| steps.iter().position(|(step, _)| step == key))
-            .or(steps.len().checked_sub(1))
-    }
-
-    /// `←` `→`: the previous or the next step, from its top.
-    fn step_by(&mut self, next: bool, cx: &mut Context<Self>) {
-        let target = if let Some(page) = self.pane.shown.clone().filter(StepKey::is_page) {
-            let (before, after) = self.page_neighbours(&page);
-            if next {
-                after
-            } else {
-                before
-            }
-        } else {
-            let steps = self.transcript.steps();
-            let Some(at) = self.shown_at(&steps) else {
-                return;
-            };
-            let to = detail::neighbour(at, steps.len(), next);
-            (to != at).then(|| steps[to].0.clone())
-        };
-        if let Some(key) = target {
-            self.pane.back_to_steps();
-            self.pane.shown = Some(key);
-            self.pane.scroll = ScrollHandle::new();
-            self.pane.notice = None;
-            cx.notify();
-        }
+    /// The step shown and its block, when the Steps tab is on a step.
+    fn shown_step(&self) -> Option<&Block> {
+        let key = self.pane.shown.as_ref().filter(|key| !key.is_page())?;
+        self.transcript
+            .steps()
+            .into_iter()
+            .find(|(step, _)| step == key)
+            .map(|(_, block)| block)
     }
 
     /// `↑` `↓` on the Steps tab: scroll the content a row, never past its end.
@@ -667,9 +647,8 @@ impl Workspace {
                         .join("\n")
                 })
         } else {
-            let steps = self.transcript.steps();
-            self.shown_at(&steps)
-                .map(|at| detail::content(steps[at].1).plain())
+            self.shown_step()
+                .map(|block| detail::content(block).plain())
         };
         let Some(text) = text else {
             return;
@@ -974,7 +953,7 @@ pub(super) fn render(
     let running = ws.conversation.running_calls();
     let tick = ws.tick();
     let on_steps = ws.pane.tab == Tab::Steps;
-    let step_count = ws.transcript.steps().len();
+    let step_count = ws.walk().len();
     let change_count = ws.pane.rows.len();
 
     let body: AnyElement = if let Some(shown) = ws.pane.picture.clone().filter(|_| on_steps) {
@@ -982,7 +961,7 @@ pub(super) fn render(
     } else if ws.pane.tab == Tab::Files {
         file::tab(ws, window, &t, cx)
     } else if on_steps {
-        steps::tab(ws, &running, tick, &t, cx)
+        steps::tab(ws, &running, tick, &t, window, cx)
     } else {
         changes::tab(ws, window, &t, cx)
     };
@@ -1059,7 +1038,7 @@ pub(super) fn render(
 }
 
 /// The controls over the step, between the tabs and the step's row: the
-/// search field (always there, like the sessions' one), copy, then the previous and the next step; `Back to
+/// search field (always there, like the sessions' one), copy, then the previous and the next stop of the walk; `Back to
 /// steps` over an image. On the Changes tab: Revert all… and Commit N
 /// files…, what is done to every file. An empty tab has nothing to act on.
 fn toolbar(ws: &mut Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
@@ -1083,21 +1062,12 @@ fn toolbar(ws: &mut Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Optio
         );
         return Some(widgets::toolbar(vec![back], t).into_any_element());
     }
-    // Whether there is a step before and after, and a text to search and
-    // copy: a page of the Trace view sits among the steps where its node
-    // is in time, and may hold no text.
-    let (before, after, text) = if let Some(page) = ws.pane.shown.clone().filter(StepKey::is_page) {
-        let (before, after) = ws.page_neighbours(&page);
-        (
-            before.is_some(),
-            after.is_some(),
-            !ws.shown_lines().is_empty(),
-        )
-    } else {
-        let steps = ws.transcript.steps();
-        let at = ws.shown_at(&steps)?;
-        (at > 0, at + 1 < steps.len(), true)
-    };
+    // Whether there is a stop before and after in the walk, and a text to
+    // search and copy: a page of the Trace view may hold none.
+    let shown = ws.pane.shown.clone()?;
+    let (before, after) = ws.neighbours(&shown);
+    let (before, after) = (before.is_some(), after.is_some());
+    let text = !shown.is_page() || !ws.shown_lines().is_empty();
     // The field the sessions' search is (`sidebar::search_field`): a search
     // icon and the words in a bordered box; its place among the matches at
     // its end once it holds words. No button opens it: it is always there.

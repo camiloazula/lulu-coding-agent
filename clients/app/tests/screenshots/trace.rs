@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use agent::turn::trace::{NodeId, NodeKind, TraceNode};
+use agent::turn::trace::{NodeId, NodeKind, Stop, TraceNode};
 use agent::{AgentEvent, ToolLabel};
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
@@ -990,6 +990,9 @@ pub(crate) fn boards(context: fn() -> HeadlessAppContext, out: &Path, dark: bool
     end_board(context(), out, dark);
     caption_boards(context(), out, dark);
     caption_mid_board(context(), out, dark);
+    walk_board(context(), out, dark);
+    thought_board(context(), out, dark);
+    facts_narrow_board(context(), out, dark);
 }
 
 /// The zoom's every way in: the control's `−` and `+` (inert at their
@@ -1947,7 +1950,10 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     ] {
         assert_eq!(value_of(&mut cx, handle, "trace-find-place"), place);
         assert_eq!(chosen(&mut cx, &ws), Some(hit), "{place}");
-        cx.update(|cx| ws.update(cx, Workspace::next_trace_hit));
+        cx.update_window(handle.into(), |_, window, cx| {
+            ws.update(cx, |ws, cx| ws.next_trace_hit(window, cx));
+        })
+        .unwrap();
         render(&mut cx, handle);
     }
     press_key(&mut cx, handle, "escape");
@@ -2232,5 +2238,660 @@ pub(crate) fn asides_far_search_and_gone(mut cx: HeadlessAppContext) {
     assert!(
         has(&mut cx2, narrow, "pane-notice"),
         "the pane has the keys"
+    );
+}
+
+// ── One walk, one selection ───────────────────────────────────────────
+
+/// The stop the pane holds (shown or not), as the trace's walk has it.
+fn pane_stop(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Stop {
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        let key = ws.pane_shown().expect("a stop in the pane");
+        ws.conversation
+            .trace()
+            .walk()
+            .into_iter()
+            .find(|stop| StepKey::of_stop(stop) == key)
+            .expect("the pane's stop is a stop of the walk")
+    })
+}
+
+/// The pane's stop and the plane's choice are one: the node chosen is the
+/// card drawn for the stop, and the stop chosen is it. The stop, for more.
+fn one_selection(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Stop {
+    let stop = pane_stop(cx, ws);
+    cx.update(|cx| {
+        let state = ws.read(cx).trace_state();
+        assert_eq!(state.chosen(), Some(stop.drawn_as), "{stop:?}");
+        assert_eq!(state.stop(), Some(stop.node), "{stop:?}");
+    });
+    stop
+}
+
+/// The place the pane's rule says.
+fn place(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> String {
+    value_of(cx, handle, "pane-head")
+}
+
+/// The card of `id` is whole in the plane.
+fn in_view(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: NodeId) -> bool {
+    let (card, plane) = (
+        bounds_of(cx, handle, card(id)),
+        bounds_of(cx, handle, "trace-plane"),
+    );
+    card.top() >= plane.top()
+        && card.bottom() <= plane.bottom()
+        && card.left() >= plane.left()
+        && card.right() <= plane.right()
+}
+
+/// One walk, one selection (`app.md` §14, §16): a press on a card, the
+/// pane's previous and next, the plane's arrows with the pane open beside
+/// and with it closed, `enter`, a search hit and a step opened from the
+/// conversation all leave the pane's stop and the plane's choice the same;
+/// previous then next comes back; a wait and a thought are stops (the
+/// thought's request chosen, its caption naming the thought); the buttons
+/// are inert only at the ends; the walk crosses turns, a saved one's two
+/// nodes counted, the rail following; Chat and Trace keep the stop.
+pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let (you, first, second, end) = (
+        node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::You)),
+        node_of(&mut cx, &ws, request_node(1)),
+        node_of(&mut cx, &ws, request_node(2)),
+        node_of(&mut cx, &ws, end_node),
+    );
+    let (b, run) = (
+        node_of(&mut cx, &ws, call("b")),
+        node_of(&mut cx, &ws, call("c")),
+    );
+    let (wait, thought) = (
+        node_of(&mut cx, &ws, |node| {
+            matches!(node.kind, NodeKind::Waiting { .. })
+        }),
+        node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::Thinking)),
+    );
+
+    // A press: the run, the seventh of nine.
+    click(&mut cx, handle, card(run));
+    assert_eq!(value_of(&mut cx, handle, "tab-steps"), "9", "the stops");
+    assert_eq!(one_selection(&mut cx, &ws).node, run);
+    assert_eq!(place(&mut cx, handle), "7 of 9 · turn 1");
+    // Previous: the wait on it, a stop with a page of its own.
+    click(&mut cx, handle, "pane-previous");
+    let stop = one_selection(&mut cx, &ws);
+    assert_eq!(stop.node, wait);
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Node { turn: 0, id: wait })
+    );
+    assert_eq!(place(&mut cx, handle), "6 of 9 · turn 1");
+    assert_eq!(
+        label_of(&mut cx, handle, ("pane-call", 0usize)),
+        "Run: rg -n 'leave out' docs",
+        "the call it held"
+    );
+    // Next comes back.
+    click(&mut cx, handle, "pane-next");
+    assert_eq!(one_selection(&mut cx, &ws).node, run);
+    // Back to the thought: its request is chosen, the caption names it.
+    for _ in 0..4 {
+        click(&mut cx, handle, "pane-previous");
+        one_selection(&mut cx, &ws);
+    }
+    let stop = one_selection(&mut cx, &ws);
+    assert_eq!((stop.node, stop.drawn_as), (thought, first));
+    assert!(matches!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Block(0, _))
+    ));
+    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(thought)));
+    assert!(label_of(&mut cx, handle, "trace-caption").starts_with("Thinking: "));
+    assert_eq!(place(&mut cx, handle), "3 of 9 · turn 1");
+    // The request has a card of its own: no caption.
+    click(&mut cx, handle, "pane-previous");
+    assert_eq!(one_selection(&mut cx, &ws).node, first);
+    assert_eq!(caption_on(&mut cx, &ws), None);
+    // The first stop: previous is inert there.
+    click(&mut cx, handle, "pane-previous");
+    assert_eq!(one_selection(&mut cx, &ws).node, you);
+    assert_eq!(place(&mut cx, handle), "1 of 9 · turn 1");
+    click(&mut cx, handle, "pane-previous");
+    assert_eq!(
+        one_selection(&mut cx, &ws).node,
+        you,
+        "nothing before the first"
+    );
+    // And the last: next is inert there.
+    click(&mut cx, handle, card(end));
+    assert_eq!(place(&mut cx, handle), "9 of 9 · turn 1");
+    click(&mut cx, handle, "pane-next");
+    assert_eq!(
+        one_selection(&mut cx, &ws).node,
+        end,
+        "nothing after the last"
+    );
+
+    // The plane's arrows with the pane open beside: the pane follows at
+    // once; `↑` from the run goes onto its wait.
+    click(&mut cx, handle, card(you));
+    for (key, to) in [("down", first), ("down", b), ("right", run), ("up", wait)] {
+        press_key(&mut cx, handle, key);
+        assert_eq!(one_selection(&mut cx, &ws).node, to, "{key}");
+        cx.update(|cx| assert!(ws.read(cx).pane_open(), "{key}"));
+    }
+    press_key(&mut cx, handle, "down");
+    assert_eq!(one_selection(&mut cx, &ws).node, run, "back onto its card");
+    // The pane closed: the arrows only choose, and `enter` opens.
+    press_key(&mut cx, handle, "escape");
+    cx.update(|cx| assert!(!ws.read(cx).pane_open()));
+    press_key(&mut cx, handle, "down");
+    assert_eq!(one_selection(&mut cx, &ws).node, second);
+    cx.update(|cx| assert!(!ws.read(cx).pane_open(), "the arrows only chose"));
+    press_key(&mut cx, handle, "enter");
+    cx.update(|cx| assert!(ws.read(cx).pane_open()));
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Node {
+            turn: 0,
+            id: second
+        })
+    );
+    one_selection(&mut cx, &ws);
+    // A search hit, the pane open: chosen and shown.
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.search_trace_for("leave out", window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert_eq!(one_selection(&mut cx, &ws).node, you, "the first hit");
+
+    // Turns: a saved one, then two this launch ran; the walk crosses them,
+    // and the rail marks the turn walked to.
+    let mut cx2 = cx;
+    let (handle, ws) = sessions_of(
+        &mut cx2,
+        vec![
+            ("explain the turn reducer", short_turn()),
+            ("run the shell card tests", calls_turn()),
+        ],
+    );
+    let walk = cx2.update(|cx| ws.read(cx).conversation.trace().walk());
+    assert_eq!(walk.len(), 13, "{walk:#?}");
+    let answer = walk[1].clone();
+    cx2.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.open_step(StepKey::of_stop(&answer), window, cx);
+        });
+    })
+    .unwrap();
+    render(&mut cx2, handle);
+    assert_eq!(
+        value_of(&mut cx2, handle, "tab-steps"),
+        "13",
+        "a saved turn's two nodes count"
+    );
+    assert_eq!(one_selection(&mut cx2, &ws), answer);
+    assert_eq!(place(&mut cx2, handle), "2 of 13 · turn 1");
+    click(&mut cx2, handle, "pane-next");
+    let stop = one_selection(&mut cx2, &ws);
+    assert_eq!(stop, walk[2], "on into the next turn");
+    assert_eq!(place(&mut cx2, handle), "3 of 13 · turn 2");
+    render(&mut cx2, handle);
+    cx2.update(|cx| {
+        assert_eq!(
+            ws.read(cx).rail_state().seen().map(|seen| seen.current),
+            Some(1)
+        );
+    });
+    click(&mut cx2, handle, "pane-previous");
+    assert_eq!(one_selection(&mut cx2, &ws), answer, "and back");
+
+    // A step opened from the conversation, then the Trace view: the stop
+    // chosen and in view; back on the chat, the step is kept.
+    cx2.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Chat, cx)));
+    render(&mut cx2, handle);
+    cx2.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.open_step(StepKey::Call("a".to_string()), window, cx);
+        });
+    })
+    .unwrap();
+    render(&mut cx2, handle);
+    let read = one_selection(&mut cx2, &ws);
+    cx2.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    render(&mut cx2, handle);
+    assert_eq!(one_selection(&mut cx2, &ws), read);
+    assert!(
+        in_view(&mut cx2, handle, read.drawn_as),
+        "brought into view"
+    );
+    cx2.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Chat, cx)));
+    render(&mut cx2, handle);
+    assert_eq!(
+        pane_step(&mut cx2, &ws),
+        Some(StepKey::Call("a".to_string()))
+    );
+}
+
+/// A model's id with no space in it, as local engines name their models.
+const LONG_ID: &str = "mlx-community/Qwen3-30B-A3B-4bit";
+/// A model's name in a script that runs on with no space, one long word.
+const RUN_ON: &str = "日本語のとても長いモデルの名前はここで折り返さなければならない";
+
+/// A turn of two requests to two models, a long id and a run-on name, the
+/// first with a thought and a read: what the facts block is tried on.
+fn long_names_turn() -> Vec<Beat> {
+    let start = |n: u32, model: &str| AgentEvent::RequestStart {
+        n,
+        model: model.to_string(),
+    };
+    vec![
+        Beat::Events(vec![start(1, LONG_ID)]),
+        wait(400),
+        Beat::Events(vec![thought("The card first.")]),
+        wait(1_500),
+        Beat::Events(vec![called(1, 12_400, 96, 9_000, 420)]),
+        Beat::Events(vec![read("a", "clients/cli/src/tui/shell.rs")]),
+        wait(30),
+        Beat::Events(vec![read_end("a", 212)]),
+        Beat::Events(vec![start(2, RUN_ON)]),
+        wait(900),
+        Beat::Events(vec![text("It is in tui/shell.rs.")]),
+        Beat::Events(vec![answered(2, 13_100, 148, 12_000, 380)]),
+        Beat::Events(done(25_500, 244)),
+    ]
+}
+
+/// The facts block never breaks a word that fits, and never leaves the
+/// pane: at a 320 px pane at the largest text size and a 760 px one at the
+/// smallest, on the pages of a request to a model with a long id and of one
+/// to a model whose name runs on with no space, every value's box ends
+/// inside the pane, and a value whose widest word is wider than its box
+/// takes the row to its end (the word is wider than the row, and breaks by
+/// character); two short facts share a row only in the wide pane.
+pub(crate) fn the_facts_never_break_a_word(mut cx: HeadlessAppContext) {
+    for (size, width) in [
+        (lulu_app::theme::TextSize::MAX, 320.),
+        (lulu_app::theme::TextSize::MIN, 760.),
+    ] {
+        cx.update(|cx| {
+            let look = lulu_app::theme::look(cx).clone().with_size(size);
+            lulu_app::theme::apply(look, None, cx);
+        });
+        let (handle, ws) = trace_of(&mut cx, 1440., "which model is it?", long_names_turn());
+        cx.update(|cx| ws.update(cx, |ws, cx| ws.set_pane_width(width, cx)));
+        for n in [1, 2] {
+            let request = node_of(&mut cx, &ws, request_node(n));
+            click(&mut cx, handle, card(request));
+            render(&mut cx, handle);
+            let (pane, facts) = (
+                bounds_of(&mut cx, handle, "pane"),
+                bounds_of(&mut cx, handle, "pane-facts"),
+            );
+            // Where a value's row ends: the block less its padding.
+            let row_end = facts.right().as_f32() - 16.;
+            let mut rows = Vec::new();
+            let mut model = None;
+            for at in 0usize.. {
+                let id = ("pane-fact-value", at);
+                if !has(&mut cx, handle, id) {
+                    break;
+                }
+                let value = label_of(&mut cx, handle, id);
+                let bounds = bounds_of(&mut cx, handle, id);
+                let widest = cx
+                    .update_window(handle.into(), |_, window, cx| {
+                        let t = *lulu_app::theme::tokens(cx);
+                        value
+                            .split_whitespace()
+                            .map(|word| {
+                                lulu_app::theme::text_width(
+                                    word,
+                                    lulu_app::theme::Slot::Meta,
+                                    &t,
+                                    window,
+                                    cx,
+                                )
+                            })
+                            .fold(0., f32::max)
+                    })
+                    .unwrap();
+                let (left, right) = (bounds.left().as_f32(), bounds.right().as_f32());
+                assert!(
+                    right <= pane.right().as_f32() + 0.5,
+                    "{value:?} at {width} px ends past the pane: {right} > {:?}",
+                    pane.right()
+                );
+                assert!(
+                    right - left + 0.5 >= widest || right >= row_end - 9.,
+                    "{value:?} at {width} px: a word {widest} wide that fits the row, in a box {}",
+                    right - left
+                );
+                if value == LONG_ID || value == RUN_ON {
+                    model = Some((widest, right - left));
+                }
+                rows.push(bounds.top());
+            }
+            let (word, boxed) = model.expect("the model's fact");
+            if width < 400. {
+                assert!(
+                    word > boxed,
+                    "the model's name is wider than the row at 320 px, and breaks"
+                );
+            } else {
+                assert!(word <= boxed + 0.5, "whole at 760 px");
+            }
+            assert!(rows.len() >= 9, "the request's facts: {rows:?}");
+            let shared = rows.windows(2).any(|pair| pair[0] == pair[1]);
+            assert_eq!(
+                shared,
+                width > 400.,
+                "two to a row only with room: {rows:?}"
+            );
+        }
+    }
+}
+
+/// Walk: the pane on the first request's page after walking there with
+/// next from your message, the request's card chosen on the plane.
+pub(crate) fn walk_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let you = node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::You));
+    let first = node_of(&mut cx, &ws, request_node(1));
+    click(&mut cx, handle, card(you));
+    click(&mut cx, handle, "pane-next");
+    assert_eq!(one_selection(&mut cx, &ws).node, first);
+    assert_eq!(selected(&mut cx, handle, card(first)), Some(true));
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-walk", dark),
+    );
+}
+
+/// A thought's stop: next once more from the request, the request still
+/// chosen and its caption naming the thought the pane is on.
+pub(crate) fn thought_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let first = node_of(&mut cx, &ws, request_node(1));
+    click(&mut cx, handle, card(first));
+    click(&mut cx, handle, "pane-next");
+    let stop = one_selection(&mut cx, &ws);
+    assert_eq!(stop.drawn_as, first);
+    assert!(has(&mut cx, handle, "trace-caption"));
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-thought", dark),
+    );
+}
+
+/// The facts block in a 320 px pane at the largest text size: a request's
+/// facts one to a row, its model's long id broken where it must be, inside
+/// the pane.
+pub(crate) fn facts_narrow_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    cx.update(|cx| {
+        let look = lulu_app::theme::look(cx)
+            .clone()
+            .with_size(lulu_app::theme::TextSize::MAX);
+        lulu_app::theme::apply(look, None, cx);
+    });
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = trace_of(&mut cx, 1440., "which model is it?", long_names_turn());
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_pane_width(320., cx)));
+    let first = node_of(&mut cx, &ws, request_node(1));
+    click(&mut cx, handle, card(first));
+    assert!(has(&mut cx, handle, "pane-facts"));
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-facts-narrow", dark),
+    );
+}
+
+/// The ways in `one_walk_one_selection` does not take, each leaving the
+/// pane's stop and the plane's choice the same:
+/// - in a narrow window a click only chooses (the pane holds the stop) and
+///   a double click opens it;
+/// - a row of a page's calls opens its call;
+/// - with the pane beside on Changes, the plane's arrows choose and leave the
+///   tab, the stop being what Steps shows when the reader goes back;
+/// - a call chosen that folds under the pane: the fold chosen, the pane on
+///   the call;
+/// - `⇧⌘O` after `esc` closed the pane and cleared the choice chooses again;
+/// - at Far `↑↓` show each turn's end, and a running turn's page, whose
+///   previous and next go to the stops around it;
+/// - a step the trace has no node for (a thought before any request):
+///   previous and next go to the pages around it, your message and the
+///   request;
+/// - `/expand` opens your own `!cmd` when it is the last step.
+pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    // A narrow window.
+    let (narrow, ws) = fan_session(&mut cx, 1100.);
+    let run = node_of(&mut cx, &ws, call("c"));
+    click(&mut cx, narrow, card(run));
+    cx.update(|cx| assert!(!ws.read(cx).pane_open(), "a click only chooses"));
+    assert_eq!(one_selection(&mut cx, &ws).node, run);
+    cx.update_window(narrow.into(), |_, window, cx| {
+        window.double_click(card(run), cx);
+    })
+    .unwrap();
+    render(&mut cx, narrow);
+    cx.update(|cx| assert!(ws.read(cx).pane_open()));
+    assert_eq!(one_selection(&mut cx, &ws).node, run);
+
+    // A page's row, then Changes beside the plane.
+    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let (you, first, b) = (
+        node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::You)),
+        node_of(&mut cx, &ws, request_node(1)),
+        node_of(&mut cx, &ws, call("b")),
+    );
+    click(&mut cx, handle, card(first));
+    click(&mut cx, handle, ("pane-call", 1usize));
+    assert_eq!(one_selection(&mut cx, &ws).node, b, "the row's call");
+    click(&mut cx, handle, card(you));
+    click(&mut cx, handle, "tab-changes");
+    // A press on a control gives the plane the keys and chooses nothing.
+    click(&mut cx, handle, "trace-zoom-step");
+    press_key(&mut cx, handle, "down");
+    cx.update(|cx| assert_eq!(ws.read(cx).pane_tab(), lulu_app::views::Tab::Changes));
+    assert_eq!(one_selection(&mut cx, &ws).node, first);
+    click(&mut cx, handle, "tab-steps");
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Node { turn: 0, id: first }),
+        "Steps shows the stop chosen"
+    );
+    // Reopening after the choice was cleared (the middle call: the run is
+    // under the pane beside the plane).
+    click(&mut cx, handle, card(b));
+    press_key(&mut cx, handle, "escape");
+    press_key(&mut cx, handle, "escape");
+    assert_eq!(chosen(&mut cx, &ws), None, "the choice cleared");
+    press_key(&mut cx, handle, "cmd-shift-o");
+    cx.update(|cx| assert!(ws.read(cx).pane_open()));
+    assert_eq!(one_selection(&mut cx, &ws).node, b, "chosen again");
+
+    // A call chosen, and the sixth call of its reply folds it.
+    let mut beats = vec![
+        Beat::Events(vec![request(1)]),
+        wait(300),
+        Beat::Events(vec![called(1, 9_000, 80, 6_000, 300)]),
+    ];
+    for id in ["a", "b", "c", "d", "e"] {
+        beats.push(Beat::Events(vec![read(id, &format!("src/{id}.rs"))]));
+    }
+    let (handle, ws) = trace_of(&mut cx, 1440., "read them all", beats);
+    let a = node_of(&mut cx, &ws, call("a"));
+    click(&mut cx, handle, card(a));
+    assert_eq!(one_selection(&mut cx, &ws).node, a);
+    play(
+        &mut cx,
+        handle,
+        &ws,
+        vec![Beat::Events(vec![read("f", "src/f.rs")])],
+    );
+    render(&mut cx, handle);
+    let fold = node_of(&mut cx, &ws, |node| {
+        matches!(node.kind, NodeKind::Fold { .. })
+    });
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Call("a".to_string()))
+    );
+    let stop = one_selection(&mut cx, &ws);
+    assert_eq!((stop.node, stop.drawn_as), (a, fold), "the fold chosen");
+
+    // Far: the arrows show each turn's end, then the running turn's page
+    // (no call id said twice: a call is known by its id alone).
+    let (handle, ws) = sessions_of(
+        &mut cx,
+        vec![
+            ("explain the turn reducer", short_turn()),
+            ("explain it again", short_turn()),
+            ("run the shell card tests", running_turn()),
+        ],
+    );
+    press_ground(&mut cx, handle);
+    press_key(&mut cx, handle, "-");
+    press_key(&mut cx, handle, "-");
+    click(&mut cx, handle, ("trace-frame", 1usize));
+    assert_eq!(pane_step(&mut cx, &ws), Some(StepKey::Turn(1)));
+    one_selection(&mut cx, &ws);
+    press_key(&mut cx, handle, "down");
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Turn(2)),
+        "the next end"
+    );
+    one_selection(&mut cx, &ws);
+    press_key(&mut cx, handle, "down");
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Turn(3)),
+        "the running turn"
+    );
+    cx.update(|cx| {
+        let state = ws.read(cx).trace_state();
+        assert_eq!((state.marked_turn(), state.chosen()), (Some(3), None));
+    });
+    assert_eq!(place(&mut cx, handle), "turn 4");
+    let walk = cx.update(|cx| ws.read(cx).conversation.trace().walk());
+    click(&mut cx, handle, "pane-previous");
+    assert_eq!(
+        one_selection(&mut cx, &ws),
+        walk[walk.len() - 1],
+        "the last stop of the running turn"
+    );
+
+    // A thought before any request: a step with no node.
+    let early = vec![
+        Beat::Events(vec![thought("Before any request.")]),
+        wait(400),
+        Beat::Events(vec![request(1)]),
+        wait(300),
+        Beat::Events(vec![called(1, 9_000, 80, 6_000, 300)]),
+        Beat::Events(vec![read("a", "src/a.rs")]),
+        Beat::Events(vec![read_end("a", 12)]),
+        Beat::Events(vec![request(2)]),
+        Beat::Events(vec![text("Done.")]),
+        Beat::Events(vec![answered(2, 9_000, 10, 6_000, 300)]),
+        Beat::Events(done(18_000, 90)),
+    ];
+    let (handle, ws) = sessions_of(
+        &mut cx,
+        vec![("explain the turn reducer", short_turn()), ("go on", early)],
+    );
+    let at = cx.update(|cx| {
+        ws.read(cx).conversation.turns()[2]
+            .blocks
+            .iter()
+            .position(|block| matches!(block, agent::turn::Block::Thinking { .. }))
+            .expect("the thought")
+    });
+    let thought_key = StepKey::Block(2, at);
+    let open = |cx: &mut HeadlessAppContext| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            ws.update(cx, |ws, cx| ws.open_step(thought_key.clone(), window, cx));
+        })
+        .unwrap();
+        render(cx, handle);
+    };
+    open(&mut cx);
+    assert_eq!(pane_step(&mut cx, &ws), Some(thought_key.clone()));
+    assert_eq!(chosen(&mut cx, &ws), None, "nothing on the plane is it");
+    assert_eq!(place(&mut cx, handle), "turn 3");
+    let walk = cx.update(|cx| ws.read(cx).conversation.trace().walk());
+    let you = walk
+        .iter()
+        .position(|stop| stop.turn == 2 && stop.opens == agent::turn::trace::Opens::Page)
+        .expect("the third turn's message");
+    click(&mut cx, handle, "pane-previous");
+    assert_eq!(
+        one_selection(&mut cx, &ws),
+        walk[you],
+        "your message before it"
+    );
+    click(&mut cx, handle, "pane-next");
+    assert_eq!(
+        one_selection(&mut cx, &ws),
+        walk[you + 1],
+        "then the request, the next stop"
+    );
+    open(&mut cx);
+    click(&mut cx, handle, "pane-next");
+    assert_eq!(
+        one_selection(&mut cx, &ws),
+        walk[you + 1],
+        "the request after it"
+    );
+    click(&mut cx, handle, "pane-previous");
+    assert_eq!(one_selection(&mut cx, &ws), walk[you]);
+
+    // Your own `!cmd`, the last step: `/expand` opens it.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.conversation.push_blocks([agent::turn::Block::ToolCall {
+                call_id: "shell-1".to_string(),
+                name: agent::turn::LOCAL_RUN.to_string(),
+                label: ToolLabel {
+                    verb: "Run".to_string(),
+                    target: agent::model::LabelTarget::Text("ls".to_string()),
+                },
+                args: json!({ "command": "ls" }),
+                status: agent::turn::ToolStatus::Done,
+                result: Some(json!({"code": "ok", "summary": "a b"}).to_string()),
+                progress: agent::turn::Progress::default(),
+                elapsed_ms: Some(5),
+            }]);
+            ws.apply_events(Vec::new(), cx);
+        });
+    });
+    press_key(&mut cx, handle, "escape");
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.expand(window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Call("shell-1".to_string())),
+        "the last step, your own run"
     );
 }

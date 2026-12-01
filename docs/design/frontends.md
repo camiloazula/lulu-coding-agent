@@ -84,7 +84,14 @@ a rule it wants changed is changed there (below).
   so a drawing keeps the turns that ended and reads again the one that
   runs. A turn in one line, without its nodes, is `Transcript::turn_summary`:
   where it stands (`Standing`: quiet, running, waiting on you, failed, with
-  its `words`), its frame's title and the first line of your message. The app
+  its `words`), its frame's title and the first line of your message. Every
+  place a reader can land on is one sequence, the walk (`Trace::walk`,
+  `TraceTurn::walk`): your message, each request and the thoughts and drafts
+  inside it, a reply's calls left to right with a wait just before the call
+  it held, a fold and then each call it holds, the asides of a row, the end;
+  each stop says the node drawn for it (`TraceTurn::drawn_as`) and what the
+  detail view opens for it (`Opens`), and where it is in words
+  (`stop_place`, `7 of 27 · turn 2`). The app
   draws the trace as its Trace view ([app.md](app.md) §16) and the summaries
   as its turn rail, on either view (§7); the TUI and ACP do not
   ([app-trace-proposal.md](app-trace-proposal.md)).
@@ -112,9 +119,11 @@ How each client takes the blocks is its own, and is not a rule:
   holds its rows, its hunk headers and the definition they name, its fold and
   the words that changed; each frontend colours and lays it out;
 - the TUI and the app share the detail view's behaviour: `agent::turn::detail`
-  holds which steps exist, what a step opens on (`Content`), `step N of M`,
-  stepping, the search (`Search`, `occurrences`) and the text `y` copies; each
-  frontend draws the content and searches the rows it draws.
+  holds which steps exist, what a step opens on (`Content`), the search
+  (`Search`, `occurrences`) and the text `y` copies; each frontend draws the
+  content and searches the rows it draws. The TUI steps through the steps
+  (`step N of M`); the app's pane walks the trace's stops (the walk above),
+  pages and steps alike.
 
 ## What a client builds on, and does not own
 

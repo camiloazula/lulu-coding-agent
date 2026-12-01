@@ -20,6 +20,9 @@
 //! - from far away a turn is four lanes of time ([`TraceTurn::lanes`]);
 //! - a node read closer is a caption and facts ([`TraceTurn::caption`],
 //!   [`TraceTurn::facts`]), and a search finds nodes ([`TraceTurn::find`]);
+//! - every place a reader can land on is one sequence, the walk
+//!   ([`Trace::walk`], [`TraceTurn::walk`]), which says of each stop the node
+//!   drawn for it and what the detail view opens;
 //! - a turn in one line, where it stands, its title and your message, is
 //!   read without its nodes ([`Transcript::turn_summary`]).
 //!
@@ -41,6 +44,7 @@ mod facts;
 mod lanes;
 mod record;
 mod summary;
+mod walk;
 
 use std::time::{Instant, SystemTime};
 
@@ -51,6 +55,7 @@ pub use lanes::{Bar, Lanes, Tone, Track};
 pub(super) use record::TraceLog;
 use record::{AsideKind, CallLog, PartKind};
 pub use summary::{Standing, TurnSummary};
+pub use walk::{stop_place, Opens, Stop};
 
 use super::{detail, steps, Block, Transcript, TurnView};
 use crate::{present, RequestEnding};

@@ -35,13 +35,14 @@ use image::RgbaImage;
 /// (`app-appearance-large`) and the Done board (`app-done-large`), and the
 /// Accent colour picker open on Tokyo Night (`app-appearance-picker`), and the
 /// tray's provider menu (`app-provider-popover`, §9.12), and the context
-/// meter's card (`app-context-card`, §9.19), and the Trace view's fifteen (§16):
+/// meter's card (`app-context-card`, §9.19), and the Trace view's eighteen (§16):
 /// a short finished turn under a saved one, a fan of three with a wait, a
 /// crowded turn, a running turn, the strip's switch on the chat, a turn at
 /// Mid (and at Mid at the largest text size), a session at Far, the `Follow`
 /// chip, a call chosen with its step and its facts in the pane, a request's
-/// page, the end's page, and the caption on a request, on a call and on a
-/// chip at Mid, the turn rail's four (`app-rail-trace`, `-caption`, `-chat`,
+/// page, the end's page, the caption on a request, on a call and on a
+/// chip at Mid, a request walked to with next, a thought's stop, and the
+/// facts block in a 320 px pane at the largest text size, the turn rail's four (`app-rail-trace`, `-caption`, `-chat`,
 /// `-long`, §7): five turns on the plane, the same under the pointer with a
 /// caption, on the conversation, and a long session's window of ticks, and
 /// the running line's three
@@ -50,7 +51,7 @@ use image::RgbaImage;
 /// Settings › Skills at its Folders (`app-skills`, `app-skills-crowded`, §10):
 /// folders on and off, two the user added, and the same in a crowd of long
 /// paths.
-pub(crate) const BOARDS: [&str; 73] = [
+pub(crate) const BOARDS: [&str; 76] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -117,6 +118,9 @@ pub(crate) const BOARDS: [&str; 73] = [
     "app-trace-caption-request",
     "app-trace-caption-call",
     "app-trace-caption-mid",
+    "app-trace-walk",
+    "app-trace-thought",
+    "app-trace-facts-narrow",
     "app-rail-trace",
     "app-rail-caption",
     "app-rail-chat",

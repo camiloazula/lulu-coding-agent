@@ -1004,10 +1004,10 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
     assert_eq!(
         value_of(&mut cx, handle, "pane-head"),
-        "step 12 of 12",
+        "17 of 17 · turn 3",
         "the step row and its place among the steps"
     );
-    assert_eq!(value_of(&mut cx, handle, "tab-steps"), "12");
+    assert_eq!(value_of(&mut cx, handle, "tab-steps"), "17");
     assert_eq!(value_of(&mut cx, handle, "tab-changes"), "0");
     // The command's line and what it has printed, under it: the lines are
     // there while it runs.
@@ -1049,17 +1049,17 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 
     // ← steps back to the edit before it, whose content is its whole diff.
     press(&mut cx, handle, "left");
-    assert_eq!(value_of(&mut cx, handle, "pane-head"), "step 11 of 12");
+    assert_eq!(value_of(&mut cx, handle, "pane-head"), "16 of 17 · turn 3");
     assert!(
         has(&mut cx, handle, "pane-diff"),
         "an edit shows its whole diff"
     );
     press(&mut cx, handle, "right");
-    assert_eq!(value_of(&mut cx, handle, "pane-head"), "step 12 of 12");
+    assert_eq!(value_of(&mut cx, handle, "pane-head"), "17 of 17 · turn 3");
     press(&mut cx, handle, "right");
     assert_eq!(
         value_of(&mut cx, handle, "pane-head"),
-        "step 12 of 12",
+        "17 of 17 · turn 3",
         "no step after the last"
     );
 
@@ -1067,13 +1067,13 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     assert!(has(&mut cx, handle, "pane-toolbar"), "the Steps toolbar");
     assert!(!has(&mut cx, handle, "pane-keys"), "no row of keys");
     click_on(&mut cx, handle, "pane-previous");
-    assert_eq!(value_of(&mut cx, handle, "pane-head"), "step 11 of 12");
+    assert_eq!(value_of(&mut cx, handle, "pane-head"), "16 of 17 · turn 3");
     click_on(&mut cx, handle, "pane-next");
-    assert_eq!(value_of(&mut cx, handle, "pane-head"), "step 12 of 12");
+    assert_eq!(value_of(&mut cx, handle, "pane-head"), "17 of 17 · turn 3");
     click_on(&mut cx, handle, "pane-next");
     assert_eq!(
         value_of(&mut cx, handle, "pane-head"),
-        "step 12 of 12",
+        "17 of 17 · turn 3",
         "Next step does nothing on the last"
     );
     assert!(

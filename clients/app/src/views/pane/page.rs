@@ -1,14 +1,18 @@
 //! What the Steps tab says of a node of the Trace view (`app.md` §14, §16):
 //! the facts block over a step, and the page of a node that is no step (a
-//! request, your message, a fold, a hook or a cut, a saved answer, a whole
-//! turn). Every fact and word is the SDK's (`agent::turn::trace`'s facts);
-//! this reads the turn and draws them.
+//! request, your message, a fold, a wait, a hook or a cut, a saved answer, a
+//! whole turn). Every fact and word is the SDK's (`agent::turn::trace`'s
+//! facts); this reads the turn and draws them.
 //!
-//! A page sits among the steps where its node sits in time: `←` goes to
-//! the step before it and `→` to the step after it (a request's first
-//! thought or call), and the steps pass over the pages. A page that holds a
-//! text (a request's reply, your message, a saved answer) is searched and
-//! copied as a step is; one that holds none leaves search and copy unbound.
+//! A page is a stop of the walk as a step is (`walk`): previous and next go
+//! from it to the stops around it, and its rule says where it is. A page that
+//! holds a text (a request's reply, your message, a saved answer) is searched
+//! and copied as a step is; one that holds none leaves search and copy
+//! unbound.
+//!
+//! The facts block never breaks a word: its name column is as wide as its
+//! longest name, a value's box never narrower than its widest word, two facts
+//! share a row only when both fit whole, and a lone fact takes the row.
 
 use std::rc::Rc;
 
@@ -17,15 +21,18 @@ use agent::turn::detail::{Row, Tone};
 use agent::turn::trace::{Fact, FactTone, NodeKind, Outcome, Share, TraceTurn, Track};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, px, relative, AnyElement, Context, InteractiveElement as _, IntoElement as _,
+    div, px, relative, AnyElement, App, Context, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _,
+    TestSupportExt as _, Window,
 };
 
 use super::{Drawn, StepKey};
 use crate::icons::Kind;
-use crate::theme::{space, Colour, Slot, Tokens, Type as _};
+use crate::theme::{space, text_width, Colour, Slot, Tokens, Type as _};
 use crate::views::{View, Workspace};
+
+/// How many turns' traces the pane keeps read ([`Workspace::pane_trace_turn`]).
+const TRACED: usize = 2;
 
 /// A call a page lists: a row that opens its step.
 pub(super) struct CallRow {
@@ -88,21 +95,30 @@ impl Workspace {
     /// it is on and has read it, else read here once per change of the
     /// conversation (its revision, and the tick while it runs, which moves
     /// a running step's time), and kept once it has ended (a turn that ended
-    /// never changes).
+    /// never changes). The last [`TRACED`] turns read are kept: the turn
+    /// that runs (the walk's) and the one the step shown is of (its facts')
+    /// are read once each, not each in turn.
     pub(super) fn pane_trace_turn(&mut self, turn: usize) -> Option<Rc<TraceTurn>> {
-        if self.view() == View::Trace {
+        // The plane's read, once it has read the conversation as it is now.
+        if self.view() == View::Trace && self.trace.is_current() {
             if let Some(read) = self.trace.turn(turn) {
                 return Some(read);
             }
         }
         let (revision, tick) = (self.transcript.revision(), self.tick());
-        if let Some(kept) = &self.pane.traced {
-            if kept.turn == turn && (kept.ended || (kept.revision, kept.tick) == (revision, tick)) {
+        let kept = self.pane.traced.iter().position(|kept| kept.turn == turn);
+        if let Some(kept) = kept.map(|at| &self.pane.traced[at]) {
+            if kept.ended || (kept.revision, kept.tick) == (revision, tick) {
                 return Some(kept.read.clone());
             }
         }
         let read = Rc::new(self.conversation.trace_turn(turn)?);
-        self.pane.traced = Some(super::Traced {
+        if let Some(at) = kept {
+            self.pane.traced.remove(at);
+        } else if self.pane.traced.len() >= TRACED {
+            self.pane.traced.remove(0);
+        }
+        self.pane.traced.push(super::Traced {
             turn,
             ended: read.outcome != Outcome::Running,
             revision,
@@ -174,6 +190,10 @@ impl Workspace {
                             call_rows(&read, calls.iter().filter_map(|call| read.node(*call))),
                         )
                     }
+                    NodeKind::Waiting { held } => {
+                        calls_title = present::CALL_HELD;
+                        (None, call_rows(&read, read.node(*held).into_iter()))
+                    }
                     NodeKind::Hook | NodeKind::Context => (None, Vec::new()),
                     _ => return None,
                 };
@@ -192,59 +212,11 @@ impl Workspace {
             StepKey::Call(_) | StepKey::Block(..) => None,
         }
     }
-
-    /// The steps around page `key`, before it and after it: it sits where
-    /// its node is in time, before the first step at or after it (a step of
-    /// a later turn, or of its own turn in its row or under it). A whole
-    /// turn's page sits after the turn. One walk of the steps, and of the
-    /// turn's nodes.
-    pub(super) fn page_neighbours(&mut self, key: &StepKey) -> (Option<StepKey>, Option<StepKey>) {
-        let turn = match key {
-            StepKey::Node { turn, .. } | StepKey::Turn(turn) => *turn,
-            StepKey::Call(_) | StepKey::Block(..) => return (None, None),
-        };
-        let Some(read) = self.pane_trace_turn(turn) else {
-            return (None, None);
-        };
-        let row = match key {
-            StepKey::Node { id, .. } => match read.node(*id) {
-                Some(node) => node.cell.row,
-                None => return (None, None),
-            },
-            _ => usize::MAX,
-        };
-        // The row of each step of the turn, by its name in the trace; a
-        // wait names its call too, and the call itself wins.
-        let mut rows: std::collections::HashMap<&agent::turn::trace::StepRef, usize> =
-            std::collections::HashMap::new();
-        for node in &read.nodes {
-            if let Some(step) = &node.step {
-                if !matches!(node.kind, NodeKind::Waiting { .. }) || !rows.contains_key(step) {
-                    rows.insert(step, node.cell.row);
-                }
-            }
-        }
-        let steps = self.transcript.steps_by_turn();
-        let row_of = |key: &StepKey| {
-            key.step_ref()
-                .and_then(|step| rows.get(&step).copied())
-                .unwrap_or(usize::MAX - 1)
-        };
-        let place = steps
-            .iter()
-            .position(|(at, step, _)| *at > turn || (*at == turn && row_of(step) >= row))
-            .unwrap_or(steps.len());
-        let before = place
-            .checked_sub(1)
-            .and_then(|at| steps.get(at))
-            .map(|(_, key, _)| key.clone());
-        let after = steps.get(place).map(|(_, key, _)| key.clone());
-        (before, after)
-    }
 }
 
-/// One fact: its name in `hint`, its value in its tone.
-fn fact(fact: &Fact, name_w: f32, t: &Tokens) -> AnyElement {
+/// One fact (number `at` of its block): its name in `hint` in a column
+/// `name_w` wide, its value in its tone, its box never under `least` wide.
+fn fact(fact: &Fact, at: usize, name_w: f32, least: f32, t: &Tokens) -> AnyElement {
     let colour = match fact.tone {
         FactTone::Plain => t.text,
         FactTone::Quiet => t.hint,
@@ -257,6 +229,8 @@ fn fact(fact: &Fact, name_w: f32, t: &Tokens) -> AnyElement {
         .items_start()
         .child(
             div()
+                .id(("pane-fact-name", at))
+                .test_support()
                 .flex_none()
                 .w(px(name_w))
                 .text_color(t.hint)
@@ -265,8 +239,11 @@ fn fact(fact: &Fact, name_w: f32, t: &Tokens) -> AnyElement {
         )
         .child(
             div()
+                .id(("pane-fact-value", at))
+                .test_support()
+                .aria_label(SharedString::from(fact.value.clone()))
                 .flex_1()
-                .min_w_0()
+                .min_w(px(least))
                 .text_color(colour)
                 .child(SharedString::from(fact.value.clone())),
         )
@@ -280,15 +257,21 @@ pub(in crate::views) fn fact_rows(facts: &[Fact], t: &Tokens) -> AnyElement {
     v_flex()
         .gap(px(space::XS))
         .slot(Slot::Meta, t)
-        .children(facts.iter().map(|one| fact(one, name_w, t)))
+        .children(
+            facts
+                .iter()
+                .enumerate()
+                .map(|(at, one)| fact(one, at, name_w, 0., t)),
+        )
         .into_any_element()
 }
 
 /// A fact's value longer than this many characters takes a row of its own
-/// in the facts block.
+/// in the facts block (a model's name), whatever the room.
 const LONG_VALUE: usize = 16;
 
-/// The room a fact's name takes: the longest name, `Waited on you`.
+/// The room a caption's fact name takes: the longest name, `Waited on you`
+/// (a caption is as wide at every text size, and holds few facts).
 fn names_width(t: &Tokens) -> f32 {
     (7.5 * Slot::Meta.size_at(t.size)).round()
 }
@@ -310,11 +293,81 @@ pub(in crate::views) fn kind_word(kind: Kind, word: &str, t: &Tokens) -> AnyElem
         .into_any_element()
 }
 
-/// The facts block over a step or a page (`pane-facts`): the type's tile
-/// and word, then the facts two to a row, so the step under it keeps its
-/// room.
-pub(super) fn facts_block(kind: Kind, word: &str, facts: &[Fact], t: &Tokens) -> AnyElement {
-    let name_w = names_width(t);
+/// How the facts block lays its facts out in a row `room` wide, from how
+/// wide their words are drawn (`width`): the name column, as wide as the
+/// longest name; each fact's least width, its name column and its widest
+/// word (a value never breaks inside a word that fits the row), never more
+/// than the row (a word wider than the row, a long id or a run of text with
+/// no space, breaks by character as the last resort); and whether it shares its row
+/// with the next: two short facts to a row when every short value fits
+/// whole in half of it (so the names of both columns line up), else one. A
+/// long value (a model's name) takes a row of its own, and a fact left alone
+/// on its row takes all of it.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::views) struct FactsLayout {
+    pub name_w: f32,
+    pub least: Vec<f32>,
+    pub shares: Vec<bool>,
+}
+
+/// The room between a fact's name and its value, and after its value.
+const FACT_GAP: f32 = space::S;
+
+impl FactsLayout {
+    pub(in crate::views) fn of(facts: &[Fact], room: f32, width: impl Fn(&str) -> f32) -> Self {
+        let name_w = facts
+            .iter()
+            .map(|fact| width(fact.name))
+            .fold(0., f32::max)
+            .ceil();
+        let around = name_w + 2. * FACT_GAP;
+        let least = facts
+            .iter()
+            .map(|fact| {
+                let word = fact
+                    .value
+                    .split_whitespace()
+                    .map(&width)
+                    .fold(0., f32::max)
+                    .ceil();
+                // A word wider than the row breaks where it must, and
+                // never leaves the pane.
+                (around + word).min(room)
+            })
+            .collect();
+        let long = |fact: &Fact| fact.value.chars().count() > LONG_VALUE;
+        let cell = facts
+            .iter()
+            .filter(|fact| !long(fact))
+            .map(|fact| width(&fact.value).ceil())
+            .fold(0., f32::max);
+        let two = 2. * (around + cell) <= room;
+        let shares = facts.iter().map(|fact| two && !long(fact)).collect();
+        Self {
+            name_w,
+            least,
+            shares,
+        }
+    }
+}
+
+/// The facts block over a step or a page (`pane-facts`) in a pane `width`
+/// wide: the type's tile and word, then the facts, two to a row where they
+/// fit whole, so the step under it keeps its room ([`FactsLayout`]).
+pub(super) fn facts_block(
+    kind: Kind,
+    word: &str,
+    facts: &[Fact],
+    width: f32,
+    t: &Tokens,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    // The pane's padding at each side and its rule at the left.
+    let room = width - 2. * space::L - 1.;
+    let layout = FactsLayout::of(facts, room, |text| {
+        text_width(text, Slot::Meta, t, window, cx)
+    });
     v_flex()
         .id("pane-facts")
         .test_support()
@@ -339,15 +392,23 @@ pub(super) fn facts_block(kind: Kind, word: &str, facts: &[Fact], t: &Tokens) ->
                 .flex_wrap()
                 .gap_y(px(space::XS))
                 .slot(Slot::Meta, t)
-                .children(facts.iter().map(|one| {
-                    // A long value (a model's name) takes the whole row
-                    // rather than break inside a word.
-                    let whole = one.value.chars().count() > LONG_VALUE;
-                    div()
-                        .w(relative(if whole { 1. } else { 0.5 }))
-                        .min_w_0()
-                        .pr(px(space::S))
-                        .child(fact(one, name_w, t))
+                .children(facts.iter().enumerate().map(|(at, one)| {
+                    let least = layout.least[at];
+                    let cell = div().min_w(px(least)).pr(px(FACT_GAP));
+                    // Two that share a row split it evenly; one alone, or
+                    // a long one, takes the row.
+                    let cell = if layout.shares[at] {
+                        cell.flex_grow(1.).flex_basis(relative(0.5))
+                    } else {
+                        cell.w_full()
+                    };
+                    cell.child(fact(
+                        one,
+                        at,
+                        layout.name_w,
+                        (least - layout.name_w - 2. * FACT_GAP).max(0.),
+                        t,
+                    ))
                 })),
         )
         .into_any_element()
@@ -415,13 +476,13 @@ fn shares(shares: &[Share], t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
-/// A page's head: its type's tile and word, its title, and its turn at the
-/// right end where a step says `step N of M`.
-fn head(page: &PageView, t: &Tokens) -> AnyElement {
+/// A page's head: its type's tile and word, its title, and at its right
+/// end where it is in the walk (`7 of 27 · turn 2`), as a step's says.
+fn head(page: &PageView, place: &str, t: &Tokens) -> AnyElement {
     h_flex()
         .id("pane-head")
         .test_support()
-        .aria_value(SharedString::from(present::turn_place(page.turn)))
+        .aria_value(SharedString::from(place.to_string()))
         .flex_none()
         .items_center()
         .gap(px(10.))
@@ -452,7 +513,7 @@ fn head(page: &PageView, t: &Tokens) -> AnyElement {
                 .flex_none()
                 .slot(Slot::Meta, t)
                 .text_color(t.hint)
-                .child(SharedString::from(present::turn_place(page.turn))),
+                .child(SharedString::from(place.to_string())),
         )
         .into_any_element()
 }
@@ -536,6 +597,7 @@ pub(super) fn tab(
     ws: &mut Workspace,
     key: &StepKey,
     t: &Tokens,
+    window: &Window,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let Some(page) = ws.page_view(key) else {
@@ -562,8 +624,10 @@ pub(super) fn tab(
             diff: None,
         });
     }
-    let head = head(&page, t);
-    let facts = facts_block(page.kind, &page.word, &page.facts, t);
+    let place = ws.place_of(key, Some(page.turn));
+    let head = head(&page, &place, t);
+    let width = ws.pane_room(window);
+    let facts = facts_block(page.kind, &page.word, &page.facts, width, t, window, cx);
     let shared = (!page.shares.is_empty()).then(|| shares(&page.shares, t));
     let held = if page.text.is_some() {
         Some(super::steps::content(&mut ws.pane, t, cx))
@@ -584,4 +648,61 @@ pub(super) fn tab(
         .children(held)
         .children(lower)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fact(name: &'static str, value: &str) -> Fact {
+        Fact {
+            name,
+            value: value.to_string(),
+            tone: FactTone::Plain,
+        }
+    }
+
+    /// Every letter 8 px wide.
+    fn width(text: &str) -> f32 {
+        text.chars().count() as f32 * 8.
+    }
+
+    /// The name column is the longest name; a value's least room is its
+    /// widest word, never more than the row; short facts share a row only
+    /// when every short value fits whole in half of it; a long value never
+    /// shares.
+    #[test]
+    fn facts_share_a_row_only_when_they_fit_whole() {
+        let facts = [
+            fact("Model", "nemotron-3.5-lightning"),
+            fact("Status", "Answered"),
+            fact("Waited on you", "3.1s, allowed"),
+            fact("Cache", "not kept"),
+        ];
+        let wide = FactsLayout::of(&facts, 728., width);
+        assert_eq!(wide.name_w, 13. * 8., "the longest name");
+        assert_eq!(
+            wide.least,
+            [
+                104. + 16. + 22. * 8.,
+                104. + 16. + 8. * 8.,
+                104. + 16. + 7. * 8.,
+                104. + 16. + 4. * 8.,
+            ],
+            "the name column, the gaps and the widest word"
+        );
+        assert_eq!(wide.shares, [false, true, true, true]);
+        // Half the row is less than a name and the widest short value whole.
+        let narrow = FactsLayout::of(&facts, 288., width);
+        assert_eq!(narrow.shares, [false; 4]);
+        assert_eq!(
+            narrow.least[1..],
+            wide.least[1..],
+            "a word that fits keeps its room"
+        );
+        assert_eq!(
+            narrow.least[0], 288.,
+            "a word wider than the row takes the row and no more: it breaks"
+        );
+    }
 }

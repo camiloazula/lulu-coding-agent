@@ -27,7 +27,9 @@
 //!   it or the keyboard arrives on it, and the plane's `Search nodes` field.
 //!
 //! Reading a node is the pane's Steps tab (`pane::page`): a node chosen opens
-//! there, its step or its page, with the SDK's facts over it.
+//! there, its step or its page, with the SDK's facts over it. The node
+//! chosen here and the stop the pane shows are one selection, set in one
+//! place (`pane::walk`, `Workspace::choose_stop`), whatever chose it.
 
 mod caption;
 pub mod geometry;
@@ -40,7 +42,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use agent::turn::detail::Search;
-use agent::turn::trace::{NodeId, NodeKind, Outcome, StepRef, TraceNode, TraceTurn};
+use agent::turn::trace::{NodeId, Outcome, Stop, TraceTurn};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::v_flex;
 use gpui_kit::{
@@ -53,7 +55,7 @@ pub(in crate::views) use self::caption::card_look;
 use self::geometry::{Anchor, Dir, Metrics, Pan, Plane, Shown, TurnLayout, Zoom};
 pub(super) use self::node::tile;
 use self::zoom::{Gesture, Toward};
-use super::pane::{self, StepKey};
+use super::pane::{self, Choosing, Showing, StepKey};
 use super::Workspace;
 use crate::conversation::Conversation;
 use crate::keymap;
@@ -162,6 +164,9 @@ pub struct TraceState {
     /// until the reader moves it; sending a message follows again.
     following: bool,
     chosen: Option<NodeId>,
+    /// The stop chosen: the node chosen, or one that rides in it (a thought
+    /// in its request, a call in its fold), which its caption names.
+    stop: Option<NodeId>,
     /// The turn of the node chosen, kept as it is chosen.
     chosen_in: Option<usize>,
     /// A turn chosen by its frame at Far.
@@ -238,6 +243,7 @@ impl TraceState {
             pan: None,
             following: true,
             chosen: None,
+            stop: None,
             chosen_in: None,
             chosen_turn: None,
             hold: None,
@@ -274,7 +280,8 @@ impl TraceState {
     }
 
     /// Put `view` on. Coming to the trace, the plane opens again on the last
-    /// turn and follows it.
+    /// turn and follows it, or, with a stop chosen (a step opened from the
+    /// conversation), brings that stop into view.
     pub fn set_view(&mut self, view: View) {
         if view == View::Trace && self.view != View::Trace {
             self.pan = None;
@@ -282,6 +289,7 @@ impl TraceState {
             self.hold = None;
             self.pending = None;
             self.stale = true;
+            self.show_chosen = self.chosen.is_some() || self.chosen_turn.is_some();
         }
         self.hide_caption();
         self.view = view;
@@ -313,10 +321,16 @@ impl TraceState {
         self.following
     }
 
-    /// The node chosen, if any.
+    /// The node chosen, if any: the card drawn for the stop chosen.
     #[must_use]
     pub const fn chosen(&self) -> Option<NodeId> {
         self.chosen
+    }
+
+    /// The stop chosen, if any: the node chosen, or one that rides in it.
+    #[must_use]
+    pub const fn stop(&self) -> Option<NodeId> {
+        self.stop
     }
 
     /// The turn marked (from 0): the one of the node chosen, else the turn
@@ -369,25 +383,24 @@ impl TraceState {
         self.caption_by_pointer = by_pointer;
     }
 
-    /// What the caption of node `id` is about: the node, or at Far, where no
-    /// node is drawn, its turn's block.
-    fn caption_of(&self, id: NodeId) -> Option<Target> {
-        if self.zoom.draws_nodes() {
-            Some(Target::Node(id))
-        } else {
-            self.turn_of(id).map(Target::Turn)
-        }
+    /// The stop of node `id` as last read: what a choice of it opens in the
+    /// pane (`TraceTurn::opens`) and the card drawn for it.
+    #[must_use]
+    pub fn stop_of(&self, id: NodeId) -> Option<Stop> {
+        let turn = self.turn_of(id)?;
+        let read = self.drawn.as_ref()?.turns.get(turn)?;
+        read.stop(read.node(id)?)
     }
 
-    /// What a choice of node `id` opens in the pane: its step (a call, a
-    /// wait on one, a thought, a draft), the turn's page (the end), or its
-    /// own page (a request, your message, a fold, a hook or a cut, an
-    /// answer).
-    #[must_use]
-    pub fn key_of(&self, id: NodeId) -> Option<StepKey> {
-        let turn = self.turn_of(id)?;
-        let node = self.drawn.as_ref()?.turns.get(turn)?.node(id)?;
-        key_of(turn, node)
+    /// The card a caption of `id` stands beside on `plane`: its own, or for
+    /// the stop chosen that rides in a card (a thought, a folded call), the
+    /// node chosen.
+    fn anchor(&self, plane: &Plane, id: NodeId) -> Option<NodeId> {
+        if plane.rect_of(id).is_some() {
+            return Some(id);
+        }
+        self.chosen
+            .filter(|chosen| self.stop == Some(id) && plane.rect_of(*chosen).is_some())
     }
 
     /// The plane as last laid out, for a test to find a node on it.
@@ -410,6 +423,13 @@ impl TraceState {
     pub fn shown(&self) -> Option<Shown> {
         let (drawn, pan, view) = (self.drawn.as_ref()?, self.pan?, self.seen.get()?);
         Some(drawn.plane.shown(geometry::visible(pan, view), BUILT_PAST))
+    }
+
+    /// The trace as last read is the conversation's as it is now: nothing
+    /// came since.
+    #[must_use]
+    pub(in crate::views) const fn is_current(&self) -> bool {
+        !self.stale
     }
 
     /// The conversation moved on: read it again. The plane moves only if
@@ -449,14 +469,38 @@ impl TraceState {
     /// Choose `id`, or nothing.
     pub fn choose(&mut self, id: Option<NodeId>) {
         self.chosen = id;
+        self.stop = id;
         self.chosen_in = id.and_then(|id| self.turn_of(id));
         self.chosen_turn = None;
+    }
+
+    /// Choose `stop`: its card is the node chosen, and it comes into the
+    /// safe part of the view at the next frame; with `caption`, the caption
+    /// names the stop itself beside its card (at Far, its turn's).
+    /// [`Workspace::choose_stop`] is the one caller.
+    pub(in crate::views) fn choose_stop(&mut self, stop: &Stop, caption: bool) {
+        self.chosen = Some(stop.drawn_as);
+        self.stop = Some(stop.node);
+        self.chosen_in = Some(stop.turn);
+        self.chosen_turn = None;
+        self.show_chosen = true;
+        if caption {
+            let target = if self.zoom.draws_nodes() {
+                Target::Node(stop.node)
+            } else {
+                Target::Turn(stop.turn)
+            };
+            self.put_caption(target, false);
+        } else {
+            self.hide_caption();
+        }
     }
 
     /// Choose turn `turn` (from 0) by its frame, or nothing.
     pub fn choose_turn(&mut self, turn: Option<usize>) {
         self.chosen_turn = turn;
         self.chosen = None;
+        self.stop = None;
     }
 
     /// One step of zoom `toward`, keeping the place `at_y` down the view
@@ -582,6 +626,7 @@ impl TraceState {
         match self.hold.take() {
             Some(hold) if !hold.moved && !hold.on_node => {
                 self.chosen = None;
+                self.stop = None;
                 self.chosen_turn = None;
                 self.chosen_in = None;
                 true
@@ -680,16 +725,26 @@ impl TraceState {
             }
             Rc::new(plane)
         };
-        // A node chosen that is no longer drawn (folded, taken back) is no
-        // longer chosen; at Far no node is drawn, and the choice stays with
-        // its turn marked.
+        // A node chosen that is no longer drawn is no longer chosen: the
+        // stop goes with it when it is taken back, and is chosen by the card
+        // it now rides in when that is drawn (a call folded when a sixth
+        // came). At Far no node is drawn, and the choice stays with its turn
+        // marked.
         if self.zoom.draws_nodes() && self.chosen.is_some_and(|id| plane.rect_of(id).is_none()) {
-            self.chosen = None;
-            self.chosen_in = None;
+            let again = self.stop.zip(self.chosen_in).and_then(|(id, turn)| {
+                let read = turns.get(turn)?;
+                let drawn = read.drawn_as(read.node(id)?);
+                plane.rect_of(drawn).map(|_| drawn)
+            });
+            self.chosen = again;
+            if again.is_none() {
+                self.stop = None;
+                self.chosen_in = None;
+            }
         }
         // So is a caption on it: the node, or its turn's block, is gone.
         let gone = match self.caption {
-            Some(Target::Node(id)) => !self.zoom.draws_nodes() || plane.rect_of(id).is_none(),
+            Some(Target::Node(id)) => !self.zoom.draws_nodes() || self.anchor(&plane, id).is_none(),
             Some(Target::Turn(turn)) => self.zoom.draws_nodes() || turn >= plane.frames.len(),
             None => false,
         };
@@ -1017,42 +1072,54 @@ impl Workspace {
         if !replaces && clicks >= 2 {
             return;
         }
-        self.trace.choose(Some(id));
-        self.trace.hide_caption();
-        // Whole in view, clear of the controls and the turn rail (and
-        // again when the pane opening beside it narrows the plane).
-        self.trace.show_chosen = true;
-        if replaces && clicks < 2 {
-            self.trace.put_caption(Target::Node(id), false);
-        } else {
-            self.open_trace_node(id, replaces, window, cx);
-        }
-        cx.notify();
-    }
-
-    /// Open node `id` in the pane: beside the plane the keyboard stays on
-    /// the plane; where the pane takes its place, the pane has it.
-    fn open_trace_node(
-        &mut self,
-        id: NodeId,
-        replaces: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(key) = self.trace.key_of(id) else {
+        let Some(stop) = self.trace.stop_of(id) else {
             return;
         };
-        if replaces {
-            self.open_step(key, window, cx);
-        } else {
-            self.show_step(key, cx);
-        }
+        // Whole in view, clear of the controls and the turn rail (and
+        // again when the pane opening beside it narrows the plane).
+        let only = replaces && clicks < 2;
+        let pane = match (only, replaces) {
+            (true, _) => Showing::Keep,
+            (false, true) => Showing::Open,
+            (false, false) => Showing::Show,
+        };
+        let choosing = Choosing {
+            pane,
+            caption: only,
+            rail: false,
+        };
+        self.choose_stop(&stop, choosing, Some(window), cx);
+    }
+
+    /// `enter`: open the stop chosen in the pane; beside the plane the
+    /// keyboard stays on the plane, where the pane takes its place, the pane
+    /// has it.
+    fn open_chosen_stop(&mut self, replaces: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(stop) = self
+            .trace
+            .stop
+            .and_then(|id| self.trace.stop_of(id))
+            .or_else(|| self.trace.chosen.and_then(|id| self.trace.stop_of(id)))
+        else {
+            return;
+        };
+        let choosing = Choosing {
+            pane: if replaces {
+                Showing::Open
+            } else {
+                Showing::Show
+            },
+            caption: false,
+            rail: false,
+        };
+        self.choose_stop(&stop, choosing, Some(window), cx);
     }
 
     /// A turn's block at Far was clicked (`clicks` times in a row): the
     /// first click chooses the turn and, beside the plane, opens the turn's
-    /// facts in the pane; a double click fits it. A press that panned the
-    /// plane is no click.
+    /// facts in the pane (the turn's end is the stop chosen, when it has
+    /// ended); a double click fits it. A press that panned the plane is no
+    /// click.
     pub fn press_frame(
         &mut self,
         turn: usize,
@@ -1068,12 +1135,27 @@ impl Workspace {
             return;
         }
         let replaces = self.pane_replaces_plane(window);
+        if let Some(end) = self.stop_of(&StepKey::Turn(turn)) {
+            let choosing = Choosing {
+                pane: if replaces {
+                    Showing::Keep
+                } else {
+                    Showing::Show
+                },
+                caption: replaces,
+                rail: false,
+            };
+            self.choose_stop(&end, choosing, None, cx);
+            return;
+        }
+        // A turn that runs has no end yet: the turn alone is chosen.
         self.trace.choose_turn(Some(turn));
         self.trace.hide_caption();
         if replaces {
             self.trace.put_caption(Target::Turn(turn), false);
+            self.hold_turn_page(turn);
         } else {
-            self.show_step(StepKey::Turn(turn), cx);
+            self.show_turn_page(turn, cx);
         }
         cx.notify();
     }
@@ -1138,10 +1220,12 @@ impl Workspace {
     }
 
     /// An arrow key on the plane: the choice moves `dir` (at Far, `↑↓`
-    /// between turns), its caption shows, and it comes into view. With
+    /// between turns), its caption shows, and it comes into view; with the
+    /// pane open beside the plane, the pane shows the new stop at once
+    /// (where it would take the plane's place, `enter` opens it). With
     /// nothing chosen, the card nearest the view's middle is chosen (at
     /// Far, the turn there).
-    fn trace_move(&mut self, dir: Dir, cx: &mut Context<Self>) {
+    fn trace_move(&mut self, dir: Dir, window: &Window, cx: &mut Context<Self>) {
         let (Some(drawn), Some(view)) = (&self.trace.drawn, self.trace.seen.get()) else {
             return;
         };
@@ -1162,10 +1246,7 @@ impl Workspace {
                 None => drawn.plane.frame_at(middle.y).or(last),
             };
             if let Some(turn) = to {
-                self.trace.choose_turn(Some(turn));
-                self.trace.put_caption(Target::Turn(turn), false);
-                self.trace.show_chosen = true;
-                cx.notify();
+                self.choose_turn_by_key(turn, window, cx);
             }
             return;
         }
@@ -1177,11 +1258,52 @@ impl Workspace {
             Some(from) => geometry::step_to(&drawn.plane, &drawn.turns, from, dir),
             None => geometry::nearest_card(&drawn.plane, middle),
         };
-        if let Some(id) = to {
-            self.trace.choose(Some(id));
-            self.trace.put_caption(Target::Node(id), false);
-            self.trace.show_chosen = true;
-            cx.notify();
+        if let Some(stop) = to.and_then(|id| self.trace.stop_of(id)) {
+            let choosing = Choosing {
+                pane: self.beside_or_keep(window),
+                caption: true,
+                rail: true,
+            };
+            self.choose_stop(&stop, choosing, None, cx);
+        }
+    }
+
+    /// `↑↓` at Far onto turn `turn`: as a press on its block, the turn's end
+    /// is the stop chosen (shown in the pane beside the plane on its Steps
+    /// tab) when it has ended; a turn that runs is chosen alone, its page
+    /// shown the same way. Its caption shows.
+    fn choose_turn_by_key(&mut self, turn: usize, window: &Window, cx: &mut Context<Self>) {
+        let pane = self.beside_or_keep(window);
+        if let Some(end) = self.stop_of(&StepKey::Turn(turn)) {
+            let choosing = Choosing {
+                pane,
+                caption: true,
+                rail: true,
+            };
+            self.choose_stop(&end, choosing, None, cx);
+            return;
+        }
+        self.trace.choose_turn(Some(turn));
+        self.trace.put_caption(Target::Turn(turn), false);
+        self.trace.show_chosen = true;
+        if pane == Showing::Show {
+            self.show_turn_page(turn, cx);
+        } else {
+            self.hold_turn_page(turn);
+        }
+        cx.notify();
+    }
+
+    /// What a choice made on the plane by a key or a search hit does with
+    /// the pane: shows the stop when the pane is open beside the plane on
+    /// its Steps tab, and leaves it as it is otherwise (closed, in the
+    /// plane's place, or on Changes or Files, where the stop is what Steps
+    /// shows when the reader goes back to it).
+    fn beside_or_keep(&self, window: &Window) -> Showing {
+        if self.pane_shows_steps() && !self.pane_replaces_plane(window) {
+            Showing::Show
+        } else {
+            Showing::Keep
         }
     }
 
@@ -1205,6 +1327,8 @@ impl Workspace {
                 self.close_pane_top(window, cx);
                 self.trace_takes_keys(window, cx);
             }
+            // The choice alone: the pane, closed by the rung before, keeps
+            // the stop it shows.
             CanvasRung::Unchoose => {
                 self.trace.choose(None);
                 self.trace.choose_turn(None);
@@ -1251,10 +1375,10 @@ impl Workspace {
             "=" | "+" => self.zoom_trace(Toward::Nearer, None, cx),
             "-" => self.zoom_trace(Toward::Farther, None, cx),
             "0" => self.fit_trace(None, cx),
-            "up" => self.trace_move(Dir::Up, cx),
-            "down" => self.trace_move(Dir::Down, cx),
-            "left" => self.trace_move(Dir::Left, cx),
-            "right" => self.trace_move(Dir::Right, cx),
+            "up" => self.trace_move(Dir::Up, window, cx),
+            "down" => self.trace_move(Dir::Down, window, cx),
+            "left" => self.trace_move(Dir::Left, window, cx),
+            "right" => self.trace_move(Dir::Right, window, cx),
             "enter" if self.trace.zoom == Zoom::Far && self.trace.marked_turn().is_some() => {
                 let turn = self.trace.marked_turn();
                 self.fit_trace(turn, cx);
@@ -1262,14 +1386,8 @@ impl Workspace {
             "enter" => {
                 // Nothing chosen: nothing to open, and the key is still the
                 // plane's.
-                let Some(id) = self.trace.chosen else {
-                    cx.stop_propagation();
-                    return;
-                };
                 let replaces = self.pane_replaces_plane(window);
-                self.trace.hide_caption();
-                self.open_trace_node(id, replaces, window, cx);
-                cx.notify();
+                self.open_chosen_stop(replaces, window, cx);
             }
             "/" => self.focus_trace_find(window, cx),
             "escape" => {
@@ -1288,19 +1406,18 @@ impl Workspace {
             return;
         }
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search nodes"));
-        let events =
-            cx.subscribe_in(
-                &input,
-                window,
-                |ws, input, event: &InputEvent, _, cx| match event {
-                    InputEvent::Change => {
-                        let query = input.read(cx).value().to_string();
-                        ws.search_trace(query, cx);
-                    }
-                    InputEvent::PressEnter { .. } => ws.next_trace_hit(cx),
-                    _ => {}
-                },
-            );
+        let events = cx.subscribe_in(
+            &input,
+            window,
+            |ws, input, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => {
+                    let query = input.read(cx).value().to_string();
+                    ws.search_trace(query, window, cx);
+                }
+                InputEvent::PressEnter { .. } => ws.next_hit(window, cx),
+                _ => {}
+            },
+        );
         self.trace.find = Some(PlaneFind {
             input,
             search: Search::default(),
@@ -1370,41 +1487,49 @@ impl Workspace {
     }
 
     /// The words typed changed: the plane goes to the first hit.
-    fn search_trace(&mut self, query: String, cx: &mut Context<Self>) {
+    fn search_trace(&mut self, query: String, window: &Window, cx: &mut Context<Self>) {
         if let Some(find) = self.trace.find.as_mut() {
             find.search.query = agent::field::Field::new(query);
             find.search.current = 0;
         }
-        self.go_to_trace_hit(cx);
+        self.go_to_trace_hit(window, cx);
     }
 
     /// `enter` in the search field: the next hit, the last round to the
     /// first; for a scripted window too.
-    pub fn next_trace_hit(&mut self, cx: &mut Context<Self>) {
+    pub fn next_trace_hit(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.next_hit(window, cx);
+    }
+
+    fn next_hit(&mut self, window: &Window, cx: &mut Context<Self>) {
         let found = self.trace_hits().len();
         if let Some(find) = self.trace.find.as_mut() {
             find.search.advance(found);
         }
-        self.go_to_trace_hit(cx);
+        self.go_to_trace_hit(window, cx);
     }
 
-    /// The hit the search is on is chosen, its caption shows and it comes
-    /// into view.
-    fn go_to_trace_hit(&mut self, cx: &mut Context<Self>) {
+    /// The hit the search is on is chosen, its caption shows (at Far its
+    /// turn's, whose block comes into view) and it comes into view; with the
+    /// pane open beside the plane, the pane shows it.
+    fn go_to_trace_hit(&mut self, window: &Window, cx: &mut Context<Self>) {
         let hits = self.trace_hits();
         let current = self
             .trace
             .find
             .as_ref()
             .map_or(0, |find| find.search.current);
-        if let Some(id) = hits.get(current).copied() {
-            self.trace.choose(Some(id));
-            // At Far the hit marks its turn, whose block comes into view
-            // with the turn's caption.
-            if let Some(target) = self.trace.caption_of(id) {
-                self.trace.put_caption(target, false);
-            }
-            self.trace.show_chosen = true;
+        if let Some(stop) = hits
+            .get(current)
+            .copied()
+            .and_then(|id| self.trace.stop_of(id))
+        {
+            let choosing = Choosing {
+                pane: self.beside_or_keep(window),
+                caption: true,
+                rail: true,
+            };
+            self.choose_stop(&stop, choosing, None, cx);
         }
         cx.notify();
     }
@@ -1439,7 +1564,7 @@ impl Workspace {
                 state.set_value(query.to_string(), window, cx);
             });
         }
-        self.search_trace(query.to_string(), cx);
+        self.search_trace(query.to_string(), window, cx);
     }
 
     /// The wheel on the plane: with `⌘` held, a step of zoom for a throw that
@@ -1694,28 +1819,6 @@ fn plane(
         .children(caption::caption(ws, drawn, pan, view, &m, &t))
 }
 
-/// What a choice of `node` of turn `turn` (from 0) opens in the pane (see
-/// [`TraceState::key_of`]).
-fn key_of(turn: usize, node: &TraceNode) -> Option<StepKey> {
-    let step = |step: &StepRef| match step {
-        StepRef::Call(id) => StepKey::Call(id.clone()),
-        StepRef::Block { turn, at } => StepKey::Block(*turn, *at),
-    };
-    match &node.kind {
-        NodeKind::End(_) => Some(StepKey::Turn(turn)),
-        NodeKind::Tool(_)
-        | NodeKind::Waiting { .. }
-        | NodeKind::Thinking
-        | NodeKind::Draft { .. } => node.step.as_ref().map(step),
-        NodeKind::Request(_)
-        | NodeKind::You
-        | NodeKind::Text { .. }
-        | NodeKind::Fold { .. }
-        | NodeKind::Hook
-        | NodeKind::Context => Some(StepKey::Node { turn, id: node.id }),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1930,7 +2033,8 @@ mod tests {
     }
 
     /// A node chosen that is no longer drawn (a call folded when the sixth
-    /// of its reply came) is no longer chosen.
+    /// of its reply came) gives way to the card it rides in, and a node that
+    /// is gone is no longer chosen.
     #[test]
     fn a_choice_goes_with_its_node() {
         use agent::AgentEvent;
@@ -1968,7 +2072,19 @@ mod tests {
         conversation.apply(&read("f"));
         state.touch();
         state.sync(&conversation, true, TextSize::DEFAULT);
-        assert_eq!(state.chosen(), None, "folded with the others");
+        let fold = state.turns()[0]
+            .nodes
+            .iter()
+            .find(|node| matches!(node.kind, agent::turn::trace::NodeKind::Fold { .. }))
+            .map(|node| node.id);
+        assert_eq!(state.chosen(), fold, "its fold, which it rides in now");
+        assert_eq!(state.stop(), Some(call), "the stop is still the call");
+        // A node taken back goes, and its stop with it.
+        state.choose(Some(NodeId(u64::MAX)));
+        state.chosen_in = Some(0);
+        state.touch();
+        state.sync(&conversation, true, TextSize::DEFAULT);
+        assert_eq!((state.chosen(), state.stop()), (None, None));
     }
 
     /// A turn that ended is read once and kept; the one that runs is read
@@ -2296,13 +2412,14 @@ mod tests {
         assert_eq!(state.caption(), None);
     }
 
-    /// What each kind of node opens: a call and a wait the call's step, a
-    /// thought its block, the end the turn's page, and your message, a fold,
-    /// a hook, a cut and an answer a page of their own (a request's page is
-    /// the screenshot suite's, with its facts).
+    /// What each kind of node opens, as the pane knows it: a call its step,
+    /// a thought its block, the end the turn's page, and your message, a
+    /// request, a fold, a wait, a hook, a cut and a saved answer a page of
+    /// their own; a thought with no words, and a request's text, nothing (a
+    /// request's page is the screenshot suite's, with its facts).
     #[test]
     fn each_kind_opens_its_step_or_its_page() {
-        use agent::turn::trace::{Cell, Lane, NodeStatus, ToolFacts};
+        use agent::turn::trace::{Cell, Lane, NodeKind, NodeStatus, StepRef, ToolFacts, TraceNode};
         let node = |kind: NodeKind, step: Option<StepRef>| TraceNode {
             id: NodeId(7),
             kind,
@@ -2318,6 +2435,18 @@ mod tests {
             inside: None,
             step,
         };
+        let turn = TraceTurn {
+            n: 3,
+            began: std::time::SystemTime::UNIX_EPOCH,
+            elapsed_ms: 0,
+            tokens_in: 0,
+            tokens_out: 0,
+            outcome: Outcome::Done,
+            saved: false,
+            nodes: Vec::new(),
+            edges: Vec::new(),
+        };
+        let key = |node: TraceNode| turn.stop(&node).map(|stop| StepKey::of_stop(&stop));
         let call = StepRef::Call("c".to_string());
         let tool = NodeKind::Tool(ToolFacts {
             call_id: "c".to_string(),
@@ -2330,23 +2459,29 @@ mod tests {
             waited_ms: 0,
         });
         assert_eq!(
-            key_of(2, &node(tool, Some(call.clone()))),
+            key(node(tool, Some(call.clone()))),
             Some(StepKey::Call("c".to_string()))
         );
         assert_eq!(
-            key_of(2, &node(NodeKind::Waiting { held: NodeId(3) }, Some(call))),
-            Some(StepKey::Call("c".to_string()))
-        );
-        assert_eq!(
-            key_of(
-                2,
-                &node(NodeKind::Thinking, Some(StepRef::Block { turn: 2, at: 4 }))
-            ),
+            key(node(
+                NodeKind::Thinking,
+                Some(StepRef::Block { turn: 2, at: 4 })
+            )),
             Some(StepKey::Block(2, 4))
         );
+        assert_eq!(key(node(NodeKind::Thinking, None)), None, "no words");
         assert_eq!(
-            key_of(2, &node(NodeKind::End(Outcome::Done), None)),
+            key(node(NodeKind::End(Outcome::Done), None)),
             Some(StepKey::Turn(2))
+        );
+        let page = Some(StepKey::Node {
+            turn: 2,
+            id: NodeId(7),
+        });
+        assert_eq!(
+            key(node(NodeKind::Waiting { held: NodeId(3) }, Some(call))),
+            page,
+            "a wait has a page of its own"
         );
         for kind in [
             NodeKind::You,
@@ -2355,13 +2490,10 @@ mod tests {
             NodeKind::Context,
             NodeKind::Text { answer: true },
         ] {
-            assert_eq!(
-                key_of(2, &node(kind, None)),
-                Some(StepKey::Node {
-                    turn: 2,
-                    id: NodeId(7)
-                })
-            );
+            assert_eq!(key(node(kind, None)), page);
         }
+        let mut text = node(NodeKind::Text { answer: false }, None);
+        text.inside = Some(NodeId(1));
+        assert_eq!(key(text), None, "a request's text is read on its page");
     }
 }

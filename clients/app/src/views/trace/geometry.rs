@@ -1287,8 +1287,9 @@ pub enum Dir {
     Right,
 }
 
-/// A place an arrow key stops at: a card or an aside, by its turn, its row
-/// in it and its middle across.
+/// A place an arrow key stops at: a card, an aside or a wait, by its turn,
+/// its row in it and its middle across; a wait with the card its chip sits
+/// over (the call it held, or the fold that holds that call).
 #[derive(Debug, Clone, Copy)]
 struct Stop {
     id: NodeId,
@@ -1296,10 +1297,12 @@ struct Stop {
     row: usize,
     x: f32,
     aside: bool,
+    over: Option<NodeId>,
 }
 
 /// Every card and aside of the plane as an arrow key's stops, and the
-/// waits (a key from a wait goes on from where it stands, never to one).
+/// waits, each over its card: `↑` from a card goes onto the wait on the edge
+/// into it, and `↓` from a wait back onto its card.
 fn stops(plane: &Plane, turns: &[std::rc::Rc<TraceTurn>]) -> (Vec<Stop>, Vec<Stop>) {
     let row = |turn: usize, node: usize| {
         turns
@@ -1313,6 +1316,7 @@ fn stops(plane: &Plane, turns: &[std::rc::Rc<TraceTurn>]) -> (Vec<Stop>, Vec<Sto
         row: row(card.turn, card.node),
         x: card.rect.centre_x(),
         aside: false,
+        over: None,
     });
     let asides = plane.asides.iter().map(|chip| Stop {
         id: chip.ids[0],
@@ -1320,26 +1324,47 @@ fn stops(plane: &Plane, turns: &[std::rc::Rc<TraceTurn>]) -> (Vec<Stop>, Vec<Sto
         row: row(chip.turn, chip.nodes[0]),
         x: chip.rect.centre_x(),
         aside: true,
+        over: None,
     });
+    // The card a wait's chip sits over: the call it held, or its fold.
+    let over = |turn: usize, node: usize| {
+        let wait = turns.get(turn)?.nodes.get(node)?;
+        let NodeKind::Waiting { held } = wait.kind else {
+            return None;
+        };
+        plane
+            .node(held)
+            .map(|card| card.id)
+            .or_else(|| wait.inside.filter(|fold| plane.node(*fold).is_some()))
+    };
     let waits = plane.waits.iter().flat_map(|chip| {
-        chip.ids.iter().zip(&chip.nodes).map(|(id, node)| Stop {
-            id: *id,
-            turn: chip.turn,
-            row: row(chip.turn, *node),
-            x: chip.centre.x,
-            aside: true,
-        })
+        chip.ids
+            .iter()
+            .zip(&chip.nodes)
+            .enumerate()
+            .map(move |(at, (id, node))| Stop {
+                id: *id,
+                turn: chip.turn,
+                row: row(chip.turn, *node),
+                // The waits of one chip one after the other across.
+                x: chip.centre.x + at as f32 * 0.01,
+                aside: true,
+                over: over(chip.turn, *node),
+            })
     });
     (cards.chain(asides).collect(), waits.collect())
 }
 
 /// Where an arrow key `dir` takes the choice from `from` on `plane` (whose
 /// turns, as read, are `turns`): `←→` to the next card or aside along its
-/// row; `↑↓` to the row above or under it in its turn (past the turn's end,
-/// the first row of the next turn; before its start, the last of the one
-/// before), to the card there nearest across, the left one of two as near
-/// (so from the spine into a fan of three, the middle call; of four, the
-/// left of the two in the middle). `None` where there is nothing that way.
+/// row (from a wait, the next wait along); `↑↓` to the row above or under it
+/// in its turn (past the turn's end, the first row of the next turn; before
+/// its start, the last of the one before), to the card there nearest across,
+/// the left one of two as near (so from the spine into a fan of three, the
+/// middle call; of four, the left of the two in the middle). A wait sits
+/// between two rows on the edge into its card: `↑` from that card goes onto
+/// it, `↓` from it back onto the card, `↑` on up to the row above. `None`
+/// where there is nothing that way.
 #[must_use]
 pub fn step_to(
     plane: &Plane,
@@ -1361,9 +1386,21 @@ pub fn step_to(
             })
             .map(|stop| stop.id)
     };
+    let on_edge = here.over.is_some();
+    match dir {
+        // Up from a card onto the wait on the edge into it.
+        Dir::Up if !on_edge => {
+            if let Some(wait) = waits.iter().find(|wait| wait.over == Some(here.id)) {
+                return Some(wait.id);
+            }
+        }
+        Dir::Down if on_edge => return here.over,
+        _ => {}
+    }
     match dir {
         Dir::Left | Dir::Right => {
-            let along = all.iter().filter(|stop| {
+            let row = if on_edge { &waits } else { &all };
+            let along = row.iter().filter(|stop| {
                 stop.turn == here.turn && stop.row == here.row && stop.id != here.id
             });
             if dir == Dir::Right {
@@ -2273,6 +2310,53 @@ mod tests {
             ),
             Some(NodeId(110))
         );
+    }
+
+    /// A wait sits between two rows on the edge into its card: `↑` from the
+    /// card goes onto it (the first of a chip of two), `←→` along the chip's
+    /// waits, `↓` back onto the card, `↑` on up to the row above; a card
+    /// with no wait over it goes straight up. A wait on a folded call is
+    /// over its fold.
+    #[test]
+    fn arrow_keys_reach_the_waits() {
+        let mut folded = node(9, NodeKind::Hook, 2, Lane::Fan { at: 0, of: 6 });
+        folded.inside = Some(NodeId(8));
+        let mut on_folded = node(10, NodeKind::Waiting { held: NodeId(9) }, 2, Lane::OnEdge);
+        on_folded.inside = Some(NodeId(8));
+        let nodes = vec![
+            node(1, NodeKind::You, 0, Lane::Spine),
+            node(2, NodeKind::Hook, 1, Lane::Fan { at: 0, of: 2 }),
+            node(3, NodeKind::Hook, 1, Lane::Fan { at: 1, of: 2 }),
+            node(4, NodeKind::Waiting { held: NodeId(3) }, 1, Lane::OnEdge),
+            node(5, NodeKind::Waiting { held: NodeId(3) }, 1, Lane::OnEdge),
+            node(
+                8,
+                NodeKind::Fold {
+                    calls: vec![NodeId(9)],
+                },
+                2,
+                Lane::Spine,
+            ),
+            folded,
+            on_folded,
+        ];
+        let turns = vec![std::rc::Rc::new(turn(nodes, &[]))];
+        let plane = lay_out(
+            &of(turns.iter().map(|turn| (**turn).clone()).collect()),
+            &m(),
+        );
+        let go = |from: u64, dir: Dir| step_to(&plane, &turns, NodeId(from), dir).map(|id| id.0);
+        assert_eq!(go(3, Dir::Up), Some(4), "onto the wait over it");
+        assert_eq!(go(4, Dir::Right), Some(5), "along its chip");
+        assert_eq!(go(5, Dir::Right), None);
+        assert_eq!(go(5, Dir::Left), Some(4));
+        assert_eq!(go(4, Dir::Down), Some(3), "back onto its card");
+        assert_eq!(go(5, Dir::Down), Some(3));
+        assert_eq!(go(4, Dir::Up), Some(1), "on up to the row above");
+        assert_eq!(go(2, Dir::Up), Some(1), "no wait over it");
+        assert_eq!(go(2, Dir::Down), Some(8), "past the waits, to the cards");
+        assert_eq!(go(8, Dir::Up), Some(10), "the wait on a folded call");
+        assert_eq!(go(10, Dir::Down), Some(8));
     }
 
     /// A caption sits to its node's right, to its left when there is no
