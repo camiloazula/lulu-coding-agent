@@ -129,6 +129,11 @@ fn key_rows() -> Vec<Row> {
             .any(|context| group == context.name())
         {
             for (key, words) in crate::keymap::CARET_KEYS {
+                let words = if group == Context::Sheet.name() {
+                    crate::keymap::sheet_caret_words(key, words)
+                } else {
+                    words
+                };
                 rows.push(
                     Row::fact(
                         &format!("{group}/{} {words}", key.label()),

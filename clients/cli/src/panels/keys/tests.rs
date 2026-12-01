@@ -236,6 +236,11 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
             assert!(keymap.is_typing(key.event()), "{}", key.label());
         }
         for group in ["Input", "Sheets", "Detail view"] {
+            let words = if group == "Sheets" {
+                crate::keymap::sheet_caret_words(key, words)
+            } else {
+                words
+            };
             expected.push((group.to_string(), key.label(), words.to_string()));
         }
     }

@@ -202,8 +202,10 @@ on either side of it, `←` `→` move it, `ctrl+a` and `ctrl+e` take it to the
 ends, `ctrl+u` clears the field, a paste lands at the caret, and a text
 wider than its row scrolls so the caret stays on screen. In a sheet with
 sections, `←` `→` move through the filter's text and switch the section
-from its ends, so an empty filter switches at once. The keys sheet lists the
-caret keys under Input, Sheets and Detail view.
+from its ends, so an empty filter switches at once. A list sheet that offers
+`ctrl+e` (edit provider) keeps it for that: its filter does not take `ctrl+e` as
+the end of the line, a field being edited does. The keys sheet lists the caret
+keys under Input, Sheets and Detail view.
 
 In a question card: `↑↓` and `enter`, or the letter on each choice (`y`,
 `a`, `n`); `esc` is the safe choice (deny, keep). Questions have no filter,
