@@ -642,9 +642,16 @@ by default.
   the part in use on `raised`, its word in `text` and Medium, its icon in
   `accent`, the other `muted` (`text` under the pointer); its tooltip is its
   name alone. Where the strip is under 720 px (`strip::SWITCH_WORDS_FROM`, the
-  window less the sidebar or the rail) the words go and the icons stay. A
+  window less the sidebar or the rail, and less the pane while it is beside)
+  the words go and the icons stay. A
   press on it never drags the window; it shows the session in front's view
-  and sets it. Then, before the pane's toggle, the
+  and sets it. **With the pane beside the session** the strip is two headers
+  with a 1 px `line` rule between them, the same line as the pane's own edge
+  below: the session's, whose right end, at that rule, holds the changes and
+  then the view switch (last, against the rule), and the pane's, over the
+  pane's width on `sunk`, holding the corner, Expand Side Panel and the
+  pane's toggle at its right. Otherwise one bar, in the order below: the
+  switch, then, before the pane's toggle, the
   **changes** the session's tools made, `2 files +14 −3` (the io record the
   Changes tab lists, `+` in `ok` and `−` in `err`, hidden when nothing changed;
   a click opens the pane on Changes), then the window's **corner**: Settings (a gear) and Help (a badge with

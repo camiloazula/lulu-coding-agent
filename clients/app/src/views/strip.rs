@@ -7,7 +7,10 @@
 //! workspace's folder (a click reveals it) and its branch; at the right the
 //! view switch (`Chat | Trace`), the changes the session's tools made (`2 files · +14 −3`, a
 //! click opens the pane on Changes), the window's corner (Open workspace,
-//! Settings and Help) and the review pane's toggle. Apart from
+//! Settings and Help) and the review pane's toggle. With the pane beside the
+//! session the strip is two headers with a `line` rule between them: the
+//! session's, ending in the changes and the view switch, and the pane's, with
+//! the window's corner, Expand and the pane's toggle. Apart from
 //! its buttons it is the window's handle: a press and a move drag the window
 //! and a double click zooms it, as the sidebar's row does.
 
@@ -58,7 +61,20 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
     let t = *tokens(cx);
     let hidden = shell.sidebar_hidden();
     let front = shell.front().cloned();
-    let strip_width = window.viewport_size().width.as_f32() - shell.sidebar_width();
+    let viewport = window.viewport_size().width.as_f32();
+    // With the side panel beside the session the strip is two headers, the
+    // session's and the panel's, with a `line` rule between them (as the rule
+    // under the strip, and the panel's own edge below it).
+    let beside = front.as_ref().and_then(|ws| {
+        let ws = ws.read(cx);
+        ws.pane_beside(viewport)
+            .then(|| ws.pane_shown_width(viewport))
+    });
+    let strip_width = front
+        .as_ref()
+        .map_or(viewport - shell.sidebar_width(), |ws| {
+            ws.read(cx).column_width(viewport)
+        });
     let switch = front
         .as_ref()
         .map(|ws| view_switch(ws, ws.read(cx).view(), strip_width >= SWITCH_WORDS_FROM, &t));
@@ -100,73 +116,120 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         Some(renaming) => rename_field(renaming, &t, cx).into_any_element(),
         None => title_button(&title, front.is_some(), shell, &t, cx).into_any_element(),
     };
+    let panel_toggle = front.as_ref().map(|_| {
+        panel_toggle(
+            "pane-toggle",
+            Chrome::PaneToggle,
+            pane_label,
+            Act::ReviewPane,
+            &t,
+        )
+        .into_any_element()
+    });
+    let changes = changes
+        .filter(|(files, _, _)| *files > 0)
+        .map(|(files, added, removed)| {
+            changes_pill(files, added, removed, &t, cx).into_any_element()
+        });
+    // The window's two doors, then the pane's toggle at the very edge, since
+    // it toggles what is to its right.
+    let doors = corner(&t).into_any_element();
     let row = h_flex()
         .id("strip")
         .flex_none()
         .w_full()
         .h(TITLE_BAR_HEIGHT)
         .items_center()
+        .border_b_1()
+        .border_color(t.line);
+    let strip = Shell::moves_window(row, cx)
+        // After `on_double_click`, which is implemented for `Stateful` only.
+        .test_support();
+    let gutter = h_flex()
+        .id("gutter")
+        .gap(px(8.))
+        .items_center()
+        .min_w_0()
+        // Back and Forward, with the sidebar's toggle before them while
+        // the sidebar is hidden; in the rail they start the strip.
+        .when(hidden || shell.compact(), |left| {
+            left.child(title_buttons(
+                shell,
+                hidden.then_some(("show-sidebar", true)),
+                &t,
+            ))
+        })
+        .child(title_el)
+        .children(
+            front
+                .is_some()
+                .then(|| folder_button(&folder, folder_path, &t, cx).into_any_element()),
+        )
+        .children(branch.map(|branch| branch_label(&branch, &t, cx).into_any_element()))
+        .test_support();
+    // The session's header: where you are at its left, and at its right, at
+    // the edge the panel starts from, what the column shows (`Chat | Trace`)
+    // and what the tools changed.
+    let header = h_flex()
+        .id("strip-session")
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .items_center()
         .justify_between()
         .gap(px(12.))
         .pl(px(if hidden { AFTER_CONTROLS } else { 12. }))
         .pr(px(12.))
-        .border_b_1()
-        .border_color(t.line);
-    Shell::moves_window(row, cx)
-        // After `on_double_click`, which is implemented for `Stateful` only.
-        .test_support()
-        .child(
-            h_flex()
-                .id("gutter")
-                .gap(px(8.))
-                .items_center()
-                .min_w_0()
-                // Back and Forward, with the sidebar's toggle before them while
-                // the sidebar is hidden; in the rail they start the strip.
-                .when(hidden || shell.compact(), |left| {
-                    left.child(title_buttons(
-                        shell,
-                        hidden.then_some(("show-sidebar", true)),
-                        &t,
-                    ))
-                })
-                .child(title_el)
-                .children(
-                    front
-                        .is_some()
-                        .then(|| folder_button(&folder, folder_path, &t, cx).into_any_element()),
-                )
-                .children(branch.map(|branch| branch_label(&branch, &t, cx).into_any_element()))
-                .test_support(),
-        )
-        .child(
-            h_flex()
-                .gap(px(8.))
-                .items_center()
-                .flex_none()
-                // What the centre column shows: the chat or its trace.
-                .children(switch)
-                .children(changes.filter(|(files, _, _)| *files > 0).map(
-                    |(files, added, removed)| {
-                        changes_pill(files, added, removed, &t, cx).into_any_element()
-                    },
-                ))
-                // The window's two doors, then the pane's toggle at the very
-                // edge, since it toggles what is to its right.
-                .child(corner(&t))
-                // With the side panel open: put it in the session's place, or
-                // the session back.
-                .children(expand)
-                .children(front.map(|_| {
-                    panel_toggle(
-                        "pane-toggle",
-                        Chrome::PaneToggle,
-                        pane_label,
-                        Act::ReviewPane,
-                        &t,
-                    )
-                })),
-        )
+        .child(gutter);
+    match beside {
+        // Two headers with a rule between them: the panel's own edge below
+        // is the same line, one pixel in the panel's box.
+        Some(pane_width) => strip
+            .child(
+                header.child(
+                    h_flex()
+                        .gap(px(8.))
+                        .items_center()
+                        .flex_none()
+                        .children(changes)
+                        .children(switch),
+                ),
+            )
+            .child(
+                h_flex()
+                    .id("strip-pane")
+                    .test_support()
+                    .w(px(pane_width))
+                    .flex_none()
+                    .h_full()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(8.))
+                    .px(px(12.))
+                    .bg(t.sunk)
+                    .border_l_1()
+                    .border_color(t.line)
+                    .child(doors)
+                    .children(expand)
+                    .children(panel_toggle),
+            ),
+        None => strip.child(
+            header.child(
+                h_flex()
+                    .gap(px(8.))
+                    .items_center()
+                    .flex_none()
+                    // What the centre column shows: the chat or its trace.
+                    .children(switch)
+                    .children(changes)
+                    .child(doors)
+                    // With the side panel open: put it in the session's place,
+                    // or the session back.
+                    .children(expand)
+                    .children(panel_toggle),
+            ),
+        ),
+    }
 }
 
 /// Before the side panel's toggle while it is open: Expand Side Panel, an
