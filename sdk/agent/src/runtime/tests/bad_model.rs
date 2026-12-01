@@ -1603,6 +1603,7 @@ fn tail_of(request: &CompletionRequest) -> String {
 mod alias_gates;
 mod guard_texts;
 mod guide_guard;
+mod nudges;
 mod poisoned_results;
 mod recovery;
 mod session_image;
@@ -1784,8 +1785,9 @@ async fn the_shed_fires_on_the_counted_size_not_the_estimate() {
         .with_context_window(window)
         .reporting(&all_calls);
     let counted = model.requests.clone();
+    let (events, mut said) = mpsc::channel(1024);
     runner(model, &dir)
-        .run_with_events(ctx, "read the notes", &[], None)
+        .run_with_events(ctx, "read the notes", &[], Some(events))
         .await
         .expect("the run ends");
     let counted = counted.lock().unwrap().clone();
@@ -1794,6 +1796,20 @@ async fn the_shed_fires_on_the_counted_size_not_the_estimate() {
         stubbed(&counted[4]),
         "the fifth is over once counted: window {window}, factor {factor:.2}, {measured:?}"
     );
+    // The shed is said, for the fifth request, with what it freed: observed,
+    // not altered.
+    let mut shed = Vec::new();
+    while let Ok(event) = said.try_recv() {
+        if let RunEvent::Shed {
+            n, results, tokens, ..
+        } = event
+        {
+            shed.push((n, results, tokens));
+        }
+    }
+    assert_eq!(shed.len(), 1, "{shed:?}");
+    assert_eq!(shed[0].0, 5);
+    assert!(shed[0].1 > 0 && shed[0].2 > 0, "{shed:?}");
 
     let (dir, ctx) = workspace_of(&files);
     let model = ScriptedModel::new(turns).with_context_window(window);

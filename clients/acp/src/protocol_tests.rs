@@ -345,6 +345,7 @@ fn scripted_agent(
                                 before: 42,
                                 after: 6,
                                 in_turn: false,
+                                summary: None,
                             })
                             .await;
                     }
@@ -376,6 +377,7 @@ fn scripted_agent(
                             session_id,
                             name,
                             value: value.clone(),
+                            was: None,
                         })
                         .await;
                     let _ = reply.send(Ok(value));
@@ -712,6 +714,7 @@ fn scripted_agent(
                                     before: 30,
                                     after: 2,
                                     in_turn: true,
+                                    summary: None,
                                 },
                             ]
                         };
@@ -1044,6 +1047,7 @@ fn scripted_agent(
                                 before: 30,
                                 after: 2,
                                 in_turn: true,
+                                summary: None,
                             },
                             AgentEvent::TextDelta {
                                 data: "Answered.".to_string(),
@@ -1071,6 +1075,7 @@ fn scripted_agent(
                                 before: 42,
                                 after: 6,
                                 in_turn: false,
+                                summary: None,
                             },
                             AgentEvent::TurnIdle,
                         ] {

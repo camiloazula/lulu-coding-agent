@@ -100,10 +100,31 @@ a rule it wants changed is changed there (below).
   place a reader can land on is one sequence, the walk (`Trace::walk`,
   `TraceTurn::walk`): your message, a Prompt node before its request, each
   request and the thoughts and drafts inside it, a reply's calls left to right with a wait just before the call
-  it held, a fold and then each call it holds, the asides of a row, the end;
+  it held, a fold and then each call it holds, a nudge where it is drawn,
+  the asides of a row, the end, then what happened after it;
   each stop says the node drawn for it (`TraceTurn::drawn_as`) and what the
   detail view opens for it (`Opens`), and where it is in words
-  (`stop_place`, `7 of 27 · turn 2`). The app
+  (`stop_place`, `7 of 27 · turn 2`).
+  Lulu's own messages to the model are nodes (`Nudged`, by its `NudgeKind`,
+  with the text the model was sent), between the request that prompted them
+  and the next; so are a model switch and a rebuild's tools (`ModelChanged`,
+  `ToolsChanged`), a setting (`SessionSettingChanged`, with what it was, and
+  `SessionSettingKept`, for the session the frontend says the reducer
+  follows, `Transcript::follow`, and for its model's provider), a request shed
+  to fit (`Shed`) and a compaction's summary call (`Compacted`'s `summary`).
+  What comes with no turn open is kept with the turn before it, after its
+  end, or above the first turn's message; what has no place is counted by
+  kind (`trace::Unplaced`) in one aside a turn. A call is known by its turn,
+  its id and how many of the turn's calls had that id before it
+  (`trace::CallRef`; `trace::steps_of` names a turn's steps so), never by
+  its id alone; the model and ACP are sent the id alone. A call a hook
+  rewrote keeps what the model sent beside what ran, both redacted. Your own
+  `!cmd` is a node once the frontend that ran it says so
+  (`Transcript::ran_locally`, with the step `shell::Runs` gave an id of its
+  own), and so is a run the window starts between turns through its events
+  (a revert, a commit) and says is its own (`Transcript::window_run`); a
+  call's start with no turn open that no frontend said is its own is
+  counted, never taken for yours. The app
   draws the trace as its Trace view ([app.md](app.md) §16) and the summaries
   as its turn rail, on either view (§7); the TUI and ACP do not
   ([app-trace-proposal.md](app-trace-proposal.md)).

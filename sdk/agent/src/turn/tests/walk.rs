@@ -5,7 +5,7 @@ use super::support::{
     ask_bash, done, draft_rejected, end_ok, request_end, request_start, start_bash, start_read,
     text_delta, thinking, Held,
 };
-use crate::turn::trace::{stop_place, NodeKind, Opens, StepRef, Stop, TraceTurn};
+use crate::turn::trace::{stop_place, CallRef, NodeKind, Opens, StepRef, Stop, TraceTurn};
 use crate::AgentEvent;
 
 fn idle() -> AgentEvent {
@@ -20,7 +20,7 @@ fn read(turn: &TraceTurn) -> Vec<String> {
 fn said(turn: &TraceTurn, stop: &Stop) -> String {
     let node = turn.node(stop.node).expect("a node of the turn");
     let call_of = |id| match turn.node(id).map(|node| &node.kind) {
-        Some(NodeKind::Tool(facts)) => facts.call_id.clone(),
+        Some(NodeKind::Tool(facts)) => facts.call.id.clone(),
         _ => String::from("?"),
     };
     match &node.kind {
@@ -30,11 +30,14 @@ fn said(turn: &TraceTurn, stop: &Stop) -> String {
         NodeKind::Thinking => "thought".to_string(),
         NodeKind::Text { .. } => "answer".to_string(),
         NodeKind::Draft { .. } => "draft".to_string(),
-        NodeKind::Tool(facts) => format!("call {}", facts.call_id),
+        NodeKind::Tool(facts) => format!("call {}", facts.call.id),
         NodeKind::Fold { .. } => "fold".to_string(),
         NodeKind::Waiting { held } => format!("wait {}", call_of(*held)),
         NodeKind::Hook => "hook".to_string(),
-        NodeKind::Context => "cut".to_string(),
+        NodeKind::Context(_) => "cut".to_string(),
+        NodeKind::Nudge(_) => "nudge".to_string(),
+        NodeKind::Setting(change) => change.word(),
+        NodeKind::Unplaced(_) => "unplaced".to_string(),
         NodeKind::End(_) => "end".to_string(),
     }
 }
@@ -124,7 +127,7 @@ fn a_fan_is_read_left_to_right_a_wait_before_its_call() {
     let (wait, run) = (stop(turn, &walk, "wait c"), stop(turn, &walk, "call c"));
     assert_eq!(wait.drawn_as, wait.node, "a wait is drawn on its edge");
     assert_eq!(wait.opens, Opens::Page, "a wait has a page of its own");
-    assert_eq!(run.opens, Opens::Step(StepRef::Call("c".to_string())));
+    assert_eq!(run.opens, Opens::Step(StepRef::Call(CallRef::new(0, "c"))));
     assert!(!run.rides());
 }
 
@@ -247,6 +250,7 @@ fn asides_are_read_after_their_rows_cards() {
             before: 40,
             after: 6,
             in_turn: true,
+            summary: None,
         },
     );
     held.on(1_900, &request_start(2));

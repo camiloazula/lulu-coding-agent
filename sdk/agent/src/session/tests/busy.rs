@@ -35,7 +35,7 @@ async fn set_session_setting_is_applied_at_once_while_busy() {
     assert_eq!(answer.await.unwrap(), Ok("bypass".to_string()));
     assert!(matches!(
         event_rx.try_recv(),
-        Ok(AgentEvent::SessionSettingChanged { session_id, name, value })
+        Ok(AgentEvent::SessionSettingChanged { session_id, name, value, .. })
             if session_id == "s-1" && name == "mode" && value == "bypass"
     ));
     assert_eq!(

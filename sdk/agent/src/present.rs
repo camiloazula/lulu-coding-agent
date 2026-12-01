@@ -1294,6 +1294,33 @@ pub fn prompt_cut(expected: usize, reported: usize) -> String {
     )
 }
 
+/// How many tool results shedding cut: `2 old tool results`.
+#[must_use]
+pub fn shed_results(results: usize) -> String {
+    if results == 1 {
+        "1 old tool result".to_string()
+    } else {
+        format!("{results} old tool results")
+    }
+}
+
+/// A shed's aside in the trace: `Shed 2 old tool results`.
+#[must_use]
+pub fn shed(results: usize) -> String {
+    format!("Shed {}", shed_results(results))
+}
+
+/// The trace's quiet aside for what it could not place in a turn:
+/// `2 events could not be placed`.
+#[must_use]
+pub fn unplaced(events: u32) -> String {
+    if events == 1 {
+        "1 event could not be placed".to_string()
+    } else {
+        format!("{events} events could not be placed")
+    }
+}
+
 /// What lulu did after the server ran out of memory, and how to make it
 /// last, after the server's own words: `lulu will keep requests under about
 /// 13k tokens for this model; set context_window in /model settings to keep

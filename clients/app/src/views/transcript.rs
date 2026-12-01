@@ -31,7 +31,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use agent::turn::{detail, Block};
+use agent::turn::trace::CallRef;
+use agent::turn::Block;
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::text::TextViewStyle;
 use gpui_kit::component::v_flex;
@@ -319,24 +320,21 @@ impl TranscriptState {
         }
     }
 
-    pub(super) fn toggle_diff(&mut self, turn: usize, call_id: &str) {
+    pub(super) fn toggle_diff(&mut self, call: &CallRef) {
         let opened = self.opened_mut();
-        let key = (turn, call_id.to_string());
-        if !opened.diffs.remove(&key) {
-            opened.diffs.insert(key);
+        if !opened.diffs.remove(call) {
+            opened.diffs.insert(call.clone());
         }
     }
 
-    pub(super) fn open_whole_diff(&mut self, turn: usize, call_id: &str) {
-        self.opened_mut()
-            .whole_diffs
-            .insert((turn, call_id.to_string()));
+    pub(super) fn open_whole_diff(&mut self, call: &CallRef) {
+        self.opened_mut().whole_diffs.insert(call.clone());
     }
 
-    /// Open the diff of the step `call_id` of turn `turn`, for a scripted
-    /// window.
+    /// Open the diff of the first step `call_id` of turn `turn`, for a
+    /// scripted window.
     pub fn show_diff(&mut self, turn: usize, call_id: &str) {
-        self.opened_mut().diffs.insert((turn, call_id.to_string()));
+        self.opened_mut().diffs.insert(CallRef::new(turn, call_id));
     }
 
     /// Unfold the turn `at`, for a scripted window.
@@ -359,10 +357,9 @@ impl TranscriptState {
     pub(in crate::views) fn steps_by_turn(&self) -> Vec<(usize, StepKey, &Block)> {
         let mut out = Vec::new();
         for (turn, kept) in self.frame.turns.iter().enumerate() {
-            for (at, entry) in kept.blocks.iter().enumerate() {
-                for step in detail::steps(std::iter::once(&*entry.block)) {
-                    out.push((turn, StepKey::of(step, turn, at), step));
-                }
+            let blocks = kept.blocks.iter().map(|entry| &*entry.block);
+            for (_, step, block) in agent::turn::trace::steps_of(turn, blocks) {
+                out.push((turn, StepKey::of_ref(step), block));
             }
         }
         out
@@ -497,16 +494,10 @@ impl Paint {
 
     /// The edit the successful step `call_id` made, if it made one; read
     /// from its result once.
-    fn edit(
-        &self,
-        turn: usize,
-        call_id: &str,
-        name: &str,
-        result: Option<&str>,
-    ) -> Option<Rc<diff::EditInfo>> {
+    fn edit(&self, call: &CallRef, name: &str, result: Option<&str>) -> Option<Rc<diff::EditInfo>> {
         self.edits
             .borrow_mut()
-            .entry((turn, call_id.to_string()))
+            .entry(call.clone())
             .or_insert_with(|| result.and_then(|result| diff::EditInfo::of(name, result)))
             .clone()
     }
@@ -610,10 +601,15 @@ fn row_view(p: &Paint, ix: usize, row: &Row, cx: &mut App) -> AnyElement {
         ),
         Place::Folded(at) => turn::folded(p, ix, at, &p.frame.turns[at]),
         Place::Block(turn, block) => block_view(p, ix, turn, block, cx),
-        Place::Member(turn, block, member) => match &*p.frame.turns[turn].blocks[block].block {
-            Block::Steps { steps } => step::step_row(p, ix, turn, &steps[member], true),
-            _ => div().into_any_element(),
-        },
+        Place::Member(turn, block, member) => {
+            let entry = &p.frame.turns[turn].blocks[block];
+            match (&*entry.block, entry.calls.get(member)) {
+                (Block::Steps { steps }, Some(call)) => {
+                    step::step_row(p, ix, call, &steps[member], true)
+                }
+                _ => div().into_any_element(),
+            }
+        }
     };
     match row.band {
         Some(band) => banded(p, row, band, element),
@@ -683,7 +679,10 @@ fn block_view(p: &Paint, ix: usize, turn: usize, at: usize, cx: &mut App) -> Any
             Some((_, linked)) => prose::answer(p, ix, turn, at, linked),
             None => div().into_any_element(),
         },
-        Block::ToolCall { .. } => step::step_row(p, ix, turn, block, false),
+        Block::ToolCall { .. } => match p.frame.turns[turn].blocks[at].calls.first() {
+            Some(call) => step::step_row(p, ix, call, block, false),
+            None => div().into_any_element(),
+        },
         Block::Steps { steps } => step::fold_row(p, ix, turn, at, steps),
         // A rejected draft is a step of the pane too: a click opens it there.
         Block::RejectedDraft { .. } => div()

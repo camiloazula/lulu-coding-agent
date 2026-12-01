@@ -378,7 +378,16 @@ impl Workspace {
             .cards
             .runs
             .ended(ended, self.conversation.running());
+        self.traced_run();
         self.print(printed, cx);
+    }
+
+    /// The trace hears of the run that just ended, where it ended: in the
+    /// turn that runs, or after the turn before it.
+    fn traced_run(&mut self) {
+        if let Some(block) = self.transcript.cards.runs.take_last() {
+            self.conversation.ran_locally(&block);
+        }
     }
 
     /// A `!cmd` run finished with `block`, as [`Self::shell_ended`] has a
@@ -389,6 +398,7 @@ impl Workspace {
             .cards
             .runs
             .finished(block, self.conversation.running());
+        self.traced_run();
         self.print(printed, cx);
     }
 

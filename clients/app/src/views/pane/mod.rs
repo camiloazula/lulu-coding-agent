@@ -89,8 +89,9 @@ pub enum Tab {
 }
 
 /// A step, by something that does not change as the conversation grows: a
-/// tool call by its id, a thought or a rejected draft by its place in its
-/// turn.
+/// tool call by what no other call shares (its turn, its id and how many of
+/// the turn's calls had that id before it), a thought or a rejected draft by
+/// its place in its turn.
 ///
 /// A node of the Trace view that is no step opens a page of its own in the
 /// Steps tab: a request, your message, a fold, a hook or a cut, a saved
@@ -98,7 +99,7 @@ pub enum Tab {
 /// its end or its block at Far).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum StepKey {
-    Call(String),
+    Call(agent::turn::trace::CallRef),
     Block(usize, usize),
     Node {
         turn: usize,
@@ -118,7 +119,7 @@ impl StepKey {
     pub(in crate::views) fn step_ref(&self) -> Option<agent::turn::trace::StepRef> {
         use agent::turn::trace::StepRef;
         match self {
-            Self::Call(id) => Some(StepRef::Call(id.clone())),
+            Self::Call(call) => Some(StepRef::Call(call.clone())),
             Self::Block(turn, at) => Some(StepRef::Block {
                 turn: *turn,
                 at: *at,
@@ -127,11 +128,13 @@ impl StepKey {
         }
     }
 
-    /// The key of `step`, block `at` of turn `turn`.
-    pub(in crate::views) fn of(step: &Block, turn: usize, at: usize) -> Self {
-        match step.call_id() {
-            Some(id) => Self::Call(id.to_string()),
-            None => Self::Block(turn, at),
+    /// The key of the step the trace names `step`
+    /// (`agent::turn::trace::steps_of`).
+    pub(in crate::views) fn of_ref(step: agent::turn::trace::StepRef) -> Self {
+        use agent::turn::trace::StepRef;
+        match step {
+            StepRef::Call(call) => Self::Call(call),
+            StepRef::Block { turn, at } => Self::Block(turn, at),
         }
     }
 }
@@ -1290,11 +1293,22 @@ mod tests {
             progress: agent::turn::Progress::default(),
             elapsed_ms: None,
         };
-        assert_eq!(StepKey::of(&call, 2, 5), StepKey::Call("c1".to_string()));
         let thought = Block::Thinking {
             text: "hm".to_string(),
             elapsed_ms: None,
         };
-        assert_eq!(StepKey::of(&thought, 2, 5), StepKey::Block(2, 5));
+        let keys: Vec<StepKey> = agent::turn::trace::steps_of(2, [&thought, &call, &call])
+            .into_iter()
+            .map(|(_, step, _)| StepKey::of_ref(step))
+            .collect();
+        let call_of = |nth| {
+            StepKey::Call(agent::turn::trace::CallRef {
+                turn: 2,
+                id: "c1".to_string(),
+                nth,
+            })
+        };
+        // A call given its id again in the same turn is another call.
+        assert_eq!(keys, [StepKey::Block(2, 0), call_of(0), call_of(1)]);
     }
 }

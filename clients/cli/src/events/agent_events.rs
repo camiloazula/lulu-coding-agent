@@ -80,6 +80,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             session_id,
             name,
             value,
+            ..
         } => app.session_setting_changed(&session_id, &name, &value),
         // A new default reached the agent and the session kept what it ran
         // at: the status bar keeps showing that, as if the session chose it.
@@ -415,6 +416,7 @@ mod tests {
             session_id: session_id.to_string(),
             name: "mode".to_string(),
             value: value.to_string(),
+            was: None,
         };
 
         handle_agent_event(&mut app, changed("s-1", "bypass")).await;
@@ -449,6 +451,7 @@ mod tests {
             session_id: session_id.to_string(),
             name: "effort".to_string(),
             value: value.to_string(),
+            was: None,
         };
 
         handle_agent_event(&mut app, changed("s-1", "xhigh")).await;
@@ -480,6 +483,7 @@ mod tests {
             session_id: session_id.to_string(),
             name: "profile".to_string(),
             value: value.to_string(),
+            was: None,
         };
 
         handle_agent_event(&mut app, changed("s-1", "claude")).await;

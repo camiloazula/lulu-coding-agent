@@ -98,7 +98,10 @@ Trace
 | `Fold` | `Block::Steps` | `6 files`; opens into its calls |
 | `Waiting` | `ApprovalRequest` to its answer; the question card | How long the turn stood waiting on you, and the answer |
 | `Hook` | `HookRunning` | A hook that ran past 300 ms, by its label |
-| `Context` | `Compacting`/`Compacted`, `PromptCut`, shedding | What was cut, `before → after` |
+| `Context` | `Compacting`/`Compacted` (with the model call that wrote the summary), `PromptCut`, `Shed` | What was cut, `before → after`; `Shed 2 old tool results`, the tokens freed and the calls |
+| `Nudge` | `Nudged` (a guard's own message to the model, by its `NudgeKind`) | `Lulu asked again` and why: `Announced an action, made no call`; what lulu sent, as the model was sent it |
+| `Setting` | `ModelChanged`, `ToolsChanged`, `SessionSettingChanged`, `SessionSettingKept` | `Model changed`, `Mode changed`, `Tool removed`, `Tools added`, `Mode kept`; was and is |
+| `Unplaced` | what the reducer could not place, counted by kind | `2 events could not be placed`, the kinds on its page |
 | `End` | `Stats`, `Cancelled`, `Incomplete`, `Failed` | How the turn ended |
 
 What the reducer did not hold, and the trace needed:
@@ -123,6 +126,18 @@ What the reducer did not hold, and the trace needed:
 - **Waiting.** The time between an `ApprovalRequest` (or a question) and its
   answer, kept as a node of its own and taken out of the tool call's time, so
   "the tool was slow" and "it waited for me" are never the same node.
+- **What lulu says on its own, and what changes around a turn.** `Nudged`
+  is sent where a guard adds a message of its own (the guards decide; it only
+  tells), `Shed` where a request is shed to fit, `ModelChanged` and
+  `ToolsChanged` where a rebuild is adopted; `SessionSettingChanged` says what
+  a setting was. What arrives with no turn open is kept with the turn before
+  it, after its end (before the first turn: above its message); what has no
+  place at all is counted, never dropped in silence. Your own `!cmd` is told
+  to the reducer by the frontend that ran it (`Transcript::ran_locally`).
+- **A call is one call.** A call is known by its turn, its id and how many
+  of the turn's calls had that id before it (`CallRef`), since an engine may
+  name its calls `call_0`, `call_1` in every reply; the model and ACP are sent
+  the id alone.
 
 None of this changes what the other frontends draw: the new events are ones
 the transcript's drawing ignores.
@@ -279,7 +294,9 @@ picker carry over with no new hue:
 | Text, the answer | `accent` | Lulu speaking |
 | Tool, Fold | `tag_path` | A path and a call are the same blue |
 | Waiting | `warn` | What `warn` already means in the sidebar |
-| Hook, Context, Prompt | `hint` / `chip_paste` | Machinery, set back |
+| Hook, Context, Prompt, Setting | `hint` / `chip_paste` | Machinery, set back |
+| Nudge | `accent` | Lulu speaking, as the answer |
+| Not placed | `hint` | Said, not shown off |
 | Failed, denied | `err` on the edge | Never the whole card |
 
 ### The icons

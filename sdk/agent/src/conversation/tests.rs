@@ -607,6 +607,7 @@ impl HistoryMaintainer for Summarises {
         HistoryMaintenanceOutcome::Replaced {
             before: before.len(),
             after: summary.len(),
+            summary: None,
         }
     }
 }

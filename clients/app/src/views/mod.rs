@@ -292,6 +292,7 @@ impl Workspace {
                     session_id,
                     name,
                     value,
+                    ..
                 } if self
                     .current
                     .as_ref()
@@ -344,6 +345,12 @@ impl Workspace {
                 AgentEvent::TurnIdle => idle = true,
                 _ => {}
             }
+            // The trace follows the session the window shows, on the model
+            // the tray says.
+            self.conversation.follow(
+                self.current.as_deref(),
+                self.facts.model_ref().map(|model| &model.provider),
+            );
             if let Effect::Saved(id) = self.conversation.apply(event) {
                 self.current.get_or_insert(id);
                 saved = true;

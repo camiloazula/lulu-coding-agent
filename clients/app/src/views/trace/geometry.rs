@@ -1528,7 +1528,8 @@ mod tests {
     use super::*;
 
     use agent::turn::trace::{
-        Cell, EdgeKind, NodeId, NodeKind, NodeStatus, Outcome, TraceEdge, TraceNode, TraceTurn,
+        Cell, ContextAside, EdgeKind, NodeId, NodeKind, NodeStatus, Outcome, TraceEdge, TraceNode,
+        TraceTurn,
     };
 
     fn m() -> Metrics {
@@ -1854,7 +1855,12 @@ mod tests {
             vec![
                 node(1, NodeKind::You, 0, Lane::Spine),
                 node(2, NodeKind::Hook, 0, Lane::Aside { at: 0 }),
-                node(3, NodeKind::Context, 0, Lane::Aside { at: 1 }),
+                node(
+                    3,
+                    NodeKind::Context(ContextAside::Cut),
+                    0,
+                    Lane::Aside { at: 1 },
+                ),
             ],
             &[],
         )]);
@@ -2288,7 +2294,7 @@ mod tests {
         ));
         nodes.push(node(
             first + 40,
-            NodeKind::Context,
+            NodeKind::Context(ContextAside::Cut),
             1,
             Lane::Aside { at: 0 },
         ));

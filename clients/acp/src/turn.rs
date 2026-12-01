@@ -777,7 +777,13 @@ impl AcpState {
                 }
                 // A request's boundaries: the reducer holds the same turn
                 // as every frontend's, and nothing goes on the wire.
-                AgentEvent::RequestStart { .. } | AgentEvent::RequestEnd { .. } => {
+                // So does lulu's own message to the model and what a
+                // request was shed of: the reducer holds the same turn as
+                // every frontend's, and nothing goes on the wire.
+                AgentEvent::RequestStart { .. }
+                | AgentEvent::RequestEnd { .. }
+                | AgentEvent::Nudged { .. }
+                | AgentEvent::Shed { .. } => {
                     wire.turn.apply_at(&event, arrived);
                 }
                 // Never forwarded to a turn (`is_turn_event` says why each).
@@ -792,7 +798,9 @@ impl AcpState {
                 | AgentEvent::SessionSettingKept { .. }
                 | AgentEvent::SessionReset { .. }
                 | AgentEvent::WorkingSetChanged { .. }
-                | AgentEvent::SessionCleared => {}
+                | AgentEvent::SessionCleared
+                | AgentEvent::ModelChanged { .. }
+                | AgentEvent::ToolsChanged { .. } => {}
             }
         }
     }
@@ -1298,6 +1306,7 @@ pub(super) async fn route_agent_events(
                 session_id,
                 name,
                 value,
+                ..
             } if name == capability_permission::MODE_SETTING => {
                 session_settings.routed(&session_id, Mode::from_config_str(&value));
             }
@@ -1403,6 +1412,10 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         // nothing for them.
         | AgentEvent::RequestStart { .. }
         | AgentEvent::RequestEnd { .. }
+        // So do lulu's own message to the model and what a request was shed
+        // of: the trace's, with nothing on the wire.
+        | AgentEvent::Nudged { .. }
+        | AgentEvent::Shed { .. }
         | AgentEvent::ApprovalRequest { .. }
         | AgentEvent::Done { .. }
         | AgentEvent::TurnIdle
@@ -1428,6 +1441,10 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         | AgentEvent::SessionReset { .. } => false,
         // A frontend's own list (the app's Changes tab); ACP sends no such thing.
         AgentEvent::WorkingSetChanged { .. } => false,
+        // A rebuild's model and tools: sent between turns (a switch asked
+        // during a turn waits for its end), so never a turn's. ACP sends
+        // nothing for them.
+        AgentEvent::ModelChanged { .. } | AgentEvent::ToolsChanged { .. } => false,
     }
 }
 

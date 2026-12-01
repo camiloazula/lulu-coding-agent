@@ -13,6 +13,7 @@ use super::request::{
 };
 use super::run_state::InTurnPass;
 use super::sent::{Added, Parts, Unscrubbed};
+use super::shed_report::ShedReport;
 use super::turn_history::TurnHistory;
 use super::{AgentError, RunEvent, Runner, PROACTIVE_KEEP_RECENT};
 
@@ -116,16 +117,24 @@ where
         // What misleads goes first (failures, superseded reads: `poison`),
         // then the oldest bodies.
         let resolve = |name: &str| ToolIdentity::parse(self.resolve_tool_name(name));
+        // What was shed to fit, for the trace: measured before the first cut
+        // and after the last, of the history and then of the request.
+        let mut shed_report = ShedReport::default();
+        let label = |name: &str, args: &serde_json::Value| self.tool_label(name, args).text();
         {
             let mut keep = PROACTIVE_KEEP_RECENT;
-            while {
+            loop {
                 let messages = history.to_vec();
-                counted(model::estimate::request_tokens_with_tools_cost(
+                let size = counted(model::estimate::request_tokens_with_tools_cost(
                     &self.system_prompt,
                     &messages,
                     tool_defs_tokens,
-                )) > window_plan.proactive
-            } {
+                ));
+                if size <= window_plan.proactive {
+                    shed_report.after(size, &messages, &mut memory.shed_said, &label);
+                    break;
+                }
+                shed_report.before(size, &messages);
                 if history.shed_tail_poisoned(&resolve) {
                     continue;
                 }
@@ -133,6 +142,7 @@ where
                 // the first time its result is shed (`CallMemory::on_shed`).
                 let shed = history.shed_tail_tool_results(keep, &mut |shed| memory.on_shed(shed));
                 if shed.is_empty() {
+                    shed_report.after(size, &messages, &mut memory.shed_said, &label);
                     break;
                 }
                 keep = keep.saturating_sub(1);
@@ -333,9 +343,13 @@ where
             // The working copy holds the carried conversation too, whose
             // failures and superseded reads go first here as well.
             let mut keep = PROACTIVE_KEEP_RECENT;
-            while counted(post_hook_request_tokens(&req_messages, &req_tools))
-                > window_plan.soft_input
-            {
+            loop {
+                let size = counted(post_hook_request_tokens(&req_messages, &req_tools));
+                if size <= window_plan.soft_input {
+                    shed_report.after(size, &req_messages, &mut memory.shed_said, &label);
+                    break;
+                }
+                shed_report.before(size, &req_messages);
                 if super::poison::shed_poisoned(&mut req_messages, &resolve) {
                     continue;
                 }
@@ -349,6 +363,7 @@ where
                     &mut |shed| memory.on_shed(shed),
                 );
                 if shed.is_empty() {
+                    shed_report.after(size, &req_messages, &mut memory.shed_said, &label);
                     break;
                 }
                 // The ledger this request carries stops listing them.
@@ -384,6 +399,11 @@ where
             }
             needed
         };
+        // The request is final: what it was shed of is said, once (a build
+        // refused or aborted for a compaction says nothing).
+        if let Some(shed) = shed_report.event(iteration_n) {
+            let _ = tx.send(shed).await;
+        }
 
         added.ledger(ledger.as_deref());
         let unscrubbed = Unscrubbed::of(&req_messages);

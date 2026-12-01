@@ -467,3 +467,61 @@ async fn real_tool_then_return_output_completes_normally() {
         "the real tool must run exactly once"
     );
 }
+
+/// The kinds of nudge a structured run says, in order, with their texts.
+async fn structured_nudges(turns: Vec<Vec<StreamEvent>>) -> Vec<(crate::NudgeKind, String)> {
+    let agent = Arc::new(
+        Runner::<(), TestOutput>::builder()
+            .model_arc(Arc::new(ScriptedModel::new(turns)))
+            .system_prompt("sys")
+            .max_repair_attempts(2)
+            .build()
+            .expect("test agent has a model"),
+    );
+    let (mut rx, handle) = agent.run_stream((), "go", vec![]);
+    let mut said = Vec::new();
+    while let Some(event) = rx.recv().await {
+        if let RunEvent::Nudged { kind, text, .. } = event {
+            said.push((kind, text.unwrap_or_default()));
+        }
+    }
+    let _ = handle.await;
+    said
+}
+
+/// A structured run's reply that calls no tool is asked again, and says so.
+#[tokio::test]
+async fn a_structured_reply_with_no_output_call_says_structured_repair() {
+    let said = structured_nudges(vec![
+        text_turn("here is my answer"),
+        return_output_turn(r#"{"answer":"hi"}"#),
+    ])
+    .await;
+    assert_eq!(
+        said,
+        [(
+            crate::NudgeKind::StructuredRepair,
+            "You must call the `_return_output` tool with your final structured output."
+                .to_string()
+        )]
+    );
+}
+
+/// An output that does not match the schema is asked again, and says so with
+/// the error the model is sent.
+#[tokio::test]
+async fn an_output_off_its_schema_says_schema_repair() {
+    let said = structured_nudges(vec![
+        return_output_turn(r#"{"wrong":"field"}"#),
+        return_output_turn(r#"{"answer":"fixed"}"#),
+    ])
+    .await;
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0].0, crate::NudgeKind::SchemaRepair);
+    assert!(
+        said[0]
+            .1
+            .starts_with("Your `_return_output` call did not match the required JSON schema."),
+        "{said:?}"
+    );
+}

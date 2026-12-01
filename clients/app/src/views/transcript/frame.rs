@@ -12,6 +12,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+use agent::turn::trace::{steps_of, CallRef, StepRef};
 use agent::turn::{steps, Block, ToolStatus, TurnView};
 
 /// One block, and what it was when it was taken: if the stamp is the same
@@ -20,6 +21,10 @@ use agent::turn::{steps, Block, ToolStatus, TurnView};
 pub(super) struct Entry {
     pub block: Arc<Block>,
     pub stamp: u64,
+    /// The calls it is, as the trace and the pane know them
+    /// (`agent::turn::trace::steps_of`): one for a call, one for each read
+    /// of a folded run, none for any other block.
+    pub calls: Vec<CallRef>,
 }
 
 /// One turn, as the app lists it (`agent::turn::TurnView`, owned).
@@ -63,15 +68,15 @@ impl Frame {
         for (at, view) in turns.iter().enumerate() {
             match self.turns.get_mut(at) {
                 Some(kept) if kept.done && view.done && kept.holds(view) => {}
-                Some(kept) => kept.refresh(view),
-                None => self.turns.push(FrameTurn::of(view)),
+                Some(kept) => kept.refresh(at, view),
+                None => self.turns.push(FrameTurn::of(at, view)),
             }
         }
     }
 }
 
 impl FrameTurn {
-    fn of(view: &TurnView<'_>) -> Self {
+    fn of(at: usize, view: &TurnView<'_>) -> Self {
         let mut turn = Self {
             message: None,
             blocks: Vec::new(),
@@ -86,7 +91,7 @@ impl FrameTurn {
             raw_len: 0,
             last_stamp: 0,
         };
-        turn.refresh(view);
+        turn.refresh(at, view);
         turn
     }
 
@@ -96,7 +101,8 @@ impl FrameTurn {
             && view.blocks.last().map_or(0, |last| stamp(last)) == self.last_stamp
     }
 
-    fn refresh(&mut self, view: &TurnView<'_>) {
+    /// Read `view`, turn `turn` (from 0), again.
+    fn refresh(&mut self, turn: usize, view: &TurnView<'_>) {
         self.raw_len = view.blocks.len();
         self.last_stamp = view.blocks.last().map_or(0, |last| stamp(last));
         self.message = view.message.map(ToString::to_string);
@@ -117,6 +123,7 @@ impl FrameTurn {
             _ => Entry {
                 block: Arc::new(make()),
                 stamp,
+                calls: Vec::new(),
             },
         };
         // Three or more settled reads (or searches) in a row are one block:
@@ -146,6 +153,22 @@ impl FrameTurn {
             let entry = take(entries.len(), stamp(block), &|| block.clone());
             entries.push(entry);
             at += 1;
+        }
+        // Each call by the name the trace gives it: the `k`th of its id in
+        // the turn is `nth` `k`, so an id given again is another call.
+        for entry in &mut entries {
+            entry.calls.clear();
+        }
+        let named: Vec<(usize, CallRef)> =
+            steps_of(turn, entries.iter().map(|entry| &*entry.block))
+                .into_iter()
+                .filter_map(|(at, step, _)| match step {
+                    StepRef::Call(call) => Some((at, call)),
+                    StepRef::Block { .. } => None,
+                })
+                .collect();
+        for (at, call) in named {
+            entries[at].calls.push(call);
         }
         self.blocks = entries;
     }

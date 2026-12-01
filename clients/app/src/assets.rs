@@ -72,6 +72,9 @@ gpui_kit::assets::icon_assets!(
         Workflow,
         TextAlignStart,
         FileSliders,
+        Reply,
+        SlidersVertical,
+        CircleDashed,
     ]
 );
 
@@ -132,6 +135,9 @@ mod tests {
             "icons/archive-restore.svg",
             "icons/arrow-left.svg",
             "icons/sliders-horizontal.svg",
+            "icons/reply.svg",
+            "icons/sliders-vertical.svg",
+            "icons/circle-dashed.svg",
             "icons/calendar.svg",
             "icons/check.svg",
             "icons/server.svg",

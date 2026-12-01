@@ -978,12 +978,27 @@ async fn model_swap_emits_context_usage_for_the_new_window() {
             .await
             .expect("model swap reply should arrive")
             .expect("model swap should succeed"),
-        Some(model_id)
+        Some(model_id.clone())
     );
-    let event = tokio::time::timeout(std::time::Duration::from_secs(2), event_rx.recv())
-        .await
-        .expect("context refresh should not wait for another turn")
-        .expect("agent event channel should stay open");
+    let mut events = Vec::new();
+    for _ in 0..2 {
+        events.push(
+            tokio::time::timeout(std::time::Duration::from_secs(2), event_rx.recv())
+                .await
+                .expect("context refresh should not wait for another turn")
+                .expect("agent event channel should stay open"),
+        );
+    }
+    let event = events.pop().expect("two events");
+    // The switch is said first, with the model it replaced, for the trace.
+    assert!(
+        matches!(
+            &events[0],
+            AgentEvent::ModelChanged { is: Some(is), was }
+                if *is == model_id && was.as_ref() != Some(is)
+        ),
+        "{events:?}"
+    );
     assert!(matches!(
         event,
         AgentEvent::ContextUsage {
@@ -1388,7 +1403,7 @@ async fn a_new_default_reaches_new_sessions_and_a_running_one_keeps_its_own() {
         "a new session: the new default"
     );
     let kept: Vec<_> = agent
-        .kept_settings
+        .after_rebuild
         .iter()
         .map(|event| match event {
             AgentEvent::SessionSettingKept {

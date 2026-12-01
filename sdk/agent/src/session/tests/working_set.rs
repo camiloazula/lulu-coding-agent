@@ -259,6 +259,7 @@ impl capabilities_core::HistoryMaintainer for Folds {
         capabilities_core::HistoryMaintenanceOutcome::Replaced {
             before: 4,
             after: 2,
+            summary: None,
         }
     }
 }

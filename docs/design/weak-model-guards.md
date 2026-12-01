@@ -40,6 +40,11 @@ An unfinished reply gets a retry:
 
 Then the turn ends `RunEnd::Incomplete`.
 
+Each of these is said where it is sent (`RunEvent::Nudged`, by its
+`NudgeKind`, with the text as the model is sent it), and the app's trace draws
+it between the request that prompted it and the next. Saying it changes
+nothing of when or what the run sends: the bad-model suite pins that.
+
 ## Stopped streams
 
 Two stops are not retries of an unfinished reply and never end the turn

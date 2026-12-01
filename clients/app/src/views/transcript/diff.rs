@@ -74,7 +74,7 @@ pub(super) struct EditInfo {
 
 /// The edits of the transcript, by turn and call id: the lines they changed,
 /// and their diff once it is asked for. A call that is not one is `None`.
-pub(super) type Edits = HashMap<(usize, String), Option<Rc<EditInfo>>>;
+pub(super) type Edits = HashMap<agent::turn::trace::CallRef, Option<Rc<EditInfo>>>;
 
 impl EditInfo {
     /// The edit the successful call `name` reported in `result`.

@@ -31,6 +31,28 @@ pub(super) const MAX_TOKENS_ANSWER_NUDGE: &str = "Your last reply was cut off at
 pub(super) const EMPTY_REPLY_NUDGE: &str =
     "Your last reply was empty. Make the tool call you need, or give your final answer now.";
 
+/// Add lulu's own message `text` to the conversation, to make the model go
+/// on, and say so ([`RunEvent::Nudged`]): the trace shows it, as the model is
+/// sent it (redacted). What is added, and when, is the guard's; this only
+/// tells.
+pub(super) async fn nudge<O>(
+    tx: &mpsc::Sender<RunEvent<O>>,
+    history: &mut TurnHistory,
+    kind: crate::NudgeKind,
+    text: String,
+) {
+    let mut shown = text.clone();
+    redaction::scrub_text(&mut shown);
+    history.push(Message::user(text));
+    let _ = tx
+        .send(RunEvent::Nudged {
+            kind,
+            text: Some(shown),
+            calls: Vec::new(),
+        })
+        .await;
+}
+
 /// What [`Runner::handle_terminal_text`] decided for a turn that ended with no
 /// tool calls. The loop dispatches on this small enum: `Continue` re-enters the
 /// loop (a repair/nudge/veto already pushed its messages), `Finish` breaks out
@@ -109,10 +131,16 @@ where
                 // some providers (400). Give the just-pushed message a
                 // placeholder so the transcript replays cleanly.
                 backfill_placeholder(history);
-                history.push(Message::user(format!(
-                    "You must call the `{finish_tool}` tool with your final \
-                     structured output."
-                )));
+                nudge(
+                    tx,
+                    history,
+                    crate::NudgeKind::StructuredRepair,
+                    format!(
+                        "You must call the `{finish_tool}` tool with your final \
+                         structured output."
+                    ),
+                )
+                .await;
                 return TerminalAction::Continue;
             }
             let err = AgentError::OutputParse(format!("model did not call {finish_tool}"));
@@ -154,11 +182,12 @@ where
                 "reply cut off at the length limit; asking the model to continue"
             );
             backfill_placeholder(history);
-            history.push(Message::user(if reasoning_only {
-                MAX_TOKENS_ANSWER_NUDGE
+            let (kind, text) = if reasoning_only {
+                (crate::NudgeKind::LengthAnswer, MAX_TOKENS_ANSWER_NUDGE)
             } else {
-                MAX_TOKENS_CONTINUE_NUDGE
-            }));
+                (crate::NudgeKind::LengthContinue, MAX_TOKENS_CONTINUE_NUDGE)
+            };
+            nudge(tx, history, kind, text.to_string()).await;
             return TerminalAction::Continue;
         }
         // The cut-off prefix belongs to this reply only: taking it leaves every
@@ -185,10 +214,16 @@ where
             // continuation whole): an assistant turn with no parts is
             // rejected by some providers.
             backfill_placeholder(history);
-            history.push(Message::user(format!(
-                "Your last message looks like a tool call written as text, so nothing ran. \
-                 Make it as a real tool call, with one of these tools: {available}."
-            )));
+            nudge(
+                tx,
+                history,
+                crate::NudgeKind::MalformedCall,
+                format!(
+                    "Your last message looks like a tool call written as text, so nothing ran. \
+                     Make it as a real tool call, with one of these tools: {available}."
+                ),
+            )
+            .await;
             return TerminalAction::Continue;
         }
 
@@ -224,7 +259,7 @@ where
                 .await;
             // A `ToolUse` stop can carry no text at all.
             backfill_placeholder(history);
-            history.push(Message::user(signal.nudge()));
+            nudge(tx, history, signal.nudge_kind(), signal.nudge().to_string()).await;
             return TerminalAction::Continue;
         }
 
@@ -239,7 +274,13 @@ where
             // some providers reject (breaks role alternation / 400).
             // Give it a placeholder so the transcript stays valid.
             backfill_placeholder(history);
-            history.push(Message::user(EMPTY_REPLY_NUDGE));
+            nudge(
+                tx,
+                history,
+                crate::NudgeKind::EmptyReply,
+                EMPTY_REPLY_NUDGE.to_string(),
+            )
+            .await;
             return TerminalAction::Continue;
         }
 
@@ -428,14 +469,20 @@ where
                         &format!("invalid structured output: {e}"),
                         finish_tool,
                     ));
-                    history.push(Message::user(format!(
-                        "Your `{finish_tool}` call did not match the required JSON \
-                         schema. The exact error was: {e}. Call `{finish_tool}` ONE more \
-                         time with ALL fields in a SINGLE call: include every REQUIRED \
-                         field, put array/object fields as real JSON \
-                         arrays/objects (not strings), and match the `{finish_tool}` JSON \
-                         schema exactly."
-                    )));
+                    nudge(
+                        tx,
+                        history,
+                        crate::NudgeKind::SchemaRepair,
+                        format!(
+                            "Your `{finish_tool}` call did not match the required JSON \
+                             schema. The exact error was: {e}. Call `{finish_tool}` ONE more \
+                             time with ALL fields in a SINGLE call: include every REQUIRED \
+                             field, put array/object fields as real JSON \
+                             arrays/objects (not strings), and match the `{finish_tool}` JSON \
+                             schema exactly."
+                        ),
+                    )
+                    .await;
                     return ReturnAction::Continue;
                 }
                 // No budget → legacy behavior: surface the parse error

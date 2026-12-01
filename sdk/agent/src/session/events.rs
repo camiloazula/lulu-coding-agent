@@ -188,6 +188,52 @@ pub enum AgentEvent {
         before: usize,
         after: usize,
         in_turn: bool,
+        /// The model call that wrote the summary (its model, tokens and
+        /// time), `None` when no model wrote one.
+        summary: Option<capabilities_core::SummaryCall>,
+    },
+    /// The run spoke to the model on its own to make it go on, after the
+    /// request before it: a guard's nudge ([`crate::nudge`]). `text` is what
+    /// it added to the conversation, as the model is sent it (redacted);
+    /// `None` when it added nothing and sent the same request again
+    /// ([`crate::NudgeKind::Resent`], whose `calls` name the calls the
+    /// broken stream was writing). Arrives after the request's
+    /// `RequestEnd` (the calls it ran, for the gathering notice) and before
+    /// the next `RequestStart`. The trace draws it; a frontend that draws no
+    /// trace ignores it.
+    Nudged {
+        kind: crate::NudgeKind,
+        text: Option<String>,
+        calls: Vec<String>,
+    },
+    /// Request `n` of the turn was made to fit the window by cutting old
+    /// tool output to a stub, for the first time this run: `results` results
+    /// (`calls`, the call each answered by its label, one a result), freeing
+    /// about `tokens`. A result shed again on a later request (the carried
+    /// conversation is shed anew each time) is not said again. Arrives once
+    /// the request is final, before its `RequestStart`.
+    Shed {
+        n: u32,
+        results: usize,
+        tokens: usize,
+        calls: Vec<String>,
+    },
+    /// The agent's model changed (a switch, or a new config naming another
+    /// model): `was` before, `is` now, `None` where none was resolved. It
+    /// applies to every session of the agent, from its next request; it is
+    /// sent between turns (a switch asked during a turn waits for its end).
+    ModelChanged {
+        was: Option<model::ModelRef>,
+        is: Option<model::ModelRef>,
+    },
+    /// A rebuild of the agent changed the tools it has (a capability, a
+    /// plugin, an MCP server turned on or off, a tool's definition changed):
+    /// by name, those added, removed and changed. Sent between turns, after
+    /// the rebuild, for every session of the agent.
+    ToolsChanged {
+        added: Vec<String>,
+        removed: Vec<String>,
+        changed: Vec<String>,
     },
     /// The server read far less of a request than lulu sent: it cut the
     /// conversation without an error. The run shed old tool output to fit.
@@ -259,6 +305,8 @@ pub enum AgentEvent {
         session_id: String,
         name: String,
         value: String,
+        /// What the session ran at before, when the agent could say.
+        was: Option<String>,
     },
     /// A new configured default reached the agent (a frontend saved a
     /// choice, or the config was edited), and `session_id`, which had not

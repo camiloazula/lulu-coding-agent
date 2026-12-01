@@ -354,6 +354,18 @@ where
                             })
                             .await;
                     }
+                    // The same request goes again, nothing added: the calls
+                    // it was writing are discarded, and the trace says so.
+                    let _ = tx
+                        .send(RunEvent::Nudged {
+                            kind: crate::NudgeKind::Resent,
+                            text: None,
+                            calls: tc_order
+                                .iter()
+                                .filter_map(|id| tc_starts.get(id).cloned())
+                                .collect(),
+                        })
+                        .await;
                     continue;
                 }
                 // Keep what it wrote, without the broken call, so the history

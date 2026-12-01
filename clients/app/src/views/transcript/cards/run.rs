@@ -139,9 +139,24 @@ fn row(
                         .cursor_pointer()
                         .aria_label("Open the run in the pane")
                         .hover(move |link| link.text_color(t.text))
-                        .on_click(cx.listener(|ws, _, window, cx| {
-                            ws.open_step(StepKey::Call("local-command".to_string()), window, cx);
-                        }))
+                        .on_click({
+                            // The run's own step: its id is no other step's.
+                            let id = run.block.call_id().unwrap_or_default().to_string();
+                            cx.listener(move |ws, _, window, cx| {
+                                let key =
+                                    ws.transcript.steps().into_iter().find_map(
+                                        |(key, _)| match key {
+                                            StepKey::Call(call) if call.id == id => {
+                                                Some(StepKey::Call(call))
+                                            }
+                                            _ => None,
+                                        },
+                                    );
+                                if let Some(key) = key {
+                                    ws.open_step(key, window, cx);
+                                }
+                            })
+                        })
                         .child("open in the pane")
                         .into_any_element()
                 } else {

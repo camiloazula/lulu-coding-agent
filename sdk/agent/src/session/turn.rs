@@ -219,12 +219,38 @@ async fn forward_agent_events(
             }
             // Compacted inside the turn: reported as a compaction after one
             // is, so every frontend says it the same way.
-            RunEvent::Compacted { before, after } => {
+            RunEvent::Compacted {
+                before,
+                after,
+                summary,
+            } => {
                 let _ = tx
                     .send(AgentEvent::Compacted {
                         before,
                         after,
                         in_turn: true,
+                        summary,
+                    })
+                    .await;
+            }
+            // Lulu's own message to the model, and a request shed to fit:
+            // for the trace. The filter's held text is left as it is, as for
+            // a request's boundaries.
+            RunEvent::Nudged { kind, text, calls } => {
+                let _ = tx.send(AgentEvent::Nudged { kind, text, calls }).await;
+            }
+            RunEvent::Shed {
+                n,
+                results,
+                tokens,
+                calls,
+            } => {
+                let _ = tx
+                    .send(AgentEvent::Shed {
+                        n,
+                        results,
+                        tokens,
+                        calls,
                     })
                     .await;
             }

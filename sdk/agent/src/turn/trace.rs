@@ -20,6 +20,19 @@
 //!   [`NodeKind::Prompt`], when it differs from what the request before was
 //!   sent (or is the conversation's first): its system prompt, its tools,
 //!   the blocks added to the system prompt;
+//! - lulu's own message to the model (a guard's nudge, [`NodeKind::Nudge`])
+//!   sits on the spine between the request that prompted it and the next;
+//! - a change to the session ([`NodeKind::Setting`]), a request shed to fit
+//!   and a compaction ([`NodeKind::Context`]), and your own `!cmd`, sit
+//!   aside the row they happened in while the turn runs; what happens
+//!   between turns is drawn after the end of the turn it followed (before
+//!   the conversation's first turn: above its message), as the blocks a
+//!   frontend adds between turns belong to the turn before them;
+//! - what the record could not place is counted, in one quiet aside a turn
+//!   ([`NodeKind::Unplaced`]), never dropped in silence;
+//! - a call is known by its turn, its id and how many calls of its turn had
+//!   that id before it ([`CallRef`]): an engine may give `call_0` in every
+//!   reply;
 //! - a saved turn is your message and the answer, and says it is saved;
 //! - from far away a turn is four lanes of time ([`TraceTurn::lanes`]);
 //! - a node read closer is a caption and facts ([`TraceTurn::caption`],
@@ -44,6 +57,7 @@
 //! and then it counts as the next request's. The trace has no way to tell
 //! without changing the stream, so it does not.
 
+mod changes;
 mod facts;
 mod lanes;
 mod record;
@@ -55,10 +69,13 @@ use std::time::{Instant, SystemTime};
 
 use model::{StopReason, ToolLabel, Usage};
 
+pub use changes::{
+    CallRef, Change, ContextAside, NudgeFacts, Rewrite, Setting, ShedFacts, ToolChange, Unplaced,
+};
 pub use facts::{Caption, Fact, FactTone, Share, CAPTION_FACTS};
 pub use lanes::{Bar, Lanes, Tone, Track};
 pub(super) use record::TraceLog;
-use record::{AsideKind, CallLog, PartKind};
+use record::{AsideKind, CallLog, PartKind, Placed};
 pub(super) use sent::SentLedger;
 pub use sent::{
     DiffSection, PageRead, PageTab, PromptFacts, SentOrigin, SentPiece, SentWith, KEPT_BYTES,
@@ -190,7 +207,8 @@ pub struct RequestFacts {
 /// What a call is, beyond its words.
 #[derive(Debug, Clone)]
 pub struct ToolFacts {
-    pub call_id: String,
+    /// The call, by what no other call of the conversation shares.
+    pub call: CallRef,
     /// What ran it: the tool's identity, or your own `!cmd`
     /// ([`steps::present_step`]). An icon is picked from this, never from
     /// the tool's name.
@@ -201,6 +219,11 @@ pub struct ToolFacts {
     pub size: String,
     /// How long it waited on you before it ran: not part of its time.
     pub waited_ms: u64,
+    /// What the model sent, when a hook rewrote it before it ran.
+    pub rewrite: Option<Rewrite>,
+    /// You ran it, not the model: your own `!cmd`, or the window's own run
+    /// (a revert, a commit from its Changes tab).
+    pub yours: bool,
 }
 
 /// What a node is: its type, colour and icon come from it.
@@ -236,8 +259,16 @@ pub enum NodeKind {
     },
     /// A capability's hook that ran past 300 ms, by its label.
     Hook,
-    /// The conversation was compacted, or something was cut.
-    Context,
+    /// The conversation was compacted, old tool output was shed from a
+    /// request to fit, or something was cut.
+    Context(ContextAside),
+    /// Lulu spoke to the model on its own to make it go on (a guard's
+    /// nudge), between the request that prompted it and the next.
+    Nudge(NudgeFacts),
+    /// A change to the session: the model, a setting, the tools.
+    Setting(Change),
+    /// What the turn's trace could not place, counted by kind.
+    Unplaced(Vec<(Unplaced, u32)>),
     /// How the turn ended.
     End(Outcome),
 }
@@ -271,8 +302,8 @@ pub struct Cell {
 /// it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum StepRef {
-    /// A call, by its id.
-    Call(String),
+    /// A call, by what no other call shares ([`CallRef`]).
+    Call(CallRef),
     /// A thought or a rejected draft: block `at` of
     /// [`TurnView::blocks`] of turn `turn` (from 0).
     Block { turn: usize, at: usize },
@@ -443,7 +474,21 @@ impl TraceTurn {
             }
             NodeKind::Waiting { .. } => ("Waiting".to_string(), node.label.clone(), None, took),
             NodeKind::Hook => ("Hook".to_string(), node.label.clone(), None, took),
-            NodeKind::Context => ("Context".to_string(), node.label.clone(), None, took),
+            NodeKind::Context(ContextAside::Shed(shed)) => (
+                "Context".to_string(),
+                node.label.clone(),
+                Some(format!("{} freed", present::tokens(shed.tokens as u64))),
+                None,
+            ),
+            NodeKind::Context(_) => ("Context".to_string(), node.label.clone(), None, took),
+            NodeKind::Nudge(nudge) => (
+                nudge.kind.word().to_string(),
+                nudge.kind.title().to_string(),
+                None,
+                None,
+            ),
+            NodeKind::Setting(change) => (change.word(), change.title(), None, None),
+            NodeKind::Unplaced(_) => ("Not placed".to_string(), node.label.clone(), None, None),
             NodeKind::End(outcome) => (
                 match outcome {
                     Outcome::Running => "Running",
@@ -511,17 +556,17 @@ impl Transcript {
             edges: Vec::new(),
         };
         let log = &mark.log;
+        let clock = Clock {
+            began: mark.began,
+            now: ended,
+        };
         if mark.saved {
             built.elapsed_ms = 0;
-            saved(&mut built, log, mark.message.as_deref(), view);
+            saved(&mut built, turn, log, mark.message.as_deref(), view, clock);
         } else {
             let (tokens_in, tokens_out) = log.tokens();
             built.tokens_in = tokens_in;
             built.tokens_out = tokens_out;
-            let clock = Clock {
-                began: mark.began,
-                now: ended,
-            };
             live(&mut built, turn, log, mark.message.as_deref(), view, clock);
         }
         built
@@ -727,6 +772,17 @@ impl Layout {
     fn node(&self, id: NodeId) -> Option<&TraceNode> {
         self.nodes.iter().find(|node| node.id == id)
     }
+
+    /// `node` on the spine in a row of its own, joined to nothing: what
+    /// happened before the turn's first message, or after its end.
+    fn loose(&mut self, mut node: TraceNode) {
+        node.cell = Cell {
+            row: self.rows.len(),
+            lane: Lane::Spine,
+        };
+        self.open_row(node.began_ms);
+        self.nodes.push(node);
+    }
 }
 
 /// The fold noun every call shares, when they are all reads (or all
@@ -780,9 +836,197 @@ fn plain(id: NodeId, kind: NodeKind, label: String) -> TraceNode {
     }
 }
 
-/// A saved turn: your message and the answer, nothing between.
-fn saved(built: &mut TraceTurn, log: &TraceLog, message: Option<&str>, view: &TurnView<'_>) {
+/// Every step of turn `turn`, whose blocks are `blocks` ([`TurnView::blocks`]),
+/// in order, each by the name the trace knows it by, with the block it is
+/// at: a call by its [`CallRef`] (the `k`th call of the turn with its id is
+/// `nth` `k`), a thought or a rejected draft by its block. A folded run of
+/// reads is each of its reads, at the fold's block. The one naming every
+/// frontend's detail view, walk and rows share.
+#[must_use]
+pub fn steps_of<'a>(
+    turn: usize,
+    blocks: impl IntoIterator<Item = &'a Block>,
+) -> Vec<(usize, StepRef, &'a Block)> {
+    let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    for (at, block) in blocks.into_iter().enumerate() {
+        for step in detail::steps(std::iter::once(block)) {
+            let named = match step.call_id() {
+                Some(id) => {
+                    let count = seen.entry(id).or_default();
+                    let nth = *count;
+                    *count += 1;
+                    StepRef::Call(CallRef {
+                        turn,
+                        id: id.to_string(),
+                        nth,
+                    })
+                }
+                None => StepRef::Block { turn, at },
+            };
+            out.push((at, named, step));
+        }
+    }
+    out
+}
+
+/// The node of your own `!cmd` run `local`, of turn `turn`: its step is its
+/// block once the block is in the turn (`view`).
+fn local_node(
+    turn: usize,
+    local: &record::LocalLog,
+    view: &TurnView<'_>,
+    clock: Clock,
+) -> TraceNode {
+    let call = CallRef::new(turn, local.call_id.clone());
+    let printed = detail::steps(view.blocks.iter().copied())
+        .iter()
+        .any(|step| step.call_id() == Some(local.call_id.as_str()));
+    let ended_ms = clock.at(local.at);
+    TraceNode {
+        id: local.id,
+        kind: NodeKind::Tool(ToolFacts {
+            call: call.clone(),
+            family: steps::present_step(&local.name),
+            label: local.label.clone(),
+            size: local.size.clone(),
+            waited_ms: 0,
+            rewrite: None,
+            yours: true,
+        }),
+        label: local.label.text(),
+        began_ms: ended_ms.saturating_sub(local.elapsed_ms),
+        elapsed_ms: local.elapsed_ms,
+        status: local.status,
+        request: None,
+        cell: Cell {
+            row: 0,
+            lane: Lane::Spine,
+        },
+        inside: None,
+        step: printed.then_some(StepRef::Call(call)),
+    }
+}
+
+/// What the trace draws beside the chain, placed `placed`, as nodes in the
+/// order they happened: changes to the session, compactions and cuts, your
+/// own runs. Hooks and the rest of the asides of the turn are not these.
+fn beside(
+    turn: usize,
+    log: &TraceLog,
+    view: &TurnView<'_>,
+    clock: Clock,
+    placed: Placed,
+) -> Vec<(Instant, Option<NodeId>, TraceNode)> {
+    let mut out = Vec::new();
+    for change in log.changes.iter().filter(|change| change.placed == placed) {
+        let began_ms = clock.at(change.at);
+        out.push((
+            change.at,
+            None,
+            TraceNode {
+                began_ms,
+                ..plain(
+                    change.id,
+                    NodeKind::Setting(change.change.clone()),
+                    change.change.title(),
+                )
+            },
+        ));
+    }
+    for aside in log.asides.iter().filter(|aside| aside.placed == placed) {
+        out.push((
+            aside.began,
+            aside.on,
+            TraceNode {
+                id: aside.id,
+                kind: match aside.kind {
+                    AsideKind::Hook => NodeKind::Hook,
+                    AsideKind::Context => NodeKind::Context(aside.context.clone()),
+                },
+                label: aside.label.clone(),
+                began_ms: clock.at(aside.began),
+                elapsed_ms: clock.took(aside.began, aside.ended),
+                status: if aside.ended.is_some() {
+                    NodeStatus::Done
+                } else {
+                    NodeStatus::Running
+                },
+                request: aside.request,
+                cell: Cell {
+                    row: 0,
+                    lane: Lane::Spine,
+                },
+                inside: None,
+                step: None,
+            },
+        ));
+    }
+    for local in log.local.iter().filter(|local| local.placed == placed) {
+        out.push((local.at, None, local_node(turn, local, view, clock)));
+    }
+    out.sort_by_key(|(at, ..)| *at);
+    out
+}
+
+/// What happened before the conversation's first turn, above its message.
+fn before(layout: &mut Layout, turn: usize, log: &TraceLog, view: &TurnView<'_>, clock: Clock) {
+    for (.., node) in beside(turn, log, view, clock, Placed::Before) {
+        layout.loose(TraceNode {
+            began_ms: 0,
+            ..node
+        });
+    }
+}
+
+/// What happened after the turn ended, before the next began, after its
+/// end; then, aside its last row, what could not be placed (`unplaced`).
+fn after(
+    layout: &mut Layout,
+    turn: usize,
+    log: &TraceLog,
+    view: &TurnView<'_>,
+    clock: Clock,
+    unplaced: &std::collections::BTreeMap<Unplaced, u32>,
+) {
+    for (.., node) in beside(turn, log, view, clock, Placed::After) {
+        layout.loose(node);
+    }
+    let events: u32 = unplaced.values().sum();
+    if events > 0 {
+        let row = layout.rows.len().saturating_sub(1);
+        let at = layout
+            .nodes
+            .iter()
+            .filter(|node| node.cell.row == row && matches!(node.cell.lane, Lane::Aside { .. }))
+            .count();
+        layout.nodes.push(TraceNode {
+            cell: Cell {
+                row,
+                lane: Lane::Aside { at },
+            },
+            began_ms: layout.rows.last().copied().unwrap_or(0),
+            ..plain(
+                log.gap,
+                NodeKind::Unplaced(unplaced.iter().map(|(what, n)| (*what, *n)).collect()),
+                present::unplaced(events),
+            )
+        });
+    }
+}
+
+/// A saved turn: your message and the answer, nothing between; what
+/// happened before or after it, as for any turn.
+fn saved(
+    built: &mut TraceTurn,
+    turn: usize,
+    log: &TraceLog,
+    message: Option<&str>,
+    view: &TurnView<'_>,
+    clock: Clock,
+) {
     let mut layout = Layout::new();
+    before(&mut layout, turn, log, view, clock);
     if let Some(message) = message {
         layout.spine(plain(log.you, NodeKind::You, first_line_of(message)));
     }
@@ -794,13 +1038,15 @@ fn saved(built: &mut TraceTurn, log: &TraceLog, message: Option<&str>, view: &Tu
             first_line_of(&answer),
         ));
     }
+    after(&mut layout, turn, log, view, clock, &log.unplaced);
     built.nodes = layout.nodes;
     built.edges = layout.edges;
 }
 
-/// The node of `call`, with the waits on it taken out of its time.
-fn call_node(log: &TraceLog, call: &CallLog, clock: Clock) -> TraceNode {
-    let waits = || log.waits.iter().filter(|wait| wait.call_id == call.call_id);
+/// The node of `call`, of turn `turn`, with the waits on it taken out of its
+/// time.
+fn call_node(turn: usize, log: &TraceLog, call: &CallLog, clock: Clock) -> TraceNode {
+    let waits = || log.waits.iter().filter(|wait| wait.call == call.id);
     let waiting = waits().any(|wait| wait.ended.is_none());
     let waited_ms = waits().map(|wait| clock.took(wait.began, wait.ended)).sum();
     // It runs once it has started and nobody is asked any more.
@@ -817,14 +1063,21 @@ fn call_node(log: &TraceLog, call: &CallLog, clock: Clock) -> TraceNode {
     } else {
         call.status.unwrap_or(NodeStatus::Running)
     };
+    let named = CallRef {
+        turn,
+        id: call.call_id.clone(),
+        nth: call.nth,
+    };
     TraceNode {
         id: call.id,
         kind: NodeKind::Tool(ToolFacts {
-            call_id: call.call_id.clone(),
+            call: named.clone(),
             family: steps::present_step(&call.name),
             label: call.label.clone(),
             size: call.size.clone(),
             waited_ms,
+            rewrite: call.rewrite.clone(),
+            yours: false,
         }),
         label: call.label.text(),
         began_ms,
@@ -836,7 +1089,7 @@ fn call_node(log: &TraceLog, call: &CallLog, clock: Clock) -> TraceNode {
             lane: Lane::Spine,
         },
         inside: None,
-        step: Some(StepRef::Call(call.call_id.clone())),
+        step: Some(StepRef::Call(named)),
     }
 }
 
@@ -904,7 +1157,9 @@ fn live(
     clock: Clock,
 ) {
     let mut layout = Layout::new();
+    let mut unplaced = log.unplaced.clone();
     let refs = step_refs(turn, log, view);
+    before(&mut layout, turn, log, view, clock);
     if let Some(message) = message {
         layout.spine(plain(log.you, NodeKind::You, first_line_of(message)));
     }
@@ -912,7 +1167,7 @@ fn live(
         log.calls
             .iter()
             .filter(|call| call.request == request)
-            .map(|call| call_node(log, call, clock))
+            .map(|call| call_node(turn, log, call, clock))
             .collect()
     };
     // When a reply's row of calls was first under way: its first call
@@ -922,7 +1177,7 @@ fn live(
         let asked = log
             .waits
             .iter()
-            .filter(|wait| calls().any(|call| call.call_id == wait.call_id))
+            .filter(|wait| calls().any(|call| call.id == wait.call))
             .map(|wait| wait.began);
         calls()
             .map(|call| call.began)
@@ -930,8 +1185,24 @@ fn live(
             .min()
             .map_or(0, |at| clock.at(at))
     };
+    // Lulu's own messages to the model after `request`, on the spine
+    // between it (or its calls) and the next.
+    let nudges = |layout: &mut Layout, request: Option<u32>| {
+        for nudge in log.nudges.iter().filter(|nudge| nudge.request == request) {
+            layout.spine(TraceNode {
+                began_ms: clock.at(nudge.at),
+                request,
+                ..plain(
+                    nudge.id,
+                    NodeKind::Nudge(nudge.facts.clone()),
+                    nudge.facts.kind.title().to_string(),
+                )
+            });
+        }
+    };
     // Calls made before any request (a run resumed on them).
     layout.fan(calls_of(None), log.loose_fold, opened(None));
+    nudges(&mut layout, None);
     let last = log.requests.last().map(|request| request.id);
     for request in &log.requests {
         let calls = calls_of(Some(request.n));
@@ -1053,14 +1324,25 @@ fn live(
             });
         }
         layout.fan(calls, request.fold, opened(Some(request.n)));
+        nudges(&mut layout, Some(request.n));
+    }
+    // What streamed before any request has no request to ride in. A turn
+    // with no request at all came from a source that says no request's
+    // boundaries (every run of lulu's says them): it is drawn as it is.
+    let parts_before = log
+        .parts
+        .iter()
+        .filter(|part| part.request.is_none() && !log.requests.is_empty());
+    for part in parts_before {
+        if part.shown || matches!(part.kind, PartKind::Draft { .. }) {
+            *unplaced.entry(Unplaced::Part).or_default() += 1;
+        }
     }
     // Each wait sits on the edge into the call it held.
     let mut waits = Vec::new();
     for wait in &log.waits {
-        let Some(call) = log.calls.iter().find(|call| call.call_id == wait.call_id) else {
-            continue;
-        };
-        let Some(held) = layout.node(call.id) else {
+        let Some(held) = layout.node(wait.call) else {
+            *unplaced.entry(Unplaced::Wait).or_default() += 1;
             continue;
         };
         let status = match (wait.ended, wait.allowed) {
@@ -1071,50 +1353,37 @@ fn live(
         };
         waits.push(TraceNode {
             id: wait.id,
-            kind: NodeKind::Waiting { held: call.id },
+            kind: NodeKind::Waiting { held: held.id },
             label: held.label.clone(),
             began_ms: clock.at(wait.began),
             elapsed_ms: clock.took(wait.began, wait.ended),
             status,
-            request: call.request,
+            request: held.request,
             cell: Cell {
                 row: held.cell.row,
                 lane: Lane::OnEdge,
             },
             inside: held.inside,
-            step: Some(StepRef::Call(call.call_id.clone())),
+            step: held.step.clone(),
         });
     }
     layout.nodes.extend(waits);
-    // What happened during a row, aside it.
-    let mut asides = Vec::new();
+    // What happened during a row, aside it: a hook, a compaction or a cut, a
+    // shed on its request's row, a change to the session, your own run.
     let mut per_row: Vec<usize> = vec![0; layout.rows.len().max(1)];
-    for aside in &log.asides {
-        let began_ms = clock.at(aside.began);
-        let row = layout.row_at(began_ms);
+    let mut asides = Vec::new();
+    for (_, on, node) in beside(turn, log, view, clock, Placed::During) {
+        let row = on
+            .and_then(|on| layout.node(on))
+            .map_or_else(|| layout.row_at(node.began_ms), |on| on.cell.row);
         let at = per_row[row];
         per_row[row] += 1;
         asides.push(TraceNode {
-            id: aside.id,
-            kind: match aside.kind {
-                AsideKind::Hook => NodeKind::Hook,
-                AsideKind::Context => NodeKind::Context,
-            },
-            label: aside.label.clone(),
-            began_ms,
-            elapsed_ms: clock.took(aside.began, aside.ended),
-            status: if aside.ended.is_some() {
-                NodeStatus::Done
-            } else {
-                NodeStatus::Running
-            },
-            request: aside.request,
             cell: Cell {
                 row,
                 lane: Lane::Aside { at },
             },
-            inside: None,
-            step: None,
+            ..node
         });
     }
     layout.nodes.extend(asides);
@@ -1139,6 +1408,7 @@ fn live(
             ..plain(log.end, NodeKind::End(built.outcome), label)
         });
     }
+    after(&mut layout, turn, log, view, clock, &unplaced);
     built.nodes = layout.nodes;
     built.edges = layout.edges;
 }

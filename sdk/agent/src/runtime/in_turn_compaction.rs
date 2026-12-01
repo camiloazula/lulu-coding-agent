@@ -82,19 +82,26 @@ pub(super) async fn prepare(
 
 impl Pass {
     /// Compact the saved conversation and carry it in `history` instead.
-    /// `Some((before, after))`, the messages before and after, when the
-    /// maintainer rewrote it; `None` when it could not or would not. A view
+    /// `Some((before, after, summary))`, the messages before and after and
+    /// the model call that wrote the summary, when the maintainer rewrote it; `None` when it could not or would not. A view
     /// stays a view: the runs it left out are left out of the compacted
     /// conversation too.
-    pub(super) async fn run(self, history: &mut TurnHistory) -> Option<(usize, usize)> {
+    pub(super) async fn run(
+        self,
+        history: &mut TurnHistory,
+    ) -> Option<(usize, usize, Option<capabilities_core::SummaryCall>)> {
         let Self {
             maintainer,
             memory,
             context,
             left_out,
         } = self;
-        let (before, after) = match maintainer.maintain(&context).await {
-            HistoryMaintenanceOutcome::Replaced { before, after } => (before, after),
+        let (before, after, summary) = match maintainer.maintain(&context).await {
+            HistoryMaintenanceOutcome::Replaced {
+                before,
+                after,
+                summary,
+            } => (before, after, summary),
             // A broken compactor must not read as a plain "context full".
             HistoryMaintenanceOutcome::Failed(reason) => {
                 tracing::warn!(session.id = %context.session_id, %reason, "in-turn compaction failed");
@@ -106,6 +113,6 @@ impl Pass {
         };
         let compacted = memory.load_transcript(&context.session_id).await.ok()?;
         history.replace_carried(without_runs(&compacted, &left_out));
-        Some((before, after))
+        Some((before, after, summary))
     }
 }

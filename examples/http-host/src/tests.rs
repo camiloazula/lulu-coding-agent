@@ -662,6 +662,7 @@ fn a_counted_request_and_a_cut_are_progress_frames() {
     let frame = Frame::progress(agent::RunEvent::Compacted {
         before: 30,
         after: 2,
+        summary: None,
     })
     .expect("a client learns the turn compacted the conversation");
     assert_eq!(

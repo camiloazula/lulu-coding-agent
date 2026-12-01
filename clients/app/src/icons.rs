@@ -506,6 +506,12 @@ pub enum Kind {
     Waiting,
     /// A slow hook.
     Hook,
+    /// Lulu speaking to the model on its own: a guard's nudge.
+    Nudge,
+    /// A change to the session: the model, a setting, the tools.
+    Setting,
+    /// What a turn's trace could not place, counted.
+    Unplaced,
     /// The conversation compacted, or something cut.
     Context,
     /// The turn's end: done.
@@ -528,7 +534,7 @@ pub enum Owner {
 
 impl Kind {
     /// Every kind.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 25] = [
         Self::You,
         Self::Prompt,
         Self::Request,
@@ -546,7 +552,10 @@ impl Kind {
         Self::Fold,
         Self::Waiting,
         Self::Hook,
+        Self::Nudge,
+        Self::Setting,
         Self::Context,
+        Self::Unplaced,
         Self::Done,
         Self::Failed,
         Self::Stopped,
@@ -579,7 +588,10 @@ impl Kind {
             NodeKind::Fold { .. } => Self::Fold,
             NodeKind::Waiting { .. } => Self::Waiting,
             NodeKind::Hook => Self::Hook,
-            NodeKind::Context => Self::Context,
+            NodeKind::Context(_) => Self::Context,
+            NodeKind::Nudge(_) => Self::Nudge,
+            NodeKind::Setting(_) => Self::Setting,
+            NodeKind::Unplaced(_) => Self::Unplaced,
             NodeKind::End(Outcome::Done) => Self::Done,
             NodeKind::End(Outcome::Failed) => Self::Failed,
             NodeKind::End(Outcome::Cancelled) => Self::Stopped,
@@ -616,7 +628,10 @@ impl Kind {
             | Self::Run
             | Self::Fold
             | Self::Hook
-            | Self::Context => None,
+            | Self::Nudge
+            | Self::Setting
+            | Self::Context
+            | Self::Unplaced => None,
         }
     }
 
@@ -636,6 +651,9 @@ impl Kind {
                 Self::Run => IconName::SquareTerminal,
                 Self::Fold => IconName::Layers,
                 Self::Hook => IconName::Webhook,
+                Self::Nudge => IconName::Reply,
+                Self::Setting => IconName::SlidersVertical,
+                Self::Unplaced => IconName::CircleDashed,
                 // `Context`, and nothing else reaches here.
                 _ => IconName::FoldVertical,
             },
@@ -649,8 +667,10 @@ impl Kind {
         match self {
             Self::You => Role::Text,
             Self::Request | Self::Thinking => Role::Ahead,
-            Self::Text => Role::Accent,
-            Self::Draft | Self::Hook => Role::Hint,
+            // Lulu speaking, as the answer is.
+            Self::Text | Self::Nudge => Role::Accent,
+            // Quiet: what could not be placed is said, not shown off.
+            Self::Draft | Self::Hook | Self::Unplaced => Role::Hint,
             Self::Read
             | Self::Search
             | Self::Write
@@ -662,7 +682,7 @@ impl Kind {
             | Self::Fold => Role::TagPath,
             Self::Waiting => Role::Warn,
             // Machinery, set back, as a cut or a compaction is.
-            Self::Prompt | Self::Context => Role::ChipPaste,
+            Self::Prompt | Self::Setting | Self::Context => Role::ChipPaste,
             Self::Done => Glyph::Done.role(),
             Self::Failed => Glyph::Failed.role(),
             Self::Stopped => Glyph::StoppedByYou.role(),
@@ -963,7 +983,10 @@ mod tests {
             (Kind::Fold, IconName::Layers, Role::TagPath),
             (Kind::Waiting, IconName::CircleQuestionMark, Role::Warn),
             (Kind::Hook, IconName::Webhook, Role::Hint),
+            (Kind::Nudge, IconName::Reply, Role::Accent),
+            (Kind::Setting, IconName::SlidersVertical, Role::ChipPaste),
             (Kind::Context, IconName::FoldVertical, Role::ChipPaste),
+            (Kind::Unplaced, IconName::CircleDashed, Role::Hint),
             (Kind::Done, IconName::CircleCheck, Role::Ok),
             (Kind::Failed, IconName::CircleX, Role::Err),
             (Kind::Stopped, IconName::CirclePause, Role::Hint),
@@ -991,7 +1014,7 @@ mod tests {
         use agent::present::Step;
         let call = |family| {
             NodeKind::Tool(agent::turn::trace::ToolFacts {
-                call_id: "c".to_string(),
+                call: agent::turn::trace::CallRef::new(0, "c"),
                 family,
                 label: agent::model::ToolLabel {
                     verb: "Do".to_string(),
@@ -999,6 +1022,8 @@ mod tests {
                 },
                 size: String::new(),
                 waited_ms: 0,
+                rewrite: None,
+                yours: false,
             })
         };
         for (family, kind) in [

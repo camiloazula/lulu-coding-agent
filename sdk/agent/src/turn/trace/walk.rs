@@ -16,9 +16,16 @@
 //! - a fold, then each call it holds (a wait just before its call): the fold
 //!   is a stop of its own, its page the list of what it holds, and each call
 //!   its step, so nothing is landed on twice;
-//! - a slow hook and what was cut or compacted, after the cards of the row
+//! - lulu's own message to the model (a nudge), where it is drawn: on the
+//!   spine, after the request (or the calls) that prompted it;
+//! - a slow hook, what was cut, shed or compacted, a change to the session
+//!   and your own `!cmd` while the turn ran, after the cards of the row
 //!   they happened in;
-//! - the end, whose page is the turn's.
+//! - the end, whose page is the turn's;
+//! - what happened after the turn ended, before the next began (a change to
+//!   the session, a `/compact`, your own `!cmd`), in the order it happened,
+//!   then what the turn could not place. Before the conversation's first
+//!   turn, what happened is read first, before your message.
 //!
 //! A saved turn is its two nodes, your message and the answer. A thought
 //! carried on into the next request is one block: it is a stop once, where
@@ -106,6 +113,11 @@ impl TraceTurn {
     pub fn opens(&self, node: &TraceNode) -> Option<Opens> {
         match &node.kind {
             NodeKind::End(_) => Some(Opens::Turn),
+            // Your own run whose row is not in the conversation (it waits
+            // in its card, or was skipped) has a page of its own.
+            NodeKind::Tool(call) if call.yours => {
+                Some(node.step.clone().map_or(Opens::Page, Opens::Step))
+            }
             NodeKind::Tool(_) | NodeKind::Thinking | NodeKind::Draft { .. } => {
                 node.step.clone().map(Opens::Step)
             }
@@ -116,7 +128,10 @@ impl TraceTurn {
             | NodeKind::Fold { .. }
             | NodeKind::Waiting { .. }
             | NodeKind::Hook
-            | NodeKind::Context => Some(Opens::Page),
+            | NodeKind::Context(_)
+            | NodeKind::Nudge(_)
+            | NodeKind::Setting(_)
+            | NodeKind::Unplaced(_) => Some(Opens::Page),
         }
     }
 

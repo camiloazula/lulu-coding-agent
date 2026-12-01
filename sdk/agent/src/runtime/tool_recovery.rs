@@ -201,6 +201,17 @@ impl StallSignal {
         }
     }
 
+    /// What the trace calls the nudge this signal sends: one kind for each
+    /// signal, so a new signal is named before it is said.
+    pub(super) const fn nudge_kind(self) -> crate::NudgeKind {
+        match self {
+            Self::EndsWithColon => crate::NudgeKind::EndsWithColon,
+            Self::IntentLine => crate::NudgeKind::Announced,
+            Self::BlankRun => crate::NudgeKind::BlankRun,
+            Self::ToolUseWithoutCall => crate::NudgeKind::ToolUseWithoutCall,
+        }
+    }
+
     /// The one short nudge sent back to the model for this signal.
     pub(super) fn nudge(self) -> &'static str {
         match self {

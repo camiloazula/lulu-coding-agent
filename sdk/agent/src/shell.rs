@@ -418,6 +418,19 @@ pub struct Runs {
     pending: usize,
     /// The conversation the runs belong to.
     epoch: Epoch,
+    /// The runs ended so far: each run's step gets an id of its own from
+    /// it ([`local_call_id`]), so one is never taken for another.
+    ran: u64,
+    /// The last run that ended, as its step: what a frontend tells the
+    /// trace ([`crate::turn::Transcript::ran_locally`]).
+    last: Option<Block>,
+}
+
+/// The id of the step of the `n`th `!cmd` run to end in a conversation: no
+/// other step shares it (a model's call is never named so).
+#[must_use]
+pub fn local_call_id(n: u64) -> String {
+    format!("local-command-{n}")
 }
 
 /// The saved runs taken for a message being sent.
@@ -478,12 +491,33 @@ impl Runs {
         self.pending = self.pending.saturating_sub(1);
         match ended {
             Ended::Finished(block, _) => self.finished(block, turn_running),
-            Ended::Stopped(block, _) if turn_running => {
-                self.stopped.push(block);
-                Vec::new()
+            Ended::Stopped(block, _) => {
+                let block = self.stamp(block);
+                if turn_running {
+                    self.stopped.push(block);
+                    Vec::new()
+                } else {
+                    vec![block]
+                }
             }
-            Ended::Stopped(block, _) => vec![block],
         }
+    }
+
+    /// `block`, the step a run ended as, with an id of its own; it is the
+    /// last run ended.
+    fn stamp(&mut self, mut block: Block) -> Block {
+        self.ran += 1;
+        if let Block::ToolCall { call_id, .. } = &mut block {
+            *call_id = local_call_id(self.ran);
+        }
+        self.last = Some(block.clone());
+        block
+    }
+
+    /// The step the last run ended as, once: what a frontend that draws a
+    /// trace hands it ([`crate::turn::Transcript::ran_locally`]).
+    pub fn take_last(&mut self) -> Option<Block> {
+        self.last.take()
     }
 
     /// Whether the card is up.
@@ -515,6 +549,7 @@ impl Runs {
     /// (the block comes back); during a turn it waits in the card. Either way
     /// it asks.
     pub fn finished(&mut self, block: Block, turn_running: bool) -> Print {
+        let block = self.stamp(block);
         let print = if turn_running {
             Vec::new()
         } else {
@@ -585,6 +620,7 @@ impl Runs {
     /// A conversation left: the runs asking or saved go with it, and a run
     /// going is dropped, which kills it.
     pub fn clear(&mut self) {
+        self.last = None;
         self.asking.clear();
         self.saved.clear();
         self.stopped.clear();

@@ -310,8 +310,13 @@ fn node_of(
     })
 }
 
+/// The pane's key of the first call `id` of turn `turn` (from 0).
+fn call_key(turn: usize, id: &str) -> StepKey {
+    StepKey::Call(agent::turn::trace::CallRef::new(turn, id))
+}
+
 fn call(id: &'static str) -> impl Fn(&TraceNode) -> bool {
-    move |node| matches!(&node.kind, NodeKind::Tool(facts) if facts.call_id == id)
+    move |node| matches!(&node.kind, NodeKind::Tool(facts) if facts.call.id == id)
 }
 
 /// A window `width` wide on a held clock with the board's sidebar, `prompt`
@@ -671,7 +676,7 @@ pub(crate) fn crowded_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
         let read = node_of(
             &mut cx,
             &ws,
-            |node| matches!(&node.kind, NodeKind::Tool(facts) if facts.call_id == format!("r{at}")),
+            |node| matches!(&node.kind, NodeKind::Tool(facts) if facts.call.id == format!("r{at}")),
         );
         assert!(
             !has(&mut cx, handle, card(read)),
@@ -1110,6 +1115,9 @@ pub(crate) fn boards(context: fn() -> HeadlessAppContext, out: &Path, dark: bool
     prompt_board(context(), out, dark);
     prompt_diff_board(context(), out, dark);
     prompt_tools_board(context(), out, dark);
+    nudge_board(context(), out, dark);
+    settings_board(context(), out, dark);
+    shed_board(context(), out, dark);
 }
 
 /// The zoom's every way in: the control's `−` and `+` (inert at their
@@ -1344,7 +1352,7 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
         let ws = ws.read(cx);
         assert_eq!(ws.trace_state().chosen(), Some(run));
         assert!(ws.pane_open(), "the pane opens on its step");
-        assert_eq!(ws.pane_step(), Some(StepKey::Call("c".to_string())));
+        assert_eq!(ws.pane_step(), Some(call_key(0, "c")));
         assert_eq!(ws.view(), View::Trace, "beside the plane");
     });
     // The second click of a double click at full width is nothing: the
@@ -1487,7 +1495,7 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
     cx2.update(|cx| {
         let ws = ws2.read(cx);
         assert!(ws.pane_open(), "a double click opens it");
-        assert_eq!(ws.pane_step(), Some(StepKey::Call("c".to_string())));
+        assert_eq!(ws.pane_step(), Some(call_key(0, "c")));
     });
 }
 
@@ -1934,10 +1942,7 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     // A call: its step, with its facts over it; the plane keeps the keys.
     let run = node_of(&mut cx, &ws, call("c"));
     click(&mut cx, handle, card(run));
-    assert_eq!(
-        pane_step(&mut cx, &ws),
-        Some(StepKey::Call("c".to_string()))
-    );
+    assert_eq!(pane_step(&mut cx, &ws), Some(call_key(0, "c")));
     let facts = value_of(&mut cx, handle, "pane-facts");
     assert!(facts.contains("Waited on you: 3.1s, allowed"), "{facts}");
     assert!(facts.contains("Request: Request 1"), "{facts}");
@@ -1978,10 +1983,7 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
         "Run: rg -n 'leave out' docs"
     );
     click(&mut cx, handle, ("pane-call", 2usize));
-    assert_eq!(
-        pane_step(&mut cx, &ws),
-        Some(StepKey::Call("c".to_string()))
-    );
+    assert_eq!(pane_step(&mut cx, &ws), Some(call_key(0, "c")));
 
     // A request that answered: its reply, searched as a step is; `←` goes
     // to the step before it, the run.
@@ -1990,10 +1992,7 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     assert!(has(&mut cx, handle, "pane-find"), "a text: its search");
     assert!(has(&mut cx, handle, ("pane-row", 0usize)));
     click(&mut cx, handle, "pane-previous");
-    assert_eq!(
-        pane_step(&mut cx, &ws),
-        Some(StepKey::Call("c".to_string()))
-    );
+    assert_eq!(pane_step(&mut cx, &ws), Some(call_key(0, "c")));
 
     // The end: the turn's facts and where its time went.
     let end = node_of(&mut cx, &ws, end_node);
@@ -2337,7 +2336,7 @@ pub(crate) fn asides_far_search_and_gone(mut cx: HeadlessAppContext) {
     // A page whose node is gone: its empty state, nothing to search or copy.
     cx.update_window(handle.into(), |_, window, cx| {
         ws.update(cx, |ws, cx| {
-            ws.open_step(StepKey::Call("r0".to_string()), window, cx);
+            ws.open_step(call_key(0, "r0"), window, cx);
             ws.open_step(
                 StepKey::Node {
                     turn: 0,
@@ -2599,7 +2598,7 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
     render(&mut cx2, handle);
     cx2.update_window(handle.into(), |_, window, cx| {
         ws.update(cx, |ws, cx| {
-            ws.open_step(StepKey::Call("a".to_string()), window, cx);
+            ws.open_step(call_key(2, "a"), window, cx);
         });
     })
     .unwrap();
@@ -2614,10 +2613,7 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
     );
     cx2.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Chat, cx)));
     render(&mut cx2, handle);
-    assert_eq!(
-        pane_step(&mut cx2, &ws),
-        Some(StepKey::Call("a".to_string()))
-    );
+    assert_eq!(pane_step(&mut cx2, &ws), Some(call_key(2, "a")));
 }
 
 /// A model's id with no space in it, as local engines name their models.
@@ -3197,10 +3193,7 @@ pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
     let fold = node_of(&mut cx, &ws, |node| {
         matches!(node.kind, NodeKind::Fold { .. })
     });
-    assert_eq!(
-        pane_step(&mut cx, &ws),
-        Some(StepKey::Call("a".to_string()))
-    );
+    assert_eq!(pane_step(&mut cx, &ws), Some(call_key(0, "a")));
     let stop = one_selection(&mut cx, &ws);
     assert_eq!((stop.node, stop.drawn_as), (a, fold), "the fold chosen");
 
@@ -3337,7 +3330,355 @@ pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
     render(&mut cx, handle);
     assert_eq!(
         pane_step(&mut cx, &ws),
-        Some(StepKey::Call("shell-1".to_string())),
+        Some(call_key(2, "shell-1")),
         "the last step, your own run"
+    );
+}
+
+// ── What the trace draws beside the chain ─────────────────────────────
+
+/// A turn whose reply announced a read and made no call: lulu asks again,
+/// and the model reads and answers.
+fn nudged_turn() -> Vec<Beat> {
+    vec![
+        Beat::Events(vec![request(1)]),
+        wait(600),
+        Beat::Events(vec![text("Let me read the main HTML files:")]),
+        wait(300),
+        Beat::Events(vec![answered(1, 22_000, 31, 17_000, 410)]),
+        Beat::Events(vec![AgentEvent::Nudged {
+            kind: agent::NudgeKind::Announced,
+            text: Some(
+                "Your last reply made no tool call, so nothing ran. Make the tool call now."
+                    .to_string(),
+            ),
+            calls: Vec::new(),
+        }]),
+        Beat::Events(vec![request(2)]),
+        wait(1_900),
+        Beat::Events(vec![called(2, 22_400, 120, 17_600, 380)]),
+        Beat::Events(vec![read("a", "index-light.html")]),
+        wait(14),
+        Beat::Events(vec![read_end("a", 240)]),
+        Beat::Events(vec![request(3)]),
+        wait(800),
+        Beat::Events(vec![text(
+            "This project is a résumé site: three static pages, no build step.",
+        )]),
+        wait(400),
+        Beat::Events(vec![answered(3, 23_100, 96, 22_000, 300)]),
+        Beat::Events(done(67_500, 247)),
+    ]
+}
+
+/// The Nudge node chosen: `Lulu asked again` on the spine between the
+/// request that announced a read and the one that made it, `reply` in
+/// `accent`; its page says why, and what lulu sent.
+pub(crate) fn nudge_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = trace_of(&mut cx, 1440., "explain this project", nudged_turn());
+    let nudge = node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::Nudge(_)));
+    assert_eq!(
+        label_of(&mut cx, handle, card(nudge)),
+        "Lulu asked again: Announced an action, made no call"
+    );
+    click(&mut cx, handle, card(nudge));
+    assert_eq!(one_selection(&mut cx, &ws).node, nudge);
+    let sent = cx.update(|cx| {
+        ws.read(cx)
+            .pane_lines()
+            .iter()
+            .map(|row| row.text.clone())
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
+    assert!(
+        sent.contains("Make the tool call now."),
+        "what lulu sent, on its page: {sent}"
+    );
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-nudge", dark),
+    );
+}
+
+/// Two turns, and between them the model switched and the web search tool
+/// turned off: drawn after the end of the turn they followed.
+fn settings_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspace>) {
+    let mut ws = None;
+    let handle = open(cx, 1440., repo(), &mut ws);
+    let ws = ws.unwrap();
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("explain the turn reducer", cx)));
+    play(cx, handle, &ws, short_turn());
+    play(
+        cx,
+        handle,
+        &ws,
+        vec![
+            wait(2_000),
+            Beat::Events(vec![AgentEvent::ModelChanged {
+                was: "deepseek:deepseek-flash".parse().ok(),
+                is: format!("omlx:{MODEL}").parse().ok(),
+            }]),
+            wait(8_000),
+            Beat::Events(vec![AgentEvent::ToolsChanged {
+                added: Vec::new(),
+                removed: vec!["web_search".to_string()],
+                changed: Vec::new(),
+            }]),
+            wait(20_000),
+        ],
+    );
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("and the trace?", cx)));
+    play(cx, handle, &ws, updated_turn());
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    render(cx, handle);
+    (handle, ws)
+}
+
+/// The settings between two turns: `Model changed` and `Tool removed` after
+/// the first turn's end, joined to nothing, `sliders-vertical` in
+/// `chip_paste`; the model change chosen, its page saying was and is.
+pub(crate) fn settings_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = settings_session(&mut cx);
+    let (model, removed) = cx.update(|cx| {
+        let trace = ws.read(cx).conversation.trace();
+        let of = |word: &str| {
+            trace.turns[0]
+                .nodes
+                .iter()
+                .find(
+                    |node| matches!(&node.kind, NodeKind::Setting(change) if change.word() == word),
+                )
+                .expect("the change, in the turn it followed")
+                .id
+        };
+        (of("Model changed"), of("Tool removed"))
+    });
+    open_node(&mut cx, handle, &ws, 0, model);
+    assert_eq!(one_selection(&mut cx, &ws).node, model);
+    assert_eq!(
+        label_of(&mut cx, handle, card(model)),
+        "Model changed: deepseek-flash → nemotron-3.5-lightning"
+    );
+    assert_eq!(
+        label_of(&mut cx, handle, card(removed)),
+        "Tool removed: web_search"
+    );
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-settings", dark),
+    );
+}
+
+/// A turn whose third request was shed of two old tool results to fit.
+fn shed_turn() -> Vec<Beat> {
+    vec![
+        Beat::Events(vec![request(1)]),
+        wait(900),
+        Beat::Events(vec![called(1, 14_000, 96, 9_000, 420)]),
+        Beat::Events(vec![run("a", "ls -la")]),
+        wait(30),
+        Beat::Events(vec![super::boards::run_end("a")]),
+        Beat::Events(vec![request(2)]),
+        wait(1_100),
+        Beat::Events(vec![called(2, 21_000, 80, 14_000, 380)]),
+        Beat::Events(vec![run("b", "find . -name '*.html'")]),
+        wait(30),
+        Beat::Events(vec![super::boards::run_end("b")]),
+        Beat::Events(vec![AgentEvent::Shed {
+            n: 3,
+            results: 2,
+            tokens: 6_100,
+            calls: vec![
+                "Run ls -la".to_string(),
+                "Run find . -name '*.html'".to_string(),
+            ],
+        }]),
+        Beat::Events(vec![request(3)]),
+        wait(1_800),
+        Beat::Events(vec![text(
+            "This project is a résumé site: three static pages, no build step.",
+        )]),
+        wait(600),
+        Beat::Events(vec![answered(3, 29_000, 1_020, 24_000, 400)]),
+        Beat::Events(done(64_000, 1_196)),
+    ]
+}
+
+/// A shed aside on the request it was for: `Shed 2 old tool results`,
+/// `6.1k freed`, chosen, its page naming the two runs it cut.
+pub(crate) fn shed_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = trace_of(&mut cx, 1440., "explain this project", shed_turn());
+    let shed = node_of(&mut cx, &ws, |node| {
+        matches!(
+            node.kind,
+            NodeKind::Context(agent::turn::trace::ContextAside::Shed(_))
+        )
+    });
+    let aside = ("trace-aside", usize::try_from(shed.0).unwrap());
+    open_node(&mut cx, handle, &ws, 0, shed);
+    assert_eq!(one_selection(&mut cx, &ws).node, shed);
+    assert_eq!(
+        label_of(&mut cx, handle, aside),
+        "Context: Shed 2 old tool results"
+    );
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-shed", dark),
+    );
+}
+
+/// A turn that gives its calls the ids every turn gives them, `call_0` and
+/// `call_1`, the second asked about before it runs.
+fn same_ids_turn() -> Vec<Beat> {
+    vec![
+        Beat::Events(vec![request(1)]),
+        wait(500),
+        Beat::Events(vec![called(1, 9_000, 80, 6_000, 300)]),
+        Beat::Events(vec![
+            read("call_0", "src/lib.rs"),
+            run("call_1", "cargo test"),
+        ]),
+        wait(20),
+        Beat::Events(vec![read_end("call_0", 40)]),
+        Beat::Events(vec![asks_to_run(9, "call_1", "cargo test")]),
+    ]
+}
+
+/// The rest of [`same_ids_turn`] once the run is allowed.
+fn same_ids_after() -> Vec<Beat> {
+    vec![
+        wait(30),
+        Beat::Events(vec![super::boards::run_end("call_1")]),
+        Beat::Events(vec![request(2)]),
+        wait(600),
+        Beat::Events(vec![text("The tests pass.")]),
+        Beat::Events(vec![answered(2, 9_500, 20, 8_000, 300)]),
+        Beat::Events(done(18_500, 100)),
+    ]
+}
+
+/// A call is one call (trace PR 3): two turns that give their calls the
+/// same ids. A press on each turn's call, the pane's previous and next, the
+/// walk and a step opened from the conversation each land on that turn's
+/// call; the question on the second turn's run is that run's, and its wait
+/// sits on it.
+pub(crate) fn a_call_is_one_call_across_turns(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let mut ws = None;
+    let handle = open(&mut cx, 1440., repo(), &mut ws);
+    let ws = ws.unwrap();
+    for (turn, prompt) in ["test it", "test it again"].into_iter().enumerate() {
+        cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
+        play(&mut cx, handle, &ws, same_ids_turn());
+        // The question is this turn's run, and the row asked about is too.
+        cx.update(|cx| {
+            let ws = ws.read(cx);
+            let question = ws.conversation.question.as_ref().expect("asked");
+            assert_eq!(question.call_id.as_deref(), Some("call_1"));
+            let trace = ws.conversation.trace();
+            let wait = trace.turns[turn]
+                .nodes
+                .iter()
+                .find(|node| matches!(node.kind, NodeKind::Waiting { .. }))
+                .expect("the wait on the run");
+            assert_eq!(
+                wait.step,
+                Some(agent::turn::trace::StepRef::Call(
+                    agent::turn::trace::CallRef::new(turn, "call_1")
+                ))
+            );
+            assert!(
+                trace.turns[..turn].iter().all(|earlier| !earlier
+                    .nodes
+                    .iter()
+                    .any(|node| matches!(node.kind, NodeKind::Waiting { .. })
+                        && node.status == agent::turn::trace::NodeStatus::Waiting)),
+                "no earlier call waits"
+            );
+        });
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.click(("choice", 0usize), cx);
+        })
+        .unwrap();
+        render(&mut cx, handle);
+        play(&mut cx, handle, &ws, same_ids_after());
+    }
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    render(&mut cx, handle);
+    let call_in = |cx: &mut HeadlessAppContext, turn: usize, id: &str| {
+        cx.update(|cx| {
+            ws.read(cx).conversation.trace().turns[turn]
+                .nodes
+                .iter()
+                .find(|node| matches!(&node.kind, NodeKind::Tool(facts) if facts.call.id == id))
+                .expect("the call")
+                .id
+        })
+    };
+    for turn in [0, 1] {
+        // A press on the turn's own `call_0`.
+        let read = call_in(&mut cx, turn, "call_0");
+        // The rail takes the plane to the turn; a press on its read.
+        click(&mut cx, handle, ("rail-tick", turn));
+        click(&mut cx, handle, card(read));
+        assert_eq!(one_selection(&mut cx, &ws).node, read, "turn {turn}");
+        assert_eq!(pane_step(&mut cx, &ws), Some(call_key(turn, "call_0")));
+        // Next: the wait on the turn's own run, then the run.
+        click(&mut cx, handle, "pane-next");
+        let wait = one_selection(&mut cx, &ws);
+        assert_eq!(wait.turn, turn);
+        click(&mut cx, handle, "pane-next");
+        let run = call_in(&mut cx, turn, "call_1");
+        assert_eq!(one_selection(&mut cx, &ws).node, run, "turn {turn}");
+        assert_eq!(pane_step(&mut cx, &ws), Some(call_key(turn, "call_1")));
+        // Previous comes back through the wait to the read.
+        click(&mut cx, handle, "pane-previous");
+        click(&mut cx, handle, "pane-previous");
+        assert_eq!(one_selection(&mut cx, &ws).node, read);
+    }
+    // A step opened from the conversation: the first turn's run.
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Chat, cx)));
+    render(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.open_step(call_key(0, "call_1"), window, cx);
+        });
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    let first_run = call_in(&mut cx, 0, "call_1");
+    assert_eq!(one_selection(&mut cx, &ws).node, first_run);
+    assert_eq!(one_selection(&mut cx, &ws).turn, 0, "the first turn's");
+    // The walk holds each call once.
+    let walk = cx.update(|cx| ws.read(cx).conversation.trace().walk());
+    let calls: Vec<StepKey> = walk
+        .iter()
+        .map(StepKey::of_stop)
+        .filter(|key| matches!(key, StepKey::Call(_)))
+        .collect();
+    assert_eq!(
+        calls,
+        [
+            call_key(0, "call_0"),
+            call_key(0, "call_1"),
+            call_key(1, "call_0"),
+            call_key(1, "call_1")
+        ]
     );
 }

@@ -2450,20 +2450,33 @@ mod tests {
             edges: Vec::new(),
         };
         let key = |node: TraceNode| turn.stop(&node).map(|stop| StepKey::of_stop(&stop));
-        let call = StepRef::Call("c".to_string());
-        let tool = NodeKind::Tool(ToolFacts {
-            call_id: "c".to_string(),
-            family: agent::present::Step::Shell,
-            label: agent::ToolLabel {
-                verb: "Run".to_string(),
-                target: agent::model::LabelTarget::None,
-            },
-            size: String::new(),
-            waited_ms: 0,
-        });
+        let call_ref = agent::turn::trace::CallRef::new(2, "c");
+        let call = StepRef::Call(call_ref.clone());
+        let tool = |family| {
+            NodeKind::Tool(ToolFacts {
+                call: call_ref.clone(),
+                family,
+                label: agent::ToolLabel {
+                    verb: "Run".to_string(),
+                    target: agent::model::LabelTarget::None,
+                },
+                size: String::new(),
+                waited_ms: 0,
+                rewrite: None,
+                yours: true,
+            })
+        };
         assert_eq!(
-            key(node(tool, Some(call.clone()))),
-            Some(StepKey::Call("c".to_string()))
+            key(node(tool(agent::present::Step::Shell), Some(call.clone()))),
+            Some(StepKey::Call(call_ref.clone()))
+        );
+        // Your own run whose row is not in the conversation has a page.
+        assert_eq!(
+            key(node(tool(agent::present::Step::Shell), None)),
+            Some(StepKey::Node {
+                turn: 2,
+                id: NodeId(7),
+            })
         );
         assert_eq!(
             key(node(
@@ -2490,7 +2503,17 @@ mod tests {
             NodeKind::You,
             NodeKind::Fold { calls: Vec::new() },
             NodeKind::Hook,
-            NodeKind::Context,
+            NodeKind::Context(agent::turn::trace::ContextAside::Cut),
+            NodeKind::Nudge(agent::turn::trace::NudgeFacts {
+                kind: agent::NudgeKind::EmptyReply,
+                text: None,
+                calls: Vec::new(),
+            }),
+            NodeKind::Setting(agent::turn::trace::Change::Kept {
+                setting: agent::turn::trace::Setting::Mode,
+                value: "auto".to_string(),
+            }),
+            NodeKind::Unplaced(Vec::new()),
             NodeKind::Text { answer: true },
         ] {
             assert_eq!(key(node(kind, None)), page);

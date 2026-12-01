@@ -769,6 +769,7 @@ async fn forwarder_relays_an_in_turn_compaction() {
         .send(RunEvent::Compacted {
             before: 30,
             after: 2,
+            summary: None,
         })
         .await
         .expect("forwarder input is open");
@@ -783,7 +784,8 @@ async fn forwarder_relays_an_in_turn_compaction() {
         Some(AgentEvent::Compacted {
             before: 30,
             after: 2,
-            in_turn: true
+            in_turn: true,
+            summary: None,
         })
     ));
 }

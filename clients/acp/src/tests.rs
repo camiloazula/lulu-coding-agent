@@ -808,6 +808,7 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
             session_id: "thread-a".to_string(),
             name: "mode".to_string(),
             value: "bypass".to_string(),
+            was: None,
         })
         .await
         .unwrap();
@@ -1718,6 +1719,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
             before: 4,
             after: 2,
             in_turn: false,
+            summary: None,
         },
         AgentEvent::Compacting,
         AgentEvent::PromptCut {
@@ -1751,8 +1753,29 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
             session_id: "s".into(),
             name: "effort".into(),
             value: "high".into(),
+            was: None,
         },
         AgentEvent::SessionCleared,
+        AgentEvent::Nudged {
+            kind: agent::NudgeKind::EmptyReply,
+            text: Some("Your last reply was empty.".into()),
+            calls: Vec::new(),
+        },
+        AgentEvent::Shed {
+            n: 2,
+            results: 1,
+            tokens: 100,
+            calls: Vec::new(),
+        },
+        AgentEvent::ModelChanged {
+            was: None,
+            is: None,
+        },
+        AgentEvent::ToolsChanged {
+            added: vec!["bash".into()],
+            removed: Vec::new(),
+            changed: Vec::new(),
+        },
         AgentEvent::WorkingSetChanged {
             session_id: "s".into(),
             change: agent::capabilities_core::ChangeEvent {
@@ -1805,6 +1828,10 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
                 AgentEvent::SessionCleared => "SessionCleared",
                 AgentEvent::WorkingSetChanged { .. } => "WorkingSetChanged",
                 AgentEvent::ApprovalRequest { .. } => "ApprovalRequest",
+                AgentEvent::Nudged { .. } => "Nudged",
+                AgentEvent::Shed { .. } => "Shed",
+                AgentEvent::ModelChanged { .. } => "ModelChanged",
+                AgentEvent::ToolsChanged { .. } => "ToolsChanged",
             };
             (name, event)
         })
@@ -1867,6 +1894,8 @@ async fn every_event_variant_has_its_place_in_the_router() {
             "ThinkingCut",
             "ThinkingRepeat",
             "RepeatCut",
+            "Nudged",
+            "Shed",
             "ApprovalRequest",
         ]
     );
