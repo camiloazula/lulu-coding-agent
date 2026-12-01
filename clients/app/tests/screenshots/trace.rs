@@ -3817,4 +3817,18 @@ pub(crate) fn recorded_chat_board(mut cx: HeadlessAppContext, out: &Path, dark: 
         out,
         &super::golden::named("app-chat-recorded", dark),
     );
+    // Once a turn after it begins, the recorded turn folds and says its
+    // steps and its time on its row, as a turn this launch ran does.
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("and the tests?", cx)));
+    render(&mut cx, handle);
+    let folded = super::boards::rows_of(&mut cx, handle, "folded", 40);
+    assert_eq!(folded.len(), 2, "both turns folded");
+    let meta = super::boards::value_of(&mut cx, handle, ("folded", folded[1]));
+    assert!(meta.starts_with("2 steps"), "{meta}");
+    assert!(meta.contains('s'), "and its time: {meta}");
+    assert_eq!(
+        super::boards::value_of(&mut cx, handle, ("folded", folded[0])),
+        "",
+        "the turn with no record says nothing"
+    );
 }

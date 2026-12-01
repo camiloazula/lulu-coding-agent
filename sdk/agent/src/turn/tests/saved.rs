@@ -4,57 +4,34 @@
 //! reducer, gives the same turns, trace and walk; what the record does not
 //! keep by design is said not kept.
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use capabilities_core::{TraceFile, TraceLine};
 
 use super::support::{ask_bash, end_ok, request_end, start_bash, start_read, text_delta, Held};
-use crate::sent::{RequestSent, Source, Version};
-use crate::turn::trace::{NotKept, Recorded, StepRef};
+use crate::sent::{RequestSent, Source};
+use crate::turn::trace::{NotKept, RecordWriter, Recorded, StepRef};
 use crate::turn::{Block, Unstarted};
 use crate::{AgentErrorSource, AgentEvent, ModelRef, NudgeKind};
 
-/// What the session layer's recorder does when a turn ends, here by hand:
-/// the changes placed after the turn before, the versions not yet written,
-/// and the turn.
+/// The session layer's writer ([`RecordWriter`], the one its recorder
+/// uses) told of each turn as it ends, and the lines it gave.
 #[derive(Default)]
 struct Rec {
-    runs: Vec<Option<(String, u64)>>,
+    writer: RecordWriter,
     /// How many blocks each turn had when it was recorded: a notice a
     /// frontend adds between turns (a `/compact`'s) is its own, not the
     /// turn's record.
     blocks: Vec<usize>,
-    told: Option<(usize, (usize, usize))>,
-    written: HashSet<Version>,
     lines: Vec<TraceLine>,
 }
 
 impl Rec {
     fn turn_ended(&mut self, held: &Held, turn: usize, run: &str) {
-        if let Some((last, told)) = self.told {
-            let last_run = self.runs[last].clone().unwrap().0;
-            if let Some((line, now)) = held.t.record_after(last, &last_run, told) {
-                self.lines.push(line);
-                self.told = Some((last, now));
-            }
-        }
-        let runs = self.runs.clone();
-        let (line, refs, base) = held
-            .t
-            .record_turn(turn, run, &|at| runs.get(at).cloned().flatten())
-            .expect("an ended turn is recorded");
-        for version in refs {
-            if self.written.insert(version) {
-                self.lines.push(held.t.version_line(version));
-            }
-        }
-        self.lines.push(line);
-        self.runs.resize(turn + 1, None);
-        self.runs[turn] = Some((run.to_string(), base));
+        self.lines
+            .extend(self.writer.turn_lines(&held.t, turn, run));
         self.blocks.resize(turn + 1, 0);
         self.blocks[turn] = held.t.turn_view(turn).unwrap().blocks.len();
-        self.told = Some((turn, (0, 0)));
     }
 
     /// The record as a frontend reads it back: written as JSON lines and
@@ -398,24 +375,19 @@ fn a_recorded_turn_reads_back_as_it_ran() {
         format!("{:?}", live.t.sent_tail(2, 1)),
         format!("{:?}", back.t.sent_tail(2, 1))
     );
-    // Each version once.
-    let keys: Vec<_> = rec
-        .lines
-        .iter()
-        .filter_map(|line| match &line.entry {
-            capabilities_core::TraceEntry::Version { key, .. } => Some(key.clone()),
-            _ => None,
-        })
-        .collect();
-    let unique: HashSet<_> = keys.iter().collect();
-    assert_eq!(keys.len(), unique.len());
 }
 
 /// What the record does not keep by design is cut, and its page says so:
 /// a long thought's rest, long arguments, a long output, an edit's diff.
 #[test]
 fn what_a_record_does_not_keep_is_said_not_kept() {
-    let mut rec = Rec::default();
+    let mut rec = Rec {
+        writer: RecordWriter::new(capabilities_core::SessionLayout::under(
+            std::path::Path::new(".lulu/sessions"),
+            "s",
+        )),
+        ..Rec::default()
+    };
     let mut held = Held::new();
     held.begin(0, "go");
     held.on(5, &sent(1, "You are lulu.", true));
@@ -524,6 +496,15 @@ fn a_bad_record_falls_back_turn_by_turn() {
     let trace = back.t.trace();
     let saved: Vec<bool> = trace.turns.iter().map(|turn| turn.saved).collect();
     assert_eq!(saved, [false, true, true, false, false, false, false]);
+    // The turns after the ones that fell back read as they ran.
+    let live_trace = live.t.trace();
+    for at in 3..turns.len() {
+        assert_eq!(
+            format!("{:?}", live_trace.turns[at].nodes),
+            format!("{:?}", trace.turns[at].nodes),
+            "turn {at}"
+        );
+    }
     assert!(!recorded.holds("never"));
     // A turn the transcript no longer has is simply never asked for.
     assert!(recorded.holds("r1"));
@@ -657,4 +638,136 @@ fn a_record_is_small_and_a_long_session_opens_fast() {
     );
     assert_eq!(trace.turns.len(), 100);
     assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+}
+
+/// The record of the conversation of every shape, as this build writes it,
+/// checked in at `tests/golden/trace-record.jsonl`.
+fn golden_path() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/trace-record.jsonl")
+}
+
+/// The record's lines as written: a turn of every shape, its versions and
+/// what came after it. Regenerate only on purpose, with
+/// `UPDATE_GOLDEN=1 cargo test -p agent golden_record`, and read the diff:
+/// a change here changes what every saved record on disk means, so it needs
+/// a `RECORD_SCHEMA` bump, and a migration or an honest fallback (a turn of
+/// another schema reads as unrecorded) with it.
+#[test]
+fn golden_record_is_what_this_build_writes() {
+    let mut rec = Rec::default();
+    conversation(&mut rec);
+    let generated: String = rec
+        .lines
+        .iter()
+        .map(|line| serde_json::to_string(line).unwrap() + "\n")
+        .collect();
+    capabilities_core::check_golden(&golden_path(), &generated).unwrap();
+}
+
+/// The checked-in record reads back as the turns it was written from: a
+/// rename of any type a record holds (a node's status, a label's target, a
+/// stop reason) breaks this test, rather than every saved record on disk
+/// reading as unrecorded. A change here needs a `RECORD_SCHEMA` bump and a
+/// migration or an honest fallback.
+#[test]
+fn golden_record_reads_back_as_the_turns_it_was_written_from() {
+    let mut rec = Rec::default();
+    let (live, turns, end) = conversation(&mut rec);
+    let text = std::fs::read_to_string(golden_path()).unwrap();
+    let lines: Vec<TraceLine> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("each line reads"))
+        .collect();
+    let recorded = Recorded::read(&TraceFile { lines, skipped: 0 });
+    let back = replayed(&live, &turns, &recorded);
+    assert_eq!(
+        format!("{:?}", live.t.trace_at(live.at(end)).turns),
+        format!("{:?}", back.t.trace_at(back.at(end)).turns)
+    );
+}
+
+/// A record whose node ids do not hold together (a corrupted file: an id
+/// below its turn's base, or one so large the ids would wrap) is a turn
+/// with no record, never a panic.
+#[test]
+fn a_record_with_corrupted_ids_falls_back() {
+    for corrupt in [u64::MAX - 1, 0] {
+        let mut rec = Rec::default();
+        let (live, turns, _) = conversation(&mut rec);
+        for line in &mut rec.lines {
+            if let capabilities_core::TraceEntry::Turn { run, body, .. } = &mut line.entry {
+                if run == "r2" {
+                    body["log"]["end"] = serde_json::json!(corrupt);
+                }
+            }
+        }
+        let recorded = rec.read();
+        let mut back = Held::new();
+        for (at, (message, run)) in turns.iter().enumerate() {
+            let answer = live.t.turn_view(at).unwrap().answer();
+            let read =
+                back.t
+                    .replay_recorded((*message).to_string(), answer.clone(), run, &recorded);
+            assert_eq!(read, *run != "r2", "turn {run}");
+            if !read {
+                back.t.replay_saved((*message).to_string(), answer);
+            }
+        }
+        assert_eq!(back.t.trace().turns.len(), turns.len());
+    }
+}
+
+/// A turn of hundreds of calls with long results keeps a line no longer
+/// than its own ceiling, and its pages say what it did not keep.
+#[test]
+fn a_huge_turn_keeps_a_bounded_line() {
+    let mut rec = Rec::default();
+    let mut held = Held::new();
+    held.begin(0, "read everything");
+    for n in 1..=60u32 {
+        let ms = u64::from(n) * 100;
+        held.on(ms, &sent(n, "You are lulu.", true));
+        held.on(ms + 1, &request_end(n, 9_000, 120, 8_000, 300));
+        for k in 0..10 {
+            let id = format!("c{n}_{k}");
+            held.on(ms + 2, &start_read(&id, &format!("src/f{n}_{k}.rs")));
+            let result = serde_json::json!({
+                "code": "ok",
+                "data": {
+                    "lines": 900,
+                    "rows": (0..20).map(|row| format!("{row}: {}", "x".repeat(1_500))).collect::<Vec<_>>(),
+                },
+            })
+            .to_string();
+            held.on(
+                ms + 3,
+                &AgentEvent::ToolEnd {
+                    call_id: id,
+                    result,
+                },
+            );
+        }
+    }
+    held.on(10_000, &sent(61, "You are lulu.", true));
+    held.on(10_001, &text_delta("Read them all."));
+    held.on(10_002, &request_end(61, 9_000, 120, 8_000, 300));
+    held.on(10_003, &done());
+    held.on(10_004, &idle());
+    rec.turn_ended(&held, 0, "huge");
+    let turn_line = rec
+        .lines
+        .iter()
+        .find(|line| matches!(line.entry, capabilities_core::TraceEntry::Turn { .. }))
+        .unwrap();
+    let bytes = serde_json::to_string(turn_line).unwrap().len();
+    assert!(bytes <= crate::turn::trace::TURN_MAX_BYTES, "{bytes}");
+    let back = replayed(&held, &[("read everything", "huge")], &rec.read());
+    let view = back.t.turn_view(0).unwrap();
+    let steps = crate::turn::trace::steps_of(0, view.blocks.iter().copied());
+    let (_, first, _) = steps
+        .iter()
+        .find(|(_, step, _)| matches!(step, StepRef::Call(_)))
+        .unwrap();
+    assert!(back.t.not_kept(first).is_some_and(|kept| kept.output));
+    assert_eq!(view.steps, 600);
 }

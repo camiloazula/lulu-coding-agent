@@ -15,20 +15,18 @@
 //! `!cmd`, and the window's own runs (a revert, a commit), which reach the
 //! frontend's reducer alone (`docs/backlog.md`).
 
-use std::collections::HashSet;
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use capabilities_core::{SessionMemory, SessionState, TraceLine};
+use capabilities_core::{SessionLayout, SessionMemory, SessionState, TraceLine};
 use model::ToolLabel;
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::SendError;
 
 use super::events::AgentEvent;
-use crate::sent::Version;
-use crate::turn::trace::Recorded;
+use crate::turn::trace::{RecordWriter, Recorded};
 use crate::turn::{Transcript, Unstarted};
 use crate::AgentBundle;
 
@@ -135,37 +133,79 @@ impl EventSink {
         let followed = self
             .followed()
             .and_then(|f| Some((f.session.clone(), f.recorder.clone()?, f.memory.clone())));
-        if let Some((session, recorder, memory)) = followed {
-            let ends = recorder
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .observe(event, &session);
-            if let (true, Some(memory)) = (ends, memory) {
-                write(&session, &recorder, memory.as_ref()).await;
-            }
+        let Some((session, recorder, Some(memory))) = followed else {
+            return;
+        };
+        let write = recorder
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .observe(event, &session);
+        if write == Write::Nothing {
+            return;
+        }
+        // The record is written before the event goes on (a frontend that
+        // opens the session at once finds the turn), but never holds it back
+        // longer than this: a write that takes longer finishes on its own,
+        // whole or not at all.
+        let written = tokio::time::timeout(
+            WRITE_WAIT,
+            self::write(&session, &recorder, memory.as_ref(), write),
+        )
+        .await;
+        if written.is_err() {
+            tracing::warn!(session.id = %session, "the turn's trace took too long to keep; going on");
         }
     }
 }
 
-/// Write the turn `recorder` holds ended to `session`'s trace record,
-/// reading what the record already holds the first time.
-async fn write(session: &str, recorder: &Mutex<Recorder>, memory: &dyn SessionMemory) {
-    let unread = recorder
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .written
-        .is_none();
+/// How long `TurnIdle` (or a change between turns) waits for the record.
+const WRITE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// What an event asks of the record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Write {
+    Nothing,
+    /// A turn whose conversation was saved ended.
+    Turn,
+    /// Something happened after the last turn written.
+    After,
+}
+
+/// Write to `session`'s trace record what `write` asks of `recorder`,
+/// reading what the record already holds the first time a turn is written.
+async fn write(
+    session: &str,
+    recorder: &Mutex<Recorder>,
+    memory: &dyn SessionMemory,
+    write: Write,
+) {
+    let unread = write == Write::Turn
+        && !recorder
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .writer
+            .knows();
     if unread {
         let read = Recorded::read(&memory.load_trace(session).await);
         recorder
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .writer
             .know(&read);
     }
-    let lines = recorder
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .take_lines();
+    let lines = {
+        let mut recorder = recorder.lock().unwrap_or_else(PoisonError::into_inner);
+        match write {
+            Write::Turn => recorder.take_lines(),
+            Write::After => {
+                let Recorder {
+                    transcript, writer, ..
+                } = &mut *recorder;
+                writer.after_lines(transcript)
+            }
+            Write::Nothing => Vec::new(),
+        }
+    };
     if lines.is_empty() {
         return;
     }
@@ -195,7 +235,12 @@ impl EventOut for EventSink {
         let state = bundle.session_context(session_id).session_state;
         *followed = Followed {
             session: session_id.to_string(),
-            recorder: Some(Recorder::for_session(&state)),
+            recorder: Some(Recorder::for_session(
+                &state,
+                bundle
+                    .session_memory()
+                    .and_then(|memory| memory.layout(session_id)),
+            )),
             memory: bundle.session_memory(),
         };
     }
@@ -210,56 +255,46 @@ impl EventOut for EventSink {
     }
 }
 
-/// One session's turns as the session layer saw them, and what of them its
-/// trace record holds.
+/// One session's turns as the session layer saw them, and the writer that
+/// tells its trace record of them.
 pub(crate) struct Recorder {
     transcript: Transcript,
-    /// Each turn's run and lowest node id, once it is written.
-    runs: Vec<Option<(String, u64)>>,
+    writer: RecordWriter,
     /// The run of the turn that runs now, and whether its conversation was
     /// saved.
     open: Option<(String, bool)>,
-    /// The versions the record holds; `None` until it is read.
-    written: Option<HashSet<Version>>,
-    /// The last turn the record held before this launch wrote any: what
-    /// happens before this launch's first turn is placed after it.
-    before: Option<(String, u64, u64)>,
-    /// The last turn written here, and how many of the changes and asides
-    /// placed after it the record holds.
-    told: Option<(usize, (usize, usize))>,
 }
 
 impl Recorder {
     const OWNER: &'static str = "agent";
     const NAME: &'static str = "trace_recorder";
 
-    fn new() -> Self {
+    fn new(layout: Option<SessionLayout>) -> Self {
         let mut transcript = Transcript::new();
         transcript.set_taken_cap(RECORDER_BLOCKS);
         Self {
             transcript,
-            runs: Vec::new(),
+            writer: RecordWriter::new(layout),
             open: None,
-            written: None,
-            before: None,
-            told: None,
         }
     }
 
-    /// The recorder of the session whose state is `state`.
-    pub(crate) fn for_session(state: &SessionState) -> Arc<Mutex<Self>> {
-        state.get_or_insert_with(Self::OWNER, Self::NAME, || Mutex::new(Self::new()))
+    /// The recorder of the session whose state is `state`, its spills laid
+    /// out as `layout`.
+    pub(crate) fn for_session(
+        state: &SessionState,
+        layout: Option<SessionLayout>,
+    ) -> Arc<Mutex<Self>> {
+        state.get_or_insert_with(Self::OWNER, Self::NAME, || Mutex::new(Self::new(layout)))
     }
 
     fn begin(&mut self, run: &str, message: bool) {
         self.transcript.begin_recorded(message, Instant::now());
-        self.runs.push(None);
         self.open = Some((run.to_string(), false));
     }
 
-    /// Fold `event` in; whether it ends a turn whose record is to be
-    /// written now.
-    fn observe(&mut self, event: &AgentEvent, session: &str) -> bool {
+    /// Fold `event` in; what it asks of the record now.
+    fn observe(&mut self, event: &AgentEvent, session: &str) -> Write {
         self.transcript.follow(Some(session), None);
         if let (AgentEvent::SessionSaved { session_id }, Some((_, saved))) = (event, &mut self.open)
         {
@@ -269,62 +304,40 @@ impl Recorder {
         for block in self.transcript.take_pending() {
             self.transcript.mark_taken(block);
         }
-        if !matches!(event, AgentEvent::TurnIdle) {
-            return false;
+        if matches!(event, AgentEvent::TurnIdle) {
+            // A turn whose conversation was not saved keeps no record: the
+            // transcript has no turn to show it under.
+            if self.open.as_ref().is_some_and(|(_, saved)| *saved) {
+                return Write::Turn;
+            }
+            self.open = None;
+            return Write::Nothing;
         }
-        // A turn whose conversation was not saved keeps no record: the
-        // transcript has no turn to show it under.
-        if self.open.as_ref().is_some_and(|(_, saved)| *saved) {
-            return true;
+        // A change between turns is written as it happens, after the turn
+        // it followed, so a session closed next keeps it.
+        let between = self.open.is_none()
+            && self.writer.has_written()
+            && matches!(
+                event,
+                AgentEvent::ModelChanged { .. }
+                    | AgentEvent::ToolsChanged { .. }
+                    | AgentEvent::SessionSettingChanged { .. }
+                    | AgentEvent::SessionSettingKept { .. }
+                    | AgentEvent::Compacted { .. }
+            );
+        if between {
+            Write::After
+        } else {
+            Write::Nothing
         }
-        self.open = None;
-        false
     }
 
-    /// What the record already holds: its versions, and its last turn.
-    fn know(&mut self, read: &Recorded) {
-        self.written = Some(read.version_keys().collect());
-        self.before = read.last_turn();
-    }
-
-    /// The lines of the turn that just ended: what happened after the turn
-    /// before it, the versions it refers to that the record does not hold,
-    /// and the turn.
+    /// The lines of the turn that just ended.
     fn take_lines(&mut self) -> Vec<TraceLine> {
         let Some((run, _)) = self.open.take() else {
             return Vec::new();
         };
         let turn = self.transcript.turn_count().saturating_sub(1);
-        let mut lines = Vec::new();
-        if let Some(before) = self.before.take() {
-            lines.extend(self.transcript.record_before(turn, &before));
-        }
-        if let Some((last, told)) = self.told {
-            if let Some((run, _)) = self.runs.get(last).cloned().flatten() {
-                if let Some((line, now)) = self.transcript.record_after(last, &run, told) {
-                    lines.push(line);
-                    self.told = Some((last, now));
-                }
-            }
-        }
-        let runs = self.runs.clone();
-        let Some((line, refs, base)) = self
-            .transcript
-            .record_turn(turn, &run, &|at| runs.get(at).cloned().flatten())
-        else {
-            return lines;
-        };
-        let written = self.written.get_or_insert_with(HashSet::new);
-        for version in refs {
-            if written.insert(version) {
-                lines.push(self.transcript.version_line(version));
-            }
-        }
-        lines.push(line);
-        if let Some(slot) = self.runs.get_mut(turn) {
-            *slot = Some((run, base));
-        }
-        self.told = Some((turn, (0, 0)));
-        lines
+        self.writer.turn_lines(&self.transcript, turn, &run)
     }
 }

@@ -1345,6 +1345,10 @@ async fn a_trace_record_is_archived_and_deleted_with_its_session() {
     assert_eq!(memory.load_trace(&id).await.lines.len(), 1);
     assert!(memory.delete_session(&id).await.unwrap());
     assert!(!path.exists());
+    assert!(
+        !home.path().join(format!("{id}.trace.lock")).exists(),
+        "the record's lock goes with it"
+    );
     assert!(memory.load_trace(&id).await.lines.is_empty());
 
     // An orphan record (its session deleted under it) goes with the prune

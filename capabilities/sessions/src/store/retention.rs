@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::{
-    archive_file_path_in, is_valid_session_id, pin_file_path_in, title_file_path_in,
-    trace_file_path_in, RemovedTranscript, SessionLocation,
+    archive_file_path_in, is_trace_leftover, is_valid_session_id, pin_file_path_in,
+    title_file_path_in, trace_file_path_in, trace_lock_path_in, RemovedTranscript, SessionLocation,
 };
 
 /// Last-modified time of a directory entry, or the epoch when it can't be
@@ -45,6 +45,7 @@ pub(super) async fn delete_session_record(
             archive_file_path_in(dir, expected_id),
             pin_file_path_in(dir, expected_id),
             trace_file_path_in(dir, expected_id),
+            trace_lock_path_in(dir, expected_id),
         ];
         for beside in beside.into_iter().flatten() {
             let _ = tokio::fs::remove_file(beside).await;
@@ -121,6 +122,7 @@ pub(super) async fn prune_sessions(dir: &Path) -> Vec<RemovedTranscript> {
     let mut count = 0usize;
     let mut transcripts = std::collections::HashSet::new();
     let mut names = Vec::new();
+    let mut leftovers = Vec::new();
     while let Ok(Some(entry)) = entries.next_entry().await {
         let name = entry.file_name();
         let name = name.to_string_lossy();
@@ -133,12 +135,21 @@ pub(super) async fn prune_sessions(dir: &Path) -> Vec<RemovedTranscript> {
             || name.ends_with(".trace")
         {
             names.push(entry.path());
+        } else if let Some(id) = is_trace_leftover(&name) {
+            // A trace record's lock, or a rewrite's file a crash left: gone
+            // with its session.
+            leftovers.push((id.to_string(), entry.path()));
         } else if is_reservation_sidecar(&name) {
             remove_if_stale_reservation(&entry).await;
         }
     }
     // A name, a mark, a pin or a trace record on a session whose transcript is gone (a delete
     // raced the naming) goes too: none outlives its session.
+    for (id, path) in leftovers {
+        if !transcripts.contains(&id) {
+            let _ = tokio::fs::remove_file(path).await;
+        }
+    }
     for path in names {
         let orphan = path
             .file_stem()

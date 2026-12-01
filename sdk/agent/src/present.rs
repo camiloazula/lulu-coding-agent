@@ -1125,7 +1125,7 @@ pub const SAVED_KEEPS: &str = "The steps of earlier turns are not shown here.";
 /// of what they did (saved before the record was kept, or let go past its
 /// bound): they are your messages and the answers alone.
 pub const UNRECORDED: &str =
-    "Saved without a record of their steps: these turns show your messages and the answers only.";
+    "Saved without a record of the steps: only what you said and what lulu answered.";
 
 /// What a step's page says of a turn read back from its record where the
 /// record did not keep the rest of a text: a saved turn keeps the first

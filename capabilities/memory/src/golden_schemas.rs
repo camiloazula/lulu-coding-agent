@@ -7,7 +7,9 @@
 //! It also holds the envelope of a line of a session's trace record
 //! (`capabilities_core::TraceLine`), which memory writes beside the transcript:
 //! a change to what is on disk shows in the diff too. What a turn's body holds
-//! is the agent's, and its own snapshot is in `sdk/agent`.
+//! is the agent's: a checked-in record pins it
+//! (`sdk/agent/tests/golden/trace-record.jsonl`, written and read back by the
+//! agent's tests).
 
 use std::path::PathBuf;
 

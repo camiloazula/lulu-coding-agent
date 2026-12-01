@@ -255,7 +255,8 @@ approval's answer settles it as a frontend's does
 (`Transcript::answer_question`, which `question::Prompt::settle` uses), and a
 saved turn's line is written through the memory capability before its
 `TurnIdle` goes out. The events reach a frontend in the same order and at the
-same time. Your own `!cmd` and the window's own runs never reach the session
+same time, except `TurnIdle` (and a change between turns, written as it
+happens), which waits for the line, never longer than two seconds. Your own `!cmd` and the window's own runs never reach the session
 layer, so they are not in it.
 
 No frontend draws a turn from the journal or from spilled output. The app

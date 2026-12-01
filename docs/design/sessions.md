@@ -225,12 +225,19 @@ memory's in `capabilities/memory/tests/golden/memory.json`):
 - `{"v":1,"kind":"turn","run":…,"refs":[…],"body":…}`: one turn, by the
   `run_id` its messages carry, with the versions it refers to.
 - `{"v":1,"kind":"after","run":…,"body":…}`: a change to the session or a
-  compaction that came after the turn and before the next, written when the
-  next turn ends.
+  compaction that came after the turn and before the next, written as it
+  happens. What changed before a resumed launch's first turn is written
+  as such a line of the record's last turn when that first turn ends, its
+  node ids marked as another launch's (`foreign`), so it takes new ones
+  when read back.
 
 Memory never reads a body. A turn's body is the agent's
-(`agent::turn::trace::RECORD_SCHEMA` 1, pinned by the agent's round-trip
-tests): the wall time the turn began (milliseconds since the epoch), how long
+(`agent::turn::trace::RECORD_SCHEMA` 1, pinned by a checked-in record,
+`sdk/agent/tests/golden/trace-record.jsonl`: one test fails when a line
+this build writes differs from it, another when it no longer reads back as
+the turns it was written from, so a renamed type cannot turn every saved
+record into an unrecorded one unseen; changing it needs a `RECORD_SCHEMA`
+bump and a migration or an honest fallback): the wall time the turn began (milliseconds since the epoch), how long
 it took, whether it opened with your message, the turns it refers to, its
 blocks (bounded) and the trace's log, with times in milliseconds from the
 turn's start, and the lines each edit added and removed. The log holds the
@@ -255,12 +262,21 @@ be placed.
   failed call's partial output.
 - Per session the record holds at most 2 MiB and 100 turns
   (`TRACE_MAX_BYTES`, `TRACE_MAX_TURNS`). Past either it is rewritten with the
-  newest turns, down to 75 % of the bound, and the versions and `after` lines
-  they need; a turn the transcript no longer holds (compacted away, edited)
-  goes then too.
+  newest turns, down to 75 % of the bound counting every line it keeps (the
+  turns, the versions they need and their `after` lines); a turn the
+  transcript no longer holds (compacted away, edited) goes then too, and a
+  transcript that cannot be read holds every run, so the bound still holds.
+  The newest turn is always kept: a record is never cut to nothing, and its
+  versions go first when it alone is past the bound.
+- One turn's line keeps at most 512 KiB (`TURN_MAX_BYTES`): a turn of
+  hundreds of calls keeps less, in stages (each result as its row reads it,
+  then what each request was sent and each text past its first line, then
+  the calls' arguments), and its pages say what was not kept.
 
 **Scrubbed.** Memory redacts every string of every line on its way to disk
-(`redaction::scrub_text`), a tool's description and schema included.
+(`redaction::scrub_text`), a tool's description and schema included. A text
+the record cuts is redacted before it is cut, so a secret the cut would
+split is never half kept.
 
 **Who writes it.** The session layer. Every event it sends a frontend passes
 an `EventSink` that folds it into a reducer of its own for the session (a
@@ -272,7 +288,15 @@ failed), its line is written before its `TurnIdle` goes out, so a frontend
 that opens the session next finds it. A turn not saved (no session id, no
 memory) keeps none. A crash mid-turn writes no line; a line cut short is
 passed over, and the next write starts on a line of its own. The events
-reach a frontend in the same order and at the same time as without it.
+reach a frontend in the same order and at the same time as without it,
+except `TurnIdle` (and a change between turns), which waits for its line to
+be written, never longer than two seconds: past that it goes on, and the
+write finishes on its own, whole or not at all. Every write takes
+`<id>.trace.lock`, so two processes on one session (the terminal and the
+app) never lose a line between one's read and the other's rewrite; a
+version the record holds is not written again, whoever wrote it, and one a
+trim let go is written again when a turn refers to it. A link in the
+record's place is not followed.
 
 **Not recorded.** Your own `!cmd`, and the window's own runs (a revert or a
 commit from the Changes tab, `Transcript::window_run`), reach only the app's
@@ -301,8 +325,8 @@ or garbage never stops a session from opening.
   turn is drawn as it ran: Chat folds it to `N steps · time` and unfolds it
   into its step rows, and the Trace view draws its nodes. Over each run of
   saved turns with no record it says once `present::UNRECORDED` (`Saved
-  without a record of their steps: these turns show your messages and the
-  answers only.`): in Chat a row before the run (`Place::Saved`), in the Trace
+  without a record of the steps: only what you said and what lulu
+  answered.`): in Chat a row before the run (`Place::Saved`), in the Trace
   view one quiet row (`Plane::notices`). The Changes tab lists the files of
   the io record, as for any session.
 - The TUI shows no earlier turns on `/resume` or `lulu --session <id>` (the

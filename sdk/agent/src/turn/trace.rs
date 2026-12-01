@@ -83,7 +83,9 @@ pub use sent::{
 };
 
 pub(in crate::turn) use saved::Restored;
-pub use saved::{NotKept, Recorded, ARGS_BYTES, PIECE_BYTES, RECORD_SCHEMA};
+pub use saved::{
+    NotKept, RecordWriter, Recorded, ARGS_BYTES, PIECE_BYTES, RECORD_SCHEMA, TURN_MAX_BYTES,
+};
 pub use summary::{Standing, TurnSummary};
 pub use walk::{stop_place, Opens, Stop};
 
