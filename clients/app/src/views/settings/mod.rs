@@ -570,11 +570,6 @@ impl SettingsSheet {
                     this.create_named(cx);
                     return;
                 }
-                // `enter` in its Folder field adds the folder.
-                if key == skills::FOLDER_KEY && matches!(event, InputEvent::PressEnter { .. }) {
-                    this.add_folder_typed(cx);
-                    return;
-                }
                 // `enter` in the Plugins page's Add box installs, in its New
                 // box makes the plugin.
                 if matches!(event, InputEvent::PressEnter { .. }) {
