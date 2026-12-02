@@ -747,52 +747,9 @@ mod tests {
             .unwrap();
     }
 
-    /// Quitting ends a folder's MCP servers even when no agent is left to do
-    /// it (every session was closed): a browser plugin's server, and the
-    /// Chrome it started, do not outlive the app.
-    #[test]
-    fn quitting_with_no_agent_left_still_ends_the_mcp_servers() {
-        let bridge = crate::bridge::Bridge::new().unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let storage = StorageDirs::at(dir.path());
-        let config = config_at(dir.path());
-        let saver = Arc::new(Saver::new(
-            config.clone(),
-            config,
-            agent::config_writer::ConfigWriter::new(dir.path().join("saved.yaml")),
-        ));
-        let file = dir.path().join("mcp.yaml");
-        std::fs::write(
-            &file,
-            "capabilities:\n  mcp:\n    configurations:\n      servers:\n        \
-             gateway: {transport: http, url: 'http://127.0.0.1:1'}\n",
-        )
-        .unwrap();
-        let with_server = agent::config::load_config_files(&file, None).unwrap();
-        let mcp = capability_mcp::register();
-        let configured = Arc::clone(&mcp);
-        bridge
-            .block_on_for(Duration::from_mins(1), async move {
-                configured.configure(&with_server);
-            })
-            .unwrap();
-        assert_eq!(mcp.server_statuses().len(), 1, "the server is configured");
-        let fleet = Fleet::new(
-            Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
-            Arc::clone(&mcp),
-            saver,
-            storage,
-            dir.path(),
-        );
-        assert_eq!(fleet.running(), 0);
-        bridge
-            .block_on_for(
-                Duration::from_mins(1),
-                async move { fleet.shutdown().await },
-            )
-            .unwrap();
-        assert!(mcp.server_statuses().is_empty(), "the servers were ended");
-    }
+    // Quitting with no agent left still ends the MCP servers: that test is
+    // `tests/fleet_quit.rs`, a program of its own, since the servers come
+    // from the global config of a Lulu home it has to pick first.
 
     /// A second folder runs on its own project config, said once in the TUI's
     /// words; another folder, and the first, are untouched; forgetting the
