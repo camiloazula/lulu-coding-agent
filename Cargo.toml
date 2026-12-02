@@ -236,6 +236,11 @@ sha2          = { version = "0.11" }
 # matcher. The `ignore` walker (gitignore-respecting tree) lives in capability-io.
 grep-searcher = { version = "0.1" }
 grep-regex    = { version = "0.1" }
+# The session index (`sessions`, docs/design/sessions.md "The index"), with
+# SQLite compiled in (`bundled`), so no system library is asked for. Only
+# `bundled`: never `bundled-sqlcipher` (it pulls in OpenSSL, which deny.toml
+# bans) nor `buildtime_bindgen`; the default `cache` is not used.
+rusqlite      = { version = "0.43", default-features = false, features = ["bundled"] }
 
 # Libraries are compiled optimised in development builds (`cargo build`,
 # `cargo test`, `just verify`'s coverage build); our own crates are not, so they

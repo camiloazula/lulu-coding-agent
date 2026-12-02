@@ -1,51 +1,28 @@
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
-use serde::de::IgnoredAny;
-
+use super::index::Off;
 use super::lock::{lock_file_id, lock_path_in, probe, try_take, Probe};
+use super::scan::scan_logs;
+use super::summary;
 use super::{
-    is_trace_leftover, is_valid_session_id, log, log_path_in, trace_file_path_in,
-    trace_lock_path_in, RemovedTranscript,
+    is_trace_leftover, is_valid_session_id, log, log_path_in, recorded_cwd, trace_file_path_in,
+    trace_lock_path_in, RemovedTranscript, SessionStore,
 };
-
-/// Last-modified time of a directory entry, or the epoch when it can't be
-/// read — used to rank sessions by recency (most recent first).
-async fn entry_mtime(entry: &tokio::fs::DirEntry) -> SystemTime {
-    entry
-        .metadata()
-        .await
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .unwrap_or(SystemTime::UNIX_EPOCH)
-}
 
 /// Most recent sessions kept on disk. Older logs are pruned after a save so a
 /// long-lived install doesn't accumulate session logs without bound.
 const MAX_SESSIONS: usize = 500;
 
 /// Remove one session's log and the files beside it (its trace record and
-/// its lock, when `with_lock` and the caller holds it), and report the
-/// workspace root it last saved from. The root is reported only when the log names the id it is
-/// stored under, so a caller never removes another session's workspace state.
+/// its lock, when `with_lock` and the caller holds it), and report it with
+/// `cwd`, the workspace root it last saved from as the caller read it from
+/// the log ([`recorded_cwd`]).
 pub(super) async fn delete_session_record(
     path: &Path,
     expected_id: &str,
+    cwd: Option<String>,
     with_lock: bool,
 ) -> std::io::Result<Option<RemovedTranscript>> {
-    let cwd = tokio::fs::read(path)
-        .await
-        .ok()
-        .map(|bytes| log::replay::<IgnoredAny>(expected_id, &String::from_utf8_lossy(&bytes)))
-        .filter(|replayed| {
-            replayed
-                .head
-                .as_ref()
-                .is_some_and(|head| head.id == expected_id)
-        })
-        .map(|replayed| replayed.cwd)
-        .filter(|cwd| !cwd.is_empty());
-
     match tokio::fs::remove_file(path).await {
         Ok(()) => {}
         // Another delete took it first.
@@ -73,24 +50,24 @@ pub(super) async fn delete_session_record(
     }))
 }
 
-/// Collect `.jsonl` session logs under `dir` as `(path, mtime)`, newest
-/// first. Empty on an unreadable directory. A log's modified time is at or
-/// after its last save (naming, archiving and pinning append too, so it may be
-/// later): the list ranks by the save itself and uses this order only to stop
-/// reading early, and the prune ranks by it.
-pub(super) async fn scan_sessions_by_mtime(dir: &Path) -> Vec<(PathBuf, SystemTime)> {
-    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
-        return Vec::new();
-    };
-    let mut files: Vec<(PathBuf, SystemTime)> = Vec::new();
-    while let Ok(Some(entry)) = entries.next_entry().await {
-        let path = entry.path();
-        if path.extension().is_some_and(|e| e == "jsonl") {
-            files.push((path, entry_mtime(&entry).await));
-        }
-    }
-    files.sort_by_key(|f| std::cmp::Reverse(f.1));
-    files
+/// The ids of the logs past the newest `keep` without the index: each log
+/// replayed, in the index's order ([`summary::list_order`]); one that cannot
+/// be read is not ranked.
+fn ranked_replaying(dir: &Path, keep: usize) -> Vec<String> {
+    let mut ranked: Vec<(Option<i64>, String, String)> = scan_logs(dir)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|log| {
+            let summary = summary::summarize_path(&log.path)?;
+            Some((
+                summary::saved_ns(summary.saved_at.as_deref()),
+                summary::head_id(&summary).to_string(),
+                log.id,
+            ))
+        })
+        .collect();
+    ranked.sort_by(|a, b| summary::list_order((a.0, &a.1, &a.2), (b.0, &b.1, &b.2)));
+    ranked.into_iter().skip(keep).map(|(_, _, id)| id).collect()
 }
 
 /// Remove the writer lock file `path` of the session whose log is `log` when
@@ -119,9 +96,15 @@ fn rewrite_leftover(name: &str) -> Option<&str> {
 }
 
 /// Delete the session whose log is `path`, unless it is pinned or its writer
-/// lock is held (by another process, or by this one's memory).
-async fn prune_one(dir: &Path, path: &Path, session_id: &str) -> Option<RemovedTranscript> {
-    let lock = lock_path_in(dir, session_id).ok()?;
+/// lock is held (by another process, or by this one's memory). The pin is
+/// read again once the lock is probed, from that one log brought up to date
+/// in the index, and so is the workspace root reported.
+async fn prune_one(
+    store: &SessionStore,
+    path: &Path,
+    session_id: &str,
+) -> Option<RemovedTranscript> {
+    let lock = lock_path_in(&store.dir, session_id).ok()?;
     // Probed without making a lock file: a session nobody ever locked has
     // none, and the prune leaves none behind.
     let held = match tokio::task::spawn_blocking(move || probe(&lock))
@@ -133,31 +116,36 @@ async fn prune_one(dir: &Path, path: &Path, session_id: &str) -> Option<RemovedT
         Probe::NoFile => None,
         Probe::Taken(file) => Some(file),
     };
-    let pinned = tokio::fs::read(path)
-        .await
-        .ok()
-        .map(|bytes| log::replay::<IgnoredAny>(session_id, &String::from_utf8_lossy(&bytes)))
-        .is_some_and(|replayed| replayed.pinned.is_some());
-    if pinned {
+    let summary = store.summary(session_id).await;
+    if summary
+        .as_ref()
+        .is_some_and(|summary| summary.pinned_now().is_some())
+    {
         return None;
     }
-    let removed = delete_session_record(path, session_id, held.is_some())
+    let cwd = recorded_cwd(summary, session_id);
+    let removed = delete_session_record(path, session_id, cwd, held.is_some())
         .await
         .ok()
         .flatten();
+    if removed.is_some() {
+        store.forget(session_id).await;
+    }
     drop(held);
     removed
 }
 
-/// Best-effort: keep only the newest [`MAX_SESSIONS`] logs and report the
-/// ones removed; sweep the trace records whose log is gone and the lock files
-/// with no log that nobody holds. Errors (unreadable dir, racing deletes) are
-/// skipped — pruning must never fail a save.
-pub(super) async fn prune_sessions(dir: &Path) -> Vec<RemovedTranscript> {
-    // Cheap gate first: count `.jsonl` entries WITHOUT stat-ing each for mtime
-    // or sorting. Pruning only happens past MAX_SESSIONS, so on the common path
-    // (every save under the cap) this skips the per-file `metadata()` stat
-    // storm and the sort that `scan_sessions_by_mtime` performs.
+/// Best-effort: keep only the newest [`MAX_SESSIONS`] logs (by their last
+/// save, as the list orders them) and report the ones removed; sweep the
+/// trace records whose log is gone and the lock files with no log that
+/// nobody holds. The index's files are never touched. Errors (unreadable
+/// dir, racing deletes) are skipped — pruning must never fail a save.
+pub(super) async fn prune_sessions(store: &SessionStore) -> Vec<RemovedTranscript> {
+    let dir = store.dir.as_path();
+    // Cheap gate first: count `.jsonl` entries WITHOUT stat-ing each or
+    // ranking them. Pruning only happens past MAX_SESSIONS, so on the common
+    // path (every save under the cap) this skips the per-file stat and the
+    // index's sync that ranking needs.
     let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
         return Vec::new();
     };
@@ -239,19 +227,25 @@ pub(super) async fn prune_sessions(dir: &Path) -> Vec<RemovedTranscript> {
         return Vec::new();
     }
 
-    // Over cap → now pay for the ranked scan and delete the oldest. A pinned
-    // session is kept whatever its age: the pin says it matters; and so is one
-    // a writer holds.
+    // Over cap → now pay for the ranking and delete the oldest saves: from
+    // the index brought up to the logs, else by replaying them. A pinned
+    // session is kept whatever its age: the pin says it matters; and so is
+    // one a writer holds.
+    let ranking = store.clone();
+    let ranked = tokio::task::spawn_blocking(move || {
+        ranking
+            .index
+            .ranked_past(MAX_SESSIONS)
+            .unwrap_or_else(|Off| ranked_replaying(&ranking.dir, MAX_SESSIONS))
+    })
+    .await
+    .unwrap_or_default();
     let mut removed = Vec::new();
-    let files = scan_sessions_by_mtime(dir).await;
-    for (path, _) in files.into_iter().skip(MAX_SESSIONS) {
-        let Some(session_id) = path.file_stem().and_then(|stem| stem.to_str()) else {
+    for session_id in ranked {
+        let Ok(path) = log_path_in(dir, &session_id) else {
             continue;
         };
-        if !is_valid_session_id(session_id) || log_path_in(dir, session_id).is_err() {
-            continue;
-        }
-        if let Some(record) = prune_one(dir, &path, session_id).await {
+        if let Some(record) = prune_one(store, &path, &session_id).await {
             removed.push(record);
         }
     }

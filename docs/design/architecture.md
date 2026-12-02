@@ -96,7 +96,8 @@ The seam to understand first is **agent -> capabilities**.
   - `present` and `text` - every sentence a client says, and the width and
     label helpers they share.
 - `sessions` - `capability-memory`'s file backend: each session's append-only
-  log and writer lock; nothing else may use it.
+  log and writer lock, and the SQLite index of the logs that lists read
+  (rebuilt from the logs, never the truth); nothing else may use it.
 - `capabilities-core` - the `Capability` trait, lifecycle hooks, `Slot`
   exclusivity, `CapabilityContext`, `LiveSetting`, and the `Registry` (per
   agent, never global). It must not depend on `agent`. A frontend reaches a

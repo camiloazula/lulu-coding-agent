@@ -12,8 +12,9 @@ kept in two places:
 
 - **The home store** (`~/.lulu/sessions`) holds the session's log,
   `<id>.jsonl`, its writer lock `<id>.lock` and its trace record `<id>.trace`,
-  each owner-only ([how a session is stored](#how-a-session-is-stored)). What
-  a window draws as fact is here.
+  each owner-only ([how a session is stored](#how-a-session-is-stored)), and
+  the index of every log, `index.sqlite` ([the index](#the-index)). What a
+  window draws as fact is here.
 - **The workspace folder** (`<workspace>/.lulu/sessions/<id>/`, the
   `SessionLayout`) holds the session's spills, artifacts, the events journal,
   the changes record and images. The session's own tools can write there, so
@@ -97,8 +98,8 @@ a writer lock per thread) keep theirs.
   for now: elsewhere a log is not compacted yet.
 - **The list's order is the last `messages` or `history` record's time**, not
   the file's modified time: naming, archiving and pinning append a line but
-  move nothing in the list. Until the SQLite index lands, listing (and the
-  pinned list) replays the logs.
+  move nothing in the list. Listing, the pinned list, a session's meta and the
+  prune read [the index](#the-index), never every log.
 - **A pin's place is the time it was pinned** (milliseconds since the epoch;
   one process places each pin after its last, so pins made one after another
   keep their order), so pinning needs no read of the other sessions and two
@@ -123,6 +124,97 @@ a writer lock per thread) keep theirs.
 - **Sessions saved as `<id>.json` are not read.** Nothing is released, so the
   old store is not imported: its files are left where they are and can be
   deleted by hand.
+
+### The index
+
+`index.sqlite`, beside the logs in the home store, holds what a list row says
+about each log, so that listing, the pinned list, a session's meta and the
+prune need not replay every log. It is an index and never the truth: every row
+is rebuilt from its log, and lulu works the same without it (the `sessions`
+crate's `store/index.rs`; Codex keeps its SQLite index of its rollouts the same
+way). SQLite is compiled into lulu (`rusqlite`, `bundled`).
+
+- **What a row holds.** One row a log, keyed by the id it is stored under: the
+  id its `session` record names (a log with none has a row and is never
+  listed), its `cwd`, `model` and when it was made, when it was last saved (as
+  written, and in nanoseconds for ordering, empty when the time does not
+  read), one character a message (`u` a user message, `-` any other, so a
+  `messages` record from `from` drops what it replaces and the turn count and
+  first-line title still come out right), the first user message's title and
+  the name given, the archive mark and the pin as the records leave them.
+  With it, which bytes of which file the row covers: the log's length,
+  modified time, device and inode, when the log was read for the row, the
+  offset after the last whole line read (`indexed_to`), the at most 64 bytes
+  before that offset (the tail fence) and the log's first 64 bytes, its
+  `session` record's id and time (the head fence). `PRAGMA user_version` is
+  the schema's version, 1. There is no full-text search yet
+  ([backlog](../backlog.md), "Search over what sessions said").
+- **One fold.** A row is the log folded line by line by the same code a
+  replay runs (`log::Fold`, `store/summary.rs`), stopped at the last whole
+  line and taken up from the row's state when the log grows; a last line with
+  no newline is read only once it reads as a whole record (a writer never
+  adds to a line, so one that reads is whole; one that does not may be an
+  append still being written). So the index and a replay never disagree, and
+  a test holds them to it over every shape of log, against the store's own
+  replay and a plain replay of every message.
+- **Kept up with the logs.** Before a list, the pinned list or the prune
+  answers, one `read_dir` and a stat of each log are compared with the rows.
+  A log the same as its row (length, inode and modified time) is skipped,
+  unless its modified time is within two seconds of when its row read it (a
+  file system's clock may be that coarse, so a change of the same length
+  would not show: git's racy rule). One that grew, or such a fresh one at
+  the same length, still the same file, whose head and tail fences still
+  hold is read only from `indexed_to` (for a fresh one, often nothing), so a
+  save followed by lists never replays the log. Its row is written again
+  with the new read time, unless the read found nothing new and that time
+  would leave the row as fresh: then the row keeps its old read time and the
+  next sync reads its tail again, so lists after a save, once its row is
+  written, write nothing until the two seconds pass, and then once. One that
+  shrank, changed without growing since a row that could be trusted (an
+  append always grows a log, so it was written over), is another file (a
+  compacting rewrite) or whose fences no longer hold (a log written over, or
+  made again under its id) is replayed whole. A row with no log is dropped
+  and a log with no row replayed whole. A session's meta brings its one log
+  up to date the same way; a delete drops the row. Logs are read outside any
+  transaction, and what changed is written in one (`BEGIN IMMEDIATE`,
+  waiting up to two seconds for another process's write); a sync with
+  nothing to write begins none.
+- **A save never waits on it.** After its append, a save, a name, an archive
+  mark or a pin brings its one row up to date only if the index is open and
+  free: when it is not open yet (a save never opens it: opening, checking and
+  preparing it are a list's, the pinned list's, a meta's or the prune's
+  work), another use in the process holds it (a list rebuilding it) or
+  another process is writing it, the row is left, and the next sync finds
+  the log grown.
+- **When it fails, the logs answer.** It is opened at the first list, never
+  through a link, the file made owner-only first (an existing one, with its
+  `-wal`, `-shm` and `-journal`, loses any group or other permission), in WAL
+  mode with `synchronous = NORMAL`, or with the rollback journal where WAL
+  cannot be held (a network home). An index of an older version, or of this
+  version whose table, columns or indexes are not the ones this build makes,
+  is dropped and made again in one transaction; one of a newer version is
+  left untouched. A file that is not a sound database (`quick_check`, or
+  SQLite saying it is corrupt) is renamed `index.sqlite.corrupt-<time>`
+  (with its `-wal`, `-shm` and `-journal`), only while the file at the path
+  is still the one found damaged (another process may have replaced it
+  already); older sets put aside are deleted, keeping the one just made and
+  the newest there, and a new index is built. An index file moved or removed
+  while it is open (SQLite's `READONLY_DBMOVED`, or a stat of the path) is
+  closed and a new one opened. An index of a newer version, or one that can
+  never be written here (a read-only file or file system, no permission), is
+  off for the rest of the process: every call replays the logs, and none
+  tries it again. One that cannot be opened (a directory in its place, no
+  file handle left) is left alone for a minute, then tried again. Any other
+  failure makes that call replay the logs, and the index is opened again at
+  the next use. Replaying without the index reads every log: a modified time
+  says nothing sure about a log's last save. The index only warns (once,
+  until it works again): a save never fails because of it.
+- **The prune ranks by the last save**, as the list does, past the 500
+  newest (`LIMIT -1 OFFSET 500`), not by modified time; it counts the logs
+  first, so under the cap it neither stats them nor touches the index. Once a
+  session's lock is probed, its pin is read again from its one log, and the
+  workspace folder reported with it is the row's `cwd`. The index's files are
+  never pruned.
 
 ### One agent writes a session
 

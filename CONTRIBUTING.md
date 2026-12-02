@@ -138,8 +138,8 @@ a folder or a file, the alert sound, the icon's count) has an answer for each
 of the three platforms in `clients/app/src/platform.rs`, and its unit tests
 read all three on any host, but nothing on Linux or Windows has been run. A
 `cargo check -p lulu-app` for either target from a Mac stops in the
-dependencies' C build scripts (`aws-lc-sys` and the tree-sitter grammars need a
-cross C compiler; on Windows `gpui-pre`'s `build.rs` also needs `llvm-rc`),
+dependencies' C build scripts (`aws-lc-sys`, `libsqlite3-sys` and the
+tree-sitter grammars need a cross C compiler; on Windows `gpui-pre`'s `build.rs` also needs `llvm-rc`),
 before the app's own code. The OS sandbox's Windows path is the one piece of
 Windows lulu does build and test here, as Rust: `just no-sandbox` compiles it
 with `--cfg lulu_no_sandbox` on the Mac ([docs/design/sandbox.md](docs/design/sandbox.md)),

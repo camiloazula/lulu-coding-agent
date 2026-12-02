@@ -979,3 +979,5 @@ async fn a_pin_does_not_come_back_after_a_crash_between_archive_and_unpin() {
     assert!(!meta.archived);
     assert_eq!(meta.pinned, None);
 }
+
+mod indexed;
