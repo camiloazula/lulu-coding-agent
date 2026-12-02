@@ -1671,73 +1671,68 @@ impl Shell {
     /// them). A result is dropped when a change was made since the read was
     /// issued or a newer read of the list landed first ([`directory::Fence`]),
     /// and leaves out the sessions on their way
-    /// between the lists.
+    /// between the lists. Every workspace's list comes from one read of the
+    /// store ([`sessions::lists`]), however many folders the sidebar has.
     fn read_lists(&mut self, archived: bool, cx: &mut Context<Self>) {
         let Some(env) = self.env.clone() else {
             return;
         };
-        let limit = if archived {
-            sessions::ARCHIVED_LIMIT
-        } else {
-            sessions::LIST_LIMIT
-        };
-        let stamp = self.fence.issue();
-        for group in &self.groups {
-            let (memory, path) = (Arc::clone(&env.memory), group.path.clone());
-            let wanted = path.clone();
-            let listed = env.bridge.run(async move {
-                let mut listed = sessions::workspace_sessions_up_to(
-                    |n| agent::sessions::listed(memory.as_ref(), n, archived),
-                    &wanted,
-                    limit,
-                )
-                .await;
-                if !archived {
-                    // A pin is in the Pinned section however long ago it was
-                    // used: one past the list's reach is listed too.
-                    let pins = memory.pinned_sessions().await;
-                    sessions::with_pins(&mut listed, pins, &wanted);
-                }
-                listed
-            });
-            let clock = self.clock;
-            cx.spawn(async move |this, cx| {
-                let Ok(listed) = listed.await else {
-                    return;
-                };
-                let rows = sessions::rows(listed, clock.now_utc(), clock.zone());
-                let _ = this.update(cx, |shell, cx| {
-                    if !shell.fence.lands(stamp, &path, archived) {
-                        return;
-                    }
-                    if let Some(at) = directory::position(&shell.groups, &path) {
-                        let mut rows: Vec<SessionRow> = rows
-                            .into_iter()
-                            .filter(|row| !shell.moving.contains(&row.id))
-                            .collect();
-                        // A worktree's branch is read apart (below): the one
-                        // known stays until the next reading.
-                        let known = if archived {
-                            &shell.groups[at].archived
-                        } else {
-                            &shell.groups[at].saved
-                        };
-                        sessions::carry_branches(known, &mut rows);
-                        if archived {
-                            shell.groups[at].archived = rows;
-                        } else {
-                            shell.groups[at].saved = rows;
-                            shell.share_pins(cx);
-                        }
-                        // A worktree that came into the list is read now, not
-                        // at the next round.
-                        shell.read_unread_git(cx);
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
+        if self.groups.is_empty() {
+            return;
         }
+        let stamp = self.fence.issue();
+        let paths: Vec<PathBuf> = self.groups.iter().map(|group| group.path.clone()).collect();
+        let (memory, wanted) = (Arc::clone(&env.memory), paths.clone());
+        let listed = env
+            .bridge
+            .run(async move { sessions::lists(memory.as_ref(), &wanted, archived).await });
+        let clock = self.clock;
+        cx.spawn(async move |this, cx| {
+            let Ok(lists) = listed.await else {
+                return;
+            };
+            let (now, zone) = (clock.now_utc(), clock.zone());
+            let _ = this.update(cx, |shell, cx| {
+                let mut landed = false;
+                for (path, listed) in paths.iter().zip(lists) {
+                    if !shell.fence.lands(stamp, path, archived) {
+                        continue;
+                    }
+                    let Some(at) = directory::position(&shell.groups, path) else {
+                        continue;
+                    };
+                    let mut rows: Vec<SessionRow> = sessions::rows(listed, now, zone)
+                        .into_iter()
+                        .filter(|row| !shell.moving.contains(&row.id))
+                        .collect();
+                    // A worktree's branch is read apart (below): the one known
+                    // stays until the next reading.
+                    let known = if archived {
+                        &shell.groups[at].archived
+                    } else {
+                        &shell.groups[at].saved
+                    };
+                    sessions::carry_branches(known, &mut rows);
+                    if archived {
+                        shell.groups[at].archived = rows;
+                    } else {
+                        shell.groups[at].saved = rows;
+                    }
+                    landed = true;
+                }
+                if !landed {
+                    return;
+                }
+                if !archived {
+                    shell.share_pins(cx);
+                }
+                // A worktree that came into the list is read now, not at the
+                // next round.
+                shell.read_unread_git(cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Sessions are on their way between the lists, or being deleted: the

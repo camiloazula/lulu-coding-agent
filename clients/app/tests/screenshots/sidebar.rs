@@ -6374,3 +6374,230 @@ pub(crate) fn selecting_in_the_archived_view(mut cx: HeadlessAppContext) {
         cx.update(|cx| rig.shell.read(cx).groups()[0].archived.is_empty())
     });
 }
+
+/// A memory that lists the sessions it was given, newest first, and counts
+/// the reads that make a store bring its index up to date: each listing (by
+/// the limit it asked for) and each read of the pins.
+struct Counted {
+    sessions: Vec<agent::capabilities_core::SessionMeta>,
+    listings: std::sync::Mutex<Vec<usize>>,
+    pin_reads: std::sync::atomic::AtomicUsize,
+}
+
+impl Counted {
+    fn counts(&self) -> (Vec<usize>, usize) {
+        (
+            self.listings.lock().unwrap().clone(),
+            self.pin_reads.load(std::sync::atomic::Ordering::SeqCst),
+        )
+    }
+}
+
+#[async_trait::async_trait]
+impl SessionMemory for Counted {
+    async fn reserve_session_id(
+        &self,
+        _cwd: &Path,
+    ) -> Result<String, agent::capabilities_core::MemoryError> {
+        Err(agent::capabilities_core::MemoryError::Backend(
+            "lists only".into(),
+        ))
+    }
+
+    async fn save_transcript(
+        &self,
+        _session_id: &str,
+        _messages: &[agent::model::Message],
+        _model: &str,
+        _cwd: &str,
+    ) -> Result<(), agent::capabilities_core::MemoryError> {
+        Err(agent::capabilities_core::MemoryError::Backend(
+            "lists only".into(),
+        ))
+    }
+
+    async fn list_sessions(&self, limit: usize) -> Vec<agent::capabilities_core::SessionMeta> {
+        self.listings.lock().unwrap().push(limit);
+        self.sessions.iter().take(limit).cloned().collect()
+    }
+
+    async fn pinned_sessions(&self) -> Vec<agent::capabilities_core::SessionMeta> {
+        self.pin_reads
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.sessions
+            .iter()
+            .filter(|meta| meta.pinned.is_some())
+            .cloned()
+            .collect()
+    }
+
+    async fn set_title(
+        &self,
+        _session_id: &str,
+        _title: &str,
+    ) -> Result<(), agent::capabilities_core::MemoryError> {
+        Err(agent::capabilities_core::MemoryError::Backend(
+            "lists only".into(),
+        ))
+    }
+
+    async fn set_archived(
+        &self,
+        _session_id: &str,
+        _archived: bool,
+    ) -> Result<(), agent::capabilities_core::MemoryError> {
+        Err(agent::capabilities_core::MemoryError::Backend(
+            "lists only".into(),
+        ))
+    }
+
+    async fn set_pinned(
+        &self,
+        _session_id: &str,
+        _pinned: bool,
+    ) -> Result<(), agent::capabilities_core::MemoryError> {
+        Err(agent::capabilities_core::MemoryError::Backend(
+            "lists only".into(),
+        ))
+    }
+
+    async fn load_transcript(
+        &self,
+        session_id: &str,
+    ) -> Result<Vec<agent::model::Message>, agent::capabilities_core::MemoryError> {
+        Err(agent::capabilities_core::MemoryError::NotFound(
+            session_id.into(),
+        ))
+    }
+
+    async fn delete_session(
+        &self,
+        _session_id: &str,
+    ) -> Result<bool, agent::capabilities_core::MemoryError> {
+        Ok(false)
+    }
+
+    fn layout(&self, _session_id: &str) -> Option<agent::capabilities_core::SessionLayout> {
+        None
+    }
+}
+
+/// One reading of the sidebar's lists reads the store once, however many
+/// workspaces it lists: one listing, grown until every workspace has its
+/// fifty or the store has no more, and one read of the pins. Each read makes
+/// the store bring its index up to date with every session's log, so a
+/// reading per workspace scanned the sessions folder over and over. Each
+/// workspace still gets its own list: its worktrees' sessions, and a pin
+/// older than its fifty after them.
+pub(crate) fn one_reading_of_the_lists_reads_the_store_once(mut cx: HeadlessAppContext) {
+    let folders: Vec<PathBuf> = (0..6)
+        .map(|n| {
+            let dir = super::golden::scratch().join(format!("one-reading-{n}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            lulu_app::directory::resolve(&dir)
+        })
+        .collect();
+    let meta = |id: String, cwd: &Path, minutes: i64, pinned: Option<u64>| {
+        let at = chrono::DateTime::parse_from_rfc3339("2026-10-17T12:00:00Z").unwrap()
+            - chrono::Duration::minutes(minutes);
+        agent::capabilities_core::SessionMeta {
+            id,
+            timestamp: at.to_rfc3339(),
+            model: String::new(),
+            cwd: cwd.to_string_lossy().into_owned(),
+            turns: 1,
+            title: None,
+            archived: false,
+            pinned,
+        }
+    };
+    // The second workspace is the busy one: its sixty newest come first, so
+    // the others are found only as the listing grows, and its pin is older
+    // than its fifty. The first has a session in a worktree.
+    let mut sessions: Vec<_> = (0..60)
+        .map(|n| meta(format!("busy-{n}"), &folders[1], n, None))
+        .collect();
+    sessions.push(meta(
+        "tree".to_string(),
+        &folders[0].join(".lulu/worktrees/ab12cd34"),
+        100,
+        None,
+    ));
+    for (at, folder) in folders.iter().enumerate() {
+        sessions.extend((0..2).map(|n| meta(format!("w{at}-{n}"), folder, 200 + n, None)));
+    }
+    sessions.push(meta("old-pin".to_string(), &folders[1], 900, Some(1)));
+    let memory = Arc::new(Counted {
+        sessions,
+        listings: std::sync::Mutex::new(Vec::new()),
+        pin_reads: std::sync::atomic::AtomicUsize::new(0),
+    });
+
+    let store = tempfile::tempdir().unwrap();
+    let saver = Arc::new(Saver::new(
+        agent::Config::default(),
+        agent::Config::default(),
+        agent::config_writer::ConfigWriter::new(store.path().join("config.yaml")),
+    ));
+    let memory_capability = Arc::new(capability_memory::MemoryCapability::with_file_backend(
+        store.path().join("sessions"),
+    ));
+    let fleet = lulu_app::fleet::Fleet::new(
+        memory_capability,
+        capability_mcp::register(),
+        Arc::clone(&saver),
+        agent::StorageDirs::at(store.path()),
+        &folders[0],
+    );
+    let env = Env {
+        fleet,
+        bridge: Bridge::new().unwrap(),
+        memory: Arc::clone(&memory) as Arc<dyn SessionMemory>,
+        saver,
+        state_path: None,
+    };
+    let mut out = None;
+    let handle = cx
+        .open_window(size(px(1440.), px(900.)), |window, cx| {
+            let shell = cx.new(|cx| {
+                let mut shell = Shell::new(Some(env), WindowState::default(), window, cx);
+                for folder in &folders {
+                    shell.set_saved(folder, Vec::new(), None);
+                }
+                shell
+            });
+            out = Some(shell.clone());
+            cx.new(|cx| Root::new(shell, window, cx))
+        })
+        .unwrap();
+    let shell = out.unwrap();
+    render(&mut cx, handle);
+    assert_eq!(memory.counts(), (Vec::new(), 0), "nothing read yet");
+
+    cx.update(|cx| shell.update(cx, Shell::refresh_groups));
+    let ids = |cx: &mut HeadlessAppContext| -> Vec<Vec<String>> {
+        cx.update(|cx| {
+            shell
+                .read(cx)
+                .groups()
+                .iter()
+                .map(|group| group.saved.iter().map(|row| row.id.clone()).collect())
+                .collect()
+        })
+    };
+    wait_for(&mut cx, handle, "the lists", |cx| {
+        ids(cx).iter().all(|listed| !listed.is_empty())
+    });
+    // The busy workspace's fifty fill the first window; the listing grows to
+    // find the others and once more to see the store has no more.
+    assert_eq!(memory.counts(), (vec![50, 200, 800], 1));
+    let lists = ids(&mut cx);
+    assert_eq!(lists[0], ["tree", "w0-0", "w0-1"]);
+    assert_eq!(lists[1].len(), 51, "its fifty, then the pin past them");
+    assert_eq!(lists[1][0], "busy-0");
+    assert_eq!(lists[1][49], "busy-49");
+    assert_eq!(lists[1][50], "old-pin");
+    for (at, listed) in lists.iter().enumerate().skip(2) {
+        assert_eq!(*listed, [format!("w{at}-0"), format!("w{at}-1")]);
+    }
+}

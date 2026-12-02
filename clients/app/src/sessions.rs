@@ -2,10 +2,11 @@
 //! newest first, from the memory capability that owns them, each with the
 //! group of days it falls in. The app adds nothing to what is saved.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
-use agent::capabilities_core::SessionMeta;
+use agent::capabilities_core::{SessionMemory, SessionMeta};
 
 use crate::clock::Zone;
 
@@ -138,35 +139,104 @@ where
     F: Fn(usize) -> Fut,
     Fut: Future<Output = Vec<SessionMeta>>,
 {
+    by_workspace_up_to(list, std::slice::from_ref(&workspace.to_path_buf()), limit)
+        .await
+        .pop()
+        .unwrap_or_default()
+}
+
+/// [`workspace_sessions_up_to`] for each of `workspaces` at once, in their
+/// order, from one growing listing: the store lists the newest sessions of
+/// every workspace, so one listing serves the whole sidebar, and it grows
+/// until each workspace has `limit` of its own or the store has no more. A
+/// list of its own for each workspace would read the store once per folder.
+pub async fn by_workspace_up_to<F, Fut>(
+    list: F,
+    workspaces: &[PathBuf],
+    limit: usize,
+) -> Vec<Vec<SessionMeta>>
+where
+    F: Fn(usize) -> Fut,
+    Fut: Future<Output = Vec<SessionMeta>>,
+{
+    if workspaces.is_empty() {
+        return Vec::new();
+    }
+    // Which workspaces a folder belongs to, read once per folder: sessions
+    // share a few folders, and each reading resolves paths on disk.
+    let mut owners: HashMap<String, Vec<usize>> = HashMap::new();
     let mut asked = LIST_LIMIT.min(limit);
     let mut last_total = None;
     loop {
         let listed = list(asked).await;
         let total = listed.len();
-        let mut here: Vec<SessionMeta> = listed
-            .into_iter()
-            .filter(|meta| same_directory(&meta.cwd, workspace))
-            .collect();
+        let mut split: Vec<Vec<SessionMeta>> = vec![Vec::new(); workspaces.len()];
+        for meta in listed {
+            let found = owners.entry(meta.cwd.clone()).or_insert_with(|| {
+                (0..workspaces.len())
+                    .filter(|&at| same_directory(&meta.cwd, &workspaces[at]))
+                    .collect()
+            });
+            if let Some((&last, rest)) = found.split_last() {
+                for &at in rest {
+                    split[at].push(meta.clone());
+                }
+                split[last].push(meta);
+            }
+        }
         // No more to give: the list did not grow. (Fewer than asked is not
         // enough to tell: a transcript that cannot be read is left out.)
         let exhausted = total == 0 || last_total == Some(total);
-        if here.len() >= limit || exhausted {
-            here.truncate(limit);
-            return here;
+        if exhausted || split.iter().all(|here| here.len() >= limit) {
+            for here in &mut split {
+                here.truncate(limit);
+            }
+            return split;
         }
         last_total = Some(total);
         asked = asked.saturating_mul(4);
     }
 }
 
+/// The sidebar's lists, one per workspace of `workspaces` in their order: the
+/// archived sessions when `archived` ([`ARCHIVED_LIMIT`] each), else the
+/// others ([`LIST_LIMIT`] each) with the pins past the list's reach
+/// ([`with_pins`]). One listing and one read of the pins, whatever the number
+/// of workspaces: each makes the store bring its index up to date.
+pub async fn lists(
+    memory: &dyn SessionMemory,
+    workspaces: &[PathBuf],
+    archived: bool,
+) -> Vec<Vec<SessionMeta>> {
+    if workspaces.is_empty() {
+        return Vec::new();
+    }
+    let limit = if archived { ARCHIVED_LIMIT } else { LIST_LIMIT };
+    let mut lists = by_workspace_up_to(
+        |n| agent::sessions::listed(memory, n, archived),
+        workspaces,
+        limit,
+    )
+    .await;
+    if !archived {
+        // A pin is in the Pinned section however long ago it was used: one
+        // past the list's reach is listed too.
+        let pins = memory.pinned_sessions().await;
+        for (listed, wanted) in lists.iter_mut().zip(workspaces) {
+            with_pins(listed, &pins, wanted);
+        }
+    }
+    lists
+}
+
 /// Add to `listed`, a workspace's sessions as [`workspace_sessions`] read
 /// them, the pinned sessions `pins` of the workspace `wanted` it did not
 /// reach (older than its limit), after the rest: the Pinned section lists every
 /// pin, and a mirror's row is in its workspace's list too.
-pub fn with_pins(listed: &mut Vec<SessionMeta>, pins: Vec<SessionMeta>, wanted: &Path) {
+pub fn with_pins(listed: &mut Vec<SessionMeta>, pins: &[SessionMeta], wanted: &Path) {
     for pin in pins {
         if same_directory(&pin.cwd, wanted) && !listed.iter().any(|meta| meta.id == pin.id) {
-            listed.push(pin);
+            listed.push(pin.clone());
         }
     }
 }
@@ -447,6 +517,92 @@ mod tests {
         assert!(none_here.is_empty(), "a store with no more ends the search");
     }
 
+    /// The lists of several workspaces from one listing are each what a
+    /// listing of its own gives, and the store is asked once per window,
+    /// not once per workspace: the window grows until the workspace that has
+    /// the fewest recent sessions has its limit or the store has no more.
+    #[test]
+    fn one_listing_gives_every_workspace_the_list_of_its_own() {
+        let folders: Vec<tempfile::TempDir> =
+            (0..6).map(|_| tempfile::tempdir().unwrap()).collect();
+        let cwd = |at: usize| folders[at].path().to_string_lossy().into_owned();
+        // The first folder is the busiest, the last has old sessions only, a
+        // worktree's session is its workspace's, and a folder of no
+        // workspace is listed by none.
+        let mut all: Vec<SessionMeta> = Vec::new();
+        for n in 0..400 {
+            let at = [0, 0, 0, 1, 2, 3, 4][n % 7];
+            all.push(meta(
+                &format!("s{n}"),
+                &cwd(at),
+                "2026-10-17T10:00:00Z",
+                None,
+            ));
+        }
+        let tree = folders[2].path().join(".lulu/worktrees/ab12cd34");
+        all.insert(
+            0,
+            meta(
+                "tree",
+                &tree.to_string_lossy(),
+                "2026-10-17T11:00:00Z",
+                None,
+            ),
+        );
+        all.insert(0, meta("away", "/elsewhere", "2026-10-17T11:00:00Z", None));
+        all.extend(
+            (0..60).map(|n| meta(&format!("old{n}"), &cwd(5), "2026-10-01T10:00:00Z", None)),
+        );
+        let workspaces: Vec<PathBuf> = folders.iter().map(|dir| dir.path().to_path_buf()).collect();
+
+        for limit in [10, LIST_LIMIT, ARCHIVED_LIMIT, usize::MAX] {
+            let asked = std::cell::RefCell::new(Vec::new());
+            let lists = futures::executor::block_on(by_workspace_up_to(
+                |n| {
+                    asked.borrow_mut().push(n);
+                    std::future::ready(all.iter().take(n).cloned().collect())
+                },
+                &workspaces,
+                limit,
+            ));
+            let mut alone = Vec::new();
+            for wanted in &workspaces {
+                alone.push(futures::executor::block_on(workspace_sessions_up_to(
+                    |n| std::future::ready(all.iter().take(n).cloned().collect()),
+                    wanted,
+                    limit,
+                )));
+            }
+            assert_eq!(lists, alone, "limit {limit}");
+            // The last folder's sixty sessions are past the first 400: the
+            // window grows to reach them, and once more for a limit they do
+            // not fill, to see that the store has no more.
+            let expected: &[usize] = match limit {
+                10 => &[10, 40, 160, 640],
+                LIST_LIMIT => &[50, 200, 800],
+                _ => &[50, 200, 800, 3200],
+            };
+            assert_eq!(*asked.borrow(), expected, "limit {limit}");
+        }
+        let lists = futures::executor::block_on(by_workspace_up_to(
+            |n| std::future::ready(all.iter().take(n).cloned().collect()),
+            &workspaces,
+            LIST_LIMIT,
+        ));
+        assert!(lists[2].iter().any(|meta| meta.id == "tree"));
+        assert!(lists.iter().flatten().all(|meta| meta.id != "away"));
+        assert_eq!(lists[5].len(), LIST_LIMIT);
+
+        let none = futures::executor::block_on(by_workspace_up_to(
+            |_| -> std::future::Ready<Vec<SessionMeta>> {
+                unreachable!("no workspace, no listing")
+            },
+            &[],
+            LIST_LIMIT,
+        ));
+        assert!(none.is_empty());
+    }
+
     /// A pin past the list's reach is listed after the rest, once, and only
     /// in its own workspace.
     #[test]
@@ -460,7 +616,7 @@ mod tests {
         let mut listed = vec![pinned("near", &cwd)];
         with_pins(
             &mut listed,
-            vec![
+            &[
                 pinned("old", &cwd),
                 pinned("near", &cwd),
                 pinned("away", "/elsewhere"),
