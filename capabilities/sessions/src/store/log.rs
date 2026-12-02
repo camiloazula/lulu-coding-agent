@@ -173,12 +173,40 @@ pub(super) struct Head {
     pub(super) model: String,
 }
 
-/// A log replayed: the conversation as its records leave it, and the marks.
-#[derive(Debug)]
-pub(super) struct Replayed<M> {
+/// What a fold keeps of the messages its records carry: every message
+/// (`Vec<M>`), or only what a listing needs (`summary::Roles`).
+pub(super) trait Messages {
+    /// How much of one message the fold reads.
+    type Item: DeserializeOwned;
+    /// How many messages the log holds so far.
+    fn len(&self) -> usize;
+    /// Keep the first `from` messages (never more than [`Self::len`]) and
+    /// append `items` after them.
+    fn splice(&mut self, from: usize, items: Vec<Self::Item>);
+}
+
+impl<M: DeserializeOwned> Messages for Vec<M> {
+    type Item = M;
+
+    fn len(&self) -> usize {
+        Vec::len(self)
+    }
+
+    fn splice(&mut self, from: usize, items: Vec<M>) {
+        self.truncate(from);
+        self.extend(items);
+    }
+}
+
+/// A log folded line by line: the conversation as its records leave it, and
+/// the marks. The fold can stop at any line and go on from there with the
+/// lines appended after it, which is how the index reads only what a log
+/// grew by; a whole log read at once is [`replay`].
+#[derive(Debug, Clone, Default)]
+pub(super) struct Fold<C> {
     /// The `session` record, `None` when the log has none that reads.
     pub(super) head: Option<Head>,
-    pub(super) messages: Vec<M>,
+    pub(super) messages: C,
     /// When the conversation was last saved: the last `messages` or
     /// `history` record's time, else the `session` record's.
     pub(super) saved_at: Option<String>,
@@ -189,36 +217,68 @@ pub(super) struct Replayed<M> {
     /// The name given, `None` when none is (or it was taken back).
     pub(super) title: Option<String>,
     pub(super) archived: bool,
-    /// The pin's place; never set for an archived session.
+    /// The pin's place as the records leave it: a `pinned` record after an
+    /// `archived: true` one sets it, though the session reads as unpinned
+    /// while it is archived ([`Fold::pinned_now`]).
     pub(super) pinned: Option<u64>,
 }
+
+/// A whole log replayed, every message kept as `M`.
+pub(super) type Replayed<M> = Fold<Vec<M>>;
 
 /// Replay the lines of a log in order. A line that does not parse is skipped
 /// with a warning (`session` names the log in it), and so is a `messages`
 /// record that starts past the messages the log holds: it is not one this log
-/// can place.
+/// can place. The pin it returns is [`Fold::pinned_now`].
 pub(super) fn replay<M: DeserializeOwned>(session: &str, content: &str) -> Replayed<M> {
-    let mut out = Replayed {
-        head: None,
-        messages: Vec::new(),
-        saved_at: None,
-        model: String::new(),
-        cwd: String::new(),
-        title: None,
-        archived: false,
-        pinned: None,
-    };
+    let mut out = Fold::<Vec<M>>::default();
     for line in content.split('\n') {
+        out.feed(session, line);
+    }
+    out.pinned = out.pinned_now();
+    out
+}
+
+impl<C: Messages> Fold<C> {
+    /// Fold one line of the log (without its newline): one that does not
+    /// parse is skipped with a warning.
+    pub(super) fn feed(&mut self, session: &str, line: &str) {
         if line.trim().is_empty() {
-            continue;
+            return;
         }
-        let record = match serde_json::from_str::<Record<M>>(line) {
-            Ok(record) => record,
+        match serde_json::from_str::<Record<C::Item>>(line) {
+            Ok(record) => self.apply(session, record),
             Err(error) => {
                 tracing::warn!(session.id = %session, %error, "skipping a session log line that does not read");
-                continue;
             }
-        };
+        }
+    }
+
+    /// Fold `line` only when it reads as a whole record, and say whether it
+    /// did; nothing is warned. For a last line with no newline after it: one
+    /// that reads is whole (a writer never adds to a line, it starts a new
+    /// one), one that does not may be an append still being written.
+    pub(super) fn feed_whole(&mut self, session: &str, line: &str) -> bool {
+        match serde_json::from_str::<Record<C::Item>>(line) {
+            Ok(record) => {
+                self.apply(session, record);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// The pin as the session reads: never one while it is archived,
+    /// whatever a crash left.
+    pub(super) fn pinned_now(&self) -> Option<u64> {
+        if self.archived {
+            None
+        } else {
+            self.pinned
+        }
+    }
+
+    fn apply(&mut self, session: &str, record: Record<C::Item>) {
         match record {
             Record::Session {
                 version,
@@ -235,11 +295,11 @@ pub(super) fn replay<M: DeserializeOwned>(session: &str, content: &str) -> Repla
                         "session log written by a newer build; records it added may be skipped"
                     );
                 }
-                if out.head.is_none() {
-                    out.saved_at.get_or_insert_with(|| at.clone());
-                    out.model.clone_from(&model);
-                    out.cwd.clone_from(&cwd);
-                    out.head = Some(Head { id, at, cwd, model });
+                if self.head.is_none() {
+                    self.saved_at.get_or_insert_with(|| at.clone());
+                    self.model.clone_from(&model);
+                    self.cwd.clone_from(&cwd);
+                    self.head = Some(Head { id, at, cwd, model });
                 }
             }
             Record::Messages {
@@ -249,18 +309,17 @@ pub(super) fn replay<M: DeserializeOwned>(session: &str, content: &str) -> Repla
                 cwd,
                 messages,
             } => {
-                if from > out.messages.len() {
+                if from > self.messages.len() {
                     tracing::warn!(
                         session.id = %session,
                         from,
-                        held = out.messages.len(),
+                        held = self.messages.len(),
                         "skipping a session log record that starts past the messages it holds"
                     );
-                    continue;
+                    return;
                 }
-                out.messages.truncate(from);
-                out.messages.extend(messages);
-                out.saved(at, model, cwd);
+                self.messages.splice(from, messages);
+                self.saved(at, model, cwd);
             }
             Record::History {
                 at,
@@ -268,29 +327,22 @@ pub(super) fn replay<M: DeserializeOwned>(session: &str, content: &str) -> Repla
                 cwd,
                 messages,
             } => {
-                out.messages = messages;
-                out.saved(at, model, cwd);
+                self.messages.splice(0, messages);
+                self.saved(at, model, cwd);
             }
-            Record::Title { title } => out.title = title,
+            Record::Title { title } => self.title = title,
             Record::Archived { archived } => {
-                out.archived = archived;
+                self.archived = archived;
                 // Archiving takes the pin off there and then: a crash before
                 // its `pinned: null` must not bring the pin back on a restore.
                 if archived {
-                    out.pinned = None;
+                    self.pinned = None;
                 }
             }
-            Record::Pinned { pinned } => out.pinned = pinned,
+            Record::Pinned { pinned } => self.pinned = pinned,
         }
     }
-    if out.archived {
-        // An archived session is never pinned, whatever a crash left.
-        out.pinned = None;
-    }
-    out
-}
 
-impl<M> Replayed<M> {
     fn saved(&mut self, at: String, model: String, cwd: String) {
         self.saved_at = Some(at);
         if !model.is_empty() {

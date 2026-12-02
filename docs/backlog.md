@@ -27,6 +27,16 @@ on their own.
   but the bundle's io root is the process's, so a `bash pwd` of the model and
   the user's `!pwd` differ when the two folders do. *From:* the `!cmd` folder
   fix. *Done when:* the io root follows the thread's folder.
+- **Search over what sessions said.** The session index (`index.sqlite`,
+  [sessions.md](design/sessions.md), "The index") holds what a list row
+  needs and no message text: a frontend's search reads the list
+  (`list_sessions`) and nothing more. An FTS5 table beside `sessions`, filled from the
+  same fold (the text of each message, kept by the line it came from so a
+  `messages` record from `from` can drop what it replaces), would answer a
+  search over every session without reading the logs. *From:* the SQLite
+  index (2026-12-02), left out to keep the index small. *Done when:* a
+  search over the store's sessions reads the index, a schema bump rebuilds
+  it, and a replay without it answers the same.
 
 ### `/model` and the settings sheets
 

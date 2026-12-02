@@ -1,8 +1,7 @@
 use capabilities_core::{tidy_title, SessionMeta};
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use model::{normalize_messages_default, Message};
 use serde::de::IgnoredAny;
-use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -25,61 +24,19 @@ pub enum SessionError {
     LockMismatch,
 }
 
-/// The fields of a message a listing reads: its role and the text of its
-/// parts. Serde skips the rest of every message object.
-#[derive(Deserialize)]
-struct RoleTag {
-    #[serde(default)]
-    role: String,
-    #[serde(default)]
-    parts: Vec<PartHead>,
-}
-
-/// The one field of a part a listing needs: the text of a text part.
-#[derive(Deserialize)]
-struct PartHead {
-    #[serde(rename = "type", default)]
-    kind: String,
-    #[serde(default)]
-    content: Option<String>,
-}
-
-/// What a session is about, from its first user message: the first line,
-/// without the context lulu appends to a prompt, cut to fit a list row. What
-/// a session was named ([`SessionStore::set_title`]) wins over it.
-fn session_title(messages: &[RoleTag]) -> Option<String> {
-    const MAX_CHARS: usize = capabilities_core::TITLE_MAX_CHARS;
-    let text = messages
-        .iter()
-        .find(|m| m.role == "user")?
-        .parts
-        .iter()
-        .find(|p| p.kind == "text")?
-        .content
-        .as_deref()?;
-    let text = text
-        .split("\n\nContext for this request:")
-        .next()
-        .unwrap_or(text);
-    let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
-    let mut title: String = line.chars().take(MAX_CHARS).collect();
-    if line.chars().count() > MAX_CHARS {
-        title.push('…');
-    }
-    Some(title)
-}
-
 /// Session logs rooted at one directory: `<dir>/<id>.jsonl`, owner-only, with
 /// each session's writer lock `<id>.lock` and trace record `<id>.trace`
-/// beside it.
+/// beside it, and the index of them all, `index.sqlite`.
 ///
 /// This is the file backend of the memory capability, which owns session
 /// identity, which locks it holds, and the workspace-local layout. The store
-/// knows nothing about workspaces: it keeps the logs, the writer locks, and a
-/// size bound on how many logs it keeps.
+/// knows nothing about workspaces: it keeps the logs, the writer locks, an
+/// index of what a list says about each log (rebuilt from the logs whenever
+/// it is behind or unusable), and a size bound on how many logs it keeps.
 #[derive(Clone, Debug)]
 pub struct SessionStore {
     dir: PathBuf,
+    index: Index,
 }
 
 /// A session removed from the store. `cwd` is the workspace root it last
@@ -120,7 +77,21 @@ fn pin_place() -> u64 {
 impl SessionStore {
     #[must_use]
     pub fn new(dir: PathBuf) -> Self {
-        Self { dir }
+        Self {
+            index: Index::new(&dir),
+            dir,
+        }
+    }
+
+    /// A store with no index: every list replays the logs, as a store whose
+    /// index cannot be used does.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn without_index(dir: PathBuf) -> Self {
+        Self {
+            index: Index::off(),
+            dir,
+        }
     }
 
     /// The directory holding the logs.
@@ -196,6 +167,7 @@ impl SessionStore {
         );
         // Kept alive until the write settles, should the waiter be cancelled.
         let held = lock.clone();
+        let index = self.index.clone();
         tokio::task::spawn_blocking(move || {
             // With nothing known of the log, it is read before the append
             // lock is taken, never under it: under it only a log that grew
@@ -210,6 +182,10 @@ impl SessionStore {
                 write_conversation(log, &id, &model, &cwd, &serialized, learned)
             });
             drop(held);
+            // The index is told, never asked: a save never fails for it.
+            if tip.is_ok() {
+                index.note(&id);
+            }
             tip
         })
         .await
@@ -218,9 +194,19 @@ impl SessionStore {
     }
 
     /// Saved sessions, most recently saved first (the last `messages` or
-    /// `history` record's time), at most `limit`.
+    /// `history` record's time), at most `limit`: from the index, brought up
+    /// to the logs first, else by replaying the logs.
     pub async fn list(&self, limit: usize) -> Vec<SessionMeta> {
-        list_sessions_in(&self.dir, limit).await
+        if limit == 0 {
+            return Vec::new();
+        }
+        let store = self.clone();
+        tokio::task::spawn_blocking(move || match store.index.list(limit) {
+            Ok(summaries) => summaries.iter().filter_map(summary::meta_of).collect(),
+            Err(Off) => list_replaying(&store.dir, limit),
+        })
+        .await
+        .unwrap_or_default()
     }
 
     /// Name the session `session_id` (see
@@ -322,6 +308,7 @@ impl SessionStore {
         }
         let path = log_path_in(&self.dir, session_id)?;
         let id = session_id.to_string();
+        let index = self.index.clone();
         tokio::task::spawn_blocking(move || {
             let mut failed = None;
             let appended = log::append(&path, false, |log| {
@@ -340,7 +327,10 @@ impl SessionStore {
                     Err(SessionError::NotFound(id))
                 }
                 (Err(error), None) => Err(busy_or_io(error, &id)),
-                (Ok(()), None) => Ok(()),
+                (Ok(()), None) => {
+                    index.note(&id);
+                    Ok(())
+                }
             }
         })
         .await
@@ -348,25 +338,55 @@ impl SessionStore {
     }
 
     /// The pinned sessions, in pin order (a tie by id), however long ago each
-    /// was saved.
+    /// was saved: from the index, else by replaying the logs.
     pub async fn pinned(&self) -> Vec<SessionMeta> {
-        let mut out = Vec::new();
-        for (path, _) in scan_sessions_by_mtime(&self.dir).await {
-            if let Some(meta) = read_session_meta(&path).await {
-                if meta.pinned.is_some() {
-                    out.push(meta);
-                }
-            }
-        }
-        out.sort_by(|a, b| (a.pinned, &a.id).cmp(&(b.pinned, &b.id)));
-        out
+        let store = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut out: Vec<SessionMeta> = match store.index.pinned() {
+                Ok(summaries) => summaries.iter().filter_map(summary::meta_of).collect(),
+                Err(Off) => scan_logs(&store.dir)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|log| summary::summarize_path(&log.path))
+                    .filter_map(|summary| summary::meta_of(&summary))
+                    .filter(|meta| meta.pinned.is_some())
+                    .collect(),
+            };
+            out.sort_by(|a, b| (a.pinned, &a.id).cmp(&(b.pinned, &b.id)));
+            out
+        })
+        .await
+        .unwrap_or_default()
     }
 
-    /// What the log saved under `session_id` says about it, reading that one
-    /// file. `None` when none is saved or it cannot be read.
+    /// What the log saved under `session_id` says about it, that one log
+    /// brought up to date in the index (else replayed). `None` when none is
+    /// saved or it cannot be read.
     pub async fn meta(&self, session_id: &str) -> Option<SessionMeta> {
+        self.summary(session_id)
+            .await
+            .as_ref()
+            .and_then(summary::meta_of)
+    }
+
+    /// The summary of the log saved under `session_id`, off the reactor.
+    async fn summary(&self, session_id: &str) -> Option<Summary> {
+        let store = self.clone();
+        let id = session_id.to_string();
+        tokio::task::spawn_blocking(move || store.summary_blocking(&id))
+            .await
+            .ok()
+            .flatten()
+    }
+
+    /// The summary of the log saved under `session_id`: its row in the
+    /// index, brought up to date, else the log replayed. `None` when none is
+    /// saved or it cannot be read.
+    fn summary_blocking(&self, session_id: &str) -> Option<Summary> {
         let path = log_path_in(&self.dir, session_id).ok()?;
-        read_session_meta(&path).await
+        self.index
+            .summary(session_id)
+            .unwrap_or_else(|Off| summary::summarize_path(&path))
     }
 
     // `level = "debug"`: load runs at startup / on session-switch, outside any
@@ -424,9 +444,18 @@ impl SessionStore {
             }
             lock
         };
-        let removed = delete_session_record(&path, session_id, true).await?;
+        let cwd = recorded_cwd(self.summary(session_id).await, session_id);
+        let removed = delete_session_record(&path, session_id, cwd, true).await?;
+        self.forget(session_id).await;
         drop(lock);
         Ok(removed)
+    }
+
+    /// Drop the index's row of a session removed, off the reactor.
+    async fn forget(&self, session_id: &str) {
+        let index = self.index.clone();
+        let id = session_id.to_string();
+        let _ = tokio::task::spawn_blocking(move || index.forget(&id)).await;
     }
 
     /// Whether a log is saved under `session_id`. Synchronous so a blocking
@@ -442,8 +471,18 @@ impl SessionStore {
     /// the matching workspace state. Best-effort: failures are skipped, never
     /// reported.
     pub async fn prune(&self) -> Vec<RemovedTranscript> {
-        prune_sessions(&self.dir).await
+        prune_sessions(self).await
     }
+}
+
+/// The workspace root a session last saved from, from its log's summary:
+/// only when the log names the id it is stored under, so a caller never
+/// removes another session's workspace state.
+fn recorded_cwd(summary: Option<Summary>, session_id: &str) -> Option<String> {
+    summary
+        .filter(|summary| summary::head_id(summary) == session_id)
+        .map(|summary| summary.cwd)
+        .filter(|cwd| !cwd.is_empty())
 }
 
 /// What a save knows of the log before it takes the append lock.
@@ -617,14 +656,20 @@ async fn set_mode(path: &Path, mode: u32) {
     }
 }
 
+mod index;
 mod lock;
 mod log;
 mod retention;
+mod scan;
+mod summary;
 mod trace;
 
+use index::{Index, Off};
 pub use lock::SessionLock;
 pub use log::LogTip;
-use retention::{delete_session_record, prune_sessions, scan_sessions_by_mtime};
+use retention::{delete_session_record, prune_sessions};
+use scan::scan_logs;
+use summary::Summary;
 use trace::{is_trace_leftover, trace_file_path_in, trace_lock_path_in};
 pub use trace::{TRACE_MAX_BYTES, TRACE_MAX_TURNS};
 
@@ -659,80 +704,31 @@ async fn prepare_session_dir(dir: &Path) -> Result<(), SessionError> {
     Ok(())
 }
 
-/// The time a log's conversation was last saved, for ordering.
-fn saved_time(meta: &SessionMeta) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(&meta.timestamp)
-        .ok()
-        .map(|at| at.with_timezone(&Utc))
-}
-
-/// A log's modified time is at or after its last save, up to the file
-/// system's clock grain: a log modified this long before the newest saves
-/// listed so far cannot be newer than them.
-const MTIME_GRAIN: Duration = Duration::from_secs(2);
-
-async fn list_sessions_in(dir: &Path, limit: usize) -> Vec<SessionMeta> {
+/// The list without the index: every log replayed (a modified time says
+/// nothing sure about a log's last save, and this path is rare), in the
+/// index's order ([`summary::list_order`]).
+fn list_replaying(dir: &Path, limit: usize) -> Vec<SessionMeta> {
     if limit == 0 {
         return Vec::new();
     }
-    let files = scan_sessions_by_mtime(dir).await;
-    let mut out: Vec<(Option<DateTime<Utc>>, SessionMeta)> = Vec::new();
-    // The save times read so far, newest first.
-    let mut times: Vec<DateTime<Utc>> = Vec::new();
-    for (path, modified) in files {
-        // Every log after this one was modified earlier still; once one was
-        // modified before the `limit`-th newest save, none can beat it.
-        if let Some(floor) = times.get(limit - 1) {
-            if DateTime::<Utc>::from(modified + MTIME_GRAIN) < *floor {
-                break;
-            }
-        }
-        if let Some(meta) = read_session_meta(&path).await {
-            let saved = saved_time(&meta);
-            if let Some(saved) = saved {
-                let at = times.partition_point(|newer| *newer >= saved);
-                times.insert(at, saved);
-            }
-            out.push((saved, meta));
-        }
+    let mut out: Vec<(Option<i64>, String, SessionMeta)> = Vec::new();
+    for file in scan_logs(dir).unwrap_or_default() {
+        let Some(summary) = summary::summarize_path(&file.path) else {
+            continue;
+        };
+        let Some(meta) = summary::meta_of(&summary) else {
+            continue;
+        };
+        let saved = summary::saved_ns(summary.saved_at.as_deref());
+        out.push((saved, file.id, meta));
     }
-    out.sort_by(|(a, a_meta), (b, b_meta)| b.cmp(a).then(a_meta.id.cmp(&b_meta.id)));
-    out.into_iter().take(limit).map(|(_, meta)| meta).collect()
-}
-
-/// What one saved log says about its session, or `None` when it cannot be
-/// read or holds no `session` record.
-async fn read_session_meta(path: &Path) -> Option<SessionMeta> {
-    let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        let content = log::read(&path)?;
-        let stem = path.file_stem().and_then(|stem| stem.to_str())?;
-        let replayed = log::replay::<RoleTag>(stem, &content);
-        let head = replayed.head?;
-        let turns = replayed
-            .messages
-            .iter()
-            .filter(|m| m.role == "user")
-            .count();
-        let title = replayed
-            .title
-            .as_deref()
-            .and_then(tidy_title)
-            .or_else(|| session_title(&replayed.messages));
-        Some(SessionMeta {
-            id: head.id,
-            timestamp: replayed.saved_at.unwrap_or_default(),
-            model: replayed.model,
-            cwd: replayed.cwd,
-            turns,
-            title,
-            archived: replayed.archived,
-            pinned: replayed.pinned,
-        })
-    })
-    .await
-    .ok()
-    .flatten()
+    out.sort_by(|(a, a_file, a_meta), (b, b_file, b_meta)| {
+        summary::list_order((*a, &a_meta.id, a_file), (*b, &b_meta.id, b_file))
+    });
+    out.into_iter()
+        .take(limit)
+        .map(|(_, _, meta)| meta)
+        .collect()
 }
 
 async fn load_session_in(dir: &Path, session_id: &str) -> Result<Vec<Message>, SessionError> {
