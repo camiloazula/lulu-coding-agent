@@ -540,7 +540,7 @@ mod macos {
         sidebar::the_light_sweeps_a_running_title(context());
         sidebar::the_slot_holds_a_needs_you_icon_else_the_git_icon(context());
         sidebar::a_worktree_that_comes_into_the_list_is_a_folder_to_read(context());
-        sidebar::one_reading_of_the_lists_reads_the_store_once(context());
+        sidebar::one_reading_of_the_lists_is_one_listing_whatever_the_folders(context());
         sidebar::a_session_through_a_link_is_read_in_the_workspaces_folder(context());
         sidebar::a_long_running_title_is_cut_with_the_light_on_it(context());
         sidebar::the_centre_column_has_the_rails_width(context());

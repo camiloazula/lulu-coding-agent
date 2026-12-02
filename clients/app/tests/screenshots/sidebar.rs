@@ -6482,14 +6482,16 @@ impl SessionMemory for Counted {
     }
 }
 
-/// One reading of the sidebar's lists reads the store once, however many
-/// workspaces it lists: one listing, grown until every workspace has its
+/// One reading of the sidebar's lists is one growing listing of the store,
+/// however many workspaces it lists: grown until every workspace has its
 /// fifty or the store has no more, and one read of the pins. Each read makes
 /// the store bring its index up to date with every session's log, so a
 /// reading per workspace scanned the sessions folder over and over. Each
 /// workspace still gets its own list: its worktrees' sessions, and a pin
 /// older than its fifty after them.
-pub(crate) fn one_reading_of_the_lists_reads_the_store_once(mut cx: HeadlessAppContext) {
+pub(crate) fn one_reading_of_the_lists_is_one_listing_whatever_the_folders(
+    mut cx: HeadlessAppContext,
+) {
     let folders: Vec<PathBuf> = (0..6)
         .map(|n| {
             let dir = super::golden::scratch().join(format!("one-reading-{n}"));

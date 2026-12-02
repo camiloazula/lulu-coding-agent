@@ -172,11 +172,13 @@ where
         let total = listed.len();
         let mut split: Vec<Vec<SessionMeta>> = vec![Vec::new(); workspaces.len()];
         for meta in listed {
-            let found = owners.entry(meta.cwd.clone()).or_insert_with(|| {
-                (0..workspaces.len())
+            if !owners.contains_key(&meta.cwd) {
+                let found = (0..workspaces.len())
                     .filter(|&at| same_directory(&meta.cwd, &workspaces[at]))
-                    .collect()
-            });
+                    .collect();
+                owners.insert(meta.cwd.clone(), found);
+            }
+            let found = &owners[&meta.cwd];
             if let Some((&last, rest)) = found.split_last() {
                 for &at in rest {
                     split[at].push(meta.clone());
@@ -201,8 +203,9 @@ where
 /// The sidebar's lists, one per workspace of `workspaces` in their order: the
 /// archived sessions when `archived` ([`ARCHIVED_LIMIT`] each), else the
 /// others ([`LIST_LIMIT`] each) with the pins past the list's reach
-/// ([`with_pins`]). One listing and one read of the pins, whatever the number
-/// of workspaces: each makes the store bring its index up to date.
+/// ([`with_pins`]). One growing listing and one read of the pins, whatever
+/// the number of workspaces: each read makes the store bring its index up to
+/// date.
 pub async fn lists(
     memory: &dyn SessionMemory,
     workspaces: &[PathBuf],
@@ -565,14 +568,18 @@ mod tests {
                 &workspaces,
                 limit,
             ));
-            let mut alone = Vec::new();
-            for wanted in &workspaces {
-                alone.push(futures::executor::block_on(workspace_sessions_up_to(
-                    |n| std::future::ready(all.iter().take(n).cloned().collect()),
-                    wanted,
-                    limit,
-                )));
-            }
+            // Each workspace's list is the newest `limit` of the whole store
+            // that are its own, as a listing of its own would find them.
+            let alone: Vec<Vec<SessionMeta>> = workspaces
+                .iter()
+                .map(|wanted| {
+                    all.iter()
+                        .filter(|meta| same_directory(&meta.cwd, wanted))
+                        .take(limit)
+                        .cloned()
+                        .collect()
+                })
+                .collect();
             assert_eq!(lists, alone, "limit {limit}");
             // The last folder's sixty sessions are past the first 400: the
             // window grows to reach them, and once more for a limit they do
