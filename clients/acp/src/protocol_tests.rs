@@ -2892,6 +2892,89 @@ async fn the_editors_session_list_puts_pinned_sessions_first() {
     assert_eq!(ids, [middle.as_str(), oldest.as_str(), newest.as_str()]);
 }
 
+/// A session saved in `cwd`, as the agent saves one.
+async fn saved_in(harness: &Harness, cwd: &Path) -> Result<String> {
+    std::fs::create_dir_all(cwd).map_err(|e| util::internal_error(e.to_string()))?;
+    let id = harness
+        .store
+        .reserve_session_id(cwd)
+        .await
+        .map_err(|e| util::internal_error(e.to_string()))?;
+    harness
+        .store
+        .save_transcript(
+            &id,
+            &[Message::user("earlier")],
+            "openai:alpha",
+            &cwd.to_string_lossy(),
+        )
+        .await
+        .map_err(|e| util::internal_error(e.to_string()))?;
+    Ok(id)
+}
+
+/// `session/list` for the editor's folder holds the sessions that ran in its
+/// worktrees (`<folder>/.lulu/worktrees/<name>`), as the app's sidebar does,
+/// and leaves another folder's out.
+#[tokio::test]
+async fn the_editors_session_list_holds_its_worktrees_sessions() {
+    let ((in_folder, in_tree, listed), _harness) =
+        run("allow", Some("openai:alpha"), async |cx, harness| {
+            let folder = harness.dir.0.clone();
+            let in_folder = saved_in(harness, &folder).await?;
+            let in_tree = saved_in(harness, &folder.join(".lulu/worktrees/ab12cd34")).await?;
+            saved_in(harness, &folder.join("elsewhere")).await?;
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            let listed = cx
+                .send_request(ListSessionsRequest::new().cwd(folder))
+                .block_task()
+                .await?;
+            Ok((in_folder, in_tree, listed))
+        })
+        .await;
+    let mut ids: Vec<&str> = listed
+        .sessions
+        .iter()
+        .map(|info| info.session_id.0.as_ref())
+        .collect();
+    ids.sort_unstable();
+    let mut expected = [in_folder.as_str(), in_tree.as_str()];
+    expected.sort_unstable();
+    assert_eq!(ids, expected);
+}
+
+/// A folder whose sessions are all older than the newest 200 of other
+/// folders still lists them: the listing grows until it finds them.
+#[tokio::test]
+async fn the_editors_session_list_reaches_past_other_folders_newer_sessions() {
+    let ((old, listed), _harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let folder = harness.dir.0.clone();
+        let old = saved_in(harness, &folder).await?;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let busy = folder.join("busy");
+        for _ in 0..210 {
+            saved_in(harness, &busy).await?;
+        }
+        cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+            .block_task()
+            .await?;
+        let listed = cx
+            .send_request(ListSessionsRequest::new().cwd(folder))
+            .block_task()
+            .await?;
+        Ok((old, listed))
+    })
+    .await;
+    let ids: Vec<&str> = listed
+        .sessions
+        .iter()
+        .map(|info| info.session_id.0.as_ref())
+        .collect();
+    assert_eq!(ids, [old.as_str()]);
+}
+
 #[tokio::test]
 async fn an_unknown_session_reopens_empty_under_its_id() {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {

@@ -1,5 +1,5 @@
 use agent::ModelRef;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -32,15 +32,6 @@ fn agent_capabilities() -> AgentCapabilities {
 
 /// How many saved sessions `session/list` offers, newest first.
 const SESSION_LIST_LIMIT: usize = 200;
-
-/// Whether a saved session's directory is the one the editor asks about.
-fn same_directory(saved: &str, wanted: &Path) -> bool {
-    let saved = Path::new(saved);
-    match (saved.canonicalize(), wanted.canonicalize()) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => saved == wanted,
-    }
-}
 
 /// Human `(name, description)` for a lulu permission mode: the name every
 /// frontend shows (`Mode::title`), so the editor's picker says what the TUI
@@ -245,18 +236,19 @@ pub(crate) async fn serve_on(
         .on_receive_request(
             async move |req: ListSessionsRequest, responder, _cx: ConnectionTo<Client>| {
                 // Saved sessions, archived ones left out: the pinned first, in
-                // pin order, then the newest, narrowed to the editor's
-                // directory when it names one. The cursor is unused: the list
-                // is short enough to send whole.
-                let sessions =
-                    agent::sessions::pinned_first(s_list.memory.as_ref(), SESSION_LIST_LIMIT).await;
+                // pin order, then the newest. An editor that names its
+                // directory gets that workspace's, its worktrees' with them,
+                // however many newer sessions other workspaces have. The
+                // cursor is unused: the list is short enough to send whole.
+                let memory = s_list.memory.as_ref();
+                let sessions = match req.cwd.as_deref() {
+                    Some(wanted) => {
+                        agent::sessions::pinned_first_in(memory, wanted, SESSION_LIST_LIMIT).await
+                    }
+                    None => agent::sessions::pinned_first(memory, SESSION_LIST_LIMIT).await,
+                };
                 let infos = sessions
                     .into_iter()
-                    .filter(|meta| {
-                        req.cwd
-                            .as_deref()
-                            .is_none_or(|wanted| same_directory(&meta.cwd, wanted))
-                    })
                     .map(|meta| {
                         SessionInfo::new(meta.id, PathBuf::from(&meta.cwd))
                             .title(meta.title)
