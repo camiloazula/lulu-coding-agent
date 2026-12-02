@@ -165,7 +165,7 @@ pub(super) fn conversation_line(record: &Conversation<'_>) -> Result<String, ser
 }
 
 /// What the `session` record says.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Head {
     pub(super) id: String,
     pub(super) at: String,
@@ -202,7 +202,7 @@ impl<M: DeserializeOwned> Messages for Vec<M> {
 /// the marks. The fold can stop at any line and go on from there with the
 /// lines appended after it, which is how the index reads only what a log
 /// grew by; a whole log read at once is [`replay`].
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Fold<C> {
     /// The `session` record, `None` when the log has none that reads.
     pub(super) head: Option<Head>,

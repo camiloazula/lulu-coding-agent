@@ -576,6 +576,7 @@ async fn a_log_written_over_at_the_same_length_is_replayed_whole() {
 #[tokio::test]
 async fn a_change_hidden_by_the_clock_grain_is_read_again() {
     let (sessions, store) = saved_store(&[]).await;
+    store.index.set_grain(HOUR_NS);
     let dir = sessions.path();
     let lines = |at: &str| {
         [
@@ -616,6 +617,146 @@ async fn a_save_then_lists_read_the_log_whole_at_most_once() {
     assert!(full <= 1, "read whole {full} times");
     assert!(tail >= 1, "the fresh row was read on");
     assert_eq!(ids(store.list(10).await), ["one"]);
+}
+
+/// A clock grain no test outlasts: every row written in a test stays too
+/// fresh to trust however slow the machine, unless the test ends its
+/// window.
+const HOUR_NS: i64 = 3_600 * 1_000_000_000;
+
+/// When the index's row of `id` says its log was read, and the log's
+/// modified time it saw, as the database file holds them.
+fn read_times(dir: &Path, id: &str) -> (i64, i64) {
+    let conn = rusqlite::Connection::open(dir.join(index::INDEX_FILE)).unwrap();
+    conn.query_row(
+        "SELECT indexed_at_ns, log_mtime_ns FROM sessions WHERE id = ?1",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .unwrap()
+}
+
+/// A save followed by many lists, pinned lists and metas inside the clock
+/// grain (an app refreshing its sidebar): each reads the fresh row's tail
+/// again, and none writes it. The first sync past the window writes it once;
+/// the ones after skip it.
+#[tokio::test]
+async fn a_fresh_row_read_again_to_no_change_is_not_written() {
+    let (sessions, store) = saved_store(&[]).await;
+    store.index.set_grain(HOUR_NS);
+    let dir = sessions.path();
+    store.list(1).await;
+    save(&store, "one", &[Message::user("one")]).await;
+    let (read_at, mtime) = read_times(dir, "one");
+    let written = store.index.written();
+    let (full, tail) = store.index.reads();
+    for _ in 0..6 {
+        assert_eq!(ids(store.list(10).await), ["one"]);
+        assert!(store.pinned().await.is_empty());
+        let meta = store.meta("one").await.unwrap();
+        assert_eq!((meta.title.as_deref(), meta.turns), (Some("one"), 1));
+    }
+    assert_eq!(store.index.written(), written, "no row written");
+    assert_eq!(read_times(dir, "one").0, read_at, "the read time kept");
+    let (full_now, tail_now) = store.index.reads();
+    assert_eq!(full_now, full, "nothing read whole");
+    assert_eq!(tail_now, tail + 18, "each sync read the tail again");
+
+    // The window ends just after the row's read time, and that time passes.
+    store
+        .index
+        .set_grain((read_at - mtime).saturating_add(1).max(1));
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    assert_eq!(ids(store.list(10).await), ["one"]);
+    assert_eq!(store.index.written(), written + 1, "written once");
+    assert!(
+        read_times(dir, "one").0 > read_at,
+        "with the later read time"
+    );
+    let reads = store.index.reads();
+    store.list(10).await;
+    store.pinned().await;
+    assert_eq!(
+        store.meta("one").await.unwrap().title.as_deref(),
+        Some("one")
+    );
+    assert_eq!(store.index.written(), written + 1, "then never again");
+    assert_eq!(store.index.reads(), reads, "and not read");
+}
+
+/// What is appended to a fresh row's log inside the clock grain is still
+/// read, by a list and by a meta, and written; the read after it that finds
+/// nothing new is not.
+#[tokio::test]
+async fn an_append_inside_the_grain_is_still_read_and_written() {
+    let (sessions, store) = saved_store(&[]).await;
+    store.index.set_grain(HOUR_NS);
+    let dir = sessions.path();
+    store.list(1).await;
+    save(&store, "one", &[Message::user("one")]).await;
+    store.list(10).await;
+    let written = store.index.written();
+
+    // Appended behind the store's back: no note.
+    append_raw(dir, "one", &format!("{}\n", mark("title", r#""listed""#)));
+    let listed = store.list(10).await;
+    assert_eq!(listed[0].title.as_deref(), Some("listed"));
+    assert_eq!(store.index.written(), written + 1);
+    assert_eq!(covered(dir, "one").0, log_bytes(dir, "one").len() as u64);
+    store.list(10).await;
+    assert_eq!(
+        store.index.written(),
+        written + 1,
+        "nothing new: not written"
+    );
+
+    append_raw(dir, "one", &format!("{}\n", mark("pinned", "3")));
+    let meta = store.meta("one").await.unwrap();
+    assert_eq!(meta.pinned, Some(3));
+    assert_eq!(store.index.written(), written + 2);
+    assert_eq!(ids(store.pinned().await), ["one"]);
+    assert_eq!(
+        store.index.written(),
+        written + 2,
+        "nothing new: not written"
+    );
+    assert_same(dir, &store, &["one"]).await;
+}
+
+/// A fresh row read again to no change, and so not written, is still not
+/// trusted: a change of the same length behind the very modified time its
+/// row saw (a coarse clock hiding it) is still read at the next sync.
+#[tokio::test]
+async fn a_row_not_written_stays_untrusted() {
+    let (sessions, store) = saved_store(&[]).await;
+    store.index.set_grain(HOUR_NS);
+    let dir = sessions.path();
+    let lines = |at: &str| {
+        [
+            head("one", at),
+            messages(at, 0, &[msg("user", "the same tail")]),
+        ]
+    };
+    write_log(dir, "one", &lines("2026-12-01T00:00:00Z"));
+    let seen = std::fs::metadata(dir.join("one.jsonl"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    assert_eq!(store.list(10).await[0].timestamp, "2026-12-01T00:00:00Z");
+    let written = store.index.written();
+    store.list(10).await;
+    assert_eq!(store.index.written(), written, "read again, not written");
+
+    // Written over in place, at the same length, inside the head fence, the
+    // modified time put back.
+    write_log(dir, "one", &lines("2026-11-01T00:00:00Z"));
+    set_mtime(dir, "one", seen);
+    assert_eq!(
+        store.list(10).await[0].timestamp,
+        "2026-11-01T00:00:00Z",
+        "the row left unwritten is not trusted"
+    );
+    assert_eq!(store.index.written(), written + 1);
 }
 
 /// A save never opens the index: a list does.

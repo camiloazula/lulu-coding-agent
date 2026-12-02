@@ -164,17 +164,21 @@ way). SQLite is compiled into lulu (`rusqlite`, `bundled`).
   file system's clock may be that coarse, so a change of the same length
   would not show: git's racy rule). One that grew, or such a fresh one at
   the same length, still the same file, whose head and tail fences still
-  hold is read only from `indexed_to` (for a fresh one, often nothing), and
-  its row written again with the new read time; so a save followed by lists
-  never replays the log. One that shrank, changed without growing since a
-  row that could be trusted (an append always grows a log, so it was written
-  over), is another file (a compacting rewrite) or whose fences no longer
-  hold (a log written over, or made again under its id) is replayed whole. A
-  row with no log is dropped and a log with no row replayed whole. A
-  session's meta brings its one log up to date the same way; a delete drops
-  the row. Logs are read outside any transaction, and what changed is
-  written in one (`BEGIN IMMEDIATE`, waiting up to two seconds for another
-  process's write).
+  hold is read only from `indexed_to` (for a fresh one, often nothing), so a
+  save followed by lists never replays the log. Its row is written again
+  with the new read time, unless the read found nothing new and that time
+  would leave the row as fresh: then the row keeps its old read time and the
+  next sync reads its tail again, so lists after a save, once its row is
+  written, write nothing until the two seconds pass, and then once. One that
+  shrank, changed without growing since a row that could be trusted (an
+  append always grows a log, so it was written over), is another file (a
+  compacting rewrite) or whose fences no longer hold (a log written over, or
+  made again under its id) is replayed whole. A row with no log is dropped
+  and a log with no row replayed whole. A session's meta brings its one log
+  up to date the same way; a delete drops the row. Logs are read outside any
+  transaction, and what changed is written in one (`BEGIN IMMEDIATE`,
+  waiting up to two seconds for another process's write); a sync with
+  nothing to write begins none.
 - **A save never waits on it.** After its append, a save, a name, an archive
   mark or a pin brings its one row up to date only if the index is open and
   free: when it is not open yet (a save never opens it: opening, checking and

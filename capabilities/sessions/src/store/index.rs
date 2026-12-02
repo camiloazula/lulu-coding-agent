@@ -10,7 +10,10 @@
 //! to trust; one that grew (or such a fresh one) is read from where its row
 //! stopped, once its first 64 bytes and the 64 bytes before that point are
 //! still the ones the row saw; any other is replayed whole. Logs are read
-//! outside any transaction, and what changed is written in one. Whatever goes
+//! outside any transaction, and what changed is written in one; a fresh row
+//! read again to find nothing new is not written while it would still be too
+//! fresh, so lists after a save, once its row is written, write nothing until
+//! the window passes, and then once. Whatever goes
 //! wrong with the index (it cannot be opened or written, a newer build wrote
 //! it, a statement fails) makes that call replay the logs instead: the index
 //! only ever warns, and a save never waits on it nor fails because of it.
@@ -158,9 +161,11 @@ struct Shared {
     /// debug, until one succeeds.
     failing: AtomicBool,
     /// How many logs were replayed whole, how many read from where their row
-    /// stopped, and how many times the index was opened.
+    /// stopped, how many rows committed syncs put or deleted, and how many
+    /// times the index was opened.
     full: AtomicUsize,
     tail: AtomicUsize,
+    written: AtomicUsize,
     opens: AtomicUsize,
     /// [`MTIME_GRAIN_NS`], or 0 where a test trusts every modified time.
     grain_ns: AtomicI64,
@@ -229,6 +234,7 @@ impl Index {
                 failing: AtomicBool::new(false),
                 full: AtomicUsize::new(0),
                 tail: AtomicUsize::new(0),
+                written: AtomicUsize::new(0),
                 opens: AtomicUsize::new(0),
                 grain_ns: AtomicI64::new(MTIME_GRAIN_NS),
             })),
@@ -340,12 +346,27 @@ impl Index {
             .map_or(0, |shared| shared.opens.load(Ordering::Relaxed))
     }
 
+    /// How many rows this index put or deleted, in committed syncs.
+    #[cfg(test)]
+    pub(super) fn written(&self) -> usize {
+        self.shared
+            .as_deref()
+            .map_or(0, |shared| shared.written.load(Ordering::Relaxed))
+    }
+
     /// Trust every modified time, however close to when its row was
     /// written, so a test can count what is read.
     #[cfg(test)]
     pub(super) fn trust_mtimes(&self) {
+        self.set_grain(0);
+    }
+
+    /// Take modified times to be `grain_ns` coarse, so a test can end a
+    /// row's window without waiting for it.
+    #[cfg(test)]
+    pub(super) fn set_grain(&self, grain_ns: i64) {
         if let Some(shared) = self.shared.as_deref() {
-            shared.grain_ns.store(0, Ordering::Relaxed);
+            shared.grain_ns.store(grain_ns, Ordering::Relaxed);
         }
     }
 
@@ -636,8 +657,9 @@ enum Plan {
     /// The same file, longer, or as long while its row was written too soon
     /// after its modified time to trust (a change of the same length may
     /// not show in the stat): read on from the row once its head and fence
-    /// hold, which also writes the row again with a newer read time; a fence
-    /// that no longer holds replays it whole.
+    /// hold, and the row written again with a newer read time, unless the
+    /// read found nothing new and that time would leave the row as fresh
+    /// ([`only_read_again`]); a fence that no longer holds replays it whole.
     Tail,
     /// Another file, a shorter one, one changed without growing since a row
     /// that could be trusted (an append always grows a log, so it was
@@ -669,15 +691,15 @@ fn sync_all(conn: &mut Connection, shared: &Shared) -> Result<(), Failure> {
     let grain = shared.grain_ns.load(Ordering::Relaxed);
     let mut writes = Vec::new();
     for log in &logs {
-        let resumed = match plan(log.stat, known.get(&log.id).copied(), grain) {
+        let was = match plan(log.stat, known.get(&log.id).copied(), grain) {
             Plan::Skip => continue,
             Plan::Tail => load_row(conn, &log.id)?,
             Plan::Full => None,
         };
-        writes.push((
-            log.id.clone(),
-            read_log(shared, &log.id, &log.path, resumed),
-        ));
+        let read = read_log(shared, &log.id, &log.path, was.as_ref());
+        if !only_read_again(was.as_ref(), &read, grain) {
+            writes.push((log.id.clone(), read));
+        }
     }
     let present: HashSet<&str> = logs.iter().map(|log| log.id.as_str()).collect();
     for id in known.keys() {
@@ -685,7 +707,7 @@ fn sync_all(conn: &mut Connection, shared: &Shared) -> Result<(), Failure> {
             writes.push((id.clone(), Write::Gone));
         }
     }
-    write(conn, &shared.dir, writes)
+    write(conn, shared, writes)
 }
 
 /// Bring the row of the log saved under `id` up to date, and return its
@@ -695,7 +717,7 @@ fn sync_one(conn: &mut Connection, shared: &Shared, id: &str) -> Result<Option<S
     let row = load_row(conn, id)?;
     let Some(stat) = stat_log(&path) else {
         if row.is_some() {
-            write(conn, &shared.dir, vec![(id.to_string(), Write::Gone)])?;
+            write(conn, shared, vec![(id.to_string(), Write::Gone)])?;
         }
         return Ok(None);
     };
@@ -703,18 +725,50 @@ fn sync_one(conn: &mut Connection, shared: &Shared, id: &str) -> Result<Option<S
         stat: row.stat,
         indexed_at_ns: row.indexed_at_ns,
     });
-    let resumed = match plan(stat, known, shared.grain_ns.load(Ordering::Relaxed)) {
+    let grain = shared.grain_ns.load(Ordering::Relaxed);
+    let was = match plan(stat, known, grain) {
         Plan::Skip => return Ok(row.map(|row| row.summary)),
         Plan::Tail => row,
         Plan::Full => None,
     };
-    let read = read_log(shared, id, &path, resumed);
+    let read = read_log(shared, id, &path, was.as_ref());
     let summary = match &read {
         Write::Put(row) => Some(row.summary.clone()),
         Write::Gone | Write::Drop => None,
     };
-    write(conn, &shared.dir, vec![(id.to_string(), read)])?;
+    if !only_read_again(was.as_ref(), &read, grain) {
+        write(conn, shared, vec![(id.to_string(), read)])?;
+    }
     Ok(summary)
+}
+
+/// Whether `read`, a log read on from its row `was`, says nothing the row
+/// does not (the whole row the same but its read time) while its read time
+/// still falls within `grain_ns` of the log's modified time. Such a row is
+/// not written: writing it would only move its read time and leave it as
+/// fresh, so every sync would write it again until the window passed. Left
+/// as it is, the next sync reads the log's tail again (often nothing), and
+/// the first to read it past the window writes it once, after which it is
+/// skipped.
+fn only_read_again(was: Option<&Row>, read: &Write, grain_ns: i64) -> bool {
+    let (Some(was), Write::Put(now)) = (was, read) else {
+        return false;
+    };
+    // Every field named, so a new one cannot be left out of the comparison.
+    let Row {
+        summary,
+        stat,
+        indexed_at_ns,
+        indexed_to,
+        fence,
+        head,
+    } = now.as_ref();
+    stat.mtime_ns.saturating_add(grain_ns) > *indexed_at_ns
+        && *summary == was.summary
+        && *stat == was.stat
+        && *indexed_to == was.indexed_to
+        && *fence == was.fence
+        && *head == was.head
 }
 
 fn log_path(dir: &Path, id: &str) -> PathBuf {
@@ -726,7 +780,7 @@ fn log_path(dir: &Path, id: &str) -> PathBuf {
 /// and the bytes before its `indexed_to` still its fence; else whole. Only
 /// whole lines are folded (and a last line with no newline when it reads
 /// whole), so a line still being written is read once it is complete.
-fn read_log(shared: &Shared, id: &str, path: &Path, resumed: Option<Row>) -> Write {
+fn read_log(shared: &Shared, id: &str, path: &Path, resumed: Option<&Row>) -> Write {
     match try_read_log(shared, id, path, resumed) {
         Ok(Some(row)) => Write::Put(Box::new(row)),
         Ok(None) => Write::Gone,
@@ -742,7 +796,7 @@ fn try_read_log(
     shared: &Shared,
     id: &str,
     path: &Path,
-    resumed: Option<Row>,
+    resumed: Option<&Row>,
 ) -> std::io::Result<Option<Row>> {
     // Never through a link, as every reader of a log.
     if stat_log(path).is_none() {
@@ -766,7 +820,7 @@ fn try_read_log(
             let bytes = read_range(&mut file, fence_at, stat.len)?;
             let kept = row.fence.len();
             if bytes.len() >= kept && bytes[..kept] == row.fence[..] {
-                tail = Some((row.summary, fence_at, bytes, kept));
+                tail = Some((row.summary.clone(), fence_at, bytes, kept));
             }
         }
     }
@@ -813,12 +867,20 @@ fn consume(summary: &mut Summary, session: &str, bytes: &[u8]) -> usize {
     consumed
 }
 
-/// Apply a sync's writes in one transaction.
-fn write(conn: &mut Connection, dir: &Path, writes: Vec<(String, Write)>) -> Result<(), Failure> {
+/// Apply a sync's writes in one transaction; with none (every log skipped
+/// or only read again), no transaction is begun.
+fn write(
+    conn: &mut Connection,
+    shared: &Shared,
+    writes: Vec<(String, Write)>,
+) -> Result<(), Failure> {
     if writes.is_empty() {
         return Ok(());
     }
+    let dir = shared.dir.as_path();
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // Rows put or deleted, counted once they are committed.
+    let mut changed = 0;
     {
         let mut put = tx.prepare(
             "INSERT OR REPLACE INTO sessions (
@@ -833,7 +895,7 @@ fn write(conn: &mut Connection, dir: &Path, writes: Vec<(String, Write)>) -> Res
                 Write::Put(row) => {
                     let summary = &row.summary;
                     let head = summary.head.as_ref();
-                    put.execute(params![
+                    changed += put.execute(params![
                         id,
                         head.map_or("", |head| head.id.as_str()),
                         head.is_some(),
@@ -859,12 +921,13 @@ fn write(conn: &mut Connection, dir: &Path, writes: Vec<(String, Write)>) -> Res
                 }
                 Write::Gone if stat_log(&log_path(dir, id)).is_some() => {}
                 Write::Gone | Write::Drop => {
-                    drop.execute([id])?;
+                    changed += drop.execute([id])?;
                 }
             }
         }
     }
     tx.commit()?;
+    shared.written.fetch_add(changed, Ordering::Relaxed);
     Ok(())
 }
 
