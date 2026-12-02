@@ -7,7 +7,9 @@
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
-use capabilities_core::{is_plain_name, PluginMcpServer, PluginMcpTransport};
+use capabilities_core::{
+    server_name_problem, PluginMcpServer, PluginMcpTransport, MAX_SERVER_NAME,
+};
 use serde_json::Value;
 
 use crate::manifest::MCP_SCHEMA_ID;
@@ -77,7 +79,11 @@ pub(crate) fn servers(bytes: &[u8], plugin: &str, root: &Path, data: &Path) -> S
                 aliases: Vec::new(),
                 withheld_tools: Vec::new(),
             }),
-            Err(why) => out.skipped.push(format!("server {name:?}: {why}")),
+            Err(why) => {
+                // The name is from a file: quoted, and cut to a name's length.
+                let shown: String = name.chars().take(MAX_SERVER_NAME).collect();
+                out.skipped.push(format!("server {shown:?}: {why}"));
+            }
         }
     }
     out
@@ -100,16 +106,9 @@ fn entry_of(
     if name.chars().any(char::is_control) {
         return Err("the name holds a control character".to_owned());
     }
-    // The name becomes part of a tool's name (`mcp__{plugin}__{server}__{tool}`),
-    // which only splits one way when no part holds `__`.
-    if !is_plain_name(name) {
-        return Err(
-            "the name is not a plain name: use letters, digits, `-`, `.` and `_`, 64 at most"
-                .to_owned(),
-        );
-    }
-    if name.contains("__") {
-        return Err("the name holds `__`, which separates the parts of a tool's name".to_owned());
+    // The name becomes part of its tools' names, which are split at `__`.
+    if let Some(why) = server_name_problem(name) {
+        return Err(why.to_owned());
     }
     let Value::Object(map) = entry else {
         return Err("the entry is not an object".to_owned());

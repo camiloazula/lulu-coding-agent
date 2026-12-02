@@ -2540,26 +2540,30 @@ fn an_invalid_server_entry_is_skipped_and_reported_by_name() {
     assert_eq!(plugin.findings_on(Rung::TypeInvalid).count(), 0);
 }
 
-/// A server's name becomes a part of its tools' names, which split only when no
-/// part holds `__`: a name with `__`, a space, a slash or more than 64
-/// characters is skipped with its reason, and the siblings load. `lulu plugin
-/// check` reads the same findings.
+/// A server's name becomes a part of its tools' names, which are split at
+/// `__`: a name with `__`, a `.`, a space, a slash, an edge `_` or `-`, or more
+/// than 64 characters is skipped with its reason, and the siblings load. `lulu
+/// plugin check` reads the same findings, and an over-long name is shown cut.
 #[test]
-fn a_server_name_that_is_not_a_plain_name_is_skipped_with_its_reason() {
+fn a_server_name_that_cannot_be_split_is_skipped_with_its_reason() {
     let fx = Fx::new();
     let dir = fx.plugin(Scope::Global, "names");
-    let long = "a".repeat(65);
+    let longest = "a".repeat(64);
+    let too_long = "b".repeat(65);
     let entry = json!({"type": "stdio", "command": "npx"});
     let mut servers = serde_json::Map::new();
     for name in [
         "fine",
-        "dotted.v2",
         "under_score",
+        longest.as_str(),
         "double__under",
+        "dotted.v2",
+        "a._b",
+        "x_",
         "with space",
         "with/slash",
         "über",
-        long.as_str(),
+        too_long.as_str(),
     ] {
         servers.insert(name.to_owned(), entry.clone());
     }
@@ -2571,7 +2575,7 @@ fn a_server_name_that_is_not_a_plain_name_is_skipped_with_its_reason() {
         .iter()
         .map(|server| server.name.as_str())
         .collect();
-    assert_eq!(accepted, ["fine", "dotted.v2", "under_score"]);
+    assert_eq!(accepted, ["fine", "under_score", longest.as_str()]);
 
     let report = crate::probe::schema_report(get(&found, Scope::Global, "names"));
     let skipped: Vec<&str> = report
@@ -2580,7 +2584,7 @@ fn a_server_name_that_is_not_a_plain_name_is_skipped_with_its_reason() {
         .filter(|finding| finding.rung == Rung::Skipped && finding.component == Component::Mcp)
         .map(|finding| finding.message.as_str())
         .collect();
-    assert_eq!(skipped.len(), 5, "{skipped:#?}");
+    assert_eq!(skipped.len(), 8, "{skipped:#?}");
     let reason_of = |name: &str| {
         skipped
             .iter()
@@ -2591,12 +2595,14 @@ fn a_server_name_that_is_not_a_plain_name_is_skipped_with_its_reason() {
         reason_of("double__under").contains("holds `__`"),
         "{skipped:#?}"
     );
-    for name in ["with space", "with/slash", "über", long.as_str()] {
-        assert!(
-            reason_of(name).contains("not a plain name"),
-            "{name}: {skipped:#?}"
-        );
+    for name in ["dotted.v2", "a._b", "with space", "with/slash", "über"] {
+        assert!(reason_of(name).contains("character other than"), "{name}");
     }
+    assert!(reason_of("x_").contains("start and end"), "{skipped:#?}");
+    // The long name is shown cut to 64 characters.
+    let long_line = reason_of(&longest.replace('a', "b"));
+    assert!(long_line.contains("longer than 64"), "{long_line}");
+    assert!(!long_line.contains(&too_long), "{long_line}");
 }
 
 /// The data folder is a valid `cwd`; a placeholder is expanded once, and an
