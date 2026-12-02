@@ -463,6 +463,11 @@ impl Agent {
                 // A server out of memory names its own problem, with the
                 // server's words as the cause (they say what to free).
                 let (source, message) = match &error {
+                    // A session open in another lulu process says so.
+                    TurnError::Load(capabilities_core::MemoryError::Busy(_)) => (
+                        AgentErrorSource::Agent,
+                        crate::present::session_open_elsewhere().to_string(),
+                    ),
                     TurnError::Load(_) => (AgentErrorSource::Agent, error.to_string()),
                     TurnError::Agent(crate::AgentError::Model(
                         model::ModelError::ServerOutOfMemory { message, .. },

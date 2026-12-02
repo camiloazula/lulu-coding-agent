@@ -83,9 +83,7 @@ impl SessionMemory for UnplacedMemory {
 
 #[async_trait]
 impl MemoryBackend for UnplacedMemory {
-    fn release_claims(&self) {}
-
-    fn held_claims(&self) -> usize {
+    fn unsaved_claims(&self) -> usize {
         0
     }
 

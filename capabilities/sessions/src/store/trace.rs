@@ -1,4 +1,4 @@
-//! A session's trace record: `<id>.trace` beside its transcript, one JSON
+//! A session's trace record: `<id>.trace` beside its log, one JSON
 //! line per [`TraceLine`], appended a turn at a time and bounded.
 //!
 //! The store keeps the lines and their bound and never reads a turn's body:
@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use capabilities_core::{TraceEntry, TraceFile, TraceLine, TRACE_VERSION};
 use serde::Deserialize;
 
-use super::{is_valid_session_id, session_file_path_in, SessionError, SessionStore};
+use super::{is_valid_session_id, log, log_path_in, SessionError, SessionStore};
 
 /// The most bytes a session's trace record holds; past it, the oldest turns
 /// go, with the versions and the lines only they need.
@@ -33,8 +33,7 @@ const TRIM_TO_PERCENT: u64 = 75;
 /// How long a write waits for another process's write of the same record.
 const LOCK_WAIT: Duration = Duration::from_secs(2);
 
-/// The file holding a session's trace record, `<id>.trace` beside its
-/// transcript.
+/// The file holding a session's trace record, `<id>.trace` beside its log.
 pub(super) fn trace_file_path_in(dir: &Path, session_id: &str) -> Result<PathBuf, SessionError> {
     if !is_valid_session_id(session_id) {
         return Err(SessionError::InvalidId(session_id.to_string()));
@@ -86,26 +85,24 @@ fn parse(content: &str) -> TraceFile {
     file
 }
 
-/// The runs a transcript holds, read from its messages alone.
-#[derive(Deserialize)]
-struct Runs {
-    #[serde(default)]
-    messages: Vec<RunTag>,
-}
-
+/// The one field of a message the runs are read from.
 #[derive(Deserialize)]
 struct RunTag {
     #[serde(default)]
     run_id: Option<String>,
 }
 
-/// The runs the transcript at `path` holds; `None` when it cannot be read,
-/// and a trim then holds every run (it bounds the record by its size alone).
+/// The runs the session's log at `path` holds, read from its messages alone;
+/// `None` when it cannot be read or holds no `session` record, and a trim
+/// then holds every run (it bounds the record by its size alone).
 fn runs_in(path: &Path) -> Option<HashSet<String>> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let runs: Runs = serde_json::from_str(&text).ok()?;
+    let text = log::read(path)?;
+    let session = path.file_stem()?.to_string_lossy().into_owned();
+    let replayed = log::replay::<RunTag>(&session, &text);
+    replayed.head.as_ref()?;
     Some(
-        runs.messages
+        replayed
+            .messages
             .into_iter()
             .filter_map(|tag| tag.run_id)
             .collect(),
@@ -149,8 +146,8 @@ impl SessionStore {
     /// in one write (a new line first when the file ends inside one, as a
     /// write cut short leaves it), a version the record holds already left
     /// out; past its bound the record is cut back instead, in one atomic
-    /// rewrite. [`SessionError::NotFound`] when no transcript is saved under
-    /// the id.
+    /// rewrite. [`SessionError::NotFound`] when no log is saved under the
+    /// id.
     pub async fn append_trace(
         &self,
         session_id: &str,
@@ -158,7 +155,7 @@ impl SessionStore {
     ) -> Result<(), SessionError> {
         let path = trace_file_path_in(self.dir(), session_id)?;
         let lock_path = trace_lock_path_in(self.dir(), session_id)?;
-        let transcript = session_file_path_in(self.dir(), session_id)?;
+        let transcript = log_path_in(self.dir(), session_id)?;
         if !self.contains(session_id) {
             return Err(SessionError::NotFound(session_id.to_string()));
         }
@@ -462,12 +459,13 @@ mod tests {
     fn store_with(id: &str) -> (tempfile::TempDir, PathBuf, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let record = trace_file_path_in(dir.path(), id).unwrap();
-        let transcript = session_file_path_in(dir.path(), id).unwrap();
-        std::fs::write(
-            &transcript,
-            json!({ "messages": [{ "role": "user", "run_id": "r1" }] }).to_string(),
-        )
-        .unwrap();
+        let transcript = log_path_in(dir.path(), id).unwrap();
+        let session = json!({ "type": "session", "id": id, "at": "2026-12-02T00:00:00Z" });
+        let messages = json!({
+            "type": "messages", "at": "2026-12-02T00:00:00Z", "from": 0,
+            "messages": [{ "role": "user", "run_id": "r1" }],
+        });
+        std::fs::write(&transcript, format!("{session}\n{messages}\n")).unwrap();
         (dir, record, transcript)
     }
 

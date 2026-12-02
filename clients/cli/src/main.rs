@@ -438,14 +438,24 @@ async fn main() -> Result<std::process::ExitCode> {
         std::sync::Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
     let loaded_session = if let Some(session_id) = cli.session.as_deref() {
         let memory = memory_capability.handle();
-        let loaded =
-            run_headless_until_termination(memory.load_transcript(session_id), termination.recv())
-                .await;
+        // Its writer lock first: a session open in another lulu window is not
+        // resumed here. The bundle shares this memory, so the agent's own
+        // open finds the lock held.
+        let opened = async {
+            memory.hold_session(session_id).await?;
+            memory.load_transcript(session_id).await
+        };
+        let loaded = run_headless_until_termination(opened, termination.recv()).await;
         // The load only validates the session: the agent keeps the id and
         // each turn reads the transcript from session memory.
         match loaded {
             Ok(result) => {
-                result.map_err(|error| anyhow!("cannot resume session `{session_id}`: {error}"))?;
+                result.map_err(|error| {
+                    anyhow!(
+                        "cannot resume session `{session_id}`: {}",
+                        agent::present::memory_failure(&error)
+                    )
+                })?;
                 Some(session_id.to_string())
             }
             Err(signal) => {

@@ -23,7 +23,7 @@ pub const CONFIG_BACKEND: &str = "backend";
 /// the `backend` setting's accepted values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendKind {
-    /// Transcripts as JSON files in a sessions directory (lulu's is
+    /// Each session an append-only JSONL log in a sessions directory (lulu's is
     /// `~/.lulu/sessions`), workspace state under `<workspace>/.lulu/sessions`.
     File,
 }
@@ -61,11 +61,9 @@ impl BackendKind {
 /// What the capability needs from a backend beyond [`SessionMemory`].
 #[async_trait]
 pub(crate) trait MemoryBackend: SessionMemory {
-    /// End the episode: drop every claim on an id that was never saved.
-    fn release_claims(&self);
-
-    /// How many unsaved claims are held (for tests and diagnostics).
-    fn held_claims(&self) -> usize;
+    /// How many ids this memory holds that nothing is saved under yet: ids
+    /// reserved and not saved (for tests and diagnostics).
+    fn unsaved_claims(&self) -> usize;
 
     /// Remove workspace session state that has no transcript and is at least
     /// `min_age` old. Returns how many sessions were removed.
@@ -133,7 +131,7 @@ impl MemoryHandle {
     }
 
     /// Switch to `kind`, building a fresh backend only when it differs from
-    /// the selected one. Claims held by the old backend are released.
+    /// the selected one. The writer locks the old backend held are let go.
     pub(crate) fn select(&self, kind: BackendKind) {
         let mut selected = self
             .selected
@@ -142,7 +140,7 @@ impl MemoryHandle {
         if selected.kind == kind {
             return;
         }
-        selected.backend.release_claims();
+        selected.backend.let_go_sessions(None);
         selected.backend = kind.build(selected.placement.sessions_dir());
         selected.kind = kind;
     }
@@ -150,7 +148,7 @@ impl MemoryHandle {
     /// Follow the agent's storage: keep transcripts in its sessions
     /// directory, or nowhere when it has none. A [`Placement::Fixed`] handle
     /// stays where it is. The backend is rebuilt only when the directory
-    /// changes, releasing the old one's claims.
+    /// changes, letting go of the writer locks the old one held.
     pub(crate) fn follow(&self, storage: Option<&config::StorageDirs>) {
         let mut selected = self
             .selected
@@ -160,7 +158,7 @@ impl MemoryHandle {
         if matches!(selected.placement, Placement::Fixed(_)) || selected.placement == placement {
             return;
         }
-        selected.backend.release_claims();
+        selected.backend.let_go_sessions(None);
         selected.backend = selected.kind.build(placement.sessions_dir());
         selected.placement = placement;
     }
@@ -214,6 +212,18 @@ impl SessionMemory for MemoryHandle {
 
     async fn delete_session(&self, session_id: &str) -> Result<bool, MemoryError> {
         self.backend().delete_session(session_id).await
+    }
+
+    async fn hold_session(&self, session_id: &str) -> Result<bool, MemoryError> {
+        self.backend().hold_session(session_id).await
+    }
+
+    fn let_go_session(&self, session_id: &str) {
+        self.backend().let_go_session(session_id);
+    }
+
+    fn let_go_sessions(&self, keep: Option<&str>) {
+        self.backend().let_go_sessions(keep);
     }
 
     async fn append_trace(

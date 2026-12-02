@@ -98,7 +98,7 @@ async fn turn_idle_follows_output_and_session_persistence() {
 }
 
 #[tokio::test]
-async fn agent_holds_an_exclusive_session_claim_until_first_persistence() {
+async fn agent_holds_the_reserved_ids_writer_lock_through_its_first_persistence() {
     let workspace = WorkspaceGuard::new("reserved-id");
     let sessions_dir = workspace.path().join("session-records");
     let runner = Arc::new(
@@ -146,10 +146,7 @@ async fn agent_holds_an_exclusive_session_claim_until_first_persistence() {
             };
             while let Some(entry) = entries.next_entry().await.expect("entry is readable") {
                 let name = entry.file_name().to_string_lossy().to_string();
-                if let Some(id) = name
-                    .strip_prefix('.')
-                    .and_then(|name| name.strip_suffix(".reserve"))
-                {
+                if let Some(id) = name.strip_suffix(".lock") {
                     return id.to_string();
                 }
             }
@@ -159,7 +156,12 @@ async fn agent_holds_an_exclusive_session_claim_until_first_persistence() {
     .await
     .expect("the reserved id stays claimed while the pending model runs");
     assert_eq!(claimed_id, reserved);
-    assert!(!sessions_dir.join(format!("{claimed_id}.json")).exists());
+    assert!(!sessions_dir.join(format!("{claimed_id}.jsonl")).exists());
+    let held = || {
+        let lock = std::fs::File::open(sessions_dir.join(format!("{claimed_id}.lock"))).unwrap();
+        matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+    };
+    assert!(held(), "the claim is the writer lock, held");
 
     op_tx
         .send(AgentOp::Cancel)
@@ -183,8 +185,8 @@ async fn agent_holds_an_exclusive_session_claim_until_first_persistence() {
     .expect("cancelled turn reaches its persistence boundary");
 
     assert_eq!(saved_id, claimed_id);
-    assert!(sessions_dir.join(format!("{claimed_id}.json")).exists());
-    assert!(!sessions_dir.join(format!(".{claimed_id}.reserve")).exists());
+    assert!(sessions_dir.join(format!("{claimed_id}.jsonl")).exists());
+    assert!(held(), "the agent keeps the lock until it moves on");
 
     // `TurnIdle` is documented as THE boundary a frontend waits on before
     // releasing its prompt lock, but every failed/cancelled turn used to return
@@ -896,6 +898,145 @@ async fn a_server_out_of_memory_fails_the_turn_with_the_servers_words() {
     );
     let saved = store.load_transcript(&id).await.unwrap();
     assert_eq!(saved.len(), 2, "saved like a failed run: {saved:?}");
+    agent_task.request_shutdown();
+    agent_task.await.unwrap();
+}
+
+/// Open `session_id` through the agent, the way a frontend's `/resume` does.
+async fn load(op_tx: &mpsc::Sender<AgentOp>, session_id: &str) -> Result<Option<String>, String> {
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::LoadSession {
+            session_id: session_id.to_string(),
+            reply,
+        })
+        .await
+        .unwrap();
+    answer.await.unwrap()
+}
+
+fn busy(result: &Result<bool, capabilities_core::MemoryError>) -> bool {
+    matches!(result, Err(capabilities_core::MemoryError::Busy(_)))
+}
+
+/// One agent writes a session (`docs/design/sessions.md`, "One agent writes a
+/// session"): the agent holds one lock, the session it last reserved, opened
+/// or ran a turn in, and a session another lulu process holds is neither
+/// opened nor run here, in one set of words.
+#[tokio::test]
+async fn a_session_open_elsewhere_is_neither_opened_nor_run_and_moving_on_lets_go() {
+    let workspace = WorkspaceGuard::new("writer-lock");
+    let (agent, _store) = workspace.agent_with_memory("finished", 128_000);
+    // Another lulu process on the same store.
+    let other = workspace.memory().handle();
+    let (op_tx, mut event_rx, agent_task) = agent.start();
+    let first = reserve(&op_tx, workspace.path()).await;
+    assert!(chat_until_idle(&op_tx, &mut event_rx, &first, "one")
+        .await
+        .is_some());
+    assert!(
+        busy(&other.hold_session(&first).await),
+        "the agent holds it"
+    );
+
+    // Reserving another moves the lock: the first is free.
+    let second = reserve(&op_tx, workspace.path()).await;
+    chat_until_idle(&op_tx, &mut event_rx, &second, "two").await;
+    assert_eq!(other.hold_session(&first).await, Ok(true));
+    other.let_go_sessions(None);
+
+    // Opening the first moves it back.
+    assert_eq!(load(&op_tx, &first).await, Ok(None));
+    assert!(busy(&other.hold_session(&first).await));
+    assert_eq!(other.hold_session(&second).await, Ok(true));
+
+    // The second is open elsewhere now: not opened, not run, and the agent
+    // keeps the first.
+    assert_eq!(
+        load(&op_tx, &second).await,
+        Err(crate::present::session_open_elsewhere().to_string())
+    );
+    op_tx
+        .send(AgentOp::Chat {
+            session_id: second.clone(),
+            text: "two".to_string(),
+            images: Vec::new(),
+        })
+        .await
+        .unwrap();
+    let events = until_idle(&mut event_rx).await;
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            AgentEvent::Error { source: AgentErrorSource::Agent, message }
+                if message == crate::present::session_open_elsewhere()
+        )),
+        "{events:?}"
+    );
+    assert!(busy(&other.hold_session(&first).await));
+
+    // A new session lets go of every lock the agent held.
+    op_tx.send(AgentOp::NewSession).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !matches!(event_rx.recv().await, Some(AgentEvent::SessionCleared)) {}
+    })
+    .await
+    .expect("the session is cleared");
+    assert_eq!(other.hold_session(&first).await, Ok(true));
+    agent_task.request_shutdown();
+    agent_task.await.unwrap();
+}
+
+/// ACP's one agent serves several threads: the lock moves with the thread a
+/// turn runs in, a second memory can open the thread it moved off, and an
+/// archived thread is let go once the next id is taken. A `ResetSession`
+/// takes and lets go of nothing.
+#[tokio::test]
+async fn the_lock_moves_with_the_thread_a_turn_runs_in() {
+    let workspace = WorkspaceGuard::new("lock-moves");
+    let (agent, store) = workspace.agent_with_memory("finished", 128_000);
+    let other = workspace.memory().handle();
+    let (op_tx, mut event_rx, agent_task) = agent.start();
+    let left = reserve(&op_tx, workspace.path()).await;
+    chat_until_idle(&op_tx, &mut event_rx, &left, "left one").await;
+    let right = reserve(&op_tx, workspace.path()).await;
+    chat_until_idle(&op_tx, &mut event_rx, &right, "right one").await;
+
+    for (turn, (now, before)) in [(&left, &right), (&right, &left), (&left, &right)]
+        .into_iter()
+        .enumerate()
+    {
+        chat_until_idle(&op_tx, &mut event_rx, now, &format!("turn {turn}")).await;
+        assert!(busy(&other.hold_session(now).await), "turn {turn} holds it");
+        // The thread it moved off opens in another process, and is let go.
+        assert_eq!(other.hold_session(before).await, Ok(true));
+        other.let_go_sessions(None);
+    }
+
+    // A boundary for the thread the agent left takes nothing back.
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::ResetSession {
+            session_id: right.clone(),
+            reply,
+        })
+        .await
+        .unwrap();
+    answer.await.unwrap();
+    assert!(busy(&other.hold_session(&left).await), "still the left one");
+    assert_eq!(other.hold_session(&right).await, Ok(true));
+    other.let_go_sessions(None);
+
+    // `/archive` in the left thread: the archive mark, then the thread's
+    // next id. Taking it lets go of the archived session.
+    assert!(matches!(
+        crate::sessions::archive(store.as_ref(), &left, true, false).await,
+        crate::sessions::Outcome::Archived(_)
+    ));
+    assert!(busy(&other.hold_session(&left).await));
+    let next = reserve(&op_tx, workspace.path()).await;
+    assert_eq!(other.hold_session(&left).await, Ok(true));
+    assert!(busy(&other.hold_session(&next).await));
     agent_task.request_shutdown();
     agent_task.await.unwrap();
 }

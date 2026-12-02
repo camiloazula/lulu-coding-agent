@@ -685,19 +685,6 @@ command once the larger `timeout` and the advice are in front of it.
   *Where:* `clients/app/tests`. *Done when:* a test posts from the bundle and
   presses a button where macOS allows it.
 
-## Left by a session ending (#510, PR #513)
-
-- **A reset of one ACP thread drops every thread's unsaved memory claims.**
-  `Capability::reset_session` gets no session id, and the memory capability's
-  claims on ids reserved and never saved belong to the capability, so in ACP
-  (one agent, many threads) a `ResetSession`, `LoadSession` or `/clear` on one
-  thread releases all of them (the app builds a memory capability per agent and
-  is not affected). *From:* #510 (PR #513, the review). *Where:*
-  `capabilities/memory/src/capability.rs` (`reset_session`). *Done when:* each
-  claim lives in the claiming session's `SessionState` (a guard that releases on
-  drop) and a test shows one thread's boundary
-  leaves another's reservation.
-
 ## Left by the answer's Markdown (#515)
 
 - **Part of the answer's Markdown scale is not the component wrapper's to set.**

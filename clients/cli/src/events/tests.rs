@@ -150,7 +150,7 @@ async fn session_panel_delete_leaves_no_workspace_directory() {
     crate::slash::session::delete_session(&mut app, &op_tx, &deleted).await;
 
     assert!(memory.list_sessions(10).await.is_empty());
-    assert!(!home.path().join(format!("{id}.json")).exists());
+    assert!(!home.path().join(format!("{id}.jsonl")).exists());
     assert!(
         !workspace.path().join(".lulu/sessions").join(&id).exists(),
         "no directory under .lulu/sessions may survive for a deleted session"

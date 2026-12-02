@@ -29,11 +29,12 @@
 //!   ([`Fleet::plugins_for`]), and the sessions of the folder share both: one
 //!   proxy, one set of servers. What a plugin's hook is told of a session
 //!   comes with each call, from the session's own state.
-//! - **Session memory**: an agent's session boundary drops the claims on ids
-//!   its memory capability reserved and never saved, all of them. Each agent
-//!   has a memory capability of its own over the one store (claims are files in
-//!   it, so the instances agree), and the window lists and searches through
-//!   another ([`Fleet::sessions`]).
+//! - **Session memory**: a memory capability holds the writer lock of each
+//!   session its agent reserved, opened or saved, and lets go of them when the
+//!   agent moves on or stops. Each agent has a memory capability of its own
+//!   over the one store (the locks are OS locks on files in it, so the
+//!   instances agree, and a session one agent holds is open to no other), and
+//!   the window lists and searches through another ([`Fleet::sessions`]).
 //!
 //! The config an agent starts from is the user's file with the project config
 //! of its own folder over it ([`agent::project_config`]): the folder the app
@@ -46,7 +47,7 @@
 //! capability in its bundle, and the MCP and plugins capabilities are shared,
 //! so a closed session's agent is stopped without it: its turn is cancelled,
 //! its loop ends where it stands, and only what the agent owns alone (its
-//! memory capability's claims on ids) is released. The other sessions' MCP
+//! memory capability's writer locks) is let go. The other sessions' MCP
 //! servers and egress proxy keep running. A folder's own MCP and plugins
 //! capabilities go when its workspace is closed ([`Fleet::forget_folder`]).
 
@@ -385,9 +386,8 @@ impl Fleet {
     /// at most), then the agent's loop is ended where it stands. The agent's
     /// own shutdown is not used: it would tear down the MCP and plugins
     /// capabilities the other sessions run on. What the agent owns alone, its
-    /// memory capability's claims on ids it reserved and never saved, is
-    /// released. The session itself stays the memory capability's, saved
-    /// as it was.
+    /// memory capability's writer locks, is let go. The session itself stays
+    /// the memory capability's, saved as it was.
     pub async fn close(&self, op_tx: &mpsc::Sender<AgentOp>) {
         // Quitting waits for this to end (`shutdown`).
         let _closing = self.closes.read().await;
@@ -1088,12 +1088,13 @@ mod tests {
             .unwrap();
     }
 
-    /// An agent's session boundary drops the claims on ids its memory
-    /// capability reserved and never saved: all of that capability's. Two
-    /// capabilities over one store (an agent each) keep their own, so a new
-    /// agent starting never takes another's reservation away.
+    /// An agent lets go of the ids its memory capability reserved when it
+    /// moves on (`NewSession`), and only of its own: two capabilities over one
+    /// store (an agent each) hold their own locks, so another agent's
+    /// boundary or letting go never takes a reservation away, and the other
+    /// cannot take the id while it is held.
     #[test]
-    fn a_boundary_in_one_memory_capability_leaves_the_others_claims_alone() {
+    fn letting_go_in_one_memory_capability_leaves_the_others_claims_alone() {
         let bridge = crate::bridge::Bridge::new().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let storage = StorageDirs::at(dir.path());
@@ -1113,25 +1114,26 @@ mod tests {
         };
         assert_eq!(one.unsaved_claims(), 1, "{reserved} is claimed");
         let boundary = Arc::clone(&other);
-        bridge
+        let wanted = reserved;
+        let taken = bridge
             .block_on_for(Duration::from_secs(10), async move {
                 boundary
                     .reset_session(agent::capabilities_core::SessionSource::New)
                     .await;
+                boundary.handle().let_go_sessions(None);
+                boundary.handle().hold_session(&wanted).await
             })
             .unwrap();
+        assert!(
+            matches!(taken, Err(agent::capabilities_core::MemoryError::Busy(_))),
+            "the other cannot take it: {taken:?}"
+        );
         assert_eq!(
             one.unsaved_claims(),
             1,
             "the other's boundary did not take it"
         );
-        let own = Arc::clone(&one);
-        bridge
-            .block_on_for(Duration::from_secs(10), async move {
-                own.reset_session(agent::capabilities_core::SessionSource::New)
-                    .await;
-            })
-            .unwrap();
-        assert_eq!(one.unsaved_claims(), 0, "its own boundary does");
+        one.handle().let_go_sessions(None);
+        assert_eq!(one.unsaved_claims(), 0, "its own letting go does");
     }
 }

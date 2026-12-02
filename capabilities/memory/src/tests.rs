@@ -746,15 +746,16 @@ async fn reserve_then_save_publishes_the_claimed_id() {
         .reserve_session_id(Path::new("/tmp/project"))
         .await
         .unwrap();
-    let sidecar = home.path().join(format!(".{id}.reserve"));
-    assert!(sidecar.exists(), "the claim is held until the first save");
+    assert!(memory.holds_session(&id), "the claim is the writer lock");
+    assert!(home.path().join(format!("{id}.lock")).exists());
     assert!(memory.list_sessions(10).await.is_empty());
 
     memory
         .save_transcript(&id, &[Message::user("hello")], "m", "/tmp/project")
         .await
         .unwrap();
-    assert!(!sidecar.exists(), "the first save releases the claim");
+    assert!(memory.holds_session(&id), "the first save keeps the lock");
+    assert!(home.path().join(format!("{id}.jsonl")).exists());
     let listed = memory.list_sessions(10).await;
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id, id);
@@ -871,8 +872,10 @@ async fn a_session_keeps_the_title_it_was_given_across_saves_and_reloads() {
         "no words take the name back"
     );
     reloaded.set_title(&id, "Again").await.unwrap();
+    // The first memory still holds the session: it lets go first.
+    drop(first);
     assert!(reloaded.delete_session(&id).await.unwrap());
-    assert!(!home.path().join(format!("{id}.title")).exists());
+    assert!(!home.path().join(format!("{id}.jsonl")).exists());
 }
 
 /// An archive mark survives the turn saves that follow and a fresh backend on
@@ -914,8 +917,9 @@ async fn a_session_stays_archived_across_saves_and_reloads() {
     reloaded.set_archived(&id, false).await.unwrap();
     assert!(!reloaded.session_meta(&id).await.unwrap().archived);
     reloaded.set_archived(&id, true).await.unwrap();
+    drop(first);
     assert!(reloaded.delete_session(&id).await.unwrap());
-    assert!(!home.path().join(format!("{id}.archived")).exists());
+    assert!(!home.path().join(format!("{id}.jsonl")).exists());
 }
 
 /// A pin is the memory capability's, through the handle every frontend
@@ -963,7 +967,7 @@ async fn a_pin_is_kept_in_pin_order_until_it_is_archived_or_deleted() {
     assert_eq!(pinned(memory.pinned_sessions().await), [ids[0].clone()]);
     assert!(memory.delete_session(&ids[0]).await.unwrap());
     assert!(memory.pinned_sessions().await.is_empty());
-    assert!(!home.path().join(format!("{}.pinned", ids[0])).exists());
+    assert!(!home.path().join(format!("{}.jsonl", ids[0])).exists());
 }
 
 #[tokio::test]
@@ -988,7 +992,9 @@ async fn delete_removes_transcript_and_workspace_tree() {
 
     assert!(memory.delete_session(&id).await.unwrap());
 
-    assert!(!home.path().join(format!("{id}.json")).exists());
+    assert!(!home.path().join(format!("{id}.jsonl")).exists());
+    assert!(!home.path().join(format!("{id}.lock")).exists());
+    assert!(!memory.holds_session(&id), "deleting lets go of the lock");
     assert!(!workspace.path().join(&layout.root).exists());
     assert!(
         !workspace.path().join(".lulu").exists(),
@@ -1111,8 +1117,11 @@ async fn orphan_sweep_keeps_a_reserved_session_and_tolerates_no_sessions_dir() {
 
 // --- the capability ---------------------------------------------------------
 
+/// A boundary keeps the locks (which one the agent moves to is its to say);
+/// letting go and shutting down drop them, and a reserved id dropped unsaved
+/// leaves no claim behind.
 #[tokio::test]
-async fn reset_drops_unsaved_claims() {
+async fn letting_go_and_shutdown_drop_the_locks_a_boundary_keeps() {
     let home = tempfile::TempDir::new().unwrap();
     let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
     let id = cap
@@ -1121,13 +1130,18 @@ async fn reset_drops_unsaved_claims() {
         .await
         .unwrap();
     assert_eq!(cap.unsaved_claims(), 1);
-    let sidecar = home.path().join(format!(".{id}.reserve"));
-    assert!(sidecar.exists());
 
     cap.reset_session(capabilities_core::SessionSource::New)
         .await;
+    assert_eq!(cap.unsaved_claims(), 1, "a boundary lets go of nothing");
+    cap.handle().let_go_sessions(None);
     assert_eq!(cap.unsaved_claims(), 0);
-    assert!(!sidecar.exists());
+    let other = FileMemory::at(home.path().to_path_buf());
+    assert!(
+        other.hold_session(&id).await.unwrap(),
+        "a reserved id dropped unsaved leaves no claim"
+    );
+    drop(other);
 
     cap.handle()
         .reserve_session_id(Path::new("/tmp/p"))
@@ -1136,6 +1150,104 @@ async fn reset_drops_unsaved_claims() {
     cap.shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
     assert_eq!(cap.unsaved_claims(), 0);
+}
+
+/// One agent writes a session: a second memory over the same store (another
+/// lulu process) cannot open, save or delete what the first holds, names and
+/// pins it freely, and takes it once the first lets go.
+#[tokio::test]
+async fn a_session_held_by_another_memory_is_busy_until_it_is_let_go() {
+    let home = tempfile::TempDir::new().unwrap();
+    let first = FileMemory::at(home.path().to_path_buf());
+    let id = first.reserve_session_id(Path::new("/w")).await.unwrap();
+    first
+        .save_transcript(&id, &[Message::user("q")], "m", "/w")
+        .await
+        .unwrap();
+    assert!(!first.hold_session(&id).await.unwrap(), "held already");
+
+    let second = FileMemory::at(home.path().to_path_buf());
+    let busy = |result: Result<_, capabilities_core::MemoryError>| matches!(result, Err(capabilities_core::MemoryError::Busy(held)) if held == id);
+    assert!(busy(second.hold_session(&id).await.map(|_| ())));
+    assert!(busy(
+        second
+            .save_transcript(&id, &[Message::user("other")], "m", "/w")
+            .await
+    ));
+    assert!(busy(second.delete_session(&id).await.map(|_| ())));
+    assert!(!second.holds_session(&id));
+    // Reading, naming, archiving and pinning are not turns.
+    assert_eq!(second.load_transcript(&id).await.unwrap().len(), 1);
+    second.set_title(&id, "named").await.unwrap();
+    second.set_pinned(&id, true).await.unwrap();
+    second.set_archived(&id, true).await.unwrap();
+    second.set_archived(&id, false).await.unwrap();
+
+    first.let_go_sessions(None);
+    assert!(!first.holds_session(&id));
+    assert!(second.hold_session(&id).await.unwrap(), "taken now");
+    second
+        .save_transcript(
+            &id,
+            &[Message::user("q"), Message::assistant_text("a")],
+            "m",
+            "/w",
+        )
+        .await
+        .unwrap();
+    assert!(busy(first.delete_session(&id).await.map(|_| ())));
+    assert!(second.delete_session(&id).await.unwrap());
+}
+
+/// The backend appends only what is new while it holds the session, writes
+/// `history` for a compaction, and after taking the lock again knows nothing
+/// and replays the log once.
+#[tokio::test]
+async fn a_save_appends_only_what_the_log_does_not_hold() {
+    let home = tempfile::TempDir::new().unwrap();
+    let memory = FileMemory::at(home.path().to_path_buf());
+    let log = home.path().join("s.jsonl");
+    let records = || -> Vec<serde_json::Value> {
+        std::fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    };
+    let mut conversation = vec![Message::user("q1"), Message::assistant_text("a1")];
+    memory
+        .save_transcript("s", &conversation, "m", "/w")
+        .await
+        .unwrap();
+    conversation.extend([Message::user("q2"), Message::assistant_text("a2")]);
+    memory
+        .save_transcript("s", &conversation, "m", "/w")
+        .await
+        .unwrap();
+    let written = records();
+    assert_eq!(written.len(), 3);
+    assert_eq!(written[2]["type"], "messages");
+    assert_eq!(written[2]["from"], 2);
+
+    // Compacted: the whole, shorter conversation.
+    let compacted = vec![Message::user("summary")];
+    memory
+        .save_transcript("s", &compacted, "m", "/w")
+        .await
+        .unwrap();
+    assert_eq!(records().last().unwrap()["type"], "history");
+    assert_eq!(memory.load_transcript("s").await.unwrap().len(), 1);
+
+    // Let go and taken again: the log is replayed, the append still small.
+    memory.let_go_sessions(None);
+    let mut next = compacted.clone();
+    next.push(Message::assistant_text("ok"));
+    memory.save_transcript("s", &next, "m", "/w").await.unwrap();
+    let last = records().last().cloned().unwrap();
+    assert_eq!(
+        (last["type"].as_str(), last["from"].as_u64()),
+        (Some("messages"), Some(1))
+    );
 }
 
 #[test]
@@ -1179,7 +1291,7 @@ async fn configuring_the_selected_backend_keeps_its_store() {
         .save_transcript("kept", &[Message::user("q")], "m", "/w")
         .await
         .unwrap();
-    assert!(home.path().join("kept.json").exists());
+    assert!(home.path().join("kept.jsonl").exists());
 }
 
 #[test]
@@ -1209,7 +1321,11 @@ async fn default_memory_stores_in_the_storage_the_agent_binds() {
         .save_transcript("placed", &[Message::user("q")], "m", "/w")
         .await
         .unwrap();
-    assert!(storage.path().join("sessions").join("placed.json").exists());
+    assert!(storage
+        .path()
+        .join("sessions")
+        .join("placed.jsonl")
+        .exists());
 }
 
 #[tokio::test]
@@ -1249,7 +1365,7 @@ async fn a_memory_given_its_directory_ignores_the_agents_storage() {
         .save_transcript("own", &[Message::user("q")], "m", "/w")
         .await
         .unwrap();
-    assert!(own.path().join("sessions").join("own.json").exists());
+    assert!(own.path().join("sessions").join("own.jsonl").exists());
     assert!(!agents.path().join("sessions").exists());
 }
 
@@ -1360,4 +1476,64 @@ async fn a_trace_record_is_archived_and_deleted_with_its_session() {
         .await
         .unwrap();
     assert!(!home.path().join("gone.trace").exists());
+}
+
+/// An agent holds one session's lock, the one it took last: reserving,
+/// opening or saving another lets go of the one before, and a take refused as
+/// busy lets go of nothing.
+#[tokio::test]
+async fn a_memory_holds_only_the_session_it_took_last() {
+    let home = tempfile::TempDir::new().unwrap();
+    let memory = FileMemory::at(home.path().to_path_buf());
+    let first = memory.reserve_session_id(Path::new("/w")).await.unwrap();
+    memory
+        .save_transcript(&first, &[Message::user("one")], "m", "/w")
+        .await
+        .unwrap();
+    let second = memory.reserve_session_id(Path::new("/w")).await.unwrap();
+    assert!(memory.holds_session(&second));
+    assert!(!memory.holds_session(&first), "the reserve moved the lock");
+
+    assert!(memory.hold_session(&first).await.unwrap());
+    assert!(!memory.holds_session(&second));
+
+    // Another process takes the second; asking for it is refused and the
+    // first stays held.
+    let other = FileMemory::at(home.path().to_path_buf());
+    assert!(other.hold_session(&second).await.unwrap());
+    assert!(matches!(
+        memory.hold_session(&second).await,
+        Err(capabilities_core::MemoryError::Busy(_))
+    ));
+    assert!(memory.holds_session(&first));
+}
+
+/// Saves of one session in one memory run one at a time: concurrent saves
+/// of a growing conversation leave a log that loads as the longest.
+#[tokio::test]
+async fn concurrent_saves_of_one_session_keep_the_log_whole() {
+    let home = tempfile::TempDir::new().unwrap();
+    let memory = Arc::new(FileMemory::at(home.path().to_path_buf()));
+    let conversation: Vec<Message> = (0..12).map(|n| Message::user(format!("m{n}"))).collect();
+    let mut saves = tokio::task::JoinSet::new();
+    for n in 1..=conversation.len() {
+        let (memory, messages) = (Arc::clone(&memory), conversation[..n].to_vec());
+        saves.spawn(async move { memory.save_transcript("s", &messages, "m", "/w").await });
+    }
+    while let Some(save) = saves.join_next().await {
+        save.unwrap().unwrap();
+    }
+    // Whatever order they ran in, the last save written is what loads, and
+    // every record in the log reads.
+    let loaded = memory.load_transcript("s").await.unwrap();
+    assert!(!loaded.is_empty());
+    let text = std::fs::read_to_string(home.path().join("s.jsonl")).unwrap();
+    assert!(text
+        .lines()
+        .all(|line| serde_json::from_str::<serde_json::Value>(line).is_ok()));
+    memory
+        .save_transcript("s", &conversation, "m", "/w")
+        .await
+        .unwrap();
+    assert_eq!(memory.load_transcript("s").await.unwrap().len(), 12);
 }

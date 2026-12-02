@@ -261,8 +261,13 @@ pub enum MemoryError {
     NotFound(String),
     /// The id cannot name a session (it could escape the store).
     InvalidId(String),
-    /// The backend failed (I/O, decoding, a lost claim).
+    /// The backend failed (I/O, decoding).
     Backend(String),
+    /// Another process holds the session's writer lock: one agent writes a
+    /// session at a time (`docs/design/sessions.md`, "One agent writes a
+    /// session"). A frontend says it in `agent::present::session_open_elsewhere`'s
+    /// words.
+    Busy(String),
 }
 
 impl fmt::Display for MemoryError {
@@ -271,6 +276,7 @@ impl fmt::Display for MemoryError {
             Self::NotFound(id) => write!(f, "session not found: {id}"),
             Self::InvalidId(id) => write!(f, "invalid session id: {id}"),
             Self::Backend(message) => f.write_str(message),
+            Self::Busy(id) => write!(f, "session {id} is in use by another lulu agent"),
         }
     }
 }
@@ -375,14 +381,15 @@ impl SessionLayout {
 /// the reactor on file I/O.
 #[async_trait]
 pub trait SessionMemory: Send + Sync + 'static {
-    /// Mint a fresh id for a conversation in `cwd` and hold an exclusive claim
-    /// on it until its first transcript is saved (or the episode ends), so no
-    /// other creator can publish under the same id.
+    /// Mint a fresh id for a conversation in `cwd` and hold its writer lock
+    /// ([`Self::hold_session`]), taken while nothing is saved under the id, so
+    /// no other creator can save under the same id.
     async fn reserve_session_id(&self, cwd: &Path) -> Result<String, MemoryError>;
 
-    /// Save the durable transcript for `session_id`, replacing any earlier
-    /// save. The first save of a reserved id publishes it and releases the
-    /// claim.
+    /// Save the durable transcript for `session_id`: what is saved under it
+    /// from then on is `messages`. A save of a session this memory does not
+    /// hold takes its writer lock first ([`MemoryError::Busy`] when another
+    /// process holds it).
     async fn save_transcript(
         &self,
         session_id: &str,
@@ -474,8 +481,35 @@ pub trait SessionMemory: Send + Sync + 'static {
     }
 
     /// Remove every trace of a session: its transcript and its workspace-local
-    /// directory. `Ok(false)` when no transcript was saved under the id.
+    /// directory, and let go of its writer lock. `Ok(false)` when no
+    /// transcript was saved under the id; [`MemoryError::Busy`] when another
+    /// process holds the session (a delete waits a moment for a save in flight
+    /// to settle first).
     async fn delete_session(&self, session_id: &str) -> Result<bool, MemoryError>;
+
+    /// Take the writer lock of `session_id` for this memory's agent
+    /// (`docs/design/sessions.md`, "One agent writes a session"): `Ok(true)`
+    /// when it was taken now, `Ok(false)` when this memory held it already,
+    /// [`MemoryError::Busy`] when another process holds it. An agent holds
+    /// one session's lock, the one it took last: taking it lets go of every
+    /// other this memory holds (a refused take lets go of nothing). The
+    /// default, for a backend with no locks, holds nothing and refuses
+    /// nothing.
+    async fn hold_session(&self, session_id: &str) -> Result<bool, MemoryError> {
+        let _ = session_id;
+        Ok(false)
+    }
+
+    /// Let go of the writer lock of `session_id`, when held.
+    fn let_go_session(&self, session_id: &str) {
+        let _ = session_id;
+    }
+
+    /// Let go of the writer lock of every session this memory holds but
+    /// `keep`: the agent moved to another session, or (`None`) to none.
+    fn let_go_sessions(&self, keep: Option<&str>) {
+        let _ = keep;
+    }
 
     /// Add `lines` to the trace record of the saved session `session_id`,
     /// in one write, every string in them redacted on the way to disk. The
@@ -673,6 +707,10 @@ hands",
             "invalid session id: ../x"
         );
         assert_eq!(MemoryError::Backend("io".into()).to_string(), "io");
+        assert_eq!(
+            MemoryError::Busy("x".into()).to_string(),
+            "session x is in use by another lulu agent"
+        );
     }
 
     /// A memory that only lists: the sessions it was given, newest first.

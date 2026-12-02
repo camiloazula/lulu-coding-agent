@@ -81,9 +81,10 @@ impl HistoryMaintainer for CompactionMaintainer {
             })
             .collect();
 
-        // One save through the store's atomic replace: the agent may drop
-        // this future on cancel, and the transcript is then either the old
-        // conversation or the rewrite, never a mix.
+        // One save, written as one record (a `history` line appended to the
+        // log in one write): the agent may drop this future on cancel, and
+        // the transcript is then either the old conversation or the rewrite,
+        // never a mix.
         if let Err(error) = ctx
             .memory
             .save_transcript(&ctx.session_id, &candidate, &ctx.model_label, &ctx.cwd)

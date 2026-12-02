@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "sessions"
-description = "File backend for the memory capability's transcripts: one JSON file per session under ~/.lulu/sessions."
+description = "File backend for the memory capability's sessions: one append-only JSONL log per session, with its writer lock, under ~/.lulu/sessions."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

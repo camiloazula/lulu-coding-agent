@@ -61,6 +61,9 @@ pub async fn delete(memory: &dyn SessionMemory, id: &str, in_use: bool) -> Outco
     match memory.delete_session(id).await {
         Ok(true) => Outcome::Deleted(present::session_deleted(id)),
         Ok(false) => Outcome::Said(present::session_not_found(id)),
+        // Another lulu process writes it: deleting it there would be undone
+        // by its next save, so it is left alone.
+        Err(MemoryError::Busy(_)) => Outcome::Failed(present::session_open_elsewhere().to_string()),
         Err(error) => Outcome::Failed(present::session_delete_failed(&error.to_string())),
     }
 }
@@ -233,6 +236,14 @@ mod tests {
 
         let busy = delete(&memory, &id, true).await;
         assert_eq!(busy, Outcome::Said(present::session_in_use(&id)));
+        assert!(memory.session_meta(&id).await.is_some(), "left alone");
+
+        // Another lulu process (another memory on the store) holds it.
+        let elsewhere = FileMemory::at(home.path().to_path_buf());
+        assert_eq!(
+            delete(&elsewhere, &id, false).await,
+            Outcome::Failed(present::session_open_elsewhere().to_string())
+        );
         assert!(memory.session_meta(&id).await.is_some(), "left alone");
 
         let gone = delete(&memory, &id, false).await;
