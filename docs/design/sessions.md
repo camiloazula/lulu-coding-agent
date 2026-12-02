@@ -390,7 +390,10 @@ workspace (`app.md` §7).
   sidebar's Pinned section (`app.md` §7). `agent::sessions::pinned_first(memory, limit)` lists
   the pinned first, in pin order, then the newest of the others: the TUI's
   `/resume` sheet marks them `pinned`, and ACP's `session/list` and `/resume
-  list` keep them first. The terminal and an editor have no pin command yet.
+  list` keep them first. `pinned_first_in(memory, workspace, limit)` is the
+  same list for one workspace (its own pins, then its newest others, its
+  worktrees' sessions with them): what `session/list` sends an editor that
+  names its folder. The terminal and an editor have no pin command yet.
 
 ## The agent is a pure appender of turn history
 

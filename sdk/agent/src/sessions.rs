@@ -2,14 +2,20 @@
 //! frontend that lists them (the TUI's sheet, `/resume delete` and `/archive`,
 //! the app's sidebar): the refusal while a turn of the session runs, the call
 //! to the memory capability, and the words of every outcome. A list puts the
-//! pinned sessions first through [`pinned_first`]. A frontend keeps
-//! what only it can know (is a turn of it running, which window to say it in)
-//! and what follows (the TUI's new conversation, the app's closed agent).
+//! pinned sessions first through [`pinned_first`]; a list of one workspace's
+//! sessions grows its listing until it has them ([`workspace_sessions_up_to`],
+//! [`pinned_first_in`]). A frontend keeps what only it can know (is a turn of
+//! it running, which window to say it in) and what follows (the TUI's new
+//! conversation, the app's closed agent).
 //!
 //! The agent loads and saves a session by id on every turn, so a session whose
 //! turn runs is never deleted (its save would bring it back) or archived (a
 //! session in use is not put away under the person using it)
 //! (`docs/design/sessions.md`).
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::path::{Path, PathBuf};
 
 use capabilities_core::{MemoryError, SessionMemory, SessionMeta};
 
@@ -207,12 +213,133 @@ pub async fn listed(memory: &dyn SessionMemory, limit: usize, archived: bool) ->
 /// others, the list `limit` long (longer only when more than `limit` are
 /// pinned). What the TUI's `/resume` sheet and ACP's `session/list` show.
 pub async fn pinned_first(memory: &dyn SessionMemory, limit: usize) -> Vec<SessionMeta> {
-    let mut sessions = memory.pinned_sessions().await;
-    let pins = sessions.len();
+    let pins = memory.pinned_sessions().await;
     let rest = listed(memory, limit, false).await;
+    pins_then(pins, rest, limit)
+}
+
+/// [`pinned_first`] for the one workspace `workspace`: its pinned sessions in
+/// pin order, then the newest of its others, the sessions of its worktrees
+/// with them ([`same_directory`]), however many newer sessions other
+/// workspaces have ([`workspace_sessions_up_to`]). What ACP's `session/list`
+/// shows an editor that names its folder.
+pub async fn pinned_first_in(
+    memory: &dyn SessionMemory,
+    workspace: &Path,
+    limit: usize,
+) -> Vec<SessionMeta> {
+    let pins = memory
+        .pinned_sessions()
+        .await
+        .into_iter()
+        .filter(|meta| same_directory(&meta.cwd, workspace))
+        .collect();
+    let rest = workspace_sessions_up_to(|n| listed(memory, n, false), workspace, limit).await;
+    pins_then(pins, rest, limit)
+}
+
+/// `pins`, then those of `rest` that are not pinned, `limit` long (longer
+/// only when more than `limit` are pinned).
+fn pins_then(
+    mut sessions: Vec<SessionMeta>,
+    rest: Vec<SessionMeta>,
+    limit: usize,
+) -> Vec<SessionMeta> {
+    let pins = sessions.len();
     sessions.extend(rest.into_iter().filter(|meta| meta.pinned.is_none()));
     sessions.truncate(limit.max(pins));
     sessions
+}
+
+/// How many sessions the first listing of a growing one asks for, when the
+/// limit is not smaller: each later one asks for four times as many.
+pub const FIRST_WINDOW: usize = 50;
+
+/// The saved sessions of the workspace `workspace`, newest first, `limit` at
+/// most (`usize::MAX` reaches every one). `list(n)` lists the newest `n`
+/// sessions of every workspace, as `SessionMemory::list_sessions` and
+/// [`listed`] do, so this asks for more of them, four times as many each
+/// time from [`FIRST_WINDOW`], until enough ran in `workspace` or the store
+/// has no more to give: a folder whose sessions are older than another
+/// folder's latest still shows them.
+pub async fn workspace_sessions_up_to<F, Fut>(
+    list: F,
+    workspace: &Path,
+    limit: usize,
+) -> Vec<SessionMeta>
+where
+    F: Fn(usize) -> Fut,
+    Fut: Future<Output = Vec<SessionMeta>>,
+{
+    by_workspace_up_to(list, std::slice::from_ref(&workspace.to_path_buf()), limit)
+        .await
+        .pop()
+        .unwrap_or_default()
+}
+
+/// [`workspace_sessions_up_to`] for each of `workspaces` at once, in their
+/// order, from one growing listing: the store lists the newest sessions of
+/// every workspace, so one listing serves them all, and it grows until each
+/// workspace has `limit` of its own or the store has no more. A list of its
+/// own for each workspace would read the store once per folder.
+pub async fn by_workspace_up_to<F, Fut>(
+    list: F,
+    workspaces: &[PathBuf],
+    limit: usize,
+) -> Vec<Vec<SessionMeta>>
+where
+    F: Fn(usize) -> Fut,
+    Fut: Future<Output = Vec<SessionMeta>>,
+{
+    if workspaces.is_empty() {
+        return Vec::new();
+    }
+    // Which workspaces a folder belongs to, read once per folder: sessions
+    // share a few folders, and each reading resolves paths on disk.
+    let mut owners: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut asked = FIRST_WINDOW.min(limit);
+    let mut last_total = None;
+    loop {
+        let listed = list(asked).await;
+        let total = listed.len();
+        let mut split: Vec<Vec<SessionMeta>> = vec![Vec::new(); workspaces.len()];
+        for meta in listed {
+            if !owners.contains_key(&meta.cwd) {
+                let found = (0..workspaces.len())
+                    .filter(|&at| same_directory(&meta.cwd, &workspaces[at]))
+                    .collect();
+                owners.insert(meta.cwd.clone(), found);
+            }
+            let found = &owners[&meta.cwd];
+            if let Some((&last, rest)) = found.split_last() {
+                for &at in rest {
+                    split[at].push(meta.clone());
+                }
+                split[last].push(meta);
+            }
+        }
+        // No more to give: the list did not grow. (Fewer than asked is not
+        // enough to tell: a transcript that cannot be read is left out.)
+        let exhausted = total == 0 || last_total == Some(total);
+        if exhausted || split.iter().all(|here| here.len() >= limit) {
+            for here in &mut split {
+                here.truncate(limit);
+            }
+            return split;
+        }
+        last_total = Some(total);
+        asked = asked.saturating_mul(4);
+    }
+}
+
+/// Whether a session saved in `saved` belongs to the workspace `wanted`: it
+/// ran in the same folder once both are resolved, or in a worktree under
+/// `<wanted>/.lulu/worktrees/` (a session in a worktree is a session of its
+/// workspace, `worktree::belongs_to`), even one whose folder is gone.
+#[must_use]
+pub fn same_directory(saved: &str, wanted: &Path) -> bool {
+    let saved = Path::new(saved);
+    crate::worktree::belongs_to(saved, wanted) || crate::worktree::same_folder(saved, wanted)
 }
 
 #[cfg(test)]
@@ -479,6 +606,200 @@ mod tests {
             ids_of(pinned_first(&memory, 1).await),
             [ids[3].clone(), ids[0].clone()],
             "every pin is listed"
+        );
+    }
+
+    fn meta(id: &str, cwd: &str) -> SessionMeta {
+        SessionMeta {
+            id: id.to_string(),
+            timestamp: "2026-10-17T10:00:00Z".to_string(),
+            model: String::new(),
+            cwd: cwd.to_string(),
+            turns: 1,
+            title: None,
+            archived: false,
+            pinned: None,
+        }
+    }
+
+    /// A session in `<workspace>/.lulu/worktrees/<name>` (or a folder in it,
+    /// even one that is gone) is its workspace's; another workspace's
+    /// worktree is not, and a folder is its own once both are resolved.
+    #[test]
+    fn a_worktrees_session_belongs_to_its_workspace() {
+        let here = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let tree = |root: &Path, name: &str| {
+            root.join(".lulu/worktrees")
+                .join(name)
+                .to_string_lossy()
+                .into_owned()
+        };
+        assert!(same_directory(&tree(here.path(), "x"), here.path()));
+        assert!(same_directory(
+            &format!("{}/src", tree(here.path(), "gone0000")),
+            here.path()
+        ));
+        assert!(!same_directory(&tree(here.path(), "x"), elsewhere.path()));
+        assert!(same_directory(
+            &here.path().join(".").to_string_lossy(),
+            here.path()
+        ));
+        assert!(!same_directory(
+            &elsewhere.path().to_string_lossy(),
+            here.path()
+        ));
+    }
+
+    /// Every session of a workspace is reached with no limit, not the first
+    /// window's; a limit is honoured, newest first, under the first window
+    /// too.
+    #[tokio::test]
+    async fn a_workspaces_listing_reaches_its_limit_and_no_further() {
+        let here = tempfile::tempdir().unwrap();
+        let cwd = here.path().to_string_lossy().into_owned();
+        let all: Vec<SessionMeta> = (0..130).map(|n| meta(&format!("here-{n}"), &cwd)).collect();
+        let list = |n: usize| std::future::ready(all.iter().take(n).cloned().collect());
+        let every = workspace_sessions_up_to(list, here.path(), usize::MAX).await;
+        assert_eq!(every.len(), 130);
+        let some = workspace_sessions_up_to(list, here.path(), 70).await;
+        assert_eq!(some.len(), 70);
+        assert_eq!(some[0].id, "here-0", "newest first");
+        let few = workspace_sessions_up_to(list, here.path(), 10).await;
+        assert_eq!(few.len(), 10, "a limit under the first window is honoured");
+
+        // A store with no session of the workspace ends the search.
+        let few = [meta("only", "/elsewhere")];
+        let none_here = workspace_sessions_up_to(
+            |n| std::future::ready(few.iter().take(n).cloned().collect()),
+            here.path(),
+            FIRST_WINDOW,
+        )
+        .await;
+        assert!(none_here.is_empty());
+    }
+
+    /// The lists of several workspaces from one listing are each what a
+    /// listing of its own gives, and the store is asked once per window,
+    /// not once per workspace: the window grows until the workspace that has
+    /// the fewest recent sessions has its limit or the store has no more.
+    #[tokio::test]
+    async fn one_listing_gives_every_workspace_the_list_of_its_own() {
+        let folders: Vec<tempfile::TempDir> =
+            (0..6).map(|_| tempfile::tempdir().unwrap()).collect();
+        let cwd = |at: usize| folders[at].path().to_string_lossy().into_owned();
+        // The first folder is the busiest, the last has old sessions only, a
+        // worktree's session is its workspace's, and a folder of no
+        // workspace is listed by none.
+        let mut all: Vec<SessionMeta> = Vec::new();
+        for n in 0..400 {
+            let at = [0, 0, 0, 1, 2, 3, 4][n % 7];
+            all.push(meta(&format!("s{n}"), &cwd(at)));
+        }
+        let tree = folders[2].path().join(".lulu/worktrees/ab12cd34");
+        all.insert(0, meta("tree", &tree.to_string_lossy()));
+        all.insert(0, meta("away", "/elsewhere"));
+        all.extend((0..60).map(|n| meta(&format!("old{n}"), &cwd(5))));
+        let workspaces: Vec<PathBuf> = folders.iter().map(|dir| dir.path().to_path_buf()).collect();
+
+        for limit in [10, FIRST_WINDOW, 200, usize::MAX] {
+            let asked = std::cell::RefCell::new(Vec::new());
+            let lists = by_workspace_up_to(
+                |n| {
+                    asked.borrow_mut().push(n);
+                    std::future::ready(all.iter().take(n).cloned().collect())
+                },
+                &workspaces,
+                limit,
+            )
+            .await;
+            // Each workspace's list is the newest `limit` of the whole store
+            // that are its own, as a listing of its own would find them.
+            let alone: Vec<Vec<SessionMeta>> = workspaces
+                .iter()
+                .map(|wanted| {
+                    all.iter()
+                        .filter(|meta| same_directory(&meta.cwd, wanted))
+                        .take(limit)
+                        .cloned()
+                        .collect()
+                })
+                .collect();
+            assert_eq!(lists, alone, "limit {limit}");
+            // The last folder's sixty sessions are past the first 400: the
+            // window grows to reach them, and once more for a limit they do
+            // not fill, to see that the store has no more.
+            let expected: &[usize] = match limit {
+                10 => &[10, 40, 160, 640],
+                FIRST_WINDOW => &[50, 200, 800],
+                _ => &[50, 200, 800, 3200],
+            };
+            assert_eq!(*asked.borrow(), expected, "limit {limit}");
+        }
+        let lists = by_workspace_up_to(
+            |n| std::future::ready(all.iter().take(n).cloned().collect()),
+            &workspaces,
+            FIRST_WINDOW,
+        )
+        .await;
+        assert!(lists[2].iter().any(|meta| meta.id == "tree"));
+        assert!(lists.iter().flatten().all(|meta| meta.id != "away"));
+        assert_eq!(lists[5].len(), FIRST_WINDOW);
+
+        let none = by_workspace_up_to(
+            |_| -> std::future::Ready<Vec<SessionMeta>> {
+                unreachable!("no workspace, no listing")
+            },
+            &[],
+            FIRST_WINDOW,
+        )
+        .await;
+        assert!(none.is_empty());
+    }
+
+    /// One workspace's list puts its own pins first, in pin order, then its
+    /// newest others, its worktrees' sessions with them; another workspace's
+    /// sessions and pins are not in it, and the archived stay out.
+    #[tokio::test]
+    async fn a_workspaces_list_puts_its_own_pins_first_and_holds_its_worktrees() {
+        let home = tempfile::tempdir().unwrap();
+        let here = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let memory = FileMemory::at(home.path().to_path_buf());
+        let save = async |cwd: &Path| {
+            let id = memory.reserve_session_id(cwd).await.unwrap();
+            memory
+                .save_transcript(&id, &[Message::user("hi")], "m", &cwd.to_string_lossy())
+                .await
+                .unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+            id
+        };
+        let tree = here.path().join(".lulu/worktrees/ab12cd34");
+        let old = save(here.path()).await;
+        let pinned = save(here.path()).await;
+        let in_tree = save(&tree).await;
+        let away = save(elsewhere.path()).await;
+        let put_away = save(here.path()).await;
+        let newest = save(here.path()).await;
+        pin(&memory, &pinned, true).await;
+        pin(&memory, &away, true).await;
+        archive(&memory, &put_away, true, false).await;
+
+        let ids_of = |sessions: Vec<SessionMeta>| -> Vec<String> {
+            sessions.into_iter().map(|meta| meta.id).collect()
+        };
+        assert_eq!(
+            ids_of(pinned_first_in(&memory, here.path(), 10).await),
+            [pinned.clone(), newest.clone(), in_tree.clone(), old.clone()]
+        );
+        assert_eq!(
+            ids_of(pinned_first_in(&memory, here.path(), 2).await),
+            [pinned.clone(), newest.clone()]
+        );
+        assert_eq!(
+            ids_of(pinned_first_in(&memory, elsewhere.path(), 10).await),
+            [away]
         );
     }
 }

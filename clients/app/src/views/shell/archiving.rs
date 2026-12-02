@@ -325,7 +325,7 @@ impl Shell {
         let path = self.groups.get(group)?.path.clone();
         let (memory, wanted) = (Arc::clone(&env.memory), path);
         let listed = env.bridge.run(async move {
-            crate::sessions::workspace_sessions_up_to(
+            agent::sessions::workspace_sessions_up_to(
                 |n| agent::sessions::listed(memory.as_ref(), n, false),
                 &wanted,
                 usize::MAX,

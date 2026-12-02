@@ -1018,7 +1018,7 @@ by default.
     workspace header's **Archive all done** archives the workspace's sessions
     that are saved and not running or waiting (`directory::archivable`), every one
     of them: the ones the fold hides and the ones past the sidebar's fifty too,
-    read for the ask and again for the answer (`sessions::workspace_sessions_up_to`
+    read for the ask and again for the answer (`agent::sessions::workspace_sessions_up_to`
     with no limit), after one ask on the Close ask's card that counts
     them: `Archive 12 sessions?` over `They leave the sidebar and stay saved:
     search finds them and Archived brings them back.` (and `1 session in use
@@ -1093,7 +1093,7 @@ by default.
     asked of a model. The worktree is a checkout of the whole repository: for a
     workspace that is a folder inside one the session starts at the
     repository's root (`docs/backlog.md`). The session is **listed under its
-    workspace**, never as a workspace of its own (`sessions::same_directory`
+    workspace**, never as a workspace of its own (`agent::sessions::same_directory`
     folds a `cwd` under `<workspace>/.lulu/worktrees/`; `⌘O` stays a folder you
     chose), with the git icon of its own folder in its slot and its branch in
     its tooltip (above); the strip's
