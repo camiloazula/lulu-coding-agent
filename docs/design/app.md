@@ -896,9 +896,13 @@ by default.
     done still reaches its pinned sessions. Unpinning puts the session back in
     its workspace's list in its place by activity. A pin past the sidebar's
     fifty rows of its workspace is read too (`SessionMemory::pinned_sessions`),
-    so the section holds every pin. The heading, `Pinned` in `hint` 12 px
-    medium after a pin icon, is not drawn while nothing is pinned. It
-    **collapses** as a workspace's header does: a click on it, or `⏎` or space
+    so the section holds every pin. A reading of the sidebar is one
+    listing of the store, however many workspaces it lists (`sessions::lists`),
+    grown until each workspace has its fifty or the store has no more, and one
+    read of the pins, since each read brings the store's index up to date.
+    The heading, `Pinned` in `hint` 12 px medium after a pin icon, is not
+    drawn while nothing is pinned. It **collapses** as a workspace's header
+    does: a click on it, or `⏎` or space
     with the keyboard on it, collapses the section to its heading, which then
     says how many it holds at its right in `hint` (`3`), or opens it; `←`
     collapses, `→` opens, and it has no menu. Whether it is collapsed is kept
