@@ -31,6 +31,13 @@ name = "fleet_plugins"
 path = "tests/fleet_plugins.rs"
 harness = false
 
+# Makes a temporary folder the Lulu home before anything reads one, so it
+# brings its own `main` and runs alone.
+[[test]]
+name = "fleet_quit"
+path = "tests/fleet_quit.rs"
+harness = false
+
 [lints]
 workspace = true
 

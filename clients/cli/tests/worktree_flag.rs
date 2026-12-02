@@ -67,11 +67,15 @@ fn saved_folders(home: &Path) -> Vec<PathBuf> {
     };
     dir.filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "jsonl"))
         .filter_map(|path| {
-            let saved: serde_json::Value =
-                serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
-            saved["cwd"].as_str().map(PathBuf::from)
+            // The folder of the last record that names one.
+            std::fs::read_to_string(path)
+                .ok()?
+                .lines()
+                .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                .filter_map(|record| record["cwd"].as_str().map(PathBuf::from))
+                .next_back()
         })
         .collect()
 }

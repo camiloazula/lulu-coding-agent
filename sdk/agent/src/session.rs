@@ -600,12 +600,14 @@ impl Agent {
 
                 AgentOp::NewSession => {
                     self.bundle.reset_session().await;
+                    // No session now: every writer lock is let go.
+                    self.bundle.let_go_sessions(None);
                     debug!("session cleared");
                     let _ = event_tx.send(AgentEvent::SessionCleared).await;
                 }
 
                 AgentOp::ReserveSessionId { cwd, reply } => {
-                    // Minting and the claim belong to session memory; the
+                    // Minting and the writer lock belong to session memory; the
                     // caller names the id on every later op.
                     let result = self
                         .bundle
@@ -640,6 +642,8 @@ impl Agent {
                 }
 
                 AgentOp::ResetSession { session_id, reply } => {
+                    // A boundary takes no writer lock and lets go of none:
+                    // the TUI sends one for the session it left.
                     self.bundle
                         .reset_session_of(&session_id, SessionSource::New)
                         .await;

@@ -891,6 +891,11 @@ impl AcpState {
                 command_failure(format!("Session not found: `{id}`.")),
                 false,
             ),
+            // Another lulu process writes it: left alone, and said so.
+            Err(agent::capabilities_core::MemoryError::Busy(_)) => (
+                command_failure(present::session_open_elsewhere().to_string()),
+                false,
+            ),
             Err(error) => (
                 command_failure(format!("Session delete failed: {error}")),
                 false,

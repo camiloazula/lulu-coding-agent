@@ -497,6 +497,25 @@ fn a_settings_notices_say_where_the_change_goes() {
     assert_eq!(super::delete_session("3fa2c1"), "Delete session 3fa2c1");
 }
 
+/// A session another lulu process holds is said in one set of words, which
+/// every memory failure of that kind takes; any other reads as it is.
+#[test]
+fn a_session_open_elsewhere_has_one_set_of_words() {
+    use capabilities_core::MemoryError;
+    assert_eq!(
+        super::session_open_elsewhere(),
+        "This session is open in another lulu window or editor."
+    );
+    assert_eq!(
+        super::memory_failure(&MemoryError::Busy("s".into())),
+        super::session_open_elsewhere()
+    );
+    assert_eq!(
+        super::memory_failure(&MemoryError::NotFound("s".into())),
+        "session not found: s"
+    );
+}
+
 /// The aside's notice is its title and the question (§9.17).
 #[test]
 fn an_asides_notice_is_its_title_and_the_question() {

@@ -213,9 +213,8 @@ impl AgentBundle {
             .ok_or_else(|| "session memory is unavailable: no memory capability is loaded".into())
     }
 
-    /// Mint a fresh session id for a conversation in `cwd` and hold an
-    /// exclusive claim on it until its first save or the next session
-    /// boundary.
+    /// Mint a fresh session id for a conversation in `cwd` and hold its
+    /// writer lock, until the agent moves to another session.
     pub async fn reserve_session_id(&self, cwd: &Path) -> Result<String, String> {
         self.memory()?
             .reserve_session_id(cwd)
@@ -223,22 +222,43 @@ impl AgentBundle {
             .map_err(|error| error.to_string())
     }
 
-    /// Check that the conversation saved under `session_id` exists and reads.
+    /// Open the session saved under `session_id`: check that its conversation
+    /// exists and reads, restore it from the archive, then take its writer
+    /// lock, which lets go of the one the agent held. A session another lulu
+    /// process holds is not opened (`present::session_open_elsewhere`).
     /// Opening a session takes it out of the archive: the words of the
     /// restore (`Restored <title>`) when it was archived, else `None`. This is
     /// the one place every frontend opens a session through, so none can open
     /// an archived session and leave it archived while it takes turns. A
-    /// restore that fails fails the open.
+    /// restore that fails fails the open. An open that fails leaves the lock
+    /// the agent held as it was.
     pub async fn open_session(&self, session_id: &str) -> Result<Option<String>, String> {
         let memory = self.memory()?;
+        // Read and restore first: an open that fails lets go of nothing.
         memory
             .load_transcript(session_id)
             .await
-            .map_err(|error| error.to_string())?;
-        match crate::sessions::restore_if_archived(memory.as_ref(), session_id).await {
-            Some(crate::sessions::Outcome::Failed(words)) => Err(words),
-            Some(restored) => Ok(Some(restored.words().to_string())),
-            None => Ok(None),
+            .map_err(|error| crate::present::memory_failure(&error))?;
+        let restored = match crate::sessions::restore_if_archived(memory.as_ref(), session_id).await
+        {
+            Some(crate::sessions::Outcome::Failed(words)) => return Err(words),
+            Some(restored) => Some(restored.words().to_string()),
+            None => None,
+        };
+        // Taking the lock lets go of the session the agent held before.
+        memory
+            .hold_session(session_id)
+            .await
+            .map_err(|error| crate::present::memory_failure(&error))?;
+        Ok(restored)
+    }
+
+    /// The agent moved to no session (`keep` `None`, a `NewSession`) or to
+    /// `keep`: let go of the writer lock of every other session it holds
+    /// (`docs/design/sessions.md`, "One agent writes a session").
+    pub fn let_go_sessions(&self, keep: Option<&str>) {
+        if let Some(memory) = self.session_memory() {
+            memory.let_go_sessions(keep);
         }
     }
 
@@ -257,7 +277,10 @@ impl AgentBundle {
             .delete_session(session_id)
             .await
             .map(|_| ())
-            .map_err(|error| format!("Could not clear the saved conversation: {error}"))
+            .map_err(|error| match error {
+                MemoryError::Busy(_) => crate::present::session_open_elsewhere().to_string(),
+                error => format!("Could not clear the saved conversation: {error}"),
+            })
     }
 
     /// The conversation saved under `session_id`. Empty when the id is empty,
@@ -301,6 +324,15 @@ impl AgentBundle {
             cleanup_tracker,
             retry,
         } = request;
+        // The turn is saved under the session's writer lock: taken before the
+        // run, so a turn of a session open in another lulu process fails
+        // before it runs rather than at its save.
+        if let Some(memory) = self.session_memory().filter(|_| !session_id.is_empty()) {
+            memory
+                .hold_session(&session_id)
+                .await
+                .map_err(TurnError::Load)?;
+        }
         let history = self
             .load_history(&session_id)
             .await

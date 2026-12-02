@@ -1,9 +1,11 @@
-//! The file backend: transcripts in `<sessions dir>/<id>.json` (through the
-//! `sessions` crate; lulu keeps them in `~/.lulu/sessions`), workspace-local state in `<workspace>/.lulu/sessions/<id>/`.
+//! The file backend: each session an append-only log in
+//! `<sessions dir>/<id>.jsonl` with its writer lock `<id>.lock` (through the
+//! `sessions` crate; lulu keeps them in `~/.lulu/sessions`), workspace-local
+//! state in `<workspace>/.lulu/sessions/<id>/`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
@@ -12,10 +14,18 @@ use capabilities_core::{
     TraceLine,
 };
 use model::Message;
-use sessions::{RemovedTranscript, SessionClaim, SessionError, SessionStore};
+use sessions::{LogTip, RemovedTranscript, SessionError, SessionLock, SessionStore};
 
 use super::MemoryBackend;
 use crate::identity::mint_session_id;
+
+/// A session this memory holds: its writer lock, and what it knows of the
+/// log (`None` until a save learns it, and again whenever the lock is taken,
+/// since another process may have written the log in between).
+struct Held {
+    lock: SessionLock,
+    tip: Option<LogTip>,
+}
 
 /// Workspace-relative directory holding every session's local state.
 pub const WORKSPACE_SESSIONS_DIR: &str = ".lulu/sessions";
@@ -29,8 +39,12 @@ pub const WORKSPACE_ORPHAN_MIN_AGE: Duration = Duration::from_hours(7 * 24);
 pub struct FileMemory {
     store: SessionStore,
     sessions_root: PathBuf,
-    /// Ids reserved in this process whose first transcript is not saved yet.
-    claims: Mutex<HashMap<String, SessionClaim>>,
+    /// The session whose writer lock this memory holds: the one its agent
+    /// last reserved, opened or ran a turn in. Taking another lets go of it.
+    held: Mutex<HashMap<String, Held>>,
+    /// One take, save or delete of a session at a time in this memory, so
+    /// what it knows of a log never goes stale under a second save.
+    gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl FileMemory {
@@ -44,12 +58,70 @@ impl FileMemory {
         Self {
             store,
             sessions_root: PathBuf::from(WORKSPACE_SESSIONS_DIR),
-            claims: Mutex::new(HashMap::new()),
+            held: Mutex::new(HashMap::new()),
+            gates: Mutex::new(HashMap::new()),
         }
     }
 
-    fn claims(&self) -> std::sync::MutexGuard<'_, HashMap<String, SessionClaim>> {
-        self.claims.lock().unwrap_or_else(PoisonError::into_inner)
+    fn held(&self) -> std::sync::MutexGuard<'_, HashMap<String, Held>> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether this memory holds the writer lock of `session_id`.
+    #[must_use]
+    pub fn holds_session(&self, session_id: &str) -> bool {
+        self.held().contains_key(session_id)
+    }
+
+    /// The gate of `session_id`: held for the length of a take, a save or a
+    /// delete of it.
+    fn gate(&self, session_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(
+            self.gates
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(session_id.to_string())
+                .or_default(),
+        )
+    }
+
+    /// Forget the gates nobody waits on, and of no held session.
+    fn tidy_gates(&self) {
+        let held: Vec<String> = self.held().keys().cloned().collect();
+        self.gates
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|id, gate| held.contains(id) || Arc::strong_count(gate) > 1);
+    }
+
+    /// The writer lock of `session_id`, taken when it is not held, and
+    /// whether it was taken now; every other lock this memory holds is let
+    /// go. [`MemoryError::Busy`] when another holder has it (and then nothing
+    /// is let go). The caller holds the session's gate.
+    async fn hold_gated(&self, session_id: &str) -> Result<(SessionLock, bool), MemoryError> {
+        let existing = self.held().get(session_id).map(|held| held.lock.clone());
+        let (lock, taken) = if let Some(lock) = existing {
+            (lock, false)
+        } else {
+            let lock = self
+                .store
+                .lock(session_id)
+                .await
+                .map_err(backend_error)?
+                .ok_or_else(|| MemoryError::Busy(session_id.to_string()))?;
+            self.held().insert(
+                session_id.to_string(),
+                Held {
+                    lock: lock.clone(),
+                    tip: None,
+                },
+            );
+            (lock, true)
+        };
+        // An agent holds one session's lock: the one it took last.
+        self.held().retain(|id, _| id == session_id);
+        self.tidy_gates();
+        Ok((lock, taken))
     }
 
     /// Remove the workspace-local state of a removed transcript, when the
@@ -96,7 +168,7 @@ impl FileMemory {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(error) => return Err(error),
             };
-            if self.store.contains(&session_id) || self.claims().contains_key(&session_id) {
+            if self.store.contains(&session_id) || self.held().contains_key(&session_id) {
                 continue;
             }
             let age = metadata
@@ -115,7 +187,7 @@ impl FileMemory {
 
     /// [`Self::sweep_workspace_sync`] for each workspace, off the reactor.
     pub(crate) async fn sweep_workspaces(
-        self: std::sync::Arc<Self>,
+        self: Arc<Self>,
         workspaces: Vec<PathBuf>,
         min_age: Duration,
     ) -> usize {
@@ -184,6 +256,7 @@ fn backend_error(error: SessionError) -> MemoryError {
     match error {
         SessionError::NotFound(id) => MemoryError::NotFound(id),
         SessionError::InvalidId(id) => MemoryError::InvalidId(id),
+        SessionError::Busy(id) => MemoryError::Busy(id),
         other => MemoryError::Backend(other.to_string()),
     }
 }
@@ -193,13 +266,18 @@ impl SessionMemory for FileMemory {
     async fn reserve_session_id(&self, cwd: &Path) -> Result<String, MemoryError> {
         loop {
             let session_id = mint_session_id(cwd);
-            if let Some(claim) = self
+            if let Some(lock) = self
                 .store
                 .claim_id(&session_id)
                 .await
                 .map_err(backend_error)?
             {
-                self.claims().insert(session_id.clone(), claim);
+                // The new session's lock is the one the agent holds now.
+                let mut held = self.held();
+                held.clear();
+                held.insert(session_id.clone(), Held { lock, tip: None });
+                drop(held);
+                self.tidy_gates();
                 return Ok(session_id);
             }
         }
@@ -212,20 +290,30 @@ impl SessionMemory for FileMemory {
         model: &str,
         cwd: &str,
     ) -> Result<(), MemoryError> {
-        // Hold the claim outside the map across the await (a std lock cannot
-        // be held there). A failed first save puts it back for the retry.
-        let claim = self.claims().remove(session_id);
-        let saved = self
+        // One save of a session at a time here: what is known of its log
+        // cannot go stale under a second.
+        let gate = self.gate(session_id);
+        let _gated = gate.lock().await;
+        let (lock, _) = self.hold_gated(session_id).await?;
+        // What is known of the log is taken out while the save runs: a save
+        // that fails leaves none, and the next replays the log.
+        let tip = self
+            .held()
+            .get_mut(session_id)
+            .and_then(|held| held.tip.take());
+        let tip = self
             .store
-            .save(messages, model, cwd, session_id, claim.as_ref())
-            .await;
-        if let Err(error) = saved {
-            if let Some(claim) = claim {
-                self.claims().insert(session_id.to_string(), claim);
+            .save(&lock, messages, model, cwd, session_id, tip)
+            .await
+            .map_err(backend_error)?;
+        if let Some(held) = self.held().get_mut(session_id) {
+            // Only while it is the same lock: one taken again knows nothing.
+            if held.lock.is(&lock) {
+                held.tip = Some(tip);
             }
-            return Err(backend_error(error));
         }
-        drop(claim);
+        drop(lock);
+        drop(_gated);
         for removed in self.store.prune().await {
             self.remove_workspace_state(&removed).await;
         }
@@ -270,12 +358,48 @@ impl SessionMemory for FileMemory {
     }
 
     async fn delete_session(&self, session_id: &str) -> Result<bool, MemoryError> {
-        self.claims().remove(session_id);
-        let Some(removed) = self.store.delete(session_id).await.map_err(backend_error)? else {
+        let gate = self.gate(session_id);
+        let _gated = gate.lock().await;
+        // Deleting lets go of the lock: the held one goes into the delete,
+        // and comes back when the delete fails.
+        let held = self.held().remove(session_id);
+        let deleted = self
+            .store
+            .delete(session_id, held.as_ref().map(|held| held.lock.clone()))
+            .await;
+        let removed = match deleted {
+            Ok(removed) => removed,
+            Err(error) => {
+                if let Some(held) = held {
+                    self.held().insert(session_id.to_string(), held);
+                }
+                return Err(backend_error(error));
+            }
+        };
+        drop(held);
+        drop(_gated);
+        self.tidy_gates();
+        let Some(removed) = removed else {
             return Ok(false);
         };
         self.remove_workspace_state(&removed).await;
         Ok(true)
+    }
+
+    async fn hold_session(&self, session_id: &str) -> Result<bool, MemoryError> {
+        let gate = self.gate(session_id);
+        let _gated = gate.lock().await;
+        self.hold_gated(session_id).await.map(|(_, taken)| taken)
+    }
+
+    fn let_go_session(&self, session_id: &str) {
+        self.held().remove(session_id);
+        self.tidy_gates();
+    }
+
+    fn let_go_sessions(&self, keep: Option<&str>) {
+        self.held().retain(|id, _| Some(id.as_str()) == keep);
+        self.tidy_gates();
     }
 
     async fn append_trace(
@@ -309,19 +433,14 @@ impl SessionMemory for FileMemory {
 
 #[async_trait]
 impl MemoryBackend for FileMemory {
-    fn release_claims(&self) {
-        self.claims().clear();
+    fn unsaved_claims(&self) -> usize {
+        self.held()
+            .keys()
+            .filter(|id| !self.store.contains(id))
+            .count()
     }
 
-    fn held_claims(&self) -> usize {
-        self.claims().len()
-    }
-
-    async fn sweep_orphans(
-        self: std::sync::Arc<Self>,
-        workspaces: Vec<PathBuf>,
-        min_age: Duration,
-    ) -> usize {
+    async fn sweep_orphans(self: Arc<Self>, workspaces: Vec<PathBuf>, min_age: Duration) -> usize {
         self.sweep_workspaces(workspaces, min_age).await
     }
 }

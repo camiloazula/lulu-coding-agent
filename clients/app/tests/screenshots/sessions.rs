@@ -654,7 +654,10 @@ pub(crate) fn save_session(
                 agent::model::Message::user(title),
                 agent::model::Message::assistant_text("Done."),
             ];
-            memory.save_transcript(&id, &messages, "fake", &cwd).await
+            // Saved as another process would: nothing is left held.
+            let saved = memory.save_transcript(&id, &messages, "fake", &cwd).await;
+            memory.let_go_session(&id);
+            saved
         })
         .unwrap()
         .unwrap();
@@ -1631,7 +1634,10 @@ pub(crate) fn then_two_workspaces(
         let (id, cwd) = (reserved.clone(), cwd.clone());
         bridge
             .block_on_for(super::live::DEADLINE, async move {
-                saving.save_transcript(&id, &messages, "fake", &cwd).await
+                // Saved as another process would: nothing is left held.
+                let saved = saving.save_transcript(&id, &messages, "fake", &cwd).await;
+                saving.let_go_session(&id);
+                saved
             })
             .unwrap()
             .unwrap();
@@ -1774,7 +1780,10 @@ pub(crate) fn then_two_workspaces(
                     agent::model::Message::user("old-c: a question"),
                     agent::model::Message::assistant_text("An answer."),
                 ];
-                saving.save_transcript(&id, &messages, "fake", &cwd).await
+                // Saved as another process would: nothing is left held.
+                let saved = saving.save_transcript(&id, &messages, "fake", &cwd).await;
+                saving.let_go_session(&id);
+                saved
             })
             .unwrap()
             .unwrap();

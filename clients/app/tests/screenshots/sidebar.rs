@@ -1359,7 +1359,10 @@ fn save_exchange(
     ];
     bridge
         .block_on_for(Duration::from_secs(30), async move {
-            memory.save_transcript(&id, &messages, "fake", &cwd).await
+            // Saved as another process would: nothing is left held.
+            let saved = memory.save_transcript(&id, &messages, "fake", &cwd).await;
+            memory.let_go_session(&id);
+            saved
         })
         .unwrap()
         .unwrap();
@@ -1747,6 +1750,18 @@ fn search(cx: &mut HeadlessAppContext, rig: &Rig, out: &Path, dark: bool) {
     );
 }
 
+/// The names given to the session `id`, in order, as its log keeps them
+/// (`None` for a name taken back).
+fn titles_named(memory: &Memory, id: &str) -> Vec<Option<String>> {
+    std::fs::read_to_string(memory.sessions.join(format!("{id}.jsonl")))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|record| record["type"] == "title")
+        .map(|record| record["title"].as_str().map(str::to_string))
+        .collect()
+}
+
 /// The title the memory capability has for `id`.
 fn stored_title(cx: &mut HeadlessAppContext, memory: &Memory, id: &'static str) -> Option<String> {
     let store = Arc::clone(&memory.env.memory);
@@ -2031,10 +2046,7 @@ pub(crate) fn renaming_from_the_keyboard(mut cx: HeadlessAppContext) {
     tab_to_row(&mut cx, handle, 0);
     press(&mut cx, handle, "f2");
     press(&mut cx, handle, "enter");
-    assert!(
-        !memory.sessions.join("w-3.title").exists(),
-        "nothing was saved"
-    );
+    assert!(titles_named(&memory, "w-3").is_empty(), "nothing was saved");
     assert_eq!(rig.row(&mut cx, 0).0, "Read the gitdir pointer");
     press(&mut cx, handle, "down");
     press(&mut cx, handle, "f2");
@@ -2047,7 +2059,8 @@ pub(crate) fn renaming_from_the_keyboard(mut cx: HeadlessAppContext) {
     wait_for(&mut cx, handle, "the name to be taken back", |cx| {
         stored_title(cx, &memory, "w-2").as_deref() == Some("Count unread turns")
     });
-    assert!(!memory.sessions.join("w-2.title").exists());
+    let named = titles_named(&memory, "w-2");
+    assert_eq!(named.last(), Some(&None), "the name is taken back");
     wait_for(&mut cx, handle, "its row to say so", |cx| {
         rig.row(cx, 1).0 == "Count unread turns"
     });
@@ -2064,7 +2077,11 @@ pub(crate) fn renaming_from_the_keyboard(mut cx: HeadlessAppContext) {
     press(&mut cx, handle, "escape");
     assert!(!has(&mut cx, handle, ("session-rename", 1_usize)));
     assert_eq!(rig.row(&mut cx, 1).0, "Count unread turns");
-    assert!(!memory.sessions.join("w-2.title").exists());
+    assert_eq!(
+        titles_named(&memory, "w-2"),
+        named,
+        "nothing more was saved"
+    );
 }
 
 /// A session's row: Rename in its menu, an open session whose first save is
@@ -2182,7 +2199,7 @@ pub(crate) fn renaming_and_deleting(mut cx: HeadlessAppContext) {
     wait_for(&mut cx, handle, "the transcript to go", |cx| {
         stored_title(cx, &memory, "w-3").is_none()
     });
-    assert!(!memory.sessions.join("w-3.json").exists());
+    assert!(!memory.sessions.join("w-3.jsonl").exists());
     // Nothing brought it back: read the lists again, twice.
     for _ in 0..2 {
         cx.update(|cx| rig.shell.update(cx, Shell::refresh_groups));
@@ -2353,11 +2370,16 @@ pub(crate) fn the_rows_say_when_the_sessions_were_saved_and_no_heading_is_drawn(
     // wall time a day back can fall in a DST gap, where there is none.
     let days_ago = |days: i64| (Local::now() - chrono::TimeDelta::days(days)).to_rfc3339();
     for (id, days) in [("w-2", 1), ("w-1", 3), ("p-1", 21)] {
-        let path = memory.sessions.join(format!("{id}.json"));
-        let mut file: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        file["timestamp"] = serde_json::Value::String(days_ago(days));
-        std::fs::write(&path, file.to_string()).unwrap();
+        // A log is dated by its saves: every record's time goes back.
+        let path = memory.sessions.join(format!("{id}.jsonl"));
+        let mut dated = String::new();
+        for line in std::fs::read_to_string(&path).unwrap().lines() {
+            let mut record: serde_json::Value = serde_json::from_str(line).unwrap();
+            record["at"] = serde_json::Value::String(days_ago(days));
+            dated.push_str(&record.to_string());
+            dated.push('\n');
+        }
+        std::fs::write(&path, dated).unwrap();
     }
     let rig = real_rig_at(&mut cx, &memory, 1440.);
     let handle = rig.handle;

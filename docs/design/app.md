@@ -2643,10 +2643,13 @@ Where several sessions and workspaces differ from the first design, and why:
   runtime, and they all stop when the app quits. A session is still the memory
   capability's: ids, transcripts and paths have the owner they always had and
   the app saves nothing. Each agent has a memory capability of its own over the
-  one store (a session boundary drops the claims on the ids that capability
-  reserved and never saved, all of them, so a shared instance would let a new
-  agent take another's reservation; the claims are files in the store, so the
-  instances agree), and the window lists, searches and loads through another.
+  one store: it holds the writer lock of the session its agent writes
+  ([sessions.md](sessions.md#one-agent-writes-a-session)) and lets go of the
+  others when its agent moves on, so a shared instance would let one agent
+  let go of another's; the locks are OS locks on files in the store, so the
+  instances agree, and a session one agent holds is open to no other (the
+  window says `present::session_open_elsewhere`). The window lists, searches
+  and loads through another, which takes no writer lock.
   Each gets an io capability rooted in the folder of its session
   (`LocalIo::with_workspace`), which is how a second workspace's tools, shell and
   git branch are that folder's (and a session in a worktree's: `Fleet::start`
@@ -2684,13 +2687,13 @@ Where several sessions and workspaces differ from the first design, and why:
   agent without the agent's own shutdown, which would tear down every capability
   in its bundle, the shared MCP and plugins among them: its turn is cancelled
   and waited for (five seconds at most), its loop is ended where it stands, and
-  only what the agent owns alone, its memory capability's claims on ids it
-  reserved and never saved, is released. The other sessions run on; a waiting
+  only what the agent owns alone, its memory capability's writer locks, is
+  let go. The other sessions run on; a waiting
   question is not answered for you, its turn is stopped. The session stays the
   memory capability's, saved as it was and listed in its workspace: the sidebar
   reads the workspaces again once the agents have stopped, since the cancelled
   turn is saved while they do. Quitting waits for a close in progress, so the
-  save and the release of claims are not cut off. A start that was on
+  save and the letting go of its locks are not cut off. A start that was on
   its way into a workspace when it closed does not bring it back (its agent is
   stopped), and a workspace's project config, MCP and plugins capabilities are
   forgotten only when no agent of the folder is running or starting, so reopening it while

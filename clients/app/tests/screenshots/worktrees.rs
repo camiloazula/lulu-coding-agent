@@ -265,7 +265,10 @@ impl Fixture {
         self.env
             .bridge
             .block_on_for(Duration::from_secs(30), async move {
-                memory.save_transcript(&id, &messages, "fake", &cwd).await
+                // Saved as another process would: nothing is left held.
+                let saved = memory.save_transcript(&id, &messages, "fake", &cwd).await;
+                memory.let_go_session(&id);
+                saved
             })
             .unwrap()
             .unwrap();

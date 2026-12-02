@@ -1535,6 +1535,25 @@ pub fn session_in_use(id: &str) -> String {
     format!("Session {id} is in use; finish or cancel the turn first.")
 }
 
+/// Another lulu process holds the session's writer lock
+/// (`capabilities_core::MemoryError::Busy`): it cannot be opened, saved,
+/// cleared or deleted here (`docs/design/sessions.md`, "One agent writes a
+/// session").
+#[must_use]
+pub const fn session_open_elsewhere() -> &'static str {
+    "This session is open in another lulu window or editor."
+}
+
+/// A session memory error as a frontend says it: a session another lulu
+/// process holds in [`session_open_elsewhere`]'s words, any other as it reads.
+#[must_use]
+pub fn memory_failure(error: &capabilities_core::MemoryError) -> String {
+    match error {
+        capabilities_core::MemoryError::Busy(_) => session_open_elsewhere().to_string(),
+        error => error.to_string(),
+    }
+}
+
 /// A delete named a session that is not saved.
 #[must_use]
 pub fn session_not_found(id: &str) -> String {

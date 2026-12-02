@@ -10,9 +10,10 @@ capability's `capabilities_core::SessionMemory` resource and its
 `SessionLayout`. Never build a `.lulu/sessions` path by hand. A session is
 kept in two places:
 
-- **The home store** (`~/.lulu/sessions`) holds the transcript, `<id>.json`,
-  and the files beside it: `<id>.title`, `<id>.archived`, `<id>.pinned` and
-  `<id>.trace`, each owner-only. What a window draws as fact is here.
+- **The home store** (`~/.lulu/sessions`) holds the session's log,
+  `<id>.jsonl`, its writer lock `<id>.lock` and its trace record `<id>.trace`,
+  each owner-only ([how a session is stored](#how-a-session-is-stored)). What
+  a window draws as fact is here.
 - **The workspace folder** (`<workspace>/.lulu/sessions/<id>/`, the
   `SessionLayout`) holds the session's spills, artifacts, the events journal,
   the changes record and images. The session's own tools can write there, so
@@ -30,9 +31,13 @@ tool's image is not built (decided on #727).
 - The session layer goes through the bundle: `reserve_session_id`,
   `open_session`, `clear_session`, and the turn methods.
 - Frontends list, load for replay, and delete through the resource.
-- Deleting a session removes its transcript, the files beside it and the
-  workspace directory it last saved from. Others fall to memory's 7-day
-  orphan sweep; logs fall to `logger.retention_days`.
+- Deleting a session removes its log, the files beside it (its writer lock,
+  its append lock and its trace record) and the workspace directory it last
+  saved from, and lets go of its writer lock; a session another lulu process
+  holds is not deleted
+  (`MemoryError::Busy`, [one agent writes a session](#one-agent-writes-a-session)).
+  Others fall to memory's 7-day orphan sweep; logs fall to
+  `logger.retention_days`.
 - A frontend never deletes the session it is talking to while a turn runs (the
   turn's save would bring it back). Deleting it when idle moves the frontend to
   a fresh session id. The app's sidebar refuses the same way: Delete… on a
@@ -45,6 +50,125 @@ tool's image is not built (decided on #727).
 - The session layer's headless `/clear` deletes the named session (a frontend
   like ACP keeps its id across a clear). The TUI's `/clear` instead starts a new
   id and keeps the old session.
+
+## How a session is stored
+
+A session is one append-only log, `<id>.jsonl` in the home store: a JSON
+object a line, never changed in place. Decided 2026-12-02 after reading how
+Claude Code (one append-only JSONL per session, no database) and Codex
+(append-only JSONL rollouts as the truth, a SQLite index rebuilt from them,
+a writer lock per thread) keep theirs.
+
+- **The records.** The first line is `session` (the log's `version`, the id,
+  when it was made, its `cwd` and `model`). After it, in the order they
+  happened, each with the time `at`:
+  - `messages`: messages appended to the conversation, starting at index
+    `from` (what the log holds past `from` is replaced), with the `model` and
+    `cwd` of that save.
+  - `history`: the whole conversation, replacing what came before.
+  - `title` (the name, or `null` to take it back), `archived` (`true` or
+    `false`) and `pinned` (the pin's place, or `null` to take it off). These
+    replace the sidecar files `<id>.title`, `<id>.archived` and `<id>.pinned`.
+- **Reading it** replays the lines in order. A line that does not parse is
+  skipped with a warning (a crash mid-append leaves at most the last line
+  torn), and a writer that finds the log not ending in a newline starts its
+  line on a new one, so a torn line never swallows the next. A `messages`
+  record whose `from` is past the messages the log holds is unreadable and
+  skipped too, never spliced in. A log with no `session` record that reads (a
+  first line torn) gets one at its next save.
+- **What a save costs** is what changed, not the conversation. The backend
+  keeps, for the session it holds, a digest of each message the log holds; a
+  save appends `messages` from the first message that differs (a turn appends
+  its pair, a `/retry` or an edit only the changed tail), and writes `history`
+  only when not even the first message matches (a compaction). With nothing
+  cached (the first save after the lock was taken), it reads the log once,
+  before it takes the append lock; under the lock it reads again only if the
+  log grew in between. Naming and archiving read nothing; pinning reads the
+  log, to keep a pin's place.
+  The backend runs one save of a session at a time, so what it keeps never
+  goes stale under a second.
+- **A log is rewritten compactly** when it has grown past twice the size of a
+  fresh compact log (its `session` record, its latest `title`, `archived` and
+  `pinned`, and one `history`) and past 256 KiB. The writer holds the append
+  lock from its read of the log through the rename: the compact log is written
+  to a temporary file, flushed to disk, renamed over the log and the directory
+  flushed (a file system that cannot flush a directory is let be: the rename
+  is done), so a crash leaves the old log or the new one, whole. Only on unix
+  for now: elsewhere a log is not compacted yet.
+- **The list's order is the last `messages` or `history` record's time**, not
+  the file's modified time: naming, archiving and pinning append a line but
+  move nothing in the list. Until the SQLite index lands, listing (and the
+  pinned list) replays the logs.
+- **A pin's place is the time it was pinned** (milliseconds since the epoch;
+  one process places each pin after its last, so pins made one after another
+  keep their order), so pinning needs no read of the other sessions and two
+  windows pinning at once cannot collide; a tie sorts by id. Archiving appends
+  `pinned: null` after `archived: true`, so a crash between them leaves a
+  session archived and unpinned; the reader takes the pin off at the
+  `archived: true` record itself, so a restore after such a crash does not
+  bring the old pin back.
+- **Every append takes the log's append lock**, an exclusive OS lock on the
+  sidecar `<id>.jsonl.lock` (as a trace record's writes take
+  `<id>.trace.lock`), for the length of one write, so a sidebar naming a
+  session that another window is writing never interleaves with it. The log
+  itself is never locked, so no platform's mandatory locks block a reader, and
+  an append opens the log by its path only once it holds the sidecar, so it
+  always writes the current file (a compacting rewrite's included). Naming,
+  archiving or pinning a session whose log was removed says it is not found;
+  an append lock still held after two seconds is `MemoryError::Busy`. Taking
+  the sidecar checks that the file locked is still the one at its path, as
+  the writer lock does. The sidecar is unlinked only by one holding it, and
+  only while the log is still absent: with its session, by an append that
+  found the log removed, and by the prune for one with no log.
+- **Sessions saved as `<id>.json` are not read.** Nothing is released, so the
+  old store is not imported: its files are left where they are and can be
+  deleted by hand.
+
+### One agent writes a session
+
+A session's turns are written by one agent at a time, across every lulu
+process (the terminal, an editor's ACP server and the app all share the home
+store). The memory backend holds the session's writer lock, an exclusive OS
+lock on `<id>.lock` (`File::try_lock`), which the OS lets go when the process
+ends, so a crash leaves nothing stale.
+
+- **An agent holds at most one session's writer lock**: the one it last
+  reserved, opened or ran a turn in. Taking a lock lets go of every other the
+  agent holds (a take refused as busy lets go of nothing). A take waits up to
+  250 ms for another holder first, so a prune's brief look at a session is
+  never taken for the session being open elsewhere. So an agent that
+  serves several sessions in turn (ACP's one agent for an editor's threads)
+  moves the lock with the thread it is working in: a new thread's reserved id,
+  or a turn in another thread, lets go of the thread before, and an archived
+  thread is let go once the next id is taken.
+- **Taken** when the agent reserves an id (the lock is the claim: a creator
+  that cannot take it mints another id), opens a session (`LoadSession`, after
+  checking the session reads and taking it out of the archive, so an open that
+  fails leaves the lock the agent held as it was), or
+  runs or saves a turn (taken as the turn starts, so a turn of a session open
+  elsewhere fails before it runs).
+- **Let go** when the agent takes another, on `NewSession` (every lock), when
+  the session is deleted, and when the agent shuts down. `ResetSession` takes
+  no lock and lets go of none (the TUI sends one for the session it left), and
+  a session boundary in the capabilities lets go of nothing.
+- **Held by another process**: opening the session fails, and so do saving,
+  clearing and deleting it, with `MemoryError::Busy` ("session <id> is in use
+  by another lulu agent"), which every frontend says in
+  `present::session_open_elsewhere`'s words ("This session is open in another
+  lulu window or editor."). A delete or a clear waits up to two seconds for
+  the lock first, so a save an agent is finishing as it stops (the app closes
+  a session's agent, then deletes it) settles before it; a delete that finds
+  the log gone once it has the lock (another delete won) removes nothing,
+  fails nothing and leaves no lock file. Naming, archiving and
+  pinning are not turns: any process may do them, under the log's own lock.
+- **After the lock is taken** the backend drops what it cached about the log,
+  since another process may have written it in between.
+- A lock file is left in place when its holder lets go (removing a lock file
+  someone may be opening is a race); it is removed with its session, and the
+  prune removes one with no log beside it that nobody holds (and makes none:
+  it probes a session's lock without creating its file). Taking the lock
+  checks that the file locked is still the one at the path, so a lock removed
+  under a waiting process is never trusted.
 
 ## A session has a title
 
@@ -60,14 +184,15 @@ is emptied (a field left as it began saves nothing, so the first-message default
 is never frozen into a name). Naming a session needs a saved one (`MemoryError::NotFound` for an id with no
 transcript, which a frontend says as "send a message first").
 
-- **Where it is kept.** The file backend writes the name to `<id>.title` beside
-  the transcript (`<id>.json`), with the same owner-only mode. A save of the
-  conversation (every turn, and a compaction) rewrites the transcript alone, so
-  the name survives them and a reload of the store; naming rewrites no history
-  and leaves the transcript's modified time alone, so it does not move the
-  session in the list (which ranks by last save). Deleting or pruning the
-  session removes its name with it, and a name that a delete raced past is
-  removed by the next prune; a name with no transcript beside it is never read.
+- **Where it is kept.** The file backend appends a `title` record to the
+  session's log ([how a session is stored](#how-a-session-is-stored)); the
+  last one says the name, `null` when it was taken back. A save of the
+  conversation (every turn, and a compaction) writes `messages` or `history`
+  records and never a `title`, so the name survives them and a reload of the
+  store; naming writes no conversation, so it does not move the session in the
+  list (which ranks by the last save). It needs no writer lock: any lulu
+  process may name a session. Deleting or pruning the session removes its log,
+  name and all.
 - **Who sets it.** `/title <words>` in every frontend (`agent::title::set`:
   the TUI, ACP and the app's composer say its outcome in the same words), and
   the app's sidebar, whose Rename edits the title in the row and saves it
@@ -99,14 +224,12 @@ for an id with no transcript, which a frontend says as "send a message first"),
 and the memory capability owns it as it owns the title: one owner, nothing
 added by a frontend.
 
-- **Where it is kept.** The file backend writes an empty `<id>.archived` beside
-  `<id>.title`, with the same owner-only mode. A save of the conversation
-  rewrites the transcript alone, so the mark survives every turn and a reload
-  of the store; archiving rewrites no history and leaves the transcript's
-  modified time alone, so it does not move the session in the list. Restoring
-  removes the file. Deleting or pruning the session removes the mark with it,
-  and a mark that a delete raced past is removed by the next prune; a mark with
-  no transcript beside it is never read.
+- **Where it is kept.** The file backend appends an `archived` record to the
+  session's log (`true`, or `false` to restore), as it does the name: a save of
+  the conversation never writes one, so the mark survives every turn and a
+  reload of the store, and archiving writes no conversation, so it does not
+  move the session in the list. It needs no writer lock. Deleting or pruning
+  the session removes its log, mark and all.
 - **The listing reports it and does not filter.** `list_sessions` returns
   archived sessions too, each with `archived` set, so one listing serves a
   frontend's list and its Archived view; search reads the same list. A frontend
@@ -149,17 +272,17 @@ it owns the title and the archive mark. Decided on #539 (pin: yes); in the
 app's sidebar a pinned session moves to a Pinned section that names its
 workspace (`app.md` §7).
 
-- **Where it is kept.** The file backend writes `<id>.pinned` beside
-  `<id>.title`, with the same owner-only mode, holding the pin's place: one
-  more than the latest pin there is. Pinning a pinned session leaves the file
-  as it is. A save of the conversation rewrites the transcript alone, so the
-  pin survives every turn and a reload of the store; pinning leaves the
-  transcript's modified time alone, so it does not move the session in the
-  list. Unpinning removes the file. Deleting or pruning the session removes the
-  pin with it, a pin that a delete raced past is removed by the next prune, and
-  a pin with no transcript beside it, or one that holds no number, is never
-  read. The prune of the oldest sessions past the store's cap keeps a pinned
-  one.
+- **Where it is kept.** The file backend appends a `pinned` record to the
+  session's log holding the pin's place: the time it was pinned, in
+  milliseconds since the epoch (one process places each pin after its last,
+  so pins made one after another keep their order), so pinning reads no other
+  session; pins of one instant from two processes sort by id. Pinning a pinned session appends nothing, so the pin
+  keeps its place; unpinning appends `pinned: null`. A save of the
+  conversation never writes one, so the pin survives every turn and a reload of
+  the store, and pinning writes no conversation, so it does not move the
+  session in the list. It needs no writer lock. Deleting or pruning the
+  session removes its log, pin and all; the prune of the oldest sessions past
+  the store's cap keeps a pinned one.
 - **A pinned session is never archived.** Archiving takes the pin off, and
   restoring does not put it back; pinning an archived session takes it out of
   the archive. The listing reports `pinned: None` for an archived session.
@@ -205,8 +328,8 @@ Trace view ([app-trace-proposal.md](app-trace-proposal.md) §6) made yesterday's
 session the one most worth looking at: that changed the record's value, and
 its cost is paid as below.
 
-**Where it is.** `<id>.trace` in the home store, beside `<id>.json`, with the
-same owner-only mode as `<id>.title`. Never in the workspace: a window draws
+**Where it is.** `<id>.trace` in the home store, beside the session's log
+`<id>.jsonl`, with the same owner-only mode. Never in the workspace: a window draws
 it as fact, so the session's own tools must not be able to write it. Its path
 comes from the memory capability's file backend (`trace_file_path_in`, in the
 `sessions` crate) like every session path, and the resource writes and reads
@@ -343,8 +466,8 @@ or garbage never stops a session from opening.
 `SAVED_KEEPS` says what shows here, never that a session keeps no more.
 
 **With the session.** Deleting a session removes `<id>.trace` with the
-transcript, and so do the store's prune past 500 sessions and its sweep of the
-files whose transcript is gone; archiving and restoring move nothing. A
+log, and so do the store's prune past 500 sessions and its sweep of the
+records whose log is gone; archiving and restoring move nothing. A
 headless or ACP `/clear` deletes the session, record included; the TUI's
 `/clear` starts a new id and the old session keeps its record. Compaction
 never touches the record. A resumed session's turns are appended to the same
@@ -402,7 +525,8 @@ window's.
 
 The `HistoryMaintainer` (the `compaction` capability, a sibling of `memory`)
 loads the transcript through `SessionMemory`, decides, and saves an accepted
-rewrite back in one atomic save. The bundle prepares a pass
+rewrite back in one save (a `history` record appended to the log,
+[how a session is stored](#how-a-session-is-stored)). The bundle prepares a pass
 (`AgentBundle::history_maintenance`). The session layer only drives it and
 relays `Compacted`; it never holds a snapshot or commits a rewrite.
 

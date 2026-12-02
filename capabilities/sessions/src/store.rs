@@ -1,11 +1,11 @@
 use capabilities_core::{tidy_title, SessionMeta};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use model::{normalize_messages_default, Message};
-use serde::{Deserialize, Serialize};
+use serde::de::IgnoredAny;
+use serde::Deserialize;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-#[cfg(test)]
-use std::time::SystemTime;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -18,58 +18,15 @@ pub enum SessionError {
     NotFound(String),
     #[error("invalid session id: {0}")]
     InvalidId(String),
-    #[error("session claim does not match this store and id")]
-    ClaimMismatch,
+    /// Another holder has the session's writer lock.
+    #[error("session {0} is held by another writer")]
+    Busy(String),
+    #[error("session lock does not match this store and id")]
+    LockMismatch,
 }
 
-/// Current session-file schema version. Bump when the persisted shape of
-/// [`model::Message`] (or this envelope) changes incompatibly, and handle the
-/// older number in [`SessionStore::load`]. Files written before versioning existed
-/// deserialize as `0` via the `default`.
-const SESSION_FILE_VERSION: u32 = 1;
-
-#[derive(Debug, Serialize, Deserialize)]
-struct SessionFile {
-    #[serde(default)]
-    version: u32,
-    id: String,
-    timestamp: String,
-    model: String,
-    cwd: String,
-    messages: Vec<serde_json::Value>,
-}
-
-/// Write-side projection of a session that serializes the message slice by
-/// reference. Saving used to build a throwaway `Vec<serde_json::Value>`
-/// DOM of the whole history every turn (`to_value` per message, then
-/// re-serialize the tree) purely to fit [`SessionFile`]'s read-side field type;
-/// serializing `&[Message]` directly produces byte-identical output with no
-/// intermediate DOM. `SessionFile` stays `Vec<Value>` for the *read* path.
-#[derive(Serialize)]
-struct SessionFileRef<'a> {
-    version: u32,
-    id: &'a str,
-    timestamp: &'a str,
-    model: &'a str,
-    cwd: &'a str,
-    messages: &'a [Message],
-}
-
-/// Light projection of a session file for [`SessionStore::list`]. Deserializing
-/// each message as just its `role` (serde skips the rest of every message
-/// object) avoids building the full `Vec<serde_json::Value>` — and the
-/// nested part/tool-call trees inside it — only to count user turns and
-/// throw the bodies away.
-#[derive(Deserialize)]
-struct SessionHeader {
-    id: String,
-    timestamp: String,
-    model: String,
-    cwd: String,
-    #[serde(default)]
-    messages: Vec<RoleTag>,
-}
-
+/// The fields of a message a listing reads: its role and the text of its
+/// parts. Serde skips the rest of every message object.
 #[derive(Deserialize)]
 struct RoleTag {
     #[serde(default)]
@@ -112,47 +69,52 @@ fn session_title(messages: &[RoleTag]) -> Option<String> {
     Some(title)
 }
 
-#[derive(Deserialize)]
-struct SessionLocation {
-    id: String,
-    cwd: String,
-}
-
-/// Transcript files rooted at one directory: `<dir>/<id>.json`, owner-only.
+/// Session logs rooted at one directory: `<dir>/<id>.jsonl`, owner-only, with
+/// each session's writer lock `<id>.lock` and trace record `<id>.trace`
+/// beside it.
 ///
 /// This is the file backend of the memory capability, which owns session
-/// identity and the workspace-local layout. The store knows nothing about
-/// workspaces: it keeps transcripts, the exclusive-create claims that protect
-/// a fresh id, and a size bound on how many transcripts it keeps.
+/// identity, which locks it holds, and the workspace-local layout. The store
+/// knows nothing about workspaces: it keeps the logs, the writer locks, and a
+/// size bound on how many logs it keeps.
 #[derive(Clone, Debug)]
 pub struct SessionStore {
     dir: PathBuf,
 }
 
-/// Exclusive create-new claim on one id, held until its first transcript is
-/// published. A sidecar `.<id>.reserve` file carries the claim across
-/// processes; dropping the claim removes it.
-#[derive(Debug)]
-pub struct SessionClaim {
-    id: String,
-    dir: PathBuf,
-    file: Arc<ReservationFile>,
-}
-
-impl SessionClaim {
-    #[must_use]
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-}
-
-/// A transcript removed from the store. `cwd` is the workspace root recorded
-/// in it, present only when the file named the id it was stored under, so a
-/// caller never cleans up another session's workspace state.
+/// A session removed from the store. `cwd` is the workspace root it last
+/// saved from, present only when its log names the id it was stored under,
+/// so a caller never cleans up another session's workspace state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemovedTranscript {
     pub id: String,
     pub cwd: Option<String>,
+}
+
+/// The time of a record: now, as RFC 3339.
+fn now() -> String {
+    Utc::now().to_rfc3339()
+}
+
+/// The last pin place this process gave.
+static LAST_PIN: AtomicU64 = AtomicU64::new(0);
+
+/// A pin's place: the time it was pinned, in milliseconds since the epoch.
+/// Within one process each pin is placed after the one before, even in the
+/// same millisecond, so pins made one after another keep their order; pins of
+/// one instant in two processes tie, and sort by id.
+fn pin_place() -> u64 {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|since| u64::try_from(since.as_millis()).ok())
+        .unwrap_or_default();
+    let last = LAST_PIN
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |last| {
+            Some(now.max(last.saturating_add(1)))
+        })
+        .unwrap_or(now);
+    now.max(last.saturating_add(1))
 }
 
 impl SessionStore {
@@ -161,30 +123,47 @@ impl SessionStore {
         Self { dir }
     }
 
-    /// The directory holding the transcripts.
+    /// The directory holding the logs.
     #[must_use]
     pub fn dir(&self) -> &Path {
         &self.dir
     }
 
-    /// Claim `session_id` for a first save. `None` when another creator holds
-    /// the claim or a transcript is already saved under it.
-    pub async fn claim_id(&self, session_id: &str) -> Result<Option<SessionClaim>, SessionError> {
+    /// Take the writer lock of `session_id`, waiting up to [`WRITER_WAIT`] (a
+    /// prune holds one for a moment while it checks a session). `None` when
+    /// another holder still has it: another process, or another handle of
+    /// this one.
+    /// What a holder knew about the log (its [`LogTip`]) is stale once the
+    /// lock is taken again.
+    pub async fn lock(&self, session_id: &str) -> Result<Option<SessionLock>, SessionError> {
         prepare_session_dir(&self.dir).await?;
-        Ok(reserve_session_id(&self.dir, session_id)
-            .await?
-            .map(|file| SessionClaim {
-                id: session_id.to_string(),
-                dir: self.dir.clone(),
-                file,
-            }))
+        lock::take(&self.dir, session_id, WRITER_WAIT).await
     }
 
-    /// Save `messages` as the transcript of `session_id`, replacing an earlier
-    /// save. Pass the id's claim for its first save; the claim stays valid
-    /// until the caller drops it.
+    /// Claim `session_id` for a new session: its writer lock, taken while no
+    /// log is saved under it. `None` when another creator holds the lock or a
+    /// log is already saved under the id.
+    pub async fn claim_id(&self, session_id: &str) -> Result<Option<SessionLock>, SessionError> {
+        let Some(lock) = self.lock(session_id).await? else {
+            return Ok(None);
+        };
+        if tokio::fs::try_exists(log_path_in(&self.dir, session_id)?).await? {
+            return Ok(None);
+        }
+        Ok(Some(lock))
+    }
+
+    /// Save `messages` as the conversation of `session_id`, whose writer lock
+    /// `lock` is: append only what the log does not hold yet. `tip` is what
+    /// the holder knew of the log (`None` replays it once); the returned tip
+    /// is the log's after the save, for the next. The save appends a
+    /// `messages` record from the first message that differs from what the
+    /// log holds (a `/retry` or an edit writes only the changed tail), and the
+    /// whole conversation as `history` only when not even the first message
+    /// matches (a compaction). A log grown past twice its compact size, and
+    /// past [`REWRITE_FLOOR`], is rewritten compactly instead.
     #[tracing::instrument(
-        skip(self, messages, claim),
+        skip(self, messages, lock, tip),
         fields(
             session.model = %model_name,
             session.message_count = messages.len(),
@@ -192,97 +171,187 @@ impl SessionStore {
     )]
     pub async fn save(
         &self,
+        lock: &SessionLock,
         messages: &[Message],
         model_name: &str,
         cwd: &str,
         session_id: &str,
-        claim: Option<&SessionClaim>,
-    ) -> Result<(), SessionError> {
-        if let Some(claim) = claim {
-            if claim.dir != self.dir || claim.id != session_id {
-                return Err(SessionError::ClaimMismatch);
-            }
+        tip: Option<LogTip>,
+    ) -> Result<LogTip, SessionError> {
+        if lock.dir != self.dir || lock.id != session_id {
+            return Err(SessionError::LockMismatch);
         }
         prepare_session_dir(&self.dir).await?;
-        write_session_in(
-            &self.dir,
-            messages,
-            model_name,
-            cwd,
-            session_id,
-            claim.map(|claim| claim.file.clone()),
-        )
+        let path = log_path_in(&self.dir, session_id)?;
+        // Serializing a plain `Message` is infallible in practice; a genuine
+        // failure surfaces as a save error rather than a dropped message.
+        let serialized = messages
+            .iter()
+            .map(serde_json::to_string)
+            .collect::<Result<Vec<String>, _>>()?;
+        let (id, model, cwd) = (
+            session_id.to_string(),
+            model_name.to_string(),
+            cwd.to_string(),
+        );
+        // Kept alive until the write settles, should the waiter be cancelled.
+        let held = lock.clone();
+        tokio::task::spawn_blocking(move || {
+            // With nothing known of the log, it is read before the append
+            // lock is taken, never under it: under it only a log that grew
+            // since is read again.
+            let learned = if let Some(tip) = tip {
+                Learned::Kept(tip)
+            } else {
+                let content = log::read(&path).unwrap_or_default();
+                Learned::Read(log::tip_of(&id, &content), content.len() as u64)
+            };
+            let tip = log::append(&path, true, |log| {
+                write_conversation(log, &id, &model, &cwd, &serialized, learned)
+            });
+            drop(held);
+            tip
+        })
         .await
+        .map_err(std::io::Error::other)?
+        .map_err(|error| busy_or_io(error, session_id))
     }
 
-    /// Saved transcripts, most recently saved first, at most `limit`.
+    /// Saved sessions, most recently saved first (the last `messages` or
+    /// `history` record's time), at most `limit`.
     pub async fn list(&self, limit: usize) -> Vec<SessionMeta> {
         list_sessions_in(&self.dir, limit).await
     }
 
     /// Name the session `session_id` (see
-    /// [`capabilities_core::SessionMemory::set_title`]). The name is a file of
-    /// its own beside the transcript, so naming a session neither rewrites its
-    /// history nor moves it in the list, and a save never loses it; deleting
-    /// or pruning the session removes it.
+    /// [`capabilities_core::SessionMemory::set_title`]): a `title` record
+    /// appended to its log, so naming neither rewrites the conversation nor
+    /// moves the session in the list. Needs no writer lock.
     pub async fn set_title(&self, session_id: &str, title: &str) -> Result<(), SessionError> {
-        let path = self.beside_saved(session_id, title_file_path_in)?;
-        self.write_beside(session_id, &path, tidy_title(title))
-            .await
+        let title = tidy_title(title);
+        self.mark(session_id, false, move |_| {
+            let at = now();
+            Ok(log::Mark::Title {
+                at: &at,
+                title: title.as_deref(),
+            }
+            .line()?)
+        })
+        .await
     }
 
     /// Put the session `session_id` away or take it back (see
-    /// [`capabilities_core::SessionMemory::set_archived`]). The mark is a file
-    /// of its own beside the transcript, as the name is, so archiving neither
-    /// rewrites the history nor moves the session in the list, and a save
-    /// never loses it; deleting or pruning the session removes it.
+    /// [`capabilities_core::SessionMemory::set_archived`]): an `archived`
+    /// record, and after one that archives, `pinned: null`, so a crash between
+    /// the two leaves it archived and unpinned. Needs no writer lock.
     pub async fn set_archived(&self, session_id: &str, archived: bool) -> Result<(), SessionError> {
-        let path = self.beside_saved(session_id, archive_file_path_in)?;
-        self.write_beside(session_id, &path, archived.then(String::new))
-            .await?;
-        if archived {
-            // A session put away is not pinned.
-            let pin = pin_file_path_in(&self.dir, session_id)?;
-            self.write_beside(session_id, &pin, None).await?;
-        }
-        Ok(())
+        self.mark(session_id, false, move |_| {
+            let at = now();
+            let mut text = log::Mark::Archived { at: &at, archived }.line()?;
+            if archived {
+                text.push_str(
+                    &log::Mark::Pinned {
+                        at: &at,
+                        pinned: None,
+                    }
+                    .line()?,
+                );
+            }
+            Ok(text)
+        })
+        .await
     }
 
     /// Pin the session `session_id` or take its pin off (see
-    /// [`capabilities_core::SessionMemory::set_pinned`]). The pin is a file of
-    /// its own beside the transcript, `<id>.pinned`, holding its place in the
-    /// pinned order: one more than the latest pin there is. Pinning a pinned
-    /// session leaves the file as it is, so the pin keeps its place; pinning
-    /// an archived one takes the archive mark off. Deleting or pruning the
-    /// session removes it.
+    /// [`capabilities_core::SessionMemory::set_pinned`]). A pin's place is the
+    /// time it was pinned, so pinning reads no other session. Pinning a pinned
+    /// session leaves its place; pinning an archived one takes it out of the
+    /// archive. Needs no writer lock.
     pub async fn set_pinned(&self, session_id: &str, pinned: bool) -> Result<(), SessionError> {
-        let path = self.beside_saved(session_id, pin_file_path_in)?;
-        if !pinned {
-            return self.write_beside(session_id, &path, None).await;
-        }
-        if read_pin(&path).await.is_none() {
-            let next = pins_in(&self.dir)
-                .await
-                .into_iter()
-                .map(|(_, at)| at)
-                .max()
-                .map_or(1, |latest| latest.saturating_add(1));
-            self.write_beside(session_id, &path, Some(next.to_string()))
-                .await?;
-        }
-        let mark = archive_file_path_in(&self.dir, session_id)?;
-        self.write_beside(session_id, &mark, None).await
+        let id = session_id.to_string();
+        self.mark(session_id, true, move |content| {
+            let state = log::replay::<IgnoredAny>(&id, content);
+            let at = now();
+            let mut text = String::new();
+            if !pinned {
+                if state.pinned.is_some() {
+                    text = log::Mark::Pinned {
+                        at: &at,
+                        pinned: None,
+                    }
+                    .line()?;
+                }
+                return Ok(text);
+            }
+            if state.archived {
+                text.push_str(
+                    &log::Mark::Archived {
+                        at: &at,
+                        archived: false,
+                    }
+                    .line()?,
+                );
+            }
+            if state.pinned.is_none() {
+                text.push_str(
+                    &log::Mark::Pinned {
+                        at: &at,
+                        pinned: Some(pin_place()),
+                    }
+                    .line()?,
+                );
+            }
+            Ok(text)
+        })
+        .await
     }
 
-    /// The pinned sessions, in pin order (a tie by id), however old: the
-    /// pins are read apart from the transcripts, so a pin is found past any
-    /// listing's limit.
+    /// Append what `build` makes of the log's text (read only when `read`:
+    /// naming and archiving read nothing) to the saved session `session_id`,
+    /// under the log's append lock. [`SessionError::NotFound`] when no log is
+    /// saved under the id, or it was removed before the append.
+    async fn mark(
+        &self,
+        session_id: &str,
+        read: bool,
+        build: impl FnOnce(&str) -> Result<String, SessionError> + Send + 'static,
+    ) -> Result<(), SessionError> {
+        // An id that cannot name a log names no saved session.
+        if !self.contains(session_id) {
+            return Err(SessionError::NotFound(session_id.to_string()));
+        }
+        let path = log_path_in(&self.dir, session_id)?;
+        let id = session_id.to_string();
+        tokio::task::spawn_blocking(move || {
+            let mut failed = None;
+            let appended = log::append(&path, false, |log| {
+                let content = if read { log.read()? } else { String::new() };
+                match build(&content) {
+                    Ok(text) => Ok((text, ())),
+                    Err(error) => {
+                        failed = Some(error);
+                        Ok((String::new(), ()))
+                    }
+                }
+            });
+            match (appended, failed) {
+                (_, Some(error)) => Err(error),
+                (Err(error), None) if error.kind() == std::io::ErrorKind::NotFound => {
+                    Err(SessionError::NotFound(id))
+                }
+                (Err(error), None) => Err(busy_or_io(error, &id)),
+                (Ok(()), None) => Ok(()),
+            }
+        })
+        .await
+        .map_err(std::io::Error::other)?
+    }
+
+    /// The pinned sessions, in pin order (a tie by id), however long ago each
+    /// was saved.
     pub async fn pinned(&self) -> Vec<SessionMeta> {
         let mut out = Vec::new();
-        for (id, _) in pins_in(&self.dir).await {
-            let Ok(path) = session_file_path_in(&self.dir, &id) else {
-                continue;
-            };
+        for (path, _) in scan_sessions_by_mtime(&self.dir).await {
             if let Some(meta) = read_session_meta(&path).await {
                 if meta.pinned.is_some() {
                     out.push(meta);
@@ -293,48 +362,10 @@ impl SessionStore {
         out
     }
 
-    /// The path of a file kept beside the saved transcript of `session_id`.
-    fn beside_saved(
-        &self,
-        session_id: &str,
-        path_in: fn(&Path, &str) -> Result<PathBuf, SessionError>,
-    ) -> Result<PathBuf, SessionError> {
-        if !self.contains(session_id) {
-            return Err(SessionError::NotFound(session_id.to_string()));
-        }
-        path_in(&self.dir, session_id)
-    }
-
-    /// Write `content` to `path`, or with `None` remove it. A delete or a
-    /// prune between the check and the write took the session: what was
-    /// written must not outlive it.
-    async fn write_beside(
-        &self,
-        session_id: &str,
-        path: &Path,
-        content: Option<String>,
-    ) -> Result<(), SessionError> {
-        match content {
-            Some(content) => {
-                write_atomic(path.to_path_buf(), content, None).await?;
-                if !self.contains(session_id) {
-                    let _ = tokio::fs::remove_file(path).await;
-                    return Err(SessionError::NotFound(session_id.to_string()));
-                }
-            }
-            None => match tokio::fs::remove_file(path).await {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
-            },
-        }
-        Ok(())
-    }
-
-    /// What the transcript saved under `session_id` says about it, reading
-    /// that one file. `None` when none is saved or it cannot be read.
+    /// What the log saved under `session_id` says about it, reading that one
+    /// file. `None` when none is saved or it cannot be read.
     pub async fn meta(&self, session_id: &str) -> Option<SessionMeta> {
-        let path = session_file_path_in(&self.dir, session_id).ok()?;
+        let path = log_path_in(&self.dir, session_id).ok()?;
         read_session_meta(&path).await
     }
 
@@ -353,38 +384,224 @@ impl SessionStore {
         load_session_in(&self.dir, session_id).await
     }
 
-    /// Remove the transcript of `session_id`. `None` when there was none.
+    /// Remove the session `session_id`: its log, its trace record and its
+    /// writer lock. `held` is the lock when the caller holds it; without it
+    /// the lock is taken for the removal, waiting up to [`LOCK_WAIT`] for a
+    /// holder's save to settle, and [`SessionError::Busy`] says another
+    /// holder still has it. `None` when no log was saved.
     pub async fn delete(
         &self,
         session_id: &str,
+        held: Option<SessionLock>,
     ) -> Result<Option<RemovedTranscript>, SessionError> {
-        let path = session_file_path_in(&self.dir, session_id)?;
-        if path.exists() {
-            Ok(Some(delete_session_record(&path, session_id).await?))
-        } else {
-            Ok(None)
+        let path = log_path_in(&self.dir, session_id)?;
+        if let Some(lock) = &held {
+            if lock.dir != self.dir || lock.id != session_id {
+                return Err(SessionError::LockMismatch);
+            }
         }
+        if !tokio::fs::try_exists(&path).await? {
+            if held.is_some() {
+                // A claim never saved: its lock file goes with it.
+                let _ = tokio::fs::remove_file(lock::lock_path_in(&self.dir, session_id)?).await;
+            }
+            return Ok(None);
+        }
+        let lock_path = lock::lock_path_in(&self.dir, session_id)?;
+        let lock = if let Some(lock) = held {
+            lock
+        } else {
+            let lock = lock::take(&self.dir, session_id, LOCK_WAIT)
+                .await?
+                .ok_or_else(|| SessionError::Busy(session_id.to_string()))?;
+            // Another delete may have taken the session while this one
+            // waited: nothing to remove, and the lock file this take may
+            // have made (the other removed the one it waited on) goes,
+            // removed while held, as a delete removes it.
+            if !tokio::fs::try_exists(&path).await? {
+                let _ = tokio::fs::remove_file(&lock_path).await;
+                return Ok(None);
+            }
+            lock
+        };
+        let removed = delete_session_record(&path, session_id, true).await?;
+        drop(lock);
+        Ok(removed)
     }
 
-    /// Whether a transcript is saved under `session_id`. Synchronous so a
-    /// blocking sweep can ask it.
+    /// Whether a log is saved under `session_id`. Synchronous so a blocking
+    /// sweep can ask it.
     #[must_use]
     pub fn contains(&self, session_id: &str) -> bool {
-        session_file_path_in(&self.dir, session_id).is_ok_and(|path| path.exists())
+        log_path_in(&self.dir, session_id).is_ok_and(|path| path.exists())
     }
 
-    /// Keep only the newest transcripts, removing the rest. Returns what was
-    /// removed so the caller can remove the matching workspace state.
-    /// Best-effort: failures are skipped, never reported.
+    /// Keep only the newest logs, removing the rest (never a pinned one, nor
+    /// one whose writer lock is held), and remove the lock files with no log
+    /// that nobody holds. Returns what was removed so the caller can remove
+    /// the matching workspace state. Best-effort: failures are skipped, never
+    /// reported.
     pub async fn prune(&self) -> Vec<RemovedTranscript> {
         prune_sessions(&self.dir).await
     }
 }
 
-// Atomic-write discipline for session JSON, kept local to this store. The
-// directory is owner-only (0700) and the files owner-rw (0600); without the
-// explicit chmod they would inherit the process umask and typically be
-// world-readable (0755/0644). Session JSON holds the full transcript.
+/// What a save knows of the log before it takes the append lock.
+enum Learned {
+    /// Kept from the holder's last save.
+    Kept(LogTip),
+    /// Read just now, from a log of this many bytes.
+    Read(LogTip, u64),
+}
+
+/// An I/O error of a log write, an append lock that stayed busy saying so.
+fn busy_or_io(error: std::io::Error, session_id: &str) -> SessionError {
+    if error.kind() == std::io::ErrorKind::WouldBlock {
+        SessionError::Busy(session_id.to_string())
+    } else {
+        SessionError::Io(error)
+    }
+}
+
+/// How long taking a writer lock (to reserve, open or save) waits for
+/// another holder before the session is busy: long enough that a prune's
+/// brief look is never taken for a session open elsewhere.
+const WRITER_WAIT: Duration = Duration::from_millis(250);
+
+/// How long a delete waits for another holder's save to settle before it
+/// says the session is busy.
+const LOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// A log is rewritten compactly only once it is past this many bytes (and
+/// past twice its compact size): small logs are never rewritten.
+pub const REWRITE_FLOOR: u64 = 256 * 1024;
+
+/// The append of a save, the log's lock held: the `session` record when the
+/// log has none that reads, then only what the log does not hold. A log grown
+/// past twice its compact size and past [`REWRITE_FLOOR`] is rewritten
+/// compactly instead, in one atomic rename.
+fn write_conversation(
+    log: &mut log::Locked<'_>,
+    id: &str,
+    model: &str,
+    cwd: &str,
+    messages: &[String],
+    learned: Learned,
+) -> std::io::Result<(String, LogTip)> {
+    let tip = match learned {
+        _ if log.len == 0 => LogTip::default(),
+        Learned::Kept(tip) => tip,
+        Learned::Read(tip, len) if len == log.len => tip,
+        // It grew between the read and the lock: read again.
+        Learned::Read(..) => log::tip_of(id, &log.read()?),
+    };
+    let digests: Vec<u64> = messages
+        .iter()
+        .map(|message| log::digest(message))
+        .collect();
+    let common = tip
+        .digests
+        .iter()
+        .zip(&digests)
+        .take_while(|(held, new)| held == new)
+        .count();
+    let at = now();
+    let mut text = String::new();
+    if !tip.has_head {
+        text.push_str(&head_line(id, &at, cwd, model)?);
+    }
+    let unchanged = common == tip.digests.len() && common == digests.len();
+    if !unchanged {
+        // Not even the first message matches what the log holds: the whole
+        // conversation; else what follows the messages both share.
+        let from = (common > 0 || tip.digests.is_empty()).then_some(common);
+        text.push_str(&log::conversation_line(&log::Conversation {
+            at: &at,
+            model,
+            cwd,
+            from,
+            messages: &messages[from.unwrap_or(0)..],
+        })?);
+    }
+    let after = LogTip {
+        has_head: true,
+        digests,
+    };
+    let grown = log.len + text.len() as u64;
+    // What a compact log of this conversation weighs, near enough to decide
+    // whether reading the log to rewrite it is worth it.
+    let conversation: u64 = messages
+        .iter()
+        .map(|message| message.len() as u64 + 1)
+        .sum();
+    // Only on unix for now: elsewhere a log is not compacted yet.
+    if cfg!(unix) && grown > REWRITE_FLOOR && grown > 2 * (conversation + 1024) {
+        let compact = compact_log(id, &log.read()?, &at, model, cwd, messages)?;
+        if grown > 2 * compact.len() as u64 {
+            log.rewrite(&compact)?;
+            return Ok((String::new(), after));
+        }
+    }
+    Ok((text, after))
+}
+
+/// A `session` record for a log that has none.
+fn head_line(id: &str, at: &str, cwd: &str, model: &str) -> Result<String, serde_json::Error> {
+    log::Mark::Session {
+        version: log::LOG_VERSION,
+        id,
+        at,
+        cwd,
+        model,
+    }
+    .line()
+}
+
+/// The log `content` written compactly: its `session` record, the marks it
+/// holds now (name, archive, pin), and `messages` as one `history` record.
+fn compact_log(
+    id: &str,
+    content: &str,
+    at: &str,
+    model: &str,
+    cwd: &str,
+    messages: &[String],
+) -> std::io::Result<String> {
+    let replayed = log::replay::<IgnoredAny>(id, content);
+    let mut out = match &replayed.head {
+        Some(head) => head_line(&head.id, &head.at, &head.cwd, &head.model)?,
+        None => head_line(id, at, cwd, model)?,
+    };
+    if let Some(title) = replayed.title.as_deref() {
+        out.push_str(
+            &log::Mark::Title {
+                at,
+                title: Some(title),
+            }
+            .line()?,
+        );
+    }
+    if replayed.archived {
+        out.push_str(&log::Mark::Archived { at, archived: true }.line()?);
+    }
+    if let Some(pinned) = replayed.pinned {
+        out.push_str(
+            &log::Mark::Pinned {
+                at,
+                pinned: Some(pinned),
+            }
+            .line()?,
+        );
+    }
+    out.push_str(&log::conversation_line(&log::Conversation {
+        at,
+        model,
+        cwd,
+        from: None,
+        messages,
+    })?);
+    Ok(out)
+}
 
 /// Best-effort tighten of Unix permissions; a no-op on other platforms and
 /// silently ignored on error (a failed `chmod` must never fail a write).
@@ -400,105 +617,31 @@ async fn set_mode(path: &Path, mode: u32) {
     }
 }
 
-async fn write_atomic(
-    final_path: PathBuf,
-    content: String,
-    reservation: Option<Arc<ReservationFile>>,
-) -> std::io::Result<()> {
-    tokio::task::spawn_blocking(move || {
-        let result = secure_storage::write_private_atomic(&final_path, content.as_bytes());
-        // A cancelled async waiter detaches a running blocking task. Retain a
-        // private claim clone in that task until publication actually settles,
-        // so another creator cannot enter between waiter cancellation and the
-        // eventual atomic rename.
-        drop(reservation);
-        result
-    })
-    .await
-    .map_err(std::io::Error::other)?
-}
-
+mod lock;
+mod log;
 mod retention;
 mod trace;
 
+pub use lock::SessionLock;
+pub use log::LogTip;
 use retention::{delete_session_record, prune_sessions, scan_sessions_by_mtime};
 use trace::{is_trace_leftover, trace_file_path_in, trace_lock_path_in};
 pub use trace::{TRACE_MAX_BYTES, TRACE_MAX_TURNS};
 
-/// Build the on-disk path for a session id, rejecting anything that could
+/// Build the on-disk path of a session's log, rejecting anything that could
 /// escape the sessions directory. Minted ids are alnum/`-`/`_` only, but
-/// `load`/`delete`/resume can be handed an id from the CLI or another session file, so a `..` or
-/// `/` in the id must never be joined into a path verbatim.
-fn session_file_path_in(dir: &Path, session_id: &str) -> Result<PathBuf, SessionError> {
+/// `load`/`delete`/resume can be handed an id from the CLI or another session
+/// file, so a `..` or `/` in the id must never be joined into a path verbatim.
+fn log_path_in(dir: &Path, session_id: &str) -> Result<PathBuf, SessionError> {
     if !is_valid_session_id(session_id) {
         return Err(SessionError::InvalidId(session_id.to_string()));
     }
-    Ok(dir.join(format!("{session_id}.json")))
-}
-
-/// The file holding the name given to a session, `<id>.title` beside its
-/// transcript.
-pub(super) fn title_file_path_in(dir: &Path, session_id: &str) -> Result<PathBuf, SessionError> {
-    if !is_valid_session_id(session_id) {
-        return Err(SessionError::InvalidId(session_id.to_string()));
-    }
-    Ok(dir.join(format!("{session_id}.title")))
-}
-
-/// The file marking a session as archived, `<id>.archived` beside its
-/// transcript.
-pub(super) fn archive_file_path_in(dir: &Path, session_id: &str) -> Result<PathBuf, SessionError> {
-    if !is_valid_session_id(session_id) {
-        return Err(SessionError::InvalidId(session_id.to_string()));
-    }
-    Ok(dir.join(format!("{session_id}.archived")))
-}
-
-/// The file pinning a session, `<id>.pinned` beside its transcript, holding
-/// its place in the pinned order.
-pub(super) fn pin_file_path_in(dir: &Path, session_id: &str) -> Result<PathBuf, SessionError> {
-    if !is_valid_session_id(session_id) {
-        return Err(SessionError::InvalidId(session_id.to_string()));
-    }
-    Ok(dir.join(format!("{session_id}.pinned")))
-}
-
-/// The place a pin file holds, or `None` when there is none or it does not
-/// say a number.
-async fn read_pin(path: &Path) -> Option<u64> {
-    tokio::fs::read_to_string(path)
-        .await
-        .ok()?
-        .trim()
-        .parse()
-        .ok()
-}
-
-/// Every pin under `dir` that names a session id, with its place; a pin with
-/// no transcript beside it is still here (the next prune takes it).
-async fn pins_in(dir: &Path) -> Vec<(String, u64)> {
-    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
-        return Vec::new();
-    };
-    let mut pins = Vec::new();
-    while let Ok(Some(entry)) = entries.next_entry().await {
-        let name = entry.file_name();
-        let Some(id) = name.to_str().and_then(|name| name.strip_suffix(".pinned")) else {
-            continue;
-        };
-        if !is_valid_session_id(id) {
-            continue;
-        }
-        if let Some(at) = read_pin(&entry.path()).await {
-            pins.push((id.to_string(), at));
-        }
-    }
-    pins
+    Ok(dir.join(format!("{session_id}.jsonl")))
 }
 
 #[cfg(test)]
-fn session_file_path(session_id: &str) -> Result<PathBuf, SessionError> {
-    session_file_path_in(Path::new("sessions"), session_id)
+fn log_path(session_id: &str) -> Result<PathBuf, SessionError> {
+    log_path_in(Path::new("sessions"), session_id)
 }
 
 fn is_valid_session_id(session_id: &str) -> bool {
@@ -508,192 +651,113 @@ fn is_valid_session_id(session_id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// The sidecar behind a [`SessionClaim`].
-///
-/// UUID collisions are already vanishingly unlikely, but persistence must not
-/// rely on probability to avoid overwriting an unrelated transcript. Every
-/// creator of a fresh id claims this sidecar before publishing the JSON file.
-/// A competing creator either sees the sidecar or the already-published JSON
-/// and mints another id. Saves of a known session skip it: those are updates
-/// and must replace the prior transcript.
-#[derive(Debug)]
-struct ReservationFile {
-    path: PathBuf,
-}
-
-impl Drop for ReservationFile {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
-    }
-}
-
-async fn reserve_session_id(
-    dir: &Path,
-    session_id: &str,
-) -> Result<Option<Arc<ReservationFile>>, SessionError> {
-    let final_path = session_file_path_in(dir, session_id)?;
-    let reservation_path_for_open = dir.join(format!(".{session_id}.reserve"));
-    let opened = tokio::task::spawn_blocking(move || {
-        #[cfg(unix)]
-        let result = {
-            use std::os::unix::fs::OpenOptionsExt;
-            std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&reservation_path_for_open)
-        };
-        #[cfg(not(unix))]
-        let result = {
-            std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&reservation_path_for_open)
-        };
-        result.map(|file| {
-            drop(file);
-            Arc::new(ReservationFile {
-                path: reservation_path_for_open,
-            })
-        })
-    })
-    .await
-    .map_err(std::io::Error::other)?;
-
-    match opened {
-        Ok(reservation) => {
-            if tokio::fs::try_exists(final_path).await? {
-                Ok(None)
-            } else {
-                Ok(Some(reservation))
-            }
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(None),
-        Err(error) => Err(error.into()),
-    }
-}
-
 async fn prepare_session_dir(dir: &Path) -> Result<(), SessionError> {
     tokio::fs::create_dir_all(dir).await?;
-    // Lock the dir down on every save/reservation so a dir created by an older
-    // build (default 0755) is retroactively tightened, not just freshly made.
+    // Lock the dir down on every save/lock so a dir created by an older build
+    // (default 0755) is retroactively tightened, not just freshly made.
     set_mode(dir, 0o700).await;
     Ok(())
 }
 
-async fn write_session_in(
-    dir: &Path,
-    messages: &[Message],
-    model_name: &str,
-    cwd: &str,
-    sid: &str,
-    reservation: Option<Arc<ReservationFile>>,
-) -> Result<(), SessionError> {
-    let now = Utc::now();
-
-    // Serialize the message slice by reference — no intermediate `Vec<Value>`
-    // DOM. Serializing a plain `Message` is infallible in practice; a genuine
-    // failure now surfaces as a save error (via `?`) instead of silently
-    // dropping one message, which is the safer failure for a transcript.
-    let timestamp = now.to_rfc3339();
-    let file = SessionFileRef {
-        version: SESSION_FILE_VERSION,
-        id: sid,
-        timestamp: &timestamp,
-        model: model_name,
-        cwd,
-        messages,
-    };
-
-    let content = serde_json::to_string(&file)?;
-
-    // Atomic write: stage into a temp file then rename, so a crash or
-    // concurrent reader never sees a half-written (corrupt) session file.
-    // The shared helper also locks the file to 0600 before the rename.
-    let final_path = session_file_path_in(dir, sid)?;
-    write_atomic(final_path, content, reservation).await?;
-    Ok(())
+/// The time a log's conversation was last saved, for ordering.
+fn saved_time(meta: &SessionMeta) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(&meta.timestamp)
+        .ok()
+        .map(|at| at.with_timezone(&Utc))
 }
+
+/// A log's modified time is at or after its last save, up to the file
+/// system's clock grain: a log modified this long before the newest saves
+/// listed so far cannot be newer than them.
+const MTIME_GRAIN: Duration = Duration::from_secs(2);
 
 async fn list_sessions_in(dir: &Path, limit: usize) -> Vec<SessionMeta> {
-    let mut files = scan_sessions_by_mtime(dir).await;
-    files.truncate(limit);
-
-    let mut out = Vec::new();
-    for (path, _) in files {
+    if limit == 0 {
+        return Vec::new();
+    }
+    let files = scan_sessions_by_mtime(dir).await;
+    let mut out: Vec<(Option<DateTime<Utc>>, SessionMeta)> = Vec::new();
+    // The save times read so far, newest first.
+    let mut times: Vec<DateTime<Utc>> = Vec::new();
+    for (path, modified) in files {
+        // Every log after this one was modified earlier still; once one was
+        // modified before the `limit`-th newest save, none can beat it.
+        if let Some(floor) = times.get(limit - 1) {
+            if DateTime::<Utc>::from(modified + MTIME_GRAIN) < *floor {
+                break;
+            }
+        }
         if let Some(meta) = read_session_meta(&path).await {
-            out.push(meta);
+            let saved = saved_time(&meta);
+            if let Some(saved) = saved {
+                let at = times.partition_point(|newer| *newer >= saved);
+                times.insert(at, saved);
+            }
+            out.push((saved, meta));
         }
     }
-    out
+    out.sort_by(|(a, a_meta), (b, b_meta)| b.cmp(a).then(a_meta.id.cmp(&b_meta.id)));
+    out.into_iter().take(limit).map(|(_, meta)| meta).collect()
 }
 
-/// What one saved transcript says about its session, or `None` when it
-/// cannot be read or parsed.
+/// What one saved log says about its session, or `None` when it cannot be
+/// read or holds no `session` record.
 async fn read_session_meta(path: &Path) -> Option<SessionMeta> {
-    let content = tokio::fs::read_to_string(path).await.ok()?;
-    let file = serde_json::from_str::<SessionHeader>(&content).ok()?;
-    let turns = file.messages.iter().filter(|m| m.role == "user").count();
-    let beside = path
-        .parent()
-        .zip(path.file_stem().and_then(|stem| stem.to_str()));
-    let archived = match beside.and_then(|(dir, stem)| archive_file_path_in(dir, stem).ok()) {
-        Some(mark) => tokio::fs::try_exists(mark).await.unwrap_or(false),
-        None => false,
-    };
-    let pinned = match beside.and_then(|(dir, stem)| pin_file_path_in(dir, stem).ok()) {
-        Some(pin) if !archived => read_pin(&pin).await,
-        _ => None,
-    };
-    let given = match beside.and_then(|(dir, stem)| title_file_path_in(dir, stem).ok()) {
-        Some(named) => tokio::fs::read_to_string(named).await.ok(),
-        None => None,
-    };
-    let title = given
-        .as_deref()
-        .and_then(tidy_title)
-        .or_else(|| session_title(&file.messages));
-    Some(SessionMeta {
-        id: file.id,
-        timestamp: file.timestamp,
-        model: file.model,
-        cwd: file.cwd,
-        turns,
-        title,
-        archived,
-        pinned,
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let content = log::read(&path)?;
+        let stem = path.file_stem().and_then(|stem| stem.to_str())?;
+        let replayed = log::replay::<RoleTag>(stem, &content);
+        let head = replayed.head?;
+        let turns = replayed
+            .messages
+            .iter()
+            .filter(|m| m.role == "user")
+            .count();
+        let title = replayed
+            .title
+            .as_deref()
+            .and_then(tidy_title)
+            .or_else(|| session_title(&replayed.messages));
+        Some(SessionMeta {
+            id: head.id,
+            timestamp: replayed.saved_at.unwrap_or_default(),
+            model: replayed.model,
+            cwd: replayed.cwd,
+            turns,
+            title,
+            archived: replayed.archived,
+            pinned: replayed.pinned,
+        })
     })
+    .await
+    .ok()
+    .flatten()
 }
 
 async fn load_session_in(dir: &Path, session_id: &str) -> Result<Vec<Message>, SessionError> {
-    let path = session_file_path_in(dir, session_id)?;
-    if !path.exists() {
-        return Err(SessionError::NotFound(session_id.to_string()));
-    }
-    let content = tokio::fs::read_to_string(&path).await?;
-    let file: SessionFile = serde_json::from_str(&content)?;
-    let messages = decode_session_messages(session_id, file);
+    let path = log_path_in(dir, session_id)?;
+    let content = match tokio::fs::read(&path).await {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(SessionError::NotFound(session_id.to_string()))
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let replayed = log::replay::<serde_json::Value>(session_id, &content);
+    let messages = decode_session_messages(session_id, replayed.messages);
     tracing::Span::current().record("session.message_count", messages.len());
     Ok(messages)
 }
 
-fn decode_session_messages(session_id: &str, file: SessionFile) -> Vec<Message> {
-    if file.version > SESSION_FILE_VERSION {
-        tracing::warn!(
-            session.id = %session_id,
-            file_version = file.version,
-            supported_version = SESSION_FILE_VERSION,
-            "session file written by a newer build; messages it added shapes for may be dropped"
-        );
-    }
-    let total = file.messages.len();
-    let messages: Vec<Message> = file
-        .messages
-        .iter()
-        .filter_map(|v| match serde_json::from_value(v.clone()) {
+fn decode_session_messages(session_id: &str, values: Vec<serde_json::Value>) -> Vec<Message> {
+    let total = values.len();
+    let messages: Vec<Message> = values
+        .into_iter()
+        .filter_map(|v| match serde_json::from_value(v) {
             Ok(m) => Some(m),
             Err(e) => {
-                tracing::warn!(session.id = %session_id, error = %e, "skipping unreadable message in session file");
+                tracing::warn!(session.id = %session_id, error = %e, "skipping unreadable message in session log");
                 None
             }
         })
@@ -703,7 +767,7 @@ fn decode_session_messages(session_id: &str, file: SessionFile) -> Vec<Message> 
             session.id = %session_id,
             dropped = total - messages.len(),
             total,
-            "session loaded with missing messages — transcript shape predates this build"
+            "session loaded with missing messages — log shape predates this build"
         );
     }
     normalize_messages_default(messages)

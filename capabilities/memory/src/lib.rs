@@ -1,12 +1,13 @@
 //! Memory capability — the single owner of a session.
 //!
 //! It owns:
-//! - **identity**: minting a session id and holding an exclusive claim on it
-//!   until the first transcript is saved;
+//! - **identity and the writer lock**: minting a session id, and holding the
+//!   writer lock of each session its agent reserves, opens or saves until the
+//!   agent lets go of it (one agent writes a session, across processes);
 //! - **the transcript store**: save, list, load, and delete, through a
-//!   selectable backend (config key `backend`; `file` keeps transcripts in
-//!   the agent's storage, `~/.lulu/sessions` for lulu, through the
-//!   `sessions` crate);
+//!   selectable backend (config key `backend`; `file` keeps each session as
+//!   an append-only log in the agent's storage, `~/.lulu/sessions` for lulu,
+//!   through the `sessions` crate);
 //! - **the on-disk layout** of both roots: the transcript and the
 //!   workspace-local `<workspace>/.lulu/sessions/<id>/` directory holding
 //!   spills, artifacts, and the events journal. Every other crate takes those
@@ -17,7 +18,9 @@
 //! - **recall**: before every request it re-surfaces the session's spilled
 //!   outputs and its observed task state, and it offers the `history_lookup`
 //!   tool over the events journal;
-//! - **episodes**: `reset_session` drops claims on ids that were never saved.
+//! - **episodes**: `shutdown` lets go of every writer lock; which ones the
+//!   agent keeps across a session boundary is the agent's to say
+//!   (`SessionMemory::let_go_sessions`).
 //!
 //! Deleting a session removes both roots. `Mandatory`: a session without an
 //! owner is what this crate exists to prevent.

@@ -107,10 +107,11 @@ impl MemoryCapability {
         self.inner.workspace_dirs_for(ctx)
     }
 
-    /// Ids reserved but not yet saved.
+    /// Ids reserved but not yet saved: writer locks held on ids nothing is
+    /// saved under.
     #[must_use]
     pub fn unsaved_claims(&self) -> usize {
-        self.inner.handle.backend().held_claims()
+        self.inner.handle.backend().unsaved_claims()
     }
 }
 
@@ -192,12 +193,13 @@ impl Capability for MemoryCapability {
         vec![crate::lookup::history_lookup_tool(self.inner.clone())]
     }
 
-    /// A new episode: claims on ids that were never saved are dropped. The
-    /// first boundary also starts a background sweep of old workspace session
+    /// A session boundary. Which writer locks the memory keeps is the
+    /// agent's to say, since only it knows which session it moves to
+    /// ([`SessionMemory::let_go_sessions`]), so a boundary lets go of none.
+    /// The first boundary starts a background sweep of old workspace session
     /// directories that have no transcript.
     async fn reset_session(&self, _source: capabilities_core::SessionSource) {
         let backend = self.inner.handle.backend();
-        backend.release_claims();
         if !self.inner.swept.swap(true, Ordering::SeqCst) {
             let workspaces = self
                 .inner
@@ -211,8 +213,9 @@ impl Capability for MemoryCapability {
         }
     }
 
+    /// The agent ends: every writer lock it held is let go.
     async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
-        self.inner.handle.backend().release_claims();
+        self.inner.handle.let_go_sessions(None);
     }
 
     async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
