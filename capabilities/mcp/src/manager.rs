@@ -193,8 +193,11 @@ impl McpManager {
     /// Every server to run: the ones in `user`, the config the user wrote, and
     /// the ones plugins add under `applied`, the config being applied (a
     /// switch or a trust reaches the servers in the rebuild that carries it).
-    /// A plugin's server is named `<plugin>/<server>` and never replaces a
-    /// server the user configured under that name.
+    /// A plugin's server is keyed `<plugin>/<server>`; a user server's name
+    /// holds no `/`, so the two never share a key, and what the model calls
+    /// each is decided by [`ServerNames`](super::names::ServerNames). A user
+    /// server whose name breaks the rule is kept as one that is not used, and
+    /// a plugin's server of the same key replaces it.
     pub(super) fn server_configs(
         &self,
         user: &config::Config,
@@ -214,10 +217,13 @@ impl McpManager {
             .flat_map(|plugins| plugins.mcp_servers(applied))
         {
             let id = server.id();
-            if servers.contains_key(&id) {
+            if servers
+                .get(&id)
+                .is_some_and(|existing| existing.refusal().is_none())
+            {
                 tracing::warn!(
                     mcp.server = id.as_str(),
-                    "a plugin's MCP server has the name of one the user configured: the user's runs"
+                    "a plugin's MCP server has the key of one the user configured: the user's runs"
                 );
                 continue;
             }
@@ -673,6 +679,7 @@ impl McpManager {
     pub(super) async fn keyed_peer(
         &self,
         server: &str,
+        name: &str,
         cfg: &ServerConfig,
         generation: u64,
         what: &str,
@@ -689,6 +696,7 @@ impl McpManager {
         } else {
             Err(crate::secrets::refusal(
                 server,
+                name,
                 cfg.plugin(),
                 what,
                 &missing,

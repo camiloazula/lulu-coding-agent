@@ -38,13 +38,31 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
             servers
                 .iter()
                 .filter_map(|(id, value)| {
+                    // A name that cannot be a part of a tool's name is kept as
+                    // a server that is not used, so its row says why.
+                    if let Some(why) = capabilities_core::server_name_problem(id) {
+                        let shown: String = id
+                            .chars()
+                            .take(capabilities_core::MAX_SERVER_NAME)
+                            .collect();
+                        tracing::warn!(mcp.server = shown.as_str(), why, "refusing an MCP server name");
+                        return Some((
+                            id.clone(),
+                            ServerConfig::refused(
+                                format!(
+                                    "MCP server {shown:?} is not used: {why}; rename it in Settings › MCP servers"
+                                ),
+                                value,
+                            ),
+                        ));
+                    }
                     serde_json::from_value::<ServerConfig>(value.clone())
                         .map_err(|error| error.to_string())
                         .and_then(|server| match &server {
                             ServerConfig::Stdio { secrets, env, .. } => {
                                 crate::secrets::config_problem(secrets, env).map_or(Ok(server), Err)
                             }
-                            ServerConfig::Http { .. } => Ok(server),
+                            ServerConfig::Http { .. } | ServerConfig::Refused { .. } => Ok(server),
                         })
                         .map(|server| (id.clone(), server))
                         .map_err(|error| {
@@ -152,6 +170,17 @@ pub(super) enum ServerConfig {
         #[serde(skip)]
         withheld_tools: Vec<String>,
     },
+    /// A server the user configured under a name that cannot be a part of a
+    /// tool's name: never started, listed with its reason as its status. Never
+    /// read from a config file.
+    #[serde(skip)]
+    Refused {
+        reason: String,
+        /// The transport (whether it was `http`) and trust the entry gave, for
+        /// its row.
+        http: bool,
+        trusted: bool,
+    },
 }
 
 /// The key two spellings of a tool name share: its ASCII letters, ASCII
@@ -176,7 +205,9 @@ fn default_tool_timeout_secs() -> u64 {
 impl ServerConfig {
     pub(super) fn trusted(&self) -> bool {
         match self {
-            Self::Stdio { trusted, .. } | Self::Http { trusted, .. } => *trusted,
+            Self::Stdio { trusted, .. }
+            | Self::Http { trusted, .. }
+            | Self::Refused { trusted, .. } => *trusted,
         }
     }
 
@@ -190,6 +221,7 @@ impl ServerConfig {
                 startup_timeout_secs,
                 ..
             } => (*startup_timeout_secs).max(1),
+            Self::Refused { .. } => DEFAULT_STARTUP_TIMEOUT_SECS,
         })
     }
 
@@ -201,6 +233,7 @@ impl ServerConfig {
             | Self::Http {
                 tool_timeout_secs, ..
             } => (*tool_timeout_secs).max(1),
+            Self::Refused { .. } => DEFAULT_TOOL_TIMEOUT_SECS,
         })
     }
 
@@ -208,16 +241,37 @@ impl ServerConfig {
         match self {
             Self::Stdio { .. } => "stdio",
             Self::Http { .. } => "http",
+            Self::Refused { http: true, .. } => "http",
+            Self::Refused { http: false, .. } => "stdio",
         }
     }
 }
 
 impl ServerConfig {
+    /// A server that is not used, and why. `entry` is what the config gave:
+    /// its transport and trust are kept for the row.
+    pub(super) fn refused(reason: String, entry: &Value) -> Self {
+        Self::Refused {
+            reason,
+            http: entry.get("transport").and_then(Value::as_str) == Some("http"),
+            trusted: entry.get("trusted").and_then(Value::as_bool) == Some(true),
+        }
+    }
+
+    /// Why the server is not used; `None` for one that runs.
+    pub(super) fn refusal(&self) -> Option<&str> {
+        match self {
+            Self::Refused { reason, .. } => Some(reason),
+            Self::Stdio { .. } | Self::Http { .. } => None,
+        }
+    }
+
     /// The plugin that declared the server; `None` for one the user
     /// configured.
     pub(super) fn plugin(&self) -> Option<&str> {
         match self {
             Self::Stdio { plugin, .. } | Self::Http { plugin, .. } => plugin.as_deref(),
+            Self::Refused { .. } => None,
         }
     }
 
@@ -226,6 +280,7 @@ impl ServerConfig {
     pub(super) fn aliases(&self) -> &[capabilities_core::ToolAlias] {
         match self {
             Self::Stdio { aliases, .. } | Self::Http { aliases, .. } => aliases,
+            Self::Refused { .. } => &[],
         }
     }
 
@@ -249,6 +304,7 @@ impl ServerConfig {
                     .iter()
                     .any(|withheld| name_key(withheld) == key)
             }
+            Self::Refused { .. } => false,
         }
     }
 

@@ -16,6 +16,7 @@ mod dynamic_tools;
 mod golden_schemas;
 mod images;
 mod manager;
+mod names;
 mod secrets;
 mod server_config;
 mod summaries;
@@ -90,7 +91,10 @@ impl std::fmt::Debug for McpCapability {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct DiscoveredTool {
+    /// The server's id, which every call is made by.
     server: String,
+    /// The name the model is shown for the server ([`names::ServerNames`]).
+    server_name: String,
     original_name: String,
     exposed_name: String,
     description: String,

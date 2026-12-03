@@ -13,6 +13,7 @@ use rmcp::ServiceExt;
 
 use super::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
 use super::manager::{LuluClientHandler, McpClient, McpManager};
+use super::names::ServerNames;
 use super::secrets::{Held, Keyed, ServerKeys, Spawn};
 use super::{DiscoveredTool, Inventory, PublishedAlias, ServerConfig, SAFE_ENV_PASSTHROUGH};
 use config::credentials::ExposeSecret as _;
@@ -238,6 +239,7 @@ pub(super) async fn connect_client(
                 },
             ))
         }
+        ServerConfig::Refused { reason, .. } => Err(reason.clone()),
     }
 }
 
@@ -401,6 +403,7 @@ pub(super) async fn refresh_inventory(
     // not delay every server after it. JoinSet starts every independent
     // discovery concurrently and aborts its children if the parent background
     // refresh is cancelled by a newer configuration generation.
+    let names = Arc::new(ServerNames::of(&servers));
     let plugin_ids: std::collections::HashSet<String> = servers
         .iter()
         .filter(|(_, cfg)| cfg.plugin().is_some())
@@ -409,9 +412,12 @@ pub(super) async fn refresh_inventory(
     let mut pending = tokio::task::JoinSet::new();
     for (server, cfg) in servers {
         let manager = manager.clone();
+        let names = names.clone();
         pending.spawn(async move {
-            let discovered =
-                Box::pin(discover_server_tools(manager, &server, &cfg, generation)).await;
+            let discovered = Box::pin(discover_server_tools(
+                manager, &names, &server, &cfg, generation,
+            ))
+            .await;
             (server, discovered)
         });
     }
@@ -485,10 +491,15 @@ pub(super) fn order_for_dedupe(
 
 async fn discover_server_tools(
     manager: Arc<McpManager>,
+    names: &ServerNames,
     server: &str,
     cfg: &ServerConfig,
     generation: u64,
 ) -> Result<ServerInventory, String> {
+    // A server that is not used has no tools: its status says why.
+    if let Some(reason) = cfg.refusal() {
+        return Err(reason.to_owned());
+    }
     let trusted = cfg.trusted();
     let timeout = cfg.startup_timeout();
     // Bound the complete connect + initialize + inventory operation, rather
@@ -541,7 +552,7 @@ async fn discover_server_tools(
     Ok(ServerInventory {
         tools: remote_tools
             .into_iter()
-            .map(|tool| discovered_tool(server, trusted, tool))
+            .map(|tool| discovered_tool(server, names, trusted, tool))
             .collect(),
         aliases,
         notes,

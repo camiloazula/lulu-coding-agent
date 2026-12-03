@@ -123,8 +123,10 @@ skipped and the rest load. Servers live in `mcp.json`: `stdio` and
 letters, digits, `-` and `_` (64 at most), starts and ends with a letter or
 digit, and never holds `__`. A server named otherwise is skipped, and
 `lulu plugin check` says why. A key declared for a skipped server refuses the
-plugin's hooks declaration. A server's tools are named
-`mcp__<plugin>_<server>__<tool>`, and every call goes through the permission
+plugin's hooks declaration. A server named like its plugin is the plugin's
+main server, and its tools are named `mcp__<plugin>__<tool>`; another server's
+are `mcp__<plugin>__<server>__<tool>`. The model may pass the plugin's name or
+`<plugin>/<server>` as `server`. Every call goes through the permission
 gate as if it could write. A server's `env` may not set a variable the
 dynamic loader reads (`LD_*`, `DYLD_*`) or one of lulu's (`LULU_*`), and its
 `npx` or `uvx` keeps its downloads in the plugin's data folder, not in your
@@ -566,7 +568,7 @@ Installing several is fine: the model has one
 serves it. With none installed the model has no web search at all.
 
 The model reaches the search through `web_search`. The server's own tools stay
-reachable under `mcp__<plugin>_<server>__<tool>`, deferred, the search tool
+reachable under `mcp__<plugin>__<server>__<tool>`, deferred, the search tool
 included, and each goes through the permission gate like any plugin tool.
 `instant_answer` and `find_similar`, which lulu once had, have no
 replacement.
@@ -593,7 +595,7 @@ lulu plugin add lulu-chrome
 
 `search` lists both browser plugins. `add` clones the registry, takes the plugin's
 folder, installs it in `~/.lulu/plugins` and checks it. Then start `lulu`. The
-model sees the server's tools, named `mcp__lulu-chrome_chrome__<tool>`:
+model sees the server's tools, named `mcp__lulu-chrome__chrome__<tool>`:
 `navigate_page`, `take_snapshot`, `click`, `fill`, `take_screenshot` and the
 rest. A screenshot comes back as a file path, and the model passes it to
 `describe_image`.
@@ -613,7 +615,7 @@ lulu plugin add lulu-playwright
 npx @playwright/mcp@0.0.84 install-browser chromium --no-shell
 ```
 
-Its tools are named `mcp__lulu-playwright_playwright__<tool>`
+Its tools are named `mcp__lulu-playwright__playwright__<tool>`
 (`browser_navigate`, `browser_snapshot`, `browser_click` and so on). Node 20 or
 newer is enough. Both plugins can be installed together.
 
@@ -704,7 +706,7 @@ To use other flags, make your own copy. There are two ways:
 
 Then edit `mcp.json`: its `args` and `env` are the plugin's whole
 configuration. Run `lulu plugin check my-chrome` when you are done. The tools
-are now named `mcp__my-chrome_chrome__<tool>`.
+are now named `mcp__my-chrome__chrome__<tool>`.
 
 Keep what guards the browser. Keep the `egress_proxy` stanza, or your copy
 runs unguarded. Keep `outside_sandbox` too: without it the server starts in

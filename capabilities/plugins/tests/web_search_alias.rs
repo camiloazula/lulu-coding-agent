@@ -314,7 +314,7 @@ async fn the_alias_is_the_contract_and_its_call_is_renamed_for_the_server() {
     assert_eq!(alias.def.display, contract.display);
     assert!(alias.read_only && alias.external_content);
     let own = fx
-        .mcp_tool("mcp__finder_local__search_fixture")
+        .mcp_tool("mcp__finder__local__search_fixture")
         .expect("the server's own tool stays");
     assert!(own.def.deferred);
     assert!(fx.mcp_row("finder/local").contains("serves web_search"));
@@ -425,7 +425,7 @@ async fn an_alias_to_a_tool_the_server_lacks_marks_the_row() {
     fx.settled();
 
     assert!(fx.mcp_tool("web_search").is_none());
-    assert!(fx.mcp_tool("mcp__finder_local__search_fixture").is_some());
+    assert!(fx.mcp_tool("mcp__finder__local__search_fixture").is_some());
     assert!(
         fx.mcp_row("finder/local")
             .contains("web_search: tool not found: no_such_tool"),
@@ -449,7 +449,7 @@ async fn an_invalid_args_map_invalidates_the_entry_only() {
     fx.settled();
 
     assert!(fx.mcp_tool("web_search").is_none());
-    assert!(fx.mcp_tool("mcp__finder_local__lookup").is_some());
+    assert!(fx.mcp_tool("mcp__finder__local__lookup").is_some());
     let row = fx.plugin_row("finder");
     assert!(row.starts_with("on"), "{row}");
     assert!(
@@ -548,11 +548,11 @@ async fn a_project_that_forbids_web_search_gets_none_from_any_plugin() {
     assert!(named(&after, "web_search").is_empty(), "nor an alias");
     assert!(fx.mcp_tool("web_search").is_none());
     assert!(
-        fx.mcp_tool("mcp__finder_local__search_fixture").is_none(),
+        fx.mcp_tool("mcp__finder__local__search_fixture").is_none(),
         "the vendor's search is not listed under its own name"
     );
     assert!(
-        fx.mcp_tool("mcp__finder_local__lookup").is_some(),
+        fx.mcp_tool("mcp__finder__local__lookup").is_some(),
         "the server's other tools stay"
     );
     assert!(

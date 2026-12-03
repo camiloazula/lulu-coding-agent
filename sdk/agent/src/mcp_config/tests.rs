@@ -67,6 +67,36 @@ fn sanitize_server_id_keeps_safe_tool_name_chars() {
     assert_eq!(sanitize_server_id("///"), "");
 }
 
+/// What the rename form saves is always a name the rule accepts.
+#[test]
+fn sanitize_server_id_gives_a_name_the_rule_accepts() {
+    assert_eq!(sanitize_server_id("my.server"), "my-server");
+    assert_eq!(sanitize_server_id("notes__local"), "notes_local");
+    assert_eq!(sanitize_server_id("_a_"), "a");
+    assert_eq!(sanitize_server_id("-a-b-"), "a-b");
+    assert_eq!(sanitize_server_id("a_-_b"), "a_-_b");
+    for raw in [
+        "über",
+        "a.b",
+        "a__b",
+        "_-_",
+        "x_.__y",
+        &format!("{}_{}", "a".repeat(63), "b"),
+        &"ab_".repeat(40),
+    ] {
+        let name = sanitize_server_id(raw);
+        assert_eq!(
+            capabilities_core::server_name_problem(&name),
+            if name.is_empty() {
+                Some("the name is empty or longer than 64 characters")
+            } else {
+                None
+            },
+            "{raw:?} gave {name:?}"
+        );
+    }
+}
+
 #[test]
 fn with_servers_mut_materializes_global_mcp_slot() {
     let mut cfg = Config::default();

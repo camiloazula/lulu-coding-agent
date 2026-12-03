@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 
 use super::images::{self, save_images};
 use super::manager::configure_mcp_state_applying;
+use super::names::ServerNames;
 use super::summaries::{summarize_call_result, summarize_resource};
 use super::tool_listing::{
     listing_budget, lists_tool, narrow_next, pasted_names, server_tools, ServerTools,
@@ -144,23 +145,15 @@ pub(super) fn unknown_tool(server: &str, tool: &str) -> String {
 }
 
 /// The error of a call that names a server that is not configured. When
-/// `given` reads as exactly one of `ids` (a plugin's name, the server's name
-/// inside its plugin, or the id as an `mcp__` tool name spells it) the error
-/// says the id to pass; otherwise it sends the model to the list, since a
-/// guess between two servers is a call to the wrong one.
-pub(super) fn unknown_server<'a>(given: &str, ids: impl Iterator<Item = &'a str>) -> String {
-    let spelled = crate::dynamic_tools::sanitize_name(given);
-    let meant: Vec<&str> = ids
-        .filter(|id| {
-            let parts = id.split_once('/');
-            parts.is_some_and(|(plugin, server)| plugin == given || server == given)
-                || crate::dynamic_tools::sanitize_name(id) == spelled
-        })
-        .collect();
-    match meant.as_slice() {
-        [id] => first_fitting(vec![
-            format!("No MCP server \"{given}\". Pass server \"{id}\"."),
-            format!("No such MCP server. Pass server \"{id}\"."),
+/// `given` reads as exactly one of the servers (a plugin's name, the server's
+/// name inside its plugin, or the parts of its tools' names joined by `__`)
+/// the error says the name to pass; otherwise it sends the model to the list,
+/// since a guess between two servers is a call to the wrong one.
+pub(super) fn unknown_server(given: &str, names: &ServerNames) -> String {
+    match names.guess(given).as_slice() {
+        [name] => first_fitting(vec![
+            format!("No MCP server \"{given}\". Pass server \"{name}\"."),
+            format!("No such MCP server. Pass server \"{name}\"."),
             format!("No such MCP server. Next: {SERVERS_CALL}."),
         ]),
         _ => first_fitting(vec![
@@ -237,13 +230,17 @@ pub(crate) struct EmptyArgs {}
 
 #[derive(Debug, Clone, Deserialize, ToolArgs)]
 pub(crate) struct ListServerItemsArgs {
-    #[field(description = "One MCP server's id. Omit for every server.")]
+    #[field(
+        description = "One MCP server's name, as `mcp_list_servers` shows it. Omit for every server."
+    )]
     server: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, ToolArgs)]
 pub(crate) struct ListToolsArgs {
-    #[field(description = "One MCP server's id. Omit for every server.")]
+    #[field(
+        description = "One MCP server's name, as `mcp_list_servers` shows it. Omit for every server."
+    )]
     server: Option<String>,
     #[field(
         description = "One tool's name, as listed. Give it to get that tool's argument schema."
@@ -253,7 +250,7 @@ pub(crate) struct ListToolsArgs {
 
 #[derive(Debug, Clone, Deserialize, ToolArgs)]
 pub(crate) struct CallToolArgs {
-    #[field(description = "MCP server id, as `mcp_list_tools` shows it.")]
+    #[field(description = "MCP server name, as `mcp_list_servers` shows it.")]
     server: String,
     #[field(description = "The tool's name, as `mcp_list_tools` lists it.")]
     tool: String,
@@ -264,7 +261,7 @@ pub(crate) struct CallToolArgs {
 
 #[derive(Debug, Clone, Deserialize, ToolArgs)]
 pub(crate) struct ReadResourceArgs {
-    #[field(description = "MCP server id, as `mcp_list_resources` shows it.")]
+    #[field(description = "MCP server name, as `mcp_list_servers` shows it.")]
     server: String,
     #[field(description = "The resource's URI, as `mcp_list_resources` lists it.")]
     uri: String,
@@ -272,7 +269,7 @@ pub(crate) struct ReadResourceArgs {
 
 #[derive(Debug, Clone, Deserialize, ToolArgs)]
 pub(crate) struct GetPromptArgs {
-    #[field(description = "MCP server id, as `mcp_list_prompts` shows it.")]
+    #[field(description = "MCP server name, as `mcp_list_servers` shows it.")]
     server: String,
     #[field(description = "The prompt's name, as `mcp_list_prompts` lists it.")]
     prompt: String,
@@ -283,8 +280,8 @@ pub(crate) struct GetPromptArgs {
 
 #[derive(Debug, Clone, Serialize, ToolResult)]
 pub(crate) struct ServerSummary {
-    #[field(description = "The server's configured id.")]
-    id: String,
+    #[field(description = "The server's name: pass it as `server` to the other `mcp_*` tools.")]
+    name: String,
     #[field(description = "How the server is reached (its transport).")]
     transport: &'static str,
     #[field(description = "Whether the server is marked trusted in the configuration.")]
@@ -321,11 +318,11 @@ pub(crate) struct ServerList {
 #[schemars(description = "The tools each selected MCP server listed, and the servers that failed.")]
 pub(crate) struct ToolsByServer {
     #[field(
-        description = "Each server that answered, keyed by server id: how many tools it has and its tools, one line each."
+        description = "Each server that answered, keyed by server name: how many tools it has and its tools, one line each."
     )]
     servers: BTreeMap<String, ServerTools>,
     #[field(
-        description = "Why each server that did not answer failed, keyed by server id; absent when none failed."
+        description = "Why each server that did not answer failed, keyed by server name; absent when none failed."
     )]
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     failed: BTreeMap<String, String>,
@@ -336,7 +333,7 @@ pub(crate) struct ToolsByServer {
 #[schemars(description = "The resources and resource templates each selected MCP server listed.")]
 pub(crate) struct ResourcesByServer {
     #[field(
-        description = "Each selected server's `resources` and `templates`, keyed by server id."
+        description = "Each selected server's `resources` and `templates`, keyed by server name."
     )]
     servers: BTreeMap<String, Value>,
 }
@@ -345,7 +342,9 @@ pub(crate) struct ResourcesByServer {
 #[derive(Debug, Clone, Serialize, ToolResult)]
 #[schemars(description = "The prompt templates each selected MCP server listed.")]
 pub(crate) struct PromptsByServer {
-    #[field(description = "The prompt templates each selected server listed, keyed by server id.")]
+    #[field(
+        description = "The prompt templates each selected server listed, keyed by server name."
+    )]
     servers: BTreeMap<String, Value>,
 }
 
@@ -493,6 +492,7 @@ impl Capability for McpCapability {
         for tool in state.tools.iter().take(MAX_DYNAMIC_TOOLS) {
             // The server and the name on it are what the wrapper calls.
             tool.server.hash(&mut hasher);
+            tool.server_name.hash(&mut hasher);
             tool.original_name.hash(&mut hasher);
             tool.exposed_name.hash(&mut hasher);
             tool.description.hash(&mut hasher);
@@ -605,11 +605,12 @@ impl McpCapability {
         let EmptyArgs {} = args;
         let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
         let connected = self.manager.connection_snapshot();
+        let names = ServerNames::of(&state.servers);
         let servers = state
             .servers
             .iter()
             .map(|(id, server)| ServerSummary {
-                id: id.clone(),
+                name: names.name_of(id).to_owned(),
                 source: server.plugin().map(str::to_owned),
                 transport: server.transport_name(),
                 trusted: server.trusted(),
@@ -659,13 +660,18 @@ impl McpCapability {
         let capability = self.clone();
         // A tool may be named by the `mcp__` name the model was shown, which
         // also says its server, or by a line it copied.
+        let given = args
+            .server
+            .as_deref()
+            .map(|given| self.resolve(given))
+            .transpose()?;
         let asked = args.tool;
         let named = asked
             .as_deref()
-            .map(|tool| self.named_tool(args.server.as_deref(), tool));
+            .map(|tool| self.named_tool(given.as_ref().map(|resolved| resolved.id.as_str()), tool));
         let server = match &named {
             Some(named) => named.server.clone(),
-            None => args.server,
+            None => given.map(|resolved| resolved.id),
         };
         let one_server = server.is_some();
         let names = named.map(|named| named.names);
@@ -673,6 +679,7 @@ impl McpCapability {
             self.manager.clone(),
             move |manager, generation| async move {
                 let servers = capability.selected_servers(server, generation)?;
+                let server_names = capability.names();
                 // The wrappers `tools` advertises: past the cap there is none.
                 let advertised: Vec<DiscoveredTool> = capability
                     .state
@@ -695,14 +702,14 @@ impl McpCapability {
                     match answered {
                         Ok(mut tools) => {
                             tools.retain(|tool| !cfg.withholds(&tool.name));
-                            listed.insert(id, (cfg.trusted(), tools));
+                            listed.insert(id.clone(), (cfg.trusted(), tools));
                         }
                         // A server the call named is the whole question, so its
                         // failure is the call's. Among all of them, one down
                         // must not hide the rest.
                         Err(error) if one_server => return Err(error),
                         Err(error) => {
-                            failed.insert(id, error);
+                            failed.insert(server_names.name_of(&id).to_owned(), error);
                         }
                     }
                 }
@@ -730,7 +737,7 @@ impl McpCapability {
                         continue;
                     }
                     let listing = server_tools(id, *trusted, tools, &advertised, wanted.as_deref());
-                    out.insert(id.clone(), listing);
+                    out.insert(server_names.name_of(id).to_owned(), listing);
                 }
                 Ok((out, failed, unmatched))
             },
@@ -814,27 +821,29 @@ impl McpCapability {
         // sent as written: an `mcp__` name of this server is resolved, and
         // nothing else is cleaned up. A line of a listing, or a quoted name,
         // is refused with the name to pass, before anything is sent.
-        let server = args.server;
-        let tool = self.called_tool(&server, &args.tool);
+        // The model passes the server's name or its id; every call below is
+        // by id, and every word to the model is by name.
+        let Resolved { id, name } = self.resolve(&args.server)?;
+        let tool = self.called_tool(&id, &args.tool);
         if tool == args.tool {
-            if let Some(clean) = self.clean_name_for(&server, &args.tool).await {
+            if let Some(clean) = self.clean_name_for(&id, &args.tool).await {
                 return Ok(ToolResponse::error(
-                    format!("did not call a tool on {server}"),
-                    clean_name_wanted(&server, &args.tool, &clean),
+                    format!("did not call a tool on {name}"),
+                    clean_name_wanted(&name, &args.tool, &clean),
                 ));
             }
         }
-        let summary = format!("called {tool} on {server}");
-        let data = match self.invoke(&ctx, &server, &tool, args.arguments).await? {
+        let summary = format!("called {tool} on {name}");
+        let data = match self.invoke(&ctx, &id, &tool, args.arguments).await? {
             Invoked::Replied(data) => data,
             Invoked::Rejected(said) => {
                 // JSON-RPC invalid params is how a server refuses bad
                 // arguments and also how many refuse a tool they do not have:
                 // the server's own list tells them apart.
-                let error = match self.server_tool_names(&server).await {
-                    Some(names) if names.contains(&tool) => rejection(&server, &tool, &said),
-                    Some(_) => unknown_tool(&server, &tool),
-                    None => refusal(&server, &said),
+                let error = match self.server_tool_names(&id).await {
+                    Some(names) if names.contains(&tool) => rejection(&name, &tool, &said),
+                    Some(_) => unknown_tool(&name, &tool),
+                    None => refusal(&name, &said),
                 };
                 return Ok(ToolResponse::error(summary, error));
             }
@@ -844,7 +853,7 @@ impl McpCapability {
         if data.result.get("isError").and_then(Value::as_bool) == Some(true) {
             return Ok(ToolResponse::error_with_data(
                 summary,
-                is_error_reply(&server),
+                is_error_reply(&name),
                 data,
             ));
         }
@@ -864,10 +873,16 @@ impl McpCapability {
         args: ListServerItemsArgs,
     ) -> Result<ToolResponse<ResourcesByServer>, String> {
         let capability = self.clone();
+        let given = args
+            .server
+            .as_deref()
+            .map(|given| self.resolve(given).map(|resolved| resolved.id))
+            .transpose()?;
         let servers = run_mcp_on_manager(
             self.manager.clone(),
             move |manager, generation| async move {
-                let servers = capability.selected_servers(args.server, generation)?;
+                let servers = capability.selected_servers(given, generation)?;
+                let names = capability.names();
                 let mut out = BTreeMap::new();
                 for (id, cfg) in servers {
                     let timeout = cfg.startup_timeout();
@@ -879,7 +894,7 @@ impl McpCapability {
                         "resources": resources,
                         "templates": templates,
                     });
-                    out.insert(id, resources);
+                    out.insert(names.name_of(&id).to_owned(), resources);
                 }
                 Ok(out)
             },
@@ -904,9 +919,12 @@ impl McpCapability {
         args: ReadResourceArgs,
     ) -> Result<ToolResponse<ResourceRead>, String> {
         let capability = self.clone();
-        let summary = format!("read {} from {}", args.uri, args.server);
-        let server = args.server;
-        let target = server.clone();
+        let Resolved {
+            id: target,
+            name: server,
+        } = self.resolve(&args.server)?;
+        let summary = format!("read {} from {server}", args.uri);
+        let name = server.clone();
         let uri = args.uri;
         let contents = run_mcp_on_manager(
             self.manager.clone(),
@@ -915,7 +933,7 @@ impl McpCapability {
                 let timeout = cfg.tool_timeout();
                 // A read may reach the vendor as a call does: gated alike.
                 let peer = manager
-                    .keyed_peer(&target, &cfg, generation, "read_resource")
+                    .keyed_peer(&target, &name, &cfg, generation, "read_resource")
                     .await?;
                 let result = timeout_call(
                     timeout,
@@ -942,17 +960,23 @@ impl McpCapability {
         args: ListServerItemsArgs,
     ) -> Result<ToolResponse<PromptsByServer>, String> {
         let capability = self.clone();
+        let given = args
+            .server
+            .as_deref()
+            .map(|given| self.resolve(given).map(|resolved| resolved.id))
+            .transpose()?;
         let servers = run_mcp_on_manager(
             self.manager.clone(),
             move |manager, generation| async move {
-                let servers = capability.selected_servers(args.server, generation)?;
+                let servers = capability.selected_servers(given, generation)?;
+                let names = capability.names();
                 let mut out = BTreeMap::new();
                 for (id, cfg) in servers {
                     let timeout = cfg.startup_timeout();
                     let peer = manager.peer_for_generation(&id, &cfg, generation).await?;
                     let prompts = timeout_call(timeout, peer.list_all_prompts()).await?;
                     out.insert(
-                        id,
+                        names.name_of(&id).to_owned(),
                         serde_json::to_value(prompts).map_err(|e| e.to_string())?,
                     );
                 }
@@ -976,9 +1000,12 @@ impl McpCapability {
     #[tracing::instrument(name = "tool.mcp_get_prompt", skip_all, fields(mcp.server = %args.server, mcp.prompt = %args.prompt))]
     async fn get_prompt(&self, args: GetPromptArgs) -> Result<ToolResponse<PromptRender>, String> {
         let capability = self.clone();
-        let summary = format!("rendered prompt {} from {}", args.prompt, args.server);
-        let server = args.server;
-        let target = server.clone();
+        let Resolved {
+            id: target,
+            name: server,
+        } = self.resolve(&args.server)?;
+        let summary = format!("rendered prompt {} from {server}", args.prompt);
+        let name = server.clone();
         let prompt = args.prompt;
         let arguments = args.arguments;
         let prompt = run_mcp_on_manager(
@@ -988,7 +1015,7 @@ impl McpCapability {
                 let timeout = cfg.tool_timeout();
                 // A prompt may reach the vendor as a call does: gated alike.
                 let peer = manager
-                    .keyed_peer(&target, &cfg, generation, "get_prompt")
+                    .keyed_peer(&target, &name, &cfg, generation, "get_prompt")
                     .await?;
                 let request = GetPromptRequestParams::new(prompt).with_arguments(arguments);
                 let result = timeout_call(timeout, peer.get_prompt(request)).await?;
@@ -1015,7 +1042,7 @@ impl McpCapability {
         )
         .deferred()
         .with_display(ToolDisplay::remote(
-            discovered.server.clone(),
+            discovered.server_name.clone(),
             &discovered.original_name,
         ));
         let tool = Tool::from_def(def, move |ctx: CapabilityContext, args: Value| {
@@ -1125,18 +1152,21 @@ impl McpCapability {
             self.manager.clone(),
             move |manager, generation| async move {
                 let cfg = capability.server_config(&server, generation)?;
+                let name = capability.names().name_of(&server).to_owned();
                 // A tool the config withholds is called by no path, the
                 // model's `mcp_call_tool` included.
                 if cfg.withholds(&tool) {
                     return Err(format!(
-                        "lulu did not call `{tool}` on the MCP server `{server}`: it serves a \
+                        "lulu did not call `{tool}` on the MCP server `{name}`: it serves a \
                          tool the config switches off here"
                     ));
                 }
                 let timeout = cfg.tool_timeout();
                 // A server whose key is missing never sees the call: the model
                 // reads where to set the key, not a vendor's 401.
-                let peer = manager.keyed_peer(&server, &cfg, generation, &tool).await?;
+                let peer = manager
+                    .keyed_peer(&server, &name, &cfg, generation, &tool)
+                    .await?;
                 let request =
                     CallToolRequestParams::new(Cow::Owned(tool.clone())).with_arguments(arguments);
                 let called = tokio::time::timeout(timeout, peer.call_tool(request))
@@ -1148,7 +1178,7 @@ impl McpCapability {
                 };
                 let images = save_images(&ctx, &tool, &result, max_image_bytes).await;
                 Ok(Invoked::Replied(McpCallResult {
-                    server,
+                    server: name,
                     result: summarize_call_result(&result, &images),
                 }))
             },
@@ -1271,6 +1301,38 @@ impl McpCapability {
             .find(|name| listed.contains(&self.called_tool(server, name)))
     }
 
+    /// The names of the servers now configured.
+    pub(super) fn names(&self) -> ServerNames {
+        ServerNames::of(
+            &self
+                .state
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .servers,
+        )
+    }
+
+    /// The server `given` names: the name the model was shown, or the id. A
+    /// server that is configured but not used says why; one that is not
+    /// configured says which it may have meant.
+    pub(super) fn resolve(&self, given: &str) -> Result<Resolved, String> {
+        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
+        let names = ServerNames::of(&state.servers);
+        if let Some(id) = names.resolve(given) {
+            return Ok(Resolved {
+                id: id.to_owned(),
+                name: names.name_of(id).to_owned(),
+            });
+        }
+        Err(
+            match state.servers.get(given).and_then(ServerConfig::refusal) {
+                Some(reason) => reason.to_owned(),
+                None => unknown_server(given, &names),
+            },
+        )
+    }
+
+    /// The servers `server` (an id) selects, or every one that is used.
     fn selected_servers(
         &self,
         server: Option<String>,
@@ -1281,13 +1343,20 @@ impl McpCapability {
             return Err("MCP operation superseded by lifecycle change".to_string());
         }
         if let Some(server) = server {
-            let cfg =
-                state.servers.get(&server).cloned().ok_or_else(|| {
-                    unknown_server(&server, state.servers.keys().map(String::as_str))
-                })?;
+            let cfg = state
+                .servers
+                .get(&server)
+                .filter(|cfg| cfg.refusal().is_none())
+                .cloned()
+                .ok_or_else(|| unknown_server(&server, &ServerNames::of(&state.servers)))?;
             Ok(BTreeMap::from([(server, cfg)]))
         } else {
-            Ok(state.servers.clone())
+            Ok(state
+                .servers
+                .iter()
+                .filter(|(_, cfg)| cfg.refusal().is_none())
+                .map(|(id, cfg)| (id.clone(), cfg.clone()))
+                .collect())
         }
     }
 
@@ -1299,7 +1368,14 @@ impl McpCapability {
         state
             .servers
             .get(server)
+            .filter(|cfg| cfg.refusal().is_none())
             .cloned()
-            .ok_or_else(|| unknown_server(server, state.servers.keys().map(String::as_str)))
+            .ok_or_else(|| unknown_server(server, &ServerNames::of(&state.servers)))
     }
+}
+
+/// A server the model named: its id, and the name it is shown by.
+pub(super) struct Resolved {
+    pub(super) id: String,
+    pub(super) name: String,
 }

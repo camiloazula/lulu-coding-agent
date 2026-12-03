@@ -3,12 +3,19 @@ use std::collections::HashSet;
 use rmcp::model::Tool as McpTool;
 use serde_json::Value;
 
+use super::names::ServerNames;
 use super::{DiscoveredTool, MAX_TOOL_NAME_LEN};
 
 /// Turn one tool a server listed into a proxy tool. Proxy tools are exempt from
 /// `ToolArgs`/`ToolResult`: their schema comes from the server, so the model-facing
 /// text is the server's, and only a missing parameter description is filled in.
-pub(super) fn discovered_tool(server: &str, trusted: bool, tool: McpTool) -> DiscoveredTool {
+pub(super) fn discovered_tool(
+    server: &str,
+    names: &ServerNames,
+    trusted: bool,
+    tool: McpTool,
+) -> DiscoveredTool {
+    let name = names.name_of(server);
     let read_only = trusted
         && tool
             .annotations
@@ -16,15 +23,16 @@ pub(super) fn discovered_tool(server: &str, trusted: bool, tool: McpTool) -> Dis
             .and_then(|annotations| annotations.read_only_hint)
             == Some(true);
     let description = tool.description.as_deref().map_or_else(
-        || format!("Call MCP tool `{}` on server `{server}`.", tool.name),
-        |desc| format!("MCP `{server}` tool `{}`: {desc}", tool.name),
+        || format!("Call MCP tool `{}` on server `{name}`.", tool.name),
+        |desc| format!("MCP `{name}` tool `{}`: {desc}", tool.name),
     );
     let mut parameters = Value::Object((*tool.input_schema).clone());
     backfill_param_descriptions(&mut parameters);
     DiscoveredTool {
         server: server.to_string(),
+        server_name: name.to_string(),
         original_name: tool.name.to_string(),
-        exposed_name: exposed_tool_name(server, &tool.name),
+        exposed_name: names.tool_name(server, &tool.name),
         description,
         parameters,
         read_only,
@@ -62,23 +70,10 @@ fn backfill_param_descriptions(schema: &mut Value) {
     }
 }
 
-/// The exposed tool name for a discovered MCP tool: `mcp__<server>__<tool>`,
-/// each segment sanitized to the provider-accepted charset and the whole name
-/// clamped to [`MAX_TOOL_NAME_LEN`] so it satisfies `^[a-zA-Z0-9_-]{1,64}$`.
-fn exposed_tool_name(server: &str, tool: &str) -> String {
-    let composed = format!(
-        "{}{}__{}",
-        capabilities_core::MCP_TOOL_PREFIX,
-        sanitize_name(server),
-        sanitize_name(tool)
-    );
-    clamp_tool_name(composed, MAX_TOOL_NAME_LEN)
-}
-
 /// Truncate an already-sanitized (ASCII) name to `max` bytes without leaving a
 /// dangling separator. Byte-truncation is safe because [`sanitize_name`] only
 /// emits ASCII.
-fn clamp_tool_name(mut name: String, max: usize) -> String {
+pub(super) fn clamp_tool_name(mut name: String, max: usize) -> String {
     if name.len() > max {
         name.truncate(max);
     }
@@ -110,11 +105,14 @@ pub(super) fn dedupe_exposed_tool_names(mut tools: Vec<DiscoveredTool>) -> Vec<D
     tools
 }
 
+/// `raw` as a part of a tool's name: ASCII letters, digits, `-` and `_`, every
+/// other character a `_`, and a run of `_` (written or made) one `_`, so no
+/// part holds the `__` that separates the parts.
 pub(super) fn sanitize_name(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut last_was_underscore = false;
     for ch in raw.chars() {
-        let next = if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-') {
+        let next = if ch.is_ascii_alphanumeric() || ch == '-' {
             last_was_underscore = false;
             ch
         } else if last_was_underscore {
