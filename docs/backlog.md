@@ -1044,11 +1044,12 @@ Decided, so the question is not asked again:
 
 Open:
 
-- **Live checks of the four search plugins, by hand** (#767, #768, #769,
-  #775): a real search through each, a host the proxy refuses, a missing key
-  (and Tavily with none, which must still search). The offline half is
+- **Live checks of the three search plugins, by hand** (#767, #768, #769,
+  #775): a real search through each of the plugins' own servers, a host the
+  proxy refuses, a missing key (refused, with where to set it). The offline
+  half is
   `capabilities/plugins/tests/parity_search_plugin.rs`. #781's sandbox has not
-  been run live with a search plugin's `npx` or `uvx` server. *Done when:*
+  been run live with a search plugin's `node` server. *Done when:*
   each plugin's search is run once through the real run loop, and the result
   is recorded in plugins.md.
 - **Tavily's hosted remote.** Tavily offers a server over HTTP with a Bearer

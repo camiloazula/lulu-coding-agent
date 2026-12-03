@@ -104,15 +104,15 @@ fn the_account_of_a_provider_is_provider_colon_name() {
 #[test]
 fn the_account_of_a_server_secret_names_the_server_and_the_variable() {
     assert_eq!(
-        mcp_server_account("lulu-tavily/tavily", "TAVILY_API_KEY"),
-        "mcp:lulu-tavily/tavily:TAVILY_API_KEY"
+        mcp_server_account("lulu-tavily/lulu-tavily", "TAVILY_API_KEY"),
+        "mcp:lulu-tavily/lulu-tavily:TAVILY_API_KEY"
     );
     assert_ne!(
         mcp_server_account("github", "GITHUB_TOKEN"),
         mcp_server_account("github", "GITHUB_HOST_TOKEN")
     );
     for (server, env) in [
-        ("lulu-tavily/tavily", "TAVILY_API_KEY"),
+        ("lulu-tavily/lulu-tavily", "TAVILY_API_KEY"),
         ("odd:name", "TOKEN"),
         ("with space", "_A1"),
     ] {

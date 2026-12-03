@@ -162,41 +162,43 @@ plugin as their source in the existing sheets and in `/status`.
   stricter. The tool a [canonical name](#canonical-tools) reserves has no
   `mcp__` name any more: a hook written for it by that name is never asked, and
   the call it would have gated is the canonical tool's (`web_search`), which a
-  matcher for that name reaches. A `stdio` server runs in the plugin's folder unless it gives a `cwd`, which is `./`-relative or rooted at
-  `${PLUGIN_ROOT}` or `${PLUGIN_DATA}` and stays inside the folder it is rooted
-  in. A `command` or `cwd` that leaves the plugin, or walks through a link,
-  skips that server. lulu checks again, links resolved, each time it starts
-  the server, so a link made later fails that start. The data folder exists
-  before the server starts; a server whose data folder cannot be made is not
-  started. `PLUGIN_ROOT` and `PLUGIN_DATA` are set in its environment, with
-  only the few variables any MCP server gets, never the provider keys. A `url` is absolute, and `https` unless it is a loopback
-  address. lulu's default timeouts apply. A plugin's server is
-  not trusted the way a user can mark one (`trusted`): its read-only hints are
-  not believed, so every call it serves goes through the permission gate as a
-  writable one. An entry the loader refuses (a bad field, an `sse` server, a
-  `command` that leaves the plugin) is reported on the plugin's row. A server
-  that is valid and then fails to start, connect or complete the handshake is
-  found out when it starts, in the background, so its failure is on the
-  server's own row: `mcp_list_servers` and `/status` list each plugin server
-  by its name (above) with the plugin as its source and the error as its
-  status; the status carries the key beside the name
-  (`McpServerStatus::{id, name}`, one type in `capabilities-core` that the
-  capability reports and every frontend reads as it is), and the key is what
-  the credential store, the config and a test of the server go by. A frontend
-  says the status's name for a server that is loaded, so it agrees with the model and `/status`
-  even while the config changes under it; for one that is not loaded it asks
+  matcher for that name reaches. A `stdio` server runs in the plugin's folder
+  unless it gives a `cwd`, which is `./`-relative or rooted at
+  `${PLUGIN_ROOT}` or `${PLUGIN_DATA}` and stays inside the folder it is
+  rooted in. A `command` or `cwd` that leaves the plugin, or walks through a
+  link, skips that server. lulu checks again, links resolved, each time it
+  starts the server, so a link made later fails that start. The data folder
+  exists before the server starts; a server whose data folder cannot be made
+  is not started. `PLUGIN_ROOT` and `PLUGIN_DATA` are set in its environment,
+  with only the few variables any MCP server gets, never the provider keys. A
+  `url` is absolute, and `https` unless it is a loopback address. lulu's
+  default timeouts apply. A plugin's server is not trusted the way a user can
+  mark one (`trusted`): its read-only hints are not believed, so every call it
+  serves goes through the permission gate as a writable one. An entry the
+  loader refuses (a bad field, an `sse` server, a `command` that leaves the
+  plugin) is reported on the plugin's row. A server that is valid and then
+  fails to start, connect or complete the handshake is found out when it
+  starts, in the background, so its failure is on the server's own row:
+  `mcp_list_servers` and `/status` list each plugin server by its name (above)
+  with the plugin as its source and the error as its status; the status
+  carries the key beside the name (`McpServerStatus::{id, name}`, one type in
+  `capabilities-core` that the capability reports and every frontend reads as
+  it is), and the key is what the credential store, the config and a test of
+  the server go by. A frontend says the status's name for a server that is
+  loaded, so it agrees with the model and `/status` even while the config
+  changes under it; for one that is not loaded it asks
   `agent::mcp_config::server_name`, which counts only the servers the user
-  configured that the capability runs (`capabilities_core::mcp_user_server_usable`:
-  a name `server_name_problem` accepts and an entry `read_mcp_user_server`
-  reads). That reader is the one the capability builds its servers from, into
-  `McpUserServer`, the fields a person can set, so the two agree by
-  construction; a refused or unreadable entry never takes a plugin's short
-  name there. It never marks
-  the plugin as a whole. Servers start and stop with the plugin's switch and
-  trust, through the existing rebuild; stopping one closes it within the
-  two-second close timeout MCP gives every server. Every frontend that lists
-  plugin servers reads them from `capability_plugins::session_mcp_servers`, or
-  from the MCP capability's statuses, which were handed the same answer.
+  configured that the capability runs
+  (`capabilities_core::mcp_user_server_usable`: a name `server_name_problem`
+  accepts and an entry `read_mcp_user_server` reads). That reader is the one
+  the capability builds its servers from, into `McpUserServer`, the fields a
+  person can set, so the two agree by construction; a refused or unreadable
+  entry never takes a plugin's short name there. It never marks the plugin as
+  a whole. Servers start and stop with the plugin's switch and trust, through
+  the existing rebuild; stopping one closes it within the two-second close
+  timeout MCP gives every server. Every frontend that lists plugin servers
+  reads them from `capability_plugins::session_mcp_servers`, or from the MCP
+  capability's statuses, which were handed the same answer.
 
 ## What lulu adds: hooks
 
@@ -233,7 +235,7 @@ both is rejected. The programs the hooks run live under `dev.lulu/`.
 | `status_message` | One short line, 60 characters at most: the phase word a frontend shows while this hook runs past 300 ms. Without one the frontend shows `<plugin> · <hook>` |
 | `mode` | `command`, the default: one process per event. `server`, one long-lived process per plugin, is **reserved**: the hook loads, is listed as "not supported yet", and does not run. A gate that does not run denies every call in its phase, as a refused gate does |
 | `egress_proxy` | Not a hook: a request that one of the plugin's MCP servers reach the network through [lulu's egress proxy](#the-egress-proxy). `{ "server": "<name in mcp.json>" }` adds `--proxy-server=127.0.0.1:<port>` to that server's arguments as it starts. `arg` changes the argument (`"--proxy={proxy}"`; `{proxy}` stands for `127.0.0.1:<port>` and must be in it). `env` instead sets that environment variable to `http://127.0.0.1:<port>` (`{ "server": "chrome", "env": "HTTPS_PROXY" }`); give `arg` or `env`, not both. A stanza lulu cannot read invalidates the whole declaration, since the plugin asked for a guard and running it without one would say otherwise. A stanza that names a server `mcp.json` does not have, or a remote one, guards nothing: it is reported on the row, and since lulu cannot tell which server was meant, none of the plugin's servers starts |
-| `tools` | Not a hook: the [canonical tools](#canonical-tools) the plugin's MCP servers serve, an object from canonical name to `{ "server": "<name in mcp.json>", "tool": "<the server's tool>", "args": { "<canonical arg>": "<server arg>" } }`: `{ "web_search": { "server": "exa", "tool": "web_search_exa", "args": { "query": "query", "max_results": "numResults" } } }`. The names are lulu's closed list (`web_search` only). `server`, `tool` and each `args` value are plain names (letters, digits, `_`, `-`, `.`, 64 at most); `args` maps every required canonical argument and nothing the contract lacks, each to its own server argument. An entry that breaks a rule, or names a server `mcp.json` has not loaded, is refused alone and the row says why: the plugin's other parts load, since an alias asks for no guard |
+| `tools` | Not a hook: the [canonical tools](#canonical-tools) the plugin's MCP servers serve, an object from canonical name to `{ "server": "<name in mcp.json>", "tool": "<the server's tool>", "args": { "<canonical arg>": "<server arg>" } }`: `{ "web_search": { "server": "lulu-exa", "tool": "search", "args": { "query": "query", "max_results": "max_results" } } }`. The names are lulu's closed list (`web_search` only). `server`, `tool` and each `args` value are plain names (letters, digits, `_`, `-`, `.`, 64 at most); `args` maps every required canonical argument and nothing the contract lacks, each to its own server argument. An entry that breaks a rule, or names a server `mcp.json` has not loaded, is refused alone and the row says why: the plugin's other parts load, since an alias asks for no guard |
 | `secrets` | Not a hook: the keys the plugin's MCP servers are owed from [lulu's credential store](#secrets), a list of `{ "server": "<name in mcp.json>", "env": "TAVILY_API_KEY", "label": "Tavily API key", "url": "https://app.tavily.com" }`. `server` is a `stdio` server of `mcp.json`; `env` is a variable name of capital letters, digits and `_` (never `PLUGIN_ROOT`, `PLUGIN_DATA`, one a process needs to run such as `PATH`, or one `mcp.json` already sets for that server); `label` is one line of 60 characters at most; `url`, optional and `https` only, is where the person gets the key; `"optional": true` says the server works without it. lulu sets the variable from the store as the server starts. A stanza lulu cannot read, or one naming a server `mcp.json` lacks, invalidates the whole declaration, since a plugin that asked for a key and ran without one would say otherwise |
 | `outside_sandbox` | Not a hook: the plugin's stdio servers that start outside the [OS sandbox](sandbox.md#plugins), a list of `{ "server": "<name in mcp.json>", "why": "Chrome runs its own sandbox, which macOS does not start inside another" }`. `why` is one line of 120 characters at most, shown on the server's line of the sheet. Every other stdio server, and every hook, starts in the sandbox. A stanza lulu cannot read invalidates the whole declaration, since it could have named any server. An entry that names a server `mcp.json` lacks, or a remote one, lets nothing out and is reported on the row: the server meant starts in the sandbox |
 
@@ -338,7 +340,7 @@ provider keys are:
   "protocol": 1,
   "secrets": [
     {
-      "server": "tavily",
+      "server": "lulu-tavily",
       "env": "TAVILY_API_KEY",
       "label": "Tavily API key",
       "url": "https://app.tavily.com"
@@ -349,8 +351,8 @@ provider keys are:
 
 - **Where it is kept.** Under the Lulu home's keyring service, as a provider
   key is, in the account `mcp:<server>:<variable>`, where the server is its
-  full name: `mcp:lulu-tavily/tavily:TAVILY_API_KEY`. One server can hold one
-  entry per variable. `lulu keys set "mcp:lulu-tavily/tavily:TAVILY_API_KEY"`
+  full name: `mcp:lulu-tavily/lulu-tavily:TAVILY_API_KEY`. One server can hold one
+  entry per variable. `lulu keys set "mcp:lulu-tavily/lulu-tavily:TAVILY_API_KEY"`
   keeps one, read from stdin (typed without echo, or piped) and never from the
   command line; `lulu keys forget` takes the same account.
 - **Where it goes.** The MCP capability reads each declared secret as the
@@ -368,8 +370,8 @@ provider keys are:
   answers at startup (the server's row). A value shorter than 8 characters is
   not learned: it is no vendor's key, and scrubbing it everywhere would
   garble ordinary text.
-- **A missing key.** The server starts anyway (the vendors' servers start
-  without one and fail per call). Its row in `/status` says `key missing:
+- **A missing key.** The server starts anyway (a server may start without one
+  and fail per call). Its row in `/status` says `key missing:
   Tavily API key`, and every tool call, resource read and prompt of the
   server is refused by lulu before it reaches the server, with a line that
   names the label and where to set it: `Settings › Integrations › <plugin>`,
@@ -421,8 +423,9 @@ lulu reads it into, so the two cannot drift.
 
 ## Canonical tools
 
-A vendor's server names its search tool its own way (`tavily_search`,
-`web_search_exa`, `brave_web_search`) and gives it its own schema. The model
+A search server names its tool its own way and gives it its own schema (the
+vendors' own servers say `tavily_search`, `web_search_exa` and
+`brave_web_search`; the first-party plugins' say `search`). The model
 must keep seeing one `web_search(query, max_results)` whichever backend is on,
 so prompts, the tool-search note and the evidence notice do not change per
 plugin. A plugin's `tools` stanza exposes one of its servers' tools under a
@@ -436,8 +439,8 @@ canonical name, and lulu publishes it with the canonical contract.
   `How many results to return.`), read-only, external content (the run loop
   puts the evidence notice on each result), deferred, shown as `Search web: <query>`, and the
   result range `1` to `20`, `10` by default, published in the schema (twenty
-  is the most each wrapped vendor takes: Brave's `count` is 1–20, Tavily's
-  `max_results` stops at 20). Lulu ships no search of its own: `web_search`
+  is the most Brave's `count` and Tavily's `max_results` take, and the most
+  the first-party servers accept). Lulu ships no search of its own: `web_search`
   exists only while a plugin serves it, and every plugin's alias is published
   from this one contract, so two plugins cannot differ. Its snapshot is
   `sdk/capabilities-core/golden/canonical_tools/web_search.json`.
@@ -454,9 +457,9 @@ canonical name, and lulu publishes it with the canonical contract.
   published as an `mcp__` wrapper (so it takes no name and no slot from a
   sibling), it is not among the server's tool names, and `mcp_call_tool`
   refuses it, under its own name, as a line of a listing, or as the `mcp__`
-  name it had, before anything is sent: `"web_search_exa" on MCP server
-  "lulu-exa" is served as web_search, not through mcp_call_tool. Next: call
-  web_search (query, optional max_results).` `mcp_list_tools` lists it as
+  name it had, before anything is sent: `"search" on MCP server "lulu-exa" is
+  served as web_search, not through mcp_call_tool. Next: call web_search
+  (query, optional max_results).` `mcp_list_tools` lists it as
   `web_search: <the contract's first sentence> [read-only]` in `tools`, so a
   server whose only tool is reserved is never listed empty, and a call that
   asks for it by any of those names answers with that line and the contract's
@@ -556,11 +559,12 @@ canonical name, and lulu publishes it with the canonical contract.
   search plugin offers: with no search plugin the request carries no
   `web_search`, and with one installed it carries the contract's tool.
   `capabilities/plugins/tests/parity_search_plugin.rs` installs `lulu-tavily`
-  (its key is optional) by name from a checkout of the registry
-  (`LULU_LIVE_PLUGINS`, skipped when unset; no network), points the installed
-  copy at the test MCP server, serving the tool the alias names, in place of
-  the vendor's package (`npx` is never run), and asserts both, and the
-  arguments a call reaches the server with.
+  by name from a checkout of the registry (`LULU_LIVE_PLUGINS`, skipped when
+  unset; no network), points the installed copy at the test MCP server,
+  serving the tool the alias names, in place of the plugin's own server
+  (`node` is never run), and asserts both, that a call with no key kept is
+  refused with the key's label and where to set it, and the arguments a call
+  reaches the server with once the key is kept.
 
 The stanza's schema is vendored as
 `sdk/capabilities-core/golden/hooks_json/tools.json`, derived from the type
@@ -1201,9 +1205,13 @@ write one.
 ## First-party plugins
 
 Five plugins are lulu's own, in the registry
-`camiloazula/lulu-coding-agents-plugins`, each wrapping the vendor's own MCP
-server, which it does not bundle
-([the install steps](../plugins.md#first-party-plugins)). There is no
+`camiloazula/lulu-coding-agents-plugins`
+([the install steps](../plugins.md#first-party-plugins)). The two browsers wrap
+the vendor's own MCP server, which they do not bundle. The three search
+plugins do not wrap one: each runs a small server of its own,
+`server/main.mjs`, a single file with no dependency that calls the vendor's
+search API, so nothing is downloaded when it starts and what the model reads
+is short. It needs Node 20 or newer, which lulu does not ship. There is no
 DuckDuckGo plugin: DuckDuckGo answers the independent server that scraped its
 search page with a bot challenge, so every search came back empty, and
 keeping it working would mean keeping ahead of that detection. The rule for what
@@ -1217,20 +1225,26 @@ the egress proxy cannot enforce because it sees hosts, not bodies, and
 `vision` because its tool makes its own model call, and a plugin has no model
 access and gets no provider key.
 
-| Plugin | Wraps (licence) | `egress_proxy` | `tools` | `secrets` |
-|---|---|---|---|---|
-| `lulu-chrome` | `chrome-devtools-mcp` 1.12.0 (Apache-2.0) | `arg: --proxy-server={proxy}` | none | none |
-| `lulu-playwright` | `@playwright/mcp` 0.0.84 (Apache-2.0) | `arg: --proxy-server=http://{proxy}` | none | none |
-| `lulu-tavily` | `tavily-mcp` 0.2.22 (MIT), `npx` | `env: HTTPS_PROXY` | `web_search` = `tavily_search` (`query`, `max_results`) | `TAVILY_API_KEY`, `"optional": true`: the server searches without one |
-| `lulu-exa` | `exa-mcp-server` 3.4.3 (MIT), `npx`; `ENABLED_TOOLS=web_search_exa` | `env: HTTPS_PROXY` | `web_search` = `web_search_exa` (`query`, `max_results` as `numResults`) | `EXA_API_KEY` |
-| `lulu-brave` | `@brave/brave-search-mcp-server` 2.1.4 (MIT), `npx`; `--enabled-tools brave_web_search` | `env: HTTPS_PROXY` | `web_search` = `brave_web_search` (`query`, `max_results` as `count`) | `BRAVE_API_KEY` |
+Every plugin's one server is named like the plugin, so the model sees the tools
+as `mcp__<plugin>__<tool>` ([Skills and servers](#skills-and-servers)), and the `secrets`
+stanza's account is `mcp:<plugin>/<plugin>:<VARIABLE>`.
 
-Each plugin is `MIT OR Apache-2.0`; the vendors' servers are fetched by `npx`,
-never bundled. Exa's and Brave's servers are limited to their search tool;
-Tavily's keeps its other tools (extract, crawl, map, research and feedback),
-reachable under their `mcp__<plugin>__<server>__<tool>` names; the search tool
-is reached as `web_search` only ([Canonical tools](#canonical-tools)).
-The browser plugins' stanzas also include `outside_sandbox`.
+| Plugin | Runs (licence) | `egress_proxy` | `tools` | `secrets` |
+|---|---|---|---|---|
+| `lulu-chrome` | `chrome-devtools-mcp` 1.12.0 (Apache-2.0), `npx` | `arg: --proxy-server={proxy}` | none | none |
+| `lulu-playwright` | `@playwright/mcp` 0.0.84 (Apache-2.0), `npx` | `arg: --proxy-server=http://{proxy}` | none | none |
+| `lulu-tavily` | its own server, `node` | `env: HTTPS_PROXY` | `web_search` = `search` (`query`, `max_results`, both as they are) | `TAVILY_API_KEY`, required: Tavily's search API refuses a request with none |
+| `lulu-exa` | its own server, `node` | `env: HTTPS_PROXY` | `web_search` = `search` (`query`, `max_results`, both as they are) | `EXA_API_KEY` |
+| `lulu-brave` | its own server, `node` | `env: HTTPS_PROXY` | `web_search` = `search` (`query`, `max_results`, both as they are) | `BRAVE_API_KEY` |
+
+Each plugin is `MIT OR Apache-2.0`; the browsers' servers are fetched by
+`npx`, never bundled. A search plugin's server has the one tool, `search`
+(`query`, and `max_results` from 1 to 20), which is reached as `web_search`
+only ([Canonical tools](#canonical-tools)): it answers with a numbered title,
+URL and snippet of about 200 characters each, 3000 characters at most, and says
+`No results` in one line without making it an error. Its tunnel to the vendor
+goes through lulu's egress proxy with `CONNECT` and never falls back to a direct
+connection. The browser plugins' stanzas also include `outside_sandbox`.
 
 ## What other clients would load
 

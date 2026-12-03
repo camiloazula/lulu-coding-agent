@@ -107,8 +107,8 @@ The seam to understand first is **agent -> capabilities**.
   contracts (`CanonicalTool`, `WEB_SEARCH`): the one source of what the model
   reads of `web_search`, whoever serves it. Lulu ships no search of its own:
   with nothing installed the model has no `web_search`; it exists only while a
-  search plugin serves it (`lulu-tavily`, whose key is optional, or `lulu-brave`
-  or `lulu-exa`;
+  search plugin serves it (`lulu-tavily`, `lulu-brave` or `lulu-exa`, each with a
+  small server of its own and a required key;
   [plugins.md](plugins.md#canonical-tools)).
   One is added with `lulu plugin add <name>`, and a keyed one's key is kept in
   the credential store (`lulu keys set "mcp:<plugin>/<server>:<VARIABLE>"`, or
@@ -145,7 +145,7 @@ The seam to understand first is **agent -> capabilities**.
     Plugins schemas are vendored in
     `sdk/capabilities-core/golden/agent_plugins/1.0.0/`.
     The rule for what leaves the tree: a capability that is only tools becomes a
-    first-party plugin wrapping a vendor MCP server, behind lulu's egress proxy
+    first-party plugin serving it through an MCP server, behind lulu's egress proxy
     (browsing is `lulu-chrome` and `lulu-playwright`, web search is
     `lulu-tavily`, `lulu-brave` and `lulu-exa`, all in
     `camiloazula/lulu-coding-agents-plugins`); a capability with hooks or

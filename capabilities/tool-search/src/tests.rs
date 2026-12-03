@@ -422,10 +422,10 @@ fn discovery_note_names_a_group_on_one_line() {
     );
 }
 
-/// A plugin's MCP tools carry its server id in their names
-/// (`mcp__lulu-chrome_chrome__navigate_page`); a query that names the plugin or
-/// the server, in any spelling of the separators, finds them, and one that
-/// names none of them does not.
+/// A plugin's MCP tools carry its server's name in theirs
+/// (`mcp__lulu-chrome__navigate_page`); a query that names the plugin or the
+/// server, in any spelling of the separators, finds them, and one that names
+/// none of them does not.
 #[test]
 fn a_plugins_tools_are_found_by_the_plugin_or_server_name() {
     let entry = |name: &str, description: &str| CatalogEntry {
@@ -436,30 +436,27 @@ fn a_plugins_tools_are_found_by_the_plugin_or_server_name() {
     };
     let cat = vec![
         entry(
-            "mcp__lulu-chrome_chrome__navigate_page",
-            "MCP `lulu-chrome/chrome` tool `navigate_page`: Go to a URL",
+            "mcp__lulu-chrome__navigate_page",
+            "MCP `lulu-chrome` tool `navigate_page`: Go to a URL",
         ),
         entry(
-            "mcp__lulu-chrome_chrome__take_screenshot",
-            "MCP `lulu-chrome/chrome` tool `take_screenshot`: Take a screenshot",
+            "mcp__lulu-chrome__take_screenshot",
+            "MCP `lulu-chrome` tool `take_screenshot`: Take a screenshot",
         ),
         entry("web_fetch", "Fetch a URL and return content"),
         entry("web_search", "Search the web"),
     ];
     let names = |query: &str| loaded(&cat, query);
     let chrome = [
-        "mcp__lulu-chrome_chrome__navigate_page",
-        "mcp__lulu-chrome_chrome__take_screenshot",
+        "mcp__lulu-chrome__navigate_page",
+        "mcp__lulu-chrome__take_screenshot",
     ];
     assert_eq!(names("chrome browser plugin"), chrome);
     assert_eq!(names("chrome"), chrome);
-    assert_eq!(names("lulu-chrome/chrome"), chrome);
-    assert_eq!(names("lulu chrome chrome"), chrome);
+    assert_eq!(names("lulu-chrome"), chrome);
+    assert_eq!(names("lulu chrome"), chrome);
     assert_eq!(names("navigate page"), [chrome[0]]);
-    assert_eq!(
-        names("mcp__lulu-chrome_chrome__take_screenshot"),
-        [chrome[1]]
-    );
+    assert_eq!(names("mcp__lulu-chrome__take_screenshot"), [chrome[1]]);
     // An exact tool name still finds that tool only.
     assert_eq!(names("web_fetch"), ["web_fetch"]);
     assert!(names("firefox plugin").is_empty());

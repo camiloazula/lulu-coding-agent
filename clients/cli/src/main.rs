@@ -172,7 +172,7 @@ enum KeysCommand {
     /// and a refused tool call name it: the server's id (`<plugin>/<server>`
     /// for a plugin's) and the variable it reads the secret from. The value is
     /// read from stdin, never from the command line: typed without echo at a
-    /// terminal, or piped (`pbpaste | lulu keys set "mcp:lulu-tavily/tavily:TAVILY_API_KEY"`).
+    /// terminal, or piped (`pbpaste | lulu keys set "mcp:lulu-tavily/lulu-tavily:TAVILY_API_KEY"`).
     /// It replaces what was kept. A running lulu gives it to the server from
     /// the server's next call, starting the server again to pick it up.
     /// Provider keys are set in the Model settings, not here.
