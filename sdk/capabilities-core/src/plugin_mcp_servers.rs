@@ -281,11 +281,47 @@ pub struct PluginMcpServer {
     /// `tools` stanza: only the names the plugin owns (the plugins capability
     /// decides ownership), so a shadowed claimant's server carries none.
     pub aliases: Vec<crate::ToolAlias>,
-    /// This server's tools lulu neither lists nor calls: the tool an alias
-    /// names when the config switches its canonical name off
-    /// ([`crate::CanonicalTool::switched_off`]), so the search a project
-    /// forbade is not reachable under the server's own name either.
-    pub withheld_tools: Vec<String>,
+    /// This server's tools lulu neither lists nor calls, each with why: the
+    /// tool an alias names when the config switches its canonical name off
+    /// ([`crate::CanonicalTool::switched_off`]), or when another plugin owns
+    /// the name, so the search is reachable under one name only. (The owner's
+    /// alias tool is not here: it is reserved, and the MCP capability finds it
+    /// in `aliases`.)
+    pub withheld_tools: Vec<WithheldTool>,
+}
+
+/// A server tool lulu neither lists nor calls, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WithheldTool {
+    /// The tool's name on the server.
+    pub tool: String,
+    pub reason: WithheldReason,
+}
+
+/// Why a server's tool is withheld.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WithheldReason {
+    /// The config switches off the canonical name the tool's alias names.
+    SwitchedOff,
+    /// Another plugin owns the canonical name: its server serves it.
+    ServedBy {
+        canonical: crate::CanonicalTool,
+        plugin: String,
+    },
+}
+
+impl WithheldReason {
+    /// The reason in words, for a server's row: `switched off by the config`,
+    /// `web_search is served by lulu-exa`.
+    #[must_use]
+    pub fn words(&self) -> String {
+        match self {
+            Self::SwitchedOff => "switched off by the config".to_owned(),
+            Self::ServedBy { canonical, plugin } => {
+                format!("{} is served by {plugin}", canonical.as_str())
+            }
+        }
+    }
 }
 
 impl PluginMcpServer {
@@ -321,7 +357,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::Arc;
 
-    use super::{EgressHow, EgressProxy, EgressProxyHost};
+    use super::{EgressHow, EgressProxy, EgressProxyHost, WithheldReason};
 
     struct Fixed;
 
@@ -345,6 +381,22 @@ mod tests {
         assert_ne!(
             one,
             EgressProxy::new(EgressHow::Env("HTTPS_PROXY".to_owned()), host)
+        );
+    }
+
+    #[test]
+    fn a_withheld_reason_says_who_serves_the_name() {
+        assert_eq!(
+            WithheldReason::SwitchedOff.words(),
+            "switched off by the config"
+        );
+        assert_eq!(
+            WithheldReason::ServedBy {
+                canonical: crate::CanonicalTool::WebSearch,
+                plugin: "lulu-exa".to_owned(),
+            }
+            .words(),
+            "web_search is served by lulu-exa"
         );
     }
 

@@ -6,7 +6,8 @@
 //! name) owns the name; each later one is shadowed by it and publishes
 //! nothing. The decision is made here once, from the same scan and the same
 //! [`state_of`] the hooks, skills and servers follow, and handed to the MCP
-//! capability (only the owner's server carries the alias), to bundle assembly
+//! capability (only the owner's server carries the alias, and a shadowed
+//! claimant's alias tool is withheld), to bundle assembly
 //! (which withholds every tool of a canonical name no plugin owns) and to `/websearch`
 //! (which lists and switches the claimants), through
 //! [`capabilities_core::ToolClaims`].
@@ -15,6 +16,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use capabilities_core::{
     decide_claims, switch_off_claims, CanonicalTool, ClaimState, Claimant, ToolClaim,
+    WithheldReason,
 };
 
 use crate::config_access::{PluginsConfigExt as _, CAPABILITY_ID};
@@ -139,25 +141,30 @@ pub fn choose(
     true
 }
 
-/// The server tools `plugin` names in an alias of a name the config switches
-/// off, by server: lulu neither lists nor calls them, so the search a project
-/// forbade is not reachable under the vendor's own name either.
+/// The server tools `plugin` names in an alias of a name it does not serve,
+/// by server, each with why: the config switches the name off, or another
+/// plugin owns it. lulu neither lists nor calls them, so the search a project
+/// forbade, or one that another plugin serves, is not reachable under the
+/// vendor's own name either: there is one way to search. The owner's own alias
+/// tool is not here: the MCP capability reserves it from the alias.
 pub(crate) fn withheld_by<'a>(
     claims: &'a [(String, ToolClaim)],
     plugin: &'a Plugin,
-) -> impl Iterator<Item = (&'a str, &'a str)> + 'a {
-    plugin
-        .hooks
-        .tools
-        .iter()
-        .filter(move |alias| {
-            claims.iter().any(|(_, claim)| {
-                claim.plugin == plugin.name
-                    && claim.tool == alias.canonical
-                    && claim.state == ClaimState::SwitchedOff
+) -> impl Iterator<Item = (&'a str, &'a str, WithheldReason)> + 'a {
+    plugin.hooks.tools.iter().filter_map(move |alias| {
+        claims
+            .iter()
+            .find(|(_, claim)| claim.plugin == plugin.name && claim.tool == alias.canonical)
+            .and_then(|(_, claim)| match &claim.state {
+                ClaimState::SwitchedOff => Some(WithheldReason::SwitchedOff),
+                ClaimState::Shadowed { by } => Some(WithheldReason::ServedBy {
+                    canonical: alias.canonical,
+                    plugin: by.clone(),
+                }),
+                _ => None,
             })
-        })
-        .map(|alias| (alias.server.as_str(), alias.tool.as_str()))
+            .map(|reason| (alias.server.as_str(), alias.tool.as_str(), reason))
+    })
 }
 
 /// The names `plugin` owns among `claims`.

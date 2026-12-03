@@ -1587,17 +1587,22 @@ fn plugin_http(plugin: &str, name: &str) -> capabilities_core::PluginMcpServer {
     }
 }
 
+fn withheld(tool: &str) -> capabilities_core::WithheldTool {
+    capabilities_core::WithheldTool {
+        tool: tool.to_owned(),
+        reason: capabilities_core::WithheldReason::SwitchedOff,
+    }
+}
+
 /// A withheld tool is refused under every spelling a server that normalises
 /// names could read as it: padded, with an invisible character, in another
 /// case, with an inner space. Only an empty or all-symbol name matches nothing.
 #[test]
 fn a_withheld_tool_is_refused_under_every_spelling_of_its_name() {
     let mut server = plugin_http("acme", "search");
-    server.withheld_tools = vec![
-        "Search_Fixture".to_owned(),
-        "a-b.c/d".to_owned(),
-        "lookup".to_owned(),
-    ];
+    server.withheld_tools = ["Search_Fixture", "a-b.c/d", "lookup"]
+        .map(withheld)
+        .to_vec();
     let cfg = ServerConfig::from_plugin(server);
     for spelling in [
         "Search_Fixture",
@@ -1615,7 +1620,7 @@ fn a_withheld_tool_is_refused_under_every_spelling_of_its_name() {
         "search_\tfixture",
         "A-B.C/D",
     ] {
-        assert!(cfg.withholds(spelling), "{spelling:?} is withheld");
+        assert!(cfg.withheld(spelling).is_some(), "{spelling:?} is withheld");
     }
     for other in [
         "search_fixtures",
@@ -1625,15 +1630,15 @@ fn a_withheld_tool_is_refused_under_every_spelling_of_its_name() {
         "a-b.c",
         "séarch_fixture",
     ] {
-        assert!(!cfg.withholds(other), "{other:?} is another tool");
+        assert!(cfg.withheld(other).is_none(), "{other:?} is another tool");
     }
     // An empty key matches nothing, whatever the withheld names are.
     for empty in ["", "  ", "\u{200b}", "$%*", "\u{feff}\n"] {
-        assert!(!cfg.withholds(empty), "{empty:?} names nothing");
+        assert!(cfg.withheld(empty).is_none(), "{empty:?} names nothing");
     }
     let mut blank = plugin_http("acme", "search");
-    blank.withheld_tools = vec![String::new(), "\u{200b}".to_owned()];
-    assert!(!ServerConfig::from_plugin(blank).withholds(""));
+    blank.withheld_tools = ["", "\u{200b}"].map(withheld).to_vec();
+    assert!(ServerConfig::from_plugin(blank).withheld("").is_none());
 }
 
 /// A plugin's servers join the user's under `<plugin>/<server>`, are never
@@ -1935,6 +1940,7 @@ async fn a_plugin_servers_guard_is_asked_before_each_spawn() {
 
 mod images;
 mod names;
+mod reserved;
 mod secrets;
 
 /// The fixture server beside one that is down, for a listing across both.

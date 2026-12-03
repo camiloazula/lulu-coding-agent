@@ -568,9 +568,13 @@ Installing several is fine: the model has one
 `web_search`, and `/websearch` (or `/websearch lulu-exa`) chooses which plugin
 serves it. With none installed the model has no web search at all.
 
-The model reaches the search through `web_search`. The server's own tools stay
-reachable under `mcp__<plugin>__<server>__<tool>`, deferred, the search tool
-included, and each goes through the permission gate like any plugin tool.
+The model reaches the search through `web_search`, and only so: the server's
+search tool has no `mcp__` name and `mcp_call_tool` refuses it with the name to
+call. The server's other tools stay reachable under
+`mcp__<plugin>__<server>__<tool>`, deferred, and each goes through the permission
+gate like any plugin tool. When several search plugins are on, only the one that
+serves `web_search` has a search tool the model can reach; the others' are
+withheld, and their rows say who serves the name.
 `instant_answer` and `find_similar`, which lulu once had, have no
 replacement.
 

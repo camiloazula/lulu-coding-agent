@@ -162,6 +162,14 @@ impl CanonicalTool {
         }
     }
 
+    /// Whether the contract's tool only reads.
+    #[must_use]
+    pub const fn read_only(self) -> bool {
+        match self {
+            Self::WebSearch => WEB_SEARCH.read_only,
+        }
+    }
+
     /// The contract's flags on `tool`: read-only, external content.
     #[must_use]
     pub fn conform<D>(self, tool: Tool<D>) -> Tool<D> {
@@ -640,6 +648,11 @@ mod tests {
         let before = other.parameters.clone();
         advertise_result_range(&mut other, 20, Some(10));
         assert_eq!(other.parameters, before, "a schema without the argument");
+    }
+
+    #[test]
+    fn the_contract_says_whether_the_tool_only_reads() {
+        assert!(CanonicalTool::WebSearch.read_only());
     }
 
     #[test]

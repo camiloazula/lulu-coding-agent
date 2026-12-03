@@ -127,11 +127,11 @@ pub(super) enum ServerConfig {
         /// the names). Never read from a config file.
         #[serde(skip)]
         aliases: Vec<capabilities_core::ToolAlias>,
-        /// The server's tools lulu neither lists nor calls (an alias's tool
-        /// whose canonical name the config switches off). Never read from a
-        /// config file.
+        /// The server's tools lulu neither lists nor calls, each with why (an
+        /// alias's tool whose canonical name the config switches off, or
+        /// another plugin owns). Never read from a config file.
         #[serde(skip)]
-        withheld_tools: Vec<String>,
+        withheld_tools: Vec<capabilities_core::WithheldTool>,
         /// How a plugin server starts in the OS sandbox; `None` starts it as
         /// it is (a server the user configured is the user's own command).
         /// Never read from a config file.
@@ -164,11 +164,11 @@ pub(super) enum ServerConfig {
         /// the names). Never read from a config file.
         #[serde(skip)]
         aliases: Vec<capabilities_core::ToolAlias>,
-        /// The server's tools lulu neither lists nor calls (an alias's tool
-        /// whose canonical name the config switches off). Never read from a
-        /// config file.
+        /// The server's tools lulu neither lists nor calls, each with why (an
+        /// alias's tool whose canonical name the config switches off, or
+        /// another plugin owns). Never read from a config file.
         #[serde(skip)]
-        withheld_tools: Vec<String>,
+        withheld_tools: Vec<capabilities_core::WithheldTool>,
     },
     /// A server the user configured under a name that cannot be a part of a
     /// tool's name: never started, listed with its reason as its status. Never
@@ -186,8 +186,8 @@ pub(super) enum ServerConfig {
 /// The key two spellings of a tool name share: its ASCII letters, ASCII
 /// digits, `_`, `-`, `.` and `/`, lowercased. Every other character is dropped
 /// (whitespace of any kind, control and format characters such as U+200B and
-/// U+FEFF, anything non-ASCII). [`ServerConfig::withholds`] compares keys.
-fn name_key(name: &str) -> String {
+/// U+FEFF, anything non-ASCII). [`ServerConfig::withheld`] and [`ServerConfig::reserved`] compare keys.
+pub(super) fn name_key(name: &str) -> String {
     name.chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/'))
         .map(|c| c.to_ascii_lowercase())
@@ -284,28 +284,45 @@ impl ServerConfig {
         }
     }
 
-    /// Whether lulu withholds the server's tool `tool`: it is neither listed
-    /// to the model nor called, whoever asks (`mcp__…`, `mcp_call_tool`).
-    /// Every place that compares a name with the withheld set asks here.
+    /// Why lulu withholds the server's tool `tool`, when it does: it is
+    /// neither listed to the model nor called, whoever asks (`mcp__…`,
+    /// `mcp_call_tool`). Every place that compares a name with the withheld
+    /// set asks here.
     ///
     /// Names are compared by their [`name_key`], not as written: this can only
     /// refuse more calls, never fewer. `mcp_call_tool` sends its `tool` as
     /// written, and a server may normalise a name (trim it, fold its case,
     /// drop invisible characters) before it looks the tool up; lulu cannot
     /// know how, so every spelling that could reach a withheld tool is refused.
-    pub(super) fn withholds(&self, tool: &str) -> bool {
+    pub(super) fn withheld(&self, tool: &str) -> Option<&capabilities_core::WithheldReason> {
         let key = name_key(tool);
         if key.is_empty() {
-            return false;
+            return None;
         }
         match self {
             Self::Stdio { withheld_tools, .. } | Self::Http { withheld_tools, .. } => {
                 withheld_tools
                     .iter()
-                    .any(|withheld| name_key(withheld) == key)
+                    .find(|withheld| name_key(&withheld.tool) == key)
+                    .map(|withheld| &withheld.reason)
             }
-            Self::Refused { .. } => false,
+            Self::Refused { .. } => None,
         }
+    }
+
+    /// The alias whose server tool is `tool`: the tool a canonical name is
+    /// served by, which lulu reserves for that name. It has no `mcp__`
+    /// wrapper, is not in a server's tool names, and `mcp_call_tool` refuses
+    /// it with the name to call instead. Compared by [`name_key`], as
+    /// [`Self::withheld`] is, and for the same reason.
+    pub(super) fn reserved(&self, tool: &str) -> Option<&capabilities_core::ToolAlias> {
+        let key = name_key(tool);
+        if key.is_empty() {
+            return None;
+        }
+        self.aliases()
+            .iter()
+            .find(|alias| name_key(&alias.tool) == key)
     }
 
     /// A server a plugin's `mcp.json` declared, as it starts. A plugin's

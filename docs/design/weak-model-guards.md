@@ -427,6 +427,20 @@ order, so a line that has to be cut has lost a range and not the file; a
 is its whole canonical signature, never the cut text: two ranged reads of
 different files each have a line, however deep the folder.
 
+## One way to search
+
+A search plugin's vendor tool (`web_search_exa`) is reserved for the canonical
+`web_search`: it has no `mcp__` name, `mcp_list_tools` lists it as `web_search`,
+and `mcp_call_tool` refuses it, under its own name or the `mcp__` name it had,
+with `Next: call web_search (query, optional max_results).`, so a weak model
+that reaches for the vendor's name is sent to the one tool and never reads the
+vendor's raw page. A shadowed claimant's search tool is withheld, naming who
+serves the name. The detail is under [Canonical
+tools](plugins.md#canonical-tools). The guard needs a real server, which
+`bad_model.rs` cannot start, so its replay of the incident is
+`a_model_calling_the_vendors_search_tool_is_told_to_call_web_search` in
+`capabilities/plugins/tests/web_search_alias.rs`.
+
 ## Grounding
 
 Grounding keeps claims tied to what tools observed. Its checks are listed in

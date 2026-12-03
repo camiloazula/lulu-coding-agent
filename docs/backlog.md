@@ -870,6 +870,12 @@ badge and its notifications are written against the Metal path.
   between the question and the answer, the approved call runs there. *From:*
   the MCP server names. *Done when:* the deferred call records the tool's
   owner (`call_owner`) and the gate asks again if it differs on the resume.
+- **A call to a reserved tool is asked before it is refused.** In the manual
+  mode the user is asked to approve an `mcp_call_tool` on the tool a canonical
+  name reserves (`web_search_exa`), which the handler then refuses with "call
+  `web_search`". *From:* the MCP server names (one way to search). *Done when:*
+  a pure `before_tool` gate in the MCP capability denies it, so the call is
+  refused before any prompt.
 
 ## Left by sessions in the sidebar (#517)
 
