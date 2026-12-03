@@ -60,9 +60,6 @@ pub(crate) async fn handle_submit(
     text: String,
     images: Vec<Part>,
 ) -> SlashAction {
-    // A message is going: the hint row has had its time (§9.2). `/clear`
-    // below starts a new session, which shows it again.
-    app.spend_hint_row();
     let trimmed = text.trim();
     // What the model and a `!cmd` get: each paste chip swapped for its text
     // (§9.1); a slash command gets its arguments back in `handle_slash`. What

@@ -820,8 +820,8 @@ fn draw_terminal(app: &mut crate::app::App) -> (Vec<String>, Option<Position>) {
 
 /// Every form scrolls on a 24-row terminal: whichever row has the focus is
 /// on screen, the list scrolls to show it, and a value being edited holds
-/// the cursor at the end of its text, at every scroll offset. The status
-/// line stays the last row throughout.
+/// the cursor at the end of its text, at every scroll offset. The form is in
+/// the input box throughout, whose bottom border stays the last row.
 #[test]
 fn every_form_scrolls_on_a_24_row_terminal_with_the_cursor_in_its_field() {
     type Open = fn() -> (Config, ActivePanel, Vec<KeyEvent>);
@@ -878,12 +878,25 @@ fn every_form_scrolls_on_a_24_row_terminal_with_the_cursor_in_its_field() {
                 sheet.set_focus(&row.id);
             }
             let (screen, _) = draw_terminal(&mut app);
-            let status = screen
-                .iter()
-                .find(|line| line.starts_with("│ ‖ Manual"))
-                .cloned()
-                .unwrap_or_default();
-            assert!(status.starts_with("│ ‖ Manual"), "{name}: {screen:#?}");
+            // The form sits in the input box, in the status line's place:
+            // the input's text, the rule, the form, and the box's bottom
+            // border, the last row; no status line while it is open.
+            assert!(
+                screen.iter().any(|line| line.starts_with("│ ❯")),
+                "{name}: {screen:#?}"
+            );
+            assert!(
+                screen.iter().any(|line| line.starts_with('├')),
+                "{name}: {screen:#?}"
+            );
+            assert!(
+                screen.last().is_some_and(|line| line.starts_with('╰')),
+                "{name}: {screen:#?}"
+            );
+            assert!(
+                !screen.iter().any(|line| line.contains("‖ Manual")),
+                "{name}: {screen:#?}"
+            );
             // The focused row's lead, not a sub-screen's trail.
             let focused = screen
                 .iter()

@@ -95,10 +95,11 @@ fn the_width_tiers_break_at_100_and_60_columns() {
     assert_eq!(WidthTier::of(0), WidthTier::Minimal);
 }
 
-/// The status row is inside the input box, under the text and a rule, idle,
-/// streaming, or with a panel, palette or file picker open below the box.
+/// The status row is inside the input box, under the text and a rule, idle
+/// or streaming. An open panel or palette takes its place inside the box,
+/// and nothing is drawn under the box.
 #[test]
-fn the_status_row_is_inside_the_box_whatever_is_open() {
+fn an_open_list_takes_the_status_rows_place_in_the_box() {
     let mut app = test_app();
     // The sections from the box's text rows to its bottom border.
     let inside = |app: &App| -> Vec<(Section, u16)> {
@@ -123,27 +124,50 @@ fn the_status_row_is_inside_the_box_whatever_is_open() {
     app.panel = crate::panels::ActivePanel::settings(crate::panels::PermissionsSheet::new(
         capability_permission::Mode::Manual,
     ));
+    for (what, list) in [("panel", Section::Panel), ("palette", Section::Palette)] {
+        if list == Section::Palette {
+            app.panel = crate::panels::ActivePanel::None;
+            app.composer.input_buf = "/mo".to_string();
+        }
+        let layout = compute_chrome(&app, 1, 0, 0);
+        let rows = layout.height_of(list);
+        assert!(rows > 0, "{what}");
+        assert_eq!(layout.height_of(Section::Status), 0, "{what}");
+        assert_eq!(
+            inside(&app),
+            vec![
+                (Section::Input, 1),
+                (Section::Rule, 1),
+                (list, rows),
+                (Section::SepBot, 1),
+            ],
+            "{what}"
+        );
+        assert_eq!(
+            layout.sections.last().map(|(s, _)| *s),
+            Some(Section::SepBot),
+            "{what}: nothing under the box"
+        );
+    }
+}
+
+/// A list inside the box gives up its own two borders: the box's rule and
+/// bottom border stand for them.
+#[test]
+fn a_list_inside_the_box_gives_up_its_own_borders() {
+    let mut app = test_app();
+    app.panel = crate::panels::ActivePanel::settings(crate::panels::PermissionsSheet::new(
+        capability_permission::Mode::Manual,
+    ));
     let layout = compute_chrome(&app, 1, 0, 0);
-    assert_eq!(inside(&app), box_rows, "panel");
-    assert!(layout.height_of(Section::Panel) > 0);
     assert_eq!(
-        layout.sections.last().map(|(s, _)| *s),
-        Some(Section::Panel)
-    );
-    app.panel = crate::panels::ActivePanel::None;
-    app.composer.input_buf = "/mo".to_string();
-    let layout = compute_chrome(&app, 1, 0, 0);
-    assert_eq!(inside(&app), box_rows, "palette");
-    assert!(layout.height_of(Section::Palette) > 0);
-    assert_eq!(
-        layout.sections.last().map(|(s, _)| *s),
-        Some(Section::Palette),
-        "the list opens below the box"
+        layout.height_of(Section::Panel),
+        app.panel.height(app.screen_rows) - 2
     );
 }
 
 /// Short of rows, the live block gives up its rows first, then the open
-/// panel; the input, its rules and the status row keep theirs.
+/// panel; the input and the box's borders keep theirs.
 #[test]
 fn a_short_screen_shrinks_the_live_block_then_the_panel() {
     let mut app = test_app();
@@ -173,23 +197,16 @@ fn a_short_screen_shrinks_the_live_block_then_the_panel() {
     let short = layout.heights_within(layout.total - 5);
     assert_eq!(height(&short, Section::Active), 0);
     assert_eq!(height(&short, Section::Panel), panel - 2);
-    for section in [
-        Section::SepTop,
-        Section::Input,
-        Section::SepBot,
-        Section::Status,
-    ] {
+    for section in [Section::SepTop, Section::Input, Section::SepBot] {
         assert_eq!(height(&short, section), 1);
     }
     assert_eq!(short.iter().sum::<u16>(), layout.total - 5);
 }
 
-/// Short of rows on an idle input, the hint row gives up its row; the
-/// input, its rules and the status row keep theirs. With the command list
-/// open, its keys are on its own row, and the list gives up all of its rows
-/// before the input or the status row give up any.
+/// Short of rows with the command list open, the list gives up its rows
+/// before the input or the box's borders give up any.
 #[test]
-fn a_short_screen_drops_the_hint_row_after_the_dropdowns() {
+fn a_short_screen_shrinks_the_command_list_first() {
     let mut app = test_app();
     let height = |layout: &ChromeLayout, heights: &[u16], section| {
         let at = layout
@@ -200,27 +217,10 @@ fn a_short_screen_drops_the_hint_row_after_the_dropdowns() {
         heights[at]
     };
 
-    let layout = compute_chrome(&app, 1, 0, 0);
-    assert_eq!(layout.height_of(Section::Hints), 1);
-    let short = layout.heights_within(layout.total - 1);
-    assert_eq!(height(&layout, &short, Section::Hints), 0);
-    for section in [
-        Section::SepTop,
-        Section::Input,
-        Section::SepBot,
-        Section::Status,
-    ] {
-        assert_eq!(height(&layout, &short, section), 1, "{section:?}");
-    }
-    assert_eq!(short.iter().sum::<u16>(), layout.total - 1);
-
-    // With the `/` palette open its keys are on its own hint row (§7), and
-    // it gives up its rows before the input or the status row do.
     app.composer.input_buf = "/".to_string();
     let layout = compute_chrome(&app, 1, 0, 0);
     let palette = layout.height_of(Section::Palette);
     assert!(palette > 1, "the command list is open");
-    assert_eq!(layout.height_of(Section::Hints), 0);
     let one_short = layout.heights_within(layout.total - 1);
     assert_eq!(height(&layout, &one_short, Section::Palette), palette - 1);
     // The blank row above the box and the rule inside it give up theirs
@@ -229,12 +229,7 @@ fn a_short_screen_drops_the_hint_row_after_the_dropdowns() {
     let no_list = layout.heights_within(layout.total - palette - spare);
     assert_eq!(height(&layout, &no_list, Section::Palette), 0);
     assert_eq!(height(&layout, &no_list, Section::Rule), 0);
-    for section in [
-        Section::SepTop,
-        Section::Input,
-        Section::SepBot,
-        Section::Status,
-    ] {
+    for section in [Section::SepTop, Section::Input, Section::SepBot] {
         assert_eq!(height(&layout, &no_list, section), 1, "{section:?}");
     }
 }
@@ -259,8 +254,13 @@ fn a_short_screen_keeps_a_sheet_usable_before_the_rest_of_the_live_area() {
         });
     let layout = compute_chrome(&app, 8, 0, 0);
     let panel = layout.height_of(Section::Panel);
-    let least = app.panel.least_height(app.screen_rows);
-    assert_eq!(least, 2 + 1 + 1 + 1, "borders, filter, a row, keys");
+    assert_eq!(
+        app.panel.least_height(app.screen_rows),
+        2 + 1 + 1 + 1,
+        "borders, filter, a row, keys"
+    );
+    // Inside the box its borders are the box's rule and bottom border.
+    let least = 1 + 1 + 1;
     let layout = &layout;
     let within = |rows: u16| {
         let heights = layout.heights_within(rows);
@@ -301,16 +301,10 @@ fn a_short_screen_keeps_a_sheet_usable_before_the_rest_of_the_live_area() {
     }
     assert_eq!(shorter(Section::Input), 1);
 
-    // Only then does the sheet give up more; the input box and the status
-    // line never do.
+    // Only then does the sheet give up more; the input box never does.
     let shortest = within(layout.total - (panel - least) - rest - 1);
     assert_eq!(shortest(Section::Panel), least - 1);
-    for section in [
-        Section::SepTop,
-        Section::Input,
-        Section::SepBot,
-        Section::Status,
-    ] {
+    for section in [Section::SepTop, Section::Input, Section::SepBot] {
         assert_eq!(shortest(section), 1, "{section:?}");
     }
 }
@@ -341,85 +335,6 @@ fn a_short_screen_keeps_a_questions_title_and_choices() {
     assert_eq!(at(Section::Input), 1);
     assert_eq!(at(Section::Status), 1);
     assert_eq!(at(Section::Working), 0);
-}
-
-/// The hint row is for a new session's empty input (§9.2): the first key
-/// typed into the composer, or a paste, or an input filled from history,
-/// removes it for the session; a new or cleared session shows it again.
-#[test]
-fn the_hint_row_is_for_a_new_sessions_empty_input() {
-    let mut app = test_app();
-    let hints = |app: &App| compute_chrome(app, 1, 0, 0).height_of(Section::Hints);
-    assert_eq!(hints(&app), 1, "a new session");
-    app.insert_char('h');
-    assert_eq!(hints(&app), 0, "the first key typed");
-    app.composer.input_buf.clear();
-    app.composer.cursor_pos = 0;
-    assert_eq!(hints(&app), 0, "an emptied input does not bring it back");
-
-    app.clear_conversation_view();
-    assert_eq!(hints(&app), 1, "a cleared session shows it again");
-    app.insert_str("pasted");
-    assert_eq!(hints(&app), 0, "a paste");
-
-    app.clear_conversation_view();
-    app.spend_hint_row();
-    assert_eq!(hints(&app), 0, "a message sent, or a session loaded");
-
-    // The input filled from history spends it, and stays spent once emptied.
-    app.clear_conversation_view();
-    app.composer.input_history.push("earlier".to_string());
-    app.history_up();
-    assert_eq!(hints(&app), 0, "history");
-    app.composer.input_buf.clear();
-    app.composer.cursor_pos = 0;
-    assert_eq!(hints(&app), 0, "history spent it");
-
-    // An input that holds text has no hint row, whatever put it there.
-    app.clear_conversation_view();
-    app.composer.input_buf = "set by something else".to_string();
-    assert_eq!(hints(&app), 0, "a filled input");
-}
-
-/// The input's hint row sits under the input box while the input has the
-/// keyboard, and gives way to a sheet, the palette, the file picker or a
-/// question, which show their own keys.
-#[test]
-fn the_hint_row_is_there_only_while_the_input_has_the_keyboard() {
-    let mut app = test_app();
-    let hints = |app: &App| compute_chrome(app, 1, 0, 0).height_of(Section::Hints);
-    assert_eq!(hints(&app), 1, "idle");
-    let at = |section| {
-        compute_chrome(&app, 1, 0, 0)
-            .sections
-            .iter()
-            .position(|(s, _)| *s == section)
-    };
-    assert_eq!(at(Section::Hints), at(Section::SepBot).map(|i| i + 1));
-    app.composer.input_buf = "/mo".to_string();
-    assert_eq!(hints(&app), 0, "the palette carries its own keys row");
-    app.composer.input_buf.clear();
-
-    app.panel = crate::panels::ActivePanel::settings(crate::panels::PermissionsSheet::new(
-        capability_permission::Mode::Manual,
-    ));
-    assert_eq!(hints(&app), 0, "sheet");
-    app.panel = crate::panels::ActivePanel::None;
-
-    app.composer.picker = agent::file_picker::Picker::listing(
-        "",
-        vec![agent::file_picker::FileEntry {
-            rel_path: "src/main.rs".into(),
-            name: "main.rs".into(),
-            is_dir: false,
-            len: 0,
-        }],
-    );
-    assert_eq!(hints(&app), 0, "file picker");
-    app.composer.picker = agent::file_picker::Picker::default();
-
-    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(1, "bash", Value::Null));
-    assert_eq!(hints(&app), 0, "question");
 }
 
 #[test]
@@ -709,8 +624,8 @@ fn an_aside_goes_under_a_question() {
     assert!(at(Section::Question) < at(Section::Aside));
 }
 
-/// On a short screen the card gives up its answer's rows after the hint row
-/// and the blank rows, before the live line and the input, and keeps its
+/// On a short screen the card gives up its answer's rows after the blank rows
+/// and the rule, before the live line and the input, and keeps its
 /// borders, its keys row and its question (`aside::least_height`).
 #[test]
 fn a_short_screen_keeps_the_asides_question() {
@@ -721,10 +636,9 @@ fn a_short_screen_keeps_the_asides_question() {
     let least = aside::least_height(&app);
     assert_eq!(least, 4, "borders, keys row, the question");
     let wanted = layout.total;
-    // The hint row, the two blank rows, the rule and four of the card's
-    // eight: eight rows short. Then the card can give no more, and the live
-    // line goes.
-    for (short, card, working) in [(8, 4, 1), (9, 4, 0)] {
+    // The two blank rows, the rule and four of the card's eight: seven rows
+    // short. Then the card can give no more, and the live line goes.
+    for (short, card, working) in [(7, 4, 1), (8, 4, 0)] {
         let heights = layout.heights_within(wanted - short);
         let at = |section: Section| {
             layout

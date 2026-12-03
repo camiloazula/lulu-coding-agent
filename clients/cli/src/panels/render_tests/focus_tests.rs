@@ -1,8 +1,9 @@
-//! One focus rule for every rounded box in the live area (design spec §4,
-//! §9.1, §9.12–§9.14): the box that has the keyboard draws its border in
-//! `hint`, every other box in `line`; the question card keeps `warn`. Each
-//! case is drawn whole, in dark and light, and the border of the input box
-//! and of the box under it read back cell by cell.
+//! One focus rule for the rounded boxes of the live area (design spec §4,
+//! §9.1, §9.12–§9.14): the input box draws its border in `hint` whenever the
+//! input, or a list open inside it (a sheet, the `/` palette, the `@` file
+//! picker), has the keyboard, and in `line` only while a question has it;
+//! the question card keeps `warn`. Each case is drawn whole, in dark and
+//! light, and the border of the input box reads back cell by cell.
 
 use std::sync::Arc;
 
@@ -57,18 +58,41 @@ fn row_with(buffer: &Buffer, from: u16, left: u16, corner: char) -> Option<u16> 
     })
 }
 
-/// The border colour of the input box and of the box under it (a sheet,
-/// the `/` palette or the `@` file picker), when one is open.
-fn borders(buffer: &Buffer) -> (Color, Option<Color>) {
+/// The border colour of the input box, which holds an open sheet, the `/`
+/// palette or the `@` file picker inside it. There is no second box: nothing
+/// is drawn under the input box, and the sides of every row inside it are in
+/// its colour, the list's rows included.
+fn border_colour(buffer: &Buffer) -> Color {
     let top =
         row_with(buffer, 0, 0, '╭').unwrap_or_else(|| panic!("no input box: {:#?}", rows(buffer)));
     let bottom = row_with(buffer, top, 0, '╰').unwrap();
-    let input = box_colour(buffer, 0, top, bottom);
-    let under = row_with(buffer, bottom + 1, 0, '╭').map(|top| {
-        let bottom = row_with(buffer, top, 0, '╰').unwrap();
-        box_colour(buffer, 0, top, bottom)
-    });
-    (input, under)
+    let colour = box_colour(buffer, 0, top, bottom);
+    assert_eq!(
+        bottom,
+        buffer.area.height - 1,
+        "nothing under the box: {:#?}",
+        rows(buffer)
+    );
+    let right = buffer.area.width - 1;
+    for y in top..=bottom {
+        for x in [0, right] {
+            assert_eq!(
+                style_at(buffer, x, y).fg,
+                Some(colour),
+                "the side at ({x}, {y}): {:#?}",
+                rows(buffer)
+            );
+        }
+    }
+    colour
+}
+
+/// Whether `cursor` is on a row between the box's rule and its bottom
+/// border: in the list that has taken the status line's place.
+fn in_the_list(buffer: &Buffer, cursor: Option<ratatui::layout::Position>) -> bool {
+    let rule = row_with(buffer, 0, 0, '├').unwrap();
+    let bottom = row_with(buffer, rule, 0, '╰').unwrap();
+    cursor.is_some_and(|at| rule < at.y && at.y < bottom)
 }
 
 fn press(app: &mut App, code: KeyCode) {
@@ -83,40 +107,42 @@ fn the_idle_input_has_the_hint_border() {
         with_theme(theme, || {
             let mut app = status_app();
             let (buffer, cursor) = live_area(&mut app, WIDTH);
-            assert_eq!(borders(&buffer), (theme.hint, None));
+            assert_eq!(border_colour(&buffer), theme.hint);
             assert!(cursor.is_some());
         });
     }
 }
 
-/// A settings sheet takes the keyboard: its border goes `hint`, the
-/// input's `line`; `esc` closes it and gives the input `hint` back.
+/// A settings sheet takes the keyboard inside the box: the box stays `hint`
+/// and the caret is the sheet's, in its filter; `esc` closes it and gives the
+/// input the caret back.
 #[test]
-fn an_open_sheet_has_the_hint_border_and_the_input_line() {
+fn an_open_sheet_keeps_the_hint_border_and_holds_the_caret() {
     for theme in themes() {
         with_theme(theme, || {
             let mut app = status_app();
             app.panel =
                 ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Manual));
             let (buffer, cursor) = live_area(&mut app, WIDTH);
-            assert_eq!(borders(&buffer), (theme.line, Some(theme.hint)));
-            // The caret, if any, is the sheet's (its filter), below the input.
-            let (top, rows) = input_box(&buffer);
-            let below = top + u16::try_from(rows.len()).unwrap();
-            assert!(cursor.is_none_or(|at| at.y > below), "{cursor:?}");
+            assert_eq!(border_colour(&buffer), theme.hint);
+            // The caret, if any, is the sheet's (its filter), under the rule.
+            assert!(
+                cursor.is_none() || in_the_list(&buffer, cursor),
+                "{cursor:?}"
+            );
 
             press(&mut app, KeyCode::Esc);
             assert!(!app.panel.is_open());
             let (buffer, cursor) = live_area(&mut app, WIDTH);
-            assert_eq!(borders(&buffer), (theme.hint, None));
+            assert_eq!(border_colour(&buffer), theme.hint);
             assert!(cursor.is_some());
         });
     }
 }
 
 /// A sub-screen (`Settings › Integrations › MCP server github`) has the
-/// keyboard as its sheet does; `esc back` leaves the sheet it came from
-/// with the keyboard.
+/// keyboard inside the box as its sheet does; `esc back` leaves the sheet it
+/// came from with the keyboard.
 #[test]
 fn a_sub_screen_has_the_hint_border() {
     for theme in themes() {
@@ -134,68 +160,66 @@ fn a_sub_screen_has_the_hint_border() {
                 "{:#?}",
                 rows(&buffer)
             );
-            assert_eq!(borders(&buffer), (theme.line, Some(theme.hint)));
+            assert_eq!(border_colour(&buffer), theme.hint);
 
             press(&mut app, KeyCode::Esc);
             assert!(app.panel.is_open());
             let buffer = live_area_buffer(&mut app, WIDTH);
-            assert_eq!(borders(&buffer), (theme.line, Some(theme.hint)));
+            assert_eq!(border_colour(&buffer), theme.hint);
         });
     }
 }
 
-/// The `/` palette splits the keyboard: typing lands in the input (its
-/// caret shown after `/mo`), the moves on the list, so the list is `hint`
-/// and the input `line`. Choosing (`tab` completes) or `esc` closes it and
-/// the input is `hint` again.
+/// The `/` palette opens inside the box: typing lands in the input (its
+/// caret shown after `/mo`), the moves on the list, and the box stays `hint`.
+/// Choosing (`tab` completes) or `esc` closes it, and the box is `hint` still.
 #[test]
-fn the_slash_palette_has_the_hint_border_and_the_input_keeps_its_caret() {
+fn the_slash_palette_keeps_the_hint_border_and_the_input_keeps_its_caret() {
     for theme in themes() {
         with_theme(theme, || {
             for close in [KeyCode::Esc, KeyCode::Tab] {
                 let mut app = status_app();
                 set_input(&mut app, "/mo");
                 let (buffer, cursor) = live_area(&mut app, WIDTH);
-                assert_eq!(borders(&buffer), (theme.line, Some(theme.hint)));
+                assert_eq!(border_colour(&buffer), theme.hint);
                 let (top, _) = input_box(&buffer);
                 assert_eq!(cursor, Some(position(4 + 3, top + 1)));
                 assert_eq!(style_at(&buffer, 5, top + 1).fg, Some(theme.text), "`m`");
 
                 press(&mut app, close);
                 let (buffer, cursor) = live_area(&mut app, WIDTH);
-                assert_eq!(borders(&buffer), (theme.hint, None), "{close:?}");
+                assert_eq!(border_colour(&buffer), theme.hint, "{close:?}");
                 assert!(cursor.is_some());
             }
         });
     }
 }
 
-/// The `@` file picker splits the keyboard as the palette does: the list
-/// `hint`, the input `line` with its caret; `esc` gives the input `hint`
-/// back.
+/// The `@` file picker opens inside the box as the palette does: the box
+/// stays `hint` and the input keeps its caret; `esc` closes it.
 #[test]
-fn the_file_picker_has_the_hint_border_and_the_input_keeps_its_caret() {
+fn the_file_picker_keeps_the_hint_border_and_the_input_keeps_its_caret() {
     for theme in themes() {
         with_theme(theme, || {
             let mut app = palette_tests::picker_app();
             let (buffer, cursor) = live_area(&mut app, WIDTH);
-            assert_eq!(borders(&buffer), (theme.line, Some(theme.hint)));
+            assert_eq!(border_colour(&buffer), theme.hint);
             let (top, _) = input_box(&buffer);
             let typed = app.composer.input_buf.chars().count() as u16;
             assert_eq!(cursor, Some(position(4 + typed, top + 1)));
 
             press(&mut app, KeyCode::Esc);
             let (buffer, cursor) = live_area(&mut app, WIDTH);
-            assert_eq!(borders(&buffer), (theme.hint, None));
+            assert_eq!(border_colour(&buffer), theme.hint);
             assert!(cursor.is_some());
         });
     }
 }
 
-/// A question has the keyboard: its card keeps `warn`, and every other box,
-/// the input and a sheet or the palette left open under it, is `line`.
+/// A question has the keyboard: its card keeps `warn`, and the input box,
+/// with a sheet or the palette left open inside it, is `line`.
 #[test]
-fn a_question_leaves_every_other_box_line() {
+fn a_question_leaves_the_input_box_line() {
     for theme in themes() {
         with_theme(theme, || {
             let asking = || {
@@ -210,7 +234,7 @@ fn a_question_leaves_every_other_box_line() {
             };
             let mut app = asking();
             let (buffer, cursor) = live_area(&mut app, WIDTH);
-            assert_eq!(borders(&buffer), (theme.line, None));
+            assert_eq!(border_colour(&buffer), theme.line);
             assert_eq!(cursor, None);
             let card = row_with(&buffer, 0, 2, '╭').unwrap();
             let card_bottom = row_with(&buffer, card, 2, '╰').unwrap();
@@ -220,12 +244,12 @@ fn a_question_leaves_every_other_box_line() {
             app.panel =
                 ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Manual));
             let buffer = live_area_buffer(&mut app, WIDTH);
-            assert_eq!(borders(&buffer), (theme.line, Some(theme.line)));
+            assert_eq!(border_colour(&buffer), theme.line);
 
             let mut app = asking();
             set_input(&mut app, "/mo");
             let buffer = live_area_buffer(&mut app, WIDTH);
-            assert_eq!(borders(&buffer), (theme.line, Some(theme.line)));
+            assert_eq!(border_colour(&buffer), theme.line);
         });
     }
 }
