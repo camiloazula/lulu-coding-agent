@@ -286,3 +286,65 @@ fn each_chip_token_has_its_value_at_every_depth() {
         }
     }
 }
+
+/// The welcome neuron's axon fades from the accent into the background
+/// (design spec §4): `axon_mid` is the accent mixed over `bg` at 70%,
+/// `axon_far` at 45%, in dark and light, with the nearest 256-colour entry,
+/// and nothing under `NO_COLOR`.
+#[test]
+fn the_axon_tokens_fade_the_accent_into_the_background() {
+    use ratatui::style::Color;
+    let mix = |accent: [u8; 3], bg: [u8; 3], percent: u32| -> [u8; 3] {
+        let channel = |a: u8, b: u8| {
+            u8::try_from((u32::from(a) * percent + u32::from(b) * (100 - percent) + 50) / 100)
+                .unwrap()
+        };
+        [
+            channel(accent[0], bg[0]),
+            channel(accent[1], bg[1]),
+            channel(accent[2], bg[2]),
+        ]
+    };
+    let table = [
+        (Mode::Dark, Token::AxonMid, 70, [0xB7, 0x53, 0x29], 130),
+        (Mode::Dark, Token::AxonFar, 45, [0x7A, 0x3B, 0x21], 94),
+        (Mode::Light, Token::AxonMid, 70, [0xCB, 0x75, 0x51], 173),
+        (Mode::Light, Token::AxonFar, 45, [0xDC, 0xA5, 0x8C], 180),
+    ];
+    for (mode, token, percent, [r, g, b], index) in table {
+        let name = token.as_str();
+        let rgb_of = |token| swatch(mode, DiffPalette::Standard, token).rgb;
+        assert_eq!(
+            mix(rgb_of(Token::Accent), rgb_of(Token::Bg), percent),
+            [r, g, b],
+            "{mode:?} {name}: the accent over bg at {percent}%"
+        );
+        let at = |depth| Theme::new(mode, depth, DiffPalette::Standard).get(token);
+        assert_eq!(at(Depth::TrueColor), Color::Rgb(r, g, b), "{mode:?} {name}");
+        assert_eq!(at(Depth::Ansi256), Color::Indexed(index), "{mode:?} {name}");
+        assert_eq!(at(Depth::None), Color::Reset, "{mode:?} {name}");
+        assert_eq!(
+            nearest_xterm_256([r, g, b]),
+            index,
+            "{mode:?} {name}: the nearest 256-colour entry"
+        );
+        for diffs in [DiffPalette::Standard, DiffPalette::ColourBlindSafe] {
+            assert_eq!(swatch(mode, diffs, token).rgb, [r, g, b], "{mode:?} {name}");
+        }
+    }
+    for mode in [Mode::Dark, Mode::Light] {
+        for depth in [Depth::TrueColor, Depth::Ansi256] {
+            let theme = Theme::new(mode, depth, DiffPalette::Standard);
+            let fade = [Token::Accent, Token::AxonMid, Token::AxonFar];
+            for (at, token) in fade.iter().enumerate() {
+                for other in &fade[at + 1..] {
+                    assert_ne!(
+                        theme.get(*token),
+                        theme.get(*other),
+                        "{mode:?} {depth:?}: they differ"
+                    );
+                }
+            }
+        }
+    }
+}

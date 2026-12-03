@@ -1,5 +1,5 @@
 //! The `@` file picker (§9.14): a sheet titled `Files` with the workspace
-//! it lists from, under the input. Each row is a path: the folder it sits
+//! it lists from, inside the input box in the status row's place. Each row is a path: the folder it sits
 //! in in `muted`, the part the typed query matched bold, a folder ending in
 //! `/` with `folder` on the right. The input keeps the keyboard (typing
 //! narrows the list), so the hint row is the file picker's keymap.
@@ -38,7 +38,7 @@ fn row(pick: &Pick) -> Row {
     row.muted_lead(pick.lead).matched(pick.hits.clone())
 }
 
-/// The rows the picker asks for under the input, its share of the screen
+/// The rows the picker asks for (its own borders included), its share of the screen
 /// at most (§9.12); 0 while it is closed.
 pub(crate) fn file_picker_height(app: &App) -> u16 {
     picker_sheet(app).map_or(0, |sheet| sheet.height_on(app.screen_rows))

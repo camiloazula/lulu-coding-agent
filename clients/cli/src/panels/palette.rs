@@ -124,7 +124,7 @@ impl Entry {
 }
 
 /// The commands, then the skills (the commands that are not built in), as
-/// the `/` list under the input lists them, found by their names; `tab`
+/// the `/` list inside the input box lists them, found by their names; `tab`
 /// completes them into the input when `completes`.
 pub(crate) fn command_entries(commands: &[Cmd], completes: bool) -> Vec<Entry> {
     entries_of(commands, completes, false)

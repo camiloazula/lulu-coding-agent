@@ -126,7 +126,7 @@ pub(crate) fn render(app: &mut App, frame: &mut Frame) {
         Paragraph::new(hints),
         inner(area.bottom().saturating_sub(2)),
     );
-    crate::tui::status::render_status_bar(app, frame, row_at(bottom), false);
+    crate::tui::status::render_status_bar(app, frame, row_at(bottom));
 }
 
 /// The step's row (drawn as wide as the counter leaves it) with `step 3 of

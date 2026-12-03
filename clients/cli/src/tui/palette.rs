@@ -1,6 +1,6 @@
 //! The `/` palette (§9.13): with `/` at the start of the input, the
 //! commands and skills the word after it matches, drawn as the palette's
-//! sheet under the input. The input keeps the keyboard, so the sheet's hint
+//! sheet inside the input box, in the status row's place. The input keeps the keyboard, so the sheet's hint
 //! row is the input's keymap (`↑↓ move · enter run · tab complete …`), and
 //! the focused row is `cmd_focus`'s: `palette_idx` moves from an exact name.
 //! Its title is the group it lists first, in the title row's style.
@@ -38,7 +38,7 @@ fn commands_sheet(app: &App) -> Option<Sheet> {
     Some(sheet)
 }
 
-/// The rows the palette asks for under the input, its share of the screen
+/// The rows the palette asks for (its own borders included), its share of the screen
 /// at most (§9.12); 0 while it is closed.
 pub(crate) fn palette_height(app: &App) -> u16 {
     commands_sheet(app).map_or(0, |sheet| sheet.height_on(app.screen_rows))

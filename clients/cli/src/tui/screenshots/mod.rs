@@ -166,13 +166,14 @@ impl Session {
     fn new(cfg: Config) -> Self {
         let cfg = Arc::new(cfg);
         let mut app = App::new(cfg.model.clone(), Arc::clone(&cfg), cfg, None, Vec::new());
-        // The welcome reads the working directory, the git branch and the guide
-        // files of the machine it runs on: pin them, so every regeneration is
-        // byte-identical anywhere.
+        // The welcome reads the working directory, the git branch, the guide
+        // files and the terminal (`TERM_PROGRAM`) of the machine it runs on:
+        // pin them, so every regeneration is byte-identical anywhere.
         let mut welcome = crate::runtime::welcome::Welcome::gather(&app, vec!["rust".to_string()]);
         welcome.workspace = "~/projects/lulu".to_string();
         welcome.branch = Some("main".to_string());
         welcome.guide = Vec::new();
+        welcome.terminal_app = false;
         app.welcome = welcome;
         let screen = Screen::new(&app);
         let (op_tx, op_rx) = crate::app::state::answering_agent(16);

@@ -41,11 +41,12 @@ pub(crate) enum InputLook {
     /// The input has the keyboard: border in `hint`, the text in its
     /// colours, the caret shown.
     Focused,
-    /// The command list or the file picker is open under it: typing still
-    /// lands here (the text in its colours, the caret shown), but the list
-    /// has the keyboard, so the border is `line`.
+    /// The command list or the file picker is open inside it, in the status
+    /// row's place: typing still lands here (the text in its colours, the
+    /// caret shown) and the moves act on the list. Border in `hint`.
     Typing,
-    /// A sheet has the keyboard: border in `line`, the text in `hint`.
+    /// A sheet has the keyboard, open inside the box in the status row's
+    /// place: border in `hint`, the text in `hint`.
     Unfocused,
     /// A question is open: border in `line`, the disabled placeholder, all
     /// in `hint`.
@@ -69,10 +70,11 @@ impl InputLook {
         matches!(self, Self::Focused | Self::Typing)
     }
 
-    /// The style of the box's border: `hint` only while the box has the
-    /// keyboard.
+    /// The style of the box's border: `hint` while the box, or a list open
+    /// inside it in the status row's place, has the keyboard; `line` while a
+    /// question has it.
     pub(crate) fn border(self) -> Style {
-        Style::default().fg(theme().border(self == Self::Focused))
+        Style::default().fg(theme().border(self != Self::Disabled))
     }
 }
 

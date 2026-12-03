@@ -5,12 +5,10 @@
 //! A screen is what the terminal shows: the rows printed into scrollback with
 //! the live area under them (or, for the detail view, the alternate screen).
 //! Each is checked in dark and light, 24-bit and 256-colour, and `NO_COLOR`:
-//! the text is the golden's every time, the colours are the theme's tokens,
-//! and dark and light give every cell the same role, so a theme changes the
-//! colours and nothing else. The one exception is a filled cell, which
-//! `NO_COLOR` cannot paint: a screen with them (the welcome's logo) draws
-//! them as `█` there, against its own `screens/<name>-no-color.txt`, which
-//! must be its golden with those cells blank.
+//! the text is the golden's every time (under `NO_COLOR` a solid cell's `█`
+//! reads as the blank it is with colour), the colours are the theme's
+//! tokens, and dark and light give every cell the same role, so a theme
+//! changes the colours and nothing else.
 //!
 //! When a change to what the TUI draws is intended, rewrite the goldens with
 //!
@@ -226,23 +224,42 @@ impl Screen {
         }
     }
 
-    /// Whether the screen has filled cells (the welcome's logo), which
-    /// `NO_COLOR` draws as `█`.
-    const fn fills(self) -> bool {
-        matches!(self, Screen::Welcome | Screen::WelcomeProject)
+    /// Whether a list (a sheet, the palette, the file picker) is open
+    /// inside the input box, in the status line's place.
+    const fn lists(self) -> bool {
+        matches!(
+            self,
+            Screen::Palette
+                | Screen::Model
+                | Screen::ModelNoKey
+                | Screen::Providers
+                | Screen::Plugins
+                | Screen::Skills
+                | Screen::ProviderNew
+                | Screen::ProviderEdit
+                | Screen::ProviderSaving
+                | Screen::ProviderTesting
+                | Screen::ProviderReachable
+                | Screen::ProviderUnreachable
+                | Screen::ProviderEngine
+                | Screen::ProviderEngineUnset
+                | Screen::Settings
+                | Screen::Effort
+                | Screen::EffortUnknown
+                | Screen::Form
+                | Screen::Files
+                | Screen::LimitsDetected
+                | Screen::LimitsBelowTraining
+                | Screen::LimitsConfigured
+                | Screen::LimitsUnknown
+        )
     }
 
-    /// The golden text's file at `depth`: a screen with filled cells has its
-    /// own under `NO_COLOR`.
-    fn golden(self, depth: Depth) -> PathBuf {
-        let name = if depth == Depth::None && self.fills() {
-            format!("{}-no-color.txt", self.as_str())
-        } else {
-            format!("{}.txt", self.as_str())
-        };
+    /// The golden text's file.
+    fn golden(self) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("src/panels/render_tests/screens")
-            .join(name)
+            .join(format!("{}.txt", self.as_str()))
     }
 
     /// The cells whose colours say what the mockup's classes say: the first
@@ -259,21 +276,19 @@ impl Screen {
                 ("lulu", Bold(Accent)),
                 ("lulu · ", Fg(Text)),
                 ("~/Development", Fg(Muted)),
-                ("·  main", Fg(Hint)),
+                ("main", Fg(Text)),
             ],
             Screen::Welcome => &[
                 ("lulu", Bold(Accent)),
                 ("0.1.0", Fg(Hint)),
                 ("~/Development", Fg(Muted)),
-                ("Model", Fg(Hint)),
                 ("coding agent for local LLMs", Fg(Hint)),
-                ("·  main", Fg(Hint)),
-                ("openai · nemotron", Fg(Text)),
-                ("Guide", Fg(Hint)),
+                ("main", Fg(Text)),
+                ("Rust", Fg(Hint)),
+                ("CLAUDE.md", Fg(Hint)),
                 ("❯", Fg(Accent)),
                 ("Ask Lulu anything", Fg(Hint)),
                 ("╭", Fg(Hint)),
-                ("ctrl+k", Bold(Text)),
                 ("‖ Manual", Fg(ModeManual)),
                 ("♙", Fg(Hint)),
                 ("Agents", Fg(Muted)),
@@ -368,8 +383,8 @@ impl Screen {
                 ("❯", Fg(Accent)),
             ],
             Screen::Palette => &[
-                // The palette has the moves: the input's border is `line`.
-                ("╭", Fg(Rule)),
+                // The palette is inside the input box, which keeps `hint`.
+                ("╭", Fg(Hint)),
                 ("/mo", Fg(Text)),
                 ("Commands", Bold(Text)),
                 ("›", Fg(Accent)),
@@ -378,7 +393,7 @@ impl Screen {
             ],
             Screen::Model => &[
                 // The sheet has the keyboard: the input's border is `line`.
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("Model", Fg(Accent)),
@@ -390,7 +405,7 @@ impl Screen {
                 ("in use", Fg(Muted)),
             ],
             Screen::ModelNoKey => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("Model", Fg(Accent)),
                 ("anthropic", Fg(Hint)),
@@ -400,7 +415,7 @@ impl Screen {
                 ("in use", Fg(Muted)),
             ],
             Screen::Providers => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("Providers", Fg(Accent)),
@@ -411,73 +426,73 @@ impl Screen {
                 ("Work OpenAI", Bg(Raised)),
             ],
             Screen::Plugins => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Plugins", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("redact-paths", Fg(Text)),
             ],
             Screen::Skills => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Skills", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("Folders", Bold(Hint)),
             ],
             Screen::ProviderNew => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("Providers", Fg(Hint)),
                 ("Permissions", Fg(Muted)),
             ],
             Screen::ProviderEdit => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("Delete this provider", Fg(Err)),
             ],
             Screen::ProviderSaving => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("saving…", Fg(Hint)),
                 ("Delete this provider", Fg(Err)),
             ],
             Screen::ProviderTesting => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("testing…", Fg(Hint)),
                 ("Delete this provider", Fg(Err)),
             ],
             Screen::ProviderReachable => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("reachable · 12 models", Fg(Hint)),
                 ("Delete this provider", Fg(Err)),
             ],
             Screen::ProviderUnreachable => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("401: the key was refused", Fg(Err)),
                 ("Delete this provider", Fg(Err)),
             ],
             Screen::ProviderEngine => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("●", Fg(Accent)),
                 ("○", Fg(Hint)),
             ],
             Screen::Settings => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Capabilities", Bold(Accent)),
                 ("Integrations", Fg(Muted)),
                 ("›", Fg(Accent)),
                 ("web fetch", Bg(Raised)),
                 ("filter", Fg(Hint)),
             ],
-            Screen::Effort => &[("╭", Fg(Rule)), ("Thinking", Fg(Hint))],
-            Screen::EffortUnknown => &[("╭", Fg(Rule)), ("Thinking", Fg(Hint))],
+            Screen::Effort => &[("╭", Fg(Hint)), ("Thinking", Fg(Hint))],
+            Screen::EffortUnknown => &[("╭", Fg(Hint)), ("Thinking", Fg(Hint))],
             Screen::Form => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("MCP server github", Bold(Text)),
                 ("45", Fg(Text)),
                 ("seconds", Fg(Hint)),
@@ -485,7 +500,7 @@ impl Screen {
                 ("enter", Bold(Text)),
             ],
             Screen::Files => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("@clients/cli/src/tu", Fg(TagPath)),
                 ("Files", Bold(Text)),
                 ("folder", Fg(Hint)),
@@ -519,7 +534,7 @@ impl Screen {
                 ("‖ Manual", Fg(ModeManual)),
             ],
             Screen::ProviderEngineUnset => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("Delete this provider", Fg(Err)),
@@ -530,7 +545,7 @@ impl Screen {
             | Screen::LimitsBelowTraining
             | Screen::LimitsConfigured
             | Screen::LimitsUnknown => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("engine and limits", Bold(Text)),
                 ("read-only", Fg(Hint)),
             ],
@@ -855,16 +870,13 @@ fn providers_cfg() -> Config {
     cfg
 }
 
-/// A session on the mockups' model with `percent` of its context used, and
-/// something said in it: a new session's hint row (§9.2) has gone.
+/// A session on the mockups' model with `percent` of its context used.
 fn on_model(percent: usize) -> App {
-    let mut app = new_session(percent);
-    app.spend_hint_row();
-    app
+    new_session(percent)
 }
 
 /// A new session on the mockups' model with `percent` of its context used:
-/// nothing typed or sent yet, so its input has the hint row under it.
+/// nothing typed or sent yet.
 fn new_session(percent: usize) -> App {
     let mut app = status_app();
     app.turn.context_used_tokens = percent * 1_000;
@@ -907,7 +919,7 @@ fn the_last_answer() -> Vec<TurnBlock> {
 /// An idle session on `cfg` after a turn, 47% of its context used.
 fn after_a_turn(cfg: Config) -> App {
     // With no provider configured, the model's own provider declares the levels
-    // lulu then backs (#356): the status line and the welcome show an effort
+    // lulu then backs (#356): the status line shows an effort
     // only for levels it can. A config that lists providers of its own
     // (the Providers screens) is left as it is, and the model's provider, which
     // it does not list, declares none.
@@ -933,8 +945,6 @@ fn after_a_turn(cfg: Config) -> App {
     app.turn.context_window_tokens = 100_000;
     app.turn.context_used_tokens = 47_000;
     app.conversation.transcript.pending_blocks = the_last_answer();
-    // A turn was sent: the hint row of a new session has gone (§9.2).
-    app.spend_hint_row();
     app
 }
 
@@ -1311,26 +1321,40 @@ fn roles(theme: &Theme, colour: Color) -> Vec<Token> {
         .collect()
 }
 
+/// `buffer`, drawn with `NO_COLOR`, as the colour drawing `colour` shows it:
+/// a `█` is where nothing can paint a solid cell, and may be blanked only
+/// where `colour` has a space on a background there.
+fn blank_solid_cells(screen: Screen, buffer: &Buffer, colour: &Buffer) -> Buffer {
+    let mut blanked = buffer.clone();
+    for (at, cell) in buffer.content().iter().enumerate() {
+        if cell.symbol() != "█" {
+            continue;
+        }
+        let (x, y) = buffer.pos_of(at);
+        let painted = &colour[(x, y)];
+        assert!(
+            painted.symbol() == " " && painted.bg != Color::Reset,
+            "{}: a `█` at ({x}, {y}) under NO_COLOR is {:?} on {:?} with colour",
+            screen.as_str(),
+            painted.symbol(),
+            painted.bg
+        );
+        blanked[(x, y)].set_symbol(" ");
+    }
+    blanked
+}
+
 /// Each screen at its size, in dark and light, 24-bit and 256-colour, and
-/// with `NO_COLOR`: its text is its golden's, it paints only its theme's
-/// tokens (nothing under `NO_COLOR`), and the cursor is where dark left it.
+/// with `NO_COLOR`: its text is its golden's (under `NO_COLOR` a solid cell,
+/// which has no background to show, is a `█` and reads as the blank it is
+/// with colour: see [`blank_solid_cells`]), it paints only its theme's tokens (nothing
+/// under `NO_COLOR`), and the cursor is where dark left it.
 #[test]
 fn every_screen_matches_its_golden_in_every_theme() {
-    let read = |screen: Screen, depth| {
-        std::fs::read_to_string(screen.golden(depth))
-            .unwrap_or_else(|e| panic!("{}: {e}; bless the goldens", screen.as_str()))
-    };
     for screen in Screen::ALL {
-        let golden = read(screen, Depth::TrueColor);
-        if screen.fills() {
-            // Its `NO_COLOR` golden is the same screen, filled cells blank.
-            let blanked: Vec<String> = read(screen, Depth::None)
-                .lines()
-                .map(|row| row.replace('█', " ").trim_end().to_string())
-                .collect();
-            assert_eq!(blanked.join("\n") + "\n", golden, "{}", screen.as_str());
-        }
-        let (_, cursor) = with_theme(Theme::default(), || screen.draw());
+        let golden = std::fs::read_to_string(screen.golden())
+            .unwrap_or_else(|e| panic!("{}: {e}; bless the goldens", screen.as_str()));
+        let (colour, cursor) = with_theme(Theme::default(), || screen.draw());
         for (mode, depth) in [
             (Mode::Dark, Depth::TrueColor),
             (Mode::Light, Depth::TrueColor),
@@ -1343,12 +1367,12 @@ fn every_screen_matches_its_golden_in_every_theme() {
             let (buffer, at) = with_theme(theme, || screen.draw());
             let size = screen.size();
             assert_eq!(buffer.area, Rect::new(0, 0, size.width, size.height));
-            let golden = if depth == Depth::None {
-                read(screen, depth)
+            let shown = if depth == Depth::None {
+                text(&blank_solid_cells(screen, &buffer, &colour))
             } else {
-                golden.clone()
+                text(&buffer)
             };
-            assert_eq!(text(&buffer), golden, "{case}");
+            assert_eq!(shown, golden, "{case}");
             assert_eq!(at, cursor, "{case}");
             for colour in painted(&buffer) {
                 assert!(
@@ -1587,17 +1611,24 @@ fn no_key_is_drawn_twice_in_the_other_states() {
     }
 }
 
-/// Every screen has its status line: the last row inside the input box (with
-/// a sheet, the palette, the file picker or a question open too), or the last
-/// row drawn in the detail view, which has no box; and the cursor, when
-/// shown, is on screen.
+/// Every screen has its status line: the last row inside the input box, or,
+/// with a sheet, the palette or the file picker open, that list in its place
+/// (the box has no status line then, and its bottom border is the last row);
+/// or the last row drawn in the detail view, which has no box; and the
+/// cursor, when shown, is on screen.
 #[test]
-fn every_screen_has_its_status_line() {
+fn every_screen_has_its_status_line_or_its_list_in_the_box() {
     for screen in Screen::ALL {
         let (buffer, cursor) = screen.draw();
         let rows: Vec<String> = (0..buffer.area.height)
             .map(|y| row_at(&buffer, y))
             .collect();
+        let is_status = |row: &str| {
+            ["‖ Manual", "ϟ Auto", "» Bypass"]
+                .iter()
+                .any(|mode| row.starts_with(&format!("  {mode}   ")))
+                && row.contains('%')
+        };
         let last = match rows.iter().rposition(|row| row.starts_with("│ ❯")) {
             Some(prompt) => {
                 let bottom = rows[prompt..]
@@ -1613,14 +1644,30 @@ fn every_screen_has_its_status_line() {
                 .cloned()
                 .unwrap_or_default(),
         };
-        assert!(
-            ["‖ Manual", "ϟ Auto", "» Bypass"]
-                .iter()
-                .any(|mode| last.starts_with(&format!("  {mode}   "))),
-            "{}: {last}",
-            screen.as_str()
-        );
-        assert!(last.contains('%'), "{}: {last}", screen.as_str());
+        if screen.lists() {
+            // The list is under the box's rule, and the box's bottom border is
+            // the last row drawn.
+            assert!(
+                rows.iter().any(|row| row.starts_with('├')),
+                "{}: no rule: {rows:#?}",
+                screen.as_str()
+            );
+            assert!(
+                rows.iter()
+                    .rfind(|row| !row.is_empty())
+                    .is_some_and(|row| row.starts_with('╰')),
+                "{}: {rows:#?}",
+                screen.as_str()
+            );
+            assert!(
+                !rows.iter().any(|row| is_status(&blank_sides(row))),
+                "{}: no status line beside a list: {rows:#?}",
+                screen.as_str()
+            );
+            assert!(!last.trim().is_empty(), "{}: {rows:#?}", screen.as_str());
+        } else {
+            assert!(is_status(&last), "{}: {last}", screen.as_str());
+        }
         if let Some(cursor) = cursor {
             assert!(
                 buffer.area.contains(cursor),
@@ -1631,22 +1678,15 @@ fn every_screen_has_its_status_line() {
     }
 }
 
-/// Rewrite the goldens from what the screens draw now (dark, 24-bit; and
-/// `NO_COLOR` for a screen with filled cells).
+/// Rewrite the goldens from what the screens draw now (dark, 24-bit).
 #[test]
 #[ignore = "writes the golden screens; run it when a change to them is intended"]
 fn bless_the_golden_screens() {
     for screen in Screen::ALL {
-        for depth in [Depth::TrueColor, Depth::None] {
-            if depth == Depth::None && !screen.fills() {
-                continue;
-            }
-            let theme = Theme::new(Mode::Dark, depth, DiffPalette::Standard);
-            let (buffer, _) = with_theme(theme, || screen.draw());
-            let path = screen.golden(depth);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, text(&buffer)).unwrap();
-        }
+        let (buffer, _) = with_theme(Theme::default(), || screen.draw());
+        let path = screen.golden();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text(&buffer)).unwrap();
     }
 }
 
