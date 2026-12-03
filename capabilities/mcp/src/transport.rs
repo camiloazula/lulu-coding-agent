@@ -537,7 +537,7 @@ pub(super) struct Split {
     pub(super) notes: Vec<String>,
 }
 
-/// Sort the tools a server listed. A tool the config withholds (an alias's,
+/// Classify the tools a server listed. A tool the config withholds (an alias's,
 /// its canonical name switched off or served by another plugin) is published
 /// under no name, and its row says why. An alias is published only when the
 /// server lists the tool it names, and that tool is reserved for the canonical
@@ -560,14 +560,25 @@ pub(super) fn split_tools(
     let mut aliases = Vec::new();
     for alias in cfg.aliases() {
         let name = alias.canonical.as_str();
-        if remote_tools
+        // The tool is found as it is reserved: by its name's key, so a server
+        // that lists `Web_Search_Exa` for the alias's `web_search_exa` is
+        // called by the spelling it lists, and the exact one wins a tie.
+        let listed = remote_tools
             .iter()
-            .any(|tool| tool.name == alias.tool.as_str())
-        {
+            .find(|tool| tool.name == alias.tool.as_str())
+            .or_else(|| {
+                remote_tools
+                    .iter()
+                    .find(|tool| cfg.reserved(&tool.name).is_some_and(|found| found == alias))
+            });
+        if let Some(listed) = listed {
             notes.push(format!("serves {name}"));
             aliases.push(PublishedAlias {
                 server: server.to_owned(),
-                alias: alias.clone(),
+                alias: capabilities_core::ToolAlias {
+                    tool: listed.name.to_string(),
+                    ..alias.clone()
+                },
             });
         } else {
             tracing::warn!(

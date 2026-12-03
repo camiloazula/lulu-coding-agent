@@ -452,7 +452,11 @@ canonical name, and lulu publishes it with the canonical contract.
   off) moves it with the owner and no refresh leaves a window. Without it a
   weak model that calls the vendor's tool by its own name gets the vendor's
   page whole. `a_model_calling_the_vendors_search_tool_is_told_to_call_web_search`
-  replays that. The approval comes first: in the manual mode a call to the
+  replays that. The tool is found by the key of its name (the letters, digits
+  and `_ - . /`, lowercased), and the alias calls it by the spelling the server
+  lists; a tool the server publishes under a name (a sibling that now holds the
+  `mcp__` name the reserved tool had, a real tool called `web_search`) is that
+  tool and is not refused. The approval comes first: in the manual mode a call to the
   reserved tool through `mcp_call_tool` is asked before it is refused.
 - **Called.** A call is read as the contract reads it (a loose `"5"` becomes
   `5`, a count outside the range is refused (`max_results must be between 1 and 20 (got 50)`) and
@@ -472,7 +476,12 @@ canonical name, and lulu publishes it with the canonical contract.
   name; the tool its alias names is withheld on its server (not listed, not
   called, the refusal says `web_search is served by <plugin>`, and its row
   says `<tool> withheld: web_search is served by <plugin>`), so the name has
-  one way to be reached. The plugin's other tools stay. The decision is made once, in `capability_plugins::tool_claims`, and
+  one way to be reached. The plugin's other tools stay. That holds even
+  when the owner's alias is not published (its server is down, or does not
+  list the tool): search is then unavailable until the owner is fixed or
+  switched, and a call to a reserved tool says it is not available here
+  instead of sending the model to `web_search`. The decision is made once, in
+  `capability_plugins::tool_claims`, and
   handed out as `capabilities_core::ToolClaims`: to the MCP capability (only
   the owner's server carries the alias), to bundle assembly and to
   `/websearch`. While a plugin owns `web_search`, `/status` has a row `web

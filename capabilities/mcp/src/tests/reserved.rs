@@ -9,8 +9,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use capabilities_core::{
-    CanonicalTool, Capability as _, PluginMcpTransport, ToolAlias, WithheldReason, WithheldTool,
-    MAX_ERROR_BYTES,
+    CanonicalTool, Capability as _, CapabilityContext, PluginMcpTransport, ToolAlias,
+    WithheldReason, WithheldTool, MAX_ERROR_BYTES,
 };
 use rmcp::model::{JsonObject, Tool as McpTool};
 use serde_json::json;
@@ -46,21 +46,32 @@ fn held(tool: &str, reason: WithheldReason) -> WithheldTool {
     }
 }
 
-/// The plugin `acme`'s main server, running the fixture: `echo` is the
-/// alias's tool and `extra_00` another. Each call it gets is a line of
-/// `calls`.
-async fn acme_serving_web_search(calls: &Path) -> McpCapability {
+/// The plugin `acme`'s main server, running the fixture: `echo` is one tool
+/// and `extra_00` another, and `alias` (a tool name, when there is one) is the
+/// tool the plugin's `web_search` alias names. Each call the server gets is a
+/// line of `calls`.
+fn acme(alias: Option<&str>, calls: &Path) -> capabilities_core::PluginMcpServer {
     let data = scratch_folder("reserved-data");
     let mut server = plugin_fixture("acme", "acme", &data);
-    server.aliases = vec![echo_alias("acme")];
+    server.aliases = alias
+        .map(|tool| ToolAlias {
+            tool: tool.to_owned(),
+            ..echo_alias("acme")
+        })
+        .into_iter()
+        .collect();
     if let PluginMcpTransport::Stdio { env, .. } = &mut server.transport {
         env.insert(FIXTURE_EXTRA_ENV.to_owned(), "1".to_owned());
         env.insert(FIXTURE_CALLS_ENV.to_owned(), calls.display().to_string());
     }
+    server
+}
+
+/// `server` configured as the capability's one server, and discovered.
+async fn serve(capability: &McpCapability, server: capabilities_core::PluginMcpServer) {
     let mut cfg = serde_json::to_value(fixture_config()).unwrap();
     cfg["capabilities"]["mcp"]["configurations"]["servers"] = json!({});
     let cfg: config::Config = serde_json::from_value(cfg).unwrap();
-    let capability = McpCapability::default();
     capability
         .manager
         .set_workspace_dirs(Arc::from([scratch_folder("reserved-workspace")]));
@@ -74,6 +85,11 @@ async fn acme_serving_web_search(calls: &Path) -> McpCapability {
         false,
     );
     wait_for_refresh(&capability.state).await;
+}
+
+async fn acme_serving_web_search(calls: &Path) -> McpCapability {
+    let capability = McpCapability::default();
+    serve(&capability, acme(Some("echo"), calls)).await;
     capability
 }
 
@@ -297,14 +313,170 @@ fn discovery_gives_a_reserved_tool_no_wrapper_and_no_name() {
 /// says the name to call.
 #[test]
 fn the_refusal_says_the_name_to_call_within_the_envelope() {
-    let said = crate::tools::reserved_tool("acme", "echo", CanonicalTool::WebSearch);
+    let said = crate::tools::reserved_tool("acme", "echo", CanonicalTool::WebSearch, true);
     assert_eq!(
         said,
         "\"echo\" on MCP server \"acme\" is served as web_search, not through mcp_call_tool. \
          Next: call web_search (query, optional max_results)."
     );
     let long = "x".repeat(600);
-    let said = crate::tools::reserved_tool("acme", &long, CanonicalTool::WebSearch);
+    let said = crate::tools::reserved_tool("acme", &long, CanonicalTool::WebSearch, true);
     assert!(said.len() <= MAX_ERROR_BYTES, "{}", said.len());
     assert!(said.contains("call web_search"), "{said}");
+}
+
+/// A server's tool that the reserved one took the name of, or a real tool
+/// called `web_search`, is not reserved: the reserved tool holds no name, so a
+/// sibling the sanitizer makes of the same name now has it, and
+/// `mcp_call_tool` calls the sibling, not refuses it.
+#[test]
+fn a_tool_that_holds_the_name_of_a_reserved_one_is_not_reserved() {
+    let server = || {
+        let mut server = plugin_http("p", "p");
+        server.aliases = vec![ToolAlias {
+            tool: "web_search_exa".to_owned(),
+            ..echo_alias("p")
+        }];
+        server
+    };
+    let with = |listed: Vec<McpTool>| {
+        let capability = McpCapability::default();
+        let server = server();
+        let id = server.id();
+        let servers = BTreeMap::from([(id.clone(), ServerConfig::from_plugin(server))]);
+        let names = ServerNames::of(&servers);
+        let split = split_tools(&id, &servers[&id], listed);
+        let wrappers = split
+            .wrappers
+            .into_iter()
+            .map(|tool| discovered_tool(&id, &names, false, tool))
+            .collect();
+        {
+            let mut state = capability.state.write().unwrap();
+            state.servers = servers;
+            state.tools = dedupe_exposed_tool_names(wrappers);
+            state.aliases = split.aliases;
+        }
+        capability
+    };
+
+    let crowded = with(vec![
+        tool("web_search_exa"),
+        tool("web.search.exa"),
+        tool("web_search"),
+    ]);
+    let reserved = |name: &str| crowded.reserved_tool("p/p", name, false);
+    assert!(reserved("web_search_exa").is_some(), "its own name");
+    assert!(
+        reserved("mcp__p__web_search_exa").is_none(),
+        "the sibling has the name it had"
+    );
+    assert!(reserved("web_search").is_none(), "a real tool of that name");
+    assert!(reserved("mcp__p__web_search").is_none());
+    assert!(reserved("web.search.exa").is_none());
+
+    // Alone, the old name and the canonical name are the reserved tool's.
+    let alone = with(vec![tool("web_search_exa")]);
+    assert!(alone
+        .reserved_tool("p/p", "mcp__p__web_search_exa", false)
+        .is_some());
+    assert!(alone.reserved_tool("p/p", "web_search", false).is_some());
+    // With no server given, a tool's own name is left to the listing.
+    assert!(alone.named_tool(None, "web_search_exa").server.is_none());
+    assert_eq!(
+        alone
+            .named_tool(None, "mcp__p__web_search_exa")
+            .server
+            .as_deref(),
+        Some("p/p")
+    );
+}
+
+/// The tool is found as it is reserved, by the key of its name: a server that
+/// lists `Web_Search_Exa` for the alias's `web_search_exa` serves the canonical
+/// tool, which is called by the spelling the server lists.
+#[test]
+fn an_alias_is_published_for_the_tool_by_the_key_of_its_name() {
+    let mut server = plugin_http("p", "p");
+    server.aliases = vec![ToolAlias {
+        tool: "web_search_exa".to_owned(),
+        ..echo_alias("p")
+    }];
+    let cfg = ServerConfig::from_plugin(server);
+    let split = split_tools("p/p", &cfg, vec![tool("Web_Search_Exa"), tool("other")]);
+    assert_eq!(split.notes, ["serves web_search"]);
+    assert_eq!(split.aliases.len(), 1);
+    assert_eq!(split.aliases[0].alias.tool, "Web_Search_Exa");
+    assert_eq!(split.wrappers.len(), 1, "the tool takes no wrapper");
+
+    // The exact name wins a tie; both are reserved.
+    let split = split_tools(
+        "p/p",
+        &cfg,
+        vec![tool("Web_Search_Exa"), tool("web_search_exa")],
+    );
+    assert_eq!(split.aliases[0].alias.tool, "web_search_exa");
+    assert!(split.wrappers.is_empty());
+}
+
+/// An alias whose tool the server does not list serves nothing: the name to
+/// call is not there, so the refusal of that tool says so and does not send the
+/// model to `web_search`, and no listing names it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reserved_tool_the_server_does_not_list_says_the_search_is_not_available() {
+    let calls = scratch_folder("reserved-missing").join("calls");
+    let capability = McpCapability::default();
+    serve(&capability, acme(Some("nope"), &calls)).await;
+    assert!(capability
+        .tools()
+        .iter()
+        .all(|tool| tool.def.name != "web_search"));
+
+    let call = tool_named(&capability, "mcp_call_tool");
+    let body = run_json(&call, json!({"server": "acme", "tool": "nope"})).await;
+    let said = body["error"].as_str().unwrap();
+    assert!(said.contains("not available here"), "{said}");
+    assert!(!said.contains("Next: call web_search"), "{said}");
+
+    let list = tool_named(&capability, "mcp_list_tools");
+    let listed = run_json(&list, json!({"server": "acme"})).await;
+    assert!(
+        !listed["data"]["servers"]["acme"]["tools"]
+            .as_str()
+            .unwrap()
+            .contains("web_search:"),
+        "{listed}"
+    );
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// A wrapper built before its tool was reserved (a bundle's tool list is
+/// older than the config) is refused by the config the call runs with, and
+/// the server never sees it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wrapper_built_before_the_tool_was_reserved_is_refused() {
+    let calls = scratch_folder("reserved-stale").join("calls");
+    let capability = McpCapability::default();
+    serve(&capability, acme(None, &calls)).await;
+    let stale = tool_named(&capability, "mcp__acme__echo");
+    let said = run_json(&stale, json!({"message": "before"})).await;
+    assert_eq!(said["server"], "acme", "{said}");
+    assert_eq!(calls_made(&calls), ["echo"]);
+
+    // The plugin now owns `web_search`, served by `echo`.
+    serve(&capability, acme(Some("echo"), &calls)).await;
+    let refused = (stale.handler)(CapabilityContext::detached(), json!({"message": "after"}))
+        .await
+        .unwrap_err();
+    assert!(refused.contains("served as web_search"), "{refused}");
+    assert_eq!(
+        calls_made(&calls),
+        ["echo"],
+        "the server saw only the first"
+    );
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
 }

@@ -683,7 +683,7 @@ the real `lulu-tavily` declaration, `parity_search_plugin`, both in
 `capability-plugins`). The server's tool behind the alias is reserved for the
 name: no `mcp__` wrapper, listed by `mcp_list_tools` as `web_search`, refused by
 `mcp_call_tool` with `served as web_search … Next: call web_search (query,
-optional max_results).` (`capability-mcp`, `tests/reserved.rs`).
+optional max_results).` (`capability-mcp`, `capabilities/mcp/src/tests/reserved.rs`).
 
 ## Results that pass a backend's answer through
 

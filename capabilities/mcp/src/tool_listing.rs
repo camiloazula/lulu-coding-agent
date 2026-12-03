@@ -159,6 +159,7 @@ pub(super) fn server_tools(
     let mine: Vec<&DiscoveredTool> = advertised.iter().filter(|t| t.server == server).collect();
     let (mut named, mut via) = (Vec::new(), Vec::new());
     let mut input_schema = None;
+    let mut reserved_listed = Vec::new();
     for tool in listed
         .iter()
         .filter(|tool| only.is_none_or(|name| tool.name == name))
@@ -171,15 +172,19 @@ pub(super) fn server_tools(
             .iter()
             .find(|alias| !key.is_empty() && name_key(&alias.tool) == key)
         {
-            let canonical = alias.canonical;
-            let def = canonical.tool_def();
-            let mut line = format!("{}: {}", canonical.as_str(), one_line(&def.description));
-            if canonical.read_only() {
-                line.push_str(READ_ONLY_MARK);
-            }
-            named.push(line);
-            if only.is_some() {
-                input_schema = Some(def.parameters);
+            // Two tools of one key are one tool to call: one line.
+            if !reserved_listed.contains(&alias.canonical) {
+                reserved_listed.push(alias.canonical);
+                let canonical = alias.canonical;
+                let def = canonical.tool_def();
+                let mut line = format!("{}: {}", canonical.as_str(), one_line(&def.description));
+                if canonical.read_only() {
+                    line.push_str(READ_ONLY_MARK);
+                }
+                named.push(line);
+                if only.is_some() {
+                    input_schema = Some(def.parameters);
+                }
             }
             continue;
         }
@@ -614,5 +619,31 @@ mod tests {
             "{next}"
         );
         assert!(next.ends_with("`a` (1), `b` (2)."), "{next}");
+    }
+
+    /// Two tools whose names are one key are one tool to call: one line.
+    #[test]
+    fn two_tools_of_one_reserved_name_are_one_line() {
+        let alias = ToolAlias {
+            canonical: capabilities_core::CanonicalTool::WebSearch,
+            server: "p".to_owned(),
+            tool: "web_search_exa".to_owned(),
+            args: BTreeMap::new(),
+        };
+        let listed = [tool_named("Web_Search_Exa"), tool_named("web_search_exa")];
+        let out = server_tools("p/p", false, &listed, &[], &[alias], None);
+        assert_eq!(
+            out.tools.as_deref(),
+            Some("web_search: Search the web for information [read-only]")
+        );
+        assert_eq!(out.count, 1);
+        assert_eq!(out.via_mcp_call_tool, None);
+        // Not served (not published): the tool is listed as the server has it.
+        let out = server_tools("p/p", false, &listed, &[], &[], None);
+        assert_eq!(lines(out.via_mcp_call_tool.as_deref()).len(), 2);
+    }
+
+    fn tool_named(name: &str) -> McpTool {
+        McpTool::new(name.to_owned(), "Searches.", schema())
     }
 }
