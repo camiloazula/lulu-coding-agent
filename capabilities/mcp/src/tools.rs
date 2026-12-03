@@ -490,7 +490,7 @@ impl Capability for McpCapability {
                     value.push_str(" · ");
                     value.push_str(note);
                 }
-                Some(StatusRow::new(format!("mcp {}", server.id), value))
+                Some(StatusRow::new(format!("mcp {}", server.name), value))
             })
             .collect()
     }

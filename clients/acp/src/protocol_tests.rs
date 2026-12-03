@@ -6415,3 +6415,124 @@ async fn plugins_says_a_plugins_missing_key_under_it() {
     assert!(text.contains("### acp-keyed"), "{text}");
     assert!(text.contains("\nkey missing: Search API key\n"), "{text}");
 }
+
+/// A key a plugin's server is owed is named for the server as the transcript
+/// and `/status` name it: the plugin's main server (named like its plugin) by
+/// the plugin's name, another by `plugin/server`, and, when the user
+/// configured a server of the plugin's name, which keeps it, the plugin's main
+/// server by `plugin/plugin`. The option's id keeps the server's id: it is
+/// the key's account.
+#[tokio::test]
+async fn a_plugin_servers_key_option_is_named_for_the_server_as_the_model_sees_it() {
+    use agent::credentials::MemoryStore;
+    use agent::server_keys::KeyBook;
+    let keyed_plugin = |workspace: &Path| {
+        let dir = write_project_plugin(workspace, "acp-exa");
+        std::fs::write(
+            dir.join("mcp.json"),
+            r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+                "mcpServers":{"acp-exa":{"type":"stdio","command":"server"},
+                              "other":{"type":"stdio","command":"server"}}}"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
+        std::fs::write(
+            dir.join("dev.lulu/hooks.json"),
+            r#"{"protocol":1,"secrets":[
+                {"server":"acp-exa","env":"EXA_KEY","label":"Exa key"},
+                {"server":"other","env":"OTHER_KEY","label":"Other key"}]}"#,
+        )
+        .unwrap();
+    };
+    let names = |options: &[SessionConfigOption]| -> Vec<(String, String)> {
+        options
+            .iter()
+            .filter(|option| option.id.0.starts_with("key:mcp:acp-exa/"))
+            .map(|option| {
+                let value = serde_json::to_value(option).unwrap();
+                (
+                    option.id.0.to_string(),
+                    value["name"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    };
+    let pair = |id: &str, name: &str| (id.to_owned(), name.to_owned());
+
+    let (opened, _) = run("allow", Some("openai:alpha"), async move |cx, harness| {
+        harness
+            .state
+            .set_server_keys(KeyBook::new(Arc::new(MemoryStore::new())));
+        harness
+            .state
+            .set_workspace_dirs(vec![harness.dir.0.clone()]);
+        keyed_plugin(&harness.dir.0);
+        let session = {
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            cx.send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                .block_task()
+                .await?
+        };
+        Ok(session.config_options.unwrap_or_default())
+    })
+    .await;
+    assert_eq!(
+        names(&opened),
+        [
+            pair("key:mcp:acp-exa/acp-exa:EXA_KEY", "Exa key (acp-exa)"),
+            pair(
+                "key:mcp:acp-exa/other:OTHER_KEY",
+                "Other key (acp-exa/other)"
+            ),
+        ]
+    );
+
+    let mut cfg = config_with_a_keyed_server();
+    cfg.capabilities
+        .get_mut("mcp")
+        .unwrap()
+        .configurations
+        .insert(
+            "servers".to_string(),
+            serde_json::json!({"acp-exa": {"transport": "stdio", "command": "mine"}}),
+        );
+    let ((opened,), _) = run_with(
+        cfg,
+        "manual",
+        "allow",
+        Some("openai:alpha"),
+        async move |cx, harness| {
+            harness
+                .state
+                .set_server_keys(KeyBook::new(Arc::new(MemoryStore::new())));
+            harness
+                .state
+                .set_workspace_dirs(vec![harness.dir.0.clone()]);
+            keyed_plugin(&harness.dir.0);
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            let session = cx
+                .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                .block_task()
+                .await?;
+            Ok((session.config_options.unwrap_or_default(),))
+        },
+    )
+    .await;
+    assert_eq!(
+        names(&opened),
+        [
+            pair(
+                "key:mcp:acp-exa/acp-exa:EXA_KEY",
+                "Exa key (acp-exa/acp-exa)"
+            ),
+            pair(
+                "key:mcp:acp-exa/other:OTHER_KEY",
+                "Other key (acp-exa/other)"
+            ),
+        ]
+    );
+}

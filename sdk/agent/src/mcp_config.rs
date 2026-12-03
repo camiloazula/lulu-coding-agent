@@ -57,10 +57,23 @@ pub const DISCONNECT_DETAIL: &str = "Closes every session; the next MCP tool use
 /// What a not-loaded server's detail line says.
 pub const NOT_LOADED_DETAIL: &str = "Not loaded yet: reload MCP to start it.";
 
-/// The title of server `id`'s form.
+/// The title of the form of the server called `name` ([`server_name`]).
 #[must_use]
-pub fn form_title(id: &str) -> String {
-    format!("MCP server {id}")
+pub fn form_title(name: &str) -> String {
+    format!("MCP server {name}")
+}
+
+/// The name people read for server `id`, the name the model is shown and
+/// `/status` prints. `plugin` is the plugin that declared the server (`None`
+/// for one the user configured); the user's servers are those of `global_cfg`.
+/// A plugin's main server (`<plugin>/<plugin>`) goes by the plugin's name
+/// alone, unless the user configured a server of that name, which keeps it.
+///
+/// What is keyed by the server (its config entry, its key accounts, a test)
+/// keeps using the id: a name only labels.
+#[must_use]
+pub fn server_name(id: &str, plugin: Option<&str>, global_cfg: &Config) -> String {
+    capabilities_core::mcp_server_name(id, plugin, server_ids(global_cfg))
 }
 
 /// Save a change to the MCP configuration and flush it, so the reload that

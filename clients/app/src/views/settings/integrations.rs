@@ -723,21 +723,28 @@ impl SettingsSheet {
         // The servers plugins bundle that are owed a key are listed after the
         // configured ones, each a form of its keys.
         let declared = self.declared_keys(cx);
-        let plugin_servers: Vec<String> = declared
+        let plugin_servers: Vec<(String, String)> = declared
             .iter()
-            .filter(|server| server.plugin.is_some())
-            .map(|server| server.server.clone())
+            .filter_map(|server| Some((server.server.clone(), server.plugin.clone()?)))
             .collect();
         let mut list = Vec::new();
         let ids = mcp_config::server_ids(&global)
             .into_iter()
-            .chain(plugin_servers.iter().cloned());
-        for (at, id) in ids.enumerate() {
+            .map(|id| (id, None))
+            .chain(
+                plugin_servers
+                    .iter()
+                    .map(|(id, plugin)| (id.clone(), Some(plugin.as_str()))),
+            );
+        for (at, (id, plugin)) in ids.enumerate() {
             let state = mcp_config::server_state(
                 &id,
                 statuses.iter().find(|status| status.id == id),
                 &global,
             );
+            // The row says the name the transcript and `/status` say; the
+            // server it opens is still the id's.
+            let name = mcp_config::server_name(&id, plugin, &global);
             let here = open.as_deref() == Some(id.as_str());
             let target = id.clone();
             list.push(
@@ -752,7 +759,7 @@ impl SettingsSheet {
                     .cursor_pointer()
                     .hover(|row| row.bg(t.raised))
                     .bg(if here { t.raised } else { t.clear() })
-                    .aria_label(id.clone())
+                    .aria_label(name.clone())
                     .child(
                         div()
                             .w(px(12.))
@@ -772,7 +779,7 @@ impl SettingsSheet {
                                         div()
                                             .strong()
                                             .text_color(if state.failed { t.err } else { t.text })
-                                            .child(id.clone()),
+                                            .child(name.clone()),
                                     )
                                     // A server that failed is marked by its
                                     // name in `err` and the faulty glyph, not
@@ -782,7 +789,7 @@ impl SettingsSheet {
                                         div()
                                             .id(("mcp-server-faulty", at))
                                             .test_support()
-                                            .aria_label(format!("{id} failed"))
+                                            .aria_label(format!("{name} failed"))
                                             .flex_none()
                                             .child(Glyph::Faulty.element(t))
                                     })),
@@ -874,7 +881,10 @@ impl SettingsSheet {
                     .collect();
                 self.mcp_form(form, state, &mine, t, window, cx)
             }
-            None if open.as_ref().is_some_and(|id| plugin_servers.contains(id)) => {
+            None if open
+                .as_ref()
+                .is_some_and(|id| plugin_servers.iter().any(|(held, _)| held == id)) =>
+            {
                 let id = open.unwrap_or_default();
                 let state = mcp_config::server_state(
                     &id,
@@ -886,7 +896,12 @@ impl SettingsSheet {
                     .filter(|key| key.server == id)
                     .cloned()
                     .collect();
-                self.plugin_server_form(&id, state, &mine, t, window, cx)
+                let plugin = plugin_servers
+                    .iter()
+                    .find(|(held, _)| *held == id)
+                    .map(|(_, plugin)| plugin.as_str());
+                let name = mcp_config::server_name(&id, plugin, &global);
+                self.plugin_server_form(&name, state, &mine, t, window, cx)
             }
             None => v_flex()
                 .p(px(28.))
@@ -1020,12 +1035,13 @@ impl SettingsSheet {
             .into_any_element()
     }
 
-    /// The form of a server a plugin bundles: the plugin owns its command, so
-    /// the form is its status and the keys it is owed. Where to change the
-    /// rest is said under them.
+    /// The form of the server called `name` (a name people read, not its id)
+    /// that a plugin bundles: the plugin owns its command, so the form is its
+    /// status and the keys it is owed. Where to change
+    /// the rest is said under them.
     fn plugin_server_form(
         &mut self,
-        id: &str,
+        name: &str,
         state: ServerState,
         keys: &[agent::server_keys::KeyRow],
         t: &Tokens,
@@ -1045,7 +1061,7 @@ impl SettingsSheet {
             .gap(px(14.))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .child(kit::title(mcp_config::form_title(id), t))
+            .child(kit::title(mcp_config::form_title(name), t))
             .child(status)
             .child(v_flex().gap(px(12.)).children(key_fields))
             .child(kit::note(

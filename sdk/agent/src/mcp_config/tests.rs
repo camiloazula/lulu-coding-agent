@@ -690,3 +690,29 @@ fn the_configs_debug_masks_the_bearer_token() {
     assert!(shown.contains("bearer_token"), "{shown}");
     assert!(!shown.contains("coco_do_not_print"), "{shown}");
 }
+
+/// A plugin's main server reads as the plugin's name, a user's server of that
+/// name keeps it, and every other server reads as its id.
+#[test]
+fn a_server_reads_as_the_name_the_model_is_shown() {
+    let mut cfg = Config::default();
+    assert_eq!(
+        server_name("lulu-exa/lulu-exa", Some("lulu-exa"), &cfg),
+        "lulu-exa"
+    );
+    assert_eq!(
+        server_name("lulu-exa/other", Some("lulu-exa"), &cfg),
+        "lulu-exa/other"
+    );
+    assert_eq!(server_name("fs", None, &cfg), "fs");
+
+    with_servers_mut(&mut cfg, |servers| {
+        servers.insert("lulu-exa".to_string(), json!({"command": "x"}));
+    });
+    assert_eq!(
+        server_name("lulu-exa/lulu-exa", Some("lulu-exa"), &cfg),
+        "lulu-exa/lulu-exa",
+        "the user's server keeps the short name"
+    );
+    assert_eq!(server_name("lulu-exa", None, &cfg), "lulu-exa");
+}

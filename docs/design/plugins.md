@@ -178,7 +178,10 @@ plugin as their source in the existing sheets and in `/status`.
   that is valid and then fails to start, connect or complete the handshake is
   found out when it starts, in the background, so its failure is on the
   server's own row: `mcp_list_servers` and `/status` list each plugin server
-  with the plugin as its source and the error as its status. It never marks
+  by its name (above) with the plugin as its source and the error as its
+  status; the status carries the key beside the name
+  (`McpServerStatus::{id, name}`), and the key is what the credential store,
+  the config and a test of the server go by. It never marks
   the plugin as a whole. Servers start and stop with the plugin's switch and
   trust, through the existing rebuild; stopping one closes it within the
   two-second close timeout MCP gives every server. Every frontend that lists
@@ -1284,7 +1287,11 @@ a value the note `/status` prints (`key set: Tavily API key`, `key missing:
 key beside it (the app's boxes), the state alone (`KeyRow::state_words`: `Set`,
 `Missing`, `Optional: none set`). The rows sit under the plugin
 (`/plugins`, Settings › Plugins), under the server in Settings › Integrations ›
-MCP servers (`<plugin>/<server>`, the key; or the user's own name), and, for the plugin
+MCP servers (listed by the server's name, the one the model is shown and `/status`
+prints: a plugin's main server by the plugin's name, another by
+`<plugin>/<server>`, and a configured one by its own; what the page edits and
+the keys it holds stay the server's key, so the account is still
+`mcp:<plugin>/<server>:<VARIABLE>`), and, for the plugin
 that owns `web_search`, under it on Web search, where `ctrl+e` opens them in the
 terminal. A key a server cannot be called without and lacks is also said on the
 plugin's own row. Editing writes the credential store through one operation
@@ -1294,7 +1301,8 @@ refused, and the change applies to the server's next request, with no reload:
 a saved or forgotten key restarts the server to pick it up ([Secrets](#secrets)). A
 project plugin's key is set by the user like a global one; a project config
 never names a value. ACP never takes a key: each is a config option
-`key:<account>` of the session that says its state (`set` or `missing`), reads
+`key:<account>` of the session that says its state (`set` or `missing`) and is
+named for the key and the server's name (`Exa API key (lulu-exa)`), reads
 the keyring again on `check` and clears a kept key on `forget`, and names `lulu
 keys set "<account>"`, which reads the key hidden in a terminal; a value sent
 through an editor would sit in its protocol log and its own state first, so any

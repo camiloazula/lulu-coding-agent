@@ -297,7 +297,11 @@ impl AcpState {
             .description("Agent convention profile for instructions and skills".to_string()),
         );
 
-        options.extend(self.server_key_rows().iter().map(key_option));
+        let cfg = self.current_config();
+        options.extend(self.server_key_rows().iter().map(|row| {
+            let name = agent::mcp_config::server_name(&row.server, row.plugin.as_deref(), &cfg);
+            key_option(row, &name)
+        }));
         options
     }
 
@@ -1001,7 +1005,11 @@ fn option_ids(options: &[SessionConfigOption]) -> Vec<String> {
 /// select's last value and send it again), and in lulu's log at trace level,
 /// before lulu could refuse it; and an editor's picker offers no box to type
 /// one. The description says how to set it in a terminal instead.
-fn key_option(row: &agent::server_keys::KeyRow) -> SessionConfigOption {
+///
+/// The option is named for the key and the server it is owed by (`name`, the
+/// name the transcript and `/status` say); its id and its account keep the
+/// server's id.
+fn key_option(row: &agent::server_keys::KeyRow, name: &str) -> SessionConfigOption {
     use agent::server_keys::{set_in_terminal_words, CHECK_WORD, FORGET_WORD};
     let terminal = set_in_terminal_words(row);
     let description = match row.hint() {
@@ -1020,7 +1028,7 @@ fn key_option(row: &agent::server_keys::KeyRow) -> SessionConfigOption {
     }
     SessionConfigOption::select(
         row.id(),
-        format!("{} ({})", row.label(), row.server),
+        format!("{} ({name})", row.label()),
         row.state.word(),
         choices,
     )

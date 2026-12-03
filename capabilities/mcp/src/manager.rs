@@ -876,7 +876,14 @@ async fn close_entries(entries: Vec<ClientEntry>) {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpServerStatus {
+    /// The key the capability keeps the server under: the user's own name, or
+    /// `<plugin>/<server>`. Everything keyed by the server (its key accounts,
+    /// its config entry, a test) uses this.
     pub id: String,
+    /// What the model is shown and people read: the name
+    /// [`names::ServerNames`] gives the server, a plugin's main server going by
+    /// the plugin's name alone.
+    pub name: String,
     pub transport: &'static str,
     pub trusted: bool,
     pub connected: bool,
@@ -951,11 +958,13 @@ impl McpCapability {
     pub fn server_statuses(&self) -> Vec<McpServerStatus> {
         let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
         let connected = self.manager.connection_snapshot();
+        let names = super::names::ServerNames::of(&state.servers);
         state
             .servers
             .iter()
             .map(|(id, cfg)| McpServerStatus {
                 id: id.clone(),
+                name: names.name_of(id).to_owned(),
                 transport: cfg.transport_name(),
                 trusted: cfg.trusted(),
                 source: cfg.plugin().map(str::to_owned),

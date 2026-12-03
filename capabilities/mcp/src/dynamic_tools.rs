@@ -161,28 +161,7 @@ pub(super) fn dedupe_exposed_tool_names(mut tools: Vec<DiscoveredTool>) -> Vec<D
     tools
 }
 
-/// `raw` as a part of a tool's name: ASCII letters, digits, `-` and `_`, every
-/// other character a `_`, and a run of `_` (written or made) one `_`, so no
-/// part holds the `__` that separates the parts.
+/// `raw` as a part of a tool's name ([`capabilities_core::tool_name_part`]).
 pub(super) fn sanitize_name(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut last_was_underscore = false;
-    for ch in raw.chars() {
-        let next = if ch.is_ascii_alphanumeric() || ch == '-' {
-            last_was_underscore = false;
-            ch
-        } else if last_was_underscore {
-            continue;
-        } else {
-            last_was_underscore = true;
-            '_'
-        };
-        out.push(next);
-    }
-    let trimmed = out.trim_matches('_');
-    if trimmed.is_empty() {
-        "unnamed".to_string()
-    } else {
-        trimmed.chars().take(MAX_TOOL_NAME_LEN).collect()
-    }
+    capabilities_core::tool_name_part(raw)
 }
