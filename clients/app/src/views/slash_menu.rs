@@ -238,7 +238,11 @@ impl Workspace {
 }
 
 /// The list over the composer, while it is up.
-pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+pub(super) fn render(
+    ws: &Workspace,
+    window: &Window,
+    cx: &mut Context<Workspace>,
+) -> Option<AnyElement> {
     let menu = ws
         .composer
         .slash
@@ -251,7 +255,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
         .enumerate()
         .map(|(at, row)| row_of(row, at, at == menu.focus, &t, cx))
         .collect();
-    composer_list::over_composer(ws, "slash-menu", &menu.scroll, menu.focus, rows, &t)
+    composer_list::over_composer(ws, "slash-menu", &menu.scroll, menu.focus, rows, window, &t)
 }
 
 /// One row: the name with the typed letters marked, what it does in `muted`

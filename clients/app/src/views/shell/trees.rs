@@ -20,7 +20,7 @@ use std::sync::Arc;
 use gpui_kit::{Context, Window};
 
 use super::closing::{Ask, Closing};
-use super::{Shell, Starting};
+use super::Shell;
 use crate::fleet::{Fleet, Started};
 
 /// Where an agent starts for a session of a workspace.
@@ -228,9 +228,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let key = crate::directory::resolve(&path);
-        let marker = Starting::NewTree(key.clone(), self.closes_of(&key));
-        self.start(path, marker, None, Place::New, window, cx);
+        self.begin_tree_session(path, None, window, cx);
     }
 
     /// `⌥⌘N`: in the workspace of the session in front, else the first.

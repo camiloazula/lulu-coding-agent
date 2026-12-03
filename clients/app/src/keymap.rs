@@ -398,7 +398,7 @@ pub const BINDINGS: &[Binding] = &[
         Composer,
         "tab",
         "Starters",
-        "In an empty session: to Pick up and the starters; ↑↓ ←→ move, enter runs one, esc or tab returns",
+        "In an empty session: to the suggestion under the composer; enter runs it, esc or tab returns",
     ),
     Binding::new(
         Composer,
@@ -785,6 +785,14 @@ pub fn bind(cx: &mut App) {
         "cmd-enter",
         Do(Act::Commit),
         Some(&in_commit),
+    )]);
+    // `⇥` on a chip of the welcome (`views/empty.rs`) is the chips' own, back
+    // to the composer: the window's tab stop, which would go on to whatever
+    // follows them, is taken away there.
+    cx.bind_keys([KeyBinding::new(
+        "tab",
+        gpui_kit::Unbind("root::Tab".into()),
+        Some("Starters"),
     )]);
     // `⇧⇥` in the sidebar goes back along its rows (a key handler of theirs, or
     // the window's tab stops): the window's Cycle mode, bound beneath it, is

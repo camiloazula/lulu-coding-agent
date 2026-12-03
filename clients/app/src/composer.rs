@@ -92,6 +92,14 @@ pub fn refusal(error: &ImageLoadError) -> String {
     }
 }
 
+/// What a composer hands to another along with its text: the images and the
+/// long pastes the chips in that text stand for, under the numbers they have.
+#[derive(Clone, Default)]
+pub struct Carried {
+    images: Vec<Attached>,
+    pastes: HashMap<usize, PastedText>,
+}
+
 /// The composer's held things.
 #[derive(Default)]
 pub struct Held {
@@ -226,12 +234,42 @@ impl Held {
         }
     }
 
+    /// What the chips in `text` stand for, to put in another composer.
+    pub fn carried(&self, text: &str) -> Carried {
+        Carried {
+            images: self.images_in(text).into_iter().cloned().collect(),
+            pastes: self
+                .pastes_in(text)
+                .into_iter()
+                .filter_map(|card| Some((card.id, self.pastes.get(&card.id)?.clone())))
+                .collect(),
+        }
+    }
+
+    /// Put what another composer carried under its chips, numbers kept so the
+    /// chips in the text stay held; the numbers this one gives out next
+    /// start above them.
+    pub fn restore_carried(&mut self, carried: Carried) {
+        self.restore(carried.images);
+        self.restore_pastes(carried.pastes);
+    }
+
     /// Put attachments taken back from a queued message under their chips.
     pub fn restore(&mut self, attached: Vec<Attached>) {
         for attached in attached {
+            self.next_id = self.next_id.max(attached.id);
             if !self.images.iter().any(|held| held.id == attached.id) {
                 self.images.push(attached);
             }
+        }
+    }
+
+    /// Put long pastes carried from another composer behind their chips, as
+    /// [`Self::restore`] does images.
+    pub fn restore_pastes(&mut self, pastes: HashMap<usize, PastedText>) {
+        for (id, paste) in pastes {
+            self.next_id = self.next_id.max(id);
+            self.pastes.insert(id, paste);
         }
     }
 
@@ -497,6 +535,44 @@ mod tests {
         held.restore(sent.attached);
         assert_eq!(held.images_in(&sent.shown).len(), 1, "once, not twice");
         assert_eq!(held.submit(&sent.shown).unwrap().images.len(), 1);
+    }
+
+    #[test]
+    fn what_the_chips_stand_for_can_be_carried_to_another_composer() {
+        let mut left = Held::default();
+        let image = left.attach_image("a.png", PNG.to_vec()).unwrap();
+        let body = long(5);
+        let paste = left.hold_paste(&body).unwrap();
+        // An image whose chip was edited out of the text stays behind.
+        left.attach_image("b.png", PNG.to_vec()).unwrap();
+        let text = format!("look {image} and {paste}");
+        let carried = left.carried(&text);
+
+        // The other composer already holds a paste of its own: the numbers
+        // it gives out next start above the carried ones.
+        let mut right = Held::default();
+        right.restore_carried(carried);
+        assert!(right.holds(Chip::Image(1), &image), "the image is held");
+        assert!(right.holds(Chip::Paste(2), &paste), "so is the paste");
+        assert_eq!(right.images_in(&text).len(), 1);
+        assert_eq!(right.pastes_in(&text).len(), 1);
+        assert!(
+            right.images_in("[Image #3]").is_empty(),
+            "only what the text names is carried"
+        );
+        assert_eq!(right.expand(&text), format!("look {image} and {body}"));
+        assert!(
+            right.looks(&text).contains(&Look::ImageChip),
+            "the chips are coloured"
+        );
+        assert_eq!(
+            right.attach_image("c.png", PNG.to_vec()).unwrap(),
+            "[Image #3]",
+            "a new chip does not repeat a carried one"
+        );
+        let sent = right.submit(&text).unwrap();
+        assert_eq!(sent.images.len(), 1, "the image reaches the model");
+        assert_eq!(sent.text, format!("look {image} and {body}"));
     }
 
     #[test]

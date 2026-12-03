@@ -175,7 +175,11 @@ fn position_of(done: &Completion) -> Position {
 }
 
 /// The list over the composer, while it is up.
-pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+pub(super) fn render(
+    ws: &Workspace,
+    window: &Window,
+    cx: &mut Context<Workspace>,
+) -> Option<AnyElement> {
     if !ws.files_open() {
         return None;
     }
@@ -188,7 +192,15 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
         .enumerate()
         .map(|(at, pick)| row(pick, at, at == focus, &t, cx))
         .collect();
-    composer_list::over_composer(ws, "files", &ws.composer.files_scroll, focus, rows, &t)
+    composer_list::over_composer(
+        ws,
+        "files",
+        &ws.composer.files_scroll,
+        focus,
+        rows,
+        window,
+        &t,
+    )
 }
 
 /// One row: a folder's or a file's icon, then the path in mono, the folder it

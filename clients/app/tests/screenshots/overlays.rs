@@ -235,15 +235,22 @@ fn overlays_stay_in_the_window(
     cx.update_window(handle, |_, window, cx| window.press("escape", cx))
         .unwrap();
 
-    // The meter's card hangs over the meter, inside the window; `esc` closes it.
+    // The meter's card hangs over (or under) the meter, inside the window; `esc` closes it.
     cx.update_window(handle, |_, window, cx| {
         window.click("meter", cx);
+        // Twice: the card hangs from where the meter was last drawn, which
+        // after the window's resize is where the first frame puts it.
+        window.render_frame(cx);
         window.render_frame(cx);
         let card = window.find("meter-card").bounds();
-        let meter = window.find("meter").bounds();
-        assert!(card.bottom() <= meter.top(), "the card: over the meter");
+        // Inside the window, over the meter or under it: the composer is in
+        // the middle of the column (§9.16), and in a window this short neither
+        // side has the room for the whole card, so it is placed where the
+        // window's edge leaves it (`anchored`'s own fit).
         assert!(
-            card.left().as_f32() >= 0. && card.top().as_f32() >= 0.,
+            card.left().as_f32() >= 0.
+                && card.top().as_f32() >= 0.
+                && card.bottom().as_f32() <= window.viewport_size().height.as_f32(),
             "the card: inside the window"
         );
         window.press("escape", cx);
@@ -255,8 +262,8 @@ fn overlays_stay_in_the_window(
     })
     .unwrap();
 
-    // The `@` list: over the composer and inside the window, a short window
-    // leaving it less room.
+    // The `@` list: over (or under) the composer and inside the window, a short
+    // window leaving it less room.
     cx.update_window(handle, |_, window, cx| {
         window.input("where is the picker drawn? @", cx);
     })
@@ -267,7 +274,17 @@ fn overlays_stay_in_the_window(
         let composer = window.find("composer").bounds();
         let what = what("the @ list");
         assert!(list.top().as_f32() >= 0., "{what}: inside the window");
-        assert!(list.bottom() <= composer.top(), "{what}: over the composer");
+        assert!(
+            list.bottom().as_f32() <= window.viewport_size().height.as_f32(),
+            "{what}: inside the window"
+        );
+        // The composer is in the middle of the column (the welcome, §9.16): the
+        // list rises over it, or, where there is more room under it, drops
+        // under it. It never covers the composer.
+        assert!(
+            list.bottom() <= composer.top() || list.top() >= composer.bottom(),
+            "{what}: over or under the composer"
+        );
     })
     .unwrap();
 }

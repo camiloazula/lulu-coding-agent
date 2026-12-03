@@ -20,7 +20,7 @@ use super::Workspace;
 use crate::keymap::{Context as KeyContext, BINDINGS, POPOVER_LETTERS};
 use crate::popover::{Answer, Kind, Row, Sheet};
 use crate::popovers;
-use crate::theme::{space, tokens, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
 
 /// A popover's width.
 const WIDTH: f32 = 540.;
@@ -400,11 +400,12 @@ fn menu_fact(which: Which) -> Option<&'static [&'static str]> {
         Which::Effort => Some(&["fact-reasoning", "fact-model"]),
         Which::Profile => Some(&["fact-profile", "fact-mode"]),
         Which::Add => Some(&[add_menu::BUTTON]),
+        Which::Workspace => Some(&[super::setup::FACT]),
         Which::Status | Which::Clear => None,
     }
 }
 
-/// How far above its fact a menu opens.
+/// How far from its fact a menu opens.
 const MENU_GAP: f32 = 6.;
 /// The most a menu's list shows before it scrolls.
 const MENU_LIST_HEIGHT: f32 = 320.;
@@ -419,6 +420,7 @@ const fn menu_width(which: Which) -> f32 {
     match which {
         Which::Model => 320.,
         Which::Add => 260.,
+        Which::Workspace => 300.,
         Which::Provider => 240.,
         _ => 220.,
     }
@@ -470,30 +472,8 @@ fn menu(
         &t,
         cx,
     );
-    // Over its fact, its left edge on the fact's; with none drawn, over the
-    // tray's left. The Add menu's `+` is inside the composer's box, so the
-    // menu stands over the box, not over the `+`, and never covers its edge.
-    let drawn = ws.composer.fact_bounds.borrow();
-    let over = match which {
-        Which::Add => drawn.get(add_menu::COMPOSER_BOX).copied(),
-        _ => None,
-    };
-    let at = fact.and_then(|fact| drawn.get(fact).copied()).map_or_else(
-        || point(px(MARGIN), window.viewport_size().height - px(MARGIN + 40.)),
-        |bounds| {
-            let top = over.map_or(bounds.top(), |over| over.top());
-            point(bounds.left(), top - px(MENU_GAP))
-        },
-    );
-    drop(drawn);
-    // The list scrolls where the window is shorter than it: the search
-    // field and the menu's padding come off the room above the fact.
-    let search = if sheet.filterable() {
-        space::row(t.size) + 10.
-    } else {
-        0.
-    };
-    let room = (at.y.as_f32() - MARGIN - search - 10.).max(space::row(t.size));
+    let hang = hang(ws, open, fact, window, &t);
+    let (at, side, room) = (hang.at, hang.side, hang.room);
     let sheet_el = panel("popover", menu_width(which), &t)
         .test_support()
         .track_focus(&open.focus)
@@ -546,16 +526,143 @@ fn menu(
     let menu = deferred(
         anchored()
             .position(at)
-            .anchor(gpui_kit::Anchor::BottomLeft)
+            .anchor(side.anchor(gpui_kit::Anchor::BottomLeft))
             .child(sheet_el),
     )
     .with_priority(1);
-    let submenu = open.sub.as_ref().and_then(|sub| submenu(ws, sub, &t, cx));
+    let submenu = open.sub.as_ref().and_then(|sub| {
+        submenu(
+            ws,
+            sub,
+            side,
+            window.viewport_size().height.as_f32(),
+            &t,
+            cx,
+        )
+    });
     div()
         .absolute()
         .child(menu)
         .children(submenu)
         .into_any_element()
+}
+
+/// Which side of what it hangs from a menu opens on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Side {
+    /// Over it, rising: the tray's menus, with the conversation above.
+    Above,
+    /// Under it, dropping.
+    Below,
+}
+
+impl Side {
+    /// The side of the room there is to open on: above when what is wanted
+    /// fits there or there is no less room than below, else below. `above` and
+    /// `below` are the room each side leaves, `wanted` what the menu is tall
+    /// when whole.
+    pub(super) fn of(above: f32, below: f32, wanted: f32) -> Self {
+        if above >= wanted || above >= below {
+            Self::Above
+        } else {
+            Self::Below
+        }
+    }
+
+    /// `above`'s anchor, the corner of a menu that sits on its point, turned
+    /// to the corner a menu dropping from it sits on.
+    pub(super) fn anchor(self, above: gpui_kit::Anchor) -> gpui_kit::Anchor {
+        match (self, above) {
+            (Self::Above, anchor) => anchor,
+            (Self::Below, gpui_kit::Anchor::BottomLeft) => gpui_kit::Anchor::TopLeft,
+            (Self::Below, gpui_kit::Anchor::BottomRight) => gpui_kit::Anchor::TopRight,
+            (Self::Below, anchor) => anchor,
+        }
+    }
+}
+
+/// Where a menu hangs: the point its corner sits on, the side of it it
+/// opens on, and how tall its list may be there before it scrolls.
+struct Hang {
+    at: gpui_kit::Point<gpui_kit::Pixels>,
+    side: Side,
+    room: f32,
+}
+
+/// The height the menu's rows come to when whole, to the cap: a list whose
+/// length is not known yet (the model list, still loading) is taken as tall as
+/// it gets, so the menu does not change sides as it fills.
+fn natural_height(sheet: &Sheet, t: &Tokens) -> f32 {
+    if sheet.filterable() {
+        return MENU_LIST_HEIGHT;
+    }
+    let rows = sheet.visible();
+    let headed = rows.iter().all(|row| row.group.is_some());
+    let row = space::row(t.size) + 1.;
+    let mut total = 0.;
+    let mut group = None;
+    for one in &rows {
+        if one.group.as_deref() != group {
+            group = one.group.as_deref();
+            if total > 0. {
+                total += 10.;
+            }
+            if headed && group.is_some() {
+                total += 22.;
+            }
+        }
+        total += row;
+    }
+    total.min(MENU_LIST_HEIGHT)
+}
+
+/// Where `open`'s menu hangs, from its fact, its left edge on the fact's; with
+/// none drawn, over the tray's left. The Add menu's `+` is inside the
+/// composer's box, so the menu stands over (or under) the box, not the `+`,
+/// and never covers its edge. It opens above unless that would cut it and
+/// there is more room below: the composer is not always at the bottom of the
+/// window (`app.md` §9.16).
+fn hang(
+    ws: &Workspace,
+    open: &Open,
+    fact: Option<&'static str>,
+    window: &Window,
+    t: &Tokens,
+) -> Hang {
+    let drawn = ws.composer.fact_bounds.borrow();
+    let over = match open.which {
+        Which::Add => drawn.get(add_menu::COMPOSER_BOX).copied(),
+        _ => None,
+    };
+    let found = fact.and_then(|fact| drawn.get(fact).copied());
+    drop(drawn);
+    let height = window.viewport_size().height.as_f32();
+    let (left, top, bottom) = if let Some(bounds) = found {
+        let edge = over.unwrap_or(bounds);
+        (bounds.left(), edge.top().as_f32(), edge.bottom().as_f32())
+    } else {
+        let top = height - MARGIN - 40.;
+        (px(MARGIN), top + MENU_GAP, top + MENU_GAP)
+    };
+    // The list scrolls where the window is shorter than it: the search field
+    // and the menu's padding come off the room.
+    let search = if open.sheet.filterable() {
+        space::row(t.size) + 10.
+    } else {
+        0.
+    };
+    let above = top - MENU_GAP - MARGIN - search - 10.;
+    let below = height - bottom - MENU_GAP - MARGIN - search - 10.;
+    let side = Side::of(above, below, natural_height(&open.sheet, t));
+    let (y, room) = match side {
+        Side::Above => (top - MENU_GAP, above),
+        Side::Below => (bottom + MENU_GAP, below),
+    };
+    Hang {
+        at: point(left, px(y)),
+        side,
+        room: room.max(space::row(t.size)),
+    }
 }
 
 /// A menu's sheet: `surface`, a `line` border, 8 px radius and a shadow, the
@@ -664,6 +771,8 @@ fn rows(
 fn submenu(
     ws: &Workspace,
     sub: &add_menu::Sub,
+    side: Side,
+    window_height: f32,
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> Option<AnyElement> {
@@ -673,11 +782,20 @@ fn submenu(
         .borrow()
         .get(sub.kind.row())
         .copied()?;
-    let at = point(
-        row.right() + px(MENU_INSET + MENU_GAP),
-        row.bottom() + px(MENU_INSET),
-    );
-    let room = (at.y.as_f32() - MARGIN - 10.).max(space::row(t.size));
+    let x = row.right() + px(MENU_INSET + MENU_GAP);
+    // Its bottom on the row's where the menu rises, its top on the row's
+    // where the menu drops.
+    let (at, room) = match side {
+        Side::Above => {
+            let at = point(x, row.bottom() + px(MENU_INSET));
+            (at, at.y.as_f32() - MARGIN - 10.)
+        }
+        Side::Below => {
+            let at = point(x, row.top() - px(MENU_INSET));
+            (at, window_height - at.y.as_f32() - MARGIN - 10.)
+        }
+    };
+    let room = room.max(space::row(t.size));
     let children = rows(
         List::Sub(sub.kind),
         &sub.sheet,
@@ -719,7 +837,7 @@ fn submenu(
         deferred(
             anchored()
                 .position(at)
-                .anchor(gpui_kit::Anchor::BottomLeft)
+                .anchor(side.anchor(gpui_kit::Anchor::BottomLeft))
                 .child(el),
         )
         .with_priority(2)
@@ -819,6 +937,7 @@ fn menu_item(
         List::Sub(_) => None,
     };
     let add = which == Some(Which::Add);
+    let workspace = which == Some(Which::Workspace);
     // The Add menu and its submenu show one highlight, the focus, which the
     // pointer moves; the other menus also light the row under the pointer.
     let follows_pointer = add || matches!(list, List::Sub(_));
@@ -950,6 +1069,21 @@ fn menu_item(
                     )
                 }),
         )
+        // The workspace menu: the branch in mono, then the tick's place, kept
+        // by the rows that have none so the branches line up.
+        .when(workspace && !row.value.is_empty(), |el| {
+            let branch = row.id != popovers::OPEN_FOLDER;
+            el.child(
+                div()
+                    .flex_none()
+                    .when(branch, |el| el.code(Slot::Meta, &t, mono(cx)))
+                    .text_color(t.hint)
+                    .child(row.value.clone()),
+            )
+        })
+        .when(workspace && !chosen, |el| {
+            el.child(div().flex_none().w(px(14.)).h(px(14.)))
+        })
         .when(chosen && !toggle, |el| {
             el.child(crate::icons::Chrome::Checked.painted(t.accent))
         })
@@ -966,4 +1100,30 @@ fn menu_item(
             el.child(crate::icons::Glyph::Folded.icon(&t))
         })
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_menu_opens_above_unless_that_cuts_it_and_there_is_more_room_below() {
+        // Room for it above: above, whatever is below.
+        assert_eq!(Side::of(400., 600., 300.), Side::Above);
+        // Cut above, more room below: below.
+        assert_eq!(Side::of(150., 400., 300.), Side::Below);
+        // Cut on both sides: where there is more room (it scrolls there).
+        assert_eq!(Side::of(150., 100., 300.), Side::Above);
+        assert_eq!(Side::of(100., 150., 300.), Side::Below);
+        // The tray at the bottom of a window: nothing below, always above.
+        assert_eq!(Side::of(80., 0., 300.), Side::Above);
+    }
+
+    #[test]
+    fn a_menu_dropping_sits_on_its_point_by_its_top_corner() {
+        use gpui_kit::Anchor;
+        assert_eq!(Side::Above.anchor(Anchor::BottomLeft), Anchor::BottomLeft);
+        assert_eq!(Side::Below.anchor(Anchor::BottomLeft), Anchor::TopLeft);
+        assert_eq!(Side::Below.anchor(Anchor::BottomRight), Anchor::TopRight);
+    }
 }

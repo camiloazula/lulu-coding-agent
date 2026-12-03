@@ -199,8 +199,6 @@ pub enum Chrome {
     Copy,
     /// A pasted text's thumbnail.
     File,
-    /// Pick up a session.
-    Resume,
     /// A starter.
     Begin,
     /// The send button's arrow.
@@ -273,7 +271,7 @@ pub enum Chrome {
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 48] = [
+    pub const ALL: [Self; 47] = [
         Self::Search,
         Self::Add,
         Self::Sidebar,
@@ -287,7 +285,6 @@ impl Chrome {
         Self::OpenInEditor,
         Self::Copy,
         Self::File,
-        Self::Resume,
         Self::Begin,
         Self::Send,
         Self::Stop,
@@ -339,7 +336,6 @@ impl Chrome {
             Self::OpenInEditor => IconName::ExternalLink,
             Self::Copy => IconName::Copy,
             Self::File => IconName::File,
-            Self::Resume => IconName::Play,
             Self::Begin => IconName::ArrowRight,
             Self::Send => IconName::ArrowUp,
             Self::Stop => IconName::Square,

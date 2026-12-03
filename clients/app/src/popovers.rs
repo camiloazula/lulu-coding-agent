@@ -254,6 +254,43 @@ pub const PLUGINS_LINK: &str = "manage-plugins";
 /// The Plugins submenu's row when no plugin is found.
 pub const NO_PLUGINS: &str = "no-plugins";
 
+/// The id of a workspace's row in the workspace menu: this, then its folder.
+pub const WORKSPACE: &str = "workspace:";
+
+/// The id of the workspace menu's way to open a folder.
+pub const OPEN_FOLDER: &str = "open-folder";
+
+/// The folder of the workspace a row of the workspace menu is: a row is
+/// addressed by it, not by its place in a list that changes.
+#[must_use]
+pub fn workspace_of(id: &str) -> Option<&str> {
+    id.strip_prefix(WORKSPACE)
+}
+
+/// The welcome's workspace menu: each workspace open in the sidebar with its
+/// branch on the right (`rows` are name, folder and branch), the one the
+/// session is in chosen, and under a rule Open folder… with its key.
+pub fn workspaces(rows: &[(String, String, Option<String>)], at: Option<usize>) -> Sheet {
+    let mut list: Vec<Row> = rows
+        .iter()
+        .enumerate()
+        .map(|(place, (name, folder, branch))| {
+            Row::choice(&format!("{WORKSPACE}{folder}"), name, Some(place) == at)
+                .describe(folder)
+                .value(branch.as_deref().unwrap_or_default())
+        })
+        .collect();
+    let key = crate::keymap::for_act(crate::keymap::Act::OpenWorkspace)
+        .map(crate::keymap::Binding::label)
+        .unwrap_or_default();
+    list.push(
+        Row::choice(OPEN_FOLDER, "Open folder…", false)
+            .value(&key)
+            .in_group(OPEN_FOLDER),
+    );
+    Sheet::new("Workspace", Scope::Saved, Filter::None, list)
+}
+
 /// The composer's Add menu: files or photos (with their key), a folder, the
 /// slash commands, and the skills and the plugins, each a submenu.
 pub fn add() -> Sheet {
@@ -732,5 +769,31 @@ mod tests {
         assert_eq!(sheet.visible().len(), 3);
         sheet.type_char('a');
         assert_eq!(sheet.focused().unwrap().id, "auto");
+    }
+
+    #[test]
+    fn the_workspace_menu_lists_each_workspace_with_its_branch_and_a_way_to_open_one() {
+        let rows = [
+            (
+                "lulu".to_string(),
+                "/w/lulu".to_string(),
+                Some("main".to_string()),
+            ),
+            ("coco".to_string(), "/w/coco".to_string(), None),
+        ];
+        let sheet = workspaces(&rows, Some(1));
+        let all = sheet.rows();
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[0].value, "main", "the branch is on the right");
+        assert_eq!(all[1].value, "", "none outside a repository, not `in use`");
+        assert_eq!(all[1].kind, Kind::Choice { chosen: true });
+        assert_eq!(all[0].kind, Kind::Choice { chosen: false });
+        assert_eq!(all[2].id, OPEN_FOLDER);
+        assert_eq!(all[2].label, "Open folder…");
+        assert_eq!(all[2].value, "⌘O");
+        assert_ne!(all[2].group, all[0].group, "a rule above it");
+        assert_eq!(workspace_of(&all[1].id), Some("/w/coco"));
+        assert_eq!(workspace_of(OPEN_FOLDER), None);
+        assert_eq!(sheet.focused().unwrap().id, all[1].id, "on the one in use");
     }
 }

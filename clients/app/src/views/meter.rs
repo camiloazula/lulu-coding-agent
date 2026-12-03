@@ -19,6 +19,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
+use super::popover::Side;
 use super::{settings, Link, Workspace};
 use crate::icons::Chrome;
 use crate::meter::Card;
@@ -27,8 +28,14 @@ use crate::theme::{space, tokens, Slot, Tokens, Type as _};
 
 /// The card's width.
 pub(super) const WIDTH: f32 = 300.;
-/// How far above the meter it opens.
+/// How far above the meter it opens (under it, where the composer is not at
+/// the bottom of the window and there is no room above).
 const GAP: f32 = 6.;
+/// About how tall the card is, to tell which side of the meter has room for it:
+/// above, as always, unless that would cut it and there is more room under.
+const TALL: f32 = 200.;
+/// The room the card keeps from the window's edges.
+const MARGIN: f32 = 8.;
 /// The card's inset, its parts' and the rule's.
 const INSET: f32 = 14.;
 /// The footer row's inset from the card's edges, a menu's padding, so its
@@ -174,7 +181,11 @@ impl Workspace {
 }
 
 /// The card, while it is open.
-pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+pub(super) fn render(
+    ws: &Workspace,
+    window: &Window,
+    cx: &mut Context<Workspace>,
+) -> Option<AnyElement> {
     if !ws.meter_card_open() {
         return None;
     }
@@ -214,11 +225,18 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
             ws.composer.meter_shut_by_press = meter.contains(&event.position);
             ws.close_meter_card(cx);
         }));
+    let above = meter.top().as_f32() - GAP - MARGIN;
+    let below = window.viewport_size().height.as_f32() - meter.bottom().as_f32() - GAP - MARGIN;
+    let side = Side::of(above, below, TALL);
+    let y = match side {
+        Side::Above => meter.top() - px(GAP),
+        Side::Below => meter.bottom() + px(GAP),
+    };
     Some(
         deferred(
             anchored()
-                .position(point(meter.right(), meter.top() - px(GAP)))
-                .anchor(gpui_kit::Anchor::BottomRight)
+                .position(point(meter.right(), y))
+                .anchor(side.anchor(gpui_kit::Anchor::BottomRight))
                 .child(panel),
         )
         .with_priority(1)

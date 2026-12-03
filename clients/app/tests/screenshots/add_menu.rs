@@ -432,7 +432,9 @@ fn rows_keys_and_closing(mut cx: HeadlessAppContext) {
     assert_eq!(off(&mut cx), 0, "and on");
 
     // A press outside closes both.
-    click(&mut cx, handle, "tray");
+    // (On the rule between the provider and the model: the middle of the tray
+    // is a fact now that the composer is 760 px wide.)
+    click(&mut cx, handle, "fact-divider");
     assert!(!open(&mut cx, &ws), "a press outside closes it");
     assert_eq!(submenu(&mut cx, handle, &ws), None);
     assert!(typing(&mut cx));

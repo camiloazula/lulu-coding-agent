@@ -625,7 +625,7 @@ impl Workspace {
 
     /// Ask the window this session is one of to do `act`, once this update is
     /// over (it updates the sessions, this one among them).
-    fn ask_shell(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn ask_shell(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         let Some(shell) = self.shell.as_ref().and_then(WeakEntity::upgrade) else {
             self.unavailable(&act.name(), cx);
             return;

@@ -1,26 +1,46 @@
-//! The empty session (`app.md` §9.16): no mark, no version, no tagline, no
-//! path. The centre column has its usual layout (`views/mod.rs` builds it for
-//! every state): the composer and its tray at the bottom, where they stay
-//! when the first message goes. This is the room above them: in the middle,
-//! **Pick up**, the last session of the workspace as one chip, and **Or begin
-//! with**, up to three things to ask that the workspace suggests as chips,
-//! wrapping within 760 px; one click sends them, and the keyboard reaches
-//! them with `tab` from the composer.
+//! The welcome, the empty session (`app.md` §9.16): no mark, no version, no
+//! tagline, no path. While the session is drawn empty the centre column holds
+//! one block, in the middle of it and a little above (the composer is at the
+//! bottom in every other state): the **setup row** (where the session begins:
+//! its workspace, its branch and a worktree, [`super::setup`]), the composer
+//! with its tray, and under it the **chip**, when the last session changed
+//! files: one click asks for them to be reviewed, and the keyboard reaches it
+//! with `tab` from the composer. The first message ends it: the transcript takes the column and
+//! the composer goes to the bottom.
 
 use gpui_kit::component::{h_flex, v_flex, Icon};
 use gpui_kit::{
-    div, px, AnyElement, Context, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window,
+    div, px, Context, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use super::Workspace;
+use super::{composer, setup, Workspace, COLUMN_MARGIN};
 use crate::icons::{Chrome, Glyph};
-use crate::starters::Starter;
-use crate::theme::{mono, tokens, Slot, Tokens, Type as _};
+use crate::neurons::At;
+use crate::theme::{tokens, Slot, Tokens, Type as _};
 
-/// How wide the centred stack gets.
+/// How wide the block's composer gets.
 pub(super) const WIDTH: f32 = 760.;
+
+/// How far the block sits above the middle of the column, which a block
+/// that is centred would look below.
+const LIFT: f32 = 48.;
+
+/// Where the middle of the composer is in a column `width` by `height`, in
+/// px from its top left corner: the neurons around it fire at its sides and
+/// keep the middle quiet. (The block's middle is the composer's: the setup
+/// row above it and the chips under it are of a height.)
+#[must_use]
+pub(super) fn composer_middle(width: f32, height: f32) -> At {
+    [width / 2., height / 2. - LIFT]
+}
+
+/// How far the composer's side is from its middle: the box is [`WIDTH`] wide
+/// when the column has room for it and its margins.
+#[must_use]
+pub(super) fn composer_half(width: f32) -> f32 {
+    WIDTH.min((width - 2. * COLUMN_MARGIN).max(0.)) / 2.
+}
 
 /// Whether the session is drawn as the empty one: it has said nothing, nothing
 /// runs or waits, and nothing else holds the live area or the side.
@@ -33,17 +53,15 @@ pub(super) fn applies(ws: &Workspace) -> bool {
         && ws.queued_messages().is_empty()
 }
 
-/// The keyboard's place in the room: the starters' focus and the one lit.
+/// The keyboard's place in the room: the starter's focus.
 pub(super) struct Room {
     keys: FocusHandle,
-    at: usize,
 }
 
 impl Room {
     pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
         Self {
             keys: cx.focus_handle(),
-            at: 0,
         }
     }
 
@@ -54,15 +72,9 @@ impl Room {
 }
 
 impl Workspace {
-    /// How many starters are offered: Pick up, then the three to begin with.
-    fn starter_count(&self) -> usize {
-        usize::from(self.starters.pick_up.is_some()) + self.starters.begin.len()
-    }
-
-    /// `tab` in the composer of an empty session goes to the first starter.
+    /// `tab` in the composer of an empty session goes to the starter.
     pub(super) fn enter_starters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if applies(self) && self.starter_count() > 0 {
-            self.room.at = 0;
+        if applies(self) && !self.starters.chips.is_empty() {
             window.focus(&self.room.keys, cx);
             cx.notify();
         }
@@ -76,30 +88,19 @@ impl Workspace {
         cx.notify();
     }
 
-    /// One starter, by its place: Pick up opens the session, a starter sends
-    /// its message.
+    /// One chip, by its place: it sends its message.
     fn run_starter(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let first = usize::from(self.starters.pick_up.is_some());
-        if at < first {
-            if let Some(id) = self.starters.pick_up.as_ref().map(|pick| pick.id.clone()) {
-                self.open_in_shell(&id, window, cx);
-            }
-        } else if let Some(prompt) = self
-            .starters
-            .begin
-            .get(at - first)
-            .map(|one| one.prompt.clone())
-        {
-            // The room goes with the first message: the keyboard stays with
-            // the composer, which does not move.
+        if let Some(prompt) = self.starters.chips.get(at).map(|one| one.prompt.clone()) {
+            // The welcome goes with the first message: the keyboard stays
+            // with the composer, which goes to the bottom.
             self.leave_starters(window, cx);
             self.start_turn(prompt, cx);
         }
     }
 
-    /// A key while the starters have the keyboard: `↑↓` and `←→` move,
-    /// `enter` runs, `esc` returns to the composer. (`tab` is the window's:
-    /// it moves the focus on, which from here is back to the composer.)
+    /// A key while the chip has the keyboard: `enter` runs it, `esc` and `tab`
+    /// return to the composer (the chip is under it, so the window's own
+    /// `tab`, which moves the focus on, would go elsewhere).
     pub(super) fn starters_key(
         &mut self,
         event: &KeyDownEvent,
@@ -110,13 +111,13 @@ impl Workspace {
         if modifiers.control || modifiers.alt || modifiers.platform {
             return;
         }
-        let (at, count) = (self.room.at, self.starter_count());
         let key = event.keystroke.key.as_str();
         match key {
-            "down" | "right" => self.room.at = (at + 1).min(count.saturating_sub(1)),
-            "up" | "left" => self.room.at = at.saturating_sub(1),
-            "enter" => self.run_starter(at, window, cx),
+            "enter" => self.run_starter(0, window, cx),
             "escape" => self.leave_starters(window, cx),
+            // Under the window's tab stop (`keymap::bind`), which would go on
+            // from the chips to whatever follows them.
+            "tab" => self.leave_starters(window, cx),
             _ => return,
         }
         cx.stop_propagation();
@@ -124,24 +125,21 @@ impl Workspace {
     }
 }
 
-/// The room of an empty session: Pick up and the starters in the middle of
-/// it. The centre column around it, and the composer under it, are the
-/// ones every state has (`views/mod.rs`).
-pub(super) fn room(
+/// The welcome: the setup row, the composer and the chips in one block, in
+/// the middle of the centre column and a little above (`views/mod.rs` builds
+/// the column around it).
+pub(super) fn welcome(
     ws: &mut Workspace,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let t = *tokens(cx);
     let notices: Vec<String> = ws.notices.clone();
-    let pick_up = ws.starters.pick_up.clone();
-    let begin = ws.starters.begin.clone();
-    // What the last session is doing or when it was used: the window says,
-    // before this session draws (it cannot read the other sessions from here).
-    let pick_up_meta = ws.pick_up_meta.clone();
+    let chips = ws.starters.chips.clone();
     // The chip the keyboard is on, while it holds the keyboard.
-    let lit = ws.room.focused(window).then_some(ws.room.at);
-    let first = usize::from(pick_up.is_some());
+    let lit = ws.room.focused(window).then_some(0);
+    let setup = setup::render(ws, &t, cx);
+    let composer = composer::render(ws, window, cx);
     v_flex()
         .id("empty-session")
         .test_support()
@@ -149,14 +147,15 @@ pub(super) fn room(
         .min_h_0()
         .items_center()
         .justify_center()
-        .px(px(40.))
+        .pb(px(2. * LIFT))
         .child(
             v_flex()
                 .w_full()
-                .max_w(px(WIDTH))
-                .gap(px(22.))
+                .max_w(px(WIDTH + 2. * COLUMN_MARGIN))
                 .children((!notices.is_empty()).then(|| {
                     v_flex()
+                        .px(px(COLUMN_MARGIN + setup::INSET))
+                        .pb(px(10.))
                         .gap(px(4.))
                         .children(notices.into_iter().map(|text| {
                             h_flex()
@@ -167,8 +166,10 @@ pub(super) fn room(
                                 .child(text)
                         }))
                 }))
-                .children((pick_up.is_some() || !begin.is_empty()).then(|| {
-                    v_flex()
+                .children(setup)
+                .child(composer)
+                .children((!chips.is_empty()).then(|| {
+                    h_flex()
                         .id("starters")
                         .test_support()
                         .key_context("Starters")
@@ -176,87 +177,24 @@ pub(super) fn room(
                         .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
                             ws.starters_key(event, window, cx);
                         }))
-                        .items_center()
-                        .gap(px(14.))
-                        .children(pick_up.map(|pick| {
-                            group(
-                                "PICK UP",
-                                [chip(
-                                    "pick-up",
-                                    Chrome::Resume.painted(t.accent),
-                                    h_flex()
-                                        .gap(px(4.))
-                                        .min_w_0()
-                                        .child("Resume")
-                                        .child(div().strong().truncate().child(pick.title))
-                                        .children(pick_up_meta.map(|meta| {
-                                            div()
-                                                .flex_none()
-                                                .text_color(t.hint)
-                                                .child(format!("· {meta}"))
-                                        })),
-                                    lit == Some(0),
-                                    &t,
-                                )
-                                .on_click(cx.listener(|ws, _, window, cx| {
-                                    ws.run_starter(0, window, cx);
-                                }))
-                                .into_any_element()],
+                        .flex_wrap()
+                        .justify_center()
+                        .px(px(COLUMN_MARGIN))
+                        .gap(px(8.))
+                        .children(chips.into_iter().enumerate().map(|(at, one)| {
+                            chip(
+                                ("starter", at),
+                                Chrome::Begin.painted(t.accent),
+                                one.text,
+                                lit == Some(at),
                                 &t,
                             )
-                        }))
-                        .children((!begin.is_empty()).then(|| {
-                            group(
-                                "OR BEGIN WITH",
-                                begin
-                                    .into_iter()
-                                    .enumerate()
-                                    .map(|(at, one)| {
-                                        let place = first + at;
-                                        chip(
-                                            ("starter", at),
-                                            Chrome::Begin.painted(t.accent),
-                                            words(&one, &t, cx),
-                                            lit == Some(place),
-                                            &t,
-                                        )
-                                        .on_click(cx.listener(move |ws, _, window, cx| {
-                                            ws.run_starter(place, window, cx);
-                                        }))
-                                        .into_any_element()
-                                    })
-                                    .collect::<Vec<_>>(),
-                                &t,
-                            )
+                            .on_click(cx.listener(move |ws, _, window, cx| {
+                                ws.run_starter(at, window, cx);
+                            }))
+                            .into_any_element()
                         }))
                 })),
-        )
-}
-
-/// A group of chips under its label, wrapping in the middle of the room.
-fn group(
-    name: &'static str,
-    chips: impl IntoIterator<Item = AnyElement>,
-    t: &Tokens,
-) -> impl IntoElement {
-    v_flex()
-        .items_center()
-        .max_w_full()
-        .gap(px(8.))
-        .child(
-            div()
-                .slot(Slot::Meta, t)
-                .strong()
-                .text_color(t.muted)
-                .child(name),
-        )
-        .child(
-            h_flex()
-                .flex_wrap()
-                .justify_center()
-                .max_w_full()
-                .gap(px(8.))
-                .children(chips),
         )
 }
 
@@ -292,18 +230,27 @@ fn chip(
         .child(div().min_w_0().child(body))
 }
 
-/// A starter's words, with the part set in code in the mono face.
-fn words(one: &Starter, t: &Tokens, cx: &Context<Workspace>) -> impl IntoElement {
-    let code: Option<SharedString> = one.code.clone().map(Into::into);
-    h_flex()
-        .gap(px(0.))
-        .min_w_0()
-        .child(one.before.clone())
-        .children(code.map(|code| {
-            div()
-                .code(Slot::Ui, t, mono(cx))
-                .text_color(t.text)
-                .child(code)
-        }))
-        .child(one.after.clone())
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_composer_is_in_the_middle_of_the_column_a_little_above() {
+        let [x, y] = composer_middle(1180., 866.);
+        assert!((x - 590.).abs() < f32::EPSILON, "centred across");
+        assert!(
+            y < 433. && y > 433. - 100.,
+            "a little above the middle: {y}"
+        );
+    }
+
+    #[test]
+    fn the_box_is_760_wide_when_the_column_has_room_and_gives_way_when_it_has_not() {
+        assert!((composer_half(1180.) - 380.).abs() < f32::EPSILON);
+        assert!(
+            (composer_half(500.) - 234.).abs() < f32::EPSILON,
+            "less its margins"
+        );
+        assert!(composer_half(10.).abs() < f32::EPSILON);
+    }
 }

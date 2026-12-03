@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use agent::boot_keys::KeySource;
-use agent::capabilities_core::{Capability, CodeIntelligence, SessionMemory};
+use agent::capabilities_core::{Capability, SessionMemory};
 use agent::{AgentEvent, AgentOp, Config, StorageDirs};
 use tokio::sync::mpsc;
 
@@ -41,9 +41,6 @@ pub struct Booted {
     pub integrations: Integrations,
     /// The skills and tools the palette and Help list.
     pub catalog: Catalog,
-    /// What the workspace's code capability says, for the empty session's
-    /// starters.
-    pub code: Option<Arc<dyn CodeIntelligence>>,
     /// One-time notices from the start (an ignored `api_key:` line, a key a
     /// project config may not use, what a project config was refused), as
     /// the TUI shows them.
@@ -165,7 +162,6 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
         workspace,
         facts,
         catalog,
-        code,
         notices: _,
     } = fleet.start(workspace).await?;
     Ok(Booted {
@@ -178,7 +174,6 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
         saver,
         integrations,
         catalog,
-        code,
         notices: notices.iter().map(|notice| shown(notice)).collect(),
         telemetry,
     })

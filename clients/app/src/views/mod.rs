@@ -15,12 +15,14 @@ pub mod help;
 mod keycap;
 mod lightbox;
 mod meter;
+pub mod neurons;
 pub mod palette;
 pub mod pane;
 mod popover;
 pub mod rail;
 pub mod run_line;
 pub mod settings;
+mod setup;
 mod sheets;
 mod shell;
 mod sidebar;
@@ -32,6 +34,7 @@ mod transcript;
 mod tray;
 
 pub use pane::{Pane, ShownFile, StepKey, Tab, MOST_BYTES};
+pub use setup::{Folder, Setup};
 pub use shell::{Env, Shell};
 pub use trace::{TraceState, View};
 pub use transcript::{ScrollerState, TranscriptState};
@@ -125,6 +128,9 @@ pub struct Workspace {
     workspace: PathBuf,
     clock: Clock,
     composer: composer::Composer,
+    /// How many times the composer's text has changed: the neurons behind
+    /// an empty session light at each (`views::neurons`).
+    edits: u64,
     /// The palette over the window, while it is open.
     palette: Option<Entity<Palette>>,
     palette_events: Option<Subscription>,
@@ -171,9 +177,10 @@ pub struct Workspace {
     pub starters: Starters,
     /// The keyboard's place among them.
     room: empty::Room,
-    /// What Pick up says of the session it offers: its state, else when it
-    /// was last used. The window sets it before this session draws.
-    pick_up_meta: Option<String>,
+    /// Where the window says the session could begin, for its setup row: the
+    /// window sets it before this session draws (it cannot read the others
+    /// while it draws).
+    setup: Setup,
     /// The saved sessions a scripted window's sidebar lists; the
     /// [`Shell`] over it reads them.
     scripted_rows: Vec<SessionRow>,
@@ -244,7 +251,8 @@ impl Workspace {
             clearing: false,
             starters: Starters::default(),
             room: empty::Room::new(cx),
-            pick_up_meta: None,
+            edits: 0,
+            setup: Setup::default(),
             scripted_rows: Vec::new(),
             _subscriptions: Vec::new(),
         };
@@ -268,6 +276,12 @@ impl Workspace {
     /// sweeps, so a render reads the same on every run.
     pub fn is_clock_still(&self) -> bool {
         self.clock == Clock::Still
+    }
+
+    /// How many times the composer's text has changed.
+    #[must_use]
+    pub const fn composer_edits(&self) -> u64 {
+        self.edits
     }
 
     /// Let `by` pass on the held clock, so a scripted turn gives its steps the
@@ -780,9 +794,10 @@ impl Render for Workspace {
         let expanded = self.pane_expanded();
         let beside = self.pane_beside(window.viewport_size().width.as_f32());
         let replaces = self.pane_open() && !beside;
-        // One column for every state: a room (the empty session's starters,
-        // the pane that replaces the transcript under 1280 px, or the
-        // transcript) over the composer, which never moves between them.
+        // The column of every state but the welcome: the pane that replaces
+        // the transcript under 1280 px, or the transcript, over the composer.
+        // The empty session is the welcome: one block in the middle of the
+        // column holds the setup row, the composer and the chips.
         let empty = empty::applies(self);
         // Where the centre column shows neither view, the turn rail is not
         // drawn, and whatever the pointer did on it is over.
@@ -790,35 +805,36 @@ impl Render for Workspace {
             self.rail_put_away();
         }
         if !empty && self.room.focused(window) {
-            // The starters went with the first message; the keyboard stays
+            // The chips went with the first message; the keyboard stays
             // with the composer.
             self.leave_starters(window, cx);
         }
-        let centre = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .child(if empty && !expanded {
-                empty::room(self, window, cx).into_any_element()
-            } else if replaces {
-                pane::render(self, window, cx, false).into_any_element()
-            } else if self.trace.view() == View::Trace {
-                trace::render(self, window, cx).into_any_element()
-            } else {
-                transcript::render(self, cx).into_any_element()
-            })
-            .when(!expanded, |centre| {
-                centre.child(composer::render(self, window, cx))
-            });
+        let centre = div().flex().flex_col().flex_1().min_w_0().h_full();
+        let centre = if neurons::shows(self) {
+            centre.child(empty::welcome(self, window, cx))
+        } else {
+            centre
+                .child(if replaces {
+                    pane::render(self, window, cx, false).into_any_element()
+                } else if self.trace.view() == View::Trace {
+                    trace::render(self, window, cx).into_any_element()
+                } else {
+                    transcript::render(self, cx).into_any_element()
+                })
+                .when(!expanded, |centre| {
+                    centre.child(composer::render(self, window, cx))
+                })
+        };
         h_flex()
             .id("workspace")
             .test_support()
             .key_context(keymap::WORKSPACE)
             .relative()
             .size_full()
-            .bg(t.bg)
+            // The empty session draws no ground: the neurons under it are
+            // its ground, in the sidebar's colour (`views::neurons`, mounted
+            // by the shell); a session with turns is on `bg`.
+            .when(!empty || expanded, |workspace| workspace.bg(t.bg))
             .text_color(t.text)
             .on_action(cx.listener(Self::on_do))
             .capture_key_down(cx.listener(Self::on_key))
@@ -842,9 +858,9 @@ impl Render for Workspace {
             // exclusive (each closes the others as it opens), the palette closes
             // them and draws above.
             .children(popover::render(self, window, cx))
-            .children(meter::render(self, cx))
-            .children(files::render(self, cx))
-            .children(slash_menu::render(self, cx))
+            .children(meter::render(self, window, cx))
+            .children(files::render(self, window, cx))
+            .children(slash_menu::render(self, window, cx))
             .children(lightbox::render(self, window, cx))
             .children(self.palette.clone())
     }
