@@ -444,6 +444,10 @@ mod tests {
         let kept = call(Some("p"));
         assert!(kept.covers(&call(Some("p"))));
         assert!(!kept.covers(&call(Some("p/p"))));
+        // The owner is a server and a tool: another tool of the same server
+        // that comes to have the name is no one the rule was kept for.
+        assert!(!call(Some("p\nsearch")).covers(&call(Some("p\nfind"))));
+        assert!(call(Some("p\nsearch")).covers(&call(Some("p\nsearch"))));
         assert!(!kept.covers(&call(None)));
         assert!(!call(None).covers(&call(Some("p"))));
         assert!(call(None).covers(&call(None)));

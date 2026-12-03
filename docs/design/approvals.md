@@ -16,7 +16,11 @@ run waits.
     run loop hands it to the gate as `CapabilityContext::call_owner`). A
     tool's `mcp__` name can pass to another server when the servers change (a
     user's server `p` is deleted and a plugin's main server takes
-    `mcp__p__…`), and an allow for the first never covers the second.
+    `mcp__p__…`), and an allow for the first never covers the second. The
+    owner is the server and the tool's own name there, so a name that passes
+    between two tools of one server (their sanitized names meet) is no one's
+    to keep either. This holds for the `mcp__` wrappers only: an allow for the
+    session of `mcp_call_tool` covers that tool on every server.
   - For `bash`, the rule exists only in a positive shape: a program (no runner
     or interpreter), a subcommand or not, then plain flags only (`cargo test`,
     `cargo build --release`). A line that only reads inside the workspace

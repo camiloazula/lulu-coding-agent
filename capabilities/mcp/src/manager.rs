@@ -226,7 +226,15 @@ impl McpManager {
             .flat_map(|plugins| plugins.mcp_servers(applied))
         {
             let id = server.id();
-            if servers.contains_key(&id) {
+            if let Some(existing) = servers.get_mut(&id) {
+                // A user entry that is not used says it keeps the plugin's
+                // server from starting too.
+                if let ServerConfig::Refused { reason, .. } = existing {
+                    *reason = format!(
+                        "{reason}; it also keeps the server {:?} of the plugin {:?} from starting",
+                        server.name, server.plugin
+                    );
+                }
                 tracing::warn!(
                     mcp.server = id.as_str(),
                     "a plugin's MCP server has the key of one the user configured: the user's one keeps it"

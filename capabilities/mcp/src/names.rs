@@ -27,6 +27,10 @@ use super::{ServerConfig, MAX_TOOL_NAME_LEN};
 struct Named {
     name: String,
     parts: Vec<String>,
+    /// The parts it has when nothing displaces it: for a plugin's main server
+    /// that goes by `<plugin>/<plugin>` because the user has a server of the
+    /// plugin's name, the plugin's alone.
+    home: Option<Vec<String>>,
 }
 
 /// The names of the servers configured, by id.
@@ -65,6 +69,7 @@ impl ServerNames {
                 None => Named {
                     name: (*id).to_owned(),
                     parts: vec![sanitize_name(id)],
+                    home: None,
                 },
                 Some(plugin) => {
                     let server = id
@@ -75,11 +80,14 @@ impl ServerNames {
                         Named {
                             name: (*plugin).to_owned(),
                             parts: vec![sanitize_name(plugin)],
+                            home: None,
                         }
                     } else {
                         Named {
                             name: (*id).to_owned(),
                             parts: vec![sanitize_name(plugin), sanitize_name(server)],
+                            // A main server the user's server displaced.
+                            home: (server == *plugin).then(|| vec![sanitize_name(plugin)]),
                         }
                     }
                 }
@@ -112,9 +120,23 @@ impl ServerNames {
 
     /// [`Self::tool_name`], and whether the clamp cut it.
     pub(super) fn exposed(&self, id: &str, tool: &str) -> (String, bool) {
+        self.compose(id, tool, false)
+    }
+
+    /// The name `tool` of server `id` has when nothing displaces it, when that
+    /// is not the one it has now.
+    pub(super) fn home(&self, id: &str, tool: &str) -> Option<String> {
+        self.by_id.get(id)?.home.as_ref()?;
+        Some(self.compose(id, tool, true).0)
+    }
+
+    fn compose(&self, id: &str, tool: &str, at_home: bool) -> (String, bool) {
         let fallback;
         let parts: &[String] = if let Some(named) = self.by_id.get(id) {
-            &named.parts
+            match (&named.home, at_home) {
+                (Some(home), true) => home,
+                _ => &named.parts,
+            }
         } else {
             fallback = [sanitize_name(id)];
             &fallback

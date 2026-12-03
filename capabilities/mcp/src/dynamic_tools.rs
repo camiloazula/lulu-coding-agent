@@ -35,6 +35,7 @@ pub(super) fn discovered_tool(
         original_name: tool.name.to_string(),
         exposed_name,
         clamped,
+        home_name: names.home(server, &tool.name),
         description,
         parameters,
         read_only,
@@ -86,26 +87,33 @@ pub(super) fn clamp_tool_name(mut name: String, max: usize) -> String {
 }
 
 pub(super) fn dedupe_exposed_tool_names(mut tools: Vec<DiscoveredTool>) -> Vec<DiscoveredTool> {
-    let mut seen = HashSet::new();
     // A name the clamp did not cut is its tool's own: it is settled before the
     // cut ones, so a long name never pushes a sibling's natural one aside. The
     // order the tools came in holds within each kind (the user's servers first).
     let mut order: Vec<usize> = (0..tools.len()).collect();
     order.sort_by_key(|&at| tools[at].clamped);
+    // Every tool's own name is reserved first, in that order; only a tool that
+    // lost its name is given another, and one no tool has: a real `foo_bar_2`
+    // is never taken by the `_2` of a `foo_bar` that came twice.
+    let mut reserved = HashSet::new();
+    let mut lost = Vec::new();
     for at in order {
-        let tool = &mut tools[at];
-        if seen.insert(tool.exposed_name.clone()) {
+        if reserved.insert(tools[at].exposed_name.clone()) {
             continue;
         }
-        let base = tool.exposed_name.clone();
+        lost.push(at);
+    }
+    // The names that are still to be taken: the reserved ones, and those given.
+    for at in lost {
+        let base = tools[at].exposed_name.clone();
         for i in 2.. {
             // Re-clamp after appending the disambiguating suffix so the result
             // still satisfies the length bound.
             let suffix = format!("_{i}");
             let keep = MAX_TOOL_NAME_LEN.saturating_sub(suffix.len());
             let candidate = format!("{}{suffix}", clamp_tool_name(base.clone(), keep));
-            if seen.insert(candidate.clone()) {
-                tool.exposed_name = candidate;
+            if reserved.insert(candidate.clone()) {
+                tools[at].exposed_name = candidate;
                 break;
             }
         }

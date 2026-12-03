@@ -58,12 +58,20 @@ pub struct ToolDef {
     #[serde(skip)]
     pub display_only: Vec<&'static str>,
     /// What the tool belongs to when its name does not say it for good (an MCP
-    /// server's id: its exposed name can pass to another server when the
-    /// servers change). The approval gate binds a session rule for the tool to
-    /// it ([`ToolDef::owned_by`]), so an allow never carries over to another
+    /// tool: its server's id and its own name there, since the exposed name can
+    /// pass to another server, or to another tool of the server, when they
+    /// change). The approval gate binds a session rule for the tool to it
+    /// ([`ToolDef::owned_by`]), so an allow never carries over to another
     /// owner of the same name. Never serialized: it is the gate's.
     #[serde(skip)]
     pub owner: Option<String>,
+    /// The name the tool has when nothing displaces it, when that is not the
+    /// name it has now (an MCP plugin's main server `p` goes by `p/p` while the
+    /// user has a server `p`: its `mcp__p__search` is then
+    /// `mcp__p__p__search`). A plugin's hook that asks about the home name
+    /// keeps being asked ([`ToolDef::at_home`]). Never serialized.
+    #[serde(skip)]
+    pub home_name: Option<String>,
 }
 
 /// What one argument of a tool holds, for the guard that reads it before
@@ -172,7 +180,16 @@ impl ToolDef {
             guarded: Vec::new(),
             display_only: Vec::new(),
             owner: None,
+            home_name: None,
         }
+    }
+
+    /// Declare the name the tool has when nothing displaces it
+    /// ([`ToolDef::home_name`]). Chainable on [`ToolDef::new`].
+    #[must_use]
+    pub fn at_home(mut self, name: impl Into<String>) -> Self {
+        self.home_name = Some(name.into());
+        self
     }
 
     /// Declare what the tool belongs to ([`ToolDef::owner`]). Chainable on

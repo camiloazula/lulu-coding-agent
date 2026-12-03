@@ -1044,9 +1044,16 @@ impl McpCapability {
             discovered.server_name.clone(),
             &discovered.original_name,
         ))
-        // The name can pass to another server when the servers change: a
-        // session rule is bound to this one.
-        .owned_by(discovered.server.clone());
+        // The name can pass to another server, or to another tool of this one,
+        // when they change: a session rule is bound to this tool.
+        .owned_by(format!(
+            "{}\n{}",
+            discovered.server, discovered.original_name
+        ));
+        let def = match &discovered.home_name {
+            Some(home) => def.at_home(home.clone()),
+            None => def,
+        };
         let tool = Tool::from_def(def, move |ctx: CapabilityContext, args: Value| {
             let this = this.clone();
             let server = server.clone();

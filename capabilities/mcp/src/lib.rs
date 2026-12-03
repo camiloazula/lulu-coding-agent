@@ -101,6 +101,10 @@ struct DiscoveredTool {
     /// tool's own, and a cut one gives way to it when the two meet.
     #[serde(skip)]
     clamped: bool,
+    /// The name the tool has when no server displaces its server's name, when
+    /// that is not `exposed_name` (`ServerNames::home`).
+    #[serde(skip)]
+    home_name: Option<String>,
     description: String,
     parameters: Value,
     read_only: bool,

@@ -146,11 +146,18 @@ plugin as their source in the existing sheets and in `/status`.
   no name holds (a dot of a plugin's name becomes `_`, and a tool's own `__`
   collapses): `mcp__lulu-exa__search`, `mcp__redact-paths__notes__lookup`. A
   server the user configured under a name that breaks the same rule is not
-  used, and its row says why.  A plugin's hook matcher is matched against these names, and a name can move
-  to another server when the user adds or deletes a server of the plugin's
-  name; a matcher such as `*` already reaches every server's tools, so a moved
-  name widens nothing a hook could not already match, and a gate stays able
-  only to make a call stricter. A `stdio` server runs in the
+  used, and its row says why; a user entry whose key is a plugin's server's id
+  (`<plugin>/<server>`) keeps the key, the plugin's server is not started, and
+  the row says so. A plugin's hook matcher is matched against the name a tool
+  has and, for a main server the user's server displaced
+  (`<plugin>/<plugin>`), against the name it would have otherwise
+  (`ToolDef::home_name`, `CapabilityContext::call_home`): a hook written for
+  the plugin's own `mcp__p__search` keeps being asked when the tool goes by
+  `mcp__p__p__search`. The other direction is not narrowed: when the user adds
+  a server `p`, `mcp__p__search` is the user's tool, and that hook is asked
+  about it. A matcher such as `*` already reaches every server's tools, so
+  that widens nothing a hook could not already match, and a gate can only make
+  a call stricter. A `stdio` server runs in the
   plugin's folder unless it gives a `cwd`, which is `./`-relative or rooted at
   `${PLUGIN_ROOT}` or `${PLUGIN_DATA}` and stays inside the folder it is rooted
   in. A `command` or `cwd` that leaves the plugin, or walks through a link,

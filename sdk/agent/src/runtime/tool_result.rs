@@ -42,6 +42,7 @@ where
             .hook_ctx(deps, iteration, usage, run_id)
             .map(|mut context| {
                 context.tool_call_id = std::sync::Arc::from(call_id);
+                self.bind_tool(&mut context, name);
                 context
             });
         // Web text is evidence, never instructions (#388): marked after every

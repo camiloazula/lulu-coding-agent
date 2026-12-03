@@ -165,6 +165,11 @@ pub struct CapabilityContext {
     /// phases: the gate binds a session rule to it. `None` for a tool that
     /// declared none, and outside a tool call.
     pub call_owner: Option<String>,
+    /// The name the tool of the call has when nothing displaces it
+    /// (`model::ToolDef::home_name`), set by the run loop for the `before_tool*`
+    /// and `after_tool` phases. A plugin's hook is asked about it too, so a
+    /// name that moved does not take the tool from the hooks written for it.
+    pub call_home: Option<String>,
     /// Where the tool call named by [`Self::tool_call_id`] reports the output
     /// it has produced before it ends. Set by the run loop for the tool
     /// handler; `None` outside a tool call and for a call made outside the run
@@ -223,6 +228,7 @@ impl CapabilityContext {
             call_decision: None,
             call_guarded: Vec::new(),
             call_owner: None,
+            call_home: None,
             tool_progress: None,
             hook_status: None,
             session_state: SessionState::new(),

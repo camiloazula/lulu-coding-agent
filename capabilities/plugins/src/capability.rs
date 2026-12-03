@@ -292,6 +292,18 @@ impl PluginsCapability {
             .unwrap_or_default()
     }
 
+    /// Whether `spec`'s hook is asked about the call of `name`: by the name the
+    /// tool has now, or by the one it has at home (`CapabilityContext::call_home`:
+    /// a plugin's main server goes by another name while the user has a server
+    /// of the plugin's name, and the hooks written for the first still apply).
+    fn asked_about(spec: &HookSpec, ctx: &CapabilityContext, name: &str) -> bool {
+        spec.asks_about(name)
+            || ctx
+                .call_home
+                .as_deref()
+                .is_some_and(|home| spec.asks_about(home))
+    }
+
     /// The word a frontend shows if the hook for `point` of `active` runs
     /// past 300 ms, up until the returned guard drops: the plugin's
     /// `status_message`, else `<plugin> · <hook>`
@@ -362,7 +374,7 @@ impl PluginsCapability {
             let Some(spec) = active.spec(phase) else {
                 continue;
             };
-            if !spec.asks_about(name) {
+            if !Self::asked_about(spec, ctx, name) {
                 continue;
             }
             let input = ToolGateIn {
@@ -1005,7 +1017,7 @@ impl Capability for PluginsCapability {
             let Some(spec) = active.spec(HookPoint::AfterTool) else {
                 continue;
             };
-            if !spec.asks_about(name) {
+            if !Self::asked_about(spec, ctx, name) {
                 continue;
             }
             let input = AfterToolIn {

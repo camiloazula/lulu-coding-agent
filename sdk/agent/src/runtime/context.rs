@@ -103,6 +103,19 @@ where
         (!run_id.is_empty()).then(|| run_id.to_string())
     }
 
+    /// What the tool of the call named `name` declared for the capabilities'
+    /// hooks: what it belongs to, which a session rule is bound to, and the
+    /// name it has at home, which a plugin's hook is asked about too.
+    pub(super) fn bind_tool(&self, context: &mut CapabilityContext, name: &str) {
+        let def = self
+            .tools
+            .iter()
+            .find(|tool| tool.def.name.as_str() == name)
+            .map(|tool| &tool.def);
+        context.call_owner = def.and_then(|def| def.owner.clone());
+        context.call_home = def.and_then(|def| def.home_name.clone());
+    }
+
     /// Build a per-fire [`CapabilityContext`] for a lifecycle hook from the
     /// run's deps, refreshing the live `step` + `usage`. Returns `None` when no
     /// typed capability adapter was installed (generic/test agents), so

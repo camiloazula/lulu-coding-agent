@@ -510,6 +510,7 @@ fn a_clamped_name_never_pushes_a_whole_one_to_a_suffix() {
             original_name: tool.to_owned(),
             exposed_name,
             clamped,
+            home_name: None,
             description: String::new(),
             parameters: json!({}),
             read_only: false,
@@ -539,7 +540,22 @@ fn a_dynamic_tool_is_owned_by_its_servers_id() {
         rmcp::model::Tool::new("echo", "", rmcp::model::JsonObject::new()),
     ));
     assert_eq!(tool.def.name, "mcp__acme__echo");
-    assert_eq!(tool.def.owner.as_deref(), Some("acme/acme"));
+    assert_eq!(tool.def.owner.as_deref(), Some("acme/acme\necho"));
+    // Two tools of one server that come to share a name are not one owner's.
+    let dotted = McpCapability::default().dynamic_tool(discovered_tool(
+        "acme/acme",
+        &names,
+        false,
+        rmcp::model::Tool::new("e.cho", "", rmcp::model::JsonObject::new()),
+    ));
+    let underscored = McpCapability::default().dynamic_tool(discovered_tool(
+        "acme/acme",
+        &names,
+        false,
+        rmcp::model::Tool::new("e_cho", "", rmcp::model::JsonObject::new()),
+    ));
+    assert_eq!(dotted.def.name, underscored.def.name);
+    assert_ne!(dotted.def.owner, underscored.def.owner);
 }
 
 fn fixture_exe_dir() -> std::path::PathBuf {
@@ -653,8 +669,11 @@ async fn a_user_server_and_a_plugins_main_server_of_one_name_both_run() {
     // Two tools, one name each, and a person reads each on its server.
     let user = tool_named(&capability, "mcp__acme__echo");
     let plugin = tool_named(&capability, "mcp__acme__acme__echo");
-    assert_eq!(user.def.owner.as_deref(), Some("acme"));
-    assert_eq!(plugin.def.owner.as_deref(), Some("acme/acme"));
+    assert_eq!(user.def.owner.as_deref(), Some("acme\necho"));
+    assert_eq!(plugin.def.owner.as_deref(), Some("acme/acme\necho"));
+    // The plugin's tool has the name it would have at home; the user's none.
+    assert_eq!(plugin.def.home_name.as_deref(), Some("mcp__acme__echo"));
+    assert_eq!(user.def.home_name, None);
     let label = user.def.label(&json!({"message": "x"})).text();
     assert!(
         label.contains("acme") && !label.contains("acme/"),
@@ -689,4 +708,60 @@ async fn a_user_server_and_a_plugins_main_server_of_one_name_both_run() {
     capability
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
+}
+
+/// A plugin's main server the user's server of its name displaced has a home
+/// name; no other tool has one.
+#[test]
+fn a_displaced_main_server_has_the_name_it_has_at_home() {
+    let displaced = names(&[("p", None), ("p/p", Some("p")), ("p/other", Some("p"))]);
+    assert_eq!(displaced.tool_name("p/p", "search"), "mcp__p__p__search");
+    assert_eq!(
+        displaced.home("p/p", "search").as_deref(),
+        Some("mcp__p__search")
+    );
+    assert_eq!(displaced.home("p/other", "search"), None);
+    assert_eq!(displaced.home("p", "search"), None, "the user's own");
+    assert_eq!(displaced.home("gone", "search"), None);
+    // Sanitized and clamped as its name is.
+    let long = "x".repeat(100);
+    assert_eq!(displaced.home("p/p", &long).unwrap().len(), 64);
+    // At home already: nothing to say.
+    let home = names(&[("p/p", Some("p"))]);
+    assert_eq!(home.home("p/p", "search"), None);
+}
+
+/// A tool whose name another took keeps no one else's: the suffix goes to the
+/// one that lost, never to a tool whose own name it is.
+#[test]
+fn a_real_numbered_name_is_never_taken_by_a_suffix() {
+    let names = names(&[("s", None)]);
+    let tool = |original: &str| {
+        let (exposed_name, clamped) = names.exposed("s", original);
+        DiscoveredTool {
+            server: "s".to_owned(),
+            server_name: "s".to_owned(),
+            original_name: original.to_owned(),
+            exposed_name,
+            clamped,
+            home_name: None,
+            description: String::new(),
+            parameters: json!({}),
+            read_only: false,
+        }
+    };
+    let found =
+        dedupe_exposed_tool_names(vec![tool("foo.bar"), tool("foo_bar"), tool("foo_bar_2")]);
+    let exposed: Vec<(&str, &str)> = found
+        .iter()
+        .map(|tool| (tool.original_name.as_str(), tool.exposed_name.as_str()))
+        .collect();
+    assert_eq!(
+        exposed,
+        [
+            ("foo.bar", "mcp__s__foo_bar"),
+            ("foo_bar", "mcp__s__foo_bar_3"),
+            ("foo_bar_2", "mcp__s__foo_bar_2"),
+        ]
+    );
 }

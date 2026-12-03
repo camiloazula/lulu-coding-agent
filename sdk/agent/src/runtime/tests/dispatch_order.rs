@@ -1223,8 +1223,11 @@ async fn the_context_carries_the_models_limits_and_engine_profile() {
     assert_eq!(*seen, [(limits, scripted_profile())]);
 }
 
-/// A gate that records what the tool of each call belongs to.
-struct OwnerSeenGate(Arc<HookMutex<Vec<Option<String>>>>);
+type OwnerSeen = Arc<HookMutex<Vec<(&'static str, Option<String>, Option<String>)>>>;
+
+/// A gate and an after hook that record what the tool of each call belongs to
+/// and the name it has at home.
+struct OwnerSeenGate(OwnerSeen);
 
 #[async_trait::async_trait]
 impl Capability for OwnerSeenGate {
@@ -1239,27 +1242,44 @@ impl Capability for OwnerSeenGate {
         _read_only: bool,
         _args: &mut serde_json::Value,
     ) -> ToolGate {
-        self.0
-            .lock()
-            .expect("seen lock")
-            .push(ctx.call_owner.clone());
+        self.0.lock().expect("seen lock").push((
+            "before",
+            ctx.call_owner.clone(),
+            ctx.call_home.clone(),
+        ));
         ToolGate::Proceed
+    }
+
+    async fn after_tool(
+        &self,
+        ctx: &CapabilityContext,
+        _name: &str,
+        _args: &serde_json::Value,
+        _result: &mut String,
+    ) {
+        self.0.lock().expect("seen lock").push((
+            "after",
+            ctx.call_owner.clone(),
+            ctx.call_home.clone(),
+        ));
     }
 }
 
-/// The run loop hands the gate what the tool of the call belongs to
-/// (`ToolDef::owner`), so a session rule can be bound to it; a tool that
-/// declared none has none.
+/// The run loop hands the gate and the after hooks what the tool of the call
+/// belongs to (`ToolDef::owner`), so a session rule can be bound to it, and the
+/// name it has at home (`ToolDef::home_name`), which a plugin's hook is asked
+/// about too; a tool that declared none has none.
 #[tokio::test]
 async fn the_gate_is_told_what_the_tool_of_the_call_belongs_to() {
-    let seen = Arc::new(HookMutex::new(Vec::new()));
+    let seen: OwnerSeen = Arc::new(HookMutex::new(Vec::new()));
     let owned = Tool::from_def(
         ToolDef::new(
             "owned",
             "belongs to a server",
             serde_json::json!({"type":"object","properties":{}}),
         )
-        .owned_by("acme/acme"),
+        .owned_by("acme/acme\nowned")
+        .at_home("mcp__acme__owned"),
         |_ctx: CapabilityContext, _args: serde_json::Value| async {
             Ok::<String, String>(r#"{"code":"ok"}"#.to_string())
         },
@@ -1284,5 +1304,20 @@ async fn the_gate_is_told_what_the_tool_of_the_call_belongs_to() {
         .run(CapabilityContext::detached(), "go", &[])
         .await
         .expect("run succeeds");
-    assert_eq!(*seen.lock().unwrap(), [Some("acme/acme".to_owned()), None]);
+    let owned = |phase| {
+        (
+            phase,
+            Some("acme/acme\nowned".to_owned()),
+            Some("mcp__acme__owned".to_owned()),
+        )
+    };
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            owned("before"),
+            owned("after"),
+            ("before", None, None),
+            ("after", None, None)
+        ]
+    );
 }

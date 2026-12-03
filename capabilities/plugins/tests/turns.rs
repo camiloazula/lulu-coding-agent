@@ -328,6 +328,63 @@ async fn a_plugin_denies_bash_and_the_model_is_shown_the_reason() {
     assert!(!fx.file("ran.txt").exists(), "the denied command ran");
 }
 
+/// A plugin's hook written for its own MCP tool (`mcp__p__search`) is asked
+/// about it after the tool's name moved (`mcp__p__p__search`, while the user has
+/// a server `p`), before and after the call, through the name the tool has at
+/// home; and about no other tool of that server.
+#[tokio::test]
+async fn a_hook_written_for_a_plugins_own_tool_still_asks_when_the_name_moved() {
+    let fx = Fx::new();
+    let matcher = json!({"matcher": "mcp__p__search"});
+    fx.plugin(
+        "p",
+        &json!({
+            "before_tool": entry_with(&["record", "gate"], &matcher),
+            "after_tool": entry_with(&["record", "result"], &matcher),
+        }),
+    );
+    let plugins = fx.capability();
+    let mut ctx = fx.context();
+    let mut args = json!({});
+    let mut result = "found".to_owned();
+
+    // The name as it was written: asked, before and after.
+    plugins
+        .before_tool(&ctx, "mcp__p__search", false, &mut args)
+        .await;
+    plugins
+        .after_tool(&ctx, "mcp__p__search", &args, &mut result)
+        .await;
+    assert_eq!(fx.recorded("p", "gate").len(), 1);
+    assert_eq!(fx.recorded("p", "result").len(), 1);
+
+    // Moved: the call carries the name it has at home, and is asked the same;
+    // the hook is told the name the tool has now.
+    ctx.call_home = Some("mcp__p__search".to_owned());
+    plugins
+        .before_tool(&ctx, "mcp__p__p__search", false, &mut args)
+        .await;
+    plugins
+        .after_tool(&ctx, "mcp__p__p__search", &args, &mut result)
+        .await;
+    let gates = fx.recorded("p", "gate");
+    assert_eq!(gates.len(), 2, "{gates:?}");
+    assert_eq!(gates[1]["params"]["name"], "mcp__p__p__search");
+    assert_eq!(fx.recorded("p", "result").len(), 2);
+
+    // Another tool of the server, moved or not, is not what it asks about; and
+    // a call with no home name is asked by its own name only.
+    ctx.call_home = Some("mcp__p__other".to_owned());
+    plugins
+        .before_tool(&ctx, "mcp__p__p__other", false, &mut args)
+        .await;
+    ctx.call_home = None;
+    plugins
+        .before_tool(&ctx, "mcp__p__p__search", false, &mut args)
+        .await;
+    assert_eq!(fx.recorded("p", "gate").len(), 2);
+}
+
 #[tokio::test]
 async fn a_matcher_decides_which_tools_a_plugin_is_asked_about() {
     let fx = Fx::new();

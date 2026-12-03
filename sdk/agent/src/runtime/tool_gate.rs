@@ -62,12 +62,8 @@ where
                     .find(|t| t.def.name.as_str() == name)
                     .map(|t| t.def.guarded.clone())
                     .unwrap_or_default();
-                // What the tool belongs to: a session rule is bound to it.
-                context.call_owner = self
-                    .tools
-                    .iter()
-                    .find(|t| t.def.name.as_str() == name)
-                    .and_then(|t| t.def.owner.clone());
+                // What the tool belongs to, and the name it has at home.
+                self.bind_tool(&mut context, name);
                 // Whether the arguments decode into the tool's argument type
                 // is asked of the tool itself once the pure gates have
                 // settled them: a call that can never run is not put to
