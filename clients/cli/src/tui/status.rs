@@ -180,6 +180,10 @@ impl Kept {
 /// would say nothing, so they are dropped instead.
 const MIN_ARMED_CELLS: usize = 10;
 
+/// The fewest cells the meter keeps (`○ 0%`): in less room it is dropped
+/// rather than drawn as a ring and an ellipsis.
+const MIN_METER_CELLS: usize = 4;
+
 /// The two halves of the status row for a terminal `width` cells wide: the
 /// facts on the left and, on the right, the hint slot and the meter. Both fit
 /// the content column (`width` less the input box's side on each side).
@@ -192,13 +196,16 @@ const MIN_ARMED_CELLS: usize = 10;
 /// - the mode's glyph and word are shown whole and never followed by an
 ///   ellipsis: the facts are cut only where there is room for the mode, the
 ///   gap and one more cell, and otherwise the mode stands alone;
-/// - the meter is whole where the mode and one cell of gap leave it room;
-///   an armed press's words are cut to what is left (and dropped under
-///   [`MIN_ARMED_CELLS`]), the meter is cut after them, and below the room
-///   for two cells it is dropped;
-/// - the halves are [`FACT_GAP`] apart where the width allows it and one cell
-///   apart where it does not, so they never touch;
-/// - a provider that does not work keeps its `!`, after the cut model.
+/// - the meter is whole where the mode and one cell of gap leave it room, cut
+///   below that, and dropped under [`MIN_METER_CELLS`] rather than drawn as
+///   a ring and an ellipsis; an armed press's words come before it, cut to
+///   what is left after the mode and a full [`FACT_GAP`] (dropped under
+///   [`MIN_ARMED_CELLS`]);
+/// - the halves are [`FACT_GAP`] apart where the width allows it (always where
+///   the right half holds words) and one cell apart where it does not, so
+///   they never touch;
+/// - a provider that does not work keeps its `!`, after the cut model and
+///   never straight after the mode: where no model fits, there is no mark.
 fn status_content(app: &App, width: usize, hint_row: bool) -> (Line<'static>, Line<'static>) {
     let inner = width.saturating_sub(2 * usize::from(BOX_SIDE));
     let armed = armed_notice(app);
@@ -238,13 +245,15 @@ fn status_content(app: &App, width: usize, hint_row: bool) -> (Line<'static>, Li
         .iter()
         .map(|span| crate::ui_text::display_width(&span.content))
         .sum::<usize>();
-    let right_room = inner.saturating_sub(mode_width + 1);
-    let right = if right_room < 2 {
+    // The meter needs a cell of gap at least and 4 cells of its own; the
+    // armed words, a full gap from the mode.
+    let meter_room = inner.saturating_sub(mode_width + 1);
+    let right = if meter_room < MIN_METER_CELLS {
         Line::default()
     } else {
         let mut spans = Vec::new();
         if let Some(slot) = slot.filter(|_| kept.slot) {
-            let words_room = right_room.saturating_sub(
+            let words_room = inner.saturating_sub(mode_width + gap).saturating_sub(
                 crate::ui_text::line_width(&Line::from(meter.clone()))
                     + crate::ui_text::display_width(SLOT_GAP),
             );
@@ -256,7 +265,7 @@ fn status_content(app: &App, width: usize, hint_row: bool) -> (Line<'static>, Li
             }
         }
         spans.extend(meter.clone());
-        crate::ui_text::fit_line_to_width(Line::from(spans), right_room)
+        crate::ui_text::fit_line_to_width(Line::from(spans), meter_room)
     };
     let right_width = crate::ui_text::line_width(&right);
     let between = if right_width == 0 {
@@ -271,9 +280,10 @@ fn status_content(app: &App, width: usize, hint_row: bool) -> (Line<'static>, Li
 
 /// The facts of `kept` cut to `room` cells. The mode is whole and never
 /// followed by an ellipsis: with no room for it, the gap, one more cell and
-/// a provider's `!` when one is owed, it stands alone (with the `!` if that
-/// fits). Otherwise the rest is cut with an ellipsis, and the `!` of a
-/// provider that does not work, which the width gave up, is added after it.
+/// a provider's `!` when one is owed, it stands alone, and with no mark (a
+/// `!` straight after the mode would read as the mode being faulty).
+/// Otherwise the rest is cut with an ellipsis, and the `!` of a provider that
+/// does not work, which the width gave up, is added after the model.
 fn fit_facts(app: &App, kept: Kept, room: usize, mode: &[Span<'static>; 2]) -> Line<'static> {
     let mode_width = mode
         .iter()
@@ -286,11 +296,7 @@ fn fit_facts(app: &App, kept: Kept, room: usize, mode: &[Span<'static>; 2]) -> L
         .sum::<usize>();
     let gap = crate::ui_text::display_width(FACT_GAP);
     if room < mode_width + gap + 1 + mark_width {
-        let mut spans = mode.to_vec();
-        if room >= mode_width + mark_width {
-            spans.extend(mark);
-        }
-        return Line::from(spans);
+        return Line::from(mode.to_vec());
     }
     let mut line = crate::ui_text::fit_line_to_width(
         Line::from(facts_spans(app, kept, false)),
@@ -930,6 +936,17 @@ mod tests {
                             <= width - 4,
                         "touching: {case}"
                     );
+                    // Wherever the right half holds the armed words, a full
+                    // gap lies between the two halves.
+                    if right_text.starts_with("press") {
+                        assert!(
+                            crate::ui_text::line_width(&left)
+                                + crate::ui_text::display_width(FACT_GAP)
+                                + crate::ui_text::line_width(&right)
+                                <= width - 4,
+                            "gap: {case}"
+                        );
+                    }
                 }
             }
         }
@@ -967,6 +984,15 @@ mod tests {
                                 <= width - 4,
                         "touching: {case}"
                     );
+                }
+                // Under 4 cells of room the meter is dropped, not drawn as a
+                // ring and an ellipsis: after `» Bypass` and a cell of gap,
+                // 16 columns leave 3.
+                if mode == "bypass" {
+                    assert_eq!(right(&app, 16), "", "{used}");
+                    if used == 0 {
+                        assert_eq!(right(&app, 17), "○ 0%");
+                    }
                 }
                 let figure = if used == 0 { "○ 0%" } else { "● 100%" };
                 assert_eq!(right(&app, 20), figure, "{mode} {used}");
@@ -1016,10 +1042,11 @@ mod tests {
             assert_eq!(mark.content, " !", "{width}");
             assert_eq!(mark.style.fg, Some(theme().err), "{width}");
         }
-        // Too narrow for even that, the mode stands alone, with the mark where
-        // it fits.
-        assert_eq!(text(&status_content(&app, 19).0), "ϟ Auto !");
-        assert_eq!(text(&status_content(&app, 16).0), "ϟ Auto");
+        // Too narrow for a cut model, the mode stands alone: a `!` straight
+        // after it would read as the mode being faulty.
+        for width in [22, 19, 16] {
+            assert_eq!(text(&status_content(&app, width).0), "ϟ Auto", "{width}");
+        }
     }
 
     /// The slot leaves out the hint row's keys only while the hint row is

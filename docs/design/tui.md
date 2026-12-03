@@ -324,10 +324,13 @@ the last path component of its id, cut at its first `-` or `:`, so
 `mlx-community/Qwen3-30B` is `Qwen3`; the app's tray uses it too); the mode's glyph and word are always kept, and an
 armed second press (§9.3) is kept over the facts. Where even the short
 name does not fit, the model is cut with an ellipsis (a provider that does
-not work keeps its `!` after it), the armed press's words are cut too (and
-dropped under 10 cells), the mode stands whole and never beside an ellipsis,
-alone if need be, and the two halves stay at least one cell apart. A hint
-row too narrow keeps its last key, then its first.
+not work keeps its `!` after it, and with no room for any of the model, no
+`!`: after the mode it would read as the mode being faulty), the armed
+press's words are cut too, a full gap from the mode (and dropped under 10
+cells), the meter is dropped under 4 cells rather than cut to a ring, the
+mode stands whole and never beside an ellipsis, alone if need be, and the two
+halves stay at least one cell apart. A hint row too narrow keeps its last
+key, then its first.
 
 Heights: a sheet takes at most 60% of the screen. When 60% cannot hold its
 parts and five list rows the terminal is short for it, and it asks for all
