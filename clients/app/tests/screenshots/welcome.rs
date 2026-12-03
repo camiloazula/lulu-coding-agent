@@ -369,13 +369,17 @@ pub(crate) fn ticking_new_worktree_moves_the_session_into_one_and_back(mut cx: H
         cx.update(|cx| rig.shell.read(cx).front().unwrap().read(cx).draft(cx)),
         "wrap the chips"
     );
-    // Closing the empty worktree session abandoned its clean worktree.
-    wait_for(&mut cx, handle, "the worktree removed", |_| {
-        agent::worktree::list(&fx.repo).is_empty()
-    });
-    assert!(
-        git(&fx.repo, &["branch", "--list", "lulu/*"]).is_empty(),
-        "and its branch with it"
+    // Closing the empty worktree session abandoned its clean worktree, and
+    // then its branch (`worktree::abandon` removes one, then deletes the
+    // other, so both are waited for).
+    wait_for(
+        &mut cx,
+        handle,
+        "the worktree removed, and its branch",
+        |_| {
+            agent::worktree::list(&fx.repo).is_empty()
+                && git(&fx.repo, &["branch", "--list", "lulu/*"]).is_empty()
+        },
     );
     std::thread::sleep(Duration::from_millis(50));
     cx.settle();
