@@ -56,14 +56,15 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
                             ),
                         ));
                     }
-                    serde_json::from_value::<ServerConfig>(value.clone())
-                        .map_err(|error| error.to_string())
-                        .and_then(|server| match &server {
-                            ServerConfig::Stdio { secrets, env, .. } => {
-                                crate::secrets::config_problem(secrets, env).map_or(Ok(server), Err)
-                            }
-                            ServerConfig::Http { .. } | ServerConfig::Refused { .. } => Ok(server),
-                        })
+                    // Whether the entry can be read is the one rule the agent
+                    // shares, so a frontend names a plugin's server as the model
+                    // does (`capabilities_core::mcp_entry_problem`).
+                    capabilities_core::mcp_entry_problem(value)
+                        .map_or_else(
+                            || serde_json::from_value::<ServerConfig>(value.clone())
+                                .map_err(|error| error.to_string()),
+                            Err,
+                        )
                         .map(|server| (id.clone(), server))
                         .map_err(|error| {
                             tracing::warn!(

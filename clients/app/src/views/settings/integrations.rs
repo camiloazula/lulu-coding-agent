@@ -690,6 +690,7 @@ impl SettingsSheet {
                     .into_iter()
                     .map(|status| ServerStatus {
                         id: status.id,
+                        name: status.name,
                         transport: status.transport,
                         trusted: status.trusted,
                         connected: status.connected,
@@ -744,7 +745,12 @@ impl SettingsSheet {
             );
             // The row says the name the transcript and `/status` say; the
             // server it opens is still the id's.
-            let name = mcp_config::server_name(&id, plugin, &global);
+            let name = mcp_config::server_name(
+                &id,
+                plugin,
+                statuses.iter().find(|status| status.id == id),
+                &global,
+            );
             let here = open.as_deref() == Some(id.as_str());
             let target = id.clone();
             list.push(
@@ -900,7 +906,12 @@ impl SettingsSheet {
                     .iter()
                     .find(|(held, _)| *held == id)
                     .map(|(_, plugin)| plugin.as_str());
-                let name = mcp_config::server_name(&id, plugin, &global);
+                let name = mcp_config::server_name(
+                    &id,
+                    plugin,
+                    statuses.iter().find(|status| status.id == id),
+                    &global,
+                );
                 self.plugin_server_form(&name, state, &mine, t, window, cx)
             }
             None => v_flex()

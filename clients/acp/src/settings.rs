@@ -299,7 +299,8 @@ impl AcpState {
 
         let cfg = self.current_config();
         options.extend(self.server_key_rows().iter().map(|row| {
-            let name = agent::mcp_config::server_name(&row.server, row.plugin.as_deref(), &cfg);
+            let name =
+                agent::mcp_config::server_name(&row.server, row.plugin.as_deref(), None, &cfg);
             key_option(row, &name)
         }));
         options

@@ -271,10 +271,16 @@ pub fn server_name_problem(name: &str) -> Option<&'static str> {
     None
 }
 
+/// The most characters a part of a tool's name keeps ([`tool_name_part`]). The
+/// whole name is clamped as well; this only bounds one part before it is
+/// joined.
+pub const MAX_TOOL_NAME_PART: usize = 64;
+
 /// `raw` as a part of a tool's name: ASCII letters, digits, `-` and `_`, every
 /// other character a `_`, and a run of `_` (written or made) one `_`, so no
-/// part holds the `__` that separates the parts. At most [`MAX_SERVER_NAME`]
-/// characters; `unnamed` for a `raw` that leaves nothing.
+/// part holds the `__` that separates the parts. At most
+/// [`MAX_TOOL_NAME_PART`] characters; `unnamed` for a `raw` that leaves
+/// nothing.
 #[must_use]
 pub fn tool_name_part(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
@@ -295,7 +301,7 @@ pub fn tool_name_part(raw: &str) -> String {
     if trimmed.is_empty() {
         "unnamed".to_string()
     } else {
-        trimmed.chars().take(MAX_SERVER_NAME).collect()
+        trimmed.chars().take(MAX_TOOL_NAME_PART).collect()
     }
 }
 
@@ -742,6 +748,7 @@ mod tests {
         classify_shell_line, fetches_url, first_shell_command, mcp_addresses, mcp_commands,
         mcp_paths, mcp_server_name, mcp_texts, runs_inspection_program, server_name_problem,
         strip_leading_cd, tool_label, tool_name_part, ShellLineKind, ToolIdentity, MAX_SERVER_NAME,
+        MAX_TOOL_NAME_PART,
     };
     use crate::shell_line::ShellScope;
 
@@ -1363,6 +1370,6 @@ mod tests {
         );
         assert_eq!(tool_name_part("a__b"), "a_b");
         assert_eq!(tool_name_part("!!!"), "unnamed");
-        assert_eq!(tool_name_part(&"a".repeat(80)).len(), MAX_SERVER_NAME);
+        assert_eq!(tool_name_part(&"a".repeat(80)).len(), MAX_TOOL_NAME_PART);
     }
 }

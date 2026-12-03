@@ -65,15 +65,47 @@ pub fn form_title(name: &str) -> String {
 
 /// The name people read for server `id`, the name the model is shown and
 /// `/status` prints. `plugin` is the plugin that declared the server (`None`
-/// for one the user configured); the user's servers are those of `global_cfg`.
-/// A plugin's main server (`<plugin>/<plugin>`) goes by the plugin's name
-/// alone, unless the user configured a server of that name, which keeps it.
+/// for one the user configured).
+///
+/// A server that is loaded says its own name (`status`): it is the name the
+/// capability gave it, so it keeps it while the config changes under it, until
+/// MCP reloads. One that is not loaded gets the name the capability would give
+/// it: a plugin's main server (`<plugin>/<plugin>`) goes by the plugin's name
+/// alone, unless a server the user configured and the capability runs
+/// ([`usable_server_ids`]) has the plugin's name, which keeps it.
 ///
 /// What is keyed by the server (its config entry, its key accounts, a test)
 /// keeps using the id: a name only labels.
 #[must_use]
-pub fn server_name(id: &str, plugin: Option<&str>, global_cfg: &Config) -> String {
-    capabilities_core::mcp_server_name(id, plugin, server_ids(global_cfg))
+pub fn server_name(
+    id: &str,
+    plugin: Option<&str>,
+    status: Option<&ServerStatus>,
+    global_cfg: &Config,
+) -> String {
+    match status {
+        Some(status) => status.name.clone(),
+        None => capabilities_core::mcp_server_name(id, plugin, usable_server_ids(global_cfg)),
+    }
+}
+
+/// The ids of the servers in `cfg` the MCP capability runs: a name that can be
+/// a part of a tool's name, an entry it can read (the rule the capability
+/// applies, [`capabilities_core::mcp_user_server_usable`]). A server that
+/// fails either is listed but never displaces another's name.
+#[must_use]
+pub fn usable_server_ids(cfg: &Config) -> Vec<String> {
+    servers_object(cfg)
+        .map(|servers| {
+            let mut ids: Vec<String> = servers
+                .iter()
+                .filter(|(id, entry)| capabilities_core::mcp_user_server_usable(id, entry))
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.sort();
+            ids
+        })
+        .unwrap_or_default()
 }
 
 /// Save a change to the MCP configuration and flush it, so the reload that
@@ -623,7 +655,10 @@ fn rename(
 /// convert from the capability's own status type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerStatus {
+    /// The key the capability keeps the server under.
     pub id: String,
+    /// The name it gave the server ([`server_name`]).
+    pub name: String,
     pub transport: &'static str,
     pub trusted: bool,
     pub connected: bool,
