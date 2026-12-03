@@ -233,7 +233,7 @@ impl Composer {
             return Some(words.clone());
         }
         if self.esc_armed.is_some() {
-            return Some("press esc again to clear".to_string());
+            return Some(agent::present::ESC_AGAIN_TO_CLEAR.to_string());
         }
         (ws.conversation.running() && !self.text(cx).trim().is_empty())
             .then(|| "enter queues while the turn runs".to_string())

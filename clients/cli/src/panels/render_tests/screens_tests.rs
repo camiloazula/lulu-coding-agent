@@ -274,12 +274,16 @@ impl Screen {
                 ("Ask Lulu anything", Fg(Hint)),
                 ("╭", Fg(Hint)),
                 ("ctrl+k", Bold(Text)),
-                ("● Manual", Fg(ModeManual)),
-                ("▰", Fg(Rule)),
+                ("‖ Manual", Fg(ModeManual)),
+                ("♙", Fg(Hint)),
+                ("Agents", Fg(Muted)),
+                ("? keys", Bold(Text)),
+                ("○ 0%", Fg(Accent)),
+                ("0%", Fg(Muted)),
             ],
             Screen::Working => &[
                 ("▌", Fg(Accent)),
-                ("◇", Fg(Hint)),
+                ("✻", Fg(Hint)),
                 ("✓", Fg(Ok)),
                 ("Read", Bold(Text)),
                 ("clients/cli/src/slash/status.rs", Fg(Muted)),
@@ -290,8 +294,8 @@ impl Screen {
                 ("⊙ Run", Fg(Accent)),
                 ("Running", Bold(Accent)),
                 ("also mention", Fg(Text)),
-                ("enter", Bold(Text)),
-                ("▰", Fg(Accent)),
+                ("ctrl+o", Bold(Text)),
+                ("◑", Fg(Accent)),
             ],
             Screen::Done => &[
                 ("✓", Fg(Ok)),
@@ -379,7 +383,7 @@ impl Screen {
                 ("saved to", Fg(Hint)),
                 ("Model", Fg(Accent)),
                 ("Permissions", Fg(Muted)),
-                ("openai", Fg(Hint)),
+                ("openai  ", Fg(Hint)),
                 ("●", Fg(Accent)),
                 ("○", Fg(Hint)),
                 ("›", Fg(Accent)),
@@ -494,7 +498,7 @@ impl Screen {
                 ("──", Fg(Hint)),
                 ("30", Bg(DiffDelWord)),
                 ("↑↓", Bold(Text)),
-                ("● Manual", Fg(ModeManual)),
+                ("‖ Manual", Fg(ModeManual)),
             ],
             Screen::States => &[
                 ("↻", Fg(Hint)),
@@ -503,8 +507,8 @@ impl Screen {
                 ("⊘ Stopped by you", Fg(Hint)),
                 ("→ Saved as default", Fg(Muted)),
                 ("Delete session 3fa2c1?", Bold(Warn)),
-                ("▲ Bypass", Fg(ModeBypass)),
-                ("Bypass  ·", Fg(ModeBypass)),
+                ("» Bypass", Fg(ModeBypass)),
+                ("Bypass   ", Fg(ModeBypass)),
             ],
             Screen::Narrow => &[
                 ("▌", Fg(Accent)),
@@ -512,7 +516,7 @@ impl Screen {
                 ("−    ", Bg(DiffDel)),
                 ("⊙ Run", Fg(Accent)),
                 ("Running", Bold(Accent)),
-                ("● Manual", Fg(ModeManual)),
+                ("‖ Manual", Fg(ModeManual)),
             ],
             Screen::ProviderEngineUnset => &[
                 ("╭", Fg(Rule)),
@@ -538,12 +542,12 @@ impl Screen {
         let size = self.size();
         match self {
             Screen::Welcome => {
-                let mut app = on_model(0);
+                let mut app = new_session(0);
                 let welcome = crate::runtime::welcome::Welcome::sample();
                 terminal(&mut app, welcome.lines(usize::from(size.width)), size)
             }
             Screen::WelcomeProject => {
-                let mut app = on_model(0);
+                let mut app = new_session(0);
                 let welcome = crate::runtime::welcome::Welcome {
                     project: Some("lulu".to_string()),
                     ..crate::runtime::welcome::Welcome::sample()
@@ -851,8 +855,17 @@ fn providers_cfg() -> Config {
     cfg
 }
 
-/// A session on the mockups' model with `percent` of its context used.
+/// A session on the mockups' model with `percent` of its context used, and
+/// something said in it: a new session's hint row (§9.2) has gone.
 fn on_model(percent: usize) -> App {
+    let mut app = new_session(percent);
+    app.spend_hint_row();
+    app
+}
+
+/// A new session on the mockups' model with `percent` of its context used:
+/// nothing typed or sent yet, so its input has the hint row under it.
+fn new_session(percent: usize) -> App {
     let mut app = status_app();
     app.turn.context_used_tokens = percent * 1_000;
     app
@@ -909,7 +922,7 @@ fn after_a_turn(cfg: Config) -> App {
     if capability_permission::PermissionConfigExt::permission_mode(&cfg).is_none() {
         capability_permission::PermissionConfigExt::set_permission_mode(&mut cfg, "manual");
     }
-    let cfg = std::sync::Arc::new(cfg);
+    let cfg = std::sync::Arc::new(with_openai_key(cfg));
     let mut app = App::new(
         Some("openai:nemotron-3.5-lightning".parse().unwrap()),
         std::sync::Arc::clone(&cfg),
@@ -920,6 +933,8 @@ fn after_a_turn(cfg: Config) -> App {
     app.turn.context_window_tokens = 100_000;
     app.turn.context_used_tokens = 47_000;
     app.conversation.transcript.pending_blocks = the_last_answer();
+    // A turn was sent: the hint row of a new session has gone (§9.2).
+    app.spend_hint_row();
     app
 }
 
@@ -1405,22 +1420,203 @@ fn every_screen_draws_the_same_roles_in_dark_and_light() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// Every screen's last row drawn is the status line (with a sheet, the
-/// palette, the file picker, a question or the detail view open too), and
-/// the cursor, when shown, is on screen.
+/// Every key phrase the keymap draws, as a hint draws it (`key action`, from
+/// `hint_spans`): each binding, each choice and each app key of every
+/// context: the input in every state, the file picker, a question, a
+/// sheet, a field and the detail view.
+fn key_phrases() -> Vec<String> {
+    use crate::keymap::{Action, InputState, Keymap};
+    let mut keymaps: Vec<Keymap> = InputState::every().into_iter().map(Keymap::input).collect();
+    keymaps.push(Keymap::file_picker());
+    for esc in [Action::Deny, Action::Close] {
+        for session in [false, true] {
+            keymaps.push(Keymap::approval(esc, session));
+        }
+    }
+    for esc in [Action::Keep, Action::Close] {
+        keymaps.push(Keymap::confirmation(esc));
+    }
+    keymaps.push(Keymap::sheet(crate::panels::sheet::KEYS.to_vec()));
+    keymaps.push(crate::panels::sheet::field_keymap());
+    keymaps.extend([Keymap::detail(false), Keymap::detail(true)]);
+    let mut phrases: Vec<String> = keymaps
+        .iter()
+        .flat_map(|keymap| {
+            keymap
+                .bindings()
+                .iter()
+                .chain(keymap.choices())
+                .chain(keymap.app_keys())
+                .map(|binding| {
+                    let spans = crate::keymap::hint_spans(*binding);
+                    format!(
+                        "{}{}{}",
+                        spans[0].content, spans[1].content, spans[2].content
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    phrases.sort();
+    phrases.dedup();
+    phrases
+}
+
+/// A diff's fold row, `… 21 more lines  ctrl+o expand` (§9.7): content that
+/// opens that diff where it stands, not the chrome's key.
+fn is_fold_row(row: &str) -> bool {
+    row.trim()
+        .strip_prefix("… ")
+        .and_then(|rest| rest.strip_suffix(" more lines  ctrl+o expand"))
+        .is_some_and(|count| !count.is_empty() && count.chars().all(|ch| ch.is_ascii_digit()))
+}
+
+/// How many times each key phrase is drawn in `rows`, a fold row left out.
+/// A sheet's way out (`esc close`, `esc back`) is drawn on its title row and
+/// again on its keys row (§9.12), by design, so it is not counted.
+fn key_counts(rows: &[String]) -> Vec<(String, usize)> {
+    key_phrases()
+        .into_iter()
+        .filter(|phrase| phrase != "esc close" && phrase != "esc back")
+        .map(|phrase| {
+            let times = rows
+                .iter()
+                .filter(|row| !is_fold_row(row))
+                .map(|row| row.matches(&phrase).count())
+                .sum();
+            (phrase, times)
+        })
+        .collect()
+}
+
+/// A key is drawn once in a frame: of the hint row, the status row's slot,
+/// the live line and the cards' keys rows, none says what another says, on
+/// every screen the goldens cover. The keys come from the keymap, not from a
+/// list. The exceptions are a diff's fold row (`ctrl+o expand`, content that
+/// opens that diff where it stands) and a sheet's way out (`esc close`,
+/// `esc back`: its title row and its keys row both say it).
 #[test]
-fn every_screen_ends_with_the_status_line() {
+fn no_key_is_drawn_twice_on_a_screen() {
+    for screen in Screen::ALL {
+        let (buffer, _) = screen.draw();
+        let rows: Vec<String> = (0..buffer.area.height)
+            .map(|y| row_at(&buffer, y))
+            .collect();
+        for (phrase, times) in key_counts(&rows) {
+            assert!(
+                times <= 1,
+                "{}: `{phrase}` is drawn {times} times: {rows:#?}",
+                screen.as_str()
+            );
+        }
+    }
+}
+
+/// The same for states the goldens do not draw: a new session's hint row (the
+/// slot offers nothing it draws), a turn running (the live line says
+/// `esc stop`, the slot does not), a `!cmd` going between turns (the slot
+/// says `esc stop`), a step to open, and the shell card and the aside card
+/// both up (`esc` is the shell card's: it says `esc skip`, the aside card
+/// does not say it again).
+#[test]
+fn no_key_is_drawn_twice_in_the_other_states() {
+    let phrases_at = |app: &mut App| -> (Vec<String>, Vec<(String, usize)>) {
+        let buffer = live_area_buffer(app, 120);
+        let rows: Vec<String> = (0..buffer.area.height)
+            .map(|y| row_at(&buffer, y))
+            .collect();
+        let counts = key_counts(&rows);
+        (rows, counts)
+    };
+    let count = |counts: &[(String, usize)], phrase: &str| {
+        counts
+            .iter()
+            .find(|(key, _)| key == phrase)
+            .map_or(0, |(_, times)| *times)
+    };
+    /// A state: its name, the app, and the key phrases drawn once in it.
+    type State<'a> = (&'a str, App, Vec<(&'a str, usize)>);
+    let mut states: Vec<State> = Vec::new();
+    // A new session: the hint row has `? keys`, and the slot none.
+    states.push(("a new session", new_session(0), vec![("? keys", 1)]));
+    // A turn running on a session in use: the live line's `esc stop` alone,
+    // and the slot's `? keys`.
+    let mut running = on_model(0);
+    running.start_stream();
+    states.push((
+        "a turn running",
+        running,
+        vec![("esc stop", 1), ("? keys", 1)],
+    ));
+    // A `!cmd` going between turns: the slot's `esc stop`.
+    let mut command = on_model(0);
+    drop(command.shell.start(
+        "sleep 1".to_string(),
+        PathBuf::from("."),
+        Duration::from_secs(1),
+    ));
+    states.push(("a !cmd going", command, vec![("esc stop", 1)]));
+    // A step to open: the slot's `ctrl+o expand`, the live line's `esc stop`.
+    states.push((
+        "a step to open",
+        working(FULL),
+        vec![("ctrl+o expand", 1), ("esc stop", 1)],
+    ));
+    // Both cards up: `esc skip` once, on the shell card's row.
+    let mut cards = aside();
+    cards.shell_run_finished(crate::turn::local_tool_block(
+        crate::turn::step::LOCAL_RUN,
+        serde_json::json!({ "value": "ls" }),
+        ToolStatus::Done,
+        "out",
+        Some(5),
+    ));
+    states.push(("both cards", cards, vec![("esc skip", 1)]));
+    for (name, mut app, expected) in states {
+        let (rows, counts) = phrases_at(&mut app);
+        for (phrase, times) in &counts {
+            assert!(*times <= 1, "{name}: `{phrase}` {times} times: {rows:#?}");
+        }
+        for (phrase, times) in expected {
+            assert_eq!(
+                count(&counts, phrase),
+                times,
+                "{name}: `{phrase}`: {rows:#?}"
+            );
+        }
+    }
+}
+
+/// Every screen has its status line: the last row inside the input box (with
+/// a sheet, the palette, the file picker or a question open too), or the last
+/// row drawn in the detail view, which has no box; and the cursor, when
+/// shown, is on screen.
+#[test]
+fn every_screen_has_its_status_line() {
     for screen in Screen::ALL {
         let (buffer, cursor) = screen.draw();
-        let last = (0..buffer.area.height)
-            .rev()
+        let rows: Vec<String> = (0..buffer.area.height)
             .map(|y| row_at(&buffer, y))
-            .find(|row| !row.is_empty())
-            .unwrap_or_default();
-        assert!(
-            ["● Manual", "◆ Auto", "▲ Bypass"]
+            .collect();
+        let last = match rows.iter().rposition(|row| row.starts_with("│ ❯")) {
+            Some(prompt) => {
+                let bottom = rows[prompt..]
+                    .iter()
+                    .position(|row| row.starts_with('╰'))
+                    .map_or(rows.len(), |at| prompt + at);
+                blank_sides(&rows[bottom - 1])
+            }
+            None => rows
                 .iter()
-                .any(|mode| last.starts_with(&format!("  {mode}  ·  "))),
+                .rev()
+                .find(|row| !row.is_empty())
+                .cloned()
+                .unwrap_or_default(),
+        };
+        assert!(
+            ["‖ Manual", "ϟ Auto", "» Bypass"]
+                .iter()
+                .any(|mode| last.starts_with(&format!("  {mode}   "))),
             "{}: {last}",
             screen.as_str()
         );

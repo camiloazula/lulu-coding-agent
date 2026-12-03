@@ -23,7 +23,7 @@ impl App {
     }
 
     /// Ask the agent to switch the current session to `mode`. It applies at
-    /// once, mid-turn included, from the next tool call; the status bar
+    /// once, mid-turn included, from the next tool call; the status row
     /// follows when the agent confirms. Before the first turn the session id
     /// is reserved here, so the choice lands on the session that turn uses.
     /// Returns whether the agent accepted the request.
@@ -70,7 +70,7 @@ impl App {
 
     /// `shift+tab`: the next mode in the cycle, for this session at once and
     /// saved as the default, so a new session starts in it. No transcript
-    /// row per press: the status bar shows the mode once the agent confirms
+    /// row per press: the status row shows the mode once the agent confirms
     /// it. The notice comes back only when the save has to wait for a rebuild
     /// in flight.
     pub(crate) async fn cycle_permission_mode(

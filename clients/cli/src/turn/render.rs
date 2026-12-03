@@ -155,7 +155,7 @@ fn render_user_bar(text: &str, verb_len: Option<usize>, width: usize) -> Vec<Lin
     out
 }
 
-/// A settled thinking block (§9.5): one row, `◇ Thought for 3s  ▸`. The
+/// A settled thinking block (§9.5): one row, `✻ Thought for 3s  ▸`. The
 /// reasoning itself opens in the detail view (`ctrl+o`).
 fn render_thinking_block(text: &str, elapsed_ms: Option<u64>) -> Vec<Line<'static>> {
     if text.trim().is_empty() {
@@ -364,16 +364,16 @@ fn live_text_lines(text: &str, width: usize) -> Vec<Line<'static>> {
 // being written, drawn as it will be printed. Blocks that closed are already
 // in scrollback (`scrollback::collect_streaming_lines` peels them off the
 // active block's text), so no row is ever both here and there. Reasoning
-// shows its `◇ Thinking…` row and its last rows; tool calls show their step
+// shows its `✻ Thinking…` row and its last rows; tool calls show their step
 // row, and a call still being written its pending row.
 
 pub(crate) fn active_block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'static>> {
     sanitize_lines(match block {
         TurnBlock::Text { text } => live_text_lines(text, width),
         TurnBlock::Thinking { text, .. } => {
-            // Live while the model reasons: the `◇ Thinking…` row and the
+            // Live while the model reasons: the `✻ Thinking…` row and the
             // reasoning's last rows under it. Once the block settles only
-            // the compact `◇ Thought for Xs` row is printed (`flush_active`);
+            // the compact `✻ Thought for Xs` row is printed (`flush_active`);
             // the whole text is the detail view's.
             let mut lines = vec![Line::from(vec![
                 Span::raw("  "),
@@ -404,7 +404,7 @@ pub(crate) fn active_block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line
     })
 }
 
-/// Rows of reasoning drawn live under `◇ Thinking…` (§9.5): the sentence
+/// Rows of reasoning drawn live under `✻ Thinking…` (§9.5): the sentence
 /// being written and some of the one before. More would push the input down
 /// for text that is gone once the block settles.
 pub(crate) const REASONING_TAIL_ROWS: usize = 3;
@@ -414,7 +414,7 @@ pub(crate) const REASONING_TAIL_ROWS: usize = 3;
 /// end of the text is wrapped, so a long thought costs a frame no more than
 /// a short one. Too narrow for a readable row, there is none.
 pub(crate) fn reasoning_tail(text: &str, width: usize) -> Vec<Line<'static>> {
-    // `  ◇ ` comes off the row's width, and the right margin.
+    // `  ✻ ` comes off the row's width, and the right margin.
     let indent = LEFT_GUTTER as usize + crate::ui_text::display_width(&Glyph::Reasoning.marker());
     let budget = width.saturating_sub(indent + RIGHT_MARGIN as usize);
     if budget < 12 {

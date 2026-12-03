@@ -48,7 +48,7 @@ impl App {
     }
 
     /// Ask the agent to switch the current session's effort to `level`, a
-    /// level of the selected provider. The status bar follows when the agent
+    /// level of the selected provider. The status row follows when the agent
     /// confirms. Before the first turn the session id is reserved here, so
     /// the choice lands on the session that turn uses. Returns whether the
     /// agent accepted the request.
@@ -202,25 +202,59 @@ impl App {
     /// `Thinking: on · Effort: low`, `Thinking: off`, or `Effort: low` where
     /// the engine has no switch; empty for a provider with no effort levels.
     pub(crate) fn reasoning_words(&self) -> String {
+        let (chosen_effort, chosen_thinking) = self.chosen_reasoning();
+        agent::reasoning_shown(
+            &self.settings.config,
+            self.settings.model.as_ref(),
+            chosen_effort.as_deref(),
+            chosen_thinking.as_deref(),
+        )
+    }
+
+    /// [`Self::reasoning_words`] in one or two words
+    /// (`agent::reasoning_brief_shown`, the app's tray reads the same):
+    /// `On`, `Off`, `Low`, `Not set`; empty for a provider with neither an
+    /// effort nor a thinking switch. The status row shows it behind `✻`.
+    pub(crate) fn reasoning_brief(&self) -> String {
+        let (chosen_effort, chosen_thinking) = self.chosen_reasoning();
+        agent::reasoning_brief_shown(
+            &self.settings.config,
+            self.settings.model.as_ref(),
+            chosen_effort.as_deref(),
+            chosen_thinking.as_deref(),
+        )
+    }
+
+    /// The effort and the thinking state this session chose for the selected
+    /// model's provider, if it did.
+    fn chosen_reasoning(&self) -> (Option<String>, Option<String>) {
         let model = self.settings.model.as_ref();
-        let chosen_effort = model.and_then(|model| self.chosen_effort(&model.provider));
-        let chosen_thinking = model.and_then(|model| {
+        let effort = model.and_then(|model| self.chosen_effort(&model.provider));
+        let thinking = model.and_then(|model| {
             self.session_value(
                 agent::THINKING_SETTING,
                 |value| Some(value.to_string()),
                 || self.settings.session_thinking.get(&model.provider).cloned(),
             )
         });
-        agent::reasoning_shown(
+        (effort, thinking)
+    }
+
+    /// Why the selected model's provider does not work, if the config says
+    /// so (`agent::model_ops::provider_problem`: no protocol, no key to
+    /// send). The status row marks that provider `!`. The model lists live
+    /// in the `/model` sheet, so what a list says is not read here.
+    pub(crate) fn provider_problem(&self) -> Option<agent::provider_ops::Problem> {
+        let model = self.settings.model.as_ref()?;
+        agent::model_ops::provider_problem(
+            &model.provider,
             &self.settings.config,
-            model,
-            chosen_effort.as_deref(),
-            chosen_thinking.as_deref(),
+            agent::present::Frontend::Tui,
         )
     }
 
     /// Ask the agent to turn the current session's thinking `on` or `off`.
-    /// Like [`Self::request_effort`]: the status bar follows when the agent
+    /// Like [`Self::request_effort`]: the status row follows when the agent
     /// confirms, and the reply is not awaited (callers send only while no
     /// rebuild is pending). Returns whether the agent was reached.
     pub(crate) async fn request_thinking(
@@ -304,7 +338,7 @@ mod tests {
 
     /// A provider with no effort levels (its protocol cannot be resolved)
     /// shows no `Effort: low` it does not run at: the words are empty, as are
-    /// the status line's reasoning label and the welcome's reasoning.
+    /// the status row's reasoning brief and the welcome's reasoning.
     #[test]
     fn a_provider_with_no_effort_levels_shows_no_effort() {
         let mut cfg = agent::Config::default();
@@ -320,7 +354,6 @@ mod tests {
             Vec::new(),
         );
         assert_eq!(app.reasoning_words(), "");
-        assert_eq!(crate::tui::status::status_reasoning_label(&app), "");
         // A resolvable provider still shows its default, and no model keeps
         // saying `not set`.
         let mut known = switch_app();

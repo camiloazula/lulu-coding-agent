@@ -74,6 +74,7 @@ impl App {
     }
 
     pub(crate) fn insert_char(&mut self, ch: char) {
+        self.spend_hint_row();
         let byte = self
             .composer
             .input_buf
@@ -88,6 +89,7 @@ impl App {
     /// and lone `\r` are normalised to `\n` so a paste from Windows /
     /// classic-Mac clipboards doesn't leave stray CRs in the buffer.
     pub(crate) fn insert_str(&mut self, s: &str) {
+        self.spend_hint_row();
         let normalised: String = s.replace("\r\n", "\n").replace('\r', "\n");
         let byte = self
             .composer
@@ -223,6 +225,7 @@ impl App {
 
     /// Show history entry `idx` in the input, with the images kept for it.
     fn recall_history_entry(&mut self, idx: usize) {
+        self.spend_hint_row();
         self.composer.input_buf = self.composer.input_history[idx].clone();
         self.composer.cursor_pos = self.composer.input_buf.chars().count();
         let kept = self.composer.history_images.get(&self.composer.input_buf);

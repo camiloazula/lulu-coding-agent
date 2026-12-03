@@ -168,8 +168,244 @@ fn every_shown_binding_is_what_its_keys_do() {
     }
 }
 
-/// A key the row does not show is either typing into a field or one of the
-/// app keys every screen shares; nothing else is bound.
+/// Every key the input accepts is on the keys sheet (§6.3): its hint row is
+/// for a new session alone, so the sheet, which lists every key of the
+/// keymap, is where each one is found, under Input or Everywhere.
+#[test]
+fn every_key_the_input_accepts_is_on_the_keys_sheet() {
+    use crate::panels::sheet::SheetOwner;
+    let sheet = crate::panels::KeysSheet::new(&[]);
+    let listed: Vec<(String, String, String)> = sheet
+        .sheet()
+        .rows()
+        .iter()
+        .map(|row| {
+            (
+                row.group.clone().unwrap_or_default(),
+                row.label.clone(),
+                row.description.clone(),
+            )
+        })
+        .collect();
+    let on_the_sheet = |binding: &Binding| {
+        ["Input", "Everywhere"].iter().any(|group| {
+            listed.contains(&(
+                (*group).to_string(),
+                binding.label(),
+                binding.action.words().to_string(),
+            ))
+        })
+    };
+    for state in input_states() {
+        let keymap = Keymap::input(state);
+        for event in universe() {
+            let Some(action) = keymap.resolve(event) else {
+                continue;
+            };
+            let binding = keymap
+                .bindings()
+                .iter()
+                .chain(keymap.choices())
+                .chain(keymap.app_keys())
+                .find(|binding| binding.matches(event) && binding.action == action)
+                .expect("a resolved key is a binding");
+            assert!(
+                on_the_sheet(binding),
+                "{state:?}: {event:?} does {action:?}, which the keys sheet does not list"
+            );
+        }
+    }
+}
+
+/// Every key the status row's slot offers is accepted: the slot names the
+/// binding it reads from the keymap, so pressing the key does what it says.
+#[test]
+fn the_slot_offers_only_keys_the_input_accepts() {
+    for state in input_states() {
+        let keymap = Keymap::input(state);
+        for armed in [None, Some(Armed::Clear), Some(Armed::Quit)] {
+            for running in [false, true] {
+                if let Some(Slot::Key(binding)) = keymap.slot(armed, running, &[]) {
+                    for key in binding.keys {
+                        assert_eq!(
+                            keymap.resolve(press(*key)),
+                            Some(binding.action),
+                            "{state:?}: the slot offers {}",
+                            binding.label()
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The slot is one key, the first that applies (§9.3): an armed second
+/// press, nothing under a list, `esc stop` for a `!cmd` between turns (a turn's
+/// live line says it, a card has its own `esc`), `ctrl+o expand`, `? keys`,
+/// else nothing; and never a key the hint row draws.
+#[test]
+fn the_slot_is_the_first_key_that_applies() {
+    let slot = |state: InputState, armed, running| Keymap::input(state).slot(armed, running, &[]);
+    let words = |slot: Option<Slot>| match slot {
+        Some(Slot::Key(binding)) => Some(format!("{} {}", binding.label(), binding.action.words())),
+        _ => None,
+    };
+    let empty = InputState {
+        empty: true,
+        ..InputState::default()
+    };
+    // `? keys` on an empty input; nothing while typing.
+    assert_eq!(words(slot(empty, None, false)).as_deref(), Some("? keys"));
+    assert_eq!(slot(InputState::default(), None, false), None);
+    // `ctrl+o expand` once there is a step, on an empty input and while
+    // typing, before `? keys`.
+    let step = InputState {
+        step: true,
+        ..empty
+    };
+    for state in [
+        step,
+        InputState {
+            step: true,
+            ..InputState::default()
+        },
+    ] {
+        assert_eq!(
+            words(slot(state, None, false)).as_deref(),
+            Some("ctrl+o expand")
+        );
+    }
+    // A card's `esc` (skip, dismiss) is on the card's own keys row: the slot
+    // does not offer it, and goes on to `ctrl+o expand`.
+    for state in [
+        InputState {
+            shell: true,
+            ..step
+        },
+        InputState {
+            aside: true,
+            ..step
+        },
+    ] {
+        for running in [false, true] {
+            assert_eq!(
+                words(slot(state, None, running)).as_deref(),
+                Some("ctrl+o expand"),
+                "{state:?} {running}"
+            );
+        }
+    }
+    // A `!cmd`'s `esc stop` between turns only, the live line saying it
+    // during one.
+    let command = InputState {
+        command: true,
+        ..step
+    };
+    assert_eq!(
+        words(slot(command, None, false)).as_deref(),
+        Some("esc stop")
+    );
+    assert_eq!(
+        words(slot(command, None, true)).as_deref(),
+        Some("ctrl+o expand"),
+        "the live line says `esc stop` during a turn"
+    );
+    let running = InputState {
+        running: true,
+        ..step
+    };
+    assert_eq!(
+        words(slot(running, None, true)).as_deref(),
+        Some("ctrl+o expand"),
+        "not `esc stop`"
+    );
+    // The command list has its keys: nothing.
+    let commands = InputState {
+        commands_open: true,
+        ..step
+    };
+    assert_eq!(slot(commands, None, false), None);
+    // An armed second press is first, whatever else applies, even under a
+    // list.
+    for state in [step, commands, command] {
+        assert_eq!(
+            slot(state, Some(Armed::Clear), false),
+            Some(Slot::Armed(Armed::Clear))
+        );
+    }
+    // Nothing for a context that is not the input's.
+    for keymap in [
+        Keymap::file_picker(),
+        Keymap::approval(Action::Deny, true),
+        Keymap::confirmation(Action::Keep),
+        Keymap::detail(false),
+        Keymap::detail(true),
+        crate::panels::sheet::field_keymap(),
+    ] {
+        assert_eq!(keymap.slot(None, false, &[]), None);
+    }
+}
+
+/// The slot leaves out a key the hint row draws (§9.3): the new session's
+/// row says `? keys`, so the slot has nothing; a key the row does not draw
+/// (too narrow, or not on it) is still offered.
+#[test]
+fn the_slot_leaves_out_what_the_hint_row_draws() {
+    let empty = InputState {
+        empty: true,
+        ..InputState::default()
+    };
+    let keymap = Keymap::input(empty);
+    let row = keymap.hint_bindings(200);
+    assert!(row.contains(&KEYS_SHEET));
+    assert_eq!(keymap.slot(None, false, &row), None);
+    // A hint row too narrow for `? keys` keeps its ends: the slot offers it.
+    let narrow = keymap.hint_bindings(35);
+    assert!(!narrow.contains(&KEYS_SHEET), "{narrow:?}");
+    assert_eq!(
+        keymap.slot(None, false, &narrow),
+        Some(Slot::Key(KEYS_SHEET))
+    );
+    // `ctrl+o expand` is the next key to offer when the row draws `? keys`.
+    let with_step = Keymap::input(InputState {
+        step: true,
+        ..empty
+    });
+    let row = with_step.hint_bindings(200);
+    assert_eq!(with_step.slot(None, false, &row), None);
+    // An armed press is offered whatever the row draws.
+    assert_eq!(
+        keymap.slot(Some(Armed::Quit), false, &row),
+        Some(Slot::Armed(Armed::Quit))
+    );
+}
+
+/// The slot draws the key in `text` bold and its words in `hint`, as a hint
+/// row does; an armed press is bold `accent` text, key included.
+#[test]
+fn the_slot_is_drawn_like_a_hint() {
+    let key = Slot::Key(DETAIL).spans();
+    assert_eq!(text(&Line::from(key.clone())), "ctrl+o expand");
+    assert_eq!(key[0].style.fg, Some(theme().text));
+    assert!(key[0].style.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(key[2].style.fg, Some(theme().hint));
+    for (armed, words) in [
+        (Armed::Clear, "press esc again to clear"),
+        (Armed::Quit, "press ctrl+c again to exit"),
+    ] {
+        let spans = Slot::Armed(armed).spans();
+        assert_eq!(text(&Line::from(spans.clone())), words);
+        assert_eq!(spans[0].style.fg, Some(theme().accent));
+        assert!(spans[0].style.add_modifier.contains(Modifier::BOLD));
+    }
+}
+
+/// Every key a row shows (a hint row, a keys row) is accepted, and every key
+/// the input accepts is on the keys sheet
+/// ([`every_key_the_input_accepts_is_on_the_keys_sheet`]); outside the input,
+/// a key the row does not show is typing into a field or one of the app keys
+/// every screen shares, which the keys sheet lists too.
 #[test]
 fn every_bound_key_is_shown_or_an_app_key() {
     let app_actions = [

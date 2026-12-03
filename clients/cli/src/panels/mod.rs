@@ -2,7 +2,7 @@
 //! §9.12).
 //!
 //! When a slash command opens a panel (e.g. /capabilities), its sheet takes
-//! the keyboard below the input until the user presses Esc; the status line
+//! the keyboard below the input until the user presses Esc; the status row
 //! stays. A panel builds its sheet's rows and answers the events its keys
 //! produce ([`sheet::SheetOwner`]); the sheet draws, scrolls, filters and
 //! edits. Panels mutate the shared runtime/global config Arcs in place and

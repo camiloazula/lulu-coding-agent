@@ -629,7 +629,7 @@ mod tests {
             .collect();
         symbols.extend(SPINNER);
         symbols.push_str("⏵↑↓↳↵─│•…");
-        let mut buffer = Buffer::empty(Rect::new(0, 0, 40, 1));
+        let mut buffer = Buffer::empty(Rect::new(0, 0, 80, 1));
         buffer.set_string(0, 0, &symbols, ratatui::style::Style::default());
         let shot = Shot {
             buffer,

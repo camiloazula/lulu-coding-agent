@@ -173,7 +173,7 @@ fn the_detail_view_matches_the_detail_mockup() {
         assert_eq!(rows[0].chars().count(), usize::from(WIDTH) - 2, "{mode:?}");
         assert!(
             rows[rows.len() - 1]
-                .starts_with("  ● Manual  ·  nemotron-3.5-lightning  ·  Effort: low  ·  Agents"),
+                .starts_with("  ‖ Manual   openai │ nemotron-3.5-lightning   ✻ Low   ♙ Agents"),
             "{mode:?}: the status line: {rows:#?}"
         );
         assert_eq!(cursor, None, "{mode:?}");
@@ -244,7 +244,7 @@ fn a_thought_shows_its_reasoning() {
     app.detail.as_mut().unwrap().step = 6;
     let (buffer, _) = drawn(&mut app, WIDTH, HEIGHT);
     let rows = screen(&buffer);
-    assert!(rows[0].starts_with("  ◇ Thought for 3s  ▾ "), "{rows:#?}");
+    assert!(rows[0].starts_with("  ✻ Thought for 3s  ▾ "), "{rows:#?}");
     assert!(rows[0].ends_with("step 7 of 7"), "{rows:#?}");
     assert_eq!(rows[2], "  The connect timeout needs its own setting.");
     assert!(cells(&buffer, 2, "connect")[0]
@@ -281,7 +281,7 @@ fn a_narrow_screen_keeps_the_counter_and_the_way_out() {
         rows[14].ends_with("esc back to the conversation"),
         "{rows:#?}"
     );
-    assert!(rows[15].starts_with("  ● Manual"), "{rows:#?}");
+    assert!(rows[15].starts_with("  ‖ Manual"), "{rows:#?}");
 }
 
 /// The title row is the step's own row (§9.15), so it reads as the step

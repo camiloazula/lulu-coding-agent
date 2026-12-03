@@ -878,8 +878,12 @@ fn every_form_scrolls_on_a_24_row_terminal_with_the_cursor_in_its_field() {
                 sheet.set_focus(&row.id);
             }
             let (screen, _) = draw_terminal(&mut app);
-            let status = screen.last().cloned().unwrap_or_default();
-            assert!(status.starts_with("  ● Manual"), "{name}: {screen:#?}");
+            let status = screen
+                .iter()
+                .find(|line| line.starts_with("│ ‖ Manual"))
+                .cloned()
+                .unwrap_or_default();
+            assert!(status.starts_with("│ ‖ Manual"), "{name}: {screen:#?}");
             // The focused row's lead, not a sub-screen's trail.
             let focused = screen
                 .iter()

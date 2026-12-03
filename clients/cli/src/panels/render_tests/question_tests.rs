@@ -93,7 +93,10 @@ fn an_approval_is_a_card_with_its_preview_and_three_choices() {
             "❯ Answer the question above to continue",
             "{width}: the disabled input follows"
         );
-        assert!(text.last().unwrap().starts_with("  ● Manual"), "{width}");
+        assert!(
+            text.iter().any(|row| row.starts_with("│ ‖ Manual")),
+            "{width}: the status line is in the box"
+        );
     }
 }
 
@@ -368,6 +371,6 @@ fn a_confirmation_is_a_card_with_its_keys_inside() {
                 .any(|row| row.contains("Answer the question above")),
             "{text:#?}"
         );
-        assert!(last_row(&buffer).starts_with("  ● Manual"));
+        assert!(status_row(&buffer).starts_with("  ‖ Manual"));
     });
 }

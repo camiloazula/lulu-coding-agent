@@ -19,7 +19,7 @@ use crate::app::App;
 use crate::turn::{detail, TurnBlock};
 
 /// Rows the view gives to its frame: the title row, the two rules, the hint
-/// row and the status line. The step's content has the rest.
+/// row and the status row. The step's content has the rest.
 pub(crate) const FRAME_ROWS: u16 = 5;
 
 /// The screen a view is sized for until it is first drawn.

@@ -29,4 +29,4 @@
 
   ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ↑↓ scroll  ·  ←→ previous or next step  ·  / search  ·  y copy  ·  esc back to the conversation
-  ● Manual  ·  nemotron-3.5-lightning  ·  Effort: low  ·  Agents                                       ▰▰▰▰▰▰▰▰▰▰  42%
+  ‖ Manual   openai │ nemotron-3.5-lightning   ✻ Low   ♙ Agents                                                  ◑ 42%

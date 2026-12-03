@@ -83,7 +83,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             ..
         } => app.session_setting_changed(&session_id, &name, &value),
         // A new default reached the agent and the session kept what it ran
-        // at: the status bar keeps showing that, as if the session chose it.
+        // at: the status row keeps showing that, as if the session chose it.
         // An effort or thinking kept for another provider is not shown.
         AgentEvent::SessionSettingKept {
             session_id,
@@ -403,7 +403,7 @@ mod tests {
         assert!(app.session_id.is_none());
     }
 
-    /// A mode change confirmed mid-turn reaches the status bar without
+    /// A mode change confirmed mid-turn reaches the status row without
     /// touching the stream; another session's change is not shown, and a
     /// session boundary returns to the configured default.
     #[tokio::test]
@@ -438,7 +438,7 @@ mod tests {
         assert_eq!(app.permission_mode(), capability_permission::Mode::Auto);
     }
 
-    /// An effort change confirmed mid-turn reaches the status bar the same
+    /// An effort change confirmed mid-turn reaches the status row the same
     /// way: no transcript row, the stream untouched, and a boundary returns
     /// to the configured default.
     #[tokio::test]
@@ -1152,8 +1152,8 @@ mod tests {
         }
     }
 
-    /// Reasoning shows its last rows live under `◇ Thinking…`; blank lines
-    /// are not rows. Settled, only the `◇ Thought for` row is printed, never
+    /// Reasoning shows its last rows live under `✻ Thinking…`; blank lines
+    /// are not rows. Settled, only the `✻ Thought for` row is printed, never
     /// the reasoning itself.
     #[tokio::test]
     async fn the_reasoning_shows_its_last_rows_live_and_prints_none() {
@@ -1171,7 +1171,7 @@ mod tests {
         assert_eq!(
             live(&app),
             [
-                "  ◇ Thinking…",
+                "  ✻ Thinking…",
                 "    Then the test.",
                 "    The test fails on line 4.",
                 "    So the fix",
