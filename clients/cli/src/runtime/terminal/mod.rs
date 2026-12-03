@@ -39,6 +39,7 @@
 //!   * [`style`] — modifier-diff helper shared by `paint` + `scroll`
 //!   * [`cursor`] — the cursor's shape and colour, set and restored
 //!   * [`progress_bar`] — the terminal's own progress bar (OSC 9;4)
+//!   * [`terminal_app`] — telling macOS Terminal.app apart
 
 mod cursor;
 mod frame;
@@ -47,6 +48,7 @@ mod progress_bar;
 mod prompt_marks;
 mod scroll;
 mod style;
+mod terminal_app;
 
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -69,6 +71,7 @@ use tracing::warn;
 pub(crate) use frame::Frame;
 pub(crate) use prompt_marks::should_repaint_prompt_mark;
 pub(crate) use scroll::insert_before;
+pub(crate) use terminal_app::running_in_terminal_app;
 
 use paint::{diff_buffers, draw, DrawCommand};
 

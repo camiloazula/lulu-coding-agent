@@ -1,12 +1,14 @@
 //! The welcome block (design spec §9.16)
-//! drawn into a buffer at 120, 80 and 50 columns, in dark and light: the
-//! block logo (or the prompt mark) with the details beside it, no border,
-//! no recent sessions.
+//! drawn into a buffer at several widths, in dark and light, and at the
+//! widths too narrow for the neuron: the neuron with the details beside it,
+//! no border, no recent sessions.
 
 use ratatui::widgets::Paragraph;
 
 use super::*;
-use crate::runtime::welcome::{Welcome, LARGE, MARK_WIDTH, SMALL};
+use crate::runtime::welcome::{
+    beside_neuron_in, Welcome, NEURON, NEURON_TEXT, NEURON_TEXT_NO_COLOR,
+};
 
 /// `welcome` drawn at `width` columns with `theme`, as `insert_before`
 /// prints it: one buffer row per line.
@@ -27,27 +29,8 @@ fn every_row(buffer: &Buffer) -> Vec<String> {
     (0..buffer.area.height).map(|y| row_at(buffer, y)).collect()
 }
 
-/// The filled cells at `width`: the logo's `#` cells from the gutter on
-/// the first row after the blank one, or the prompt mark's cursor.
-fn filled_cells(width: u16) -> Vec<(u16, u16)> {
-    let logo = match width {
-        120 => Some(&LARGE),
-        80 => Some(&SMALL),
-        _ => None,
-    };
-    let Some(logo) = logo else {
-        // The mark's cursor: its third row, six and seven columns in.
-        return vec![(2 + 6, 3), (2 + 7, 3)];
-    };
-    let mut cells = Vec::new();
-    for (y, row) in (1..).zip(logo.grid()) {
-        for (x, cell) in (2..).zip(row.chars()) {
-            if cell == '#' {
-                cells.push((x, y));
-            }
-        }
-    }
-    cells
+fn no_color_theme() -> Theme {
+    Theme::new(Mode::Dark, Depth::None, DiffPalette::Standard)
 }
 
 fn dark_and_light() -> [Theme; 2] {
@@ -57,127 +40,121 @@ fn dark_and_light() -> [Theme; 2] {
     ]
 }
 
-/// What each width shows, row for row.
+/// What each width shows, row for row, with the neuron's rows `neuron`: its
+/// text in a painting theme or under `NO_COLOR`.
+fn expected_with(neuron: &[&str; 4], width: u16) -> Vec<String> {
+    let with_neuron = |at, details: &str| beside_neuron_in(neuron, at, details);
+    // Three rows beside the neuron's first three, its fourth alone.
+    let (tagline, folder) = match width {
+        120 | 80 => (
+            "lulu  0.1.0  ·  coding agent for local LLMs",
+            "~/Development/lulu-coding-agent",
+        ),
+        _ => ("lulu  0.1.0", "…/lulu-coding-agent"),
+    };
+    vec![
+        String::new(),
+        with_neuron(0, tagline),
+        with_neuron(1, folder),
+        with_neuron(2, "main  ·  Rust  ·  CLAUDE.md"),
+        with_neuron(3, ""),
+        String::new(),
+    ]
+}
+
+/// What each width shows in a painting theme.
 fn expected(width: u16) -> Vec<String> {
-    let at = |columns: usize, text: &str| format!("{}{text}", " ".repeat(columns));
-    match width {
-        120 => vec![
-            String::new(),
-            at(52, "lulu  0.1.0  ·  coding agent for local LLMs"),
-            at(52, "~/Development/lulu-coding-agent  ·  main  ·  Rust"),
-            String::new(),
-            at(52, "Model   openai · nemotron-3.5-lightning"),
-            at(
-                52,
-                "Mode    ‖ Manual  Asks before anything that changes the machine o…",
-            ),
-            at(52, "Reason  Effort: low"),
-            at(52, "Guide   CLAUDE.md"),
-            String::new(),
-        ],
-        80 => vec![
-            String::new(),
-            at(33, "lulu  0.1.0  ·  coding agent for local LLMs"),
-            at(33, "…/lulu-coding-agent  ·  main  ·  Rust"),
-            at(33, "Model   openai · nemotron-3.5-lightning"),
-            at(33, "Mode    ‖ Manual  Asks before anything that …"),
-            at(33, "Reason  Effort: low"),
-            String::new(),
-        ],
-        _ => vec![
-            String::new(),
-            "  ╭────────╮".to_string(),
-            "  │  ❯     │    lulu  0.1.0".to_string(),
-            "  │        │    ~/Development/lulu-coding-agent".to_string(),
-            "  ╰────────╯".to_string(),
-            String::new(),
-            "  Model   openai · nemotron-3.5-lightning".to_string(),
-            "  Mode    ‖ Manual  Asks before anything that c…".to_string(),
-            String::new(),
-        ],
+    expected_with(&NEURON_TEXT, width)
+}
+
+/// The token each neuron cell is drawn in, by its column in the neuron:
+/// the axon's middle bead (pixels 11 and 12) in `axon_mid`, its far bead
+/// (pixel 14) in `axon_far`, everything else the body in `accent`.
+fn token_of(theme: &Theme, column: u16) -> Color {
+    match column {
+        11 | 12 => theme.axon_mid,
+        14 => theme.axon_far,
+        _ => theme.accent,
     }
 }
 
-/// At each width, in dark and light: the rows are the mockup's, every
-/// filled cell is a space on `accent`, and no other cell has a background.
+/// The solid cells of the neuron on the buffer: its second row's soma edges
+/// and middle (pixel columns 2, 4 and 6) and its third row's body (3 to 5),
+/// two columns in, on rows 2 and 3 (row 0 is the blank one).
+const SOLID: [(u16, u16); 6] = [(4, 2), (6, 2), (8, 2), (5, 3), (6, 3), (7, 3)];
+
+/// At each width, in dark and light: the rows are the mockup's; a solid cell
+/// is a space on `accent` as a background; every half block of the neuron
+/// is in its pixel's token as a foreground (the axon's beads on the bottom
+/// row); and no other cell has a background.
 #[test]
 fn the_welcome_draws_at_each_width_in_dark_and_light() {
     for width in [120, 80, 50] {
-        let filled = filled_cells(width);
-        assert!(!filled.is_empty());
         for theme in dark_and_light() {
             let buffer = drawn(&Welcome::sample(), width, theme);
             assert_eq!(every_row(&buffer), expected(width), "{width}");
             for (at, cell) in buffer.content().iter().enumerate() {
                 let (x, y) = buffer.pos_of(at);
-                if filled.contains(&(x, y)) {
+                if SOLID.contains(&(x, y)) {
                     assert_eq!(cell.symbol(), " ", "{width}: ({x}, {y})");
                     assert_eq!(cell.bg, theme.accent, "{width}: ({x}, {y})");
-                } else {
-                    assert_eq!(cell.bg, Color::Reset, "{width}: ({x}, {y})");
+                    continue;
+                }
+                assert_eq!(cell.bg, Color::Reset, "{width}: ({x}, {y})");
+                let in_neuron = (1..=4).contains(&y) && (2..17).contains(&x);
+                if in_neuron && "▀▄".contains(cell.symbol()) {
+                    // The bottom row is the only one with the axon's beads.
+                    let want = if y == 4 {
+                        token_of(&theme, x - 2)
+                    } else {
+                        theme.accent
+                    };
+                    assert_eq!(cell.fg, want, "{width}: ({x}, {y})");
                 }
             }
         }
     }
 }
 
-/// At 120 columns the seven detail rows sit beside the logo's seven rows,
-/// all starting in one column after the gutter, the logo and four blank
-/// columns: the third beside the logo is blank, the fourth (Model) beside
-/// its blank row, Guide beside its foot.
+/// The details are top-aligned with the neuron and start in column 21: three
+/// rows beside its first three, its fourth row standing alone.
 #[test]
 fn the_details_align_with_the_logo_rows() {
     let buffer = drawn(&Welcome::sample(), 120, Theme::default());
-    let column = 2 + u16::try_from(LARGE.width()).unwrap() + 4;
-    assert_eq!(column, 52);
+    let column = 2 + u16::try_from(NEURON.width()).unwrap() + 4;
+    assert_eq!(column, 21);
     let starts = |y: u16| {
         (column..buffer.area.width)
             .map(|x| buffer[(x, y)].symbol().to_string())
             .collect::<String>()
     };
-    for (y, start) in [
-        (1, "lulu"),
-        (2, "~/Development"),
-        (4, "Model"),
-        (5, "Mode"),
-        (6, "Reason"),
-        (7, "Guide"),
-    ] {
+    for (y, start) in [(1, "lulu"), (2, "~/Development"), (3, "main")] {
         assert!(starts(y).starts_with(start), "row {y}: {}", starts(y));
         assert_eq!(buffer[(column - 1, y)].symbol(), " ", "row {y}: the gap");
     }
-    assert!(starts(3).trim().is_empty(), "the details' blank row");
-    let accent = Theme::default().accent;
-    // The logo: rows 1 to 7, its 4th blank, its foot the last.
-    for y in 1..=7 {
-        assert_eq!(buffer[(2, y)].bg == accent, y != 4, "row {y}");
+    // The neuron's fourth row, the axon, has nothing beside it.
+    assert!(starts(4).trim().is_empty(), "row 4: {}", starts(4));
+    // Its last pixel, the far bead, is 15 columns in; the gap follows it.
+    assert_eq!(buffer[(2 + 14, 4)].symbol(), "▀");
+    for gap in 17..21 {
+        assert_eq!(buffer[(gap, 4)].symbol(), " ");
     }
-    // The foot: each letter's ten columns filled, two blank between them.
-    for x in 2..48 {
-        let between = (x - 2) % 12 >= 10;
-        assert_eq!(
-            buffer[(x, 7)].bg == accent,
-            !between,
-            "the foot, column {x}"
-        );
-    }
-    assert_eq!(buffer[(48, 7)].bg, Color::Reset);
-    assert!(every_row(&buffer)[8].is_empty());
+    assert_eq!(every_row(&buffer).len(), 6, "the blank rows around four");
 }
 
-/// A model name too long for the row is cut with `…` two columns before
-/// the edge.
+/// A facts row too long for the row is cut with `…` two columns before the
+/// edge, at every width.
 #[test]
-fn a_long_model_name_is_cut_at_the_right_edge() {
+fn a_long_facts_row_is_cut_at_the_right_edge() {
     let welcome = Welcome {
-        model: Some(format!("openai · {}", "very-long-model-name-".repeat(6))),
+        branch: Some("a-branch-with-a-very-long-name-".repeat(6)),
         ..Welcome::sample()
     };
     for width in [120, 80, 50] {
         let buffer = drawn(&welcome, width, Theme::default());
         let row = every_row(&buffer)
             .into_iter()
-            .find(|row| row.contains("Model   openai"))
+            .find(|row| row.contains("a-branch-with"))
             .unwrap();
         assert!(row.ends_with('…'), "{width}: {row}");
         assert_eq!(
@@ -197,67 +174,58 @@ fn the_welcome_has_no_recent_sessions_and_no_border() {
         for row in &rows {
             assert!(!row.contains("Recent"), "{width}: {row}");
             assert!(!row.contains("/resume"), "{width}: {row}");
-        }
-        // Only the minimal width's prompt mark draws a box, and only around
-        // the mark itself.
-        let boxed = rows.iter().filter(|row| row.contains('╭')).count();
-        assert_eq!(boxed, usize::from(width < 60), "{width}");
-        if width < 60 {
-            assert_eq!(rows[1].chars().count(), 2 + MARK_WIDTH);
+            assert!(!row.contains(['╭', '╮', '╰', '╯', '│']), "{width}: {row}");
         }
     }
 }
 
-/// Under `NO_COLOR` nothing is painted, so a filled cell is a `█` in the
-/// terminal's own colour and the logo still reads.
+/// Under `NO_COLOR` nothing is painted, so a solid cell is a `█` in the
+/// terminal's own colour, and the half blocks are as with colour; the axon's
+/// fade is not shown, the three kinds of pixel drawing alike.
 #[test]
-fn with_no_color_the_logo_is_drawn_in_blocks() {
-    let theme = Theme::new(Mode::Dark, Depth::None, DiffPalette::Standard);
+fn with_no_color_the_neuron_is_drawn_in_one_colour() {
     for width in [120, 80, 50] {
-        let buffer = drawn(&Welcome::sample(), width, theme);
+        let buffer = drawn(&Welcome::sample(), width, no_color_theme());
         assert_eq!(painted(&buffer), [], "{width}");
-        let filled = filled_cells(width);
-        for (at, cell) in buffer.content().iter().enumerate() {
-            let here = buffer.pos_of(at);
-            let block = cell.symbol() == "█";
-            assert_eq!(block, filled.contains(&here), "{width}: {here:?}");
+        assert_eq!(
+            every_row(&buffer),
+            expected_with(&NEURON_TEXT_NO_COLOR, width),
+            "{width}"
+        );
+        let colour = drawn(&Welcome::sample(), width, Theme::default());
+        for (at, (plain, coloured)) in buffer.content().iter().zip(colour.content()).enumerate() {
+            // The same cell, a solid one a `█` here and a background there.
+            let solid = SOLID.contains(&buffer.pos_of(at));
+            let want = if solid { "█" } else { coloured.symbol() };
+            assert_eq!(plain.symbol(), want, "{width}: {:?}", buffer.pos_of(at));
         }
     }
 }
 
-/// The Mode row's value is the mode as the status line shows it (§9.3):
-/// its glyph and word in its own token, the blurb after it in `hint`; at
-/// every width, in dark and light.
+/// The welcome's own width limits: at 39 columns (the least with 16 columns
+/// for the details beside the neuron) the neuron is drawn, at 38 it is left
+/// out and the block starts with the details in the gutter; no glyph of it
+/// is painted or cut, whatever the width.
 #[test]
-fn the_mode_row_shows_the_modes_glyph_in_its_token() {
-    use capability_permission::Mode as Permission;
-    for theme in dark_and_light() {
-        for (mode, glyph, token) in [
-            (Permission::Manual, "‖", theme.mode_manual),
-            (Permission::Auto, "ϟ", theme.mode_auto),
-            (Permission::Bypass, "»", theme.mode_bypass),
-        ] {
-            let welcome = Welcome {
-                mode,
-                ..Welcome::sample()
-            };
-            for width in [120, 80, 50] {
-                let buffer = drawn(&welcome, width, theme);
-                let label = format!("Mode    {glyph} {}  ", mode.title());
-                let (y, row) = (0..)
-                    .zip(every_row(&buffer))
-                    .find(|(_, row)| row.contains("Mode    "))
-                    .unwrap();
-                let start = row.find(&label).unwrap_or_else(|| panic!("{row}"));
-                let x = u16::try_from(row[..start].chars().count()).unwrap() + 8;
-                let word = u16::try_from(mode.as_str().len()).unwrap();
-                for column in x..x + 2 + word {
-                    assert_eq!(buffer[(column, y)].fg, token, "{mode:?} at {width}");
-                }
-                assert_eq!(buffer[(x, y)].symbol(), glyph);
-                assert_eq!(buffer[(x + 4 + word, y)].fg, theme.hint, "the blurb");
-                assert_eq!(buffer[(x - 8, y)].fg, theme.hint, "the label");
-            }
+fn the_neuron_is_left_out_below_its_boundary_width() {
+    let welcome = Welcome::sample();
+    for theme in [Theme::default(), no_color_theme()] {
+        let glyphs = |width: u16| {
+            drawn(&welcome, width, theme)
+                .content()
+                .iter()
+                .filter(|cell| ["▀", "▄", "█"].contains(&cell.symbol()))
+                .count()
+        };
+        // The half blocks, and under `NO_COLOR` the six solid cells too.
+        assert_eq!(glyphs(39), if theme.paints() { 18 } else { 24 });
+        assert_eq!(glyphs(38), 0);
+        for width in [29, 20, 14] {
+            assert_eq!(glyphs(width), 0, "{width}");
+        }
+        for width in [38, 20] {
+            let rows = every_row(&drawn(&welcome, width, theme));
+            assert!(rows[1].starts_with("  lulu"), "{width}: {rows:#?}");
         }
     }
 }

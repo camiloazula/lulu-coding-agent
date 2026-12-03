@@ -1,18 +1,17 @@
-use std::env;
-
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use super::terminal_app::running_in_terminal_app;
 
 /// Terminal.app adds a native prompt mark before delivering Return, Ctrl+C,
 /// or Ctrl+D to a foreground application. Those marks are terminal metadata,
 /// not ANSI cells, so an inline TUI must repaint the marked row before it
 /// moves or scrolls the viewport.
 pub(crate) fn should_repaint_prompt_mark(key: &KeyEvent) -> bool {
-    let term_program = env::var("TERM_PROGRAM").ok();
-    terminal_app_marks_key(key, term_program.as_deref())
+    terminal_app_marks_key(key, running_in_terminal_app())
 }
 
-fn terminal_app_marks_key(key: &KeyEvent, term_program: Option<&str>) -> bool {
-    if term_program != Some("Apple_Terminal") {
+fn terminal_app_marks_key(key: &KeyEvent, terminal_app: bool) -> bool {
+    if !terminal_app {
         return false;
     }
 
@@ -23,6 +22,7 @@ fn terminal_app_marks_key(key: &KeyEvent, term_program: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::terminal_app::is_terminal_app;
     use super::*;
 
     #[test]
@@ -32,7 +32,10 @@ mod tests {
             KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
             KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
         ] {
-            assert!(terminal_app_marks_key(&key, Some("Apple_Terminal")));
+            assert!(terminal_app_marks_key(
+                &key,
+                is_terminal_app(Some("Apple_Terminal"))
+            ));
         }
     }
 
@@ -40,15 +43,15 @@ mod tests {
     fn other_keys_and_terminals_do_not_request_the_extra_repaint() {
         assert!(!terminal_app_marks_key(
             &KeyEvent::from(KeyCode::Char('x')),
-            Some("Apple_Terminal")
+            true
         ));
         assert!(!terminal_app_marks_key(
             &KeyEvent::from(KeyCode::Enter),
-            Some("iTerm.app")
+            is_terminal_app(Some("iTerm.app"))
         ));
         assert!(!terminal_app_marks_key(
             &KeyEvent::from(KeyCode::Enter),
-            None
+            is_terminal_app(None)
         ));
     }
 }

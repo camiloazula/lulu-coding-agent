@@ -5,12 +5,10 @@
 //! A screen is what the terminal shows: the rows printed into scrollback with
 //! the live area under them (or, for the detail view, the alternate screen).
 //! Each is checked in dark and light, 24-bit and 256-colour, and `NO_COLOR`:
-//! the text is the golden's every time, the colours are the theme's tokens,
-//! and dark and light give every cell the same role, so a theme changes the
-//! colours and nothing else. The one exception is a filled cell, which
-//! `NO_COLOR` cannot paint: a screen with them (the welcome's logo) draws
-//! them as `█` there, against its own `screens/<name>-no-color.txt`, which
-//! must be its golden with those cells blank.
+//! the text is the golden's every time (under `NO_COLOR` a solid cell's `█`
+//! reads as the blank it is with colour), the colours are the theme's
+//! tokens, and dark and light give every cell the same role, so a theme
+//! changes the colours and nothing else.
 //!
 //! When a change to what the TUI draws is intended, rewrite the goldens with
 //!
@@ -226,23 +224,11 @@ impl Screen {
         }
     }
 
-    /// Whether the screen has filled cells (the welcome's logo), which
-    /// `NO_COLOR` draws as `█`.
-    const fn fills(self) -> bool {
-        matches!(self, Screen::Welcome | Screen::WelcomeProject)
-    }
-
-    /// The golden text's file at `depth`: a screen with filled cells has its
-    /// own under `NO_COLOR`.
-    fn golden(self, depth: Depth) -> PathBuf {
-        let name = if depth == Depth::None && self.fills() {
-            format!("{}-no-color.txt", self.as_str())
-        } else {
-            format!("{}.txt", self.as_str())
-        };
+    /// The golden text's file.
+    fn golden(self) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("src/panels/render_tests/screens")
-            .join(name)
+            .join(format!("{}.txt", self.as_str()))
     }
 
     /// The cells whose colours say what the mockup's classes say: the first
@@ -259,17 +245,16 @@ impl Screen {
                 ("lulu", Bold(Accent)),
                 ("lulu · ", Fg(Text)),
                 ("~/Development", Fg(Muted)),
-                ("·  main", Fg(Hint)),
+                ("main", Fg(Text)),
             ],
             Screen::Welcome => &[
                 ("lulu", Bold(Accent)),
                 ("0.1.0", Fg(Hint)),
                 ("~/Development", Fg(Muted)),
-                ("Model", Fg(Hint)),
                 ("coding agent for local LLMs", Fg(Hint)),
-                ("·  main", Fg(Hint)),
-                ("openai · nemotron", Fg(Text)),
-                ("Guide", Fg(Hint)),
+                ("main", Fg(Text)),
+                ("Rust", Fg(Hint)),
+                ("CLAUDE.md", Fg(Hint)),
                 ("❯", Fg(Accent)),
                 ("Ask Lulu anything", Fg(Hint)),
                 ("╭", Fg(Hint)),
@@ -907,7 +892,7 @@ fn the_last_answer() -> Vec<TurnBlock> {
 /// An idle session on `cfg` after a turn, 47% of its context used.
 fn after_a_turn(cfg: Config) -> App {
     // With no provider configured, the model's own provider declares the levels
-    // lulu then backs (#356): the status line and the welcome show an effort
+    // lulu then backs (#356): the status line shows an effort
     // only for levels it can. A config that lists providers of its own
     // (the Providers screens) is left as it is, and the model's provider, which
     // it does not list, declares none.
@@ -1311,26 +1296,40 @@ fn roles(theme: &Theme, colour: Color) -> Vec<Token> {
         .collect()
 }
 
+/// `buffer`, drawn with `NO_COLOR`, as the colour drawing `colour` shows it:
+/// a `█` is where nothing can paint a solid cell, and may be blanked only
+/// where `colour` has a space on a background there.
+fn blank_solid_cells(screen: Screen, buffer: &Buffer, colour: &Buffer) -> Buffer {
+    let mut blanked = buffer.clone();
+    for (at, cell) in buffer.content().iter().enumerate() {
+        if cell.symbol() != "█" {
+            continue;
+        }
+        let (x, y) = buffer.pos_of(at);
+        let painted = &colour[(x, y)];
+        assert!(
+            painted.symbol() == " " && painted.bg != Color::Reset,
+            "{}: a `█` at ({x}, {y}) under NO_COLOR is {:?} on {:?} with colour",
+            screen.as_str(),
+            painted.symbol(),
+            painted.bg
+        );
+        blanked[(x, y)].set_symbol(" ");
+    }
+    blanked
+}
+
 /// Each screen at its size, in dark and light, 24-bit and 256-colour, and
-/// with `NO_COLOR`: its text is its golden's, it paints only its theme's
-/// tokens (nothing under `NO_COLOR`), and the cursor is where dark left it.
+/// with `NO_COLOR`: its text is its golden's (under `NO_COLOR` a solid cell,
+/// which has no background to show, is a `█` and reads as the blank it is
+/// with colour: see [`blank_solid_cells`]), it paints only its theme's tokens (nothing
+/// under `NO_COLOR`), and the cursor is where dark left it.
 #[test]
 fn every_screen_matches_its_golden_in_every_theme() {
-    let read = |screen: Screen, depth| {
-        std::fs::read_to_string(screen.golden(depth))
-            .unwrap_or_else(|e| panic!("{}: {e}; bless the goldens", screen.as_str()))
-    };
     for screen in Screen::ALL {
-        let golden = read(screen, Depth::TrueColor);
-        if screen.fills() {
-            // Its `NO_COLOR` golden is the same screen, filled cells blank.
-            let blanked: Vec<String> = read(screen, Depth::None)
-                .lines()
-                .map(|row| row.replace('█', " ").trim_end().to_string())
-                .collect();
-            assert_eq!(blanked.join("\n") + "\n", golden, "{}", screen.as_str());
-        }
-        let (_, cursor) = with_theme(Theme::default(), || screen.draw());
+        let golden = std::fs::read_to_string(screen.golden())
+            .unwrap_or_else(|e| panic!("{}: {e}; bless the goldens", screen.as_str()));
+        let (colour, cursor) = with_theme(Theme::default(), || screen.draw());
         for (mode, depth) in [
             (Mode::Dark, Depth::TrueColor),
             (Mode::Light, Depth::TrueColor),
@@ -1343,12 +1342,12 @@ fn every_screen_matches_its_golden_in_every_theme() {
             let (buffer, at) = with_theme(theme, || screen.draw());
             let size = screen.size();
             assert_eq!(buffer.area, Rect::new(0, 0, size.width, size.height));
-            let golden = if depth == Depth::None {
-                read(screen, depth)
+            let shown = if depth == Depth::None {
+                text(&blank_solid_cells(screen, &buffer, &colour))
             } else {
-                golden.clone()
+                text(&buffer)
             };
-            assert_eq!(text(&buffer), golden, "{case}");
+            assert_eq!(shown, golden, "{case}");
             assert_eq!(at, cursor, "{case}");
             for colour in painted(&buffer) {
                 assert!(
@@ -1631,22 +1630,15 @@ fn every_screen_has_its_status_line() {
     }
 }
 
-/// Rewrite the goldens from what the screens draw now (dark, 24-bit; and
-/// `NO_COLOR` for a screen with filled cells).
+/// Rewrite the goldens from what the screens draw now (dark, 24-bit).
 #[test]
 #[ignore = "writes the golden screens; run it when a change to them is intended"]
 fn bless_the_golden_screens() {
     for screen in Screen::ALL {
-        for depth in [Depth::TrueColor, Depth::None] {
-            if depth == Depth::None && !screen.fills() {
-                continue;
-            }
-            let theme = Theme::new(Mode::Dark, depth, DiffPalette::Standard);
-            let (buffer, _) = with_theme(theme, || screen.draw());
-            let path = screen.golden(depth);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, text(&buffer)).unwrap();
-        }
+        let (buffer, _) = with_theme(Theme::default(), || screen.draw());
+        let path = screen.golden();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text(&buffer)).unwrap();
     }
 }
 

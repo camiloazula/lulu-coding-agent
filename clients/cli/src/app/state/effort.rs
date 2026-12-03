@@ -197,10 +197,13 @@ impl App {
         })
     }
 
-    /// The reasoning the session runs at, in the words every frontend shows
-    /// (`agent::reasoning_shown`, the app's tray reads the same):
-    /// `Thinking: on · Effort: low`, `Thinking: off`, or `Effort: low` where
-    /// the engine has no switch; empty for a provider with no effort levels.
+    /// The reasoning the session runs at, in the long words
+    /// (`agent::reasoning_shown`): `Thinking: on · Effort: low`,
+    /// `Thinking: off`, or `Effort: low` where the engine has no switch;
+    /// empty for a provider with no effort levels. Only tests read it: the
+    /// TUI shows the brief form, and `/status` takes the long words from the
+    /// SDK.
+    #[cfg(test)]
     pub(crate) fn reasoning_words(&self) -> String {
         let (chosen_effort, chosen_thinking) = self.chosen_reasoning();
         agent::reasoning_shown(
@@ -211,7 +214,7 @@ impl App {
         )
     }
 
-    /// [`Self::reasoning_words`] in one or two words
+    /// `agent::reasoning_shown`'s words in one or two words
     /// (`agent::reasoning_brief_shown`, the app's tray reads the same):
     /// `On`, `Off`, `Low`, `Not set`; empty for a provider with neither an
     /// effort nor a thinking switch. The status row shows it behind `✻`.
@@ -338,7 +341,7 @@ mod tests {
 
     /// A provider with no effort levels (its protocol cannot be resolved)
     /// shows no `Effort: low` it does not run at: the words are empty, as are
-    /// the status row's reasoning brief and the welcome's reasoning.
+    /// the status row's reasoning brief.
     #[test]
     fn a_provider_with_no_effort_levels_shows_no_effort() {
         let mut cfg = agent::Config::default();

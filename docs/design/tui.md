@@ -72,6 +72,7 @@ value, dark and light, 24-bit and 256-colour, and the colour-blind diff set.
 | `accent` | Lulu orange (`#FF7033` dark, `#B63C0A` light): `❯`, `▌`, `›`, `⠋`, `⊙`, the active tab, the meter's ring |
 | `accent_soft` | Background of inline code and search matches |
 | `glint` | The light that crosses the live line's word (§7): a pale orange over `accent` (`#FFC6A8` dark, `#F2905E` light, where `text` is near-black and would read as a shadow) |
+| `axon_mid` / `axon_far` | The welcome neuron's axon as it fades (§9.16): the `accent` mixed over `bg` at 70% and 45%, `#B75329` and `#7A3B21` dark, `#CB7551` and `#DCA58C` light |
 | `ok` / `warn` / `err` | Done, needs attention, failed |
 | `mode_manual` / `mode_auto` / `mode_bypass` | The permission mode's icon and word (§9.3): green `#B5D46A`, blue `#5B9CFF`, red `#FF5C5C` dark; `#5E7F12`, `#2563EB`, `#D92D20` light |
 | `tag_path` | An `@path` you typed (§9.1): the `syn_number` periwinkle, `#86AAF5` dark, `#1E4ED0` light |
@@ -360,7 +361,7 @@ One formatter each (`format.rs`):
 - **Tokens**: `312`, `1.8k`, `38k`, `1.2M`. Turn footer: `5.4s · 1.8k in ·
   312 out`.
 - **Separators**: ` · ` between facts inside a row (meta, footer, notices);
-  `  ·  ` between the welcome's header facts and key hints; the status row's
+  `  ·  ` between the welcome's facts and between key hints; the status row's
   facts stand three spaces apart, with no separator glyph (§9.3).
 - **Paths**: relative to the working directory, shortened from the left
   (`…/slash/status.rs`).
@@ -469,8 +470,7 @@ app's tray draws no `·`):
 1. **The mode**, its glyph and its word (`Mode::title`), both in the mode's
    own token: `‖ Manual` in `mode_manual`, `ϟ Auto` in `mode_auto`,
    `» Bypass` in `mode_bypass`. Every width tier keeps it whole, and under
-   `NO_COLOR` the shapes still tell the modes apart. The welcome's Mode row
-   shows the mode the same way.
+   `NO_COLOR` the shapes still tell the modes apart.
 2. **The provider and the model**: the selected model's provider name, a
    `│` in `line`, the model's id, both in `muted`. A provider that does not
    work is drawn in `err` followed by `!` in `err` (`omlx !`); when the row
@@ -485,9 +485,9 @@ app's tray draws no `·`):
    `agent::reasoning_brief_shown`, the words the app's tray shows: `On`,
    `Off`, or the effort's title (`Low`, `Extra`); `Not set` with no model.
    A provider with neither an effort nor a thinking switch (its protocol
-   cannot be resolved) shows nothing, not even the glyph, and the welcome's
-   Reason row says `not set`. The long words (`Thinking: on · Effort: low`,
-   `present::reasoning`) are the welcome's, `/model`'s and `/effort`'s.
+   cannot be resolved) shows nothing, not even the glyph. The long words
+   (`Thinking: on · Effort: low`, `present::reasoning`) are what `/status`
+   shows in its reasoning row (ACP's `/settings` shows them too).
 4. **The profile** behind `♙`, its title in `muted` (`Agents`).
 
 The mode's and the profile's titles and the reasoning's words start with a
@@ -1240,50 +1240,76 @@ reflow runs while it is open; an approval closes it so the card is seen.
 ### 9.16 Welcome
 
 Printed once at start into scrollback (`runtime/welcome.rs`), a blank row
-before and after it, in the width tier (§7) of the terminal as it is
-printed; a reflow prints it again for the new width. No border (a box in
-scrollback breaks when the terminal narrows and its rows re-wrap) and no
-recent sessions (they are in `/resume` and `ctrl+k`).
+before and after it, for the width of the terminal as it is printed; a
+reflow prints it again for the new width. No border (a box in scrollback
+breaks when the terminal narrows and its rows re-wrap) and no recent
+sessions (they are in `/resume` and `ctrl+k`).
 
 ```
-██          ██      ██  ██          ██      ██    lulu  0.1.0  ·  coding agent for local LLMs
-██          ██      ██  ██          ██      ██    ~/Development/lulu-coding-agent  ·  main  ·  Rust
-██          ██      ██  ██          ██      ██
-                                                  Model   openai · nemotron-3.5-lightning
-██          ██      ██  ██          ██      ██    Mode    ‖ Manual  Asks before anything that changes the …
-██          ██      ██  ██          ██      ██    Reason  Effort: low
-██████████  ██████████  ██████████  ██████████    Guide   CLAUDE.md
+    ▀▄▄▄▀            lulu  0.1.0  ·  coding agent for local LLMs
+  ▄▄█ █ █▄▄          ~/Development/lulu-coding-agent
+    ▀███▀            main  ·  Rust  ·  CLAUDE.md
+    ▀   ▀ ▀▀ ▀▀ ▀
 ```
 
-- **100 columns and up**: the logo, the word LULU in block letters 10 × 7
-  each (two stacked bars and a foot, the 4th row blank), 2 blank columns
-  between letters, 46 columns from column 2. Four blank columns, then seven
-  rows beside the logo's seven: `lulu` (accent bold), the version and
-  `coding agent for local LLMs` (hint); the workspace (muted, shortened from
-  the left behind `…/`, never past its own name) and its branch and
-  languages (hint), the branch being the one the workspace-context
-  capability reads for every request, in a linked worktree too (its `.git` is
-  a file naming its own git folder); in a defined project's primary (or a
-  worktree of it, [projects.md](projects.md)) the project's name leads that
-  row, in text, then ` · ` in hint and the path
-  (`lulu · ~/Development/lulu-coding-agent  ·  main  ·  Rust`; the path still
-  gives way first, and the name takes at most half the row, cut with `…`), at
-  every width; a folder no `projects:` entry finds shows
-  the path alone, as before; a blank row; Model, Mode (with its blurb), Reason and
-  Guide, labels in hint and values in text (`not set` in hint when unknown);
-  the Mode value is the mode's icon and word in its token (§9.3), the blurb
-  in hint.
-- **60–99 columns**: the same letters 6 × 5, 1 blank column between them
-  (27 columns), and five rows beside them: `lulu`, the workspace, Model,
-  Mode, Reason (no Guide).
-- **Under 60**: the prompt mark instead of letters, a 10 × 4 rounded box in
-  `line` holding `❯` (bold, text) and a two-cell cursor, with `lulu` and
-  the version and the workspace beside its middle rows; a blank row; Model
-  and Mode.
-- A filled cell (a letter's, the cursor's) is a space on an `accent`
-  background, which draws the same in every terminal; under `NO_COLOR`,
-  where no background shows, it is a `█`. A row too long is cut with `…`
-  two columns before the edge.
+The picture shows the `NO_COLOR` form (with colour a solid cell is a space
+on `accent`). From 60 columns the status row under the input already shows
+the mode, the provider and model and the reasoning in brief (§9.3), so the
+welcome does not repeat them; it has no labels. Narrower, the status row
+keeps what §7 says, and the rest is in `/status` and `/model`.
+
+The logo is a pixel neuron: a soma with two eyes, six limbs and an axon that
+runs right along the bottom row and fades. It is one grid of 15 × 7 pixels,
+the same at every width. Drawn in half blocks it is 15 columns by 4 rows in
+the gutter, and one pixel is one column by half a row: a cell holds two pixels, the upper and the
+lower of a pair of pixel rows (the last row, odd, pairs with an empty one).
+A cell whose two pixels are of one kind is a space with that kind's token as
+its background, which fills the whole cell in every terminal; a cell with
+only the upper pixel is `▀` and one with only the lower `▄`, in the colour of
+the pixel's kind as a foreground; a cell with neither is a plain space. The
+body (the soma, the limbs and the axon's first bead) is `accent`, the axon's
+middle bead (two pixels wide) `axon_mid` and its far bead `axon_far` (§4). A
+cell holding two kinds is `▀` in the upper's colour on the lower's. Under
+`NO_COLOR`, where no background shows, a solid cell is `█` (as the picture
+shows it) and every glyph is in `text`, so the axon's fade is not shown.
+
+Solid cells are painted backgrounds, so the body joins in every terminal.
+macOS Terminal.app draws block characters from the font, shorter than its
+rows, so a `▀` there leaves a gap above it. There the neuron's sixth pixel row
+is `..#####........` instead of `...###.........`, so the body's lower
+corners are whole cells and the body is squarer; no cell holds two kinds, and
+the only `▀` under a filled pixel are the two feet, where a hairline separates
+each from the body. Under `NO_COLOR` a `█` has the gap too. It is Terminal.app
+when `TERM_PROGRAM` is `Apple_Terminal`; inside tmux or over ssh that variable
+is not Terminal.app's, so the ordinary neuron is drawn. The goldens and the
+README pictures draw the ordinary neuron.
+
+The details start four blank columns after the neuron, top-aligned with it,
+in column 21 at every width that has the neuron. They are three rows beside its first three; its rows
+below the third stand alone, the axon last. The rows fit the room they have
+after the neuron; no width tier changes them.
+
+- **Who**: `lulu` (accent bold), the version and, only when the whole row
+  fits in the room, `coding agent for local LLMs` (hint); the tagline is
+  never cut, so a narrower row is `lulu  0.1.0` alone.
+- **The folder**: the workspace in muted, shortened from the left behind `…/`
+  to the width of the row, never past its own name. In a defined project's
+  primary (or a worktree of it, [projects.md](projects.md)) the project's
+  name leads it, in text, then ` · ` in hint and the path (`lulu ·
+  ~/Development/lulu-coding-agent`; the path still gives way first, and the
+  name takes at most half the row, cut with `…`); a folder no `projects:`
+  entry finds shows the path alone.
+- **The facts**: the branch in text, then the languages and the profile's
+  guide file in hint (`claude/x  ·  Rust, Json  ·  AGENTS.md`), joined by
+  `  ·  ` in hint; there is at most one guide file. The branch is the one the
+  workspace-context capability reads for every request, in a linked worktree
+  too (its `.git` is a file naming its own git folder). A part there is none
+  of is left out with its separator, and with none of the three the row is
+  left out.
+- **Too narrow**: when the details would have fewer than 16 columns beside
+  the neuron (a terminal under 39 columns), the neuron is left out and the
+  details start at the gutter.
+- A row too long is cut with `…` two columns before the edge.
 
 **`lulu --worktree`** starts the session in a git worktree of its own
 (`agent::worktree`, the same functions as the app's New session in a
@@ -1488,7 +1514,7 @@ The Effort tab holds two groups (golden `screens/effort.txt`): **Thinking**,
 uses the focused row and saves it as the default, for either group;
 `/thinking` opens it on the Thinking row, `/effort` on the level. The note
 under the list says what each is. The status row shows the reasoning in brief (`On`, `Off`, `Low`, §9.3);
-the long words (`Thinking: on · Effort: low`) are the welcome's and `/model`'s.
+the long words (`Thinking: on · Effort: low`) are `/status`'s reasoning row.
 
 Settings tabs: Model · Providers · Permissions · Effort · Profile ·
 Capabilities · Integrations · Logs; `←→` switch them from any level but a field or a
@@ -1506,7 +1532,8 @@ The golden screens (`panels/render_tests/screens_tests.rs`, goldens in
 at 120 × 32 (the narrow one at 80 × 24; `model`, `settings` and `form` at
 120 × 40, since their mockups' half-row gaps are whole rows here), in dark
 and light, 24-bit and
-256-colour, and `NO_COLOR`. The text must equal its golden; the colours
+256-colour, and `NO_COLOR`. The text must equal its golden (under `NO_COLOR`
+a solid cell's `█` reads as the blank it is with colour); the colours
 must be the theme's tokens and give every cell the same role in dark and
 light. `just screenshots` draws the README's tour and stills through the
 same compositor.
@@ -1515,9 +1542,8 @@ They carry the names of the design's browser mockups, which were deleted
 when the redesign landed (they, the spec they illustrated and its
 `tokens.json` are in git history, before #100).
 
-Every screen holds the input box with its status row; only the four
-welcome goldens (`welcome` and `welcome-project`, and their `NO_COLOR`
-forms `welcome-no-color` and `welcome-project-no-color`) have the hint row
+Every screen holds the input box with its status row; only the two
+welcome goldens (`welcome` and `welcome-project`) have the hint row
 under it, being a new session's (§9.2), and the detail view draws the
 status row bare. On each of them, and on states they do not draw, no key of
 the keymap is drawn twice by the chrome (a test walks them, its phrases
@@ -1529,7 +1555,7 @@ title row and its keys row, §9.12).
 | Screen | Shows |
 |---|---|
 | `welcome` | The first screen |
-| `welcome-project` | The same in a defined project's primary: the project's name leads the workspace row |
+| `welcome-project` | The same in a defined project's primary: the project's name leads the folder row |
 | `working` | A turn in progress: steps with reads folded, a diff, a run, the live line, the next message typed |
 | `done` | A finished turn: the answer, its footer, a follow-up |
 | `diffs` | Word emphasis, a hunk header, a new file folded |

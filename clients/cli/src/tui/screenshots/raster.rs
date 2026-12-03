@@ -3,7 +3,10 @@
 //! (Regular, or Bold for `Modifier::BOLD`), honouring fg/bg colours, dim and
 //! reversed video. The symbols the TUI uses that the font lacks (the
 //! braille spinner, `↻`, `⏵`, `↳`, `↵`, `ϟ`, `◑`, `♙`, `✻`) are drawn from
-//! primitives so no frame ever shows a tofu box.
+//! primitives so no frame ever shows a tofu box. So are the block elements
+//! `▀`, `▄` and `█` (the welcome's logo): exact half and whole cell
+//! rectangles, as a terminal draws them, so vertically adjacent cells meet
+//! without a gap whatever the font's line height.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -171,6 +174,10 @@ impl Rasterizer {
     }
 
     fn draw_char(&self, img: &mut RgbImage, ch: char, px: u32, py: u32, fg: Rgb<u8>, bold: bool) {
+        if let Some((dy, height)) = block_rows(ch, self.cell_h) {
+            fill_rect(img, px, py + dy, self.cell_w, height, fg);
+            return;
+        }
         let font = if bold { &self.bold } else { &self.regular };
         let id = font.glyph_id(ch);
         if id == GlyphId(0) {
@@ -316,10 +323,25 @@ impl Rasterizer {
 }
 
 fn has_fallback(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{2800}'..='\u{28FF}' | '↻' | '↳' | '↵' | '⏵' | 'ϟ' | '◑' | '♙' | '✻'
-    )
+    block_rows(ch, 0).is_some()
+        || matches!(
+            ch,
+            '\u{2800}'..='\u{28FF}' | '↻' | '↳' | '↵' | '⏵' | 'ϟ' | '◑' | '♙' | '✻'
+        )
+}
+
+/// The rows of a `cell_h`-pixel cell a block element fills, as `(offset,
+/// height)`, across the cell's whole width: `▀` the upper half, `▄` the lower
+/// half, `█` all of it. The halves split the cell at `cell_h / 2` so an upper
+/// and a lower half always meet, with an odd height too.
+fn block_rows(ch: char, cell_h: u32) -> Option<(u32, u32)> {
+    let upper = cell_h / 2;
+    match ch {
+        '▀' => Some((0, upper)),
+        '▄' => Some((upper, cell_h - upper)),
+        '█' => Some((0, cell_h)),
+        _ => None,
+    }
 }
 
 /// Resolve a cell's (fg, bg) to concrete pixels: terminal defaults for
@@ -487,5 +509,67 @@ fn triangle(img: &mut RgbImage, a: (f32, f32), b: (f32, f32), c: (f32, f32), col
                 blend(img, x, y, color, 1.0);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::layout::Rect;
+
+    use super::super::rasterizer;
+    use super::*;
+
+    /// `▀`, `▄` and `█` are exact cell rectangles in their cell's foreground:
+    /// the upper half, the lower half and the whole cell, with no gap
+    /// between a cell's halves or between rows, and the rest of the cell
+    /// left to the background.
+    #[test]
+    fn block_elements_fill_exact_halves_of_their_cells() {
+        use ratatui::style::{Color, Style};
+        let raster = rasterizer();
+        let (w, h) = (raster.cell_w, raster.cell_h);
+        // Two rows: `▀▄█` over `█▀▄`, in a colour no theme paints.
+        let ink = Color::Rgb(250, 10, 120);
+        let mut buffer = Buffer::empty(Rect::new(0, 0, 3, 2));
+        buffer.set_string(0, 0, "▀▄█", Style::default().fg(ink));
+        buffer.set_string(0, 1, "█▀▄", Style::default().fg(ink));
+        let img = raster.render(&Shot {
+            buffer,
+            cursor: None,
+        });
+        let (ink, back) = (Rgb([250, 10, 120]), img.get_pixel(0, 0).to_owned());
+        let origin = |col: u32, row: u32| (PADDING + col * w, PADDING + row * h);
+        let half = block_rows('▀', h).unwrap().1;
+        // Every pixel of a cell is the ink or the background, per its glyph:
+        // `(upper half, lower half)` filled.
+        let cells = [
+            ((0, 0), (true, false)),
+            ((1, 0), (false, true)),
+            ((2, 0), (true, true)),
+            ((0, 1), (true, true)),
+            ((1, 1), (true, false)),
+            ((2, 1), (false, true)),
+        ];
+        for ((col, row), (upper, lower)) in cells {
+            let (x0, y0) = origin(col, row);
+            for y in 0..h {
+                for x in 0..w {
+                    let filled = if y < half { upper } else { lower };
+                    let want = if filled { ink } else { back };
+                    assert_eq!(
+                        *img.get_pixel(x0 + x, y0 + y),
+                        want,
+                        "cell ({col}, {row}) pixel ({x}, {y})"
+                    );
+                }
+            }
+        }
+        // The two halves split any cell height with no row left over.
+        for height in [19, 20, 21] {
+            let (_, upper) = block_rows('▀', height).unwrap();
+            let (offset, lower) = block_rows('▄', height).unwrap();
+            assert_eq!((offset, upper + lower), (upper, height));
+        }
+        assert_eq!(block_rows('a', h), None);
     }
 }
