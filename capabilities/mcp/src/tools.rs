@@ -714,6 +714,22 @@ impl McpCapability {
         let named = asked
             .as_deref()
             .map(|tool| self.named_tool(given.as_ref().map(|resolved| resolved.id.as_str()), tool));
+        // The reserved tool of a server whose alias is not served answers as a
+        // call to it does, not with the vendor's schema.
+        if let (Some(tool), Some(id)) = (
+            asked.as_deref(),
+            named.as_ref().and_then(|named| named.server.as_deref()),
+        ) {
+            if let Some(alias) = self.reserved_tool(id, tool, false) {
+                if !self.serves(id, &alias) {
+                    let name = self.names().name_of(id).to_owned();
+                    return Ok(ToolResponse::error(
+                        format!("did not list a tool on {name}"),
+                        reserved_tool(&name, tool, alias.canonical, false),
+                    ));
+                }
+            }
+        }
         let server = match &named {
             Some(named) => named.server.clone(),
             None => given.map(|resolved| resolved.id),
@@ -746,9 +762,18 @@ impl McpCapability {
                     .await;
                     match answered {
                         Ok(mut tools) => {
-                            tools.retain(|tool| cfg.withheld(&tool.name).is_none());
-                            let reserved = capability.served_aliases(&id, &cfg);
-                            listed.insert(id.clone(), (cfg.trusted(), tools, reserved));
+                            // A reserved tool is listed as its canonical name,
+                            // when that is served; when it is not (discovery
+                            // did not publish it) there is nothing to call
+                            // it by, and it is not listed at all.
+                            let served = capability.served_aliases(&id, &cfg);
+                            tools.retain(|tool| {
+                                cfg.withheld(&tool.name).is_none()
+                                    && cfg
+                                        .reserved(&tool.name)
+                                        .is_none_or(|alias| served.contains(alias))
+                            });
+                            listed.insert(id.clone(), (cfg.trusted(), tools, served));
                         }
                         // A server the call named is the whole question, so its
                         // failure is the call's. Among all of them, one down
@@ -1323,8 +1348,9 @@ impl McpCapability {
         // The tool a canonical name reserves has no wrapper: its own name,
         // the `mcp__` name it had or the canonical name resolve to it, so the
         // listing answers with the line the model calls.
-        // With no server given, the tool's own name is left to the listing: a
-        // user's server may have a tool of that name too, and both are listed.
+        // With no server given, a tool's own name and the canonical name are
+        // left to the listing: a user's server may have a tool of that name
+        // too, and both are listed.
         let names_of = ServerNames::of(&state.servers);
         let reserved = state
             .servers
@@ -1356,7 +1382,7 @@ impl McpCapability {
 
     /// The alias whose server tool `given` names on server `id`, when the
     /// tool is reserved: see [`reserved_in`]. `spelled_only` leaves out the
-    /// server's own name for the tool.
+    /// names a server's listing holds.
     pub(super) fn reserved_tool(
         &self,
         id: &str,
@@ -1566,7 +1592,8 @@ impl McpCapability {
 /// server publishes a tool of that name (a wrapper's `mcp__` name, a tool's
 /// own name): the reserved tool takes no name, so a sibling may now hold its
 /// old one, and a server may have a real tool called `web_search`. With
-/// `spelled_only`, the server's own name for the tool does not count.
+/// `spelled_only`, only the `mcp__` names it had count: neither the server's
+/// own name for the tool nor the canonical name does.
 fn reserved_in(
     state: &McpState,
     names: &ServerNames,
@@ -1585,7 +1612,7 @@ fn reserved_in(
             .filter(|_| !spelled_only)
             .or_else(|| {
                 cfg.aliases().iter().find(|alias| {
-                    alias.canonical.as_str() == name
+                    (!spelled_only && alias.canonical.as_str() == name)
                         || names.spellings(id, &alias.tool).contains(name)
                 })
             })

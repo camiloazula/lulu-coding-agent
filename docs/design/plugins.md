@@ -456,7 +456,9 @@ canonical name, and lulu publishes it with the canonical contract.
   and `_ - . /`, lowercased), and the alias calls it by the spelling the server
   lists; a tool the server publishes under a name (a sibling that now holds the
   `mcp__` name the reserved tool had, a real tool called `web_search`) is that
-  tool and is not refused. The approval comes first: in the manual mode a call to the
+  tool and is not refused. A reserved tool whose alias discovery did not
+  publish is not listed at all, and asking for it says the search is not
+  available here. The approval comes first: in the manual mode a call to the
   reserved tool through `mcp_call_tool` is asked before it is refused.
 - **Called.** A call is read as the contract reads it (a loose `"5"` becomes
   `5`, a count outside the range is refused (`max_results must be between 1 and 20 (got 50)`) and

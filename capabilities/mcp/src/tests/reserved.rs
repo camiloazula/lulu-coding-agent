@@ -143,7 +143,6 @@ async fn a_reserved_tool_is_listed_and_called_only_as_its_canonical_name() {
         json!({"server": "acme", "tool": "`echo`"}),
         json!({"server": "acme", "tool": "echo: Echo fixture text. [read-only]"}),
         json!({"server": "acme", "tool": "web_search"}),
-        json!({"tool": "web_search"}),
     ] {
         let body = run_json(&list, args.clone()).await;
         let entry = &body["data"]["servers"]["acme"];
@@ -158,6 +157,25 @@ async fn a_reserved_tool_is_listed_and_called_only_as_its_canonical_name() {
             "the contract's schema, not the vendor's: {args}: {body}"
         );
     }
+
+    // With no server given the canonical name is left to the listing, which
+    // holds the line among the server's tools and says no tool has the name
+    // (a user's server may have a real tool of it).
+    let body = run_json(&list, json!({"tool": "web_search"})).await;
+    assert!(
+        body["summary"]
+            .as_str()
+            .unwrap()
+            .contains("no tool \"web_search\""),
+        "{body}"
+    );
+    assert!(
+        body["data"]["servers"]["acme"]["tools"]
+            .as_str()
+            .unwrap()
+            .contains("web_search: Search the web"),
+        "{body}"
+    );
 
     let call = tool_named(&capability, "mcp_call_tool");
     for tool in [
@@ -383,6 +401,7 @@ fn a_tool_that_holds_the_name_of_a_reserved_one_is_not_reserved() {
     assert!(alone.reserved_tool("p/p", "web_search", false).is_some());
     // With no server given, a tool's own name is left to the listing.
     assert!(alone.named_tool(None, "web_search_exa").server.is_none());
+    assert!(alone.named_tool(None, "web_search").server.is_none());
     assert_eq!(
         alone
             .named_tool(None, "mcp__p__web_search_exa")
@@ -476,6 +495,51 @@ async fn a_wrapper_built_before_the_tool_was_reserved_is_refused() {
         ["echo"],
         "the server saw only the first"
     );
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// The server lists the tool but discovery published no alias (it timed out
+/// then, or a reload cut it short): the tool is not listed under its own name
+/// either, and asking for it, or calling it, says that `web_search` is not
+/// available, so the model is not shown a tool every call to which is refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_listed_reserved_tool_whose_alias_is_not_served_is_not_offered() {
+    let calls = scratch_folder("reserved-unserved").join("calls");
+    let capability = acme_serving_web_search(&calls).await;
+    {
+        let mut state = capability.state.write().unwrap();
+        state.aliases.clear();
+        assert!(!state.refreshing);
+    }
+    let list = tool_named(&capability, "mcp_list_tools");
+    let whole = run_json(&list, json!({"server": "acme"})).await;
+    let entry = &whole["data"]["servers"]["acme"];
+    assert_eq!(entry["count"], 1, "only extra_00: {whole}");
+    let text = entry.to_string();
+    assert!(
+        !text.contains("echo") && !text.contains("web_search"),
+        "{whole}"
+    );
+
+    for tool in ["echo", "mcp__acme__echo", "web_search"] {
+        let body = run_json(&list, json!({"server": "acme", "tool": tool})).await;
+        assert_eq!(body["code"], "error", "{tool}: {body}");
+        let said = body["error"].as_str().unwrap();
+        assert!(said.contains("not available here"), "{tool}: {said}");
+        assert!(body.get("data").is_none(), "no vendor schema: {body}");
+    }
+    let call = tool_named(&capability, "mcp_call_tool");
+    let body = run_json(&call, json!({"server": "acme", "tool": "echo"})).await;
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("not available here"),
+        "{body}"
+    );
+    assert!(calls_made(&calls).is_empty());
     capability
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
