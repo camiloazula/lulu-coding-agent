@@ -2,13 +2,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
-
+use capabilities_core::{
+    McpUserServer, DEFAULT_MCP_STARTUP_TIMEOUT_SECS as DEFAULT_STARTUP_TIMEOUT_SECS,
+    DEFAULT_MCP_TOOL_TIMEOUT_SECS as DEFAULT_TOOL_TIMEOUT_SECS,
+};
 use serde_json::Value;
 
-use super::{
-    CONFIG_SERVERS, DEFAULT_STARTUP_TIMEOUT_SECS, DEFAULT_TOOL_TIMEOUT_SECS, MCP_CAPABILITY,
-};
+use super::{CONFIG_SERVERS, MCP_CAPABILITY};
 
 pub(super) fn file_uri(path: &Path) -> String {
     let mut out = String::from("file://");
@@ -56,16 +56,11 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
                             ),
                         ));
                     }
-                    // Whether the entry can be read is the one rule the agent
+                    // Whether the entry can be read is the one reader the agent
                     // shares, so a frontend names a plugin's server as the model
-                    // does (`capabilities_core::mcp_entry_problem`).
-                    capabilities_core::mcp_entry_problem(value)
-                        .map_or_else(
-                            || serde_json::from_value::<ServerConfig>(value.clone())
-                                .map_err(|error| error.to_string()),
-                            Err,
-                        )
-                        .map(|server| (id.clone(), server))
+                    // does (`capabilities_core::read_mcp_user_server`).
+                    capabilities_core::read_mcp_user_server(value)
+                        .map(|server| (id.clone(), ServerConfig::from_user(server)))
                         .map_err(|error| {
                             tracing::warn!(
                                 mcp.server = id.as_str(),
@@ -80,9 +75,7 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
         .unwrap_or_default()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-#[serde(tag = "transport")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(
     clippy::large_enum_variant,
     reason = "one per configured server, kept in a small map and cloned only into a connection"
@@ -90,91 +83,66 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
 pub(super) enum ServerConfig {
     Stdio {
         command: String,
-        #[serde(default)]
         args: Vec<String>,
-        #[serde(default)]
         env: BTreeMap<String, String>,
-        #[serde(default)]
         env_from: BTreeMap<String, String>,
         /// The variables the server wants a credential in, each read from the
         /// credential store (`mcp:<server>:<variable>`) as it spawns: the
         /// user's `secrets` list, or a plugin's `secrets` stanza for one of
         /// its servers. The value wins over an `env_from` of the same name.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         secrets: Vec<capabilities_core::SecretFromStore>,
         /// The folder the server starts in; the workspace's first folder when
         /// none is given.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         cwd: Option<PathBuf>,
-        #[serde(default)]
         trusted: bool,
-        #[serde(default = "default_startup_timeout_secs")]
         startup_timeout_secs: u64,
-        #[serde(default = "default_tool_timeout_secs")]
         tool_timeout_secs: u64,
         /// The plugin that declared the server, when one did. Never read from
         /// a config file.
-        #[serde(skip)]
         plugin: Option<String>,
         /// The folders a plugin's server must stay in, checked as it spawns.
         /// Never read from a config file.
-        #[serde(skip)]
         confine: Option<PluginFolders>,
         /// Lulu's egress proxy for this plugin server: its live address is
         /// added as the server spawns. Never read from a config file.
-        #[serde(skip)]
         egress: Option<capabilities_core::EgressProxy>,
         /// The canonical tools this plugin server serves (the plugin owns
         /// the names). Never read from a config file.
-        #[serde(skip)]
         aliases: Vec<capabilities_core::ToolAlias>,
         /// The server's tools lulu neither lists nor calls, each with why (an
         /// alias's tool whose canonical name the config switches off, or
         /// another plugin owns). Never read from a config file.
-        #[serde(skip)]
         withheld_tools: Vec<capabilities_core::WithheldTool>,
         /// How a plugin server starts in the OS sandbox; `None` starts it as
         /// it is (a server the user configured is the user's own command).
         /// Never read from a config file.
-        #[serde(skip)]
         sandbox: Option<capabilities_core::SpawnSandbox>,
     },
     Http {
         url: String,
         /// The bearer token itself; it wins over `bearer_token_env`.
-        #[serde(default)]
         bearer_token: Option<String>,
         /// The name of the environment variable that holds the bearer token.
-        #[serde(default)]
         bearer_token_env: Option<String>,
-        #[serde(default)]
         headers: BTreeMap<String, String>,
-        #[serde(default)]
         headers_from: BTreeMap<String, String>,
-        #[serde(default)]
         trusted: bool,
-        #[serde(default = "default_startup_timeout_secs")]
         startup_timeout_secs: u64,
-        #[serde(default = "default_tool_timeout_secs")]
         tool_timeout_secs: u64,
         /// The plugin that declared the server, when one did. Never read from
         /// a config file.
-        #[serde(skip)]
         plugin: Option<String>,
         /// The canonical tools this plugin server serves (the plugin owns
         /// the names). Never read from a config file.
-        #[serde(skip)]
         aliases: Vec<capabilities_core::ToolAlias>,
         /// The server's tools lulu neither lists nor calls, each with why (an
         /// alias's tool whose canonical name the config switches off, or
         /// another plugin owns). Never read from a config file.
-        #[serde(skip)]
         withheld_tools: Vec<capabilities_core::WithheldTool>,
     },
     /// A server the user configured under a name that cannot be a part of a
     /// tool's name: never started, listed with its reason as its status. Never
     /// read from a config file.
-    #[serde(skip)]
     Refused {
         reason: String,
         /// The transport (whether it was `http`) and trust the entry gave, for
@@ -193,14 +161,6 @@ pub(super) fn name_key(name: &str) -> String {
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/'))
         .map(|c| c.to_ascii_lowercase())
         .collect()
-}
-
-fn default_startup_timeout_secs() -> u64 {
-    DEFAULT_STARTUP_TIMEOUT_SECS
-}
-
-fn default_tool_timeout_secs() -> u64 {
-    DEFAULT_TOOL_TIMEOUT_SECS
 }
 
 impl ServerConfig {
@@ -324,6 +284,62 @@ impl ServerConfig {
         self.aliases()
             .iter()
             .find(|alias| name_key(&alias.tool) == key)
+    }
+
+    /// A server the user configured: what the config gave, and none of what
+    /// only a plugin's server has.
+    pub(super) fn from_user(server: McpUserServer) -> Self {
+        match server {
+            McpUserServer::Stdio {
+                command,
+                args,
+                env,
+                env_from,
+                secrets,
+                cwd,
+                trusted,
+                startup_timeout_secs,
+                tool_timeout_secs,
+            } => Self::Stdio {
+                command,
+                args,
+                env,
+                env_from,
+                secrets,
+                cwd,
+                trusted,
+                startup_timeout_secs,
+                tool_timeout_secs,
+                plugin: None,
+                confine: None,
+                egress: None,
+                aliases: Vec::new(),
+                withheld_tools: Vec::new(),
+                sandbox: None,
+            },
+            McpUserServer::Http {
+                url,
+                bearer_token,
+                bearer_token_env,
+                headers,
+                headers_from,
+                trusted,
+                startup_timeout_secs,
+                tool_timeout_secs,
+            } => Self::Http {
+                url,
+                bearer_token,
+                bearer_token_env,
+                headers,
+                headers_from,
+                trusted,
+                startup_timeout_secs,
+                tool_timeout_secs,
+                plugin: None,
+                aliases: Vec::new(),
+                withheld_tools: Vec::new(),
+            },
+        }
     }
 
     /// A server a plugin's `mcp.json` declared, as it starts. A plugin's

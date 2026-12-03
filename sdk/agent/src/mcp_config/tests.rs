@@ -343,7 +343,7 @@ fn a_rename_follows_the_server_or_is_refused() {
 /// implementation; a server with no status yet is not loaded.
 #[test]
 fn a_servers_status_becomes_its_state() {
-    let status = |status: &str, connected: bool| ServerStatus {
+    let status = |status: &str, connected: bool| McpServerStatus {
         id: "github".to_string(),
         name: "github".to_string(),
         transport: STDIO,
@@ -351,6 +351,10 @@ fn a_servers_status_becomes_its_state() {
         connected,
         implementation: connected.then(|| "github-mcp 1.2".to_string()),
         status: status.to_string(),
+        protocol_version: None,
+        source: None,
+        keys: Vec::new(),
+        aliases: Vec::new(),
     };
     let cfg = Config::default();
 
@@ -694,7 +698,7 @@ fn the_configs_debug_masks_the_bearer_token() {
 
 const MAIN: &str = "lulu-exa/lulu-exa";
 
-fn name_of_main(status: Option<&ServerStatus>, cfg: &Config) -> String {
+fn name_of_main(status: Option<&McpServerStatus>, cfg: &Config) -> String {
     server_name(MAIN, Some("lulu-exa"), status, cfg)
 }
 
@@ -768,7 +772,7 @@ fn a_server_the_capability_does_not_run_does_not_displace_a_plugins_main_server(
 /// reloads.
 #[test]
 fn a_loaded_server_keeps_the_name_it_was_given() {
-    let status = |name: &str| ServerStatus {
+    let status = |name: &str| McpServerStatus {
         id: MAIN.to_string(),
         name: name.to_string(),
         transport: STDIO,
@@ -776,6 +780,10 @@ fn a_loaded_server_keeps_the_name_it_was_given() {
         connected: true,
         implementation: None,
         status: "ready".to_string(),
+        protocol_version: None,
+        source: None,
+        keys: Vec::new(),
+        aliases: Vec::new(),
     };
     let cfg = user_servers(&[("lulu-exa", json!({"transport": "stdio", "command": "x"}))]);
     assert_eq!(name_of_main(Some(&status("lulu-exa")), &cfg), "lulu-exa");

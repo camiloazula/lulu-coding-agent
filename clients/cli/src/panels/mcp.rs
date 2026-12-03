@@ -15,7 +15,7 @@
 use std::sync::Arc;
 
 use agent::capabilities_core::ServerSecrets;
-use agent::mcp_config::{self, Field, ServerFormField, ServerFormKind, ServerStatus, SECONDS_UNIT};
+use agent::mcp_config::{self, Field, ServerFormField, ServerFormKind, SECONDS_UNIT};
 use agent::server_keys::{KeyBook, KeyRow};
 use agent::Config;
 
@@ -121,13 +121,9 @@ impl McpSheet {
             .iter()
             .find(|server| server.server == id)
             .and_then(|server| server.plugin.as_deref());
-        let status = self
-            .mcp
-            .server_statuses()
-            .iter()
-            .find(|status| status.id == id)
-            .map(server_status);
-        mcp_config::server_name(id, plugin, status.as_ref(), global_cfg)
+        let statuses = self.mcp.server_statuses();
+        let status = statuses.iter().find(|status| status.id == id);
+        mcp_config::server_name(id, plugin, status, global_cfg)
     }
 
     /// Open the form of server `id`, titled with its name.
@@ -310,19 +306,6 @@ fn list_rows(
     rows
 }
 
-/// How MCP says a server is doing, as the shared list reads it.
-fn server_status(status: &capability_mcp::McpServerStatus) -> ServerStatus {
-    ServerStatus {
-        id: status.id.clone(),
-        name: status.name.clone(),
-        transport: status.transport,
-        trusted: status.trusted,
-        connected: status.connected,
-        status: status.status.clone(),
-        implementation: status.implementation.clone(),
-    }
-}
-
 /// Server `id`'s link, labelled with the name people read for it (`plugin` is
 /// the plugin that declared it): its transport and trust, and how it is doing
 /// as `status` has it (`None`: not loaded yet). A server that failed says
@@ -334,9 +317,8 @@ fn server_row(
     status: Option<&capability_mcp::McpServerStatus>,
     global_cfg: &Config,
 ) -> Row {
-    let status = status.map(server_status);
-    let state = mcp_config::server_state(id, status.as_ref(), global_cfg);
-    let name = mcp_config::server_name(id, plugin, status.as_ref(), global_cfg);
+    let state = mcp_config::server_state(id, status, global_cfg);
+    let name = mcp_config::server_name(id, plugin, status, global_cfg);
     let row = Row::link(&format!("{SERVER}{id}"), &name, state.state)
         .describe(&state.describe())
         .detail(&state.detail);

@@ -12,7 +12,7 @@ use rmcp::model::{
 use rmcp::service::{Peer, RoleClient, RunningService};
 use rmcp::ClientHandler;
 
-use capabilities_core::PluginMcpServers;
+use capabilities_core::{McpServerStatus, PluginMcpServers};
 
 use super::images::DEFAULT_MAX_IMAGE_BYTES;
 use super::secrets::{Held, Keyed, Recheck, ServerKeys};
@@ -872,34 +872,6 @@ async fn close_entries(entries: Vec<ClientEntry>) {
         // Join errors only mean one close worker failed; shutdown is best-effort
         // per service and the remaining workers must still be drained.
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct McpServerStatus {
-    /// The key the capability keeps the server under: the user's own name, or
-    /// `<plugin>/<server>`. Everything keyed by the server (its key accounts,
-    /// its config entry, a test) uses this.
-    pub id: String,
-    /// What the model is shown and people read: the name
-    /// [`names::ServerNames`] gives the server, a plugin's main server going by
-    /// the plugin's name alone.
-    pub name: String,
-    pub transport: &'static str,
-    pub trusted: bool,
-    pub connected: bool,
-    pub protocol_version: Option<String>,
-    pub implementation: Option<String>,
-    pub status: String,
-    /// The plugin that declared the server; `None` for one the user configured.
-    pub source: Option<String>,
-    /// One note per secret the server declares, as its last spawn found it in
-    /// the credential store (`key set: <label>`, `key missing: <label>`, `no
-    /// key (optional): <label>`); empty before it spawned. Never a value.
-    pub keys: Vec<String>,
-    /// One note per canonical tool the server serves for its plugin, once
-    /// discovery has listed its tools: `serves web_search`, or `web_search:
-    /// tool not found: <tool>` when it does not list the tool the alias names.
-    pub aliases: Vec<String>,
 }
 
 /// What a test connection to one server found.

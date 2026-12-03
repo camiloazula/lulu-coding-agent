@@ -6,8 +6,8 @@
 //! The servers live in `capabilities.mcp.configurations.servers` of the
 //! global config as plain JSON, so that is read and written here as such;
 //! this crate does not depend on the MCP capability. A client reads how the
-//! servers are doing from the capability and hands it to [`server_state`]
-//! as a [`ServerStatus`].
+//! servers are doing from the capability (a [`McpServerStatus`], the one type
+//! the capability and every frontend share) and hands it to [`server_state`].
 //!
 //! Every change goes through [`apply_mcp_config_change`] (saved and flushed
 //! before the reload that follows, so the reload reads what was written) and
@@ -15,6 +15,7 @@
 
 use std::sync::Arc;
 
+use capabilities_core::McpServerStatus;
 use config::schema::{is_secret_key, is_variable_name, CapabilityEntry};
 use config::Config;
 use serde_json::{json, Map, Value};
@@ -80,7 +81,7 @@ pub fn form_title(name: &str) -> String {
 pub fn server_name(
     id: &str,
     plugin: Option<&str>,
-    status: Option<&ServerStatus>,
+    status: Option<&McpServerStatus>,
     global_cfg: &Config,
 ) -> String {
     match status {
@@ -651,22 +652,6 @@ fn rename(
 
 // -- what the list says ------------------------------------------------------
 
-/// How a server is doing, as the MCP capability reports it. The clients
-/// convert from the capability's own status type.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ServerStatus {
-    /// The key the capability keeps the server under.
-    pub id: String,
-    /// The name it gave the server ([`server_name`]).
-    pub name: String,
-    pub transport: &'static str,
-    pub trusted: bool,
-    pub connected: bool,
-    /// `ready`, or `error: ...` for a server that failed.
-    pub status: String,
-    pub implementation: Option<String>,
-}
-
 /// A server's row in the list: its transport and trust, and how it is doing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerState {
@@ -750,7 +735,11 @@ pub fn test_passed(tools: usize, implementation: Option<&str>) -> String {
 /// `status` has it (`None`: not loaded yet). A server that failed says
 /// `error`, the error on its detail line.
 #[must_use]
-pub fn server_state(id: &str, status: Option<&ServerStatus>, global_cfg: &Config) -> ServerState {
+pub fn server_state(
+    id: &str,
+    status: Option<&McpServerStatus>,
+    global_cfg: &Config,
+) -> ServerState {
     let transport = status.map_or_else(
         || server_transport(global_cfg, id).to_string(),
         |s| s.transport.to_string(),

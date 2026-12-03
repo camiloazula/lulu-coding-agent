@@ -1,14 +1,16 @@
-//! Whether an MCP server the user configured is one the MCP capability uses.
+//! The MCP server a user configured, as the one reader of it reads it.
 //!
 //! The capability reads the user's servers from `capabilities.mcp.configurations
 //! .servers` and keeps only the ones it can run (or lists as refused). Which
 //! name a plugin's main server goes by depends on those servers
 //! ([`crate::mcp_server_name`]), and the agent, which reads the same entries as
 //! plain JSON and never loads the capability, must agree with the capability on
-//! which ones count. This is the one place that says: the capability asks it as
-//! it reads the entries, and a frontend asks it for a server that is not loaded.
+//! which ones count. [`read_mcp_user_server`] is the one reader: the capability
+//! builds its servers from what it returns, and a frontend asks
+//! [`mcp_user_server_usable`] for a server that is not loaded, so the two agree
+//! by construction.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
 use serde::Deserialize;
@@ -16,17 +18,31 @@ use serde_json::Value;
 
 use crate::{server_name_problem, SecretFromStore};
 
-/// The fields of an entry that decide whether it can be read, as the MCP
-/// capability's server configuration types them. Fields the capability never
-/// reads from a file are left out. The capability's own tests hold the two to
-/// the same entries.
-#[derive(Deserialize)]
+/// Seconds a user's server has to start when its entry gives none.
+pub const DEFAULT_MCP_STARTUP_TIMEOUT_SECS: u64 = 10;
+/// Seconds a call to a user's server has when its entry gives none.
+pub const DEFAULT_MCP_TOOL_TIMEOUT_SECS: u64 = 30;
+
+fn default_startup_timeout_secs() -> u64 {
+    DEFAULT_MCP_STARTUP_TIMEOUT_SECS
+}
+
+fn default_tool_timeout_secs() -> u64 {
+    DEFAULT_MCP_TOOL_TIMEOUT_SECS
+}
+
+/// An MCP server entry of the user's config, with exactly the fields a person
+/// can set. What only a plugin's server has (its plugin, folders, egress proxy,
+/// aliases) is not here: the capability adds it for a plugin's server and
+/// leaves it empty for this one.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case", tag = "transport")]
 #[allow(
-    dead_code,
-    reason = "the fields are read to check the entry, never used"
+    clippy::large_enum_variant,
+    reason = "one per configured server, kept in a small map and cloned only into a connection"
 )]
-enum Entry {
+pub enum McpUserServer {
+    /// A program lulu starts and speaks to over its standard streams.
     Stdio {
         command: String,
         #[serde(default)]
@@ -35,21 +51,29 @@ enum Entry {
         env: BTreeMap<String, String>,
         #[serde(default)]
         env_from: BTreeMap<String, String>,
+        /// The variables the server wants a credential in, each read from the
+        /// credential store (`mcp:<server>:<variable>`) as it spawns. The
+        /// value wins over an `env_from` of the same name.
         #[serde(default)]
         secrets: Vec<SecretFromStore>,
+        /// The folder the server starts in; the workspace's first folder when
+        /// none is given.
         #[serde(default)]
         cwd: Option<PathBuf>,
         #[serde(default)]
         trusted: bool,
-        #[serde(default)]
+        #[serde(default = "default_startup_timeout_secs")]
         startup_timeout_secs: u64,
-        #[serde(default)]
+        #[serde(default = "default_tool_timeout_secs")]
         tool_timeout_secs: u64,
     },
+    /// A server lulu calls over HTTP.
     Http {
         url: String,
+        /// The bearer token itself; it wins over `bearer_token_env`.
         #[serde(default)]
         bearer_token: Option<String>,
+        /// The name of the environment variable that holds the bearer token.
         #[serde(default)]
         bearer_token_env: Option<String>,
         #[serde(default)]
@@ -58,39 +82,40 @@ enum Entry {
         headers_from: BTreeMap<String, String>,
         #[serde(default)]
         trusted: bool,
-        #[serde(default)]
+        #[serde(default = "default_startup_timeout_secs")]
         startup_timeout_secs: u64,
-        #[serde(default)]
+        #[serde(default = "default_tool_timeout_secs")]
         tool_timeout_secs: u64,
     },
 }
 
-/// Why the capability cannot use `entry`, the configuration of a server the
-/// user named: no `transport` of `stdio` or `http`, a field missing or of the
-/// wrong type, or a `secrets` list that breaks a rule
-/// ([`SecretFromStore::check`], a variable `env` also sets, one named twice).
-/// `None` for an entry it can read.
+/// Read the configuration of a server the user named: `transport` of `stdio`
+/// or `http`, every field of its shape present and of its type, and a
+/// `secrets` list that keeps its rules ([`SecretFromStore::check`], a variable
+/// `env` also sets, one named twice). The error says why the entry cannot be
+/// used.
 ///
 /// The name is not judged here: [`server_name_problem`] is, and the capability
 /// lists a server of a refused name instead of dropping it.
-#[must_use]
-pub fn mcp_entry_problem(entry: &Value) -> Option<String> {
-    match Entry::deserialize(entry) {
-        Err(error) => Some(error.to_string()),
-        Ok(Entry::Stdio { secrets, env, .. }) => mcp_secrets_problem(&secrets, &env),
-        Ok(Entry::Http { .. }) => None,
+///
+/// # Errors
+/// The entry has no readable `transport`, a field is missing or of the wrong
+/// type, or the `secrets` break a rule.
+pub fn read_mcp_user_server(entry: &Value) -> Result<McpUserServer, String> {
+    let server = McpUserServer::deserialize(entry).map_err(|error| error.to_string())?;
+    if let McpUserServer::Stdio { secrets, env, .. } = &server {
+        if let Some(problem) = secrets_problem(secrets, env) {
+            return Err(problem);
+        }
     }
+    Ok(server)
 }
 
 /// Why the secrets a server the user configured declares cannot be used: one
 /// breaks a rule of [`SecretFromStore::check`], names a variable the server's
 /// literal `env` sets, or is named twice.
-#[must_use]
-pub fn mcp_secrets_problem(
-    secrets: &[SecretFromStore],
-    env: &BTreeMap<String, String>,
-) -> Option<String> {
-    let mut seen = std::collections::HashSet::new();
+fn secrets_problem(secrets: &[SecretFromStore], env: &BTreeMap<String, String>) -> Option<String> {
+    let mut seen = HashSet::new();
     secrets.iter().find_map(|secret| {
         if let Err(why) = secret.check() {
             return Some(format!("secret {}: {why}", secret.env));
@@ -107,64 +132,143 @@ pub fn mcp_secrets_problem(
 }
 
 /// Whether the MCP capability runs the server the user configured as `id` with
-/// `entry`: its name can be a part of a tool's name and its entry can be read.
-/// Only such a server can displace a plugin's main server from its short name.
+/// `entry`: its name can be a part of a tool's name and its entry can be read
+/// ([`read_mcp_user_server`]). Only such a server can displace a plugin's main
+/// server from its short name.
 #[must_use]
 pub fn mcp_user_server_usable(id: &str, entry: &Value) -> bool {
-    server_name_problem(id).is_none() && mcp_entry_problem(entry).is_none()
+    server_name_problem(id).is_none() && read_mcp_user_server(entry).is_ok()
 }
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{json, Value};
 
-    use super::{mcp_entry_problem, mcp_user_server_usable};
+    use super::{
+        mcp_user_server_usable, read_mcp_user_server, McpUserServer,
+        DEFAULT_MCP_STARTUP_TIMEOUT_SECS, DEFAULT_MCP_TOOL_TIMEOUT_SECS,
+    };
+
+    fn stdio(extra: Value) -> Value {
+        let mut entry = json!({"transport": "stdio", "command": "x"});
+        entry
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        entry
+    }
+
+    fn http(extra: Value) -> Value {
+        let mut entry = json!({"transport": "http", "url": "https://example.com/mcp"});
+        entry
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        entry
+    }
 
     #[test]
     fn an_entry_with_a_transport_and_its_required_field_is_usable() {
-        assert!(mcp_user_server_usable(
-            "fs",
-            &json!({"transport": "stdio", "command": "x"})
-        ));
-        assert!(mcp_user_server_usable(
-            "remote",
-            &json!({"transport": "http", "url": "https://example.com/mcp"})
-        ));
+        assert!(mcp_user_server_usable("fs", &stdio(json!({}))));
+        assert!(mcp_user_server_usable("remote", &http(json!({}))));
+    }
+
+    #[test]
+    fn an_entry_that_gives_no_timeout_gets_the_defaults() {
+        let Ok(McpUserServer::Stdio {
+            startup_timeout_secs,
+            tool_timeout_secs,
+            ..
+        }) = read_mcp_user_server(&stdio(json!({})))
+        else {
+            panic!("a stdio entry");
+        };
+        assert_eq!(startup_timeout_secs, DEFAULT_MCP_STARTUP_TIMEOUT_SECS);
+        assert_eq!(tool_timeout_secs, DEFAULT_MCP_TOOL_TIMEOUT_SECS);
+        let Ok(McpUserServer::Http {
+            startup_timeout_secs,
+            tool_timeout_secs,
+            ..
+        }) = read_mcp_user_server(&http(json!({"tool_timeout_secs": 5})))
+        else {
+            panic!("an http entry");
+        };
+        assert_eq!(startup_timeout_secs, DEFAULT_MCP_STARTUP_TIMEOUT_SECS);
+        assert_eq!(tool_timeout_secs, 5);
     }
 
     #[test]
     fn an_entry_the_capability_cannot_read_is_not() {
         let no_transport = json!({"command": "x"});
-        assert!(mcp_entry_problem(&no_transport).is_some());
+        assert!(read_mcp_user_server(&no_transport).is_err());
         assert!(!mcp_user_server_usable("fs", &no_transport));
-        assert!(mcp_entry_problem(&json!({"transport": "stdio"})).is_some());
-        assert!(mcp_entry_problem(&json!({"transport": "ssh", "command": "x"})).is_some());
-        assert!(mcp_entry_problem(&json!({"transport": "http", "url": 3})).is_some());
-        assert!(mcp_entry_problem(&json!("stdio")).is_some());
+        assert!(read_mcp_user_server(&json!({"transport": "stdio"})).is_err());
+        assert!(read_mcp_user_server(&json!({"transport": "ssh", "command": "x"})).is_err());
+        assert!(read_mcp_user_server(&json!({"transport": "http", "url": 3})).is_err());
+        assert!(read_mcp_user_server(&json!("stdio")).is_err());
+    }
+
+    /// Each optional field of a shape, given a value of the wrong type, makes
+    /// the entry unreadable (a missing field is the default; a wrong one is not
+    /// ignored).
+    #[test]
+    fn a_field_of_the_wrong_type_is_refused_for_every_optional_field() {
+        let wrong = json!({"a": 1});
+        for field in [
+            "args",
+            "env",
+            "env_from",
+            "secrets",
+            "cwd",
+            "trusted",
+            "startup_timeout_secs",
+            "tool_timeout_secs",
+        ] {
+            let entry = stdio(json!({ field: wrong.clone() }));
+            assert!(read_mcp_user_server(&entry).is_err(), "stdio {field}");
+        }
+        for field in [
+            "bearer_token",
+            "bearer_token_env",
+            "headers",
+            "headers_from",
+            "trusted",
+            "startup_timeout_secs",
+            "tool_timeout_secs",
+        ] {
+            let entry = http(json!({ field: wrong.clone() }));
+            assert!(read_mcp_user_server(&entry).is_err(), "http {field}");
+        }
+        // A negative or fractional timeout is no `u64`; a `null` timeout is no
+        // number either, while a `null` optional is the field left out.
+        assert!(read_mcp_user_server(&stdio(json!({"tool_timeout_secs": -1}))).is_err());
+        assert!(read_mcp_user_server(&stdio(json!({"startup_timeout_secs": null}))).is_err());
+        assert!(read_mcp_user_server(&stdio(json!({"cwd": null}))).is_ok());
+        assert!(read_mcp_user_server(&http(json!({"bearer_token": null}))).is_ok());
     }
 
     #[test]
     fn a_secret_that_breaks_a_rule_is_a_problem() {
-        let entry = |secrets: serde_json::Value, env: serde_json::Value| json!({"transport": "stdio", "command": "x", "secrets": secrets, "env": env});
+        let entry = |secrets: Value, env: Value| stdio(json!({"secrets": secrets, "env": env}));
         let good = json!([{"env": "TAVILY_API_KEY", "label": "Tavily API key"}]);
-        assert_eq!(mcp_entry_problem(&entry(good.clone(), json!({}))), None);
+        assert!(read_mcp_user_server(&entry(good.clone(), json!({}))).is_ok());
         assert!(
-            mcp_entry_problem(&entry(good, json!({"TAVILY_API_KEY": "x"})))
-                .is_some_and(|why| why.contains("also set in env"))
+            read_mcp_user_server(&entry(good, json!({"TAVILY_API_KEY": "x"})))
+                .is_err_and(|why| why.contains("also set in env"))
         );
         let twice = json!([
             {"env": "A_KEY", "label": "A"},
             {"env": "A_KEY", "label": "A"}
         ]);
-        assert!(mcp_entry_problem(&entry(twice, json!({})))
-            .is_some_and(|why| why.contains("declared twice")));
+        assert!(read_mcp_user_server(&entry(twice, json!({})))
+            .is_err_and(|why| why.contains("declared twice")));
         let shaped = json!([{"env": "lower", "label": "A"}]);
-        assert!(mcp_entry_problem(&entry(shaped, json!({}))).is_some());
+        assert!(read_mcp_user_server(&entry(shaped, json!({}))).is_err());
     }
 
     #[test]
     fn a_name_that_cannot_be_a_part_of_a_tools_name_is_not_usable() {
-        let entry = json!({"transport": "stdio", "command": "x"});
+        let entry = stdio(json!({}));
         for name in ["acme_", "_acme", "acme.", "a__b", ""] {
             assert!(!mcp_user_server_usable(name, &entry), "{name:?}");
         }

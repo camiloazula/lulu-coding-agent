@@ -180,14 +180,18 @@ plugin as their source in the existing sheets and in `/status`.
   server's own row: `mcp_list_servers` and `/status` list each plugin server
   by its name (above) with the plugin as its source and the error as its
   status; the status carries the key beside the name
-  (`McpServerStatus::{id, name}`), and the key is what the credential store,
-  the config and a test of the server go by. A frontend says the status's
-  name for a server that is loaded, so it agrees with the model and `/status`
+  (`McpServerStatus::{id, name}`, one type in `capabilities-core` that the
+  capability reports and every frontend reads as it is), and the key is what
+  the credential store, the config and a test of the server go by. A frontend
+  says the status's name for a server that is loaded, so it agrees with the model and `/status`
   even while the config changes under it; for one that is not loaded it asks
   `agent::mcp_config::server_name`, which counts only the servers the user
   configured that the capability runs (`capabilities_core::mcp_user_server_usable`:
-  a name it accepts and an entry it can read), so a refused or unreadable entry
-  never takes a plugin's short name there. It never marks
+  a name `server_name_problem` accepts and an entry `read_mcp_user_server`
+  reads). That reader is the one the capability builds its servers from, into
+  `McpUserServer`, the fields a person can set, so the two agree by
+  construction; a refused or unreadable entry never takes a plugin's short
+  name there. It never marks
   the plugin as a whole. Servers start and stop with the plugin's switch and
   trust, through the existing rebuild; stopping one closes it within the
   two-second close timeout MCP gives every server. Every frontend that lists

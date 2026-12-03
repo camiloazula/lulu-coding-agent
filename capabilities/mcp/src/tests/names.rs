@@ -841,9 +841,10 @@ fn a_tool_whole_at_home_keeps_its_home_name_against_a_sibling_cut_to_it() {
 }
 
 /// What the capability keeps of the servers a person wrote is what
-/// `capabilities_core::mcp_user_server_usable` says: the agent asks that for a
-/// server that is not loaded, so a plugin's main server is named alike for the
-/// model and for people.
+/// `capabilities_core::mcp_user_server_usable` says: both read an entry with
+/// `read_mcp_user_server`, and the agent asks it for a server that is not
+/// loaded, so a plugin's main server is named alike for the model and for
+/// people.
 #[test]
 fn the_servers_the_capability_runs_are_the_ones_the_shared_rule_calls_usable() {
     let entries = [

@@ -4,13 +4,13 @@
 //! own (`agent::capability_rows`); the MCP form's fields and words are
 //! `agent::mcp_config`'s.
 
-use agent::capabilities_core::CapabilityGroup;
+use agent::capabilities_core::{CapabilityGroup, McpServerStatus};
 use agent::capability_rows::{
     self, build_rows, choose_web_search, setting_fields, slot_on, toggle_capability, toggle_slot,
     web_search_members, web_search_note, CapabilityNode, GroupState, Row, SettingChange,
     SettingFieldKind,
 };
-use agent::mcp_config::{self, Field, ServerFormKind, ServerState, ServerStatus, TestStanding};
+use agent::mcp_config::{self, Field, ServerFormKind, ServerState, TestStanding};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     div, px, AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _,
@@ -679,26 +679,11 @@ impl SettingsSheet {
     }
 
     /// How MCP says each server is doing.
-    fn mcp_statuses(&self) -> Vec<ServerStatus> {
+    fn mcp_statuses(&self) -> Vec<McpServerStatus> {
         self.backend
             .integrations
             .as_ref()
-            .map(|integ| {
-                integ
-                    .mcp
-                    .server_statuses()
-                    .into_iter()
-                    .map(|status| ServerStatus {
-                        id: status.id,
-                        name: status.name,
-                        transport: status.transport,
-                        trusted: status.trusted,
-                        connected: status.connected,
-                        status: status.status,
-                        implementation: status.implementation,
-                    })
-                    .collect()
-            })
+            .map(|integ| integ.mcp.server_statuses())
             .unwrap_or_default()
     }
 

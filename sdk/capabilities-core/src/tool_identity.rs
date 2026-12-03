@@ -271,10 +271,16 @@ pub fn server_name_problem(name: &str) -> Option<&'static str> {
     None
 }
 
+/// The most characters a model-facing tool name has. The Anthropic/OpenAI
+/// tool-name constraint is `^[a-zA-Z0-9_-]{1,64}$`; a longer or otherwise
+/// invalid name is rejected with a 400, so every exposed `mcp__server__tool`
+/// name is clamped to this.
+pub const MAX_TOOL_NAME_LEN: usize = 64;
+
 /// The most characters a part of a tool's name keeps ([`tool_name_part`]). The
-/// whole name is clamped as well; this only bounds one part before it is
-/// joined.
-pub const MAX_TOOL_NAME_PART: usize = 64;
+/// whole name is clamped as well ([`MAX_TOOL_NAME_LEN`]); this only bounds one
+/// part before it is joined, and no part can be longer than the whole.
+pub const MAX_TOOL_NAME_PART: usize = MAX_TOOL_NAME_LEN;
 
 /// `raw` as a part of a tool's name: ASCII letters, digits, `-` and `_`, every
 /// other character a `_`, and a run of `_` (written or made) one `_`, so no
