@@ -149,16 +149,16 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
         .filter(|name| name.starts_with("mcp__lulu"))
         .collect();
     eprintln!("tools: {names:?}");
-    // `mcp__<server>__<tool>`, the server `lulu-chrome/chrome` sanitized.
+    // `mcp__<plugin>__<server>__<tool>`: the server `chrome` is not named like its plugin, so it has no short name.
     let tool = |name: &str| {
-        let full = format!("mcp__lulu-chrome_chrome__{name}");
+        let full = format!("mcp__lulu-chrome__chrome__{name}");
         assert!(names.contains(&full), "no {full} in {names:?}");
         full
     };
     assert!(
         names
             .iter()
-            .all(|name| name.starts_with("mcp__lulu-chrome_chrome__")),
+            .all(|name| name.starts_with("mcp__lulu-chrome__chrome__")),
         "{names:?}"
     );
 

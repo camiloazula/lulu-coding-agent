@@ -174,6 +174,11 @@ impl Fx {
     /// A global plugin `name` bundling the test server as `local`, whose
     /// hooks declaration holds the `tools` stanza `tools`.
     fn plugin(&self, name: &str, tools: &Value) -> PathBuf {
+        self.plugin_serving(name, "local", tools)
+    }
+
+    /// [`Self::plugin`] with its one server named `server`.
+    fn plugin_serving(&self, name: &str, server: &str, tools: &Value) -> PathBuf {
         let dir = self.plugin_dir(false, name);
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
@@ -190,7 +195,7 @@ impl Fx {
         .unwrap();
         std::fs::write(
             dir.join("mcp.json"),
-            json!({"$schema": MCP_SCHEMA, "mcpServers": {"local": {"type": "stdio", "command": "./bin/server"}}})
+            json!({"$schema": MCP_SCHEMA, "mcpServers": {server: {"type": "stdio", "command": "./bin/server"}}})
                 .to_string(),
         )
         .unwrap();
@@ -295,6 +300,31 @@ fn named(bundle: &AgentBundle, name: &str) -> Vec<model::ToolDef> {
         .collect()
 }
 
+/// A plugin's main server (named like the plugin) is told by the plugin's name
+/// in the alias's answer, as in every other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_alias_through_a_main_server_says_the_name_not_the_key() {
+    let fx = Fx::new();
+    fx.plugin_serving(
+        "finder",
+        "finder",
+        &json!({"web_search": {"server": "finder", "tool": "search_fixture", "args": {"query": "q", "max_results": "n"}}}),
+    );
+    let _bundle = fx.quiet(&config());
+    fx.settled();
+
+    let alias = fx.mcp_tool("web_search").expect("the alias is published");
+    assert!(fx.mcp_tool("mcp__finder__search_fixture").is_some());
+    assert!(fx.mcp_row("finder/finder").contains("serves web_search"));
+    let said = (alias.handler)(CapabilityContext::detached(), json!({"query": "x"}))
+        .await
+        .unwrap();
+    let reply: Value = serde_json::from_str(&said).unwrap();
+    assert_eq!(reply["summary"], "web_search through finder", "{said}");
+    assert_eq!(reply["data"]["server"], "finder", "{said}");
+    fx.shutdown().await;
+}
+
 /// The model-facing tool is `web_search` with the contract's description,
 /// schema and flags; a call with `query` and `max_results` reaches the server
 /// as `q` and `n`; the server's own `search_fixture` is still listed under
@@ -314,7 +344,7 @@ async fn the_alias_is_the_contract_and_its_call_is_renamed_for_the_server() {
     assert_eq!(alias.def.display, contract.display);
     assert!(alias.read_only && alias.external_content);
     let own = fx
-        .mcp_tool("mcp__finder_local__search_fixture")
+        .mcp_tool("mcp__finder__local__search_fixture")
         .expect("the server's own tool stays");
     assert!(own.def.deferred);
     assert!(fx.mcp_row("finder/local").contains("serves web_search"));
@@ -425,7 +455,7 @@ async fn an_alias_to_a_tool_the_server_lacks_marks_the_row() {
     fx.settled();
 
     assert!(fx.mcp_tool("web_search").is_none());
-    assert!(fx.mcp_tool("mcp__finder_local__search_fixture").is_some());
+    assert!(fx.mcp_tool("mcp__finder__local__search_fixture").is_some());
     assert!(
         fx.mcp_row("finder/local")
             .contains("web_search: tool not found: no_such_tool"),
@@ -449,7 +479,7 @@ async fn an_invalid_args_map_invalidates_the_entry_only() {
     fx.settled();
 
     assert!(fx.mcp_tool("web_search").is_none());
-    assert!(fx.mcp_tool("mcp__finder_local__lookup").is_some());
+    assert!(fx.mcp_tool("mcp__finder__local__lookup").is_some());
     let row = fx.plugin_row("finder");
     assert!(row.starts_with("on"), "{row}");
     assert!(
@@ -548,11 +578,11 @@ async fn a_project_that_forbids_web_search_gets_none_from_any_plugin() {
     assert!(named(&after, "web_search").is_empty(), "nor an alias");
     assert!(fx.mcp_tool("web_search").is_none());
     assert!(
-        fx.mcp_tool("mcp__finder_local__search_fixture").is_none(),
+        fx.mcp_tool("mcp__finder__local__search_fixture").is_none(),
         "the vendor's search is not listed under its own name"
     );
     assert!(
-        fx.mcp_tool("mcp__finder_local__lookup").is_some(),
+        fx.mcp_tool("mcp__finder__local__lookup").is_some(),
         "the server's other tools stay"
     );
     assert!(

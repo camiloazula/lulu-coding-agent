@@ -39,6 +39,16 @@ struct Active {
     watch: Option<Arc<PinWatch>>,
 }
 
+/// Whether the tool of the call belongs to a server of `plugin`: its owner is
+/// `<server id>\n<tool>`, and a plugin's server id is `<plugin>/<server>`.
+fn owned_by_plugin(ctx: &CapabilityContext, plugin: &str) -> bool {
+    ctx.call_owner
+        .as_deref()
+        .and_then(|owner| owner.split('\n').next())
+        .and_then(|server| server.split_once('/'))
+        .is_some_and(|(owner, _)| owner == plugin)
+}
+
 impl Active {
     /// Whether the plugin may run now: a global plugin always; a project plugin
     /// while its folder is what its pin says, looked at once a turn (see
@@ -292,6 +302,21 @@ impl PluginsCapability {
             .unwrap_or_default()
     }
 
+    /// Whether `spec`'s hook, a hook of `plugin`, is asked about the call of
+    /// `name`: by the name the tool has now, or, when the tool is one of this
+    /// plugin's own servers, by the one it has at home
+    /// (`CapabilityContext::call_home`: a plugin's main server goes by another
+    /// name while the user has a server of the plugin's name, and the hooks
+    /// written for the first still apply). Another plugin's hooks, and hooks
+    /// written for the user's own server, match the name it has now only.
+    fn asked_about(spec: &HookSpec, ctx: &CapabilityContext, plugin: &str, name: &str) -> bool {
+        spec.asks_about(name)
+            || ctx
+                .call_home
+                .as_deref()
+                .is_some_and(|home| owned_by_plugin(ctx, plugin) && spec.asks_about(home))
+    }
+
     /// The word a frontend shows if the hook for `point` of `active` runs
     /// past 300 ms, up until the returned guard drops: the plugin's
     /// `status_message`, else `<plugin> · <hook>`
@@ -362,7 +387,7 @@ impl PluginsCapability {
             let Some(spec) = active.spec(phase) else {
                 continue;
             };
-            if !spec.asks_about(name) {
+            if !Self::asked_about(spec, ctx, &active.plugin.name, name) {
                 continue;
             }
             let input = ToolGateIn {
@@ -1005,7 +1030,7 @@ impl Capability for PluginsCapability {
             let Some(spec) = active.spec(HookPoint::AfterTool) else {
                 continue;
             };
-            if !spec.asks_about(name) {
+            if !Self::asked_about(spec, ctx, &active.plugin.name, name) {
                 continue;
             }
             let input = AfterToolIn {

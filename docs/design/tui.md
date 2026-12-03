@@ -750,7 +750,9 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
 - Keys a server is owed (`agent::server_keys`, [plugins.md](plugins.md#where-a-person-sets-a-key)): under a plugin in `/plugins`, and on the form of a server in MCP servers (a server a plugin bundles is listed after the configured ones, `lulu-tavily/tavily`, its form its keys), each a value row drawn with the sensitive-field widget: the value column is the note (`key set: Tavily API key`), `err` while a key the server cannot be called without is missing, the detail line the address to get it at, the editor masked and empty, `enter` saves, `esc` leaves, an empty `enter` forgets the entry. A plugin that owns `web_search` and declares a key has `ctrl+e` on its row in Web search, which opens its server's form on the key. The plugin's own row also says a missing key in `/status`'s words.
 - MCP servers (Settings › Integrations › MCP servers) is a list of the
   servers in `~/.lulu/config.yaml` (`agent::mcp_config` owns the list and the
-  form; the app's window shows the same). A server that failed to connect shows
+  form; the app's window shows the same). A server that failed to connect, or
+  whose name breaks the rule of a server's name (`capabilities_core::server_name_problem`,
+  which the rename form never produces), shows
   `error` in `err` and the reason on its detail line, in the words the
   capability gave it (`error: bearer token env `NAME` is not set`). An HTTP
   server's form is Name, the transport, URL, **Bearer token**, **Bearer token

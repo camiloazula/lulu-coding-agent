@@ -325,22 +325,35 @@ fn parse_timeout(raw: &str, fallback: u64) -> u64 {
         .map_or(fallback, |value| value.max(1))
 }
 
-/// A server id the tool names can carry: letters, digits, `_`, `-` and `.`,
-/// anything else a dash, at most 64 characters.
+/// A server name the tools' names can carry
+/// (`capabilities_core::server_name_problem`): letters, digits, `_` and `-`,
+/// starting and ending with a letter or digit, no `__`, at most 64
+/// characters. Anything else becomes a dash, and runs of `_` one `_`.
 #[must_use]
 pub fn sanitize_server_id(raw: &str) -> String {
+    let edge = |ch: char| !ch.is_ascii_alphanumeric();
     let mut out = String::new();
-    let mut last_dash = false;
     for ch in raw.trim().chars() {
-        if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.') {
-            out.push(ch);
-            last_dash = false;
-        } else if !last_dash {
-            out.push('-');
-            last_dash = true;
+        let next = if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-') {
+            ch
+        } else {
+            '-'
+        };
+        let repeats = match next {
+            '_' => out.ends_with('_'),
+            '-' => out.ends_with('-'),
+            _ => false,
+        };
+        if !repeats {
+            out.push(next);
         }
     }
-    out.trim_matches('-').chars().take(64).collect()
+    let cut: String = out
+        .trim_matches(edge)
+        .chars()
+        .take(capabilities_core::MAX_SERVER_NAME)
+        .collect();
+    cut.trim_matches(edge).to_owned()
 }
 
 // -- changes ---------------------------------------------------------------

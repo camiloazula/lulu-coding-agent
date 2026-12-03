@@ -99,8 +99,11 @@ exclusive backends for a role; open capabilities can be enabled together.
 `/mcp` (the terminal UI) and Settings › MCP servers (the desktop app) add
 servers of the Model Context Protocol and edit them in one form; the servers
 live in `capabilities.mcp.configurations.servers` of `~/.lulu/config.yaml`, and
-a project's config cannot add one. A stdio server is a command lulu starts. An
-HTTP server is a URL, and what it needs to let lulu in:
+a project's config cannot add one. A server's name is its key under `servers`:
+letters, digits, `-` and `_`, starting and ending with a letter or digit, and
+never `__` (it becomes a part of its tools' names, `mcp__<name>__<tool>`); a
+server named otherwise is not used, and its row says why. A stdio server is a
+command lulu starts. An HTTP server is a URL, and what it needs to let lulu in:
 
 ```yaml
 capabilities:

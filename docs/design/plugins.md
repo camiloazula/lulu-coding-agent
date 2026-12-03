@@ -33,7 +33,7 @@ one is not an error. A plugin with no `dev.lulu/` is a plugin with no hooks.
 | Part | What it is | Who loads it |
 |---|---|---|
 | `skills/` | Agent Skills, one level deep | `capability-skills`, as one more skill root |
-| `mcp.json` | MCP servers | `capability-mcp`, as more servers named `<plugin>/<server>` |
+| `mcp.json` | MCP servers | `capability-mcp`, as more servers keyed `<plugin>/<server>` |
 | `dev.lulu/` | Hooks that run as commands | `capability-plugins` |
 
 ## Where a plugin lives
@@ -133,12 +133,33 @@ plugin as their source in the existing sheets and in `/status`.
   `capability_plugins::session_skill_roots`. It gives none while the plugins
   capability itself is switched off, since the agent then loads no plugin.
 - **Servers.** Each on, trusted plugin's `mcp.json` adds servers to
-  `capability-mcp`, named `<plugin>/<server>`, so a plugin never shadows a
-  server the user configured: if the user has a server of that exact name,
-  theirs runs and the plugin's is not started. Their tools are named as every
-  MCP tool is, `mcp__<server>__<tool>` with the name made safe (`/` becomes
-  `_`): `mcp__redact-paths_notes__lookup`. A `stdio` server runs in the
-  plugin's folder unless it gives a `cwd`, which is `./`-relative or rooted at
+  `capability-mcp`, keyed `<plugin>/<server>`. The model and the people who
+  read a server know it by a short name: a server named like its plugin is the
+  plugin's main server and goes by the plugin's name (`lulu-exa`), any other
+  by `<plugin>/<server>`. The model passes either the name or the key, and is
+  answered with the name. A server the user configured keeps the short name: if
+  it has the plugin's name, the plugin's main server goes by
+  `<plugin>/<plugin>` and both run. A name never changes because the plugin
+  adds a server. A plugin whose name holds a `.` has no main server, since a
+  server's name holds none. Their tools are named
+  `mcp__<plugin>__<optional server>__<tool>`, the parts joined by `__`, which
+  no name holds (a dot of a plugin's name becomes `_`, and a tool's own `__`
+  collapses): `mcp__lulu-exa__search`, `mcp__redact-paths__notes__lookup`. A
+  server the user configured under a name that breaks the same rule is not
+  used, and its row says why; a user entry whose key is a plugin's server's id
+  (`<plugin>/<server>`) keeps the key, the plugin's server is not started, and
+  the row says so. A plugin's hook matcher is matched against the name a tool
+  has and, for a tool of the plugin's own main server that the user's server
+  displaced (`<plugin>/<plugin>`), against the name it would have otherwise
+  (`ToolDef::home_name`, `CapabilityContext::call_home`): a hook written for
+  the plugin's own `mcp__p__search` keeps being asked when the tool goes by
+  `mcp__p__p__search`. Only the owning plugin's hooks are: another plugin's,
+  and hooks written for the user's own `p`, match the name it has now. The
+  other direction is not narrowed: when the user adds a server `p`,
+  `mcp__p__search` is the user's tool, and that hook is asked about it. A
+  matcher such as `*` already reaches every server's tools, so that widens
+  nothing a hook could not already match, and a gate can only make a call
+  stricter. A `stdio` server runs in the plugin's folder unless it gives a `cwd`, which is `./`-relative or rooted at
   `${PLUGIN_ROOT}` or `${PLUGIN_DATA}` and stays inside the folder it is rooted
   in. A `command` or `cwd` that leaves the plugin, or walks through a link,
   skips that server. lulu checks again, links resolved, each time it starts
@@ -410,7 +431,8 @@ canonical name, and lulu publishes it with the canonical contract.
   `tools_generation` changes as for any tool it finds. A server that does not
   list the tool publishes nothing for the alias, and its row says `web_search:
   tool not found: <tool>`; one that does says `serves web_search`. The
-  server's own tools stay reachable under `mcp__<plugin>_<server>__<tool>`,
+  server's own tools stay reachable under `mcp__<plugin>__<server>__<tool>`
+  (`mcp__<plugin>__<tool>` for the main server),
   deferred, the aliased one included.
 - **Called.** A call is read as the contract reads it (a loose `"5"` becomes
   `5`, a count outside the range is refused (`max_results must be between 1 and 20 (got 50)`) and
@@ -1155,7 +1177,7 @@ access and gets no provider key.
 Each plugin is `MIT OR Apache-2.0`; the vendors' servers are fetched by `npx`,
 never bundled. Exa's and Brave's servers are limited to their search tool;
 Tavily's keeps its other tools (extract, crawl, map, research and feedback). Every server tool, the aliased one included, stays reachable under
-its `mcp__<plugin>_<server>__<tool>` name ([Canonical tools](#canonical-tools)).
+its `mcp__<plugin>__<server>__<tool>` name ([Canonical tools](#canonical-tools)).
 The browser plugins' stanzas also include `outside_sandbox`.
 
 ## What other clients would load
@@ -1223,7 +1245,7 @@ a value the note `/status` prints (`key set: Tavily API key`, `key missing:
 key beside it (the app's boxes), the state alone (`KeyRow::state_words`: `Set`,
 `Missing`, `Optional: none set`). The rows sit under the plugin
 (`/plugins`, Settings › Plugins), under the server in Settings › Integrations ›
-MCP servers (`<plugin>/<server>`, or the user's own name), and, for the plugin
+MCP servers (`<plugin>/<server>`, the key; or the user's own name), and, for the plugin
 that owns `web_search`, under it on Web search, where `ctrl+e` opens them in the
 terminal. A key a server cannot be called without and lacks is also said on the
 plugin's own row. Editing writes the credential store through one operation

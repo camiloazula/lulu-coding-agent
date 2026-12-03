@@ -403,9 +403,12 @@ impl Drop for Rechecking {
 
 /// The line a tool call of a server with a missing key gets instead of the
 /// server's answer: which key, and where to set it. `plugin` is the plugin
-/// that declared the server, `None` for one the user configured.
+/// that declared the server, `None` for one the user configured. The server
+/// is told by its `name`; the command to set the key keeps its `id`, which the
+/// account is made of.
 pub(super) fn refusal(
     id: &str,
+    name: &str,
     plugin: Option<&str>,
     tool: &str,
     missing: &[SecretFromStore],
@@ -416,7 +419,7 @@ pub(super) fn refusal(
         .map(|secret| format!("`lulu keys set \"{}\"`", secret.account(id)))
         .collect();
     let mut line = format!(
-        "{} {} not set, so lulu did not call `{tool}` on the MCP server `{id}`: set {} in Settings › Integrations › {}, or run {}",
+        "{} {} not set, so lulu did not call `{tool}` on the MCP server `{name}`: set {} in Settings › Integrations › {}, or run {}",
         labels.join(" and "),
         if labels.len() == 1 { "is" } else { "are" },
         if labels.len() == 1 { "it" } else { "them" },

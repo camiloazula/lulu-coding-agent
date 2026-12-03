@@ -747,10 +747,10 @@ async fn off_stops_the_hooks_the_skills_and_the_servers_in_one_step() {
     assert_eq!(
         fx.server_tools(),
         [
-            "mcp__bundle_local__getenv",
-            "mcp__bundle_local__lookup",
-            "mcp__bundle_local__search_fixture",
-            "mcp__bundle_local__where"
+            "mcp__bundle__local__getenv",
+            "mcp__bundle__local__lookup",
+            "mcp__bundle__local__search_fixture",
+            "mcp__bundle__local__where"
         ]
     );
 

@@ -194,7 +194,7 @@ pub(super) fn server_tools(
 
 /// What a listing of every server says when it is too long to show: the
 /// servers to ask for one at a time, each with its number of tools. As many as
-/// fit whole in [`capabilities_core::MAX_NEXT_BYTES`], since an id cut in two is
+/// fit whole in [`capabilities_core::MAX_NEXT_BYTES`], since a name cut in two is
 /// one a model may send; the rest are counted.
 pub(super) fn narrow_next(
     servers: &BTreeMap<String, ServerTools>,
@@ -205,7 +205,7 @@ pub(super) fn narrow_next(
     });
     let before = format!(
         "{lead}Too long to list for every server at once. Call `mcp_list_tools` again with \
-         `server` set to one of these ids, each with its number of tools: "
+         `server` set to one of these names, each with its number of tools: "
     );
     let after = ".";
     // `, and 9999 more` is the room the count of the rest may take.
@@ -216,7 +216,7 @@ pub(super) fn narrow_next(
     for (id, listing) in servers {
         let item = format!("`{id}` ({})", listing.count);
         let joined = if named == 0 { 0 } else { ", ".len() };
-        // An id that does not fit is left out, and a shorter one after it may.
+        // A name that does not fit is left out, and a shorter one after it may.
         if listed.len() + joined + item.len() > room {
             continue;
         }
@@ -229,7 +229,7 @@ pub(super) fn narrow_next(
     if named == 0 {
         return format!(
             "{lead}Too long to list for every server at once. Call `mcp_list_tools` again with \
-             `server` set to one server's id."
+             `server` set to one server's name."
         );
     }
     let rest = servers.len() - named;
@@ -244,7 +244,7 @@ pub(super) fn narrow_next(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dynamic_tools::sanitize_name;
+    use crate::names::ServerNames;
     use rmcp::model::{JsonObject, ToolAnnotations};
     use serde_json::json;
 
@@ -309,16 +309,18 @@ mod tests {
     }
 
     fn advertised(server: &str, listed: &[McpTool]) -> Vec<DiscoveredTool> {
+        let names =
+            ServerNames::from_ids([(server, server.split_once('/').map(|(plugin, _)| plugin))]);
         listed
             .iter()
             .map(|tool| DiscoveredTool {
                 server: server.to_string(),
+                server_name: names.name_of(server).to_string(),
                 original_name: tool.name.to_string(),
-                exposed_name: format!(
-                    "mcp__{}__{}",
-                    sanitize_name(server),
-                    sanitize_name(&tool.name)
-                ),
+                exposed_name: names.tool_name(server, &tool.name),
+                clamped: false,
+                home_name: None,
+                home_clamped: false,
                 description: String::new(),
                 parameters: Value::Null,
                 read_only: false,
@@ -554,10 +556,10 @@ mod tests {
         assert_eq!(
             next,
             "Too long to list for every server at once. Call `mcp_list_tools` again with \
-             `server` set to one of these ids, each with its number of tools: `a` (12), `b/c` \
+             `server` set to one of these names, each with its number of tools: `a` (12), `b/c` \
              (30)."
         );
-        // More ids than fit: the first that fit whole, and how many are left.
+        // More names than fit: the first that fit whole, and how many are left.
         let ids: Vec<String> = (0..60)
             .map(|n| format!("plugin-number-{n}/server"))
             .collect();
@@ -571,13 +573,13 @@ mod tests {
         assert!(next.contains(", and ") && next.contains(" more."), "{next}");
         let named = next.matches("/server` (9)").count();
         assert!(named > 5 && named < 60, "{named}");
-        // An id too long to fit whole is never cut: the call is left general.
+        // A name too long to fit whole is never cut: the call is left general.
         let long = "x".repeat(700);
         let next = narrow_next(&counted(&[(long.as_str(), 3)]), None);
         assert!(!next.contains('x'), "{next}");
-        assert!(next.contains("one server's id"), "{next}");
+        assert!(next.contains("one server's name"), "{next}");
         // An id that does not fit is skipped, and the ones after it that fit
-        // are named; the id left out is counted.
+        // are named; the name left out is counted.
         let next = narrow_next(&counted(&[("a", 1), (long.as_str(), 2), ("c", 3)]), None);
         assert!(next.ends_with("`a` (1), `c` (3), and 1 more."), "{next}");
         assert!(!next.contains('x'), "{next}");

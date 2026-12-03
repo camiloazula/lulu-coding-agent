@@ -286,6 +286,54 @@ async fn an_mcp_call_with_two_addresses_asks_once_with_both_findings_and_keeps_n
     assert_eq!(rules, ["credentials", "metadata"]);
 }
 
+/// A session rule for an MCP tool is bound to the server that owns the tool:
+/// an MCP tool's name can pass to another server when the servers change (the
+/// user deletes their `p`, and the plugin's main server takes `mcp__p__…`),
+/// and an allow for the first never covers the second.
+#[tokio::test]
+async fn an_allow_for_the_session_of_an_mcp_tool_is_bound_to_its_server() {
+    let (provider, asked) = answering(ApprovalDecision::AllowForSession);
+    let (mut ctx, _workspace, _) = context(provider, Mode::Manual);
+    let args = serde_json::json!({ "query": "x" });
+    ctx.call_owner = Some("p".to_owned());
+    for _ in 0..2 {
+        assert!(matches!(
+            gate(&ctx, "mcp__p__search", false, args.clone()).await,
+            ToolGate::Allow
+        ));
+    }
+    assert_eq!(asked.lock().unwrap().len(), 1, "the second call is covered");
+
+    // The same name, another server: asked again, and its own allow is its own.
+    ctx.call_owner = Some("p/p".to_owned());
+    assert!(matches!(
+        gate(&ctx, "mcp__p__search", false, args.clone()).await,
+        ToolGate::Allow
+    ));
+    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert!(matches!(
+        gate(&ctx, "mcp__p__search", false, args.clone()).await,
+        ToolGate::Allow
+    ));
+    assert_eq!(asked.lock().unwrap().len(), 2);
+
+    // The first server's rule still stands for it.
+    ctx.call_owner = Some("p".to_owned());
+    assert!(matches!(
+        gate(&ctx, "mcp__p__search", false, args.clone()).await,
+        ToolGate::Allow
+    ));
+    assert_eq!(asked.lock().unwrap().len(), 2);
+
+    // A tool of no owner is none of theirs.
+    ctx.call_owner = None;
+    assert!(matches!(
+        gate(&ctx, "mcp__p__search", false, args).await,
+        ToolGate::Allow
+    ));
+    assert_eq!(asked.lock().unwrap().len(), 3);
+}
+
 /// A call decision with edited arguments, as the run loop sets it: the gate
 /// sees the edited arguments.
 fn edited(ctx: &mut CapabilityContext, args: &Value) {

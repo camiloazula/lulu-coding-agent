@@ -848,6 +848,29 @@ badge and its notifications are written against the Metal path.
   session's notification and seen the badge.
 
 
+## Left by the MCP server names
+
+- **`mcp_call_tool`'s session allow spans servers.** A session rule is the
+  tool's name, bound to an owner only for the `mcp__` wrappers
+  (`ToolDef::owner`), so an allow for the session of `mcp_call_tool` covers
+  any server and tool it is later asked to call. *From:* the MCP server names
+  ([approvals.md](design/approvals.md)). *Done when:* the rule for
+  `mcp_call_tool` is bound to the `server` and `tool` of the call it was kept
+  for, or the question offers no allow for the session.
+- **A plugin's hook does not see through `mcp_call_tool`.** A matcher such as
+  `mcp__jira__.*` is matched against the name of the call, `mcp_call_tool`, so
+  a call to a plugin's tool through it is not asked about: no hook
+  reads its `server` and `tool` arguments. *From:* the MCP server
+  names. *Done when:* a hook's matcher also reads the `mcp__` name of the tool
+  an `mcp_call_tool` names, or the doc says plainly that it cannot.
+- **A deferred `Decision::Approve` can run on another server.**
+  `PermissionCapability` honours the approval of a resumed call
+  (`capabilities/permission/src/lib.rs`, `Some(Decision::Approve)`) by name
+  alone, so when a config change moves an `mcp__` name to another server
+  between the question and the answer, the approved call runs there. *From:*
+  the MCP server names. *Done when:* the deferred call records the tool's
+  owner (`call_owner`) and the gate asks again if it differs on the resume.
+
 ## Left by sessions in the sidebar (#517)
 
 - **`Show all (N)` counts what the sidebar reads, not what is stored.** A

@@ -357,7 +357,7 @@ before `data`, and the system prompt names it once.
 | `describe_image` | reply cut at its token limit | a `prompt` that asks for one thing |
 | `use_skill` | body or support file cut | `read` the file on disk by line range |
 | `history_lookup` | more matches than it lists | the older ones cannot be paged: `history_lookup` again with `kind` "search" and a `value` only that event holds, or `kind` "file" and one file's path |
-| `mcp_list_tools` | every server's lines too long | `mcp_list_tools` again with `server` set to one of the ids, each with its number of tools, as many as fit whole in `MAX_NEXT_BYTES` and the rest counted |
+| `mcp_list_tools` | every server's lines too long | `mcp_list_tools` again with `server` set to one of the names, each with its number of tools, as many as fit whole in `MAX_NEXT_BYTES` and the rest counted |
 
 A remedy is cut at `MAX_NEXT_BYTES` (600), so a tool that builds a list into
 one fits the list to it: `text_search` drops the places that do not fit whole
@@ -532,7 +532,7 @@ never look a query up. The tool's display target is `Recall` + `{kind}[ {value}]
 
 ## Exemptions
 
-- **MCP proxy tools** (`mcp__<server>__<tool>`) take their schema from an
+- **MCP proxy tools** (`mcp__<plugin>__<optional server>__<tool>`, or `mcp__<server>__<tool>` for a server the user configured) take their schema from an
   external server, so they are exempt from the derives. Their parameters are the
   server's schema; a property with no description is filled in from its
   `title`, else its name (`backfill_param_descriptions`,
@@ -590,7 +590,7 @@ can pick wrongly. So the seven tools are written for it:
   the size of this tool's result, as `repo_map`'s is on its map, taken from the
   window plan the call's context carries and not a threshold of its own. Its
   `next` says to call `mcp_list_tools` again with `server` set to one of the
-  ids, each with its count: those that fit whole in `MAX_NEXT_BYTES`, an id too
+  names, each with its count: those that fit whole in `MAX_NEXT_BYTES`, a name too
   long being skipped and the ones left out counted (`, and N more`). A `tool`
   that no server has is still said so there. One server named is always listed
   whole, whatever its size.
@@ -621,13 +621,24 @@ can pick wrongly. So the seven tools are written for it:
   server failed, none was asked and none is listed: the summary says that no
   server answered and points at `failed`. With no server configured nothing
   failed either, and the summary says that no MCP server is configured.
-- **A `server` that is not configured says which one was meant.** A plugin's
-  server goes by `<plugin>/<server>`, and a model passes what it saw more
-  often: the plugin's name, the server's name alone, or the id as an `mcp__`
-  tool name spells it (`lulu-tavily_tavily`). When the name reads as exactly
-  one configured server: `No MCP server "<given>". Pass server "<id>".` When
-  it fits two, or none, nothing is guessed: `No MCP server "<given>". Next:
-  call mcp_list_servers to see the servers.`
+- **A server goes by a name, and the model may pass the name or the id.** A
+  server the user configured goes by its own name. A plugin's goes by the
+  plugin's name when it is named like its plugin (its main server), else by
+  `<plugin>/<server>`; when the user has a server of the plugin's name, the
+  plugin's main server goes by `<plugin>/<plugin>`, and both run. Every
+  answer says the name (`mcp_list_servers` `name`, the keys of the listings,
+  the `server` of a result, the errors), and a `server` argument is read as a
+  name, else as the full id, exactly. A name that is not configured says which
+  one was meant when the server's name inside its plugin, or the parts of its
+  tools' names (`acme__search`), or a tool's name pasted as the server
+  (`mcp__acme__search__find`, `mcp__acme__search`) read as exactly one (the
+  plugin's own name is a server's name only for its main server, and
+  names that one): `No MCP server "<given>". Pass server "<name>".` When it fits two, or
+  none, nothing is guessed: `No MCP server "<given>". Next: call
+  mcp_list_servers to see the servers.` A configured server whose name breaks
+  the rule (letters, digits, `-` and `_`, at most 64, starting and ending with
+  a letter or digit, no `__`) is not used: `mcp_list_servers` and the MCP sheet
+  show it with that reason, and a call to it is answered with it.
 - **A call the server refused says what to do next.** A server answers
   JSON-RPC invalid params to bad arguments and to a tool it does not have.
   When `mcp_call_tool` gets that code, it asks the server for its tools (only
@@ -642,7 +653,7 @@ can pick wrongly. So the seven tools are written for it:
   tools on each would cost a round trip on every plain failure, so nothing is
   asked: the server's words stay in `data`, and the error adds `If the tool
   name or its arguments were wrong, see the server's tools with mcp_list_tools,
-  server "S".` In an error a server id or tool name is repeated whole (a
+  server "S".` In an error a server name or tool name is repeated whole (a
   summary, and the lead of a listing's `next`, may shorten one for display,
   never inside a call to make); the server's words
   are what is cut to fit `MAX_ERROR_BYTES` (400), keeping at least 60 bytes.

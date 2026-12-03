@@ -243,7 +243,7 @@ async fn a_plugins_server_runs_in_the_sandbox_unless_declared_out() {
         .expect("the agent builds");
     let inside = call(
         &mcp,
-        "mcp__boxed_local__getenv",
+        "mcp__boxed__local__getenv",
         json!({"name": sandbox::INSIDE_VAR}),
     )
     .await;
@@ -254,7 +254,7 @@ async fn a_plugins_server_runs_in_the_sandbox_unless_declared_out() {
     );
     let plan = call(
         &mcp,
-        "mcp__boxed_local__getenv",
+        "mcp__boxed__local__getenv",
         json!({"name": "LULU_SANDBOX_PLAN"}),
     )
     .await;
@@ -264,7 +264,7 @@ async fn a_plugins_server_runs_in_the_sandbox_unless_declared_out() {
     );
     let outside = call(
         &mcp,
-        "mcp__freed_local__getenv",
+        "mcp__freed__local__getenv",
         json!({"name": sandbox::INSIDE_VAR}),
     )
     .await;
