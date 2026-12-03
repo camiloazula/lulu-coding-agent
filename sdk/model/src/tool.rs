@@ -57,6 +57,13 @@ pub struct ToolDef {
     /// history. Never serialized: it is the frontends', not the model's.
     #[serde(skip)]
     pub display_only: Vec<&'static str>,
+    /// What the tool belongs to when its name does not say it for good (an MCP
+    /// server's id: its exposed name can pass to another server when the
+    /// servers change). The approval gate binds a session rule for the tool to
+    /// it ([`ToolDef::owned_by`]), so an allow never carries over to another
+    /// owner of the same name. Never serialized: it is the gate's.
+    #[serde(skip)]
+    pub owner: Option<String>,
 }
 
 /// What one argument of a tool holds, for the guard that reads it before
@@ -164,7 +171,16 @@ impl ToolDef {
             display: None,
             guarded: Vec::new(),
             display_only: Vec::new(),
+            owner: None,
         }
+    }
+
+    /// Declare what the tool belongs to ([`ToolDef::owner`]). Chainable on
+    /// [`ToolDef::new`].
+    #[must_use]
+    pub fn owned_by(mut self, owner: impl Into<String>) -> Self {
+        self.owner = Some(owner.into());
+        self
     }
 
     /// Declare the arguments a guard reads before a call of this tool runs

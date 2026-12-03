@@ -2,7 +2,8 @@
 //! shipped, never a script.
 //!
 //! It speaks the stdio transport by hand: newline-delimited JSON-RPC, the
-//! `initialize` handshake, `tools/list` and `tools/call`. The first argument
+//! `initialize` handshake, `tools/list` and `tools/call`, and one resource
+//! (`note://one`) and one prompt (`greet`). The first argument
 //! is the behaviour: `exit` stops at once (a server that fails to start);
 //! `search` serves only the one tool of a search server, `search(query,
 //! max_results)`, the shape a search plugin's `web_search` alias names (so the
@@ -59,7 +60,7 @@ fn main() {
                 "id": id,
                 "result": {
                     "protocolVersion": request["params"]["protocolVersion"],
-                    "capabilities": {"tools": {}},
+                    "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
                     "serverInfo": {"name": "lulu-test-plugin-mcp", "version": "1"}
                 }
             }),
@@ -171,6 +172,37 @@ fn main() {
                     "result": {"content": [{"type": "text", "text": text}]}
                 })
             }
+            Some("resources/list") => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {"resources": [{"uri": "note://one", "name": "one"}]}
+            }),
+            Some("resources/templates/list") => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {"resourceTemplates": []}
+            }),
+            Some("resources/read") => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {"contents": [{
+                    "uri": request["params"]["uri"],
+                    "text": "the note"
+                }]}
+            }),
+            Some("prompts/list") => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {"prompts": [{"name": "greet", "description": "Greet someone."}]}
+            }),
+            Some("prompts/get") => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "description": "Greet someone.",
+                    "messages": [{"role": "user", "content": {"type": "text", "text": "Hello"}}]
+                }
+            }),
             Some("ping") => json!({"jsonrpc": "2.0", "id": id, "result": {}}),
             _ => json!({
                 "jsonrpc": "2.0",

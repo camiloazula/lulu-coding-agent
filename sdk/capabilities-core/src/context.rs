@@ -160,6 +160,11 @@ pub struct CapabilityContext {
     /// outside a tool call: the gate then reads a call by what it knows of
     /// its name.
     pub call_guarded: Vec<model::GuardedArg>,
+    /// What the tool of the call named by [`Self::tool_call_id`] belongs to
+    /// (`model::ToolDef::owner`), set by the run loop for the `before_tool*`
+    /// phases: the gate binds a session rule to it. `None` for a tool that
+    /// declared none, and outside a tool call.
+    pub call_owner: Option<String>,
     /// Where the tool call named by [`Self::tool_call_id`] reports the output
     /// it has produced before it ends. Set by the run loop for the tool
     /// handler; `None` outside a tool call and for a call made outside the run
@@ -217,6 +222,7 @@ impl CapabilityContext {
             tool_call_id: Arc::from(""),
             call_decision: None,
             call_guarded: Vec::new(),
+            call_owner: None,
             tool_progress: None,
             hook_status: None,
             session_state: SessionState::new(),

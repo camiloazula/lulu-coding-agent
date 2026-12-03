@@ -125,8 +125,9 @@ digit, and never holds `__`. A server named otherwise is skipped, and
 `lulu plugin check` says why. A key declared for a skipped server refuses the
 plugin's hooks declaration. A server named like its plugin is the plugin's
 main server, and its tools are named `mcp__<plugin>__<tool>`; another server's
-are `mcp__<plugin>__<server>__<tool>`. The model may pass the plugin's name or
-`<plugin>/<server>` as `server`. Every call goes through the permission
+are `mcp__<plugin>__<server>__<tool>`. The model passes `server` as the main
+server's name (the plugin's) or `<plugin>/<server>` (which also names the main
+server); the plugin's name alone reaches only its main server. Every call goes through the permission
 gate as if it could write. A server's `env` may not set a variable the
 dynamic loader reads (`LD_*`, `DYLD_*`) or one of lulu's (`LULU_*`), and its
 `npx` or `uvx` keeps its downloads in the plugin's data folder, not in your

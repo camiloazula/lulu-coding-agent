@@ -126,6 +126,7 @@ mod tests {
             display: None,
             guarded: Vec::new(),
             display_only: Vec::new(),
+            owner: None,
         }
     }
 

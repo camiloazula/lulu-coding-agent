@@ -196,9 +196,20 @@ pub struct SessionRule {
     /// covers, at any depth below. `tool` is then the kind of call (`read`
     /// or `write`), not one tool's name.
     folder: Option<PathBuf>,
+    /// What the tool belongs to (`model::ToolDef::owner`), when its name can
+    /// pass to another owner: an MCP tool's server. A rule never covers a call
+    /// of a tool another owner has under the same name.
+    owner: Option<String>,
 }
 
 impl SessionRule {
+    /// The rule bound to `owner`, what the tool of the call belongs to.
+    #[must_use]
+    pub fn owned_by(mut self, owner: Option<&str>) -> Self {
+        self.owner = owner.map(str::to_owned);
+        self
+    }
+
     /// The rule that covers `tool_name(args)`, or `None` when no rule can.
     /// Skills' trust prompt is covered by its skill (`review`), and any
     /// other tool but `bash` as a whole (`edit`), except a revert, which is
@@ -288,6 +299,7 @@ impl SessionRule {
             tool: tool_name.to_string(),
             program,
             folder: None,
+            owner: None,
         }
     }
 }
@@ -343,6 +355,7 @@ fn for_folder(
         tool: kind.to_string(),
         program: Some(format!("{verb} under {}", folder.display())),
         folder: Some(folder.to_path_buf()),
+        owner: None,
     })
 }
 
@@ -418,6 +431,22 @@ mod tests {
 
     fn bash(command: &str) -> Option<SessionRule> {
         SessionRule::for_call("bash", &json!({ "command": command }))
+    }
+
+    /// A rule bound to an owner covers only that owner's calls of the tool.
+    #[test]
+    fn a_rule_bound_to_an_owner_covers_no_other_owners_call() {
+        let call = |owner: Option<&str>| {
+            SessionRule::for_call("mcp__p__search", &json!({}))
+                .unwrap()
+                .owned_by(owner)
+        };
+        let kept = call(Some("p"));
+        assert!(kept.covers(&call(Some("p"))));
+        assert!(!kept.covers(&call(Some("p/p"))));
+        assert!(!kept.covers(&call(None)));
+        assert!(!call(None).covers(&call(Some("p"))));
+        assert!(call(None).covers(&call(None)));
     }
 
     fn words(command: &str) -> Option<String> {

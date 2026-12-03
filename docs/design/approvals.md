@@ -11,7 +11,12 @@ run waits.
 - An answer may allow for the session. Permission keeps the call's
   `capabilities_core::SessionRule`, named on `ApprovalRequest` and kept in its
   `SessionState`, never saved.
-  - The rule is the tool.
+  - The rule is the tool, bound to what the tool belongs to when it declared
+    one (`ToolDef::owner`, set on a discovered MCP tool to its server's id; the
+    run loop hands it to the gate as `CapabilityContext::call_owner`). A
+    tool's `mcp__` name can pass to another server when the servers change (a
+    user's server `p` is deleted and a plugin's main server takes
+    `mcp__p__…`), and an allow for the first never covers the second.
   - For `bash`, the rule exists only in a positive shape: a program (no runner
     or interpreter), a subcommand or not, then plain flags only (`cargo test`,
     `cargo build --release`). A line that only reads inside the workspace

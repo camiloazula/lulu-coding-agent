@@ -12,10 +12,11 @@ use super::{
     fixture_config, plugin_http, run_json, scratch_folder, tool_named, wait_for_refresh,
     StubPlugins,
 };
+use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
 use crate::manager::{configure_mcp_state, McpManager};
 use crate::names::ServerNames;
 use crate::server_config::parse_server_configs;
-use crate::{McpCapability, ServerConfig};
+use crate::{DiscoveredTool, McpCapability, ServerConfig};
 
 fn names(entries: &[(&'static str, Option<&'static str>)]) -> ServerNames {
     ServerNames::from_ids(entries.iter().copied())
@@ -209,6 +210,19 @@ fn a_guess_names_the_one_server_given_may_have_meant() {
     assert_eq!(names.guess("acme").len(), 2);
     assert!(names.guess("mine").is_empty());
     assert!(names.guess("nobody").is_empty());
+
+    // A tool's name pasted as the server: the server with the most parts that
+    // starts it (`p__s__t` is the tool `t` of `p/s`, never `s__t` of `p`).
+    assert_eq!(names.guess("mcp__acme__search__find"), ["acme/search"]);
+    assert_eq!(names.guess("mcp__acme__search"), ["acme/search"]);
+    assert_eq!(names.guess("mcp__mine__echo"), ["mine"]);
+    assert_eq!(names.guess("mcp__lulu-tavily__search"), ["lulu-tavily"]);
+    assert!(names.guess("mcp__acme__other__find").is_empty());
+    assert!(names.guess("mcp__nobody__echo").is_empty());
+    assert!(
+        names.guess("mcp__minefield__echo").is_empty(),
+        "a part, whole"
+    );
 }
 
 fn cfg_with(servers: &serde_json::Value) -> config::Config {
@@ -277,10 +291,11 @@ fn a_configured_server_with_a_bad_name_is_refused_with_its_reason() {
     assert_eq!(names.resolve("notes__local"), None);
 }
 
-/// A plugin's server takes the key of a refused entry of the user's, and a
-/// refused entry is never used for the user's server of that key.
+/// A refused entry of the user's keeps its key: the plugin's server of that
+/// key is not started, so the key stored for the user's server (`mcp:<key>:<VAR>`)
+/// is never handed to it, and the row says to rename the user's.
 #[test]
-fn a_plugins_server_replaces_a_refused_entry_of_its_key() {
+fn a_refused_entry_keeps_its_key_and_the_plugins_server_is_not_started() {
     let manager = McpManager::new();
     manager.set_plugin_servers(Some(Arc::new(StubPlugins(vec![plugin_http(
         "acme", "search",
@@ -290,7 +305,10 @@ fn a_plugins_server_replaces_a_refused_entry_of_its_key() {
     }));
     let servers = manager.server_configs(&cfg, &cfg);
     assert_eq!(servers.len(), 1);
-    assert_eq!(servers["acme/search"].plugin(), Some("acme"));
+    assert_eq!(servers["acme/search"].plugin(), None);
+    assert!(servers["acme/search"]
+        .refusal()
+        .is_some_and(|reason| reason.contains("rename it")),);
 }
 
 /// A server that is not used has a row that says why, never connects, and
@@ -405,4 +423,270 @@ fn the_model_resolves_a_plugins_server_by_name_or_id() {
     assert_eq!(resolved.name, "acme/docs");
     let error = capability.resolve("docs").err().unwrap();
     assert_eq!(error, "No MCP server \"docs\". Pass server \"acme/docs\".");
+}
+
+/// A server given as a pasted tool name is answered with the name to pass.
+#[test]
+fn a_pasted_tool_name_as_the_server_is_answered_with_the_name_to_pass() {
+    use crate::tools::unknown_server;
+    let names = names(&[("mine", None), ("acme/search", Some("acme"))]);
+    assert_eq!(
+        unknown_server("mcp__acme__search__find", &names),
+        "No MCP server \"mcp__acme__search__find\". Pass server \"acme/search\"."
+    );
+    assert_eq!(
+        unknown_server("mcp__mine__echo", &names),
+        "No MCP server \"mcp__mine__echo\". Pass server \"mine\"."
+    );
+}
+
+/// A config whose only servers are refused gives the model nothing to call:
+/// no discovery note, the management tools out of the list, and the same
+/// generation as no server; the rows still say why.
+#[test]
+fn a_config_whose_only_servers_are_refused_advertises_nothing() {
+    let capability = McpCapability::default();
+    let before = capability.tools_generation();
+    {
+        let mut state = capability
+            .state
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        state.servers = parse_server_configs(&cfg_with(&json!({
+            "notes__local": {"transport": "stdio", "command": "x"},
+            "a.b": {"transport": "http", "url": "https://x.example.test"}
+        })));
+        assert_eq!(state.servers.len(), 2);
+        assert!(!state.has_usable_server());
+    }
+    assert!(capability.instructions().is_empty());
+    assert_eq!(capability.tools_generation(), before);
+    for tool in capability.tools() {
+        assert!(tool.def.deferred && tool.def.unlisted, "{}", tool.def.name);
+    }
+    // Their rows stay: each says why in discovery's words, which a refresh
+    // gives it (`a_refused_server_has_a_row_with_its_reason_and_the_others_work`).
+    assert_eq!(capability.server_statuses().len(), 2);
+
+    // One server that is used brings them back, the refused ones staying rows.
+    {
+        let mut state = capability
+            .state
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        state.servers.insert(
+            "fine".to_owned(),
+            parse_server_configs(&fixture_config())["fixture"].clone(),
+        );
+    }
+    assert!(!capability.instructions().is_empty());
+    assert_ne!(capability.tools_generation(), before);
+    assert!(capability
+        .tools()
+        .iter()
+        .any(|tool| tool.def.name == "mcp_call_tool" && !tool.def.deferred));
+}
+
+/// A name the clamp cut gives way to a sibling's own: the server whose id
+/// sorts first does not push a whole name aside.
+#[test]
+fn a_clamped_name_never_pushes_a_whole_one_to_a_suffix() {
+    let names = names(&[("a", None), ("b", None)]);
+    // `a`'s tool is long and is cut to 64 bytes; `b`'s own tool is exactly what it was cut to.
+    let long_tool = "t".repeat(80);
+    let (cut, clamped) = names.exposed("a", &long_tool);
+    assert!(clamped);
+    assert_eq!(cut.len(), 64);
+    let whole_tool = cut.strip_prefix("mcp__a__").unwrap().to_owned();
+    let (whole, was_cut) = names.exposed("a", &whole_tool);
+    assert!(!was_cut);
+    assert_eq!(whole, cut, "the same text, one cut and one whole");
+
+    let make = |tool: &str, original: &str| {
+        let (exposed_name, clamped) = names.exposed("a", original);
+        DiscoveredTool {
+            server: "a".to_owned(),
+            server_name: "a".to_owned(),
+            original_name: tool.to_owned(),
+            exposed_name,
+            clamped,
+            description: String::new(),
+            parameters: json!({}),
+            read_only: false,
+        }
+    };
+    // The long tool comes first, as its server's tools may.
+    let tools =
+        dedupe_exposed_tool_names(vec![make("long", &long_tool), make("whole", &whole_tool)]);
+    assert_eq!(tools[1].exposed_name, whole, "the whole name stays");
+    assert_ne!(tools[0].exposed_name, whole);
+    assert!(
+        tools[0].exposed_name.ends_with("_2"),
+        "{}",
+        tools[0].exposed_name
+    );
+    assert!(tools[0].exposed_name.len() <= 64);
+}
+
+/// A tool's session rule is bound to its server.
+#[test]
+fn a_dynamic_tool_is_owned_by_its_servers_id() {
+    let names = names(&[("acme/acme", Some("acme"))]);
+    let tool = McpCapability::default().dynamic_tool(discovered_tool(
+        "acme/acme",
+        &names,
+        false,
+        rmcp::model::Tool::new("echo", "", rmcp::model::JsonObject::new()),
+    ));
+    assert_eq!(tool.def.name, "mcp__acme__echo");
+    assert_eq!(tool.def.owner.as_deref(), Some("acme/acme"));
+}
+
+fn fixture_exe_dir() -> std::path::PathBuf {
+    std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf()
+}
+
+/// A plugin's stdio server running the fixture: the program is the test
+/// binary, so the plugin's folder is the one that holds it.
+fn plugin_fixture(
+    plugin: &str,
+    name: &str,
+    data: &std::path::Path,
+) -> capabilities_core::PluginMcpServer {
+    capabilities_core::PluginMcpServer {
+        plugin: plugin.to_owned(),
+        name: name.to_owned(),
+        transport: capabilities_core::PluginMcpTransport::Stdio {
+            command: std::env::current_exe().unwrap().display().to_string(),
+            args: [
+                "--exact",
+                "tests::mcp_fixture_server",
+                "--ignored",
+                "--quiet",
+                "--nocapture",
+                "--test-threads",
+                "1",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+            env: BTreeMap::from([(super::FIXTURE_ENV.to_owned(), "1".to_owned())]),
+            cwd: data.to_path_buf(),
+            root: fixture_exe_dir(),
+            data: data.to_path_buf(),
+            guard: None,
+            egress: None,
+            secrets: Vec::new(),
+            sandbox: None,
+        },
+        aliases: Vec::new(),
+        withheld_tools: Vec::new(),
+    }
+}
+
+/// The user's `acme` and the plugin's main server beside it: both run, the
+/// user's keeps the short name and the plugin's is `acme/acme`; each is
+/// reached by `mcp_call_tool` under its name, the plugin's under its id too;
+/// a server that fails is told by its name in `failed`; a person reads each
+/// tool on its server by that name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_user_server_and_a_plugins_main_server_of_one_name_both_run() {
+    let data = scratch_folder("acme-data");
+    let mut down = plugin_fixture("acme", "down", &data);
+    if let capabilities_core::PluginMcpTransport::Stdio { command, .. } = &mut down.transport {
+        *command = fixture_exe_dir()
+            .join("no-such-program")
+            .display()
+            .to_string();
+    }
+    let mut cfg = serde_json::to_value(fixture_config()).unwrap();
+    let servers = &mut cfg["capabilities"]["mcp"]["configurations"]["servers"];
+    servers["acme"] = servers["fixture"].clone();
+    servers.as_object_mut().unwrap().remove("fixture");
+    let cfg: config::Config = serde_json::from_value(cfg).unwrap();
+
+    let capability = McpCapability::default();
+    capability
+        .manager
+        .set_workspace_dirs(Arc::from([scratch_folder("acme-workspace")]));
+    capability
+        .manager
+        .set_plugin_servers(Some(Arc::new(StubPlugins(vec![
+            plugin_fixture("acme", "acme", &data),
+            down,
+        ]))));
+    configure_mcp_state(
+        &cfg,
+        capability.manager.clone(),
+        capability.state.clone(),
+        false,
+    );
+    wait_for_refresh(&capability.state).await;
+
+    let rows = run_json(&tool_named(&capability, "mcp_list_servers"), json!({})).await;
+    let mut shown: Vec<(String, String)> = rows["data"]["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["name"].as_str().unwrap().to_owned(),
+                row["status"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    shown.sort();
+    assert_eq!(shown[0], ("acme".to_owned(), "ok".to_owned()), "{rows}");
+    assert_eq!(
+        shown[1],
+        ("acme/acme".to_owned(), "ok".to_owned()),
+        "{rows}"
+    );
+    assert!(
+        shown[2].0 == "acme/down" && shown[2].1.starts_with("error"),
+        "{rows}"
+    );
+
+    // Two tools, one name each, and a person reads each on its server.
+    let user = tool_named(&capability, "mcp__acme__echo");
+    let plugin = tool_named(&capability, "mcp__acme__acme__echo");
+    assert_eq!(user.def.owner.as_deref(), Some("acme"));
+    assert_eq!(plugin.def.owner.as_deref(), Some("acme/acme"));
+    let label = user.def.label(&json!({"message": "x"})).text();
+    assert!(
+        label.contains("acme") && !label.contains("acme/"),
+        "{label}"
+    );
+    let label = plugin.def.label(&json!({"message": "x"})).text();
+    assert!(label.contains("acme/acme"), "{label}");
+
+    // Each is reached under its name, the plugin's under its id too, and the
+    // answer says the name.
+    let call = tool_named(&capability, "mcp_call_tool");
+    for (given, name) in [("acme", "acme"), ("acme/acme", "acme/acme")] {
+        let said = run_json(
+            &call,
+            json!({"server": given, "tool": "echo", "arguments": {"message": "hi"}}),
+        )
+        .await;
+        assert_eq!(said["data"]["server"], name, "{given}: {said}");
+    }
+
+    // Every server at once: the failure is under its name.
+    let listed = run_json(&tool_named(&capability, "mcp_list_tools"), json!({})).await;
+    let failed = listed["data"]["failed"].as_object().unwrap();
+    assert_eq!(failed.keys().collect::<Vec<_>>(), ["acme/down"], "{listed}");
+    let servers = listed["data"]["servers"].as_object().unwrap();
+    assert_eq!(
+        servers.keys().collect::<Vec<_>>(),
+        ["acme", "acme/acme"],
+        "{listed}"
+    );
+
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
 }

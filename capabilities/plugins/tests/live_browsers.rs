@@ -21,7 +21,7 @@
 //! MCP and plugins and checks:
 //!
 //! - both servers are `ok`, and their tools are told apart by the plugin's
-//!   name: `mcp__lulu-chrome_chrome__…` and `mcp__lulu-playwright_playwright__…`;
+//!   name: `mcp__lulu-chrome__chrome__…` and `mcp__lulu-playwright__playwright__…`;
 //! - lulu runs one proxy: each plugin's server is spawned with that address in
 //!   its `--proxy-server`, and every `--proxy-server` on a process of either
 //!   plugin (its server, the browser it starts) is that one address;
@@ -207,19 +207,19 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
         .collect();
     eprintln!("tools: {names:?}");
     let chrome_tools = |name: &str| {
-        let full = format!("mcp__lulu-chrome_chrome__{name}");
+        let full = format!("mcp__lulu-chrome__chrome__{name}");
         assert!(names.contains(&full), "no {full} in {names:?}");
         full
     };
     let playwright_tools = |name: &str| {
-        let full = format!("mcp__lulu-playwright_playwright__{name}");
+        let full = format!("mcp__lulu-playwright__playwright__{name}");
         assert!(names.contains(&full), "no {full} in {names:?}");
         full
     };
     assert!(
         names.iter().all(|name| {
-            name.starts_with("mcp__lulu-chrome_chrome__")
-                || name.starts_with("mcp__lulu-playwright_playwright__")
+            name.starts_with("mcp__lulu-chrome__chrome__")
+                || name.starts_with("mcp__lulu-playwright__playwright__")
         }),
         "{names:?}"
     );

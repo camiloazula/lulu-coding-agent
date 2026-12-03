@@ -35,6 +35,14 @@ pub(super) struct McpState {
     pub(super) refreshing: bool,
 }
 
+impl McpState {
+    /// Whether any configured server is used: one that is refused only has a
+    /// row that says why, and gives the model nothing to call.
+    pub(super) fn has_usable_server(&self) -> bool {
+        self.servers.values().any(|cfg| cfg.refusal().is_none())
+    }
+}
+
 impl Default for McpCapability {
     fn default() -> Self {
         Self {
@@ -197,7 +205,8 @@ impl McpManager {
     /// holds no `/`, so the two never share a key, and what the model calls
     /// each is decided by [`ServerNames`](super::names::ServerNames). A user
     /// server whose name breaks the rule is kept as one that is not used, and
-    /// a plugin's server of the same key replaces it.
+    /// keeps its key: a plugin's server of that key is not started, so what the
+    /// user stored under the key (`mcp:<key>:<VAR>`) is never handed to it.
     pub(super) fn server_configs(
         &self,
         user: &config::Config,
@@ -217,13 +226,10 @@ impl McpManager {
             .flat_map(|plugins| plugins.mcp_servers(applied))
         {
             let id = server.id();
-            if servers
-                .get(&id)
-                .is_some_and(|existing| existing.refusal().is_none())
-            {
+            if servers.contains_key(&id) {
                 tracing::warn!(
                     mcp.server = id.as_str(),
-                    "a plugin's MCP server has the key of one the user configured: the user's runs"
+                    "a plugin's MCP server has the key of one the user configured: the user's one keeps it"
                 );
                 continue;
             }

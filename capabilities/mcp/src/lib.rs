@@ -97,6 +97,10 @@ struct DiscoveredTool {
     server_name: String,
     original_name: String,
     exposed_name: String,
+    /// Whether the clamp cut the exposed name: a name that is whole is the
+    /// tool's own, and a cut one gives way to it when the two meet.
+    #[serde(skip)]
+    clamped: bool,
     description: String,
     parameters: Value,
     read_only: bool,

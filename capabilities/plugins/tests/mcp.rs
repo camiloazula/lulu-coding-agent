@@ -395,7 +395,7 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
     )
     .unwrap();
     assert!(
-        second["data"]["servers"]["notes/local"].is_object(),
+        second["data"]["servers"].get("notes/local").is_some(),
         "{second}"
     );
 
@@ -407,6 +407,81 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
     assert_eq!(
         error,
         "No MCP server \"local\". Pass server \"notes/local\"."
+    );
+
+    // A pasted tool name points at the server it belongs to.
+    let error = fx
+        .try_call(
+            "mcp_call_tool",
+            json!({"server": "mcp__notes__local__where", "tool": "where"}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error,
+        "No MCP server \"mcp__notes__local__where\". Pass server \"notes/local\"."
+    );
+
+    // Resources and prompts answer under the name too, whichever is given.
+    for given in ["notes", "notes/notes"] {
+        for tool in ["mcp_list_resources", "mcp_list_prompts"] {
+            let listed: Value =
+                serde_json::from_str(&fx.call(tool, json!({"server": given})).await).unwrap();
+            let keys: Vec<&String> = listed["data"]["servers"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .collect();
+            assert_eq!(keys, ["notes"], "{tool} {given}: {listed}");
+        }
+        let read: Value = serde_json::from_str(
+            &fx.call(
+                "mcp_read_resource",
+                json!({"server": given, "uri": "note://one"}),
+            )
+            .await,
+        )
+        .unwrap();
+        assert_eq!(read["data"]["server"], "notes", "{given}: {read}");
+        let prompt: Value = serde_json::from_str(
+            &fx.call(
+                "mcp_get_prompt",
+                json!({"server": given, "prompt": "greet"}),
+            )
+            .await,
+        )
+        .unwrap();
+        assert_eq!(prompt["data"]["server"], "notes", "{given}: {prompt}");
+    }
+    let second: Value = serde_json::from_str(
+        &fx.call("mcp_list_prompts", json!({"server": "notes/local"}))
+            .await,
+    )
+    .unwrap();
+    assert!(
+        second["data"]["servers"].get("notes/local").is_some(),
+        "{second}"
+    );
+
+    // A person reads a tool on its server by name; the key never shows.
+    let label = |tool: &str| {
+        let tool = fx
+            .mcp
+            .tools()
+            .into_iter()
+            .find(|candidate| candidate.def.name == tool)
+            .unwrap_or_else(|| panic!("no tool {tool}"));
+        tool.def.label(&json!({})).text()
+    };
+    assert!(
+        label("mcp__notes__lookup").ends_with(" notes"),
+        "{}",
+        label("mcp__notes__lookup")
+    );
+    assert!(
+        label("mcp__notes__local__lookup").ends_with(" notes/local"),
+        "{}",
+        label("mcp__notes__local__lookup")
     );
 
     fx.mcp

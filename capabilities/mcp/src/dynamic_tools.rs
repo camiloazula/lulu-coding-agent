@@ -16,6 +16,7 @@ pub(super) fn discovered_tool(
     tool: McpTool,
 ) -> DiscoveredTool {
     let name = names.name_of(server);
+    let (exposed_name, clamped) = names.exposed(server, &tool.name);
     let read_only = trusted
         && tool
             .annotations
@@ -32,7 +33,8 @@ pub(super) fn discovered_tool(
         server: server.to_string(),
         server_name: name.to_string(),
         original_name: tool.name.to_string(),
-        exposed_name: names.tool_name(server, &tool.name),
+        exposed_name,
+        clamped,
         description,
         parameters,
         read_only,
@@ -85,7 +87,13 @@ pub(super) fn clamp_tool_name(mut name: String, max: usize) -> String {
 
 pub(super) fn dedupe_exposed_tool_names(mut tools: Vec<DiscoveredTool>) -> Vec<DiscoveredTool> {
     let mut seen = HashSet::new();
-    for tool in &mut tools {
+    // A name the clamp did not cut is its tool's own: it is settled before the
+    // cut ones, so a long name never pushes a sibling's natural one aside. The
+    // order the tools came in holds within each kind (the user's servers first).
+    let mut order: Vec<usize> = (0..tools.len()).collect();
+    order.sort_by_key(|&at| tools[at].clamped);
+    for at in order {
+        let tool = &mut tools[at];
         if seen.insert(tool.exposed_name.clone()) {
             continue;
         }

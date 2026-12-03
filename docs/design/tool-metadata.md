@@ -629,9 +629,11 @@ can pick wrongly. So the seven tools are written for it:
   answer says the name (`mcp_list_servers` `name`, the keys of the listings,
   the `server` of a result, the errors), and a `server` argument is read as a
   name, else as the full id, exactly. A name that is not configured says which
-  one was meant when the plugin's name, the server's name inside its plugin or
-  the parts of its tools' names (`lulu-tavily__lulu-tavily`) read as exactly
-  one: `No MCP server "<given>". Pass server "<name>".` When it fits two, or
+  one was meant when the server's name inside its plugin, or the parts of its
+  tools' names (`acme__search`), or a tool's name pasted as the server
+  (`mcp__acme__search__find`, `mcp__acme__search`) read as exactly one (the
+  plugin's own name is a server's name only for its main server, and
+  names that one): `No MCP server "<given>". Pass server "<name>".` When it fits two, or
   none, nothing is guessed: `No MCP server "<given>". Next: call
   mcp_list_servers to see the servers.` A configured server whose name breaks
   the rule (letters, digits, `-` and `_`, at most 64, starting and ending with

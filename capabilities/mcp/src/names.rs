@@ -105,7 +105,13 @@ impl ServerNames {
 
     /// The exposed name of `tool` of server `id`:
     /// `mcp__<name parts>__<tool>`, clamped to [`MAX_TOOL_NAME_LEN`].
+    #[cfg(test)]
     pub(super) fn tool_name(&self, id: &str, tool: &str) -> String {
+        self.exposed(id, tool).0
+    }
+
+    /// [`Self::tool_name`], and whether the clamp cut it.
+    pub(super) fn exposed(&self, id: &str, tool: &str) -> (String, bool) {
         let fallback;
         let parts: &[String] = if let Some(named) = self.by_id.get(id) {
             &named.parts
@@ -119,14 +125,19 @@ impl ServerNames {
             composed.push_str("__");
         }
         composed.push_str(&sanitize_name(tool));
-        clamp_tool_name(composed, MAX_TOOL_NAME_LEN)
+        let clamped = composed.len() > MAX_TOOL_NAME_LEN;
+        (clamp_tool_name(composed, MAX_TOOL_NAME_LEN), clamped)
     }
 
     /// The names of the servers `given` may have meant: the plugin's name, the
-    /// server's name inside its plugin, or the parts of its tools' names
-    /// joined by `__`. Several when it fits several: the caller guesses
-    /// nothing then.
+    /// server's name inside its plugin, the parts of its tools' names joined
+    /// by `__`, or a tool's exposed name (`mcp__<parts>__<tool>`) or its start
+    /// (`mcp__<parts>`), which a model pastes. Several when it fits several:
+    /// the caller guesses nothing then.
     pub(super) fn guess(&self, given: &str) -> Vec<&str> {
+        if let Some(rest) = given.strip_prefix(capabilities_core::MCP_TOOL_PREFIX) {
+            return self.guess_from_tool_name(rest);
+        }
         self.by_id
             .iter()
             .filter(|(id, named)| {
@@ -135,6 +146,26 @@ impl ServerNames {
                     || (named.parts.len() > 1 && named.parts.join("__") == given)
             })
             .map(|(_, named)| named.name.as_str())
+            .collect()
+    }
+
+    /// The servers whose parts start `rest`, a tool's exposed name without
+    /// `mcp__`: the ones with the most parts, since a tool's name holds no
+    /// `__` and `p__s__t` is the tool `t` of `p/s`, never the tool `s__t`
+    /// of `p`.
+    fn guess_from_tool_name(&self, rest: &str) -> Vec<&str> {
+        let starts = |named: &Named| {
+            let joined = named.parts.join("__");
+            rest == joined
+                || rest
+                    .strip_prefix(joined.as_str())
+                    .is_some_and(|tail| tail.starts_with("__"))
+        };
+        let fits: Vec<&Named> = self.by_id.values().filter(|named| starts(named)).collect();
+        let most = fits.iter().map(|named| named.parts.len()).max();
+        fits.into_iter()
+            .filter(|named| Some(named.parts.len()) == most)
+            .map(|named| named.name.as_str())
             .collect()
     }
 }

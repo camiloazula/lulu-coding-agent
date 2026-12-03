@@ -457,7 +457,7 @@ impl Capability for McpCapability {
 
     fn instructions(&self) -> Vec<Instruction> {
         let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
-        if state.servers.is_empty() {
+        if !state.has_usable_server() {
             return Vec::new();
         }
         vec![Instruction::new(
@@ -488,7 +488,7 @@ impl Capability for McpCapability {
         use std::hash::{Hash, Hasher};
         let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        state.servers.is_empty().hash(&mut hasher);
+        state.has_usable_server().hash(&mut hasher);
         for tool in state.tools.iter().take(MAX_DYNAMIC_TOOLS) {
             // The server and the name on it are what the wrapper calls.
             tool.server.hash(&mut hasher);
@@ -509,12 +509,11 @@ impl Capability for McpCapability {
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
-        let configured = !self
+        let configured = self
             .state
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .servers
-            .is_empty();
+            .has_usable_server();
         let mut tools = self.management_tools(configured);
         let discovered = self
             .state
@@ -1044,7 +1043,10 @@ impl McpCapability {
         .with_display(ToolDisplay::remote(
             discovered.server_name.clone(),
             &discovered.original_name,
-        ));
+        ))
+        // The name can pass to another server when the servers change: a
+        // session rule is bound to this one.
+        .owned_by(discovered.server.clone());
         let tool = Tool::from_def(def, move |ctx: CapabilityContext, args: Value| {
             let this = this.clone();
             let server = server.clone();
@@ -1101,7 +1103,7 @@ impl McpCapability {
                     }
                 };
                 let arguments = published.alias.rename(sent);
-                let summary = format!("{name} through {}", published.server);
+                let summary = format!("{name} through {}", this.names().name_of(&published.server));
                 let data = this
                     .invoke_tool(&ctx, &published.server, &published.alias.tool, arguments)
                     .await?;

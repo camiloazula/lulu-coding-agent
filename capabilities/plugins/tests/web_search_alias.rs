@@ -174,6 +174,11 @@ impl Fx {
     /// A global plugin `name` bundling the test server as `local`, whose
     /// hooks declaration holds the `tools` stanza `tools`.
     fn plugin(&self, name: &str, tools: &Value) -> PathBuf {
+        self.plugin_serving(name, "local", tools)
+    }
+
+    /// [`Self::plugin`] with its one server named `server`.
+    fn plugin_serving(&self, name: &str, server: &str, tools: &Value) -> PathBuf {
         let dir = self.plugin_dir(false, name);
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
@@ -190,7 +195,7 @@ impl Fx {
         .unwrap();
         std::fs::write(
             dir.join("mcp.json"),
-            json!({"$schema": MCP_SCHEMA, "mcpServers": {"local": {"type": "stdio", "command": "./bin/server"}}})
+            json!({"$schema": MCP_SCHEMA, "mcpServers": {server: {"type": "stdio", "command": "./bin/server"}}})
                 .to_string(),
         )
         .unwrap();
@@ -293,6 +298,31 @@ fn named(bundle: &AgentBundle, name: &str) -> Vec<model::ToolDef> {
         .into_iter()
         .filter(|def| def.name == name)
         .collect()
+}
+
+/// A plugin's main server (named like the plugin) is told by the plugin's name
+/// in the alias's answer, as in every other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_alias_through_a_main_server_says_the_name_not_the_key() {
+    let fx = Fx::new();
+    fx.plugin_serving(
+        "finder",
+        "finder",
+        &json!({"web_search": {"server": "finder", "tool": "search_fixture", "args": {"query": "q", "max_results": "n"}}}),
+    );
+    let _bundle = fx.quiet(&config());
+    fx.settled();
+
+    let alias = fx.mcp_tool("web_search").expect("the alias is published");
+    assert!(fx.mcp_tool("mcp__finder__search_fixture").is_some());
+    assert!(fx.mcp_row("finder/finder").contains("serves web_search"));
+    let said = (alias.handler)(CapabilityContext::detached(), json!({"query": "x"}))
+        .await
+        .unwrap();
+    let reply: Value = serde_json::from_str(&said).unwrap();
+    assert_eq!(reply["summary"], "web_search through finder", "{said}");
+    assert_eq!(reply["data"]["server"], "finder", "{said}");
+    fx.shutdown().await;
 }
 
 /// The model-facing tool is `web_search` with the contract's description,

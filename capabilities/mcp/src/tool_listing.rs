@@ -318,6 +318,7 @@ mod tests {
                 server_name: names.name_of(server).to_string(),
                 original_name: tool.name.to_string(),
                 exposed_name: names.tool_name(server, &tool.name),
+                clamped: false,
                 description: String::new(),
                 parameters: Value::Null,
                 read_only: false,

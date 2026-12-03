@@ -233,7 +233,9 @@ pub fn fetches_url(tool_name: &str) -> bool {
 }
 
 /// The prefix of the name the MCP capability gives a tool it discovered:
-/// `mcp__<server>__<tool>`. The MCP capability builds every such name from
+/// `mcp__<name parts>__<tool>`: the parts of the server's name (the
+/// user's server; or the plugin and, unless it is the plugin's main server,
+/// the server) and the tool, joined by `__`. The MCP capability builds every such name from
 /// this, so the gate that reads a call's address arguments cannot disagree
 /// with it.
 pub const MCP_TOOL_PREFIX: &str = "mcp__";

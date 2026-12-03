@@ -1222,3 +1222,67 @@ async fn the_context_carries_the_models_limits_and_engine_profile() {
     let seen = seen.lock().expect("log lock");
     assert_eq!(*seen, [(limits, scripted_profile())]);
 }
+
+/// A gate that records what the tool of each call belongs to.
+struct OwnerSeenGate(Arc<HookMutex<Vec<Option<String>>>>);
+
+#[async_trait::async_trait]
+impl Capability for OwnerSeenGate {
+    fn name(&self) -> &'static str {
+        "owner-seen"
+    }
+
+    async fn before_tool(
+        &self,
+        ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut serde_json::Value,
+    ) -> ToolGate {
+        self.0
+            .lock()
+            .expect("seen lock")
+            .push(ctx.call_owner.clone());
+        ToolGate::Proceed
+    }
+}
+
+/// The run loop hands the gate what the tool of the call belongs to
+/// (`ToolDef::owner`), so a session rule can be bound to it; a tool that
+/// declared none has none.
+#[tokio::test]
+async fn the_gate_is_told_what_the_tool_of_the_call_belongs_to() {
+    let seen = Arc::new(HookMutex::new(Vec::new()));
+    let owned = Tool::from_def(
+        ToolDef::new(
+            "owned",
+            "belongs to a server",
+            serde_json::json!({"type":"object","properties":{}}),
+        )
+        .owned_by("acme/acme"),
+        |_ctx: CapabilityContext, _args: serde_json::Value| async {
+            Ok::<String, String>(r#"{"code":"ok"}"#.to_string())
+        },
+    )
+    .read_only();
+    let model = ScriptedModel::new(vec![
+        call_turn("c1", "owned", "{}"),
+        call_turn("c2", "do_it", "{}"),
+        text_turn("done"),
+    ]);
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(owned)
+            .tool(recording_tool(Arc::new(HookMutex::new(None))))
+            .capabilities(vec![Arc::new(OwnerSeenGate(seen.clone()))])
+            .build()
+            .expect("test agent has a model"),
+    );
+    agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("run succeeds");
+    assert_eq!(*seen.lock().unwrap(), [Some("acme/acme".to_owned()), None]);
+}
