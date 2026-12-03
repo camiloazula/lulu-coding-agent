@@ -322,8 +322,12 @@ gives up, in order, the hint slot, the profile, the provider, the
 reasoning, then the model down to its short name (`agent::present::short_model_name`:
 the last path component of its id, cut at its first `-` or `:`, so
 `mlx-community/Qwen3-30B` is `Qwen3`; the app's tray uses it too); the mode's glyph and word are always kept, and an
-armed second press (§9.3) is kept over the facts. A hint row too narrow
-keeps its last key, then its first.
+armed second press (§9.3) is kept over the facts. Where even the short
+name does not fit, the model is cut with an ellipsis (a provider that does
+not work keeps its `!` after it), the armed press's words are cut too (and
+dropped under 10 cells), the mode stands whole and never beside an ellipsis,
+alone if need be, and the two halves stay at least one cell apart. A hint
+row too narrow keeps its last key, then its first.
 
 Heights: a sheet takes at most 60% of the screen. When 60% cannot hold its
 parts and five list rows the terminal is short for it, and it asks for all
@@ -492,9 +496,10 @@ app says it), so with no model the facts read
 On the right end, the **hint slot** and the **meter**, two spaces apart. The
 slot shows at most one key, read from the keymap (`Keymap::slot`, never
 written by hand), in the hint row's style (key in `text` bold, action in
-`hint`). It never shows a key drawn elsewhere on the screen: not one the
-new session's hint row draws, not the live line's `esc stop`, not a card's
-own keys row. The first that applies:
+`hint`). It does not repeat a key the chrome draws elsewhere: not one the
+new session's hint row draws (while that row has its row; on a screen too
+short for it the slot offers `? keys`), not the live line's `esc stop`, not
+a card's own keys row. The first that applies:
 
 1. An armed second press, in bold `accent`, in the SDK's words both
    frontends use: `press esc again to clear` (a first `esc` on an idle
@@ -510,9 +515,9 @@ own keys row. The first that applies:
 5. `? keys`, on an empty input.
 6. Otherwise nothing.
 
-So while typing the slot is empty, unless there is a step to open: then it
-is `ctrl+o expand`. On a session in use with nothing to open it is `? keys`
-on an empty input and empty under typed text.
+Under typed text the slot shows `ctrl+o expand` with a step to open, `esc
+stop` while a `!cmd` runs between turns, and otherwise nothing; on an empty
+input of a session in use with nothing to open it is `? keys`.
 
 The meter is one ring and the used share as a figure, `◔ 42%`: `○` at 0%,
 `◔` above it up to 37%, `◑` from 38% to 62%, `◕` from 63% to 87%, `●` from
@@ -1343,7 +1348,10 @@ printed into scrollback, so it leaves nothing behind when it closes.
   sheet, a list or a question over the card it names the step `esc` takes
   first (`esc close`, `esc deny`). While the card is open the live line
   drops `esc stop`, and the card's keys row is the one place `esc dismiss` shows
-  (the status row's slot offers `ctrl+o expand` or `? keys`, §9.3).
+  (the status row's slot offers `ctrl+o expand` while there is a step to
+  open, and `? keys` on an empty input otherwise, §9.3). With the shell card
+  up `esc` is its (rung 4 of the ladder, §6.2): its keys row says `esc skip`
+  and the aside card's does not say `esc` again.
 - **One at a time**: a new `/aside` replaces the card; an answer to a card
   that is gone is dropped. `/clear` and `/resume` close it: it was about the
   conversation that is gone.
@@ -1506,7 +1514,12 @@ Every screen holds the input box with its status row; only the four
 welcome goldens (`welcome` and `welcome-project`, and their `NO_COLOR`
 forms `welcome-no-color` and `welcome-project-no-color`) have the hint row
 under it, being a new session's (§9.2), and the detail view draws the
-status row bare. No key is drawn twice on any of them (a test walks them).
+status row bare. On each of them, and on states they do not draw, no key of
+the keymap is drawn twice by the chrome (a test walks them, its phrases
+taken from the keymap). Two things are drawn twice by design and left out: a
+diff's fold row `… N more lines  ctrl+o expand` (content, which opens that
+diff where it stands) and a sheet's way out (`esc close`, `esc back`, on its
+title row and its keys row, §9.12).
 
 | Screen | Shows |
 |---|---|

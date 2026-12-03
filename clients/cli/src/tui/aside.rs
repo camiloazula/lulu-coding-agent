@@ -205,7 +205,9 @@ pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
     // The card's keys, from the keymap of the context that has the keyboard:
     // `enter keep` while the input binds it (an answer, an empty input), and
     // what `esc` does now: dismiss, or the ladder's earlier step while a
-    // sheet, a list or a question is over the card.
+    // sheet, a list or a question is over the card. With the shell card up
+    // `esc` reaches it first (§6.2): its keys row says `esc skip`, so this
+    // one does not say it again.
     let keymap = crate::events::keys::keymap(app);
     let bindings: Vec<Binding> = keymap
         .binding(Action::KeepAnswer)
@@ -213,6 +215,7 @@ pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
         .chain(
             keymap
                 .resolve(KeyEvent::from(KeyCode::Esc))
+                .filter(|action| *action != Action::Skip)
                 .map(|action| Binding::new(&[Key::ESC], action)),
         )
         .collect();
@@ -248,6 +251,24 @@ mod tests {
         let id = app.open_aside(question);
         app.settle_aside(id, Ok(answer.to_string()));
         app
+    }
+
+    /// With the shell card up, `esc` is its (it skips the runs first, §6.2):
+    /// the shell card's keys row says `esc skip`, and the aside card's does
+    /// not say it again.
+    #[test]
+    fn the_keys_row_leaves_esc_to_the_shell_card_above_it() {
+        let mut app = answered("why?", "Because.");
+        app.shell_run_finished(crate::turn::local_tool_block(
+            crate::turn::step::LOCAL_RUN,
+            serde_json::json!({ "value": "ls" }),
+            crate::turn::ToolStatus::Done,
+            "out",
+            Some(5),
+        ));
+        let keys = rows(&drawn(&app, 60)).last().cloned().unwrap_or_default();
+        assert!(!keys.contains("esc"), "{keys:?}");
+        assert!(!keys.contains("keep"), "enter saves the runs: {keys:?}");
     }
 
     /// The card drawn into exactly the rows it asks for at `width`.

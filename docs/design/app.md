@@ -1373,8 +1373,9 @@ Widths: the window is 1100 px wide at least (and 640 high). The sidebar is
 (the window can be as narrow as 1100 px), and `⌘B` hides that too and gives the
 room back. Under 1280 px the pane replaces the
 transcript instead of sitting beside it. The tray drops the profile when the
-centre column is under 760 px and shortens the model to its first word under
-620 px.
+centre column is under 760 px and shortens the model to its short name under
+620 px (`agent::present::short_model_name`: the last path component of its
+id, cut at its first `-` or `:`, as the TUI's status row does).
 
 ## 8. Formats and wording
 

@@ -863,7 +863,8 @@ impl Keymap {
     /// 5. `? keys`, on an empty input;
     ///
     /// leaving out any key `on_hint_row`, the ones a new session's hint row
-    /// draws now. Typing leaves it empty unless there is a step to open.
+    /// draws now. Under typed text it shows `ctrl+o expand` with a step to
+    /// open, `esc stop` while a `!cmd` runs between turns, and else nothing.
     pub(crate) fn slot(
         &self,
         armed: Option<Armed>,
@@ -907,7 +908,8 @@ pub(crate) enum Armed {
 /// What the status row's hint slot shows ([`Keymap::slot`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Slot {
-    /// An armed second press, in bold `accent`: `esc again to clear`.
+    /// An armed second press, in bold `accent`, in the SDK's words
+    /// (`press esc again to clear`).
     Armed(Armed),
     /// One key and its words, as a hint row shows them.
     Key(Binding),

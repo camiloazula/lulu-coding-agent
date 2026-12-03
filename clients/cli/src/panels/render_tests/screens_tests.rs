@@ -1420,67 +1420,171 @@ fn every_screen_draws_the_same_roles_in_dark_and_light() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// No key is drawn twice in a frame: of the hint row, the status line's slot,
-/// the live line and the cards' keys rows, each key shows once on every
-/// screen the goldens cover. A diff's fold row (`ctrl+o expand`) is
-/// content, not chrome, and is left out.
+/// Every key phrase the keymap draws, as a hint draws it (`key action`, from
+/// `hint_spans`): each binding, each choice and each app key of every
+/// context: the input in every state, the file picker, a question, a
+/// sheet, a field and the detail view.
+fn key_phrases() -> Vec<String> {
+    use crate::keymap::{Action, InputState, Keymap};
+    let mut keymaps: Vec<Keymap> = InputState::every().into_iter().map(Keymap::input).collect();
+    keymaps.push(Keymap::file_picker());
+    for esc in [Action::Deny, Action::Close] {
+        for session in [false, true] {
+            keymaps.push(Keymap::approval(esc, session));
+        }
+    }
+    for esc in [Action::Keep, Action::Close] {
+        keymaps.push(Keymap::confirmation(esc));
+    }
+    keymaps.push(Keymap::sheet(crate::panels::sheet::KEYS.to_vec()));
+    keymaps.push(crate::panels::sheet::field_keymap());
+    keymaps.extend([Keymap::detail(false), Keymap::detail(true)]);
+    let mut phrases: Vec<String> = keymaps
+        .iter()
+        .flat_map(|keymap| {
+            keymap
+                .bindings()
+                .iter()
+                .chain(keymap.choices())
+                .chain(keymap.app_keys())
+                .map(|binding| {
+                    let spans = crate::keymap::hint_spans(*binding);
+                    format!(
+                        "{}{}{}",
+                        spans[0].content, spans[1].content, spans[2].content
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    phrases.sort();
+    phrases.dedup();
+    phrases
+}
+
+/// A diff's fold row, `… 21 more lines  ctrl+o expand` (§9.7): content that
+/// opens that diff where it stands, not the chrome's key.
+fn is_fold_row(row: &str) -> bool {
+    row.trim()
+        .strip_prefix("… ")
+        .and_then(|rest| rest.strip_suffix(" more lines  ctrl+o expand"))
+        .is_some_and(|count| !count.is_empty() && count.chars().all(|ch| ch.is_ascii_digit()))
+}
+
+/// How many times each key phrase is drawn in `rows`, a fold row left out.
+/// A sheet's way out (`esc close`, `esc back`) is drawn on its title row and
+/// again on its keys row (§9.12), by design, so it is not counted.
+fn key_counts(rows: &[String]) -> Vec<(String, usize)> {
+    key_phrases()
+        .into_iter()
+        .filter(|phrase| phrase != "esc close" && phrase != "esc back")
+        .map(|phrase| {
+            let times = rows
+                .iter()
+                .filter(|row| !is_fold_row(row))
+                .map(|row| row.matches(&phrase).count())
+                .sum();
+            (phrase, times)
+        })
+        .collect()
+}
+
+/// A key is drawn once in a frame: of the hint row, the status row's slot,
+/// the live line and the cards' keys rows, none says what another says, on
+/// every screen the goldens cover. The keys come from the keymap, not from a
+/// list. The exceptions are a diff's fold row (`ctrl+o expand`, content that
+/// opens that diff where it stands) and a sheet's way out (`esc close`,
+/// `esc back`: its title row and its keys row both say it).
 #[test]
 fn no_key_is_drawn_twice_on_a_screen() {
-    let keys = [
-        "esc stop",
-        "esc dismiss",
-        "esc skip",
-        "? keys",
-        "ctrl+o expand",
-        "enter keep",
-        "enter save",
-    ];
     for screen in Screen::ALL {
         let (buffer, _) = screen.draw();
-        let all: Vec<String> = (0..buffer.area.height)
+        let rows: Vec<String> = (0..buffer.area.height)
             .map(|y| row_at(&buffer, y))
-            .filter(|row| !row.contains(" more lines"))
             .collect();
-        for key in keys {
-            let drawn: Vec<&String> = all.iter().filter(|row| row.contains(key)).collect();
-            let times: usize = drawn.iter().map(|row| row.matches(key).count()).sum();
+        for (phrase, times) in key_counts(&rows) {
             assert!(
                 times <= 1,
-                "{}: `{key}` is drawn {times} times: {drawn:#?}",
+                "{}: `{phrase}` is drawn {times} times: {rows:#?}",
                 screen.as_str()
             );
         }
     }
 }
 
-/// The same for the states the goldens do not draw: a `!cmd` going between
-/// turns (the slot says `esc stop`, nothing else does), a turn running (the
-/// live line says it, the slot does not), a new session's hint row (the
-/// slot says nothing), and a step to open on a session in use.
+/// The same for states the goldens do not draw: a new session's hint row (the
+/// slot offers nothing it draws), a turn running (the live line says
+/// `esc stop`, the slot does not), a `!cmd` going between turns (the slot
+/// says `esc stop`), a step to open, and the shell card and the aside card
+/// both up (`esc` is the shell card's: it says `esc skip`, the aside card
+/// does not say it again).
 #[test]
 fn no_key_is_drawn_twice_in_the_other_states() {
-    let count = |app: &mut App, key: &str| -> usize {
+    let phrases_at = |app: &mut App| -> (Vec<String>, Vec<(String, usize)>) {
         let buffer = live_area_buffer(app, 120);
-        (0..buffer.area.height)
-            .map(|y| row_at(&buffer, y).matches(key).count())
-            .sum()
+        let rows: Vec<String> = (0..buffer.area.height)
+            .map(|y| row_at(&buffer, y))
+            .collect();
+        let counts = key_counts(&rows);
+        (rows, counts)
     };
+    let count = |counts: &[(String, usize)], phrase: &str| {
+        counts
+            .iter()
+            .find(|(key, _)| key == phrase)
+            .map_or(0, |(_, times)| *times)
+    };
+    /// A state: its name, the app, and the key phrases drawn once in it.
+    type State<'a> = (&'a str, App, Vec<(&'a str, usize)>);
+    let mut states: Vec<State> = Vec::new();
     // A new session: the hint row has `? keys`, and the slot none.
-    let mut app = new_session(0);
-    assert_eq!(count(&mut app, "? keys"), 1);
-    // A turn running on a session in use: the live line's `esc stop` alone.
-    let mut app = on_model(0);
-    app.start_stream();
-    assert_eq!(count(&mut app, "esc stop"), 1);
-    assert_eq!(
-        count(&mut app, "? keys"),
-        1,
-        "the slot, the hint row is gone"
-    );
-    // A step to open: the slot's `ctrl+o expand` alone.
-    let mut app = working(FULL);
-    assert_eq!(count(&mut app, "ctrl+o expand"), 1);
-    assert_eq!(count(&mut app, "esc stop"), 1, "the live line");
+    states.push(("a new session", new_session(0), vec![("? keys", 1)]));
+    // A turn running on a session in use: the live line's `esc stop` alone,
+    // and the slot's `? keys`.
+    let mut running = on_model(0);
+    running.start_stream();
+    states.push((
+        "a turn running",
+        running,
+        vec![("esc stop", 1), ("? keys", 1)],
+    ));
+    // A `!cmd` going between turns: the slot's `esc stop`.
+    let mut command = on_model(0);
+    drop(command.shell.start(
+        "sleep 1".to_string(),
+        PathBuf::from("."),
+        Duration::from_secs(1),
+    ));
+    states.push(("a !cmd going", command, vec![("esc stop", 1)]));
+    // A step to open: the slot's `ctrl+o expand`, the live line's `esc stop`.
+    states.push((
+        "a step to open",
+        working(FULL),
+        vec![("ctrl+o expand", 1), ("esc stop", 1)],
+    ));
+    // Both cards up: `esc skip` once, on the shell card's row.
+    let mut cards = aside();
+    cards.shell_run_finished(crate::turn::local_tool_block(
+        crate::turn::step::LOCAL_RUN,
+        serde_json::json!({ "value": "ls" }),
+        ToolStatus::Done,
+        "out",
+        Some(5),
+    ));
+    states.push(("both cards", cards, vec![("esc skip", 1)]));
+    for (name, mut app, expected) in states {
+        let (rows, counts) = phrases_at(&mut app);
+        for (phrase, times) in &counts {
+            assert!(*times <= 1, "{name}: `{phrase}` {times} times: {rows:#?}");
+        }
+        for (phrase, times) in expected {
+            assert_eq!(
+                count(&counts, phrase),
+                times,
+                "{name}: `{phrase}`: {rows:#?}"
+            );
+        }
+    }
 }
 
 /// Every screen has its status line: the last row inside the input box (with

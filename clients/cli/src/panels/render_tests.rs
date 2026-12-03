@@ -479,7 +479,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         }),
         Box::new(|frame, area| {
             let row = Rect::new(area.x, area.y, area.width, 1);
-            crate::tui::status::render_status_bar(&app, frame, row);
+            crate::tui::status::render_status_bar(&app, frame, row, app.hint_row_wanted());
         }),
         Box::new(|frame, _| crate::tui::render(&mut typing.borrow_mut(), frame)),
         Box::new(|frame, _| crate::tui::render(&mut approving.borrow_mut(), frame)),
@@ -1074,6 +1074,12 @@ fn a_short_terminal_drops_the_hint_row_before_the_input_or_status_line() {
         full.iter().any(|row| row.contains("shift+tab mode")),
         "{full:#?}"
     );
+    assert!(
+        !full
+            .iter()
+            .any(|row| row.starts_with("│ ‖ Manual") && row.contains("? keys")),
+        "the hint row draws `? keys`: {full:#?}"
+    );
     let height = live_area_height(&mut app, 80) - 1;
     let rows = draw_sized(80, height, |frame, _| crate::tui::render(&mut app, frame));
     assert!(
@@ -1084,6 +1090,8 @@ fn a_short_terminal_drops_the_hint_row_before_the_input_or_status_line() {
     assert!(rows[top + 1].starts_with("│ ❯"), "{rows:#?}");
     assert!(rows[top + 2].starts_with('├'), "{rows:#?}");
     assert!(rows[top + 3].starts_with("│ ‖ Manual"), "{rows:#?}");
+    // With no row for the hint row, its `? keys` is the slot's.
+    assert!(rows[top + 3].contains("? keys  ◑ 42%"), "{rows:#?}");
     assert!(rows[top + 4].starts_with('╰'), "{rows:#?}");
     assert_eq!(top + 5, rows.len(), "{rows:#?}");
 }

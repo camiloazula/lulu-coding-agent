@@ -71,11 +71,13 @@ fn context_percent(app: &App) -> u32 {
 }
 
 /// Draw the status row in `status_area`: the content column, two cells in
-/// from each side, as the input's text and the hint row sit.
+/// from each side, as the input's text and the hint row sit. `hint_row` is
+/// whether the hint row is drawn under the box this frame (§9.2).
 pub(crate) fn render_status_bar(
     app: &App,
     frame: &mut crate::runtime::terminal::Frame,
     status_area: Rect,
+    hint_row: bool,
 ) {
     let inner = Rect::new(
         status_area.x + BOX_SIDE,
@@ -83,7 +85,7 @@ pub(crate) fn render_status_bar(
         status_area.width.saturating_sub(2 * BOX_SIDE),
         1,
     );
-    let (left, right) = status_content(app, status_area.width as usize);
+    let (left, right) = status_content(app, status_area.width as usize, hint_row);
     let right_width = (crate::ui_text::line_width(&right) as u16).min(inner.width);
     let left_width = (crate::ui_text::line_width(&left) as u16).min(inner.width - right_width);
     frame.render_widget(
@@ -174,19 +176,37 @@ impl Kept {
     }
 }
 
+/// The fewest cells an armed press's words keep when they are cut: fewer
+/// would say nothing, so they are dropped instead.
+const MIN_ARMED_CELLS: usize = 10;
+
 /// The two halves of the status row for a terminal `width` cells wide: the
-/// facts on the left and, on the right, the hint slot and the meter, at
-/// least [`FACT_GAP`] apart. Both fit the content column (`width` less the
-/// input box's side on each side): the facts give up in the order of
-/// [`Kept::steps`], and what is left is cut to fit.
-fn status_content(app: &App, width: usize) -> (Line<'static>, Line<'static>) {
+/// facts on the left and, on the right, the hint slot and the meter. Both fit
+/// the content column (`width` less the input box's side on each side).
+/// `hint_row` is whether the hint row is drawn under the box this frame: the
+/// slot leaves out the keys it draws.
+///
+/// The facts give up in the order of [`Kept::steps`]; while one of those fits
+/// whole, the halves are at least [`FACT_GAP`] apart. When none does, the row
+/// is cut, and what it guarantees is:
+/// - the mode's glyph and word are shown whole and never followed by an
+///   ellipsis: the facts are cut only where there is room for the mode, the
+///   gap and one more cell, and otherwise the mode stands alone;
+/// - the meter is whole where the mode and one cell of gap leave it room;
+///   an armed press's words are cut to what is left (and dropped under
+///   [`MIN_ARMED_CELLS`]), the meter is cut after them, and below the room
+///   for two cells it is dropped;
+/// - the halves are [`FACT_GAP`] apart where the width allows it and one cell
+///   apart where it does not, so they never touch;
+/// - a provider that does not work keeps its `!`, after the cut model.
+fn status_content(app: &App, width: usize, hint_row: bool) -> (Line<'static>, Line<'static>) {
     let inner = width.saturating_sub(2 * usize::from(BOX_SIDE));
     let armed = armed_notice(app);
     let keymap = crate::events::keys::keymap(app);
-    // A new session's hint row draws its keys: the slot offers none of them.
-    let on_hint_row = if app.hint_row_wanted() && keymap.context() == crate::keymap::Context::Input
-    {
-        keymap.hint_bindings(width.saturating_sub(2 * usize::from(BOX_SIDE)))
+    // A hint row drawn under the box has its keys: the slot offers none of
+    // them. One the layout gave no row (a short screen) draws nothing.
+    let on_hint_row = if hint_row && keymap.context() == crate::keymap::Context::Input {
+        keymap.hint_bindings(inner)
     } else {
         Vec::new()
     };
@@ -209,53 +229,105 @@ fn status_content(app: &App, width: usize) -> (Line<'static>, Line<'static>) {
             return (left, right);
         }
     }
-    // Nothing fits whole: the mode's glyph and word are never cut, so the
-    // armed press's words give up cells before it does, then the facts.
+
+    // Nothing fits whole. The right side first: the meter, with the armed
+    // press's words before it while they keep a meaningful part.
     let kept = steps[steps.len() - 1];
     let mode = Glyph::mode_spans(app.permission_mode());
     let mode_width = mode
         .iter()
         .map(|span| crate::ui_text::display_width(&span.content))
         .sum::<usize>();
-    let meter_width = crate::ui_text::line_width(&Line::from(meter.clone()));
-    let right_room = inner.saturating_sub(mode_width + gap);
-    let right = match slot.filter(|_| kept.slot) {
-        Some(slot) => {
-            let words_room =
-                right_room.saturating_sub(meter_width + crate::ui_text::display_width(SLOT_GAP));
-            let mut spans = if words_room > 1 {
-                crate::ui_text::fit_line_to_width(Line::from(slot.spans()), words_room).spans
-            } else {
-                Vec::new()
-            };
-            if !spans.is_empty() {
+    let right_room = inner.saturating_sub(mode_width + 1);
+    let right = if right_room < 2 {
+        Line::default()
+    } else {
+        let mut spans = Vec::new();
+        if let Some(slot) = slot.filter(|_| kept.slot) {
+            let words_room = right_room.saturating_sub(
+                crate::ui_text::line_width(&Line::from(meter.clone()))
+                    + crate::ui_text::display_width(SLOT_GAP),
+            );
+            if words_room >= MIN_ARMED_CELLS {
+                spans.extend(
+                    crate::ui_text::fit_line_to_width(Line::from(slot.spans()), words_room).spans,
+                );
                 spans.push(Span::raw(SLOT_GAP));
             }
-            spans.extend(meter.clone());
-            Line::from(spans)
         }
-        None => right_of(kept),
+        spans.extend(meter.clone());
+        crate::ui_text::fit_line_to_width(Line::from(spans), right_room)
     };
-    let right = crate::ui_text::fit_line_to_width(right, inner);
-    let room = inner
-        .saturating_sub(crate::ui_text::line_width(&right) + gap)
-        .max(mode_width);
-    // A line cut to a room no wider than the mode would end in an ellipsis
-    // inside it: the mode stays alone.
-    let facts = if room <= mode_width {
-        Line::from(mode.to_vec())
+    let right_width = crate::ui_text::line_width(&right);
+    let between = if right_width == 0 {
+        0
     } else {
-        crate::ui_text::fit_line_to_width(facts_line(app, kept), room)
+        gap.min(inner.saturating_sub(mode_width + right_width))
+            .max(1)
     };
-    (facts, right)
+    let room = inner.saturating_sub(right_width + between);
+    (fit_facts(app, kept, room, &mode), right)
+}
+
+/// The facts of `kept` cut to `room` cells. The mode is whole and never
+/// followed by an ellipsis: with no room for it, the gap, one more cell and
+/// a provider's `!` when one is owed, it stands alone (with the `!` if that
+/// fits). Otherwise the rest is cut with an ellipsis, and the `!` of a
+/// provider that does not work, which the width gave up, is added after it.
+fn fit_facts(app: &App, kept: Kept, room: usize, mode: &[Span<'static>; 2]) -> Line<'static> {
+    let mode_width = mode
+        .iter()
+        .map(|span| crate::ui_text::display_width(&span.content))
+        .sum::<usize>();
+    let mark = faulty_mark(app, kept);
+    let mark_width = mark
+        .iter()
+        .map(|span| crate::ui_text::display_width(&span.content))
+        .sum::<usize>();
+    let gap = crate::ui_text::display_width(FACT_GAP);
+    if room < mode_width + gap + 1 + mark_width {
+        let mut spans = mode.to_vec();
+        if room >= mode_width + mark_width {
+            spans.extend(mark);
+        }
+        return Line::from(spans);
+    }
+    let mut line = crate::ui_text::fit_line_to_width(
+        Line::from(facts_spans(app, kept, false)),
+        room - mark_width,
+    );
+    line.spans.extend(mark);
+    line
+}
+
+/// ` !` in `err` after the model, when the selected provider does not work
+/// and the row has given its name up for width; empty otherwise (a provider
+/// that is shown carries its own `!`).
+fn faulty_mark(app: &App, kept: Kept) -> Vec<Span<'static>> {
+    let faulty = app.settings.model.is_some() && app.provider_problem().is_some();
+    if faulty && !kept.provider {
+        vec![Span::styled(
+            format!(" {}", Glyph::Faulty),
+            Style::default().fg(theme().err),
+        )]
+    } else {
+        Vec::new()
+    }
 }
 
 /// `ϟ Auto   provider │ model   ✻ Low   ♙ Agents`, as much as `kept` has:
 /// the mode's glyph and word in its own token always, a provider that does
-/// not work in `err` followed by `!`, a model that is not set as `not set`
-/// in `hint` (and no provider), the reasoning as the SDK words it briefly
-/// (nothing for a provider that has none), the profile's title.
+/// not work in `err` followed by `!` (after the model when the provider is
+/// given up), a model that is not set as `not set` in `hint` (and no
+/// provider), the reasoning as the SDK words it briefly (nothing for a
+/// provider that has none), the profile's title.
 fn facts_line(app: &App, kept: Kept) -> Line<'static> {
+    Line::from(facts_spans(app, kept, true))
+}
+
+/// [`facts_line`]'s spans, with or without the `!` after the model that
+/// [`faulty_mark`] draws.
+fn facts_spans(app: &App, kept: Kept, with_mark: bool) -> Vec<Span<'static>> {
     let muted = Style::default().fg(theme().muted);
     let hint = Style::default().fg(theme().hint);
     let err = Style::default().fg(theme().err);
@@ -286,8 +358,8 @@ fn facts_line(app: &App, kept: Kept) -> Line<'static> {
             };
             spans.push(Span::styled(id.to_string(), muted));
             // The provider is given up for width: its mark is not.
-            if faulty && !kept.provider {
-                spans.push(Span::styled(format!(" {}", Glyph::Faulty), err));
+            if with_mark {
+                spans.extend(faulty_mark(app, kept));
             }
         }
         None => spans.push(Span::styled(crate::format::Unset::NotSet.render(), hint)),
@@ -304,13 +376,19 @@ fn facts_line(app: &App, kept: Kept) -> Line<'static> {
         spans.push(Glyph::Profile.span());
         spans.push(Span::styled(app.profile().title().to_string(), muted));
     }
-    Line::from(spans)
+    spans
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::keymap::Action;
+
+    /// The status row as the layout draws it: a new session's hint row has its
+    /// row.
+    fn status_content(app: &App, width: usize) -> (Line<'static>, Line<'static>) {
+        super::status_content(app, width, app.hint_row_wanted())
+    }
 
     /// A config whose `openai` and `anthropic` providers send to a local
     /// address, so neither needs a key and none is marked faulty.
@@ -808,13 +886,10 @@ mod tests {
     }
 
     /// An armed press is not given up for the facts: it stays, and the facts
-    /// around it narrow. But the mode's glyph and word are never cut: where
-    /// the row is too narrow for both, the press's words give up cells first,
-    /// down to 20 columns, for every mode.
+    /// around it narrow.
     #[test]
-    fn an_armed_press_outlasts_the_facts_but_not_the_mode() {
+    fn an_armed_press_outlasts_the_facts() {
         let mut app = test_app(Some("openai:gpt-5-codex".parse().unwrap()));
-        app.session_id = Some("s-1".to_string());
         app.composer.esc_armed_at = Some(std::time::Instant::now());
         for width in [120, 80, 60, 50] {
             let (left, right) = status_content(&app, width);
@@ -824,29 +899,77 @@ mod tests {
             );
             assert!(text(&left).contains("Auto"), "{width}");
         }
-        for (mode, whole) in [
-            ("manual", "‖ Manual"),
-            ("auto", "ϟ Auto"),
-            ("bypass", "» Bypass"),
-        ] {
-            app.session_setting_changed("s-1", "mode", mode);
-            for width in (20..=60).rev() {
-                let (left, right) = status_content(&app, width);
-                assert!(
-                    text(&left).starts_with(whole),
-                    "{mode} at {width}: {}",
-                    text(&left)
-                );
-                assert!(
-                    text(&right).ends_with("0%"),
-                    "the meter at {width}: {}",
-                    text(&right)
-                );
-                assert!(
-                    crate::ui_text::line_width(&left) + crate::ui_text::line_width(&right)
-                        <= width - 4,
-                    "no overlap at {width}"
-                );
+    }
+
+    /// The mode's glyph and word are never cut, armed press or not, at every
+    /// width from 20 to 60: the left side starts with the whole mode and is
+    /// never the mode with an ellipsis glued to it, the meter is there, and
+    /// the halves never touch.
+    #[test]
+    fn the_mode_is_never_cut_at_any_width() {
+        let mut app = test_app(Some("openai:gpt-5-codex".parse().unwrap()));
+        app.session_id = Some("s-1".to_string());
+        for armed in [false, true] {
+            app.composer.esc_armed_at = armed.then(std::time::Instant::now);
+            for (mode, whole) in [
+                ("manual", "‖ Manual"),
+                ("auto", "ϟ Auto"),
+                ("bypass", "» Bypass"),
+            ] {
+                app.session_setting_changed("s-1", "mode", mode);
+                for width in 20..=60 {
+                    let (left, right) = status_content(&app, width);
+                    let (left_text, right_text) = (text(&left), text(&right));
+                    let case =
+                        format!("{mode} armed {armed} at {width}: `{left_text}` `{right_text}`");
+                    assert!(left_text.starts_with(whole), "{case}");
+                    assert!(!left_text.starts_with(&format!("{whole}…")), "{case}");
+                    assert!(right_text.ends_with("0%"), "{case}");
+                    assert!(
+                        crate::ui_text::line_width(&left) + 1 + crate::ui_text::line_width(&right)
+                            <= width - 4,
+                        "touching: {case}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The halves never touch at any width from 12 (the widest mode fills a
+    /// row of 8 cells), and the meter at 100% is whole at 20 columns. Where it
+    /// has no room the meter is dropped rather than pushed against the mode.
+    #[test]
+    fn the_halves_never_touch_and_a_full_meter_fits_at_20_columns() {
+        let mut app = test_app(Some("openai:gpt-5-codex".parse().unwrap()));
+        app.session_id = Some("s-1".to_string());
+        app.turn.context_window_tokens = 1_000;
+        for used in [0, 1_000] {
+            app.turn.context_used_tokens = used;
+            for (mode, whole) in [
+                ("manual", "‖ Manual"),
+                ("auto", "ϟ Auto"),
+                ("bypass", "» Bypass"),
+            ] {
+                app.session_setting_changed("s-1", "mode", mode);
+                for width in 12..=60 {
+                    let (left, right) = status_content(&app, width);
+                    let case = format!(
+                        "{mode} {used} at {width}: `{}` `{}`",
+                        text(&left),
+                        text(&right)
+                    );
+                    assert!(text(&left).starts_with(whole), "{case}");
+                    assert!(
+                        right.spans.is_empty()
+                            || crate::ui_text::line_width(&left)
+                                + 1
+                                + crate::ui_text::line_width(&right)
+                                <= width - 4,
+                        "touching: {case}"
+                    );
+                }
+                let figure = if used == 0 { "○ 0%" } else { "● 100%" };
+                assert_eq!(right(&app, 20), figure, "{mode} {used}");
             }
         }
     }
@@ -860,7 +983,7 @@ mod tests {
             .entry(agent::ProviderName::openai())
             .or_default()
             .api_key_env = Some("LULU_STATUS_TEST_NO_SUCH_KEY".into());
-        let app = app_with(cfg, Some("openai:gpt-5-codex"));
+        let app = app_with(cfg.clone(), Some("openai:gpt-5-codex"));
         assert!(app.provider_problem().is_some());
         assert_eq!(
             left(&app, 100),
@@ -879,6 +1002,34 @@ mod tests {
         // A provider that works leaves no mark.
         let app = test_app(Some("openai:gpt-5-codex".parse().unwrap()));
         assert_eq!(left(&app, 59), "ϟ Auto   gpt");
+
+        // A model name too long for the row is cut, and the mark is not.
+        let app = app_with(cfg, Some("openai:Qwen3Coder30BA3BInstruct"));
+        for (width, shown) in [
+            (40, "ϟ Auto   Qwen3Coder30BA3BI… !"),
+            (30, "ϟ Auto   Qwen3Co… !"),
+            (25, "ϟ Auto   Qw… !"),
+        ] {
+            let line = status_content(&app, width).0;
+            assert_eq!(text(&line), shown, "{width}");
+            let mark = line.spans.last().unwrap();
+            assert_eq!(mark.content, " !", "{width}");
+            assert_eq!(mark.style.fg, Some(theme().err), "{width}");
+        }
+        // Too narrow for even that, the mode stands alone, with the mark where
+        // it fits.
+        assert_eq!(text(&status_content(&app, 19).0), "ϟ Auto !");
+        assert_eq!(text(&status_content(&app, 16).0), "ϟ Auto");
+    }
+
+    /// The slot leaves out the hint row's keys only while the hint row is
+    /// drawn: on a screen too short for it, the slot offers `? keys`.
+    #[test]
+    fn the_slot_offers_what_a_hint_row_without_a_row_cannot_draw() {
+        let app = new_session(Some("openai:gpt".parse().unwrap()));
+        let right_of = |drawn: bool| text(&super::status_content(&app, 120, drawn).1);
+        assert_eq!(right_of(true), "○ 0%", "the hint row says `? keys`");
+        assert_eq!(right_of(false), "? keys  ○ 0%", "no row for the hint row");
     }
 
     /// Each mode is its own glyph and its word, both in its own token:

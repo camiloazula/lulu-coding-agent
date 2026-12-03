@@ -614,7 +614,9 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         frame.render_widget(Paragraph::new(rule_row(a.width)).style(look.border()), a);
     }
     if let Some(a) = status_area {
-        render_status_bar(app, frame, a);
+        // The hint row is under the box only when the layout gave it a row.
+        let hint_row = area_of(Section::Hints).is_some_and(|hints| hints.height > 0);
+        render_status_bar(app, frame, a, hint_row);
     }
 
     // ── the input's hint row (§9.2), in the content column ──────────────────
