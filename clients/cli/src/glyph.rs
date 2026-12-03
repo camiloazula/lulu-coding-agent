@@ -2,9 +2,8 @@
 //! with exactly one meaning (design spec §5). Renderers name a [`Glyph`];
 //! nothing else writes these symbols as literals, and a test fails if
 //! anything does. Colour always comes with a glyph or a word, never alone.
-//! The mode glyphs (§9.3) reuse two symbols, each always beside its word:
-//! `●` is also the chosen option, and `▲` (attention) also a turn that
-//! stopped before finishing.
+//! The meter's ring (§9.3) reuses two symbols, each always beside its figure:
+//! `○` is also an option not chosen and `●` the option chosen.
 
 use std::fmt;
 
@@ -21,8 +20,12 @@ pub(crate) enum Glyph {
     Prompt,
     /// `▌` Your message, on every line of it.
     YourMessage,
-    /// `◇` The model's reasoning.
+    /// `✻` The model's reasoning: folded, live, and on the status row.
     Reasoning,
+    /// `♙` The profile, on the status row.
+    Profile,
+    /// `!` A provider that does not work, after its name.
+    Faulty,
     /// `✓` A step done.
     Done,
     /// `⊙` A step running: still, so the spinner is the one thing that moves.
@@ -51,14 +54,21 @@ pub(crate) enum Glyph {
     Output,
     /// `↳` A queued message, waiting for the turn to end.
     Queued,
-    /// `▰` A context meter cell, filled or empty.
-    Meter,
-    /// `●` The permission mode `manual`, always followed by its word.
+    /// `○` The context meter with nothing used, always beside its figure.
+    MeterEmpty,
+    /// `◔` The context meter, up to 37% used.
+    MeterQuarter,
+    /// `◑` The context meter, 38% to 62% used.
+    MeterHalf,
+    /// `◕` The context meter, 63% to 87% used.
+    MeterThreeQuarters,
+    /// `●` The context meter, 88% and more used, always beside its figure.
+    MeterFull,
+    /// `‖` The permission mode `manual`, always followed by its word.
     ModeManual,
-    /// `◆` The permission mode `auto`, always followed by its word.
+    /// `ϟ` The permission mode `auto`, always followed by its word.
     ModeAuto,
-    /// `▲` The permission mode `bypass`, always followed by its word: like
-    /// [`Glyph::Incomplete`], it asks for attention (no checks run).
+    /// `»` The permission mode `bypass`, always followed by its word.
     ModeBypass,
 }
 
@@ -69,10 +79,12 @@ pub(crate) const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴"
 
 impl Glyph {
     #[cfg(test)]
-    pub(crate) const ALL: [Glyph; 21] = [
+    pub(crate) const ALL: [Glyph; 27] = [
         Glyph::Prompt,
         Glyph::YourMessage,
         Glyph::Reasoning,
+        Glyph::Profile,
+        Glyph::Faulty,
         Glyph::Done,
         Glyph::StepRunning,
         Glyph::Failed,
@@ -87,7 +99,11 @@ impl Glyph {
         Glyph::Unfolded,
         Glyph::Output,
         Glyph::Queued,
-        Glyph::Meter,
+        Glyph::MeterEmpty,
+        Glyph::MeterQuarter,
+        Glyph::MeterHalf,
+        Glyph::MeterThreeQuarters,
+        Glyph::MeterFull,
         Glyph::ModeManual,
         Glyph::ModeAuto,
         Glyph::ModeBypass,
@@ -98,7 +114,9 @@ impl Glyph {
         match self {
             Glyph::Prompt => "❯",
             Glyph::YourMessage => "▌",
-            Glyph::Reasoning => "◇",
+            Glyph::Reasoning => "✻",
+            Glyph::Profile => "♙",
+            Glyph::Faulty => "!",
             Glyph::Done => "✓",
             Glyph::StepRunning => "⊙",
             Glyph::Failed => agent::present::glyph::FAILED,
@@ -113,10 +131,14 @@ impl Glyph {
             Glyph::Unfolded => "▾",
             Glyph::Output => "└",
             Glyph::Queued => "↳",
-            Glyph::Meter => "▰",
-            Glyph::ModeManual => "●",
-            Glyph::ModeAuto => "◆",
-            Glyph::ModeBypass => "▲",
+            Glyph::MeterEmpty => "○",
+            Glyph::MeterQuarter => "◔",
+            Glyph::MeterHalf => "◑",
+            Glyph::MeterThreeQuarters => "◕",
+            Glyph::MeterFull => "●",
+            Glyph::ModeManual => "‖",
+            Glyph::ModeAuto => "ϟ",
+            Glyph::ModeBypass => "»",
         }
     }
 
@@ -137,12 +159,17 @@ impl Glyph {
             | Glyph::StepRunning
             | Glyph::Focus
             | Glyph::Chosen
-            | Glyph::Meter => Token::Accent,
+            | Glyph::MeterEmpty
+            | Glyph::MeterQuarter
+            | Glyph::MeterHalf
+            | Glyph::MeterThreeQuarters
+            | Glyph::MeterFull => Token::Accent,
             Glyph::Done => Token::Ok,
-            Glyph::Failed => Token::Err,
+            Glyph::Failed | Glyph::Faulty => Token::Err,
             Glyph::Halted | Glyph::Incomplete => Token::Warn,
             Glyph::Notice => Token::Muted,
             Glyph::Reasoning
+            | Glyph::Profile
             | Glyph::Retried
             | Glyph::Unchosen
             | Glyph::Folded
@@ -181,7 +208,19 @@ impl Glyph {
         }
     }
 
-    /// The glyph of permission mode `mode`: `●` default, `◆` auto, `▲`
+    /// The meter's glyph for `percent` of the context used (§9.3): `○` for
+    /// none, `◔` up to 37, `◑` to 62, `◕` to 87, `●` from 88.
+    pub(crate) const fn meter(percent: u32) -> Glyph {
+        match percent {
+            0 => Glyph::MeterEmpty,
+            1..=37 => Glyph::MeterQuarter,
+            38..=62 => Glyph::MeterHalf,
+            63..=87 => Glyph::MeterThreeQuarters,
+            _ => Glyph::MeterFull,
+        }
+    }
+
+    /// The glyph of permission mode `mode`: `‖` manual, `ϟ` auto, `»`
     /// bypass.
     pub(crate) const fn mode(mode: Mode) -> Glyph {
         match mode {

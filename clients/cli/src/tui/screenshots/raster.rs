@@ -2,8 +2,8 @@
 //! background rectangle plus one glyph from the vendored `JetBrains Mono`
 //! (Regular, or Bold for `Modifier::BOLD`), honouring fg/bg colours, dim and
 //! reversed video. The symbols the TUI uses that the font lacks (the
-//! braille spinner, `↻`, `▰`, `⏵`, `↳`, `↵`) are drawn from primitives so no
-//! frame ever shows a tofu box.
+//! braille spinner, `↻`, `⏵`, `↳`, `↵`, `ϟ`, `◑`, `♙`, `✻`) are drawn from
+//! primitives so no frame ever shows a tofu box.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -239,14 +239,50 @@ impl Rasterizer {
                     fg,
                 );
             }
-            '▰' => {
-                // A parallelogram leaning right, as two triangles.
-                let top_left = at(0.25, 0.3);
-                let top_right = at(1.0, 0.3);
-                let bottom_right = at(0.75, 0.7);
-                let bottom_left = at(0.0, 0.7);
-                triangle(img, top_left, top_right, bottom_right, fg);
-                triangle(img, top_left, bottom_right, bottom_left, fg);
+            'ϟ' => {
+                // The lightning bolt: a zigzag with a stroke as thick as a
+                // letter's.
+                let (x0, y0) = at(0.62, 0.18);
+                let (x1, y1) = at(0.32, 0.56);
+                let (x2, y2) = at(0.66, 0.5);
+                let (x3, y3) = at(0.38, 0.88);
+                line(img, x0, y0, x1, y1, 1.8, fg);
+                line(img, x1, y1, x2, y2, 1.8, fg);
+                line(img, x2, y2, x3, y3, 1.8, fg);
+            }
+            '◑' => {
+                // The ring with its right half filled, as the font draws
+                // `◔` and `◕` with a quarter.
+                let (cx, cy) = at(0.5, 0.58);
+                let r = w * 0.42;
+                ring(img, cx, cy, r, 1.3, fg);
+                fill_right_half(img, cx, cy, r, fg);
+            }
+            '♙' => {
+                // A pawn in outline: the head, the body, the foot.
+                let (cx, head) = at(0.5, 0.3);
+                ring(img, cx, head, w * 0.2, 1.2, fg);
+                let (nl, neck) = at(0.36, 0.45);
+                let (nr, _) = at(0.64, 0.45);
+                let (bl, foot) = at(0.22, 0.78);
+                let (br, _) = at(0.78, 0.78);
+                line(img, nl, neck, bl, foot, 1.2, fg);
+                line(img, nr, neck, br, foot, 1.2, fg);
+                line(img, nl, neck, nr, neck, 1.2, fg);
+                let (fl, base) = at(0.14, 0.86);
+                let (fr, _) = at(0.86, 0.86);
+                line(img, bl, foot, br, foot, 1.2, fg);
+                line(img, fl, base, fr, base, 1.4, fg);
+            }
+            '✻' => {
+                // Six spokes through the cell's middle.
+                let (cx, cy) = at(0.5, 0.5);
+                let r = w * 0.46;
+                for spoke in 0..3 {
+                    let rad = (spoke as f32 * 60.0).to_radians();
+                    let (dx, dy) = (r * rad.sin(), -r * rad.cos());
+                    line(img, cx - dx, cy - dy, cx + dx, cy + dy, 1.5, fg);
+                }
             }
             '↳' => {
                 let (x, top) = at(0.3, 0.15);
@@ -280,7 +316,10 @@ impl Rasterizer {
 }
 
 fn has_fallback(ch: char) -> bool {
-    matches!(ch, '\u{2800}'..='\u{28FF}' | '↻' | '▰' | '↳' | '↵' | '⏵')
+    matches!(
+        ch,
+        '\u{2800}'..='\u{28FF}' | '↻' | '↳' | '↵' | '⏵' | 'ϟ' | '◑' | '♙' | '✻'
+    )
 }
 
 /// Resolve a cell's (fg, bg) to concrete pixels: terminal defaults for
@@ -376,6 +415,34 @@ fn fill_disc(img: &mut RgbImage, cx: f32, cy: f32, r: f32, color: Rgb<u8>) {
             let dy = y as f32 + 0.5 - cy;
             let d = (dx * dx + dy * dy).sqrt();
             blend(img, x, y, color, (r + 0.5 - d).clamp(0.0, 1.0));
+        }
+    }
+}
+
+/// A circle's outline: a stroke of `thickness` pixels at radius `r`.
+fn ring(img: &mut RgbImage, cx: f32, cy: f32, r: f32, thickness: f32, color: Rgb<u8>) {
+    let point = |deg: f32| {
+        let rad = deg.to_radians();
+        (cx + r * rad.sin(), cy - r * rad.cos())
+    };
+    for step in 0..24 {
+        let (x0, y0) = point(15.0 * step as f32);
+        let (x1, y1) = point(15.0 * (step + 1) as f32);
+        line(img, x0, y0, x1, y1, thickness, color);
+    }
+}
+
+/// The right half of a disc: the pixels at or right of its centre line.
+fn fill_right_half(img: &mut RgbImage, cx: f32, cy: f32, r: f32, color: Rgb<u8>) {
+    let (y0, y1) = ((cy - r).floor().max(0.0) as i64, (cy + r).ceil() as i64);
+    for y in y0..=y1 {
+        for x in cx.floor() as i64..=(cx + r).ceil() as i64 {
+            let dx = x as f32 + 0.5 - cx;
+            let dy = y as f32 + 0.5 - cy;
+            let d = (dx * dx + dy * dy).sqrt();
+            if dx >= 0.0 {
+                blend(img, x, y, color, (r + 0.5 - d).clamp(0.0, 1.0));
+            }
         }
     }
 }

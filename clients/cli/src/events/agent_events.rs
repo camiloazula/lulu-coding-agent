@@ -1152,8 +1152,8 @@ mod tests {
         }
     }
 
-    /// Reasoning shows its last rows live under `◇ Thinking…`; blank lines
-    /// are not rows. Settled, only the `◇ Thought for` row is printed, never
+    /// Reasoning shows its last rows live under `✻ Thinking…`; blank lines
+    /// are not rows. Settled, only the `✻ Thought for` row is printed, never
     /// the reasoning itself.
     #[tokio::test]
     async fn the_reasoning_shows_its_last_rows_live_and_prints_none() {
@@ -1171,7 +1171,7 @@ mod tests {
         assert_eq!(
             live(&app),
             [
-                "  ◇ Thinking…",
+                "  ✻ Thinking…",
                 "    Then the test.",
                 "    The test fails on line 4.",
                 "    So the fix",

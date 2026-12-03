@@ -274,12 +274,16 @@ impl Screen {
                 ("Ask Lulu anything", Fg(Hint)),
                 ("╭", Fg(Hint)),
                 ("ctrl+k", Bold(Text)),
-                ("● Manual", Fg(ModeManual)),
-                ("▰", Fg(Rule)),
+                ("‖ Manual", Fg(ModeManual)),
+                ("♙", Fg(Hint)),
+                ("Agents", Fg(Muted)),
+                ("? keys", Bold(Text)),
+                ("○ 0%", Fg(Accent)),
+                ("0%", Fg(Muted)),
             ],
             Screen::Working => &[
                 ("▌", Fg(Accent)),
-                ("◇", Fg(Hint)),
+                ("✻", Fg(Hint)),
                 ("✓", Fg(Ok)),
                 ("Read", Bold(Text)),
                 ("clients/cli/src/slash/status.rs", Fg(Muted)),
@@ -290,8 +294,8 @@ impl Screen {
                 ("⊙ Run", Fg(Accent)),
                 ("Running", Bold(Accent)),
                 ("also mention", Fg(Text)),
-                ("enter", Bold(Text)),
-                ("▰", Fg(Accent)),
+                ("ctrl+o", Bold(Text)),
+                ("◑", Fg(Accent)),
             ],
             Screen::Done => &[
                 ("✓", Fg(Ok)),
@@ -379,7 +383,7 @@ impl Screen {
                 ("saved to", Fg(Hint)),
                 ("Model", Fg(Accent)),
                 ("Permissions", Fg(Muted)),
-                ("openai", Fg(Hint)),
+                ("openai  ", Fg(Hint)),
                 ("●", Fg(Accent)),
                 ("○", Fg(Hint)),
                 ("›", Fg(Accent)),
@@ -494,7 +498,7 @@ impl Screen {
                 ("──", Fg(Hint)),
                 ("30", Bg(DiffDelWord)),
                 ("↑↓", Bold(Text)),
-                ("● Manual", Fg(ModeManual)),
+                ("‖ Manual", Fg(ModeManual)),
             ],
             Screen::States => &[
                 ("↻", Fg(Hint)),
@@ -503,8 +507,8 @@ impl Screen {
                 ("⊘ Stopped by you", Fg(Hint)),
                 ("→ Saved as default", Fg(Muted)),
                 ("Delete session 3fa2c1?", Bold(Warn)),
-                ("▲ Bypass", Fg(ModeBypass)),
-                ("Bypass  ·", Fg(ModeBypass)),
+                ("» Bypass", Fg(ModeBypass)),
+                ("Bypass   ", Fg(ModeBypass)),
             ],
             Screen::Narrow => &[
                 ("▌", Fg(Accent)),
@@ -512,7 +516,7 @@ impl Screen {
                 ("−    ", Bg(DiffDel)),
                 ("⊙ Run", Fg(Accent)),
                 ("Running", Bold(Accent)),
-                ("● Manual", Fg(ModeManual)),
+                ("‖ Manual", Fg(ModeManual)),
             ],
             Screen::ProviderEngineUnset => &[
                 ("╭", Fg(Rule)),
@@ -538,12 +542,12 @@ impl Screen {
         let size = self.size();
         match self {
             Screen::Welcome => {
-                let mut app = on_model(0);
+                let mut app = new_session(0);
                 let welcome = crate::runtime::welcome::Welcome::sample();
                 terminal(&mut app, welcome.lines(usize::from(size.width)), size)
             }
             Screen::WelcomeProject => {
-                let mut app = on_model(0);
+                let mut app = new_session(0);
                 let welcome = crate::runtime::welcome::Welcome {
                     project: Some("lulu".to_string()),
                     ..crate::runtime::welcome::Welcome::sample()
@@ -851,8 +855,17 @@ fn providers_cfg() -> Config {
     cfg
 }
 
-/// A session on the mockups' model with `percent` of its context used.
+/// A session on the mockups' model with `percent` of its context used, and
+/// something said in it: a new session's hint row (§9.2) has gone.
 fn on_model(percent: usize) -> App {
+    let mut app = new_session(percent);
+    app.spend_hint_row();
+    app
+}
+
+/// A new session on the mockups' model with `percent` of its context used:
+/// nothing typed or sent yet, so its input has the hint row under it.
+fn new_session(percent: usize) -> App {
     let mut app = status_app();
     app.turn.context_used_tokens = percent * 1_000;
     app
@@ -909,7 +922,7 @@ fn after_a_turn(cfg: Config) -> App {
     if capability_permission::PermissionConfigExt::permission_mode(&cfg).is_none() {
         capability_permission::PermissionConfigExt::set_permission_mode(&mut cfg, "manual");
     }
-    let cfg = std::sync::Arc::new(cfg);
+    let cfg = std::sync::Arc::new(with_openai_key(cfg));
     let mut app = App::new(
         Some("openai:nemotron-3.5-lightning".parse().unwrap()),
         std::sync::Arc::clone(&cfg),
@@ -920,6 +933,8 @@ fn after_a_turn(cfg: Config) -> App {
     app.turn.context_window_tokens = 100_000;
     app.turn.context_used_tokens = 47_000;
     app.conversation.transcript.pending_blocks = the_last_answer();
+    // A turn was sent: the hint row of a new session has gone (§9.2).
+    app.spend_hint_row();
     app
 }
 
@@ -1405,22 +1420,36 @@ fn every_screen_draws_the_same_roles_in_dark_and_light() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// Every screen's last row drawn is the status line (with a sheet, the
-/// palette, the file picker, a question or the detail view open too), and
-/// the cursor, when shown, is on screen.
+/// Every screen has its status line: the last row inside the input box (with
+/// a sheet, the palette, the file picker or a question open too), or the last
+/// row drawn in the detail view, which has no box; and the cursor, when
+/// shown, is on screen.
 #[test]
-fn every_screen_ends_with_the_status_line() {
+fn every_screen_has_its_status_line() {
     for screen in Screen::ALL {
         let (buffer, cursor) = screen.draw();
-        let last = (0..buffer.area.height)
-            .rev()
+        let rows: Vec<String> = (0..buffer.area.height)
             .map(|y| row_at(&buffer, y))
-            .find(|row| !row.is_empty())
-            .unwrap_or_default();
-        assert!(
-            ["● Manual", "◆ Auto", "▲ Bypass"]
+            .collect();
+        let last = match rows.iter().rposition(|row| row.starts_with("│ ❯")) {
+            Some(prompt) => {
+                let bottom = rows[prompt..]
+                    .iter()
+                    .position(|row| row.starts_with('╰'))
+                    .map_or(rows.len(), |at| prompt + at);
+                blank_sides(&rows[bottom - 1])
+            }
+            None => rows
                 .iter()
-                .any(|mode| last.starts_with(&format!("  {mode}  ·  "))),
+                .rev()
+                .find(|row| !row.is_empty())
+                .cloned()
+                .unwrap_or_default(),
+        };
+        assert!(
+            ["‖ Manual", "ϟ Auto", "» Bypass"]
+                .iter()
+                .any(|mode| last.starts_with(&format!("  {mode}   "))),
             "{}: {last}",
             screen.as_str()
         );

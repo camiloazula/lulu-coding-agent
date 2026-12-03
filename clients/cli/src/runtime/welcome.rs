@@ -7,7 +7,7 @@
 //! ##........  ##......##  ##........  ##......##    ~/Development/lulu-coding-agent  ·  main  ·  Rust
 //! ##........  ##......##  ##........  ##......##
 //! ..........  ..........  ..........  ..........    Model   openai · nemotron-3.5-lightning
-//! ##........  ##......##  ##........  ##......##    Mode    ● Manual  Asks before anything that changes the …
+//! ##........  ##......##  ##........  ##......##    Mode    ‖ Manual  Asks before anything that changes the …
 //! ##........  ##......##  ##........  ##......##    Reason  Effort: low
 //! ##########  ##########  ##########  ##########    Guide   CLAUDE.md → GUIDELINES.md
 //! ```
@@ -384,7 +384,7 @@ impl Welcome {
         setting("Model", self.model.clone())
     }
 
-    /// `Mode    ● Manual  Asks before anything …`: the mode as the status line
+    /// `Mode    ‖ Manual  Asks before anything …`: the mode as the status line
     /// shows it (§9.3), then what it does.
     fn mode(&self) -> Vec<Span<'static>> {
         let hint = Style::default().fg(theme().hint);

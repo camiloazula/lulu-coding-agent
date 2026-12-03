@@ -1,6 +1,7 @@
 //! Top-level inline-viewport composition (design spec §7): layout chunks,
-//! active region, the live line, the input box and its hint row, the open
-//! panel, palette or file picker, and the status line under all of them.
+//! active region, the live line, the input box with its rule and status row,
+//! a new session's hint row, and the open panel, palette or file picker
+//! under them.
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
@@ -48,9 +49,9 @@ const QUEUE_MAX_VISIBLE: usize = 5;
 pub(crate) enum WidthTier {
     /// 100 columns or more: everything.
     Full,
-    /// 60 to 99 columns: the status line drops the profile.
+    /// 60 to 99 columns: the status row drops the profile.
     Compact,
-    /// Under 60 columns: the status line keeps the mode, the model's short
+    /// Under 60 columns: the status row keeps the mode, the model's short
     /// name and the meter.
     Minimal,
 }
@@ -114,10 +115,18 @@ pub(crate) enum Section {
     SepTop,
     /// The input box's text rows (1 to [`INPUT_MAX_ROWS`]).
     Input,
+    /// The rule that sets the status row off from the text, inside the box
+    /// and in its border style: `├──┤`. 1 row; gives its row up with the
+    /// blank rows.
+    Rule,
+    /// The status row (§9.3), inside the input box under the rule: always
+    /// shown, whatever is open below the box.
+    Status,
     /// The input box's bottom border.
     SepBot,
-    /// The input's hint row (§9.2): present while the input has the
-    /// keyboard. A sheet, the file picker and a question draw their own.
+    /// The input's hint row (§9.2): present only for a new session's empty
+    /// input, while it has the keyboard. A sheet, the file picker and a
+    /// question draw their own.
     Hints,
     /// Slash-command palette dropdown.
     Palette,
@@ -125,8 +134,6 @@ pub(crate) enum Section {
     Panel,
     /// File-picker dropdown.
     FilePicker,
-    /// The status line: always the last row, whatever is open above it.
-    Status,
 }
 
 impl Section {
@@ -191,13 +198,15 @@ impl ChromeLayout {
     /// the input's rows down to one (it scrolls to its caret), so on a short
     /// terminal the list takes the whole live area; then the list the rest.
     /// Last, the question card keeps its title and choices; the input keeps
-    /// one row and the status line its row.
+    /// one row and the status row its row. The rule inside the box gives its
+    /// row up with the blank rows.
     fn shrink_order(&self) -> Vec<(Section, u16)> {
         let mut order: Vec<(Section, u16)> = Section::LISTS
             .map(|list| (list, self.least_of(list)))
             .to_vec();
         order.push((Section::Hints, 0));
         order.extend(Section::BLANKS.map(|blank| (blank, 0)));
+        order.push((Section::Rule, 0));
         order.extend([
             (Section::Queue, 0),
             (Section::Shell, self.least_of(Section::Shell)),
@@ -214,7 +223,7 @@ impl ChromeLayout {
     /// live block takes what the rest leaves, so it gives up rows first;
     /// when that is not enough, the sections of
     /// [`shrink_order`](Self::shrink_order) give up theirs, so the input and
-    /// the status line stay on screen.
+    /// its status row stay on screen.
     fn heights_within(&self, rows: u16) -> Vec<u16> {
         let rest: u16 = self
             .sections
@@ -354,17 +363,20 @@ pub(crate) fn compute_chrome(
                 && working_tail_sep == 0
                 && (active_rows > 0 || !app.conversation.last_pushed_was_blank)),
     );
-    // The input's hint row, only while the input has the keyboard and no
-    // list is open under it: a sheet, the palette, the file picker and a
-    // question each carry their own keys row (§7).
+    // The input's hint row, only for a new session's empty input while it
+    // has the keyboard and no list is open under it: a sheet, the palette,
+    // the file picker and a question each carry their own keys row (§7).
     let palette_h = palette_height(app);
     let hints_h: u16 = u16::from(
-        palette_h == 0
+        app.hint_row_wanted()
+            && palette_h == 0
             && crate::events::keys::keymap(app).context() == crate::keymap::Context::Input,
     );
     let panel_h = app.panel.height(app.screen_rows);
-    // The status line is always the bottom row (§7): an open palette, panel
-    // or file picker stacks above it, never in its place.
+    // The rule and the status row sit inside the input box (§7): an open
+    // palette, panel or file picker stacks below the box, never in the
+    // status row's place.
+    let rule_h: u16 = 1;
     let status_h: u16 = 1;
 
     // The ordered section list — the single source of truth. Listed in
@@ -374,8 +386,8 @@ pub(crate) fn compute_chrome(
     // contributes 0 rows. The input box's two borders are always present.
     //
     //   active_sep + active + working_sep + working + working_tail_sep
-    //   + question + aside_sep + aside + queue + input_margin + border + input + border + hints
-    //   + palette + panel + filepicker + status
+    //   + question + aside_sep + aside + queue + input_margin + border + input
+    //   + rule + status + border + hints + palette + panel + filepicker
     let candidates = [
         (Section::ActiveSep, active_sep),
         (Section::Active, active_rows),
@@ -391,12 +403,13 @@ pub(crate) fn compute_chrome(
         (Section::InputMargin, input_margin),
         (Section::SepTop, 1),
         (Section::Input, input_h),
+        (Section::Rule, rule_h),
+        (Section::Status, status_h),
         (Section::SepBot, 1),
         (Section::Hints, hints_h),
         (Section::Palette, palette_h),
         (Section::Panel, panel_h),
         (Section::FilePicker, fp_h),
-        (Section::Status, status_h),
     ];
     let sections: Vec<(Section, u16)> = candidates.into_iter().filter(|(_, h)| *h > 0).collect();
     let total = sections.iter().map(|(_, h)| *h).sum();
@@ -440,10 +453,10 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     let layout = compute_chrome(app, input_lines.len() as u16, active_rows, aside_rows);
 
     // Chrome layout: active region above; the input box (its top border,
-    // text rows and bottom border); the input's hint row while the input has
-    // the keyboard; then the open dropdown (palette/panel/file picker), if
-    // any; then the status line, always. When a dropdown opens, the chrome
-    // grows DOWNWARD: the input box stays put, the dropdown extends below.
+    // text rows, a rule, the status row and the bottom border); a new
+    // session's hint row; then the open dropdown (palette/panel/file picker),
+    // if any. When a dropdown opens, the chrome grows DOWNWARD: the input box
+    // stays put, the dropdown extends below.
     //
     // Both the constraint vec and the back-mapping are derived from the one
     // ordered `layout.sections` list, so a section can never be reserved a
@@ -490,6 +503,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     let palette_area = area_of(Section::Palette);
     let panel_area = area_of(Section::Panel);
     let fp_area = area_of(Section::FilePicker);
+    let rule_area = area_of(Section::Rule);
     let status_area = area_of(Section::Status);
 
     // ── active content (conversation stays visible even when a panel is open) ──
@@ -593,6 +607,16 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         }
     }
 
+    // ── inside the box: the rule, then the status row (§9.3) ────────────────
+    // The rule is drawn in the box's own border style, so it dims with the
+    // border when a list has the keyboard.
+    if let Some(a) = rule_area {
+        frame.render_widget(Paragraph::new(rule_row(a.width)).style(look.border()), a);
+    }
+    if let Some(a) = status_area {
+        render_status_bar(app, frame, a);
+    }
+
     // ── the input's hint row (§9.2), in the content column ──────────────────
     if let Some(a) = area_of(Section::Hints) {
         let row = content_column(a);
@@ -614,10 +638,18 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     if let Some(a) = fp_area {
         render_file_picker(app, frame, a, focus == focus::Focus::List);
     }
+}
 
-    if let Some(a) = status_area {
-        render_status_bar(app, frame, a);
-    }
+/// The rule inside the input box, `├──┤`: the border's own cells, so it
+/// joins the box's sides.
+fn rule_row(width: u16) -> String {
+    let middle = usize::from(width).saturating_sub(2);
+    format!(
+        "{}{}{}",
+        ratatui::symbols::line::VERTICAL_RIGHT,
+        ratatui::symbols::line::HORIZONTAL.repeat(middle),
+        ratatui::symbols::line::VERTICAL_LEFT
+    )
 }
 
 /// The live line's counter: whole seconds since the turn started, from `0s`

@@ -191,6 +191,8 @@ async fn complete(
                     app.session_setting_changed(&session_id, name, value);
                 }
                 app.seed_input_history(prompts);
+                // A session with a past is not a new one: no hint row (§9.2).
+                app.spend_hint_row();
                 // An aside was about the conversation being left (§9.17).
                 app.dismiss_aside();
                 // So were the `!cmd` runs asking or saved for it (§9.18).

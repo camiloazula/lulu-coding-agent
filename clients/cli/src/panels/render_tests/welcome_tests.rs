@@ -69,7 +69,7 @@ fn expected(width: u16) -> Vec<String> {
             at(52, "Model   openai · nemotron-3.5-lightning"),
             at(
                 52,
-                "Mode    ● Manual  Asks before anything that changes the machine o…",
+                "Mode    ‖ Manual  Asks before anything that changes the machine o…",
             ),
             at(52, "Reason  Effort: low"),
             at(52, "Guide   CLAUDE.md"),
@@ -80,7 +80,7 @@ fn expected(width: u16) -> Vec<String> {
             at(33, "lulu  0.1.0  ·  coding agent for local LLMs"),
             at(33, "…/lulu-coding-agent  ·  main  ·  Rust"),
             at(33, "Model   openai · nemotron-3.5-lightning"),
-            at(33, "Mode    ● Manual  Asks before anything that …"),
+            at(33, "Mode    ‖ Manual  Asks before anything that …"),
             at(33, "Reason  Effort: low"),
             String::new(),
         ],
@@ -92,7 +92,7 @@ fn expected(width: u16) -> Vec<String> {
             "  ╰────────╯".to_string(),
             String::new(),
             "  Model   openai · nemotron-3.5-lightning".to_string(),
-            "  Mode    ● Manual  Asks before anything that c…".to_string(),
+            "  Mode    ‖ Manual  Asks before anything that c…".to_string(),
             String::new(),
         ],
     }
@@ -233,9 +233,9 @@ fn the_mode_row_shows_the_modes_glyph_in_its_token() {
     use capability_permission::Mode as Permission;
     for theme in dark_and_light() {
         for (mode, glyph, token) in [
-            (Permission::Manual, "●", theme.mode_manual),
-            (Permission::Auto, "◆", theme.mode_auto),
-            (Permission::Bypass, "▲", theme.mode_bypass),
+            (Permission::Manual, "‖", theme.mode_manual),
+            (Permission::Auto, "ϟ", theme.mode_auto),
+            (Permission::Bypass, "»", theme.mode_bypass),
         ] {
             let welcome = Welcome {
                 mode,

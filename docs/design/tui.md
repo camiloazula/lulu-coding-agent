@@ -6,8 +6,8 @@ review fixes, PRs #115–#121, 2026-10).
 This is the design the `lulu` terminal UI follows: the rules every screen
 keeps. Code comments cite it by section ("design spec §9.12"). Where the
 code is the authority it is named: colours in `clients/cli/src/theme/`,
-glyphs in `glyph.rs`, value formats in `format.rs`, keys and hint rows in
-`keymap.rs`, the one list component in `panels/sheet.rs`. Every screen of
+glyphs in `glyph.rs`, value formats in `format.rs`, keys, hint rows and the
+status row's slot in `keymap.rs`, the status row in `tui/status.rs`, the one list component in `panels/sheet.rs`. Every screen of
 §11 has a golden render test (`panels/render_tests/screens_tests.rs`); a
 change to what the TUI draws changes this file, the code and those goldens
 together. Paths below are under `clients/cli/src/`. How an editor sees the
@@ -28,9 +28,9 @@ titles) live in `agent::present`, which `format.rs` re-exports.
   never redrawn except by the reflow on resize, or to take back a rejected
   draft (§9.8) or a repeating reply's loop (§9.9).
 - The **live area** at the bottom is the inline viewport, redrawn every
-  frame: the running step, streaming text, the live line, the input, one
-  sheet, palette or file picker, the hint row and the status line. It holds
-  only what is not printed yet, so no row is in both.
+  frame: the running step, streaming text, the live line, the input box
+  with its status row, the hint row of a new session, one sheet, palette or
+  file picker. It holds only what is not printed yet, so no row is in both.
 - **One temporary full-screen view**: `ctrl+o` (or `/expand`) opens the
   detail view on the alternate screen (§9.15); `esc` returns to the inline
   area intact.
@@ -41,7 +41,8 @@ focus, so folding in place is the detail view's job.
 
 ## 3. Principles
 
-1. **One column.** Chrome stays at the edges: one input and one status line.
+1. **One column.** Chrome stays at the edges: one box, the input with its
+   status row.
 2. **Detail on demand.** Each step is one row; output, long diffs and
    reasoning open with `ctrl+o`.
 3. **One sheet.** Every setting, picker and list is a `Sheet`, with the same
@@ -49,8 +50,8 @@ focus, so folding in place is the detail view's job.
 4. **One key grammar** (§6), everywhere.
 5. **One glyph, one meaning** (§5). Colour always comes with a glyph or a
    word, so `NO_COLOR` loses nothing.
-6. **State stays visible.** Mode, model, effort and context never leave the
-   status line; every change says where it goes (this session, or saved).
+6. **State stays visible.** Mode, model, reasoning and context never leave
+   the status row; every change says where it goes (this session, or saved).
 
 ## 4. Tokens
 
@@ -64,11 +65,11 @@ value, dark and light, 24-bit and 256-colour, and the colour-blind diff set.
 | `bg` | Never painted: the terminal's own background (`Color::Reset`). Kept for contrast and the README visuals. |
 | `surface` | Not painted: a sheet, the palette and the file picker draw only their rounded border on the terminal's background, like the input box (a cell grid cannot fill a rounded box cleanly). The token stays in the theme. |
 | `raised` | The focused row in any list, a question's focused choice |
-| `line` | The border of every box that does not have the keyboard (input box, sheet, palette, file picker), the rule under a sheet's filter, the empty meter cells |
-| `text` | Labels, typed text, keys in hint rows |
-| `muted` | Secondary text: paths, descriptions, notices, inactive tabs |
-| `hint` | Tertiary text: meta on the right, hint actions, placeholders, group headings; the border of the one box that has the keyboard |
-| `accent` | Lulu orange (`#FF7033` dark, `#B63C0A` light): `❯`, `▌`, `›`, `⠋`, `⊙`, the active tab, the meter |
+| `line` | The border of every box that does not have the keyboard (input box, sheet, palette, file picker), the input box's rule, the rule under a sheet's filter, the `│` between the status row's provider and model |
+| `text` | Labels, typed text, keys in hint rows and in the status row's slot |
+| `muted` | Secondary text: paths, descriptions, notices, inactive tabs, the status row's facts |
+| `hint` | Tertiary text: meta on the right, hint actions, placeholders, group headings, the status row's `✻` and `♙`; the border of the one box that has the keyboard |
+| `accent` | Lulu orange (`#FF7033` dark, `#B63C0A` light): `❯`, `▌`, `›`, `⠋`, `⊙`, the active tab, the meter's ring |
 | `accent_soft` | Background of inline code and search matches |
 | `glint` | The light that crosses the live line's word (§7): a pale orange over `accent` (`#FFC6A8` dark, `#F2905E` light, where `text` is near-black and would read as a shadow) |
 | `ok` / `warn` / `err` | Done, needs attention, failed |
@@ -83,7 +84,8 @@ Assistant prose is drawn in the terminal's own foreground.
 
 **Focus**: the one box in the live area that has the keyboard draws its
 border in `hint`; every other box draws `line` (`tui/focus.rs` decides,
-`Theme::border` colours). Accent never borders a box: it stays on the
+`Theme::border` colours); the input box's rule is part of its border and
+takes the same colour. Accent never borders a box: it stays on the
 markers (`›`, the active tab, `❯`, the meter). The question card's `warn`
 border asks for attention and is not focus.
 
@@ -136,14 +138,17 @@ border asks for attention and is not focus.
 
 One meaning each (`glyph::Glyph`); a test fails if a status glyph is
 written as a literal elsewhere. Two symbols serve two variants, each always
-beside its words: `●` the chosen option and the manual mode, `▲`
-attention (a turn stopped early; the mode with no checks).
+beside what tells it apart: `●` the chosen option and the meter's full ring,
+`○` an option not chosen and the meter's empty ring, the ring always beside
+its figure. `▲` is attention only: a turn stopped early.
 
 | Glyph | Colour | Meaning |
 |---|---|---|
 | `❯` | accent | The input prompt |
 | `▌` | accent | Your message (every line of it) |
-| `◇` | hint | The model's reasoning, folded (`▸`) |
+| `✻` | hint | The model's reasoning: folded (`▸`), live, and the reasoning on the status row (§9.3) |
+| `♙` | hint | The profile, on the status row |
+| `!` | err | A provider that does not work, after its name on the status row |
 | `✓` | ok | Step done |
 | `⠋` (braille spinner) | accent | The live line (what the turn does now), or an aside waiting |
 | `⊙` | accent | Step running; still, with `running 4s` beside it |
@@ -157,10 +162,10 @@ attention (a turn stopped early; the mode with no checks).
 | `▸` / `▾` | hint | Folded / unfolded |
 | `└` | hint | A step's output |
 | `↳` | hint | A queued message |
-| `▰` | accent / line | Context meter cells, filled / empty |
-| `●` | mode_manual | Permission mode `manual`, before its word |
-| `◆` | mode_auto | Permission mode `auto`, before its word |
-| `▲` | mode_bypass | Attention: permission mode `bypass` (no checks), before its word |
+| `○` `◔` `◑` `◕` `●` | accent (warn near the limit) | The context meter's ring by the used share, before its figure: empty at 0%, a quarter up to 37%, a half to 62%, three quarters to 87%, full from 88% |
+| `‖` | mode_manual | Permission mode `manual`, before its word |
+| `ϟ` | mode_auto | Permission mode `auto`, before its word |
+| `»` | mode_bypass | Permission mode `bypass` (no checks), before its word |
 
 Not used: `⚠` (double width in some terminals), `⌕`, `⎿`, `┃`, `◉`, `◐`,
 `☑`. Toggles say `on`, `off`, `mixed` or `locked` in words.
@@ -180,7 +185,7 @@ Not used: `⚠` (double width in some terminals), `⌕`, `⎿`, `┃`, `◉`, `�
 | `ctrl+d` | Delete the focused item, always after a question |
 | `ctrl+u` | Clear the field being edited |
 | `ctrl+r` | Show or hide the text typed into a secret field (an API key), for this edit only |
-| `ctrl+o` | The detail view of the last step (`/expand`); offered on the input's hint row as `ctrl+o expand` when there is a step, unbound there when there is none |
+| `ctrl+o` | The detail view of the last step (`/expand`); offered in the status row's slot (§9.3) as `ctrl+o expand` when there is a step, unbound in the input when there is none |
 | `ctrl+c` | Clear the input when it holds text (the turn goes on); else stop the running turn; on an idle, empty input, twice to quit |
 | `ctrl+l` | Clear the screen and nothing else: the typed text and its attachments stay (input and file picker) |
 | `ctrl+q` | Quit |
@@ -191,7 +196,7 @@ them), `ctrl+k` (the palette: commands, settings, skills, recent sessions),
 input (the keys sheet, `/keys`), `shift+tab` (cycle the permission mode),
 `↑` `↓` (prompt history), `shift+enter` (new line), `tab` (complete a
 command or path), `ctrl+a` and `ctrl+e` (the caret to the start or end of
-the line: typing keys, so no hint row shows them; the keys sheet lists them
+the line: typing keys, so no hint shows them; the keys sheet lists them
 under Input). After a problem, `enter` on the empty idle input resumes
 or tries again (§9.10) until a turn starts.
 
@@ -225,25 +230,31 @@ so bare letters act there and nowhere else. The detail view: `↑↓` scroll,
 5. Stop the `!cmd` runs going (§9.18). The turn goes on. A command is
    smaller than a turn, so with both running one `esc` stops the command and
    the next stops the turn: a press never loses a turn by accident. Between
-   turns `esc` stops the command alone. The hint row says `esc stop` for
-   either.
+   turns `esc` stops the command alone. The live line says `esc stop`
+   while a turn runs; between turns the status row's slot says it for the
+   command.
 6. Stop the running turn. Your typed text stays.
 7. Clear the input, on the second press in a row within two seconds: the
-   first only arms it (the status line says `press esc again to clear`),
-   and any other key disarms it. The hint row shows `esc esc/ctrl+c clear`.
+   first only arms it (the status row's slot says `esc again to clear`),
+   and any other key disarms it. The keys sheet lists `esc esc/ctrl+c
+   clear`.
 8. Nothing.
 
 ### 6.3 Rules
 
 - Letters filter; sheet actions use `ctrl+`. No bare-letter action in any
   list that can be filtered.
-- Every key a context accepts is on its hint row, and every key shown is
-  accepted (a test walks each context). The app keys (`ctrl+q`, `ctrl+c`,
-  `ctrl+l`, `ctrl+k`; `ctrl+o` in the file picker) are listed on the keys
-  sheet.
-- One action, one word: `ctrl+o` is `expand` on the hint row, the keys
-  sheet and a diff's fold row.
-- Hint rows come from the keymap (`keymap::hint_line`), never by hand.
+- Every key shown (the hint row, the status row's slot, a keys row) is
+  accepted, and every key the input accepts is on the keys sheet (`?`,
+  `panels/keys.rs`, which lists every key of the keymap): a test walks each
+  context for each half. A sheet, the file picker, a question and a card
+  keep a keys row that holds every key they accept. The app keys (`ctrl+q`,
+  `ctrl+c`, `ctrl+l`, `ctrl+k`; `ctrl+o` in the file picker) are listed on
+  the keys sheet.
+- One action, one word: `ctrl+o` is `expand` in the slot, the keys sheet
+  and a diff's fold row.
+- The hint row, the slot and the keys rows come from the keymap
+  (`keymap::hint_line`, `Keymap::slot`), never by hand.
 
 ## 7. Layout
 
@@ -252,7 +263,7 @@ The live area, top to bottom, each part only when present:
 1. The running step (`⊙ Run …`) and held reads or searches (§9.6). A step
    that streamed text pushed out of the active block stays here, running,
    and is printed once, when it settles.
-2. Assistant text being written (§9.8), or reasoning: `◇ Thinking…` and
+2. Assistant text being written (§9.8), or reasoning: `✻ Thinking…` and
    its last rows (§9.5); then the call the model is writing (§9.6).
 3. The live line: `⠋ Reading  14s · 3.1k tokens · esc stop` (`esc stop`
    only while `esc` would stop). Its word is what the turn does now
@@ -288,31 +299,39 @@ The live area, top to bottom, each part only when present:
    keys row, under a question when one is open.
 6. Queued messages: `↳ …` (the words in `hint`, chips and tags in their
    colours, §9.1), then `… N more`.
-7. The input box (rounded border, 1–8 text rows).
-8. The hint row for the input. A sheet, the palette and the file picker
-   carry their own keys row instead.
-9. One sheet, palette or file picker, below the input.
-10. The status line. Always, with anything open.
+7. The input box (rounded border): its text rows (1–8), a rule in the
+   box's own border style (`├──┤`), and the status row (§9.3). The status
+   row is always there, with anything open.
+8. The hint row for the input, only in a new session (§9.2). A sheet, the
+   palette and the file picker carry their own keys row instead.
+9. One sheet, palette or file picker, below the box.
 
 Spacing, in cells: content starts at column 2 and ends 2 columns before the
-right edge, right-aligned meta too. One blank row between blocks, none
-inside one. Borders are `BorderType::Rounded`; a sheet has one column of
-inner padding. A mockup's half-row gap is one blank row here; a sheet's
-rhythm is §9.12's.
+right edge, right-aligned meta too. The input box's text and the status
+row's facts start in that column, inside the border and one column of
+padding (`input::BOX_SIDE`), and the meter ends at the same padding on the
+right. One blank row between blocks, none inside one. Borders are
+`BorderType::Rounded`; a sheet has one column of inner padding. A mockup's
+half-row gap is one blank row here; a sheet's rhythm is §9.12's.
 
 Widths (`tui::WidthTier`): 100 columns and up full; 60–99 compact (the
-status line drops the profile, a step's path is its folder and name,
-`…/slash/status.rs`); under 60 minimal (the status line is mode · the
-model's first word · meter). A hint row too narrow keeps its last key, then
-its first.
+status row drops the profile, a step's path is its folder and name,
+`…/slash/status.rs`); under 60 minimal (the status row is the mode, the
+model's short name and the meter). Narrower than its facts, the status row
+gives up, in order, the hint slot, the profile, the provider, the
+reasoning, then the model down to its short name (`short_model_name`, the
+first word of its id); the mode's glyph and word are always kept, and an
+armed second press (§9.3) is kept over the facts. A hint row too narrow
+keeps its last key, then its first.
 
 Heights: a sheet takes at most 60% of the screen. When 60% cannot hold its
 parts and five list rows the terminal is short for it, and it asks for all
-its rows; the live area then gives it everything but the input box and the
-status line. Short of rows the live area gives up, in order
+its rows; the live area then gives it everything but the input box and its
+status row. Short of rows the live area gives up, in order
 (`tui::ChromeLayout::shrink_order`): the live block (the reasoning's tail
 first, its oldest rows, then the block's top rows), a list above its least
-height, the hint row, blank rows, queued messages, the shell card's
+height, the hint row, blank rows and the box's rule (which keeps no row),
+queued messages, the shell card's
 output rows (from their top), the aside card's answer rows, the live line, the input down to one row (it scrolls to its caret),
 the list, then a question card down to its title and choices. A sheet
 short of rows gives up its spacing before any row of its list, filter,
@@ -333,8 +352,8 @@ One formatter each (`format.rs`):
 - **Tokens**: `312`, `1.8k`, `38k`, `1.2M`. Turn footer: `5.4s · 1.8k in ·
   312 out`.
 - **Separators**: ` · ` between facts inside a row (meta, footer, notices);
-  `  ·  ` between the status line's facts, the welcome's header facts and key
-  hints.
+  `  ·  ` between the welcome's header facts and key hints; the status row's
+  facts stand three spaces apart, with no separator glyph (§9.3).
 - **Paths**: relative to the working directory, shortened from the left
   (`…/slash/status.rs`).
 - **Empty values**: exactly one of `default` (with the value when known:
@@ -361,8 +380,9 @@ One formatter each (`format.rs`):
 Rounded box, full width with one column of padding: border `hint` when it
 has the keyboard, `line` under a sheet, a question, or the `/` palette and
 the `@` file picker (they take the moves; typing still lands here, so the
-caret and the text's colours stay). The caret is the terminal cursor, a
-blinking `accent` block (§4 Cursor). `❯ ` in accent, continuation rows
+caret and the text's colours stay). Under its text rows the box holds a
+rule and the status row (§9.3), and its border and rule share one colour.
+The caret is the terminal cursor, a blinking `accent` block (§4 Cursor). `❯ ` in accent, continuation rows
 indented 2; placeholder `Ask Lulu anything` in hint. While
 a turn runs or a `/resume` load is pending, `enter` queues. A question disables it: placeholder `Answer
 the question above to continue`, all `hint`, no caret, typed text kept.
@@ -408,32 +428,92 @@ it: you just pasted it.
 ### 9.2 Hint row
 
 `key action` pairs, key in `text` bold, action in `hint`, separated by
-`  ·  `, generated from the context's keymap. The input's row shows `ctrl+o
-expand` while there is a step to open, after `ctrl+k everything` and before
-`↑↓ history` and `shift+tab mode`; too narrow, it goes before the row's
-first and last keys (on the empty input it shows from 108 columns, while
-typing from 82).
+`  ·  `, generated from the context's keymap (`keymap::hint_line`). It is
+drawn under the input box for a new session's empty input and nowhere else:
+while no message has been sent in the session and no key has been typed into
+the composer since it opened. The first keystroke into the composer removes
+it, and it does not come back for that session; a new or cleared session
+shows it again, a loaded one never does (`App::hint_row_wanted`). Then the
+keys are on the keys sheet (`?`) and the status row's slot offers the one
+that matters (§9.3). The row shows `ctrl+o expand` while there is a step to
+open, after `ctrl+k everything` and before `↑↓ history` and `shift+tab
+mode`; too narrow, it goes before the row's first and last keys (on the
+empty input it shows from 108 columns).
 
-### 9.3 Status line
+### 9.3 Status row
 
-`● Mode  ·  model  ·  reasoning  ·  Profile` on the left (the model
-without its provider), the meter `▰▰▰▰▰▰▰▰▰▰  42%` on the right: 10 cells,
-the used share in accent, the rest in `line`. Every label on it starts with a capital, as the app's tray and an ACP editor's pickers show it: the mode's and the profile's titles (`Agents`), and the reasoning words. The reasoning is the words every frontend uses (`present::reasoning`): `Thinking: on · Effort: low`, `Thinking: off` (the effort is kept, with none to show), or `Effort: low` where the engine has no independent thinking switch; a provider with no effort levels (its protocol cannot be resolved) shows no effort it does not run at, so the status line leaves the reasoning out and the welcome's Reason row says `not set`. The mode is its icon and its
-word (`Mode::title`), both in the mode's own token: `● Manual` in `mode_manual`, `◆ Auto`
-in `mode_auto`, `▲ Bypass` in `mode_bypass`; every width tier keeps them,
-and under `NO_COLOR` the shapes still tell the modes apart. The welcome's
-Mode row shows the mode the same way. The meter and its figure
-turn `warn` at `WindowPlan`'s proactive threshold: 80% of the window, or of an
-input limit below it (an engine's, or one learned from an out-of-memory
-refusal), and never past the input budget (the window less the reply, or the
-limit), so 75% at a 32k window; `/context`'s autocompact buffer is the window
-less the compaction trigger of the same plan. The
-meter follows the
-turn: it moves after every model response, to the request that response
-answered as the server counted it (`docs/design/engines.md`, "Counting"),
-and between turns to the next request, corrected the same way. An armed
-second press (`ctrl+c` to quit, `esc` to clear the input) borrows the left
-half.
+The last row of the input box, under a rule (`├──┤`, in the box's border
+style, so it dims with the border when a list has the keyboard):
+
+```
+╭──────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯ Ask Lulu anything                                                                  │
+├──────────────────────────────────────────────────────────────────────────────────────┤
+│ ϟ Auto   omlx │ Tiel-Coder-35B-A3B-MLX-oQ4e-MTP   ✻ On   ♙ Agents       ? keys  ◔ 2% │
+╰──────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+The facts start in the input text's column and the meter ends at the same
+padding on the right (§7). The facts, left to right, three spaces apart (the
+app's tray draws no `·`):
+
+1. **The mode**, its glyph and its word (`Mode::title`), both in the mode's
+   own token: `‖ Manual` in `mode_manual`, `ϟ Auto` in `mode_auto`,
+   `» Bypass` in `mode_bypass`. Every width tier keeps it, and under
+   `NO_COLOR` the shapes still tell the modes apart. The welcome's Mode row
+   shows the mode the same way.
+2. **The provider and the model**: the selected model's provider name, a
+   `│` in `line`, the model's id, both in `muted`. A provider that does not
+   work is drawn in `err` followed by `!` in `err` (`omlx !`); what does
+   not work is the SDK's word, `agent::model_ops::provider_problem` (no
+   protocol, no key to send), the same as the app's tray marks. With no
+   model configured there is no provider and the model slot reads `not set`
+   in `hint`.
+3. **The reasoning in brief** behind `✻` (in `hint`, the words in `muted`):
+   `agent::reasoning_brief_shown`, the words the app's tray shows: `On`,
+   `Off`, or the effort's title (`Low`, `Extra`); `Not set` with no model.
+   A provider with neither an effort nor a thinking switch (its protocol
+   cannot be resolved) shows nothing, not even the glyph, and the welcome's
+   Reason row says `not set`. The long words (`Thinking: on · Effort: low`,
+   `present::reasoning`) are the welcome's, `/model`'s and `/effort`'s.
+4. **The profile** behind `♙`, its title in `muted` (`Agents`).
+
+Every label on it starts with a capital, as the app's tray and an ACP
+editor's pickers show it.
+
+On the right end, the **hint slot** and the **meter**, two spaces apart. The
+slot shows at most one key, read from the keymap (`Keymap::slot`, never
+written by hand), in the hint row's style (key in `text` bold, action in
+`hint`); the first that applies:
+
+1. An armed second press, in bold `accent`: `esc again to clear` (a first
+   `esc` on an idle input with text) or `ctrl+c again to exit` (a first
+   `ctrl+c` on an idle, empty input). The facts stay.
+2. Nothing while a list, a sheet, the file picker, a question or the detail
+   view has the keyboard: they carry their own keys rows.
+3. `esc`, where it skips the shell card's runs, dismisses the aside card or
+   stops a `!cmd` while no turn runs. During a turn the live line already
+   says `esc stop` (§7), so the slot does not.
+4. `ctrl+o expand`, while there is a step to open.
+5. `? keys`, on an empty input.
+6. Otherwise nothing: typing leaves it empty.
+
+The meter is one ring and the used share as a figure, `◔ 42%`: `○` at 0%,
+`◔` above it up to 37%, `◑` from 38% to 62%, `◕` from 63% to 87%, `●` from
+88%. The ring is in `accent` and the figure in `muted`; both turn `warn` at
+`WindowPlan`'s proactive threshold: 80% of the window, or of an input limit
+below it (an engine's, or one learned from an out-of-memory refusal), and
+never past the input budget (the window less the reply, or the limit), so
+75% at a 32k window; `/context`'s autocompact buffer is the window less the
+compaction trigger of the same plan. The figure is rounded down, so it never
+reads as the warning threshold before the meter turns `warn`, and the ring
+follows the figure. The meter follows the turn: it moves after every model
+response, to the request that response answered as the server counted it
+(`docs/design/engines.md`, "Counting"), and between turns to the next
+request, corrected the same way.
+
+The detail view (§9.15) draws the same row bare, without a box, in the same
+columns.
 
 ### 9.4 Your message
 
@@ -443,7 +523,7 @@ it in (§9.1: the command, a `!cmd`, each `@path` and chip; the words in
 
 ### 9.5 Reasoning
 
-Folded: `◇ Thought for 3s  ▸` in hint; `ctrl+o` shows it. Live: `◇
+Folded: `✻ Thought for 3s  ▸` in hint; `ctrl+o` shows it. Live: `✻
 Thinking…` and, under it, the reasoning's last 3 rows (`REASONING_TAIL_ROWS`)
 in hint, from column 4, blank lines skipped, so a slow model shows it is
 working and what it weighs. They are live only: the settled block prints the
@@ -910,7 +990,7 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   the name too: the rename
   rides on the config reload (`AgentOp::ReloadConfig { renames }`), the agent
   moves every session's level once the rebuild succeeds, and the TUI moves its
-  own copy (what the status bar shows) when the agent replies that the reload
+  own copy (what the status row shows) when the agent replies that the reload
   succeeded; a reload that fails moves neither. One the TUI makes while another
   operation is pending (`Still waiting for …; the config reload follows it.`) is
   not lost: it waits, and goes out with the next reload that starts (its
@@ -1124,7 +1204,7 @@ first and `More output when the command ends` once the tool's budget for what
 it shows is spent, until its result replaces them; one stopped, denied or
 timed out keeps them under `What it printed before it ended:`); a rule; the hint row
 `↑↓ scroll · ←→ previous or next step · / search · y copy · esc back to the
-conversation`; the status line. `/` opens a search field on the lower rule
+conversation`; the status row, bare, without the input's box (§9.3). `/` opens a search field on the lower rule
 (`/ query`, `2 of 5`; matches on `accent_soft`, the current bold), edited
 around its caret like every field (§6.1): a change to the query seeks again,
 a caret move alone keeps the occurrence the view is on; `y`
@@ -1144,7 +1224,7 @@ recent sessions (they are in `/resume` and `ctrl+k`).
 ██          ██      ██  ██          ██      ██    ~/Development/lulu-coding-agent  ·  main  ·  Rust
 ██          ██      ██  ██          ██      ██
                                                   Model   openai · nemotron-3.5-lightning
-██          ██      ██  ██          ██      ██    Mode    ● Manual  Asks before anything that changes the …
+██          ██      ██  ██          ██      ██    Mode    ‖ Manual  Asks before anything that changes the …
 ██          ██      ██  ██          ██      ██    Reason  Effort: low
 ██████████  ██████████  ██████████  ██████████    Guide   CLAUDE.md
 ```
@@ -1246,12 +1326,12 @@ printed into scrollback, so it leaves nothing behind when it closes.
   row comes from the keymap of the moment, never by hand (§6.3): with a
   sheet, a list or a question over the card it names the step `esc` takes
   first (`esc close`, `esc deny`). While the card is open the live line
-  drops `esc stop` and the input's hint row shows the same keys.
+  drops `esc stop` and the status row's slot says `esc dismiss` (§9.3).
 - **One at a time**: a new `/aside` replaces the card; an answer to a card
   that is gone is dropped. `/clear` and `/resume` close it: it was about the
   conversation that is gone.
-- **Short screens**: the card gives up its answer's rows after the hint row
-  and the blank rows and before the live line and the input (§7), and keeps
+- **Short screens**: the card gives up its answer's rows after the hint row,
+  the blank rows and the box's rule and before the live line and the input (§7), and keeps
   its borders, its keys row and its question.
 - **A side agent, not the session's**: the answer comes from a second,
   tool-less agent built for the one question (`agent::aside` in
@@ -1360,7 +1440,7 @@ command naming one). An entry may name the key that does the same
 | `/mcp` | Settings › Integrations, that row's sheet |
 | `/websearch [name]` | Settings › Integrations, the Web search section on the one in use: every installed plugin that declares a `web_search` alias, its value column saying where its claim stands (`plugin`, `plugin · off`, `plugin · shadowed by <plugin>`, `plugin · asks before it loads`). `enter` chooses one: the plugin is turned on and the other claimants off. `ctrl+e` opens the keys a plugin's server is owed (its key rows, as in Settings › Integrations › MCP servers › <plugin>/<server>). With no search plugin installed the section is one row, `Search plugins`, `none installed`, focused, and its detail line says `Lulu has no web search of its own. Add a plugin with `lulu plugin add lulu-tavily` (or lulu-brave, lulu-exa).` While the config switches web search off here (a project's `tools: { web_search: { enabled: false } }`), nothing is chosen and that row's detail says `The config switches web search off here, so no plugin serves it.` instead (`agent::capability_rows::web_search_notice`), and `/websearch <name>` says that as a failure. With a name (`/websearch lulu-tavily`), chooses it and reloads (`Web search uses lulu-tavily from the next turn.`), in `agent::capability_rows::web_search_ask`'s words, as ACP and the app do |
 | `/logger`, `/telemetry` | Settings › Logs |
-| `/resume [id \| --archived]` | Sessions sheet (`enter` load, `ctrl+d` delete), the pinned sessions first, in the order they were pinned and however old, each row marked `pinned`, then the newest; archived sessions left out (`--archived` lists those alone, see `/archive`; an archived session is never pinned). The terminal shows the pins but has no pin command: sessions are pinned in the desktop app (the sidebar's row menu and the palette). Aliases `/session`, `/sessions`. Until the load lands the status bar shows the loading session's mode, effort and profile, and a message sent is queued (`↳`) and sent under it. A load that fails sends none: their text goes back in an empty input, each image under its chip, with an error; when the input holds text they stay in its history (`↑`) with their images, which `↑` brings back under their chips. A session being loaded is not deleted from the sheet (`ctrl+d` says it is being loaded), as the active one is not deleted mid-turn. `/clear` drops them, as it drops messages queued behind a turn. A loaded session shows no earlier turns (the agent has them as context; `↑` has your messages); its notice says what the TUI shows of it: `Session loaded: <id>. The steps of earlier turns are not shown here.` ([sessions.md](sessions.md)); `lulu --session <id>` leaves the same notice at startup |
+| `/resume [id \| --archived]` | Sessions sheet (`enter` load, `ctrl+d` delete), the pinned sessions first, in the order they were pinned and however old, each row marked `pinned`, then the newest; archived sessions left out (`--archived` lists those alone, see `/archive`; an archived session is never pinned). The terminal shows the pins but has no pin command: sessions are pinned in the desktop app (the sidebar's row menu and the palette). Aliases `/session`, `/sessions`. Until the load lands the status row shows the loading session's mode, effort and profile, and a message sent is queued (`↳`) and sent under it. A load that fails sends none: their text goes back in an empty input, each image under its chip, with an error; when the input holds text they stay in its history (`↑`) with their images, which `↑` brings back under their chips. A session being loaded is not deleted from the sheet (`ctrl+d` says it is being loaded), as the active one is not deleted mid-turn. `/clear` drops them, as it drops messages queued behind a turn. A loaded session shows no earlier turns (the agent has them as context; `↑` has your messages); its notice says what the TUI shows of it: `Session loaded: <id>. The steps of earlier turns are not shown here.` ([sessions.md](sessions.md)); `lulu --session <id>` leaves the same notice at startup |
 | `/archive` | Puts this session away and starts a new one, as `/clear` does: the screen is cleared and the agent reset, and the session is kept, marked archived, and left out of the sessions sheet, the palette and every frontend's list. The words are `agent::sessions::archive_current`'s (`Archived <title>. Started a new conversation.`; while its turn runs or waits, `Session <id> is in use; finish or cancel the turn first.`; before anything is saved, `Nothing is saved yet to archive; send a message first, then archive the session.`) ([sessions.md](sessions.md)). `/resume --archived` opens the sheet (titled `Archived sessions`) on the archived sessions alone, each row marked `archived`; loading one restores it (`Restored <title>`), as `lulu --session <id>` does at startup |
 | `/title <words>` | Names this session: the sessions sheet (`/resume`) and every frontend's session list show the name instead of the first message ([sessions.md](sessions.md)). The words and the notice are `agent::title::set`'s (`Session titled: <name>`; `Usage: /title <words>, or /title --clear for the first message` with none, and `/title --clear` takes the name back (`Session title cleared; it is called its first message again.`); before anything is saved, `Nothing is saved yet to title; send a message first, then name the session.`) |
 | `/skills [text]` | Skills sheet: every skill a switch, on or off (a global one too, none locked; an off skill is in no index, no `/name` and no `use_skill`), its trust and folder on the detail line (`Asks before it loads · .lulu/skills`, `Always trusted · ~/.claude/skills · managed by Claude Code`), `ctrl+d` removing a skill in lulu's own folder after its question, then Folders (each folder the session lists, lulu's `~/.lulu/skills` and `.lulu/skills` first, then every convention's, then the ones the user added) and Reload. A convention's folder, or one the user added, is a toggle: `enter` turns it on or off and rereads the skills, its words (`2 skills`, `1 skill`, `none`, `missing`) after its name while it is on and `off` by its switch while it is off; lulu's own and a plugin's are quiet facts with their words on the right, and none of the three is deleted. `ctrl+d` on a folder the user added asks `Stop reading skills from <label>? The folder stays on disk.` and then forgets it (the folder is untouched), saying `No longer reading skills from <label>; the folder itself is untouched.`. The detail line under a folder row says how one is added, `Add a folder with /skills folder add <path>`: the sheet has no field to type it in. The sheet scrolls, so Reload is below the folders: arrow down to it, or `/skills reload`; `text` fills its filter, so `/skills reload` lands on Reload. The forms `new <name> [--project]` (lulu's global folder, or the workspace's `.lulu/skills`, trusted to the content it wrote), `remove <name>` (asks first; lulu never removes another agent's skill), `trust`, `untrust`, `on` and `off <name>`, and `folder add`, `remove`, `on` and `off <path>` (the folders skills are read from: every convention's is listed under every profile, and the user adds their own) act without the sheet, in the skills capability's words (`capability_skills::ops`), as ACP does |
@@ -1377,9 +1457,8 @@ The Effort tab holds two groups (golden `screens/effort.txt`): **Thinking**,
 **Effort**, the levels lulu can back for the model (`agent::effort_levels_for`: the model's own where its list published them, else the ones the person declared under the provider as `effort_levels`), kept while thinking is off; where it can back none a locked row stands in place of the levels (`agent::EffortUnavailable::row`): `this engine or model takes no effort hint, so lulu sends none` for an engine that ignores the hint (its profile records it: oMLX, `mlx_lm`) or a model whose list says it has no effort control, `unknown for this model: set effort_levels under the provider` where it cannot tell. `/effort <level>` says the same (`present::EFFORT_IGNORED`, `present::EFFORT_UNKNOWN`) and sends nothing. `enter`
 uses the focused row and saves it as the default, for either group;
 `/thinking` opens it on the Thinking row, `/effort` on the level. The note
-under the list says what each is. The status line's reasoning words are cut
-before the model's short name is (`status.rs`): at compact widths on a switch
-engine the model keeps at least the cells of its short name.
+under the list says what each is. The status row shows the reasoning in brief (`On`, `Off`, `Low`, §9.3);
+the long words (`Thinking: on · Effort: low`) are the welcome's and `/model`'s.
 
 Settings tabs: Model · Providers · Permissions · Effort · Profile ·
 Capabilities · Integrations · Logs; `←→` switch them from any level but a field or a
@@ -1405,6 +1484,10 @@ same compositor.
 They carry the names of the design's browser mockups, which were deleted
 when the redesign landed (they, the spec they illustrated and its
 `tokens.json` are in git history, before #100).
+
+Every screen holds the input box with its status row; only `welcome` and
+`welcome-project` have the hint row under it, being a new session's (§9.2),
+and the detail view draws the status row bare.
 
 | Screen | Shows |
 |---|---|

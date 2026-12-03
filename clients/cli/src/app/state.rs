@@ -180,6 +180,19 @@ impl App {
         self.conversation.transcript.mark_taken(block);
     }
 
+    /// Whether the input's hint row is shown (§9.2): only for a new
+    /// session's empty input, until a key is typed into the composer, a
+    /// message is sent or a session is loaded; it does not come back for
+    /// that session.
+    pub(crate) fn hint_row_wanted(&self) -> bool {
+        !self.composer.hints_spent
+    }
+
+    /// The session has been used: the hint row is not shown again.
+    pub(crate) fn spend_hint_row(&mut self) {
+        self.composer.hints_spent = true;
+    }
+
     /// Reset the TUI-side conversation source of truth for a new session.
     /// This mirrors the agent's `NewSession` history reset so terminal
     /// reflow cannot resurrect blocks that were visible before `/clear`.
@@ -187,6 +200,8 @@ impl App {
         self.conversation.transcript.clear();
         self.conversation.render_cache = crate::turn::RenderCache::default();
         self.turn.redo = None;
+        // A new session shows the hint row again (§9.2).
+        self.composer.hints_spent = false;
         self.conversation.last_pushed_was_blank = true;
         self.conversation.last_pushed_kind = None;
         // The steps it showed are gone, and so is the conversation an aside

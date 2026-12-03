@@ -111,7 +111,7 @@ fn the_transcript_matches_the_working_mockup() {
             "  ▌ Add a --json flag to the status command. Keep the table as the",
             "  ▌ default output, and cover it with a test.",
             "",
-            "  ◇ Thought for 3s  ▸",
+            "  ✻ Thought for 3s  ▸",
             "",
             &step_row(
                 "  ✓ Read    clients/cli/src/slash/status.rs",
@@ -149,9 +149,11 @@ fn the_transcript_matches_the_working_mockup() {
         .position(|row| *row == run)
         .unwrap_or_else(|| panic!("{rows:#?}"));
     assert_eq!(rows[at + 1], "  ⠋ Running  14s · 3.1k tokens · esc stop");
+    // The input holds text, so there is no hint row: the status line offers
+    // the step to open.
     assert!(
         rows.iter()
-            .any(|row| row.starts_with("  enter queue for after this turn")),
+            .any(|row| row.starts_with("│ ‖ Manual") && row.contains("ctrl+o expand  ◑ 42% │")),
         "{rows:#?}"
     );
 }

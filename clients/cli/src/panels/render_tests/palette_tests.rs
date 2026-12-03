@@ -8,7 +8,7 @@ use super::*;
 
 const WIDTHS: [u16; 2] = [120, 50];
 
-/// The rows between the input box's bottom border and the status line: the
+/// The rows under the input box (its status line is inside it): the
 /// open list's box.
 fn under_input(buffer: &Buffer) -> Vec<String> {
     let rows: Vec<String> = (0..buffer.area.height).map(|y| row_at(buffer, y)).collect();
@@ -16,7 +16,7 @@ fn under_input(buffer: &Buffer) -> Vec<String> {
         .iter()
         .position(|row| row.starts_with('╰'))
         .unwrap_or_else(|| panic!("no input box: {rows:#?}"));
-    rows[bottom + 1..rows.len() - 1].to_vec()
+    rows[bottom + 1..].to_vec()
 }
 
 /// Where `text` sits on the buffer's rows: its first cell.
@@ -72,7 +72,7 @@ fn the_slash_palette_lists_the_commands_the_word_matches() {
         let (x, y) = cell_of(&buffer, "/model");
         assert!(look(&buffer, x + 1, y).1 && look(&buffer, x + 2, y).1);
         assert!(!look(&buffer, x + 3, y).1);
-        assert!(last_row(&buffer).starts_with("  ● Manual"), "{width}");
+        assert!(status_row(&buffer).starts_with("  ‖ Manual"), "{width}");
         for row in rows(&buffer) {
             assert!(crate::ui_text::display_width(&row) <= usize::from(width));
         }
@@ -149,7 +149,7 @@ fn the_ctrl_k_palette_finds_a_setting_by_its_value() {
         assert_eq!(inner[3], "", "{width}: {inner:#?}");
         assert_eq!(inner[4], " Commands", "{width}: {inner:#?}");
         assert!(inner[5].starts_with("  › /archive"), "{width}: {inner:#?}");
-        assert!(last_row(&buffer).ends_with("42%"), "{width}");
+        assert!(status_row(&buffer).ends_with("42%"), "{width}");
 
         for ch in "8000".chars() {
             app.panel.handle_key(
@@ -300,6 +300,6 @@ fn the_file_picker_is_a_sheet_titled_files() {
         assert_eq!(look(&buffer, x + 18, y), (Some(t.text), true), "`tu` typed");
         assert_eq!(look(&buffer, x + 19, y), (Some(t.text), true), "`tu` typed");
         assert_eq!(look(&buffer, x + 20, y), (Some(t.text), false), "the rest");
-        assert!(last_row(&buffer).starts_with("  ● Manual"));
+        assert!(status_row(&buffer).starts_with("  ‖ Manual"));
     }
 }

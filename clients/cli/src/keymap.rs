@@ -1,8 +1,11 @@
 //! The keymap (design spec §6): every key the TUI answers to, bound to a
 //! semantic [`Action`] in a [`Context`], and the one renderer that turns a
-//! context's bindings into its hint row (§9.2). Key handlers resolve keys
-//! through a [`Keymap`] and hint rows are drawn from the same value, so a
-//! row never shows a key its screen ignores, nor hides one it answers to.
+//! context's bindings into its hint row (§9.2) and [`Keymap::slot`] picks
+//! the one key the status row offers (§9.3). Key handlers resolve keys
+//! through a [`Keymap`] and hints are drawn from the same value, so a hint
+//! never shows a key its screen ignores; every key the input accepts is on
+//! the keys sheet (`panels/keys.rs`), and a sheet, the file picker, a
+//! question and a card show every key they accept on their own keys row.
 //!
 //! Two kinds of key are accepted without a hint: typing into a text field
 //! ([`Typing`]), and the app keys screens share (quit, stop, clear the
@@ -835,6 +838,85 @@ impl Keymap {
     /// The hint row at `width` cells.
     pub(crate) fn hint_line(&self, width: usize) -> Line<'static> {
         hint_line(&self.bindings, width)
+    }
+
+    /// What the status row's one hint slot says now (§9.3): at most one key,
+    /// read from this keymap, the first of
+    ///
+    /// 1. the second press an `armed` first one waits for;
+    /// 2. nothing, while a list, sheet, file picker, question or the detail
+    ///    view has the keyboard (they carry their own keys rows);
+    /// 3. `esc`, where it skips the shell card's runs, dismisses the aside
+    ///    card, or stops a `!cmd` while no turn `running` shows `esc stop`
+    ///    on its live line;
+    /// 4. `ctrl+o expand`, while there is a step to open;
+    /// 5. `? keys`, on an empty input.
+    ///
+    /// Typing leaves it empty.
+    pub(crate) fn slot(&self, armed: Option<Armed>, running: bool) -> Option<Slot> {
+        if let Some(armed) = armed {
+            return Some(Slot::Armed(armed));
+        }
+        // The command list is the input's keymap with its moves bound.
+        if self.context != Context::Input || self.binding(Action::Move).is_some() {
+            return None;
+        }
+        let esc = self
+            .bindings
+            .iter()
+            .copied()
+            .find(|binding| binding.keys == [Key::ESC]);
+        if let Some(esc) = esc.filter(|binding| match binding.action {
+            Action::Skip | Action::Dismiss => true,
+            Action::Stop => !running,
+            _ => false,
+        }) {
+            return Some(Slot::Key(esc));
+        }
+        [Action::Detail, Action::Keys]
+            .into_iter()
+            .find_map(|action| self.binding(action))
+            .map(Slot::Key)
+    }
+}
+
+/// The first press of a key that needs a second, still waiting for it
+/// (§6.2): the status row says what the second does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Armed {
+    /// `ctrl+c` on an idle, empty input: a second quits.
+    Quit,
+    /// `esc` on an idle input with text: a second clears it.
+    Clear,
+}
+
+/// What the status row's hint slot shows ([`Keymap::slot`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Slot {
+    /// An armed second press, in bold `accent`: `esc again to clear`.
+    Armed(Armed),
+    /// One key and its words, as a hint row shows them.
+    Key(Binding),
+}
+
+impl Slot {
+    /// The slot as the status row draws it.
+    pub(crate) fn spans(self) -> Vec<Span<'static>> {
+        match self {
+            Self::Armed(armed) => {
+                let (key, words) = match armed {
+                    Armed::Quit => (Key::ctrl('c'), "exit"),
+                    Armed::Clear => (Key::ESC, "clear"),
+                };
+                vec![Span::styled(
+                    format!("{} again to {words}", key.label()),
+                    Style::default()
+                        .fg(theme().accent)
+                        .add_modifier(Modifier::BOLD),
+                )]
+            }
+            Self::Key(binding) => hint_spans(binding).into(),
+        }
     }
 }
 

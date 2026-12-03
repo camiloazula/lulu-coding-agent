@@ -18,7 +18,7 @@ use crate::turn::{ToolStatus, TurnBlock};
 /// Renderable rows for the live blocks: the reads or searches held back for
 /// folding (`scrollback::fold`), the steps still running that streamed text
 /// pushed out of the active block, then the current block: the assistant text
-/// not yet printed (§9.8), the `◇ Thinking…` row and the reasoning's last
+/// not yet printed (§9.8), the `✻ Thinking…` row and the reasoning's last
 /// rows, or a step; then the call the model is still writing. Viewport sizing
 /// and drawing share this, so the live area is exactly as tall as what it
 /// draws. A running step shows how long it has run (`running 4s`).
@@ -78,7 +78,7 @@ pub(crate) fn tail_rows(app: &App, width: usize) -> usize {
 
 /// Draw the live rows into `active_area`. Short of rows, the reasoning's tail
 /// (the last `tail` of `lines`, [`tail_rows`]) gives up its oldest rows
-/// first, so the `◇ Thinking…` row stays; then the oldest rows go, so the
+/// first, so the `✻ Thinking…` row stays; then the oldest rows go, so the
 /// bottom of the live block stays.
 pub(crate) fn render_active(
     frame: &mut crate::runtime::terminal::Frame,

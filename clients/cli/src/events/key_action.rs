@@ -410,7 +410,6 @@ mod tests {
 
     use super::*;
     use crate::panels::{ActivePanel, EffortSheet, PermissionsSheet};
-    use crate::tui::status::status_reasoning_label;
     use crate::turn::TurnBlock;
     use capability_permission::PermissionConfigExt;
 
@@ -796,7 +795,7 @@ mod tests {
         );
         app.session_id = Some("s-1".to_string());
         app.session_setting_changed("s-1", "effort", "high");
-        assert_eq!(status_reasoning_label(&app), "Effort: high");
+        assert_eq!(app.reasoning_words(), "Effort: high");
         let mut renamed = cfg;
         assert!(renamed.rename_provider(&work, &agent::ProviderName::new("Home").unwrap()));
         (app, renamed)
@@ -848,7 +847,7 @@ mod tests {
         pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
 
         assert_eq!(app.model_label(), "Home:m");
-        assert_eq!(status_reasoning_label(&app), "Effort: high");
+        assert_eq!(app.reasoning_words(), "Effort: high");
         assert!(
             !app.settings
                 .session_effort
@@ -884,7 +883,7 @@ mod tests {
             Some("Work:m".parse().unwrap()),
             "the agent kept its model"
         );
-        assert_eq!(status_reasoning_label(&app), "Effort: high");
+        assert_eq!(app.reasoning_words(), "Effort: high");
         assert!(app
             .settings
             .session_effort
@@ -923,7 +922,7 @@ mod tests {
         dispatch_panel_action(&mut app, &op_tx, &local_tx, &pending_tx, renamed_action()).await;
 
         assert!(op_rx.try_recv().is_err(), "nothing sent to the agent yet");
-        assert_eq!(status_reasoning_label(&app), "Effort: high");
+        assert_eq!(app.reasoning_words(), "Effort: high");
         assert!(app
             .settings
             .session_effort
@@ -960,7 +959,7 @@ mod tests {
         reply.send(Ok(Some("Home:m".parse().unwrap()))).unwrap();
         let event = pending_rx.recv().await.unwrap();
         pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
-        assert_eq!(status_reasoning_label(&app), "Effort: high");
+        assert_eq!(app.reasoning_words(), "Effort: high");
         assert!(!app
             .settings
             .session_effort
@@ -1080,7 +1079,7 @@ mod tests {
         // A provider of that name is added again: it runs at the default.
         app.settings.config = Arc::new(with_work);
         app.settings.model = Some("Work:m".parse().unwrap());
-        assert_eq!(status_reasoning_label(&app), "Effort: low");
+        assert_eq!(app.reasoning_words(), "Effort: low");
     }
 
     /// The agent also forgets a provider when a model change or a saved setting
@@ -1155,7 +1154,7 @@ mod tests {
         reply.send(Ok(Some("Home:m".parse().unwrap()))).unwrap();
         let event = pending_rx.recv().await.unwrap();
         pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
-        assert_eq!(status_reasoning_label(&app), "Effort: high");
+        assert_eq!(app.reasoning_words(), "Effort: high");
         assert!(matches!(
             app.conversation.transcript.pending_blocks.last(),
             Some(TurnBlock::System { text })

@@ -16,7 +16,7 @@
 //!      the same markdown render until it closes (§9.8), so every row
 //!      reaches scrollback exactly once.
 //!
-//!      Thinking blocks never stream: they land as one `◇ Thought for Xs`
+//!      Thinking blocks never stream: they land as one `✻ Thought for Xs`
 //!      row when they settle.
 
 use std::io::{self, Write};
@@ -387,15 +387,15 @@ pub(crate) fn push_with_dedup(
 /// and render it. For Text this means a `CommonMark` block (paragraph, list,
 /// table, fenced code, blockquote, ...) bounded by a blank line outside
 /// any open fence. Thinking prints nothing while it streams: it lands as one
-/// `◇ Thought for 3s` row when its block settles.
+/// `✻ Thought for 3s` row when its block settles.
 pub(crate) fn collect_streaming_lines(app: &mut App, width: u16) -> Option<Vec<Line<'static>>> {
     match &app.conversation.transcript.active_block {
         Some(TurnBlock::Text { .. }) => collect_text_blocks(app, width),
         // Thinking no longer streams per-line into scrollback. The full
         // reasoning accumulates in `active_block.text` and only lands as a
-        // single compact `◇ Thought for Xs` row when the block settles
+        // single compact `✻ Thought for Xs` row when the block settles
         // (`flush_active` → `pending_lines` → `render_thinking_block`). While
-        // still active, the chrome shows the live `◇ Thinking…` indicator
+        // still active, the chrome shows the live `✻ Thinking…` indicator
         // (`active_block_to_lines` in `turn/render.rs`).
         Some(TurnBlock::Thinking { .. }) => None,
         _ => None,

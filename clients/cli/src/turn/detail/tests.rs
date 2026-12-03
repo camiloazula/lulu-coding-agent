@@ -209,7 +209,7 @@ fn an_edit_shows_its_whole_diff() {
     assert!(text(&row(&edit, 80)).contains("+20 −20"));
 }
 
-/// A thought's content is its reasoning, as markdown, under `◇ Thought for
+/// A thought's content is its reasoning, as markdown, under `✻ Thought for
 /// 3s  ▾`.
 #[test]
 fn a_thought_shows_its_reasoning() {
@@ -217,7 +217,7 @@ fn a_thought_shows_its_reasoning() {
         text: "First **this**.\n\nThen that.".to_string(),
         elapsed_ms: Some(3_000),
     };
-    assert_eq!(text(&row(&thought, 80)), "  ◇ Thought for 3s  ▾");
+    assert_eq!(text(&row(&thought, 80)), "  ✻ Thought for 3s  ▾");
     assert_eq!(
         texts(&body(&thought, 80)),
         ["  First this.", "", "  Then that."]

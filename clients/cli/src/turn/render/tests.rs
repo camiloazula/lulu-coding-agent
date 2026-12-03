@@ -39,9 +39,9 @@ fn tool_elapsed_formats_ms_seconds_and_minutes() {
         assert_eq!(meta(ms), shown, "{ms}ms");
     }
     let thought = |ms| line_text(&thinking_row(Some(ms), false));
-    assert_eq!(thought(3_200), "  ◇ Thought for 3.2s  ▸");
-    assert_eq!(thought(65_000), "  ◇ Thought for 1m 05s  ▸");
-    assert_eq!(line_text(&thinking_row(None, true)), "  ◇ Thought  ▾");
+    assert_eq!(thought(3_200), "  ✻ Thought for 3.2s  ▸");
+    assert_eq!(thought(65_000), "  ✻ Thought for 1m 05s  ▸");
+    assert_eq!(line_text(&thinking_row(None, true)), "  ✻ Thought  ▾");
 }
 
 #[test]

@@ -1,6 +1,6 @@
   ▌ Add a --json flag to the status command. Keep the table as the default output, and cover it with a test.
 
-  ◇ Thought for 3s  ▸
+  ✻ Thought for 3s  ▸
 
   ✓ Read    clients/cli/src/slash/status.rs                                                           112 lines · 12ms
   ✓ Search  "print_table" in clients/                                                                  4 matches · 8ms
@@ -25,8 +25,8 @@
 
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ ❯ also mention it in --help                                                                                          │
+├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ ‖ Manual   openai │ nemotron-3.5-lightning   ✻ Low   ♙ Agents                                   ctrl+o expand  ◑ 42% │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  enter queue for after this turn  ·  shift+enter new line  ·  ctrl+o expand  ·  shift+tab mode  ·  esc stop
-  ● Manual  ·  nemotron-3.5-lightning  ·  Effort: low  ·  Agents                                       ▰▰▰▰▰▰▰▰▰▰  42%
 
 

@@ -104,6 +104,10 @@ pub(crate) struct ComposerState {
     /// When a first `esc` on an idle input with text armed the clear the
     /// second one does (the esc ladder's last step, spec §6.2).
     pub(crate) esc_armed_at: Option<Instant>,
+    /// The hint row under the input has been shown its time (§9.2): a key was
+    /// typed into the composer, a message was sent or a session was loaded.
+    /// A new or cleared session starts with it unspent.
+    pub(crate) hints_spent: bool,
 }
 
 /// State that exists only while coordinating a model turn.
@@ -500,6 +504,7 @@ impl App {
                 fp_root,
                 closed_for: None,
                 esc_armed_at: None,
+                hints_spent: false,
             },
             turn: TurnState {
                 is_streaming: false,

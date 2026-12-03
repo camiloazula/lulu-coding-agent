@@ -832,12 +832,24 @@ fn the_approval_row_and_the_live_line_show_what_esc_does() {
 
 // ── the status line and the live line (design spec §9.3, §7) ──
 
+/// `cfg` with a key for the `openai` provider unless it sends to an address
+/// of its own, so the model's provider works whatever the machine's
+/// environment holds and the status row marks none (§9.3).
+pub(crate) fn with_openai_key(mut cfg: Config) -> Config {
+    let openai = agent::ProviderName::openai();
+    if cfg.provider_base_url(&openai).is_none() {
+        cfg.set_resolved_key(&openai, Some("sk-test".to_string().into()));
+    }
+    cfg
+}
+
 /// A session on a named model with 42% of its context used.
 fn status_app() -> crate::app::App {
+    let cfg = with_openai_key(crate::app::manual_test_config());
     let mut app = crate::app::App::new(
         Some("openai:nemotron-3.5-lightning".parse().unwrap()),
-        std::sync::Arc::new(crate::app::manual_test_config()),
-        std::sync::Arc::new(crate::app::manual_test_config()),
+        std::sync::Arc::new(cfg.clone()),
+        std::sync::Arc::new(cfg),
         None,
         Vec::new(),
     );
@@ -855,52 +867,81 @@ fn row_at(buffer: &Buffer, y: u16) -> String {
         .to_string()
 }
 
-fn last_row(buffer: &Buffer) -> String {
-    row_at(buffer, buffer.area.height - 1)
+/// The row of the status line: the last one inside the input box (§9.3),
+/// above its bottom border, which is the first one under the input's prompt.
+/// A sheet opens under the box, and a short terminal gives up the rule.
+fn status_y(buffer: &Buffer) -> u16 {
+    let prompt = (0..buffer.area.height)
+        .rev()
+        .find(|y| row_at(buffer, *y).starts_with("│ ❯"))
+        .unwrap_or(0);
+    (prompt..buffer.area.height)
+        .find(|y| row_at(buffer, *y).starts_with('╰'))
+        .map_or(buffer.area.height - 1, |bottom| bottom.saturating_sub(1))
 }
 
-/// The foreground of the first cell on the last row that shows `symbol`.
+/// The status line as text, the box's sides blank: the facts start in
+/// column 2 and the meter ends two columns before the edge, as on screen.
+fn status_row(buffer: &Buffer) -> String {
+    blank_sides(&row_at(buffer, status_y(buffer)))
+}
+
+/// A box row with its two side borders blanked and its end trimmed.
+fn blank_sides(row: &str) -> String {
+    let row = row
+        .strip_prefix('│')
+        .map_or(row.to_string(), |rest| format!(" {rest}"));
+    row.strip_suffix('│')
+        .map_or(row.clone(), |rest| format!("{rest} "))
+        .trim_end()
+        .to_string()
+}
+
+/// The foreground of the first cell on the status line that shows `symbol`.
 fn status_fg(buffer: &Buffer, symbol: &str) -> Option<Color> {
-    let y = buffer.area.height - 1;
+    let y = status_y(buffer);
     (0..buffer.area.width)
         .map(|x| &buffer[(x, y)])
         .find(|cell| cell.symbol() == symbol)
         .and_then(|cell| cell.style().fg)
 }
 
-/// At 120, 80 and 50 columns the status line is the live area's last row:
-/// the facts its tier keeps on the left, the meter ending two columns
-/// before the edge on the right.
+/// At 120, 80 and 50 columns the status line is the row under the rule in
+/// the input box: the facts its tier keeps on the left starting in column 2,
+/// the slot and the meter on the right, ending two columns before the edge.
 #[test]
 fn the_status_line_draws_each_width_tier() {
     let mut app = status_app();
-    let effort = app.reasoning_words();
-    let meter = "▰▰▰▰▰▰▰▰▰▰  42%";
-    for (width, facts) in [
+    let meter = "◑ 42%";
+    for (width, facts, slot) in [
         (
             120,
-            format!("  ● Manual  ·  nemotron-3.5-lightning  ·  {effort}  ·  Agents"),
+            "‖ Manual   openai │ nemotron-3.5-lightning   ✻ Low   ♙ Agents",
+            "? keys  ",
         ),
         (
             80,
-            format!("  ● Manual  ·  nemotron-3.5-lightning  ·  {effort}"),
+            "‖ Manual   openai │ nemotron-3.5-lightning   ✻ Low",
+            "? keys  ",
         ),
-        (50, "  ● Manual  ·  nemotron".to_string()),
+        (50, "‖ Manual   nemotron", ""),
     ] {
-        let status = last_row(&live_area_buffer(&mut app, width));
-        let gap = usize::from(width) - 2 - facts.chars().count() - meter.chars().count();
+        let status = status_row(&live_area_buffer(&mut app, width));
+        let right = format!("{slot}{meter}");
+        let gap = usize::from(width) - 4 - facts.chars().count() - right.chars().count();
         assert_eq!(
             status,
-            format!("{facts}{}{meter}", " ".repeat(gap)),
+            format!("  {facts}{}{right}", " ".repeat(gap)),
             "at {width}"
         );
     }
 }
 
-/// With a sheet, the palette, the file picker or a question open, the
-/// status line is still the last row, under whatever is open.
+/// With a sheet, the palette, the file picker or a question open, the status
+/// line is still in the input box, and what is open is under the box (or
+/// over it, for a question).
 #[test]
-fn the_status_line_stays_under_a_sheet_palette_picker_or_question() {
+fn the_status_line_stays_in_the_box_with_a_sheet_palette_picker_or_question() {
     type Open = fn(&mut crate::app::App);
     let openings: [(&str, &str, Open); 5] = [
         ("sheet", "esc close", |app| {
@@ -946,19 +987,32 @@ fn the_status_line_stays_under_a_sheet_palette_picker_or_question() {
             let buffer = live_area_buffer(&mut app, width);
             let text = rows(&buffer).join("\n");
             assert!(text.contains(shows), "{what} at {width}: {text}");
-            let status = last_row(&buffer);
+            let status = status_row(&buffer);
             assert!(
-                status.starts_with("  ● Manual  ·  nemotron") && status.ends_with("42%"),
+                status.starts_with("  ‖ Manual   ") && status.ends_with("42%"),
+                "{what} at {width}: {text}"
+            );
+            // Whatever has the keyboard carries its own keys: the slot is
+            // empty.
+            assert!(!status.contains("keys"), "{what} at {width}: {text}");
+            let y = status_y(&buffer);
+            assert!(
+                row_at(&buffer, y - 1).starts_with('├'),
+                "{what} at {width}: {text}"
+            );
+            assert!(
+                row_at(&buffer, y + 1).starts_with('╰'),
                 "{what} at {width}: {text}"
             );
             if what == "sheet" {
-                // The sheet's hint row, then its bottom border, then the status line.
-                let hints = row_at(&buffer, buffer.area.height - 3);
+                // The box ends, and the sheet's own rows follow it: its
+                // hint row, then its bottom border, the last row.
+                let hints = row_at(&buffer, buffer.area.height - 2);
                 assert!(
                     inside(&hints).trim_end().ends_with(shows),
                     "{what} at {width}: {text}"
                 );
-                let border = row_at(&buffer, buffer.area.height - 2);
+                let border = row_at(&buffer, buffer.area.height - 1);
                 assert!(border.starts_with('╰'), "{what} at {width}: {text}");
             }
         }
@@ -975,14 +1029,14 @@ fn a_short_terminal_keeps_the_status_line_under_a_sheet() {
     ));
     let rows = draw_sized(80, 6, |frame, _| crate::tui::render(&mut app, frame));
     assert!(
-        rows.last().is_some_and(|row| row.starts_with("  ● Manual")),
+        rows.iter().any(|row| row.starts_with("│ ‖ Manual")),
         "{rows:#?}"
     );
     assert!(rows.iter().any(|row| row.starts_with("│ ❯")), "{rows:#?}");
 }
 
-/// One row short on an idle input, the hint row gives up its row: the
-/// input box and the status line stay whole.
+/// One row short on a new session's input, the hint row gives up its row:
+/// the input box, its rule and its status line stay whole.
 #[test]
 fn a_short_terminal_drops_the_hint_row_before_the_input_or_status_line() {
     let mut app = status_app();
@@ -994,21 +1048,49 @@ fn a_short_terminal_drops_the_hint_row_before_the_input_or_status_line() {
     let height = live_area_height(&mut app, 80) - 1;
     let rows = draw_sized(80, height, |frame, _| crate::tui::render(&mut app, frame));
     assert!(
-        rows.last().is_some_and(|row| row.starts_with("  ● Manual")),
-        "{rows:#?}"
-    );
-    assert!(
         !rows.iter().any(|row| row.contains("shift+tab mode")),
         "{rows:#?}"
     );
     let top = rows.iter().position(|row| row.starts_with('╭')).unwrap();
     assert!(rows[top + 1].starts_with("│ ❯"), "{rows:#?}");
-    assert!(rows[top + 2].starts_with('╰'), "{rows:#?}");
-    assert_eq!(top + 3, rows.len() - 1, "{rows:#?}");
+    assert!(rows[top + 2].starts_with('├'), "{rows:#?}");
+    assert!(rows[top + 3].starts_with("│ ‖ Manual"), "{rows:#?}");
+    assert!(rows[top + 4].starts_with('╰'), "{rows:#?}");
+    assert_eq!(top + 5, rows.len(), "{rows:#?}");
+}
+
+/// Once a key is typed, the hint row is gone for the session and the box is
+/// the whole of the input's chrome: its text, a rule, its status line.
+#[test]
+fn the_hint_row_goes_with_the_first_key_typed() {
+    let mut app = status_app();
+    let before = draw_live_area(&mut app, 120);
+    assert!(
+        before.iter().any(|row| row.contains("shift+tab mode")),
+        "{before:#?}"
+    );
+    press_char(&mut app, 'h');
+    let after = draw_live_area(&mut app, 120);
+    assert!(
+        !after.iter().any(|row| row.contains("shift+tab mode")),
+        "{after:#?}"
+    );
+    assert_eq!(
+        after.last().map(|row| row.chars().next()),
+        Some(Some('╰')),
+        "the box is the last row: {after:#?}"
+    );
+}
+
+fn press_char(app: &mut crate::app::App, ch: char) {
+    crate::events::keys::handle_key(
+        app,
+        crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char(ch)),
+    );
 }
 
 /// The status line's mode is its glyph and its word, every cell of both in
-/// the mode's own token (`● Manual`, `◆ Auto`, `▲ Bypass`), at 120, 80 and
+/// the mode's own token (`‖ Manual`, `ϟ Auto`, `» Bypass`), at 120, 80 and
 /// 50 columns; the meter turns `warn` at 80%: in dark and light.
 #[test]
 fn each_mode_draws_in_its_own_token_and_a_full_context_shows_warn() {
@@ -1020,27 +1102,27 @@ fn each_mode_draws_in_its_own_token_and_a_full_context_shows_warn() {
             let mut app = status_app();
             app.session_id = Some("s-1".to_string());
             for (mode, glyph, token) in [
-                ("Manual", "●", theme.mode_manual),
-                ("Auto", "◆", theme.mode_auto),
-                ("Bypass", "▲", theme.mode_bypass),
+                ("Manual", "‖", theme.mode_manual),
+                ("Auto", "ϟ", theme.mode_auto),
+                ("Bypass", "»", theme.mode_bypass),
             ] {
                 app.session_setting_changed("s-1", "mode", mode);
                 for width in [120, 80, 50] {
                     let buffer = live_area_buffer(&mut app, width);
-                    let row = last_row(&buffer);
-                    assert!(row.starts_with(&format!("  {glyph} {mode}  ·  ")), "{row}");
-                    let y = buffer.area.height - 1;
+                    let row = status_row(&buffer);
+                    assert!(row.starts_with(&format!("  {glyph} {mode}   ")), "{row}");
+                    let y = status_y(&buffer);
                     for x in 2..4 + u16::try_from(mode.len()).unwrap() {
                         assert_eq!(buffer[(x, y)].fg, token, "{mode} at {width}, column {x}");
                     }
                 }
             }
             let buffer = live_area_buffer(&mut app, 120);
-            assert_eq!(status_fg(&buffer, "▰"), Some(theme.accent));
+            assert_eq!(status_fg(&buffer, "◑"), Some(theme.accent));
             app.turn.context_used_tokens = 80_000;
             let buffer = live_area_buffer(&mut app, 120);
-            assert!(last_row(&buffer).ends_with("▰▰▰▰▰▰▰▰▰▰  80%"));
-            assert_eq!(status_fg(&buffer, "▰"), Some(theme.warn));
+            assert!(status_row(&buffer).ends_with("◕ 80%"));
+            assert_eq!(status_fg(&buffer, "◕"), Some(theme.warn));
         });
     }
 }
@@ -1058,12 +1140,12 @@ fn without_colour_each_mode_keeps_its_own_glyph() {
             for mode in ["manual", "auto", "bypass"] {
                 app.session_setting_changed("s-1", "mode", mode);
                 let buffer = live_area_buffer(&mut app, width);
-                let y = buffer.area.height - 1;
+                let y = status_y(&buffer);
                 let icon = &buffer[(2, y)];
                 assert_eq!(icon.fg, Color::Reset, "{mode} at {width}");
                 glyphs.push(icon.symbol().to_string());
             }
-            assert_eq!(glyphs, ["●", "◆", "▲"], "at {width}");
+            assert_eq!(glyphs, ["‖", "ϟ", "»"], "at {width}");
         }
     });
 }
@@ -1097,7 +1179,7 @@ fn the_live_line_shows_time_tokens_and_the_stop_key() {
             .style()
             .add_modifier
             .contains(ratatui::style::Modifier::BOLD));
-        assert!(last_row(&buffer).starts_with("  ● Manual"));
+        assert!(status_row(&buffer).starts_with("  ‖ Manual"));
     }
 }
 
@@ -1165,12 +1247,15 @@ fn the_light_crosses_the_word_and_stops_while_you_are_asked() {
 
 /// Put `text` in the input with the caret at its end, as typing it would.
 fn set_input(app: &mut crate::app::App, text: &str) {
+    // Typed text: a new session's hint row has gone (§9.2).
+    app.spend_hint_row();
     app.composer.input_buf = text.to_string();
     app.composer.cursor_pos = text.chars().count();
 }
 
-/// The row of the input box's top border, and the box's rows down to its
-/// bottom border.
+/// The row of the input box's top border, and the box's rows: the border,
+/// the text rows, and the bottom border. The rule and the status line
+/// between the text and the bottom border are left out (`status_row`).
 fn input_box(buffer: &Buffer) -> (u16, Vec<String>) {
     let height = buffer.area.height;
     let top = (0..height)
@@ -1179,7 +1264,12 @@ fn input_box(buffer: &Buffer) -> (u16, Vec<String>) {
     let bottom = (top..height)
         .find(|y| row_at(buffer, *y).starts_with('╰'))
         .unwrap_or_else(|| panic!("no bottom border: {:#?}", rows(buffer)));
-    (top, (top..=bottom).map(|y| row_at(buffer, y)).collect())
+    let text_end = (top..bottom)
+        .find(|y| row_at(buffer, *y).starts_with('├'))
+        .unwrap_or(bottom);
+    let mut box_rows: Vec<String> = (top..text_end).map(|y| row_at(buffer, y)).collect();
+    box_rows.push(row_at(buffer, bottom));
+    (top, box_rows)
 }
 
 /// A text row of a box `width` wide: the border, one column of padding,
@@ -1212,7 +1302,8 @@ fn position(x: u16, y: u16) -> ratatui::layout::Position {
 
 /// Empty and idle, in dark and light: a rounded box in `hint` (the input
 /// has the keyboard), the prompt in `accent`, the caret in the cell before
-/// the placeholder, then the input's hint row and the status line.
+/// the placeholder, then a rule and the status line inside the box, and under
+/// it a new session's hint row.
 #[test]
 fn the_empty_input_is_a_rounded_box_with_its_placeholder() {
     for theme in [
@@ -1232,18 +1323,27 @@ fn the_empty_input_is_a_rounded_box_with_its_placeholder() {
                 ]
             );
             assert_eq!(style_at(&buffer, 0, top).fg, Some(theme.hint));
-            assert_eq!(style_at(&buffer, 79, top + 2).fg, Some(theme.hint));
+            assert_eq!(style_at(&buffer, 79, top + 4).fg, Some(theme.hint));
             assert_eq!(style_at(&buffer, 2, top + 1).fg, Some(theme.accent));
             assert_eq!(style_at(&buffer, 5, top + 1).fg, Some(theme.hint));
             assert_eq!(cursor, Some(position(4, top + 1)));
+            // The rule is the box's own, in its border colour, and joins its
+            // sides; the status line sits under it.
+            assert_eq!(row_at(&buffer, top + 2), border(80, '├', '┤'));
+            for x in [0, 40, 79] {
+                assert_eq!(style_at(&buffer, x, top + 2).fg, Some(theme.hint), "{x}");
+            }
+            assert_eq!(status_y(&buffer), top + 3);
+            assert_eq!(row_at(&buffer, top + 4), border(80, '╰', '╯'));
             assert_eq!(
-                row_at(&buffer, top + 3),
+                row_at(&buffer, top + 5),
                 "  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  shift+tab mode"
             );
-            assert_eq!(top + 4, buffer.area.height - 1, "the status line follows");
+            assert_eq!(top + 5, buffer.area.height - 1, "the hint row is last");
 
-            // A sheet takes the keyboard: the box goes to `line`, and the
-            // sheet carries its own keys row instead of the input's.
+            // A sheet takes the keyboard: the box, its rule included, goes
+            // to `line`, and the sheet carries its own keys row instead of
+            // the input's.
             app.panel = super::ActivePanel::settings(super::PermissionsSheet::new(
                 capability_permission::Mode::Manual,
             ));
@@ -1251,15 +1351,18 @@ fn the_empty_input_is_a_rounded_box_with_its_placeholder() {
             let (top, rows) = input_box(&buffer);
             assert_eq!(rows[1], boxed("❯", 80));
             assert_eq!(style_at(&buffer, 0, top).fg, Some(theme.line));
+            for x in [0, 40, 79] {
+                assert_eq!(style_at(&buffer, x, top + 2).fg, Some(theme.line), "{x}");
+            }
             assert_eq!(style_at(&buffer, 2, top + 1).fg, Some(theme.hint));
-            assert!(!row_at(&buffer, top + 3).contains("shift+tab mode"));
+            assert!(!row_at(&buffer, top + 5).contains("shift+tab mode"));
         });
     }
 }
 
 /// Typing: the text in `text`, a known `/command` at the start in accent
 /// bold, an `@path` in `tag_path`, the caret after the last character, and
-/// the hint row says what the keys do with text typed.
+/// no hint row under the box or slot on the status line: typing says nothing.
 #[test]
 fn typing_shows_a_known_command_and_an_at_path_in_their_colours() {
     let theme = crate::theme::theme();
@@ -1284,10 +1387,8 @@ fn typing_shows_a_known_command_and_an_at_path_in_their_colours() {
     }
     assert_eq!(look(&buffer, 26, y), text, "now");
     assert_eq!(cursor, Some(position(4 + 25, y)));
-    assert_eq!(
-        row_at(&buffer, top + 3),
-        "  enter send  ·  shift+enter new line  ·  esc esc/ctrl+c clear"
-    );
+    assert_eq!(top + 4, buffer.area.height - 1, "the box is the last row");
+    assert!(!status_row(&buffer).contains("keys"), "no slot");
 
     // A command that is not known yet, and an address, stay plain.
     set_input(&mut app, "/mod mail a@b.c");
@@ -1356,7 +1457,10 @@ fn a_question_disables_the_input() {
                 assert_eq!(style_at(&buffer, x, top + 1).fg, Some(theme.hint));
             }
             assert_eq!(cursor, None);
-            assert_eq!(top + 3, buffer.area.height - 1, "the status line follows");
+            // The rule and the status line are in the box, in `line` too.
+            assert_eq!(style_at(&buffer, 0, top + 2).fg, Some(theme.line));
+            assert_eq!(status_y(&buffer), top + 3);
+            assert_eq!(top + 4, buffer.area.height - 1, "the box is the last row");
 
             set_input(&mut app, "/model later");
             let (buffer, _) = live_area(&mut app, 80);
@@ -1367,7 +1471,7 @@ fn a_question_disables_the_input() {
     }
 }
 
-/// While a turn runs, `enter` queues: the hint row says so, the text leaves
+/// While a turn runs, `enter` queues (the keys sheet says so), the text leaves
 /// the input for a `↳ <text>` row above the box (§5, §7: no `queued:`), and
 /// the input is ready for the next message. Past five, `… N more` in hint.
 #[test]
@@ -1378,11 +1482,7 @@ fn a_message_sent_during_a_turn_is_queued_above_the_input() {
     set_input(&mut app, "also mention it in --help");
     let (buffer, _) = live_area(&mut app, 100);
     let (top, _) = input_box(&buffer);
-    assert!(
-        row_at(&buffer, top + 3).starts_with("  enter queue for after this turn  ·  "),
-        "{:#?}",
-        rows(&buffer)
-    );
+    assert_eq!(top + 4, buffer.area.height - 1, "no hint row under the box");
 
     // `enter` hands the text over; the run loop parks it while the turn runs.
     let crate::events::keys::KeyAction::Submit(text) =
@@ -1401,7 +1501,7 @@ fn a_message_sent_during_a_turn_is_queued_above_the_input() {
     assert_eq!(row_at(&buffer, top - 2), "  ↳ also mention it in --help");
     assert_eq!(rows[1], boxed("❯  Ask Lulu anything", 100));
     assert_eq!(cursor, Some(position(4, top + 1)));
-    assert!(row_at(&buffer, top + 3).ends_with("esc stop"));
+    assert_eq!(top + 4, buffer.area.height - 1, "the box is the last row");
     // The glyph and the text are `hint`.
     let hint = crate::theme::theme().hint;
     assert_eq!(buffer[(2, top - 2)].fg, hint);

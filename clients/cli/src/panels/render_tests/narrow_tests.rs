@@ -20,9 +20,9 @@ use crate::turn::{ToolStatus, TurnBlock};
 /// 60×20 and 50×16 (one per width tier below the full one).
 const SIZES: [(u16, u16); 3] = [(80, 24), (60, 20), (50, 16)];
 
-/// The status line of [`status_app`] at every tier: its facts, then the
-/// meter and its figure.
-const METER: &str = "▰▰▰▰▰▰▰▰▰▰  42%";
+/// The meter of [`status_app`]'s status line at every tier: the ring of its
+/// share, and its figure.
+const METER: &str = "◑ 42%";
 
 /// The live area as a terminal shows it: its rows (trailing blanks dropped)
 /// and where it leaves the cursor.
@@ -52,15 +52,30 @@ impl Live {
         &self.rows[usize::from(cursor.y)]
     }
 
+    /// The status line, the last row inside the input box (§9.3), the box's
+    /// sides blank.
+    fn status(&self) -> String {
+        let prompt = self
+            .rows
+            .iter()
+            .rposition(|row| row.starts_with("│ ❯"))
+            .unwrap_or(0);
+        let bottom = self.rows[prompt..]
+            .iter()
+            .position(|row| row.starts_with('╰'))
+            .map_or(self.rows.len(), |at| prompt + at);
+        blank_sides(&self.rows[bottom.saturating_sub(1)])
+    }
+
     /// The open sheet's rows, its borders included: from the last box that
-    /// opens to the row above the status line.
+    /// opens, under the input box, to the last row.
     fn sheet(&self) -> &[String] {
         let top = self
             .rows
             .iter()
             .rposition(|row| row.starts_with('╭'))
             .unwrap_or_else(|| panic!("no sheet: {:#?}", self.rows));
-        &self.rows[top..self.rows.len() - 1]
+        &self.rows[top..]
     }
 }
 
@@ -84,19 +99,19 @@ fn on_terminal(app: &mut crate::app::App, width: u16, height: u16) -> Live {
 }
 
 /// Nothing is cut off: the live area fits the screen, its last row is the
-/// whole status line (the meter ending two cells before the edge), every
-/// box that opens closes, every box row reaches its right border, and the
+/// whole box and its status line inside it (the meter ending two cells
+/// before the edge), every box that opens closes, every box row reaches its right border, and the
 /// cursor, when shown, is on screen.
 fn assert_whole(live: &Live, width: u16, height: u16, what: &str) {
     let rows = &live.rows;
     assert!(rows.len() <= usize::from(height), "{what}: {rows:#?}");
-    let status = rows.last().map(String::as_str).unwrap_or_default();
+    let status = live.status();
     assert!(
-        status.starts_with("  ● Manual") && status.ends_with(METER),
+        status.starts_with("  ‖ Manual") && status.ends_with(METER),
         "{what}: {rows:#?}"
     );
     assert_eq!(
-        crate::ui_text::display_width(status),
+        crate::ui_text::display_width(&status),
         usize::from(width) - 2,
         "{what}: {rows:#?}"
     );
@@ -163,8 +178,9 @@ fn step(name: &str, args: serde_json::Value, data: serde_json::Value, ms: u64) -
 }
 
 /// The main screen, idle and working, at each size: the input box whole with
-/// the cursor after its prompt, the hint row keeping its first and last keys,
-/// the narrow mockup's running step and live line, the status line last.
+/// the cursor after its prompt, a new session's hint row keeping its first
+/// and last keys,
+/// the narrow mockup's running step and live line, the status line in the box.
 #[test]
 fn the_main_screen_is_whole_at_each_size() {
     for (width, height) in SIZES {
@@ -173,7 +189,7 @@ fn the_main_screen_is_whole_at_each_size() {
         assert_whole(&live, width, height, "idle");
         assert!(live.cursor_row().starts_with("│ ❯"), "{:#?}", live.rows);
         assert_eq!(live.cursor.map(|cursor| cursor.x), Some(4));
-        let hints = &live.rows[live.rows.len() - 2];
+        let hints = &live.rows[live.rows.len() - 1];
         assert!(
             hints.starts_with("  / commands") && hints.ends_with("shift+tab mode"),
             "{width}: {hints}"
@@ -195,7 +211,7 @@ fn the_main_screen_is_whole_at_each_size() {
         assert_eq!(live.rows[at + 1], "", "one blank row between blocks");
         assert_eq!(live.rows[at + 2], "  ⠋ Running  14s · esc stop");
         assert!(live.cursor_row().starts_with("│ ❯"), "{:#?}", live.rows);
-        let hints = &live.rows[live.rows.len() - 2];
+        let hints = &live.rows[live.rows.len() - 1];
         assert!(
             hints.starts_with("  / commands") && hints.ends_with("esc stop"),
             "{width}: {hints}"

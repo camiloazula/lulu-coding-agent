@@ -7,7 +7,7 @@
 //!        …
 //!   ──────────────────────────────────────────────────────────────────────
 //!   ↑↓ scroll  ·  ←→ previous or next step  ·  / search  ·  y copy  ·  esc …
-//! ● Manual  ·  nemotron-3.5-lightning  ·  effort low            ▰▰▰  28%
+//!   ‖ Manual   openai │ nemotron-3.5-lightning   ✻ Low   ♙ Agents          ◔ 28%
 //! ```
 //!
 //! The title row is the step's row with its place among the steps on the

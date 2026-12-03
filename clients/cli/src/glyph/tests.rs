@@ -10,7 +10,9 @@ fn each_glyph_has_its_symbol_and_one_meaning() {
     let table = [
         (Glyph::Prompt, "❯", "the input prompt", Accent),
         (Glyph::YourMessage, "▌", "your message", Accent),
-        (Glyph::Reasoning, "◇", "the model's reasoning", Hint),
+        (Glyph::Reasoning, "✻", "the model's reasoning", Hint),
+        (Glyph::Profile, "♙", "the profile", Hint),
+        (Glyph::Faulty, "!", "a provider that does not work", Err),
         (Glyph::Done, "✓", "a step done", Ok),
         (Glyph::StepRunning, "⊙", "a step running", Accent),
         (Glyph::Failed, "✗", "failed", Err),
@@ -30,15 +32,19 @@ fn each_glyph_has_its_symbol_and_one_meaning() {
         (Glyph::Unfolded, "▾", "unfolded", Hint),
         (Glyph::Output, "└", "a step's output", Hint),
         (Glyph::Queued, "↳", "a queued message", Hint),
-        (Glyph::Meter, "▰", "a context meter cell", Accent),
+        (Glyph::MeterEmpty, "○", "the meter, nothing used", Accent),
+        (Glyph::MeterQuarter, "◔", "the meter, up to 37%", Accent),
+        (Glyph::MeterHalf, "◑", "the meter, 38% to 62%", Accent),
         (
-            Glyph::ModeManual,
-            "●",
-            "permission mode default",
-            ModeManual,
+            Glyph::MeterThreeQuarters,
+            "◕",
+            "the meter, 63% to 87%",
+            Accent,
         ),
-        (Glyph::ModeAuto, "◆", "permission mode auto", ModeAuto),
-        (Glyph::ModeBypass, "▲", "permission mode bypass", ModeBypass),
+        (Glyph::MeterFull, "●", "the meter, 88% and more", Accent),
+        (Glyph::ModeManual, "‖", "permission mode manual", ModeManual),
+        (Glyph::ModeAuto, "ϟ", "permission mode auto", ModeAuto),
+        (Glyph::ModeBypass, "»", "permission mode bypass", ModeBypass),
     ];
     assert_eq!(table.len(), Glyph::ALL.len(), "every glyph is pinned");
     for (glyph, symbol, meaning, token) in table {
@@ -58,12 +64,12 @@ fn each_glyph_has_its_symbol_and_one_meaning() {
 }
 
 /// The symbols two variants may share (spec §5), each pair always drawn
-/// beside words that tell it apart: the default mode's `●` is the chosen
-/// mode, and `▲` asks for attention, whether a turn stopped before
-/// finishing or the mode runs no checks. No other symbol is shared.
+/// beside what tells it apart: the meter's empty and full rings are the
+/// unchosen and the chosen option's, and sit beside their figure. No other
+/// symbol is shared.
 const SHARED: [(Glyph, Glyph); 2] = [
-    (Glyph::Chosen, Glyph::ModeManual),
-    (Glyph::Incomplete, Glyph::ModeBypass),
+    (Glyph::Unchosen, Glyph::MeterEmpty),
+    (Glyph::Chosen, Glyph::MeterFull),
 ];
 
 /// One glyph, one meaning: no two meanings share a symbol, bar the
@@ -97,6 +103,25 @@ fn the_helpers_pick_the_glyph_for_the_state() {
     assert_eq!(Glyph::spinner(SPINNER.len() + 2), "⠹");
 }
 
+/// The meter's ring by the used share (§9.3): empty at 0%, a quarter up to
+/// 37%, a half to 62%, three quarters to 87%, full from 88%.
+#[test]
+fn the_meter_fills_with_the_used_share() {
+    for (percent, glyph) in [
+        (0, Glyph::MeterEmpty),
+        (1, Glyph::MeterQuarter),
+        (37, Glyph::MeterQuarter),
+        (38, Glyph::MeterHalf),
+        (62, Glyph::MeterHalf),
+        (63, Glyph::MeterThreeQuarters),
+        (87, Glyph::MeterThreeQuarters),
+        (88, Glyph::MeterFull),
+        (100, Glyph::MeterFull),
+    ] {
+        assert_eq!(Glyph::meter(percent), glyph, "{percent}%");
+    }
+}
+
 /// Each permission mode has its own glyph and token, and shows as the
 /// glyph and its word, both in that token: in dark and light, and under
 /// `NO_COLOR` the three glyphs still differ.
@@ -107,9 +132,9 @@ fn each_mode_has_its_glyph_and_token() {
 
     use crate::theme::{with_theme, Depth, Mode as Background, Theme};
     let table = [
-        (Mode::Manual, Glyph::ModeManual, "●", Token::ModeManual),
-        (Mode::Auto, Glyph::ModeAuto, "◆", Token::ModeAuto),
-        (Mode::Bypass, Glyph::ModeBypass, "▲", Token::ModeBypass),
+        (Mode::Manual, Glyph::ModeManual, "‖", Token::ModeManual),
+        (Mode::Auto, Glyph::ModeAuto, "ϟ", Token::ModeAuto),
+        (Mode::Bypass, Glyph::ModeBypass, "»", Token::ModeBypass),
     ];
     for background in [Background::Dark, Background::Light] {
         for depth in [Depth::TrueColor, Depth::Ansi256, Depth::None] {
@@ -154,10 +179,11 @@ pub(crate) fn source_root() -> PathBuf {
 pub(crate) use crate::source_scan::{production_lines, rust_files};
 
 /// A status glyph written as a literal: any vocabulary symbol, spinner frame
-/// or retired symbol. `→` and `└` are also an arrow key's name and a table
-/// corner, so for those only a string opening with the marker counts.
+/// or retired symbol. `→`, `└` and `!` are also an arrow key's name, a table
+/// corner and a macro's bang, so for those only a string opening with the
+/// marker counts.
 fn status_literal(code: &str) -> Option<String> {
-    let dual = [Glyph::Notice, Glyph::Output];
+    let dual = [Glyph::Notice, Glyph::Output, Glyph::Faulty];
     let mut symbols: Vec<char> = Glyph::ALL
         .iter()
         .filter(|glyph| !dual.contains(glyph))
@@ -238,6 +264,9 @@ fn the_queued_glyph_is_a_status_literal_and_seven_symbols_are_retired() {
         Some("↳")
     );
     assert_eq!(status_literal("let row = Glyph::Queued.span();"), None);
+    // `!` is every macro's bang: only a string opening with it counts.
+    assert_eq!(status_literal("let a = format!(\"{b}\");"), None);
+    assert_eq!(status_literal("let a = \"! x\";").as_deref(), Some("\"! "));
     assert_eq!(RETIRED.len(), 7);
     assert!(RETIRED.contains(&'⌕'));
 }
