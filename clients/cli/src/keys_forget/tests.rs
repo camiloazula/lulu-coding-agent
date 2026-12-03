@@ -485,7 +485,7 @@ fn an_unrecognised_keyring_setting_is_refused() {
 /// with nothing named the secrets the keyring lists go with the providers.
 #[test]
 fn a_server_secret_is_forgotten_by_its_account_or_with_the_rest() {
-    let server = "mcp:lulu-tavily/tavily:TAVILY_API_KEY";
+    let server = "mcp:lulu-tavily/lulu-tavily:TAVILY_API_KEY";
     let other = "mcp:github:GITHUB_TOKEN";
     let store = store_with(&["anthropic"]);
     for account in [server, other] {

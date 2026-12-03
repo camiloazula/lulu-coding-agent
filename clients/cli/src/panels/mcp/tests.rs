@@ -210,12 +210,12 @@ fn an_unset_bearer_token_env_var_is_the_servers_error() {
 
 /// A value that must never show anywhere on the sheet.
 const KEY_VALUE: &str = "tvly-0123456789abcdef-THE-KEY";
-const ACCOUNT: &str = "mcp:lulu-tavily/tavily:TAVILY_API_KEY";
+const ACCOUNT: &str = "mcp:lulu-tavily/lulu-tavily:TAVILY_API_KEY";
 
 fn tavily_secrets() -> ServerSecrets {
     ServerSecrets::of_plugin(
         "lulu-tavily",
-        "tavily",
+        "lulu-tavily",
         [agent::capabilities_core::SecretFromStore {
             env: "TAVILY_API_KEY".to_string(),
             label: "Tavily API key".to_string(),
@@ -290,11 +290,13 @@ fn a_plugin_server_is_listed_and_its_form_is_its_key_row() {
     let ids: Vec<&str> = sheet.sheet().rows().iter().map(|r| r.id.as_str()).collect();
     assert_eq!(
         &ids[..2],
-        ["server:mine", "server:lulu-tavily/tavily"],
+        ["server:mine", "server:lulu-tavily/lulu-tavily"],
         "configured first, then plugins'"
     );
     let (mut session, mut global) = (Arc::new(cfg.clone()), Arc::new(cfg));
-    sheet.sheet_mut().set_focus("server:lulu-tavily/tavily");
+    sheet
+        .sheet_mut()
+        .set_focus("server:lulu-tavily/lulu-tavily");
     key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
     let rows = sheet.sheet().rows();
     assert_eq!(rows.len(), 1, "{rows:#?}");
@@ -319,7 +321,9 @@ async fn a_key_row_saves_clears_and_leaves_on_esc() {
     let cfg = keyed_config();
     let (mut sheet, book, store) = keyed_sheet(&cfg);
     let (mut session, mut global) = (Arc::new(cfg.clone()), Arc::new(cfg));
-    sheet.sheet_mut().set_focus("server:lulu-tavily/tavily");
+    sheet
+        .sheet_mut()
+        .set_focus("server:lulu-tavily/lulu-tavily");
     key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
     let row_id = format!("key:{ACCOUNT}");
 

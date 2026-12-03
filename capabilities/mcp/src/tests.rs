@@ -277,6 +277,47 @@ capabilities:
     assert!(matches!(parsed["docs"], ServerConfig::Http { .. }));
 }
 
+/// A server in a log line or a failed assertion says its names, not the token,
+/// header value or `env` value a person gave it.
+#[test]
+fn a_servers_debug_never_prints_a_token_a_header_value_or_an_env_value() {
+    let cfg: config::Config = serde_yaml::from_str(
+        r"
+capabilities:
+  mcp:
+    configurations:
+      servers:
+        gateway:
+          transport: http
+          url: http://127.0.0.1:7341
+          bearer_token: tok-SECRET-1
+          headers:
+            X-Api-Key: hdr-SECRET-2
+        local:
+          transport: stdio
+          command: serve
+          env:
+            API_KEY: env-SECRET-3
+",
+    )
+    .unwrap();
+    let parsed = parse_server_configs(&cfg);
+    let shown = format!("{:?} {:#?}", parsed["gateway"], parsed["local"]);
+    for secret in ["tok-SECRET-1", "hdr-SECRET-2", "env-SECRET-3"] {
+        assert!(!shown.contains(secret), "{secret} in {shown}");
+    }
+    for kept in [
+        "Http",
+        "Stdio",
+        "X-Api-Key",
+        "API_KEY",
+        "[redacted]",
+        "serve",
+    ] {
+        assert!(shown.contains(kept), "{kept} missing from {shown}");
+    }
+}
+
 #[test]
 fn an_http_server_takes_a_bearer_token_value() {
     let cfg: config::Config = serde_yaml::from_str(

@@ -22,7 +22,7 @@ fn secret(env: &str, label: &str, url: Option<&str>, optional: bool) -> SecretFr
 fn plugin_server() -> ServerSecrets {
     ServerSecrets::of_plugin(
         "lulu-tavily",
-        "tavily",
+        "lulu-tavily",
         [secret(
             "TAVILY_API_KEY",
             "Tavily API key",
@@ -51,10 +51,10 @@ fn a_declared_secret_is_one_row_with_its_label_hint_and_note() {
     let rows = key_rows(&[plugin_server()], &book);
     assert_eq!(rows.len(), 1);
     let row = &rows[0];
-    assert_eq!(row.server, "lulu-tavily/tavily");
+    assert_eq!(row.server, "lulu-tavily/lulu-tavily");
     assert_eq!(row.plugin.as_deref(), Some("lulu-tavily"));
-    assert_eq!(row.account, "mcp:lulu-tavily/tavily:TAVILY_API_KEY");
-    assert_eq!(row.id(), "key:mcp:lulu-tavily/tavily:TAVILY_API_KEY");
+    assert_eq!(row.account, "mcp:lulu-tavily/lulu-tavily:TAVILY_API_KEY");
+    assert_eq!(row.id(), "key:mcp:lulu-tavily/lulu-tavily:TAVILY_API_KEY");
     assert_eq!(row.label(), "Tavily API key");
     assert_eq!(row.hint().as_deref(), Some("Get a key at app.tavily.com"));
     assert_eq!(row.value_text(), "key missing: Tavily API key");
@@ -82,7 +82,7 @@ fn an_optional_secret_says_so_and_never_blocks_a_call() {
     let (book, _) = book();
     let server = ServerSecrets::of_plugin(
         "lulu-tavily",
-        "tavily",
+        "lulu-tavily",
         [secret("TAVILY_API_KEY", "Tavily API key", None, true)],
     )
     .unwrap();

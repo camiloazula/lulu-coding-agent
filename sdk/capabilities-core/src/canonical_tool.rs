@@ -320,7 +320,7 @@ pub const MAX_ALIAS_NAME: usize = 64;
 pub struct ToolAliasDeclaration {
     /// The name of a server in the plugin's `mcp.json`.
     pub server: String,
-    /// The name of the tool that server lists, such as `tavily_search`.
+    /// The name of the tool that server lists, such as `search`.
     pub tool: String,
     /// The canonical arguments, each mapped to the name the server's tool
     /// gives it: `{ "query": "query", "max_results": "numResults" }`. Every

@@ -35,7 +35,12 @@ fn default_tool_timeout_secs() -> u64 {
 /// can set. What only a plugin's server has (its plugin, folders, egress proxy,
 /// aliases) is not here: the capability adds it for a plugin's server and
 /// leaves it empty for this one.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+///
+/// `Debug` hides the values a person puts in an entry's own fields: a bearer
+/// token, a header's value and an `env` value show as `[redacted]`, with the
+/// names kept. A token placed in `args` or in a URL's query is not hidden: it
+/// is part of the text those fields hold.
+#[derive(Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case", tag = "transport")]
 #[allow(
     clippy::large_enum_variant,
@@ -87,6 +92,67 @@ pub enum McpUserServer {
         #[serde(default = "default_tool_timeout_secs")]
         tool_timeout_secs: u64,
     },
+}
+
+/// A map of names to values shown with its names and no values, for the
+/// `Debug` of a server's `env` and `headers`.
+pub struct KeysOnly<'a>(pub &'a BTreeMap<String, String>);
+
+impl std::fmt::Debug for KeysOnly<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_map()
+            .entries(self.0.keys().map(|key| (key, "[redacted]")))
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for McpUserServer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Stdio {
+                command,
+                args,
+                env,
+                env_from,
+                secrets,
+                cwd,
+                trusted,
+                startup_timeout_secs,
+                tool_timeout_secs,
+            } => f
+                .debug_struct("Stdio")
+                .field("command", command)
+                .field("args", args)
+                .field("env", &KeysOnly(env))
+                .field("env_from", env_from)
+                .field("secrets", secrets)
+                .field("cwd", cwd)
+                .field("trusted", trusted)
+                .field("startup_timeout_secs", startup_timeout_secs)
+                .field("tool_timeout_secs", tool_timeout_secs)
+                .finish(),
+            Self::Http {
+                url,
+                bearer_token,
+                bearer_token_env,
+                headers,
+                headers_from,
+                trusted,
+                startup_timeout_secs,
+                tool_timeout_secs,
+            } => f
+                .debug_struct("Http")
+                .field("url", url)
+                .field("bearer_token", &bearer_token.as_ref().map(|_| "[redacted]"))
+                .field("bearer_token_env", bearer_token_env)
+                .field("headers", &KeysOnly(headers))
+                .field("headers_from", headers_from)
+                .field("trusted", trusted)
+                .field("startup_timeout_secs", startup_timeout_secs)
+                .field("tool_timeout_secs", tool_timeout_secs)
+                .finish(),
+        }
+    }
 }
 
 /// Read the configuration of a server the user named: `transport` of `stdio`
@@ -273,5 +339,41 @@ mod tests {
             assert!(!mcp_user_server_usable(name, &entry), "{name:?}");
         }
         assert!(mcp_user_server_usable("acme-2", &entry));
+    }
+
+    /// A server in a log line or a failed assertion says its names and never
+    /// its values: no bearer token, no header's value, no `env` value.
+    #[test]
+    fn debug_never_prints_a_token_a_header_value_or_an_env_value() {
+        let remote = read_mcp_user_server(&http(json!({
+            "bearer_token": "tok-SECRET-1",
+            "headers": {"X-Api-Key": "hdr-SECRET-2"},
+            "headers_from": {"X-Other": "OTHER_VAR"},
+        })))
+        .unwrap();
+        let local = read_mcp_user_server(&stdio(json!({
+            "env": {"API_KEY": "env-SECRET-3"},
+            "env_from": {"FROM_ENV": "HOST_VAR"},
+        })))
+        .unwrap();
+        let shown = format!("{remote:?} {remote:#?} {local:?} {local:#?}");
+        for secret in ["tok-SECRET-1", "hdr-SECRET-2", "env-SECRET-3"] {
+            assert!(!shown.contains(secret), "{secret} in {shown}");
+        }
+        for kept in [
+            "Http",
+            "Stdio",
+            "https://example.com/mcp",
+            "X-Api-Key",
+            "API_KEY",
+            "[redacted]",
+            "HOST_VAR",
+            "OTHER_VAR",
+        ] {
+            assert!(shown.contains(kept), "{kept} missing from {shown}");
+        }
+        // No token is no `[redacted]` claim: the absence shows.
+        let bare = read_mcp_user_server(&http(json!({}))).unwrap();
+        assert!(format!("{bare:?}").contains("bearer_token: None"));
     }
 }

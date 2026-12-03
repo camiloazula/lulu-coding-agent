@@ -75,7 +75,10 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
         .unwrap_or_default()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `Debug` hides the values a person puts in an entry's own fields (a bearer
+/// token, a header's value, an `env` value), as [`McpUserServer`] does; a
+/// token placed in `args` or a URL's query is not hidden.
+#[derive(Clone, PartialEq, Eq)]
 #[allow(
     clippy::large_enum_variant,
     reason = "one per configured server, kept in a small map and cloned only into a connection"
@@ -150,6 +153,84 @@ pub(super) enum ServerConfig {
         http: bool,
         trusted: bool,
     },
+}
+
+impl std::fmt::Debug for ServerConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use capabilities_core::KeysOnly;
+        match self {
+            Self::Stdio {
+                command,
+                args,
+                env,
+                env_from,
+                secrets,
+                cwd,
+                trusted,
+                startup_timeout_secs,
+                tool_timeout_secs,
+                plugin,
+                confine,
+                egress,
+                aliases,
+                withheld_tools,
+                sandbox,
+            } => f
+                .debug_struct("Stdio")
+                .field("command", command)
+                .field("args", args)
+                .field("env", &KeysOnly(env))
+                .field("env_from", env_from)
+                .field("secrets", secrets)
+                .field("cwd", cwd)
+                .field("trusted", trusted)
+                .field("startup_timeout_secs", startup_timeout_secs)
+                .field("tool_timeout_secs", tool_timeout_secs)
+                .field("plugin", plugin)
+                .field("confine", confine)
+                .field("egress", egress)
+                .field("aliases", aliases)
+                .field("withheld_tools", withheld_tools)
+                .field("sandbox", sandbox)
+                .finish(),
+            Self::Http {
+                url,
+                bearer_token,
+                bearer_token_env,
+                headers,
+                headers_from,
+                trusted,
+                startup_timeout_secs,
+                tool_timeout_secs,
+                plugin,
+                aliases,
+                withheld_tools,
+            } => f
+                .debug_struct("Http")
+                .field("url", url)
+                .field("bearer_token", &bearer_token.as_ref().map(|_| "[redacted]"))
+                .field("bearer_token_env", bearer_token_env)
+                .field("headers", &KeysOnly(headers))
+                .field("headers_from", headers_from)
+                .field("trusted", trusted)
+                .field("startup_timeout_secs", startup_timeout_secs)
+                .field("tool_timeout_secs", tool_timeout_secs)
+                .field("plugin", plugin)
+                .field("aliases", aliases)
+                .field("withheld_tools", withheld_tools)
+                .finish(),
+            Self::Refused {
+                reason,
+                http,
+                trusted,
+            } => f
+                .debug_struct("Refused")
+                .field("reason", reason)
+                .field("http", http)
+                .field("trusted", trusted)
+                .finish(),
+        }
+    }
 }
 
 /// The key two spellings of a tool name share: its ASCII letters, ASCII
