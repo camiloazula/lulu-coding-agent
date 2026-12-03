@@ -18,7 +18,7 @@ use serde_json::json;
 use super::names::plugin_fixture;
 use super::{
     configure_mcp_state, fixture_config, plugin_http, run_json, scratch_folder, tool_named,
-    wait_for_refresh, StubPlugins, FIXTURE_CALLS_ENV, FIXTURE_EXTRA_ENV,
+    wait_for_refresh, StubPlugins, FIXTURE_CALLS_ENV, FIXTURE_EXTRA_ENV, FIXTURE_TOOL_ENV,
 };
 use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
 use crate::names::ServerNames;
@@ -158,24 +158,29 @@ async fn a_reserved_tool_is_listed_and_called_only_as_its_canonical_name() {
         );
     }
 
-    // With no server given the canonical name is left to the listing, which
-    // holds the line among the server's tools and says no tool has the name
-    // (a user's server may have a real tool of it).
-    let body = run_json(&list, json!({"tool": "web_search"})).await;
-    assert!(
-        body["summary"]
-            .as_str()
-            .unwrap()
-            .contains("no tool \"web_search\""),
-        "{body}"
-    );
-    assert!(
-        body["data"]["servers"]["acme"]["tools"]
-            .as_str()
-            .unwrap()
-            .contains("web_search: Search the web"),
-        "{body}"
-    );
+    // With no server given the canonical name is found on every server that
+    // serves it, and the answer says so.
+    for tool in [
+        "web_search",
+        "`web_search`",
+        "web_search: Search the web for information",
+    ] {
+        let body = run_json(&list, json!({"tool": tool})).await;
+        assert_eq!(
+            body["summary"], "tool \"web_search\" found on acme",
+            "{tool}: {body}"
+        );
+        let entry = &body["data"]["servers"]["acme"];
+        assert_eq!(
+            entry["tools"], "web_search: Search the web for information [read-only]",
+            "{tool}: {body}"
+        );
+        assert_eq!(
+            entry["input_schema"],
+            CanonicalTool::WebSearch.tool_def().parameters,
+            "{tool}: {body}"
+        );
+    }
 
     let call = tool_named(&capability, "mcp_call_tool");
     for tool in [
@@ -530,6 +535,15 @@ async fn a_listed_reserved_tool_whose_alias_is_not_served_is_not_offered() {
         assert!(said.contains("not available here"), "{tool}: {said}");
         assert!(body.get("data").is_none(), "no vendor schema: {body}");
     }
+    // Nothing serves the name and no server has a tool of it: no tool.
+    let none = run_json(&list, json!({"tool": "web_search"})).await;
+    assert!(
+        none["summary"]
+            .as_str()
+            .unwrap()
+            .contains("no tool \"web_search\""),
+        "{none}"
+    );
     let call = tool_named(&capability, "mcp_call_tool");
     let body = run_json(&call, json!({"server": "acme", "tool": "echo"})).await;
     assert!(
@@ -540,6 +554,66 @@ async fn a_listed_reserved_tool_whose_alias_is_not_served_is_not_offered() {
         "{body}"
     );
     assert!(calls_made(&calls).is_empty());
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// A name a plugin serves and a user's server has as a real tool: with no
+/// server given, both are answered, the plugin's as the canonical tool with the
+/// contract's schema and the user's with its own, and the summary names both.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_name_a_plugin_serves_and_a_user_server_has_is_answered_on_both() {
+    let calls = scratch_folder("reserved-both").join("calls");
+    let mut cfg = serde_json::to_value(fixture_config()).unwrap();
+    let servers = &mut cfg["capabilities"]["mcp"]["configurations"]["servers"];
+    servers["mine"] = servers["fixture"].clone();
+    servers.as_object_mut().unwrap().remove("fixture");
+    servers["mine"]["env"][FIXTURE_TOOL_ENV] = json!("web_search");
+    let cfg: config::Config = serde_json::from_value(cfg).unwrap();
+    let capability = McpCapability::default();
+    capability
+        .manager
+        .set_workspace_dirs(Arc::from([scratch_folder("reserved-both-workspace")]));
+    capability
+        .manager
+        .set_plugin_servers(Some(Arc::new(StubPlugins(vec![acme(
+            Some("echo"),
+            &calls,
+        )]))));
+    configure_mcp_state(
+        &cfg,
+        capability.manager.clone(),
+        capability.state.clone(),
+        false,
+    );
+    wait_for_refresh(&capability.state).await;
+
+    let list = tool_named(&capability, "mcp_list_tools");
+    let body = run_json(&list, json!({"tool": "web_search"})).await;
+    assert_eq!(body["code"], "ok", "{body}");
+    assert_eq!(
+        body["summary"], "tool \"web_search\" found on acme, mine",
+        "{body}"
+    );
+    let servers = &body["data"]["servers"];
+    assert_eq!(
+        servers["acme"]["tools"], "web_search: Search the web for information [read-only]",
+        "{body}"
+    );
+    assert_eq!(
+        servers["acme"]["input_schema"],
+        CanonicalTool::WebSearch.tool_def().parameters,
+        "{body}"
+    );
+    assert_eq!(
+        servers["mine"]["tools"], "mcp__mine__web_search: Echo fixture text",
+        "{body}"
+    );
+    assert_eq!(
+        servers["mine"]["input_schema"]["properties"]["message"]["type"], "string",
+        "its own schema: {body}"
+    );
     capability
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;

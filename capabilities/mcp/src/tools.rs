@@ -21,7 +21,7 @@ use super::manager::{configure_mcp_state_applying, McpState};
 use super::names::ServerNames;
 use super::summaries::{summarize_call_result, summarize_resource};
 use super::tool_listing::{
-    listing_budget, lists_tool, narrow_next, pasted_names, server_tools, ServerTools,
+    has_tool, listing_budget, narrow_next, pasted_names, server_tools, ServerTools,
 };
 use super::transport::{run_mcp_on_manager, timeout_call};
 use super::{
@@ -736,7 +736,7 @@ impl McpCapability {
         };
         let one_server = server.is_some();
         let names = named.map(|named| named.names);
-        let (servers, failed, unmatched) = run_mcp_on_manager(
+        let (servers, failed, unmatched, wanted) = run_mcp_on_manager(
             self.manager.clone(),
             move |manager, generation| async move {
                 let servers = capability.selected_servers(server, generation)?;
@@ -790,7 +790,11 @@ impl McpCapability {
                 let wanted = names.as_ref().and_then(|names| {
                     names
                         .iter()
-                        .find(|name| listed.values().any(|(_, tools, _)| lists_tool(tools, name)))
+                        .find(|name| {
+                            listed
+                                .values()
+                                .any(|(_, tools, served)| has_tool(tools, served, name))
+                        })
                         .cloned()
                 });
                 let unmatched = (names.is_some() && wanted.is_none()).then(|| {
@@ -806,7 +810,7 @@ impl McpCapability {
                 for (id, (trusted, tools, reserved)) in &listed {
                     if wanted
                         .as_deref()
-                        .is_some_and(|name| !lists_tool(tools, name))
+                        .is_some_and(|name| !has_tool(tools, reserved, name))
                     {
                         continue;
                     }
@@ -820,7 +824,7 @@ impl McpCapability {
                     );
                     out.insert(server_names.name_of(id).to_owned(), listing);
                 }
-                Ok((out, failed, unmatched))
+                Ok((out, failed, unmatched, wanted))
             },
         )
         .await?;
@@ -829,7 +833,27 @@ impl McpCapability {
             .as_deref()
             .filter(|_| unmatched.is_some())
             .map(|tool| clip(tool, SUMMARY_NAME_BYTES));
+        // The tool the call named, when servers have it: which ones do, so that
+        // a name a plugin serves and another server has too says both.
+        let found = wanted
+            .as_deref()
+            .filter(|_| unmatched.is_none() && !one_server)
+            .map(|tool| {
+                let on: Vec<String> = servers
+                    .keys()
+                    .map(|name| clip(name, SUMMARY_NAME_BYTES))
+                    .collect();
+                format!(
+                    "tool \"{}\" found on {}",
+                    clip(tool, SUMMARY_NAME_BYTES),
+                    on.join(", ")
+                )
+            });
         let mut summary = match (&missing, unmatched) {
+            _ if found.is_some() && failed.is_empty() => found.unwrap_or_default(),
+            _ if found.is_some() => {
+                format!("{}; {} failed", found.unwrap_or_default(), failed.len())
+            }
             // No server is selected at all.
             (Some(tool), Some((0, _))) if failed.is_empty() => {
                 format!("no tool \"{tool}\" listed: no MCP server is configured")

@@ -116,9 +116,22 @@ fn one_line(description: &str) -> String {
     format!("{}…", at_word.trim_end())
 }
 
-/// Whether `listed` holds a tool called `name`.
-pub(super) fn lists_tool(listed: &[McpTool], name: &str) -> bool {
-    listed.iter().any(|tool| tool.name == name)
+/// Whether `tool` is what a call for `name` asks: the tool of that name, or the
+/// tool a served alias of `reserved` names when `name` is its canonical name
+/// (`web_search`).
+fn is_called(tool: &McpTool, reserved: &[ToolAlias], name: &str) -> bool {
+    tool.name == name || {
+        let key = name_key(&tool.name);
+        !key.is_empty()
+            && reserved
+                .iter()
+                .any(|alias| alias.canonical.as_str() == name && name_key(&alias.tool) == key)
+    }
+}
+
+/// Whether `listed` holds a tool a call for `name` asks ([`is_called`]).
+pub(super) fn has_tool(listed: &[McpTool], reserved: &[ToolAlias], name: &str) -> bool {
+    listed.iter().any(|tool| is_called(tool, reserved, name))
 }
 
 /// The names a pasted `tool` of `mcp_list_tools` may mean, the likeliest first: a
@@ -162,7 +175,7 @@ pub(super) fn server_tools(
     let mut reserved_listed = Vec::new();
     for tool in listed
         .iter()
-        .filter(|tool| only.is_none_or(|name| tool.name == name))
+        .filter(|tool| only.is_none_or(|name| is_called(tool, reserved, name)))
     {
         // A tool discovery did not publish (the server added it since, or it
         // is past the cap) has no `mcp__` name: it is called through
@@ -514,7 +527,7 @@ mod tests {
         // A server without that tool lists nothing and has no schema.
         let none = server_tools("chrome", false, &listed, &found, &[], Some("nope"));
         assert_eq!((none.count, none.tools, none.input_schema), (0, None, None));
-        assert!(lists_tool(&listed, "navigate_page") && !lists_tool(&listed, "nope"));
+        assert!(has_tool(&listed, &[], "navigate_page") && !has_tool(&listed, &[], "nope"));
     }
 
     #[test]

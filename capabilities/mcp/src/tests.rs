@@ -29,6 +29,13 @@ const FIXTURE_STARTS_ENV: &str = "LULU_MCP_TEST_FIXTURE_STARTS";
 const FIXTURE_EXTRA_ENV: &str = "LULU_MCP_TEST_FIXTURE_EXTRA";
 /// The file the fixture adds the name of each tool called to, when set.
 const FIXTURE_CALLS_ENV: &str = "LULU_MCP_TEST_FIXTURE_CALLS";
+/// The name the fixture gives its one tool instead of `echo`, when set.
+const FIXTURE_TOOL_ENV: &str = "LULU_MCP_TEST_FIXTURE_TOOL";
+
+/// The name of the fixture's one tool.
+fn fixture_tool() -> String {
+    std::env::var(FIXTURE_TOOL_ENV).unwrap_or_else(|_| FIXTURE_TOOL.to_owned())
+}
 
 struct FixtureServer;
 
@@ -54,7 +61,7 @@ impl ServerHandler for FixtureServer {
         }))
         .unwrap();
         let mut tools = vec![McpTool::new(
-            FIXTURE_TOOL,
+            fixture_tool(),
             "Echo fixture text.",
             schema.clone(),
         )];
@@ -91,7 +98,7 @@ impl ServerHandler for FixtureServer {
             writeln!(file, "{}", request.name).unwrap();
         }
         // A tool it does not have is refused as a server does: invalid params.
-        if request.name.as_ref() != FIXTURE_TOOL {
+        if request.name.as_ref() != fixture_tool() {
             return std::future::ready(Err(McpError::invalid_params(
                 format!("Unknown tool: {}", request.name),
                 None,

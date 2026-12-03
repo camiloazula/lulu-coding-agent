@@ -458,7 +458,10 @@ canonical name, and lulu publishes it with the canonical contract.
   `mcp__` name the reserved tool had, a real tool called `web_search`) is that
   tool and is not refused. A reserved tool whose alias discovery did not
   publish is not listed at all, and asking for it says the search is not
-  available here. The approval comes first: in the manual mode a call to the
+  available here. With no server given, `mcp_list_tools` answers a name on
+  every server that has it: the plugin's served `web_search` (with the
+  contract's schema) and a user's server's real tool of that name, and its
+  summary names the servers. The approval comes first: in the manual mode a call to the
   reserved tool through `mcp_call_tool` is asked before it is refused.
 - **Called.** A call is read as the contract reads it (a loose `"5"` becomes
   `5`, a count outside the range is refused (`max_results must be between 1 and 20 (got 50)`) and
