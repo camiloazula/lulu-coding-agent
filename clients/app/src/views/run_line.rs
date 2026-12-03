@@ -6,7 +6,8 @@
 //! a turn runs, `warn` while a question waits, `err` for 5 s after a failure,
 //! and nothing otherwise.
 //!
-//! It is the one thing in the window that asks for frames continuously, and it
+//! It asks for frames continuously (the neurons under an empty session are the
+//! one other thing that does, `views::neurons`), and it
 //! is kept small: a view of its own, mounted cached, that asks for the next
 //! frame only while the session in front runs a turn in the active window, on
 //! a clock that moves, with no less motion asked for. Everywhere else a turn

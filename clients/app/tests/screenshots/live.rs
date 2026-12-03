@@ -223,7 +223,6 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
         saver,
         integrations: _,
         catalog,
-        code,
         notices,
         telemetry,
     } = booted;
@@ -279,7 +278,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
                 let shell = cx.new(|cx| {
                     let mut shell = Shell::new(Some(env), WindowState::default(), window, cx);
                     shell.hold_clock_still();
-                    shell.adopt_first(ws, folder_path, code, window, cx);
+                    shell.adopt_first(ws, folder_path, window, cx);
                     shell
                 });
                 shell_out = Some(shell.clone());

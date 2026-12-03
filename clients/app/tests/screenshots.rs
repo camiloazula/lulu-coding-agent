@@ -112,6 +112,14 @@ mod trace;
 mod run_line;
 
 #[cfg(target_os = "macos")]
+#[path = "screenshots/neurons.rs"]
+mod neurons;
+
+#[cfg(target_os = "macos")]
+#[path = "screenshots/welcome.rs"]
+mod welcome;
+
+#[cfg(target_os = "macos")]
 #[path = "screenshots/rail.rs"]
 mod rail;
 
@@ -138,8 +146,9 @@ impl Settle for gpui_kit::HeadlessAppContext {
 mod macos {
     use super::{
         add_menu, appearance, boards, cards, closing, commands, composer, context_page, files,
-        golden, kept, live, markdown, meter, overlays, palette_help, pinned, projects, rail,
-        run_line, sessions, settings, sheets, sidebar, theme, trace, viewer, worktrees,
+        golden, kept, live, markdown, meter, neurons, overlays, palette_help, pinned, projects,
+        rail, run_line, sessions, settings, sheets, sidebar, theme, trace, viewer, welcome,
+        worktrees,
     };
     use std::path::PathBuf;
 
@@ -458,6 +467,7 @@ mod macos {
         for dark in [true, false] {
             let out = out_dir();
             sessions::empty_board(context(), &out, dark);
+            welcome::workspace_menu_board(context(), &out, dark);
             boards::working(context(), &out, dark);
             boards::working_pane(context(), &out, dark);
             boards::done_board(context(), &out, dark, false);
@@ -916,6 +926,48 @@ mod macos {
             golden::finish(false);
             return;
         }
+        // `-- neurons`: the field under an empty session, its boards and what it
+        // costs.
+        if std::env::args().nth(1).as_deref() == Some("neurons") {
+            for dark in [true, false] {
+                sessions::empty_board(context(), &out_dir(), dark);
+            }
+            neurons::the_neurons_move_alone(context());
+            neurons::the_neurons_go_with_the_first_message(context());
+            neurons::a_held_clock_holds_the_neurons_still(context());
+            golden::finish(false);
+            return;
+        }
+        // `-- welcome`: the welcome's boards and flows.
+        if std::env::args().nth(1).as_deref() == Some("welcome") {
+            for dark in [true, false] {
+                sessions::empty_board(context(), &out_dir(), dark);
+                welcome::workspace_menu_board(context(), &out_dir(), dark);
+            }
+            welcome::the_setup_row_tells_where_the_session_is(context());
+            welcome::the_menus_open_fully_with_the_composer_in_the_middle(context());
+            welcome::choosing_another_workspace_moves_the_empty_session(context());
+            welcome::ticking_new_worktree_moves_the_session_into_one_and_back(context());
+            welcome::outside_a_repository_the_box_is_disabled(context());
+            welcome::a_move_carries_the_images_and_pastes_and_the_caret_goes_to_the_end(context());
+            welcome::text_typed_while_the_start_is_pending_goes_along(context());
+            welcome::a_session_used_while_the_start_is_pending_is_left_as_it_is(context());
+            welcome::one_move_is_on_its_way_at_a_time(context());
+            welcome::an_empty_session_with_a_draft_is_not_reused(context());
+            welcome::a_start_already_on_its_way_takes_the_carry(context());
+            welcome::a_long_workspace_name_is_cut_before_it_pushes_the_box_out(context());
+            welcome::the_slash_list_keeps_its_side_while_typed_to(context());
+            welcome::a_move_carries_the_images_and_pastes_and_the_caret_goes_to_the_end(context());
+            welcome::text_typed_while_the_start_is_pending_goes_along(context());
+            welcome::a_session_used_while_the_start_is_pending_is_left_as_it_is(context());
+            welcome::one_move_is_on_its_way_at_a_time(context());
+            welcome::an_empty_session_with_a_draft_is_not_reused(context());
+            welcome::a_start_already_on_its_way_takes_the_carry(context());
+            welcome::a_long_workspace_name_is_cut_before_it_pushes_the_box_out(context());
+            welcome::the_slash_list_keeps_its_side_while_typed_to(context());
+            golden::finish(false);
+            return;
+        }
         // `-- trace-cost`: what a frame of the Trace plane costs, alone.
         if std::env::args().nth(1).as_deref() == Some("trace-cost") {
             trace::three_hundred_nodes(context());
@@ -997,6 +1049,22 @@ mod macos {
         run_line::the_red_goes_out_and_the_line_follows_the_front(context());
         run_line::only_the_line_asks_for_frames(context());
         run_line::the_toggles_answer_while_a_turn_runs(context());
+        neurons::the_neurons_move_alone(context());
+        neurons::the_neurons_go_with_the_first_message(context());
+        neurons::a_held_clock_holds_the_neurons_still(context());
+        welcome::the_setup_row_tells_where_the_session_is(context());
+        welcome::the_menus_open_fully_with_the_composer_in_the_middle(context());
+        welcome::choosing_another_workspace_moves_the_empty_session(context());
+        welcome::ticking_new_worktree_moves_the_session_into_one_and_back(context());
+        welcome::outside_a_repository_the_box_is_disabled(context());
+        welcome::a_move_carries_the_images_and_pastes_and_the_caret_goes_to_the_end(context());
+        welcome::text_typed_while_the_start_is_pending_goes_along(context());
+        welcome::a_session_used_while_the_start_is_pending_is_left_as_it_is(context());
+        welcome::one_move_is_on_its_way_at_a_time(context());
+        welcome::an_empty_session_with_a_draft_is_not_reused(context());
+        welcome::a_start_already_on_its_way_takes_the_carry(context());
+        welcome::a_long_workspace_name_is_cut_before_it_pushes_the_box_out(context());
+        welcome::the_slash_list_keeps_its_side_while_typed_to(context());
         // The live turn runs once: it chooses the Lulu home, which a process
         // does once, so it is dark only.
         live::turn(context(), out_dir());

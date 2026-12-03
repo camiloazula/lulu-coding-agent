@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use agent::capabilities_core::{Capability as _, CodeIntelligence, SessionMemory};
+use agent::capabilities_core::SessionMemory;
 use agent::{AgentEvent, AgentOp, ApprovalAnswer};
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
@@ -222,7 +222,7 @@ pub(crate) fn rig(
     width: f32,
     front: usize,
     active: bool,
-    real: Option<(Env, Option<Arc<dyn CodeIntelligence>>)>,
+    real: Option<Env>,
     wire: impl FnOnce(&mut Window, &mut App) -> Vec<Entity<Workspace>>,
 ) -> Rig {
     let recorder = Recorder::default();
@@ -236,10 +236,7 @@ pub(crate) fn rig(
         .open_window(size(px(width), px(900.)), |window, cx| {
             let sessions = wire(window, cx);
             let scripted = real.is_none();
-            let (env, code) = match real {
-                Some((env, code)) => (Some(env), code),
-                None => (None, None),
-            };
+            let env = real;
             let shell = cx.new(|cx| {
                 let mut shell = Shell::new(env, WindowState::default(), window, cx);
                 // The lists a real window reads are as old as they are.
@@ -272,7 +269,7 @@ pub(crate) fn rig(
                     let path =
                         agent::worktree::of_cwd(&folder).map_or(folder, |(workspace, _)| workspace);
                     if at == 0 && !scripted {
-                        shell.adopt_first(ws.clone(), path, code.clone(), window, cx);
+                        shell.adopt_first(ws.clone(), path, window, cx);
                     } else {
                         shell.adopt(ws.clone(), path, window, cx);
                     }
@@ -359,26 +356,19 @@ impl Rig {
 // -- the Empty session board ----------------------------------------------------
 
 /// The Empty session board (§9.16, §11): two workspaces in the sidebar, one
-/// session running and one waiting in the other; the composer at the bottom
-/// with its tray; in the room above it, Pick up with the running session and
-/// three starters as chips; the keys that reach them; and the composer and its
-/// tray exactly where they were once the first message goes.
+/// session running and one waiting in the other; the welcome, the composer in
+/// the middle of the column with its tray, the setup row over it and two
+/// chips under it; the keys that reach the chips; and the composer at the
+/// bottom, the setup row gone, once the first message goes.
 pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
-    // What the empty session offers is read from the workspace, not set: a
-    // justfile, Rust source the code capability maps, and sessions saved
-    // through the memory capability, the last of which has an io record of
-    // three files.
+    // What the empty session offers is read from the workspace, not set:
+    // sessions saved through the memory capability, the last of which has an
+    // io record of three files. A justfile is offered nothing for.
     std::fs::write(lulu.join("justfile"), "verify:\n    cargo test\n").unwrap();
-    std::fs::create_dir_all(lulu.join("src")).unwrap();
-    std::fs::write(
-        lulu.join("src/plan.rs"),
-        "pub struct WindowPlan;\n\nimpl WindowPlan {\n    pub fn proactive_threshold(&self) -> usize {\n        0\n    }\n\n    pub fn compact_trigger(&self) -> usize {\n        1\n    }\n}\n",
-    )
-    .unwrap();
     let store = tempfile::tempdir().unwrap();
     let bridge = Bridge::new().unwrap();
     let memory_capability = Arc::new(capability_memory::MemoryCapability::with_file_backend(
@@ -435,8 +425,7 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         saver,
         state_path: None,
     };
-    let code = lulu_sdk_io(&lulu).code_intelligence();
-    let rig = rig(&mut cx, 1440., 0, false, Some((env, code)), |window, cx| {
+    let rig = rig(&mut cx, 1440., 0, false, Some(env), |window, cx| {
         let empty = session(window, cx, &lulu, None, None);
         // The session that runs, and the one in the other workspace that
         // waits on you: both were doing it before the window drew them.
@@ -460,43 +449,37 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             shell.groups().len() == 2
                 && shell.groups()[0].saved.len() == 3
                 && shell.groups()[1].saved.len() == 2
-                && rig.sessions[0].read(cx).starters.begin.len() == 3
+                && rig.sessions[0].read(cx).starters.chips.len() == 1
         })
     });
     let offered = cx.update(|cx| rig.sessions[0].read(cx).starters.clone());
     assert_eq!(
-        offered.pick_up.as_ref().map(|pick| pick.id.as_str()),
-        Some("s-run"),
-        "the newest session of the workspace"
-    );
-    assert_eq!(
-        offered.begin[0].text(),
+        offered.chips[0].text(),
         "Review the 3 files the last session changed",
-        "from the io record of the last session"
-    );
-    assert_eq!(
-        offered.begin[1].code.as_deref(),
-        Some("proactive_threshold"),
-        "a symbol of the code capability's map: {:?}",
-        offered.begin[1]
-    );
-    assert_eq!(
-        offered.begin[2].text(),
-        "Run just verify and fix what fails"
+        "from the io record of the last session: nothing else is offered"
     );
 
-    // The empty session: no transcript, the composer and the starters.
-    for part in ["empty-session", "composer", "tray", "starters", "pick-up"] {
+    // The welcome: no transcript, the setup row over the composer and its
+    // tray, and the chips under it, without Pick up or any group label.
+    for part in [
+        "empty-session",
+        "setup",
+        "setup-workspace",
+        "setup-worktree",
+        "composer",
+        "tray",
+        "starters",
+    ] {
         assert!(has(&mut cx, rig.handle, part), "{part} is drawn");
     }
     assert!(
         !has(&mut cx, rig.handle, "transcript"),
-        "no transcript yet: the room is the empty session's"
+        "no transcript yet: the welcome is the empty session's"
     );
-    for at in 0..3_usize {
-        assert!(has(&mut cx, rig.handle, ("starter", at)), "starter {at}");
-    }
-    assert!(!has(&mut cx, rig.handle, ("starter", 3_usize)), "three");
+    assert!(!has(&mut cx, rig.handle, "pick-up"), "no Pick up");
+    assert!(has(&mut cx, rig.handle, ("starter", 0_usize)), "the chip");
+    assert!(!has(&mut cx, rig.handle, ("starter", 1_usize)), "one chip");
+    assert_welcome_is_centred(&mut cx, rig.handle);
 
     // The sidebar: two workspaces with their branches, each session with the
     // state its agent is in.
@@ -546,36 +529,17 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         return;
     }
 
-    // Pick up is a click that brings the running session to the front.
-    click(&mut cx, rig.handle, "pick-up");
-    assert_eq!(rig.front(&mut cx), 1, "Pick up opened the running session");
-    click(&mut cx, rig.handle, ("session", 1_usize));
-    assert_eq!(rig.front(&mut cx), 0, "and a row brings the empty one back");
-
-    // The keys: `tab` from the composer to the first chip, the arrows between
-    // them, `esc` (or `tab`) back to the composer. Pick up is first, then the starters.
+    // The keys: `tab` from the composer to the chip, `esc` (or `tab`) back to
+    // the composer.
     let lit = |cx: &mut HeadlessAppContext| -> Option<usize> {
         cx.update_window(rig.handle.into(), |_, window, _| {
-            let chips: [gpui_kit::ElementId; 4] = [
-                "pick-up".into(),
-                ("starter", 0_usize).into(),
-                ("starter", 1_usize).into(),
-                ("starter", 2_usize).into(),
-            ];
-            chips
-                .into_iter()
-                .position(|id| window.find(id).selected() == Some(true))
+            (window.find(("starter", 0_usize)).selected() == Some(true)).then_some(0)
         })
         .unwrap()
     };
     assert_eq!(lit(&mut cx), None, "the composer holds the keyboard");
     press(&mut cx, rig.handle, "tab");
-    assert_eq!(lit(&mut cx), Some(0), "tab goes to Pick up");
-    press(&mut cx, rig.handle, "down");
-    press(&mut cx, rig.handle, "right");
-    assert_eq!(lit(&mut cx), Some(2), "the arrows move one chip each");
-    press(&mut cx, rig.handle, "up");
-    assert_eq!(lit(&mut cx), Some(1));
+    assert_eq!(lit(&mut cx), Some(0), "tab goes to the chip");
     press(&mut cx, rig.handle, "escape");
     assert_eq!(lit(&mut cx), None, "esc returns to the composer");
     press(&mut cx, rig.handle, "tab");
@@ -586,35 +550,88 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "tab from a chip is back to the composer"
     );
 
-    // A starter sends its message. The composer and its tray are where they
-    // were with the room above them: the first send moves neither, and the
-    // editor holds no text before or after, so its height is the same.
+    // A chip sends its message. The first one ends the welcome: the setup row
+    // goes, the transcript takes the column and the composer is at its
+    // bottom, full width.
     let before = placed(&mut cx, rig.handle);
     press(&mut cx, rig.handle, "tab");
-    press(&mut cx, rig.handle, "down");
-    press(&mut cx, rig.handle, "down");
-    press(&mut cx, rig.handle, "down");
     press(&mut cx, rig.handle, "enter");
     assert!(
         !has(&mut cx, rig.handle, "empty-session"),
-        "the first message replaces the room with the transcript"
+        "the first message replaces the welcome with the transcript"
     );
+    assert!(!has(&mut cx, rig.handle, "setup"), "the setup row is gone");
+    assert!(!has(&mut cx, rig.handle, "starters"), "so are the chips");
     assert!(has(&mut cx, rig.handle, "transcript"));
     assert!(has(&mut cx, rig.handle, "composer"));
-    assert_eq!(
-        placed(&mut cx, rig.handle),
-        before,
-        "the composer and its tray stay where they were"
+    let after = placed(&mut cx, rig.handle);
+    assert!(
+        after[0][1] > before[0][1] + 100.,
+        "the composer went down to the bottom: {before:?} then {after:?}"
+    );
+    assert!(
+        after[0][2] > before[0][2],
+        "and is the column's width, not the block's: {before:?} then {after:?}"
     );
     cx.update(|cx| {
         let ws = rig.sessions[0].read(cx);
         let turns = ws.conversation.turns();
         assert_eq!(
             turns[0].message,
-            Some("Run `just verify` and fix what fails."),
-            "the starter's message is what was sent"
+            Some(
+                "Review what the last session changed: \
+                 clients/cli/src/tui/shell.rs, clients/cli/src/tui/tests.rs and 1 more."
+            ),
+            "the chip's message is what was sent"
         );
     });
+}
+
+/// The welcome's block is one column, 760 px wide at most, in the middle of
+/// the centre column and a little above its middle; the setup row is over the
+/// composer and the chips under it, and both line up with its box.
+fn assert_welcome_is_centred(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
+    let [row, composer, chips, centre] = cx
+        .update_window(handle.into(), |_, window, _| {
+            ["setup", "composer", "starters", "empty-session"].map(|id| {
+                let bounds = window.find(id).bounds();
+                [
+                    bounds.origin.x.as_f32(),
+                    bounds.origin.y.as_f32(),
+                    bounds.size.width.as_f32(),
+                    bounds.size.height.as_f32(),
+                ]
+            })
+        })
+        .unwrap();
+    assert!(
+        composer[2] <= 760.5 && composer[2] > 700.,
+        "the composer is the block's width: {composer:?}"
+    );
+    let middle = centre[0] + centre[2] / 2.;
+    assert!(
+        (composer[0] + composer[2] / 2. - middle).abs() < 1.,
+        "centred across: {composer:?} in {centre:?}"
+    );
+    let block_middle = (row[1] + chips[1] + chips[3]) / 2.;
+    let column_middle = centre[1] + centre[3] / 2.;
+    assert!(
+        block_middle < column_middle && block_middle > column_middle - 120.,
+        "a little above the middle: {block_middle} of {column_middle}"
+    );
+    assert!(
+        row[1] + row[3] <= composer[1] + 1.,
+        "the setup row is over the composer: {row:?} {composer:?}"
+    );
+    assert!(
+        chips[1] >= composer[1] + composer[3] - 1.,
+        "the chips are under it: {chips:?} {composer:?}"
+    );
+    assert!(
+        // The row is as wide as the block, 16 px of margin each side of the box.
+        (row[0] + 16. - composer[0]).abs() < 1. && (row[2] - 32. - composer[2]).abs() < 1.,
+        "the row spans the composer's box: {row:?} {composer:?}"
+    );
 }
 
 /// Where the composer and its tray are, as (x, y, width, height) each.
@@ -661,12 +678,6 @@ pub(crate) fn save_session(
         })
         .unwrap()
         .unwrap();
-}
-
-/// The io capability rooted in `folder`, whose code intelligence the starters
-/// read.
-fn lulu_sdk_io(folder: &Path) -> lulu_sdk::capabilities::io::LocalIo {
-    lulu_sdk::capabilities::io::LocalIo::with_workspace(vec![folder.to_path_buf()]).unwrap()
 }
 
 // -- the Approval board ---------------------------------------------------------
@@ -1822,25 +1833,13 @@ pub(crate) fn then_two_workspaces(
             .count();
         assert_eq!(on_third, 1, "the saved session is on one agent");
     });
-    // The new empty session offers the workspace's last session, read once
-    // the list was: Pick up has it.
-    let empty = cx.update(|cx| {
+    // The new empty session is there, in the second workspace.
+    let _empty = cx.update(|cx| {
         let shell = shell.read(cx);
         (0..shell.open_count())
             .filter_map(|at| shell.session(at).cloned())
             .find(|ws| ws.read(cx).is_empty() && ws.read(cx).folder() == second_folder.as_path())
             .expect("the new empty session")
-    });
-    wait_until(cx, handle, "the empty session to offer Pick up", |cx| {
-        cx.update(|cx| empty.read(cx).starters.pick_up.is_some())
-    });
-    cx.update(|cx| {
-        let pick = empty.read(cx).starters.pick_up.clone().unwrap();
-        let listed = &shell.read(cx).groups()[1].saved;
-        assert!(
-            listed.iter().any(|row| row.id == pick.id),
-            "Pick up is one of the workspace's saved sessions: {pick:?}"
-        );
     });
 
     // What the window keeps between launches is on disk: the workspaces, the

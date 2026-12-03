@@ -29,6 +29,7 @@ mod search;
 mod selecting;
 mod sheet;
 mod trees;
+mod welcome;
 
 pub(super) use rows::{
     archived_key, group_key, layer as menu_layer, mirror_key, Mirror, Renaming, BACK, NEW_BUTTON,
@@ -237,6 +238,9 @@ pub struct Shell {
     posted: HashMap<String, Notice>,
     /// Agents on their way (see [`Starting`]).
     starting: HashSet<Starting>,
+    /// What a session on its way takes from the empty session it replaces
+    /// (see [`welcome`]).
+    carries: HashMap<Starting, welcome::Carry>,
     toasts: Vec<Toast>,
     /// How many times each workspace (by its folder, resolved) was closed.
     closed: HashMap<PathBuf, u64>,
@@ -350,6 +354,9 @@ pub struct Shell {
     /// The running line over the centre column (`app.md` §7): a view of its
     /// own, following the session in front, mounted cached over the strip.
     line: Entity<super::run_line::RunLine>,
+    /// The neurons under an empty session in front (`app.md` §9.16): a view
+    /// of its own, following the session in front, mounted cached under it.
+    neurons: Entity<super::neurons::Neurons>,
     /// How many times the shell was drawn: a test reads it against the
     /// running line's and the session's.
     renders: u64,
@@ -444,6 +451,7 @@ impl Shell {
             poster: Box::new(notify::System),
             posted: HashMap::new(),
             starting: HashSet::new(),
+            carries: HashMap::new(),
             toasts: Vec::new(),
             closed: HashMap::new(),
             view: directory::View::of(kept.group_by),
@@ -480,6 +488,7 @@ impl Shell {
             keys: cx.focus_handle(),
             keeping: None,
             line: cx.new(|_| super::run_line::RunLine::new()),
+            neurons: cx.new(super::neurons::Neurons::new),
             renders: 0,
             _subscriptions: subscriptions,
         };
@@ -898,29 +907,6 @@ impl Shell {
             .collect()
     }
 
-    /// What the session `id` is doing or when it was last used, for Pick up:
-    /// listed or not (it may be one of the saved sessions the list does not
-    /// show yet).
-    #[must_use]
-    pub fn meta_of(&self, id: &str, cx: &App) -> Option<String> {
-        let opens = self.opens(cx);
-        self.groups.iter().enumerate().find_map(|(at, group)| {
-            let here = self.opens_in(&opens, at);
-            // Pick up says what the session is doing or when it was used, and
-            // its worktree's branch: not what is changed in its folder.
-            directory::entries(
-                &group.path,
-                &directory::GitMap::new(),
-                &group.saved,
-                &here,
-                Some(self.front),
-            )
-            .into_iter()
-            .find(|row| row.id.as_deref() == Some(id))
-            .map(|row| row.meta)
-        })
-    }
-
     /// `▸ N more` or `▾ Show fewer`: the workspace at `at` lists every session,
     /// or the newest few. Not kept between launches.
     pub fn toggle_fold(&mut self, at: usize, cx: &mut Context<Self>) {
@@ -1090,12 +1076,11 @@ impl Shell {
         &mut self,
         ws: Entity<Workspace>,
         path: PathBuf,
-        code: Option<Arc<dyn agent::capabilities_core::CodeIntelligence>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.adopt(ws.clone(), path.clone(), window, cx);
-        self.gather_starters(&ws, path, code, cx);
+        self.gather_starters(&ws, path, cx);
     }
 
     /// Bring the open session `at` to the front.
@@ -1171,13 +1156,22 @@ impl Shell {
         }
         // The running line follows the session in front.
         let front = self.front().cloned();
-        self.line.update(cx, |line, cx| line.follow(front, cx));
+        self.line
+            .update(cx, |line, cx| line.follow(front.clone(), cx));
+        self.neurons
+            .update(cx, |neurons, cx| neurons.follow(front, cx));
     }
 
     /// The running line over the centre column.
     #[must_use]
     pub fn run_line(&self) -> &Entity<super::run_line::RunLine> {
         &self.line
+    }
+
+    /// The neurons under an empty session.
+    #[must_use]
+    pub fn neurons(&self) -> &Entity<super::neurons::Neurons> {
+        &self.neurons
     }
 
     /// How many times the shell has been drawn.
@@ -1209,20 +1203,11 @@ impl Shell {
         }
     }
 
-    /// A session in the folder `path`, new: the one already there and empty
-    /// if there is one, else a fresh agent.
+    /// A session in the folder `path`, new: the one already there if it is
+    /// empty (outside a worktree, with nothing written in its composer), else
+    /// a fresh agent.
     pub fn new_session(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let group = self.group_index(&path);
-        let empty = self.open.iter().position(|slot| {
-            slot.group == group && slot.ws.read(cx).is_empty() && slot.ws.read(cx).current.is_none()
-        });
-        if let Some(at) = empty {
-            self.switch_to(at, window, cx);
-            return;
-        }
-        let key = self.groups[group].key.clone();
-        let marker = Starting::New(key.clone(), self.closes_of(&key));
-        self.start(path, marker, None, Place::Folder, window, cx);
+        self.begin_session(path, None, window, cx);
     }
 
     /// Open the session `id`: in front if it is open, else on an agent
@@ -1343,10 +1328,18 @@ impl Shell {
             };
             let _ = this.update_in(cx, |shell, window, cx| {
                 shell.starting.remove(&marker);
+                let carry = shell.carries.remove(&marker);
+                let front = shell.front_to_keep(carry.as_ref(), cx);
                 if shell.closes_of(&key) == closes {
                     if let Some(ws) = shell.adopt_started(started, path, resume, window, cx) {
                         if let Some(note) = note {
                             ws.update(cx, |ws, cx| ws.notice(note, cx));
+                        }
+                        if let Some(carry) = carry {
+                            shell.carry_over(&ws, carry, window, cx);
+                        }
+                        if let Some(front) = front {
+                            shell.keep_front(front, window, cx);
                         }
                     }
                 } else {
@@ -1375,7 +1368,6 @@ impl Shell {
             events,
             workspace,
             facts,
-            code,
             notices,
             ..
         } = started;
@@ -1404,7 +1396,7 @@ impl Shell {
         self.adopt(ws.clone(), path.clone(), window, cx);
         match resume {
             Some(resume) => self.load(&ws, resume, cx),
-            None => self.gather_starters(&ws, path, code, cx),
+            None => self.gather_starters(&ws, path, cx),
         }
         Some(ws)
     }
@@ -1452,19 +1444,13 @@ impl Shell {
 
     /// Read what the empty session of `ws` offers, off the window's thread:
     /// the workspace's saved sessions are listed there, after they have been
-    /// read, so Pick up has the session it is for.
-    fn gather_starters(
-        &mut self,
-        ws: &Entity<Workspace>,
-        path: PathBuf,
-        code: Option<Arc<dyn agent::capabilities_core::CodeIntelligence>>,
-        cx: &mut Context<Self>,
-    ) {
+    /// read, so the last one's record is found.
+    fn gather_starters(&mut self, ws: &Entity<Workspace>, path: PathBuf, cx: &mut Context<Self>) {
         let Some(env) = self.env.clone() else {
             return;
         };
         let memory = Arc::clone(&env.memory);
-        let gathered = env.bridge.run(starters::gather(path, memory, code));
+        let gathered = env.bridge.run(starters::gather(path, memory));
         let ws = ws.downgrade();
         cx.spawn(async move |_, cx| {
             if let Ok(starters) = gathered.await {
@@ -2011,6 +1997,7 @@ fn start_failed(
 ) {
     let _ = this.update(cx, |shell, cx| {
         shell.starting.remove(marker);
+        shell.carries.remove(marker);
         shell.say(&why, cx);
     });
 }
@@ -2080,20 +2067,14 @@ impl Render for Shell {
         // the sheet is gone.
         let refocus = self.sheet.is_none() && std::mem::take(&mut self.refocus);
         if let Some(front) = self.front().cloned() {
-            // What Pick up says of its session, read here because the session
-            // cannot read the others while it draws.
-            let pick = front
-                .read(cx)
-                .starters
-                .pick_up
-                .as_ref()
-                .map(|pick| pick.id.clone());
-            let meta = pick.and_then(|id| self.meta_of(&id, cx));
+            // What its welcome's setup row says of where it is, read here
+            // because the session cannot read the others while it draws.
+            let setup = self.setup();
             front.update(cx, |ws, cx| {
                 // The session is drawn from its own cache (below): what the
                 // shell hands it draws it again only when it changes.
-                if ws.pick_up_meta != meta {
-                    ws.pick_up_meta = meta;
+                if ws.setup != setup {
+                    ws.setup = setup;
                     cx.notify();
                 }
                 ws.set_sidebar_width(width, cx);
@@ -2128,6 +2109,27 @@ impl Render for Shell {
                     .h(gpui_kit::px(super::run_line::HEIGHT))
                     .w(gpui_kit::px(column)),
             )
+        });
+        // The resting cells and the light over them are two views side by
+        // side, not one inside the other: a cached view drawn again draws
+        // everything inside it again, so the cells, under a light drawn each
+        // frame, would never come from their cache.
+        let shows_neurons = front
+            .as_ref()
+            .is_some_and(|ws| super::neurons::shows(ws.read(cx)));
+        let neurons = shows_neurons.then(|| {
+            let whole = || {
+                StyleRefinement::default()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .size_full()
+            };
+            let resting = self.neurons.read(cx).resting().clone();
+            [
+                resting.cached(whole()).into_any_element(),
+                self.neurons.clone().cached(whole()).into_any_element(),
+            ]
         });
         let sheet = sheet::render(self, window, cx);
         // The sheet is drawn beside the window's root, not inside it: the
@@ -2200,6 +2202,10 @@ impl Render for Shell {
                                     .flex_1()
                                     .min_h_0()
                                     .w_full()
+                                    // Under an empty session, the neurons: its
+                                    // own view, drawn from its cache when the
+                                    // shell is, and alone when it moves.
+                                    .children(neurons.into_iter().flatten())
                                     .child(match front {
                                         // Cached: a notice to the shell draws the
                                         // sidebar, not the session in front again;

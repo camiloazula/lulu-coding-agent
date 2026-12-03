@@ -285,7 +285,7 @@ pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(mut cx: Headles
         saver,
     };
     let events = bridge.forward(first.events, |event| event);
-    let (folder, facts, code) = (first.workspace.clone(), first.facts, first.code);
+    let (folder, facts) = (first.workspace.clone(), first.facts);
     let mut made = None;
     let handle = cx
         .open_window(
@@ -301,7 +301,7 @@ pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(mut cx: Headles
                         window,
                         cx,
                     );
-                    shell.adopt_first(ws.clone(), folder, code, window, cx);
+                    shell.adopt_first(ws.clone(), folder, window, cx);
                     shell
                 });
                 made = Some((shell.clone(), ws));

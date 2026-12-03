@@ -2,8 +2,11 @@
 //! `/` list and the `@` list are drawn in. The text keeps the keyboard and is
 //! the filter, so the list has no field of its own: 6 px above the composer,
 //! as wide as it up to 560 px, 320 px tall at most (less in a short window, 8 px from its top) before it
-//! scrolls, the
-//! focused row in `raised`.
+//! scrolls, the focused row in `raised`. Where the composer is not at the
+//! bottom (the welcome's) and the list at its tallest would be cut above it,
+//! with more room under, it drops from the composer's bottom edge instead;
+//! the side is chosen for that height, never for the rows the text leaves, so
+//! the list does not change sides as it is typed to.
 
 use std::cell::Cell;
 
@@ -12,9 +15,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     anchored, deferred, point, px, AnyElement, InteractiveElement as _, IntoElement, ParentElement,
     ScrollHandle, SharedString, StatefulInteractiveElement, Styled as _, TestSupportExt as _,
+    Window,
 };
 
-use super::popover::drop_shadow;
+use super::popover::{drop_shadow, Side};
 use super::{add_menu, Workspace};
 use crate::theme::{Slot, Tokens, Type as _};
 
@@ -24,7 +28,7 @@ const GAP: f32 = 6.;
 const WIDTH: f32 = 560.;
 /// The most the list shows before it scrolls.
 const LIST_HEIGHT: f32 = 320.;
-/// The room the list keeps from the window's top.
+/// The room the list keeps from the window's edges.
 const MARGIN: f32 = 8.;
 
 /// Where a list is scrolled.
@@ -44,6 +48,7 @@ pub(super) fn over_composer(
     scroll: &Scroll,
     focus: usize,
     rows: Vec<AnyElement>,
+    window: &Window,
     t: &Tokens,
 ) -> Option<AnyElement> {
     let composer = ws
@@ -57,11 +62,24 @@ pub(super) fn over_composer(
         scroll.handle.scroll_to_item(focus);
     }
     let width = composer.size.width.as_f32().min(WIDTH);
-    // A short window leaves less room above the composer: the list gives way
-    // and scrolls.
+    // A short window leaves less room above the composer: the list drops
+    // under it when that is where the room is, else gives way and scrolls.
+    let above = composer.top().as_f32() - GAP - MARGIN;
+    let below = window.viewport_size().height.as_f32() - composer.bottom().as_f32() - GAP - MARGIN;
+    // The side is chosen for the list at its tallest, whatever is typed: the
+    // rows it holds change with each key, and a list that changed sides with
+    // them would jump as it is filtered.
+    let side = Side::of(above, below, LIST_HEIGHT);
     let tallest = LIST_HEIGHT
-        .min(composer.top().as_f32() - GAP - MARGIN)
+        .min(match side {
+            Side::Above => above,
+            Side::Below => below,
+        })
         .max(0.);
+    let (y, anchor) = match side {
+        Side::Above => (composer.top() - px(GAP), gpui_kit::Anchor::BottomLeft),
+        Side::Below => (composer.bottom() + px(GAP), gpui_kit::Anchor::TopLeft),
+    };
     let panel = v_flex()
         .id(id)
         .test_support()
@@ -81,8 +99,8 @@ pub(super) fn over_composer(
     Some(
         deferred(
             anchored()
-                .position(point(composer.left(), composer.top() - px(GAP)))
-                .anchor(gpui_kit::Anchor::BottomLeft)
+                .position(point(composer.left(), y))
+                .anchor(anchor)
                 .child(panel),
         )
         .with_priority(1)

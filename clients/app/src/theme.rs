@@ -9,6 +9,7 @@
 //! what Settings › Appearance chooses among them.
 
 pub mod derive;
+pub mod neurons;
 pub mod picker;
 pub mod presets;
 mod share;

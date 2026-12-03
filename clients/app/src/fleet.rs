@@ -56,7 +56,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use agent::capabilities_core::{Capability, CodeIntelligence, SessionEndReason, SessionMemory};
+use agent::capabilities_core::{Capability, SessionEndReason, SessionMemory};
 use agent::{Agent, AgentEvent, AgentOp, AgentTask, Config, StorageDirs};
 use lulu_sdk::capabilities::plugins::PluginsCapability;
 use tokio::sync::mpsc;
@@ -85,9 +85,6 @@ pub struct Started {
     pub facts: Facts,
     /// The skills and tools the palette and Help list.
     pub catalog: Catalog,
-    /// What the workspace's code capability can say about the repository, for
-    /// the empty session's starters.
-    pub code: Option<Arc<dyn CodeIntelligence>>,
     /// What the folder's project config tried to set and lulu ignores, in the
     /// TUI's words: given with the folder's first agent only, so a second
     /// session does not repeat them.
@@ -351,7 +348,6 @@ impl Fleet {
             .unwrap_or(workspace);
         let facts = Facts::new((*bundle.config).clone(), bundle.model.clone());
         let catalog = Catalog::of(&bundle);
-        let code = bundle.code_intelligence();
         let (op_tx, events, task) = Agent::new(bundle).start();
         self.saver.add_agent(op_tx.clone(), key.clone());
         // Told only now that it started: a start that fails says it again.
@@ -375,7 +371,6 @@ impl Fleet {
             workspace: folder,
             facts,
             catalog,
-            code,
             notices,
         })
     }

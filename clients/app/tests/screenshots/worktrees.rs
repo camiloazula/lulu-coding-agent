@@ -38,7 +38,7 @@ fn label_of(
 }
 
 /// `git` in `dir`, which must succeed; what it printed.
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
     let output = std::process::Command::new("git")
         .current_dir(dir)
         .args(["-c", "user.email=t@example.com", "-c", "user.name=T"])
@@ -210,13 +210,13 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
 // -- a real repository -------------------------------------------------------------
 
 /// A real repository, a store, and the window's environment over them.
-struct Fixture {
-    env: Env,
-    repo: PathBuf,
+pub(crate) struct Fixture {
+    pub(crate) env: Env,
+    pub(crate) repo: PathBuf,
     _store: tempfile::TempDir,
 }
 
-fn fixture(name: &str) -> Fixture {
+pub(crate) fn fixture(name: &str) -> Fixture {
     let repo = folder(name);
     git(&repo, &["init", "-q", "-b", "main"]);
     std::fs::write(repo.join("a.txt"), "one\n").unwrap();
@@ -288,14 +288,14 @@ impl Fixture {
     }
 
     /// A window over the repository with one empty session in it.
-    fn window(&self, cx: &mut HeadlessAppContext) -> Rig {
+    pub(crate) fn window(&self, cx: &mut HeadlessAppContext) -> Rig {
         let repo = self.repo.clone();
         rig(
             cx,
             1440.,
             0,
             true,
-            Some((self.env.clone(), None)),
+            Some(self.env.clone()),
             move |window, app| vec![session(window, app, &repo, None, None)],
         )
     }

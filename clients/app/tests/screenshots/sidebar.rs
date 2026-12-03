@@ -1374,7 +1374,6 @@ pub(crate) struct Memory {
     pub(crate) env: Env,
     /// Where the memory capability keeps the transcripts and the titles.
     pub(crate) sessions: PathBuf,
-    pub(crate) code: Option<Arc<dyn agent::capabilities_core::CodeIntelligence>>,
     pub(crate) state: PathBuf,
     pub(crate) worktree: PathBuf,
     pub(crate) repository: PathBuf,
@@ -1466,7 +1465,6 @@ fn memory_with(extra: usize) -> Memory {
             saver,
             state_path: Some(state.clone()),
         },
-        code: None,
         state,
         worktree,
         repository,
@@ -1490,7 +1488,7 @@ pub(crate) fn arranging_and_searching(mut cx: HeadlessAppContext, out: &Path, da
         1440.,
         0,
         true,
-        Some((memory.env.clone(), memory.code.clone())),
+        Some(memory.env.clone()),
         |window, cx| {
             vec![
                 session(window, cx, &worktree, Some("w-3"), None),
@@ -1806,14 +1804,7 @@ fn rig_with_env(
     memory: &Memory,
     wire: impl FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App) -> Vec<Entity<Workspace>>,
 ) -> Rig {
-    rig(
-        cx,
-        1440.,
-        0,
-        true,
-        Some((memory.env.clone(), memory.code.clone())),
-        wire,
-    )
+    rig(cx, 1440., 0, true, Some(memory.env.clone()), wire)
 }
 
 /// [`real_rig_at`], without waiting for the lists: for a store whose sessions
@@ -1825,7 +1816,7 @@ fn open_real_rig(cx: &mut HeadlessAppContext, memory: &Memory, width: f32) -> Ri
         width,
         0,
         true,
-        Some((memory.env.clone(), memory.code.clone())),
+        Some(memory.env.clone()),
         |window, cx| {
             vec![
                 session(window, cx, &worktree, Some("w-3"), None),
@@ -2235,7 +2226,7 @@ pub(crate) fn deleting_the_only_open_session_leaves_an_empty_one(mut cx: Headles
         1440.,
         0,
         true,
-        Some((memory.env.clone(), memory.code.clone())),
+        Some(memory.env.clone()),
         |window, cx| vec![session(window, cx, &worktree, Some("w-3"), None)],
     );
     let handle = rig.handle;
@@ -3574,19 +3565,34 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
     assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 1);
     assert_eq!(stored_archived(&memory, "p-2"), Some(false));
 
-    // Pick up is the newest session that is not archived: w-3 and w-1 are
-    // away, so the workspace offers w-2.
+    // The empty session reads the record of the newest session that is not
+    // archived: w-3 and w-1 are away, so the workspace offers w-2's, which
+    // changed one file; the archived ones have no record to offer.
     let (store, worktree) = (Arc::clone(&memory.env.memory), memory.worktree.clone());
+    let layout = store.layout("w-2").expect("a layout");
+    let changes = worktree.join(&layout.changes);
+    std::fs::create_dir_all(&changes).unwrap();
+    let changed = worktree.join("changed-by-w-2.txt");
+    std::fs::write(&changed, "changed\n").unwrap();
+    std::fs::write(
+        changes.join("index.jsonl"),
+        serde_json::json!({"op": "begin", "path": changed, "base": null}).to_string() + "\n",
+    )
+    .unwrap();
     let starters = memory
         .env
         .bridge
         .block_on_for(Duration::from_secs(20), async move {
-            lulu_app::starters::gather(worktree, store, None).await
+            lulu_app::starters::gather(worktree, store).await
         })
         .unwrap();
     assert_eq!(
-        starters.pick_up.map(|pick| pick.id),
-        Some("w-2".to_string()),
+        starters
+            .chips
+            .iter()
+            .map(lulu_app::starters::Starter::text)
+            .collect::<Vec<_>>(),
+        ["Review the file the last session changed"],
         "an archived session is not offered"
     );
 

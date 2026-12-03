@@ -27,6 +27,7 @@ pub mod icons;
 pub mod keymap;
 pub mod menus;
 pub mod meter;
+pub mod neurons;
 pub mod notify;
 pub mod palette;
 pub mod pictures;
@@ -151,7 +152,6 @@ pub fn run() -> anyhow::Result<()> {
         saver,
         integrations,
         catalog,
-        code,
         notices,
         telemetry,
     } = booted;
@@ -224,7 +224,7 @@ pub fn run() -> anyhow::Result<()> {
                 });
                 let shell = cx.new(|cx| {
                     let mut shell = Shell::new(Some(env), kept, window, cx);
-                    shell.adopt_first(first, folder, code, window, cx);
+                    shell.adopt_first(first, folder, window, cx);
                     shell
                 });
                 cx.new(|cx| Root::new(shell, window, cx))

@@ -124,6 +124,12 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
     // The window's two doors, then the pane's toggle at the very edge, since
     // it toggles what is to its right.
     let doors = corner(&t).into_any_element();
+    // Over the welcome the strip is on `sunk`, the sidebar's colour and the
+    // welcome's ground, so the window reads as one surface; over a session
+    // with turns it has no ground of its own (`bg` is the shell's).
+    let welcome = front
+        .as_ref()
+        .is_some_and(|ws| super::neurons::shows(ws.read(cx)));
     let row = h_flex()
         .id("strip")
         .flex_none()
@@ -131,7 +137,8 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         .h(TITLE_BAR_HEIGHT)
         .items_center()
         .border_b_1()
-        .border_color(t.line);
+        .border_color(t.line)
+        .when(welcome, |row| row.bg(t.sunk));
     let strip = Shell::moves_window(row, cx)
         // After `on_double_click`, which is implemented for `Stateful` only.
         .test_support();

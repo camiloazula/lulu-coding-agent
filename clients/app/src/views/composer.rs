@@ -38,7 +38,7 @@ use futures::FutureExt as _;
 
 use super::add_menu::Submenu;
 use super::{popover, settings, tray, Link, Workspace, COLUMN_MARGIN};
-use crate::composer::{self, Attached, Held, HeldPaste, Submission};
+use crate::composer::{self, Attached, Carried, Held, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
 use crate::keymap::COMPOSER;
 use crate::pictures::Picture;
@@ -97,6 +97,9 @@ pub enum Which {
     /// The composer's `+`: files or photos, a folder, the slash commands
     /// and the plugins (§9.1).
     Add,
+    /// The welcome's workspace button: the workspaces open in the sidebar
+    /// and Open folder… (`views::setup`).
+    Workspace,
 }
 
 /// A popover that is open.
@@ -181,6 +184,7 @@ impl Composer {
                 InputEvent::Change => {
                     let text = ws.composer.text(cx);
                     let before = std::mem::replace(&mut ws.composer.before, text);
+                    ws.edits += 1;
                     ws.edited(cx);
                     ws.files_follow(cx);
                     ws.slash_after_edit(&before, cx);
@@ -382,6 +386,28 @@ impl Workspace {
             state.set_value(text.clone(), window, cx);
         });
         self.edited(cx);
+    }
+
+    /// What the composer holds to be written on elsewhere: its text and what
+    /// the chips in it stand for. Empty text holds nothing.
+    pub(super) fn drafted(&self, cx: &App) -> (String, Carried) {
+        let text = self.composer.text(cx);
+        let carried = self.composer.held.carried(&text);
+        (text, carried)
+    }
+
+    /// Take up a draft written in another session: its text, the caret at the
+    /// end to write on, and what its chips stand for, under the numbers they
+    /// had.
+    pub(super) fn take_up(
+        &mut self,
+        text: &str,
+        carried: Carried,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.composer.held.restore_carried(carried);
+        self.set_text_caret_at(text, text.len(), window, cx);
     }
 
     /// Insert `text` at the caret.
@@ -870,6 +896,7 @@ impl Workspace {
             Which::Status => popovers::status_loading(),
             Which::Clear => popovers::clear_ask(),
             Which::Add => popovers::add(),
+            Which::Workspace => popovers::workspaces(&self.setup.menu_rows(), self.setup.at),
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -1168,6 +1195,10 @@ impl Workspace {
                 self.close_popover(window, cx);
                 self.add_chosen(&id, window, cx);
             }
+            Answer::Choose { id } if which == Which::Workspace => {
+                self.close_popover(window, cx);
+                self.workspace_chosen(&id, window, cx);
+            }
             Answer::Choose { id } => {
                 self.close_popover(window, cx);
                 match which {
@@ -1196,7 +1227,7 @@ impl Workspace {
                         }
                     }
                     // Facts to read; the Add menu is answered above.
-                    Which::Status | Which::Provider | Which::Add => {}
+                    Which::Status | Which::Provider | Which::Add | Which::Workspace => {}
                 }
             }
         }
@@ -1496,8 +1527,14 @@ pub(super) fn render(
     ws.files_follow(cx);
 
     let text = ws.composer.text(cx);
-    let columns = ((window.viewport_size().width.as_f32() - ws.sidebar_width() - CHROME)
-        / char_width(t.size)) as usize;
+    // The column the box is in: the welcome's block is no wider than its own.
+    let column = (window.viewport_size().width.as_f32() - ws.sidebar_width()).max(0.);
+    let column = if super::neurons::shows(ws) {
+        column.min(super::empty::WIDTH + 2. * COLUMN_MARGIN)
+    } else {
+        column
+    };
+    let columns = ((column - CHROME) / char_width(t.size)) as usize;
     let height = rows_for(&text, columns) as f32 * row(t.size) + 2. + 2. * EDITOR_PAD.1;
     let images: Vec<Attached> = ws
         .composer
@@ -1645,7 +1682,7 @@ pub(super) fn render(
                                     return;
                                 }
                                 // `tab` indents nothing in a message: in an
-                                // empty session it goes to the starters.
+                                // empty session it goes to the chips.
                                 ws.enter_starters(window, cx);
                                 cx.stop_propagation();
                             }))

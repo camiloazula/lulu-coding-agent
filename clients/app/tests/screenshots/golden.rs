@@ -52,8 +52,9 @@ use image::RgbaImage;
 /// Settings › Skills at its Folders (`app-skills`, `app-skills-crowded`, §10):
 /// folders on and off, two the user added, and the same in a crowd of long
 /// paths.
-pub(crate) const BOARDS: [&str; 84] = [
+pub(crate) const BOARDS: [&str; 85] = [
     "app-empty",
+    "app-workspace-menu",
     "app-working",
     "app-working-unfolded",
     "app-working-pane",
