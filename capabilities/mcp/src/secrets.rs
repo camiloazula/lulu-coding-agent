@@ -22,7 +22,7 @@
 //! server is started again with what the store holds now. A read that fails
 //! says nothing about the entries, so it keeps the running connection.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
@@ -433,27 +433,4 @@ pub(super) fn refusal(
     }
     line.push('.');
     line
-}
-
-/// Why the secrets a server the user configured declares cannot be used:
-/// one breaks a rule of [`SecretFromStore::check`], names a variable the
-/// server's literal `env` sets, or is named twice.
-pub(super) fn config_problem(
-    secrets: &[SecretFromStore],
-    env: &BTreeMap<String, String>,
-) -> Option<String> {
-    let mut seen = HashSet::new();
-    secrets.iter().find_map(|secret| {
-        if let Err(why) = secret.check() {
-            return Some(format!("secret {}: {why}", secret.env));
-        }
-        if env.contains_key(&secret.env) {
-            return Some(format!(
-                "secret {} is also set in env, so it cannot come from the credential store",
-                secret.env
-            ));
-        }
-        (!seen.insert(secret.env.as_str()))
-            .then(|| format!("secret {} is declared twice", secret.env))
-    })
 }

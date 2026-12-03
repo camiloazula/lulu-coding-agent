@@ -15,7 +15,7 @@
 use std::sync::Arc;
 
 use agent::capabilities_core::ServerSecrets;
-use agent::mcp_config::{self, Field, ServerFormField, ServerFormKind, ServerStatus, SECONDS_UNIT};
+use agent::mcp_config::{self, Field, ServerFormField, ServerFormKind, SECONDS_UNIT};
 use agent::server_keys::{KeyBook, KeyRow};
 use agent::Config;
 
@@ -112,10 +112,24 @@ impl McpSheet {
         }
     }
 
-    /// Open the form of server `id`.
+    /// The name people read for server `id`: the name MCP gave it when it is
+    /// loaded, else the one it would give (a plugin's main server goes by the
+    /// plugin's name, every other by its id).
+    fn name_of(&self, id: &str, global_cfg: &Config) -> String {
+        let plugin = self
+            .plugin_servers
+            .iter()
+            .find(|server| server.server == id)
+            .and_then(|server| server.plugin.as_deref());
+        let statuses = self.mcp.server_statuses();
+        let status = statuses.iter().find(|status| status.id == id);
+        mcp_config::server_name(id, plugin, status, global_cfg)
+    }
+
+    /// Open the form of server `id`, titled with its name.
     fn open(&mut self, id: &str, global_cfg: &Config) {
         let form = Sheet::new(
-            &mcp_config::form_title(id),
+            &mcp_config::form_title(&self.name_of(id, global_cfg)),
             Scope::Saved,
             self.form_rows(id, global_cfg),
         )
@@ -267,12 +281,17 @@ fn list_rows(
     plugin_servers: &[ServerSecrets],
 ) -> Vec<Row> {
     let statuses = mcp.server_statuses();
-    let mut rows: Vec<Row> = mcp_config::server_ids(global_cfg)
+    let configured = mcp_config::server_ids(global_cfg)
         .into_iter()
-        .chain(plugin_servers.iter().map(|server| server.server.clone()))
-        .map(|id| {
+        .map(|id| (id, None));
+    let bundled = plugin_servers
+        .iter()
+        .map(|server| (server.server.clone(), server.plugin.as_deref()));
+    let mut rows: Vec<Row> = configured
+        .chain(bundled)
+        .map(|(id, plugin)| {
             let status = statuses.iter().find(|server| server.id == id);
-            server_row(&id, status, global_cfg)
+            server_row(&id, plugin, status, global_cfg)
         })
         .collect();
     rows.extend([
@@ -287,24 +306,20 @@ fn list_rows(
     rows
 }
 
-/// Server `id`'s link: its transport and trust, and how it is doing as
-/// `status` has it (`None`: not loaded yet). A server that failed says
-/// `error` in `err`, the error on its detail line.
+/// Server `id`'s link, labelled with the name people read for it (`plugin` is
+/// the plugin that declared it): its transport and trust, and how it is doing
+/// as `status` has it (`None`: not loaded yet). A server that failed says
+/// `error` in `err`, the error on its detail line. The row's own id stays the
+/// server's id: it is what the form edits.
 fn server_row(
     id: &str,
+    plugin: Option<&str>,
     status: Option<&capability_mcp::McpServerStatus>,
     global_cfg: &Config,
 ) -> Row {
-    let status = status.map(|status| ServerStatus {
-        id: status.id.clone(),
-        transport: status.transport,
-        trusted: status.trusted,
-        connected: status.connected,
-        status: status.status.clone(),
-        implementation: status.implementation.clone(),
-    });
-    let state = mcp_config::server_state(id, status.as_ref(), global_cfg);
-    let row = Row::link(&format!("{SERVER}{id}"), id, state.state)
+    let state = mcp_config::server_state(id, status, global_cfg);
+    let name = mcp_config::server_name(id, plugin, status, global_cfg);
+    let row = Row::link(&format!("{SERVER}{id}"), &name, state.state)
         .describe(&state.describe())
         .detail(&state.detail);
     if state.failed {

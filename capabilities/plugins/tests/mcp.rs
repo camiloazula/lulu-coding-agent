@@ -360,6 +360,29 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
     shown.sort_unstable();
     assert_eq!(shown, ["notes", "notes/local"], "{listed}");
 
+    // A person reads the same names: the statuses carry the name beside the
+    // id they are keyed by, and `/status` rows say the name.
+    let statuses: Vec<(String, String)> = fx
+        .mcp
+        .server_statuses()
+        .into_iter()
+        .map(|status| (status.id, status.name))
+        .collect();
+    assert_eq!(
+        statuses,
+        [
+            ("notes/local".to_owned(), "notes/local".to_owned()),
+            ("notes/notes".to_owned(), "notes".to_owned()),
+        ]
+    );
+    let rows: Vec<String> = fx
+        .mcp
+        .status_rows(&CapabilityContext::detached())
+        .into_iter()
+        .map(|row| row.field)
+        .collect();
+    assert_eq!(rows, ["mcp notes/local", "mcp notes"]);
+
     // The short name and the full id reach the same server, and the answer
     // says the name.
     for given in ["notes", "notes/notes"] {

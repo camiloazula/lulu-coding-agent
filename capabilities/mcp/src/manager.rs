@@ -12,7 +12,7 @@ use rmcp::model::{
 use rmcp::service::{Peer, RoleClient, RunningService};
 use rmcp::ClientHandler;
 
-use capabilities_core::PluginMcpServers;
+use capabilities_core::{McpServerStatus, PluginMcpServers};
 
 use super::images::DEFAULT_MAX_IMAGE_BYTES;
 use super::secrets::{Held, Keyed, Recheck, ServerKeys};
@@ -874,27 +874,6 @@ async fn close_entries(entries: Vec<ClientEntry>) {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct McpServerStatus {
-    pub id: String,
-    pub transport: &'static str,
-    pub trusted: bool,
-    pub connected: bool,
-    pub protocol_version: Option<String>,
-    pub implementation: Option<String>,
-    pub status: String,
-    /// The plugin that declared the server; `None` for one the user configured.
-    pub source: Option<String>,
-    /// One note per secret the server declares, as its last spawn found it in
-    /// the credential store (`key set: <label>`, `key missing: <label>`, `no
-    /// key (optional): <label>`); empty before it spawned. Never a value.
-    pub keys: Vec<String>,
-    /// One note per canonical tool the server serves for its plugin, once
-    /// discovery has listed its tools: `serves web_search`, or `web_search:
-    /// tool not found: <tool>` when it does not list the tool the alias names.
-    pub aliases: Vec<String>,
-}
-
 /// What a test connection to one server found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpTestReport {
@@ -951,11 +930,13 @@ impl McpCapability {
     pub fn server_statuses(&self) -> Vec<McpServerStatus> {
         let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
         let connected = self.manager.connection_snapshot();
+        let names = super::names::ServerNames::of(&state.servers);
         state
             .servers
             .iter()
             .map(|(id, cfg)| McpServerStatus {
                 id: id.clone(),
+                name: names.name_of(id).to_owned(),
                 transport: cfg.transport_name(),
                 trusted: cfg.trusted(),
                 source: cfg.plugin().map(str::to_owned),

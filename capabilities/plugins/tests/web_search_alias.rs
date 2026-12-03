@@ -319,7 +319,7 @@ async fn an_alias_through_a_main_server_says_the_name_not_the_key() {
         "the aliased tool is reserved: it has no wrapper"
     );
     assert!(fx.mcp_tool("mcp__finder__lookup").is_some());
-    assert!(fx.mcp_row("finder/finder").contains("serves web_search"));
+    assert!(fx.mcp_row("finder").contains("serves web_search"));
     let said = (alias.handler)(CapabilityContext::detached(), json!({"query": "x"}))
         .await
         .unwrap();

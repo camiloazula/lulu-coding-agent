@@ -839,3 +839,62 @@ fn a_tool_whole_at_home_keeps_its_home_name_against_a_sibling_cut_to_it() {
     // order they came in holds.
     assert_ne!(y.exposed_name, x.exposed_name);
 }
+
+/// What the capability keeps of the servers a person wrote is what
+/// `capabilities_core::mcp_user_server_usable` says: both read an entry with
+/// `read_mcp_user_server`, and the agent asks it for a server that is not
+/// loaded, so a plugin's main server is named alike for the model and for
+/// people.
+#[test]
+fn the_servers_the_capability_runs_are_the_ones_the_shared_rule_calls_usable() {
+    let entries = [
+        ("fs", json!({"transport": "stdio", "command": "x"})),
+        (
+            "remote",
+            json!({"transport": "http", "url": "https://e.test"}),
+        ),
+        ("no-transport", json!({"command": "x"})),
+        ("no-command", json!({"transport": "stdio"})),
+        ("bad-transport", json!({"transport": "ssh", "command": "x"})),
+        ("wrong-type", json!({"transport": "http", "url": 3})),
+        ("not-an-object", json!("stdio")),
+        ("acme_", json!({"transport": "stdio", "command": "x"})),
+        ("_acme", json!({"transport": "stdio", "command": "x"})),
+        ("acme.", json!({"transport": "stdio", "command": "x"})),
+        ("a__b", json!({"transport": "stdio", "command": "x"})),
+        (
+            "bad-secret",
+            json!({"transport": "stdio", "command": "x",
+                "secrets": [{"env": "lower", "label": "L"}]}),
+        ),
+        (
+            "env-twice",
+            json!({"transport": "stdio", "command": "x", "env": {"A_KEY": "1"},
+                "secrets": [{"env": "A_KEY", "label": "L"}]}),
+        ),
+        (
+            "good-secret",
+            json!({"transport": "stdio", "command": "x",
+                "secrets": [{"env": "A_KEY", "label": "L"}]}),
+        ),
+    ];
+    let servers: serde_json::Map<String, serde_json::Value> = entries
+        .iter()
+        .map(|(id, entry)| ((*id).to_owned(), entry.clone()))
+        .collect();
+    let cfg: config::Config = serde_yaml::from_str(
+        &json!({"capabilities": {"mcp": {"configurations": {"servers": servers}}}}).to_string(),
+    )
+    .unwrap();
+    let parsed = parse_server_configs(&cfg);
+    for (id, entry) in &entries {
+        let runs = parsed
+            .get(*id)
+            .is_some_and(|server| server.refusal().is_none());
+        assert_eq!(
+            runs,
+            capabilities_core::mcp_user_server_usable(id, entry),
+            "{id}: {entry}"
+        );
+    }
+}

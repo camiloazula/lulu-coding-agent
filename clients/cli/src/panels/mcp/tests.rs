@@ -9,6 +9,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 fn a_servers_status_becomes_its_link() {
     let status = |status: &str, connected: bool| capability_mcp::McpServerStatus {
         id: "github".to_string(),
+        name: "github".to_string(),
         transport: "stdio",
         trusted: true,
         connected,
@@ -22,6 +23,7 @@ fn a_servers_status_becomes_its_link() {
     let cfg = Config::default();
     let row = server_row(
         "github",
+        None,
         Some(&status("error: spawn npx: not found", false)),
         &cfg,
     );
@@ -36,7 +38,7 @@ fn a_servers_status_becomes_its_link() {
     assert_eq!(row.detail, "error: spawn npx: not found");
     assert_eq!(row.description, "stdio · trusted");
 
-    let row = server_row("github", Some(&status("ready", true)), &cfg);
+    let row = server_row("github", None, Some(&status("ready", true)), &cfg);
     assert!(!row.failed);
     assert_eq!(
         row.kind,
@@ -46,7 +48,7 @@ fn a_servers_status_becomes_its_link() {
     );
     assert_eq!(row.detail, "github-mcp 1.2");
 
-    let row = server_row("github", None, &cfg);
+    let row = server_row("github", None, None, &cfg);
     assert!(!row.failed);
     assert_eq!(
         row.kind,
@@ -185,6 +187,7 @@ fn a_token_typed_into_the_env_field_is_refused() {
 fn an_unset_bearer_token_env_var_is_the_servers_error() {
     let status = capability_mcp::McpServerStatus {
         id: "gateway".to_string(),
+        name: "gateway".to_string(),
         transport: "http",
         trusted: false,
         connected: false,
@@ -195,7 +198,7 @@ fn an_unset_bearer_token_env_var_is_the_servers_error() {
         keys: Vec::new(),
         aliases: Vec::new(),
     };
-    let row = server_row("gateway", Some(&status), &gateway_config());
+    let row = server_row("gateway", None, Some(&status), &gateway_config());
     assert!(row.failed);
     assert_eq!(
         row.detail,
@@ -378,4 +381,104 @@ fn a_configured_servers_form_lists_its_keys_before_the_delete() {
         .unwrap_or_else(|| panic!("{ids:?}"));
     assert_eq!(ids.last().map(String::as_str), Some(DELETE));
     assert_eq!(at_key, ids.len() - 2, "just before the delete: {ids:?}");
+}
+
+/// The secrets of a plugin's server `server`, one key.
+fn secrets_of(plugin: &str, server: &str) -> ServerSecrets {
+    ServerSecrets::of_plugin(
+        plugin,
+        server,
+        [agent::capabilities_core::SecretFromStore {
+            env: "SEARCH_API_KEY".to_string(),
+            label: "Search key".to_string(),
+            url: None,
+            optional: false,
+        }],
+    )
+    .unwrap()
+}
+
+/// The list's rows as `(id, label)`.
+fn labels(sheet: &McpSheet) -> Vec<(String, String)> {
+    sheet
+        .sheet()
+        .rows()
+        .iter()
+        .filter(|row| row.id.starts_with(SERVER))
+        .map(|row| (row.id.clone(), row.label.clone()))
+        .collect()
+}
+
+/// A plugin's main server reads as the plugin's name, as the model is shown
+/// it, and its form is titled with it; a plugin's other server reads as its
+/// id. What the row opens is still the id.
+#[test]
+fn a_plugins_main_server_is_listed_by_the_plugins_name() {
+    let cfg = Config::default();
+    let book = KeyBook::inline(Arc::new(agent::credentials::MemoryStore::new()));
+    let mut sheet = McpSheet::new(capability_mcp::register(), &cfg).with_keys(
+        book,
+        vec![
+            secrets_of("lulu-exa", "lulu-exa"),
+            secrets_of("lulu-exa", "other"),
+        ],
+        &cfg,
+    );
+    assert_eq!(
+        labels(&sheet),
+        [
+            (
+                "server:lulu-exa/lulu-exa".to_string(),
+                "lulu-exa".to_string()
+            ),
+            (
+                "server:lulu-exa/other".to_string(),
+                "lulu-exa/other".to_string()
+            ),
+        ]
+    );
+    let (mut session, mut global) = (Arc::new(cfg.clone()), Arc::new(cfg));
+    sheet.sheet_mut().set_focus("server:lulu-exa/lulu-exa");
+    key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    assert_eq!(sheet.sheet().title(), "MCP server lulu-exa");
+    assert_eq!(
+        sheet.sheet().rows()[0].id,
+        "key:mcp:lulu-exa/lulu-exa:SEARCH_API_KEY",
+        "the key is still the id's"
+    );
+}
+
+/// A server the user configured with the plugin's name keeps it: the
+/// plugin's main server reads as `plugin/plugin`, and both are listed.
+#[test]
+fn a_users_server_of_a_plugins_name_displaces_its_main_server_in_the_list() {
+    let mut cfg = Config::default();
+    cfg.capabilities.insert(
+        "mcp".to_string(),
+        agent::config::schema::CapabilityEntry {
+            enabled: true,
+            configurations: [(
+                "servers".to_string(),
+                serde_json::json!({"lulu-exa": {"transport": "stdio", "command": "mine"}}),
+            )]
+            .into_iter()
+            .collect(),
+        },
+    );
+    let book = KeyBook::inline(Arc::new(agent::credentials::MemoryStore::new()));
+    let sheet = McpSheet::new(capability_mcp::register(), &cfg).with_keys(
+        book,
+        vec![secrets_of("lulu-exa", "lulu-exa")],
+        &cfg,
+    );
+    assert_eq!(
+        labels(&sheet),
+        [
+            ("server:lulu-exa".to_string(), "lulu-exa".to_string()),
+            (
+                "server:lulu-exa/lulu-exa".to_string(),
+                "lulu-exa/lulu-exa".to_string()
+            ),
+        ]
+    );
 }

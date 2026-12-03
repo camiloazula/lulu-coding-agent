@@ -1700,6 +1700,70 @@ capabilities:
     assert!(manager.server_configs(&off, &off).is_empty());
 }
 
+/// What a person reads for a server, in its status and its `/status` row, is
+/// the name the model is shown: a plugin's main server goes by the plugin's
+/// name, another by its id, and a user's server of the plugin's name keeps it
+/// while the plugin's main server reads as `plugin/plugin`. The id is the
+/// key all the same.
+#[test]
+fn a_servers_status_and_row_say_the_name_the_model_is_shown() {
+    let read = |user: &str| {
+        let capability = McpCapability::default();
+        capability
+            .manager
+            .set_plugin_servers(Some(Arc::new(StubPlugins(vec![
+                plugin_http("acme", "acme"),
+                plugin_http("acme", "other"),
+            ]))));
+        let cfg: config::Config = serde_yaml::from_str(user).unwrap();
+        capability
+            .state
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .servers = capability.manager.server_configs(&cfg, &cfg);
+        let pairs: Vec<(String, String)> = capability
+            .server_statuses()
+            .into_iter()
+            .map(|status| (status.id, status.name))
+            .collect();
+        let rows: Vec<String> = capability
+            .status_rows(&CapabilityContext::detached())
+            .into_iter()
+            .map(|row| row.field)
+            .collect();
+        (pairs, rows)
+    };
+    let pair = |id: &str, name: &str| (id.to_owned(), name.to_owned());
+
+    let (statuses, rows) = read("{}");
+    assert_eq!(
+        statuses,
+        [pair("acme/acme", "acme"), pair("acme/other", "acme/other")]
+    );
+    assert_eq!(rows, ["mcp acme", "mcp acme/other"]);
+
+    let (statuses, rows) = read(
+        r"
+capabilities:
+  mcp:
+    configurations:
+      servers:
+        acme:
+          transport: stdio
+          command: mine
+",
+    );
+    assert_eq!(
+        statuses,
+        [
+            pair("acme", "acme"),
+            pair("acme/acme", "acme/acme"),
+            pair("acme/other", "acme/other")
+        ]
+    );
+    assert_eq!(rows, ["mcp acme/acme", "mcp acme/other"]);
+}
+
 /// The discovery of the tools: a user's server gets a contested name before a
 /// plugin's does, whichever finishes first. Names only meet through the
 /// 64-byte clamp or the tool's own sanitizing now.
