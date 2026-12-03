@@ -8,6 +8,7 @@
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, RwLock};
 
+use capabilities_core::MAX_TOOL_NAME_LEN;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -16,6 +17,7 @@ mod dynamic_tools;
 mod golden_schemas;
 mod images;
 mod manager;
+mod names;
 mod secrets;
 mod server_config;
 mod summaries;
@@ -23,22 +25,16 @@ mod tool_listing;
 mod tools;
 mod transport;
 
+pub use capabilities_core::McpServerStatus;
+pub use manager::McpTestReport;
 use manager::{McpManager, McpState};
-pub use manager::{McpServerStatus, McpTestReport};
 use server_config::ServerConfig;
 pub use tools::register;
 
 const MCP_CAPABILITY: &str = "mcp";
 const CONFIG_SERVERS: &str = "servers";
 const CONFIG_MAX_IMAGE_BYTES: &str = "max_image_bytes";
-const DEFAULT_STARTUP_TIMEOUT_SECS: u64 = 10;
-const DEFAULT_TOOL_TIMEOUT_SECS: u64 = 30;
 const MAX_DYNAMIC_TOOLS: usize = 128;
-/// Max length of a model-facing tool name. The Anthropic/OpenAI tool-name
-/// constraint is `^[a-zA-Z0-9_-]{1,64}$`; a longer or otherwise-invalid name is
-/// rejected with a 400 the moment the deferred wrapper is loaded, so every
-/// exposed `mcp__server__tool` name is clamped to this.
-const MAX_TOOL_NAME_LEN: usize = 64;
 
 /// Environment variables preserved when launching a stdio MCP server. lulu's
 /// own environment (which holds provider API keys) is cleared first so a
@@ -90,9 +86,24 @@ impl std::fmt::Debug for McpCapability {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct DiscoveredTool {
+    /// The server's id, which every call is made by.
     server: String,
+    /// The name the model is shown for the server ([`names::ServerNames`]).
+    server_name: String,
     original_name: String,
     exposed_name: String,
+    /// Whether the clamp cut the exposed name: a name that is whole is the
+    /// tool's own, and a cut one gives way to it when the two meet.
+    #[serde(skip)]
+    clamped: bool,
+    /// The name the tool has when no server displaces its server's name, when
+    /// that is not `exposed_name` (`ServerNames::home`).
+    #[serde(skip)]
+    home_name: Option<String>,
+    /// Whether the clamp cut `home_name`: the home name is shorter than the
+    /// exposed one, so it can be whole where the exposed one is cut.
+    #[serde(skip)]
+    home_clamped: bool,
     description: String,
     parameters: Value,
     read_only: bool,

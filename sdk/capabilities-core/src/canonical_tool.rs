@@ -162,6 +162,14 @@ impl CanonicalTool {
         }
     }
 
+    /// Whether the contract's tool only reads.
+    #[must_use]
+    pub const fn read_only(self) -> bool {
+        match self {
+            Self::WebSearch => WEB_SEARCH.read_only,
+        }
+    }
+
     /// The contract's flags on `tool`: read-only, external content.
     #[must_use]
     pub fn conform<D>(self, tool: Tool<D>) -> Tool<D> {
@@ -312,7 +320,7 @@ pub const MAX_ALIAS_NAME: usize = 64;
 pub struct ToolAliasDeclaration {
     /// The name of a server in the plugin's `mcp.json`.
     pub server: String,
-    /// The name of the tool that server lists, such as `tavily_search`.
+    /// The name of the tool that server lists, such as `search`.
     pub tool: String,
     /// The canonical arguments, each mapped to the name the server's tool
     /// gives it: `{ "query": "query", "max_results": "numResults" }`. Every
@@ -640,6 +648,11 @@ mod tests {
         let before = other.parameters.clone();
         advertise_result_range(&mut other, 20, Some(10));
         assert_eq!(other.parameters, before, "a schema without the argument");
+    }
+
+    #[test]
+    fn the_contract_says_whether_the_tool_only_reads() {
+        assert!(CanonicalTool::WebSearch.read_only());
     }
 
     #[test]

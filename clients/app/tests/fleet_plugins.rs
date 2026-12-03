@@ -36,7 +36,7 @@ use serde_json::{json, Value};
 const SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 const MCP_SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json";
 /// The tool the plugin's server lists, under the name MCP gives it.
-const ARGV: &str = "mcp__pages_pages__argv";
+const ARGV: &str = "mcp__pages__argv";
 const LIMIT: Duration = Duration::from_mins(2);
 
 fn main() {

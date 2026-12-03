@@ -2,13 +2,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
-
+use capabilities_core::{
+    McpUserServer, DEFAULT_MCP_STARTUP_TIMEOUT_SECS as DEFAULT_STARTUP_TIMEOUT_SECS,
+    DEFAULT_MCP_TOOL_TIMEOUT_SECS as DEFAULT_TOOL_TIMEOUT_SECS,
+};
 use serde_json::Value;
 
-use super::{
-    CONFIG_SERVERS, DEFAULT_STARTUP_TIMEOUT_SECS, DEFAULT_TOOL_TIMEOUT_SECS, MCP_CAPABILITY,
-};
+use super::{CONFIG_SERVERS, MCP_CAPABILITY};
 
 pub(super) fn file_uri(path: &Path) -> String {
     let mut out = String::from("file://");
@@ -38,15 +38,29 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
             servers
                 .iter()
                 .filter_map(|(id, value)| {
-                    serde_json::from_value::<ServerConfig>(value.clone())
-                        .map_err(|error| error.to_string())
-                        .and_then(|server| match &server {
-                            ServerConfig::Stdio { secrets, env, .. } => {
-                                crate::secrets::config_problem(secrets, env).map_or(Ok(server), Err)
-                            }
-                            ServerConfig::Http { .. } => Ok(server),
-                        })
-                        .map(|server| (id.clone(), server))
+                    // A name that cannot be a part of a tool's name is kept as
+                    // a server that is not used, so its row says why.
+                    if let Some(why) = capabilities_core::server_name_problem(id) {
+                        let shown: String = id
+                            .chars()
+                            .take(capabilities_core::MAX_SERVER_NAME)
+                            .collect();
+                        tracing::warn!(mcp.server = shown.as_str(), why, "refusing an MCP server name");
+                        return Some((
+                            id.clone(),
+                            ServerConfig::refused(
+                                format!(
+                                    "MCP server {shown:?} is not used: {why}; rename it in Settings › MCP servers"
+                                ),
+                                value,
+                            ),
+                        ));
+                    }
+                    // Whether the entry can be read is the one reader the agent
+                    // shares, so a frontend names a plugin's server as the model
+                    // does (`capabilities_core::read_mcp_user_server`).
+                    capabilities_core::read_mcp_user_server(value)
+                        .map(|server| (id.clone(), ServerConfig::from_user(server)))
                         .map_err(|error| {
                             tracing::warn!(
                                 mcp.server = id.as_str(),
@@ -61,9 +75,10 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
         .unwrap_or_default()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-#[serde(tag = "transport")]
+/// `Debug` hides the values a person puts in an entry's own fields (a bearer
+/// token, a header's value, an `env` value), as [`McpUserServer`] does; a
+/// token placed in `args` or a URL's query is not hidden.
+#[derive(Clone, PartialEq, Eq)]
 #[allow(
     clippy::large_enum_variant,
     reason = "one per configured server, kept in a small map and cloned only into a connection"
@@ -71,112 +86,170 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
 pub(super) enum ServerConfig {
     Stdio {
         command: String,
-        #[serde(default)]
         args: Vec<String>,
-        #[serde(default)]
         env: BTreeMap<String, String>,
-        #[serde(default)]
         env_from: BTreeMap<String, String>,
         /// The variables the server wants a credential in, each read from the
         /// credential store (`mcp:<server>:<variable>`) as it spawns: the
         /// user's `secrets` list, or a plugin's `secrets` stanza for one of
         /// its servers. The value wins over an `env_from` of the same name.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         secrets: Vec<capabilities_core::SecretFromStore>,
         /// The folder the server starts in; the workspace's first folder when
         /// none is given.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         cwd: Option<PathBuf>,
-        #[serde(default)]
         trusted: bool,
-        #[serde(default = "default_startup_timeout_secs")]
         startup_timeout_secs: u64,
-        #[serde(default = "default_tool_timeout_secs")]
         tool_timeout_secs: u64,
         /// The plugin that declared the server, when one did. Never read from
         /// a config file.
-        #[serde(skip)]
         plugin: Option<String>,
         /// The folders a plugin's server must stay in, checked as it spawns.
         /// Never read from a config file.
-        #[serde(skip)]
         confine: Option<PluginFolders>,
         /// Lulu's egress proxy for this plugin server: its live address is
         /// added as the server spawns. Never read from a config file.
-        #[serde(skip)]
         egress: Option<capabilities_core::EgressProxy>,
         /// The canonical tools this plugin server serves (the plugin owns
         /// the names). Never read from a config file.
-        #[serde(skip)]
         aliases: Vec<capabilities_core::ToolAlias>,
-        /// The server's tools lulu neither lists nor calls (an alias's tool
-        /// whose canonical name the config switches off). Never read from a
-        /// config file.
-        #[serde(skip)]
-        withheld_tools: Vec<String>,
+        /// The server's tools lulu neither lists nor calls, each with why (an
+        /// alias's tool whose canonical name the config switches off, or
+        /// another plugin owns). Never read from a config file.
+        withheld_tools: Vec<capabilities_core::WithheldTool>,
         /// How a plugin server starts in the OS sandbox; `None` starts it as
         /// it is (a server the user configured is the user's own command).
         /// Never read from a config file.
-        #[serde(skip)]
         sandbox: Option<capabilities_core::SpawnSandbox>,
     },
     Http {
         url: String,
         /// The bearer token itself; it wins over `bearer_token_env`.
-        #[serde(default)]
         bearer_token: Option<String>,
         /// The name of the environment variable that holds the bearer token.
-        #[serde(default)]
         bearer_token_env: Option<String>,
-        #[serde(default)]
         headers: BTreeMap<String, String>,
-        #[serde(default)]
         headers_from: BTreeMap<String, String>,
-        #[serde(default)]
         trusted: bool,
-        #[serde(default = "default_startup_timeout_secs")]
         startup_timeout_secs: u64,
-        #[serde(default = "default_tool_timeout_secs")]
         tool_timeout_secs: u64,
         /// The plugin that declared the server, when one did. Never read from
         /// a config file.
-        #[serde(skip)]
         plugin: Option<String>,
         /// The canonical tools this plugin server serves (the plugin owns
         /// the names). Never read from a config file.
-        #[serde(skip)]
         aliases: Vec<capabilities_core::ToolAlias>,
-        /// The server's tools lulu neither lists nor calls (an alias's tool
-        /// whose canonical name the config switches off). Never read from a
-        /// config file.
-        #[serde(skip)]
-        withheld_tools: Vec<String>,
+        /// The server's tools lulu neither lists nor calls, each with why (an
+        /// alias's tool whose canonical name the config switches off, or
+        /// another plugin owns). Never read from a config file.
+        withheld_tools: Vec<capabilities_core::WithheldTool>,
     },
+    /// A server the user configured under a name that cannot be a part of a
+    /// tool's name: never started, listed with its reason as its status. Never
+    /// read from a config file.
+    Refused {
+        reason: String,
+        /// The transport (whether it was `http`) and trust the entry gave, for
+        /// its row.
+        http: bool,
+        trusted: bool,
+    },
+}
+
+impl std::fmt::Debug for ServerConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use capabilities_core::KeysOnly;
+        match self {
+            Self::Stdio {
+                command,
+                args,
+                env,
+                env_from,
+                secrets,
+                cwd,
+                trusted,
+                startup_timeout_secs,
+                tool_timeout_secs,
+                plugin,
+                confine,
+                egress,
+                aliases,
+                withheld_tools,
+                sandbox,
+            } => f
+                .debug_struct("Stdio")
+                .field("command", command)
+                .field("args", args)
+                .field("env", &KeysOnly(env))
+                .field("env_from", env_from)
+                .field("secrets", secrets)
+                .field("cwd", cwd)
+                .field("trusted", trusted)
+                .field("startup_timeout_secs", startup_timeout_secs)
+                .field("tool_timeout_secs", tool_timeout_secs)
+                .field("plugin", plugin)
+                .field("confine", confine)
+                .field("egress", egress)
+                .field("aliases", aliases)
+                .field("withheld_tools", withheld_tools)
+                .field("sandbox", sandbox)
+                .finish(),
+            Self::Http {
+                url,
+                bearer_token,
+                bearer_token_env,
+                headers,
+                headers_from,
+                trusted,
+                startup_timeout_secs,
+                tool_timeout_secs,
+                plugin,
+                aliases,
+                withheld_tools,
+            } => f
+                .debug_struct("Http")
+                .field("url", url)
+                .field("bearer_token", &bearer_token.as_ref().map(|_| "[redacted]"))
+                .field("bearer_token_env", bearer_token_env)
+                .field("headers", &KeysOnly(headers))
+                .field("headers_from", headers_from)
+                .field("trusted", trusted)
+                .field("startup_timeout_secs", startup_timeout_secs)
+                .field("tool_timeout_secs", tool_timeout_secs)
+                .field("plugin", plugin)
+                .field("aliases", aliases)
+                .field("withheld_tools", withheld_tools)
+                .finish(),
+            Self::Refused {
+                reason,
+                http,
+                trusted,
+            } => f
+                .debug_struct("Refused")
+                .field("reason", reason)
+                .field("http", http)
+                .field("trusted", trusted)
+                .finish(),
+        }
+    }
 }
 
 /// The key two spellings of a tool name share: its ASCII letters, ASCII
 /// digits, `_`, `-`, `.` and `/`, lowercased. Every other character is dropped
 /// (whitespace of any kind, control and format characters such as U+200B and
-/// U+FEFF, anything non-ASCII). [`ServerConfig::withholds`] compares keys.
-fn name_key(name: &str) -> String {
+/// U+FEFF, anything non-ASCII). [`ServerConfig::withheld`] and [`ServerConfig::reserved`] compare keys.
+pub(super) fn name_key(name: &str) -> String {
     name.chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/'))
         .map(|c| c.to_ascii_lowercase())
         .collect()
 }
 
-fn default_startup_timeout_secs() -> u64 {
-    DEFAULT_STARTUP_TIMEOUT_SECS
-}
-
-fn default_tool_timeout_secs() -> u64 {
-    DEFAULT_TOOL_TIMEOUT_SECS
-}
-
 impl ServerConfig {
     pub(super) fn trusted(&self) -> bool {
         match self {
-            Self::Stdio { trusted, .. } | Self::Http { trusted, .. } => *trusted,
+            Self::Stdio { trusted, .. }
+            | Self::Http { trusted, .. }
+            | Self::Refused { trusted, .. } => *trusted,
         }
     }
 
@@ -190,6 +263,7 @@ impl ServerConfig {
                 startup_timeout_secs,
                 ..
             } => (*startup_timeout_secs).max(1),
+            Self::Refused { .. } => DEFAULT_STARTUP_TIMEOUT_SECS,
         })
     }
 
@@ -201,6 +275,7 @@ impl ServerConfig {
             | Self::Http {
                 tool_timeout_secs, ..
             } => (*tool_timeout_secs).max(1),
+            Self::Refused { .. } => DEFAULT_TOOL_TIMEOUT_SECS,
         })
     }
 
@@ -208,16 +283,37 @@ impl ServerConfig {
         match self {
             Self::Stdio { .. } => "stdio",
             Self::Http { .. } => "http",
+            Self::Refused { http: true, .. } => "http",
+            Self::Refused { http: false, .. } => "stdio",
         }
     }
 }
 
 impl ServerConfig {
+    /// A server that is not used, and why. `entry` is what the config gave:
+    /// its transport and trust are kept for the row.
+    pub(super) fn refused(reason: String, entry: &Value) -> Self {
+        Self::Refused {
+            reason,
+            http: entry.get("transport").and_then(Value::as_str) == Some("http"),
+            trusted: entry.get("trusted").and_then(Value::as_bool) == Some(true),
+        }
+    }
+
+    /// Why the server is not used; `None` for one that runs.
+    pub(super) fn refusal(&self) -> Option<&str> {
+        match self {
+            Self::Refused { reason, .. } => Some(reason),
+            Self::Stdio { .. } | Self::Http { .. } => None,
+        }
+    }
+
     /// The plugin that declared the server; `None` for one the user
     /// configured.
     pub(super) fn plugin(&self) -> Option<&str> {
         match self {
             Self::Stdio { plugin, .. } | Self::Http { plugin, .. } => plugin.as_deref(),
+            Self::Refused { .. } => None,
         }
     }
 
@@ -226,29 +322,104 @@ impl ServerConfig {
     pub(super) fn aliases(&self) -> &[capabilities_core::ToolAlias] {
         match self {
             Self::Stdio { aliases, .. } | Self::Http { aliases, .. } => aliases,
+            Self::Refused { .. } => &[],
         }
     }
 
-    /// Whether lulu withholds the server's tool `tool`: it is neither listed
-    /// to the model nor called, whoever asks (`mcp__…`, `mcp_call_tool`).
-    /// Every place that compares a name with the withheld set asks here.
+    /// Why lulu withholds the server's tool `tool`, when it does: it is
+    /// neither listed to the model nor called, whoever asks (`mcp__…`,
+    /// `mcp_call_tool`). Every place that compares a name with the withheld
+    /// set asks here.
     ///
     /// Names are compared by their [`name_key`], not as written: this can only
     /// refuse more calls, never fewer. `mcp_call_tool` sends its `tool` as
     /// written, and a server may normalise a name (trim it, fold its case,
     /// drop invisible characters) before it looks the tool up; lulu cannot
     /// know how, so every spelling that could reach a withheld tool is refused.
-    pub(super) fn withholds(&self, tool: &str) -> bool {
+    pub(super) fn withheld(&self, tool: &str) -> Option<&capabilities_core::WithheldReason> {
         let key = name_key(tool);
         if key.is_empty() {
-            return false;
+            return None;
         }
         match self {
             Self::Stdio { withheld_tools, .. } | Self::Http { withheld_tools, .. } => {
                 withheld_tools
                     .iter()
-                    .any(|withheld| name_key(withheld) == key)
+                    .find(|withheld| name_key(&withheld.tool) == key)
+                    .map(|withheld| &withheld.reason)
             }
+            Self::Refused { .. } => None,
+        }
+    }
+
+    /// The alias whose server tool is `tool`: the tool a canonical name is
+    /// served by, which lulu reserves for that name. It has no `mcp__`
+    /// wrapper, is not in a server's tool names, and `mcp_call_tool` refuses
+    /// it with the name to call instead. Compared by [`name_key`], as
+    /// [`Self::withheld`] is, and for the same reason.
+    pub(super) fn reserved(&self, tool: &str) -> Option<&capabilities_core::ToolAlias> {
+        let key = name_key(tool);
+        if key.is_empty() {
+            return None;
+        }
+        self.aliases()
+            .iter()
+            .find(|alias| name_key(&alias.tool) == key)
+    }
+
+    /// A server the user configured: what the config gave, and none of what
+    /// only a plugin's server has.
+    pub(super) fn from_user(server: McpUserServer) -> Self {
+        match server {
+            McpUserServer::Stdio {
+                command,
+                args,
+                env,
+                env_from,
+                secrets,
+                cwd,
+                trusted,
+                startup_timeout_secs,
+                tool_timeout_secs,
+            } => Self::Stdio {
+                command,
+                args,
+                env,
+                env_from,
+                secrets,
+                cwd,
+                trusted,
+                startup_timeout_secs,
+                tool_timeout_secs,
+                plugin: None,
+                confine: None,
+                egress: None,
+                aliases: Vec::new(),
+                withheld_tools: Vec::new(),
+                sandbox: None,
+            },
+            McpUserServer::Http {
+                url,
+                bearer_token,
+                bearer_token_env,
+                headers,
+                headers_from,
+                trusted,
+                startup_timeout_secs,
+                tool_timeout_secs,
+            } => Self::Http {
+                url,
+                bearer_token,
+                bearer_token_env,
+                headers,
+                headers_from,
+                trusted,
+                startup_timeout_secs,
+                tool_timeout_secs,
+                plugin: None,
+                aliases: Vec::new(),
+                withheld_tools: Vec::new(),
+            },
         }
     }
 

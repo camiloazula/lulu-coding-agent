@@ -22,7 +22,7 @@
 //! server is started again with what the store holds now. A read that fails
 //! says nothing about the entries, so it keeps the running connection.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
@@ -403,9 +403,12 @@ impl Drop for Rechecking {
 
 /// The line a tool call of a server with a missing key gets instead of the
 /// server's answer: which key, and where to set it. `plugin` is the plugin
-/// that declared the server, `None` for one the user configured.
+/// that declared the server, `None` for one the user configured. The server
+/// is told by its `name`; the command to set the key keeps its `id`, which the
+/// account is made of.
 pub(super) fn refusal(
     id: &str,
+    name: &str,
     plugin: Option<&str>,
     tool: &str,
     missing: &[SecretFromStore],
@@ -416,7 +419,7 @@ pub(super) fn refusal(
         .map(|secret| format!("`lulu keys set \"{}\"`", secret.account(id)))
         .collect();
     let mut line = format!(
-        "{} {} not set, so lulu did not call `{tool}` on the MCP server `{id}`: set {} in Settings › Integrations › {}, or run {}",
+        "{} {} not set, so lulu did not call `{tool}` on the MCP server `{name}`: set {} in Settings › Integrations › {}, or run {}",
         labels.join(" and "),
         if labels.len() == 1 { "is" } else { "are" },
         if labels.len() == 1 { "it" } else { "them" },
@@ -430,27 +433,4 @@ pub(super) fn refusal(
     }
     line.push('.');
     line
-}
-
-/// Why the secrets a server the user configured declares cannot be used:
-/// one breaks a rule of [`SecretFromStore::check`], names a variable the
-/// server's literal `env` sets, or is named twice.
-pub(super) fn config_problem(
-    secrets: &[SecretFromStore],
-    env: &BTreeMap<String, String>,
-) -> Option<String> {
-    let mut seen = HashSet::new();
-    secrets.iter().find_map(|secret| {
-        if let Err(why) = secret.check() {
-            return Some(format!("secret {}: {why}", secret.env));
-        }
-        if env.contains_key(&secret.env) {
-            return Some(format!(
-                "secret {} is also set in env, so it cannot come from the credential store",
-                secret.env
-            ));
-        }
-        (!seen.insert(secret.env.as_str()))
-            .then(|| format!("secret {} is declared twice", secret.env))
-    })
 }

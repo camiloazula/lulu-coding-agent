@@ -119,8 +119,15 @@ ignored. Any other mistake rejects the plugin, and lulu runs nothing of it.
 
 Skills live in `skills/<name>/SKILL.md`, one folder deep. A broken skill is
 skipped and the rest load. Servers live in `mcp.json`: `stdio` and
-`streamable-http` servers run, `sse` is skipped. A server's tools are named
-`mcp__<plugin>_<server>__<tool>`, and every call goes through the permission
+`streamable-http` servers run, `sse` is skipped. A server's name uses
+letters, digits, `-` and `_` (64 at most), starts and ends with a letter or
+digit, and never holds `__`. A server named otherwise is skipped, and
+`lulu plugin check` says why. A key declared for a skipped server refuses the
+plugin's hooks declaration. A server named like its plugin is the plugin's
+main server, and its tools are named `mcp__<plugin>__<tool>`; another server's
+are `mcp__<plugin>__<server>__<tool>`. The model passes `server` as the main
+server's name (the plugin's) or `<plugin>/<server>` (which also names the main
+server); the plugin's name alone reaches only its main server. Every call goes through the permission
 gate as if it could write. A server's `env` may not set a variable the
 dynamic loader reads (`LD_*`, `DYLD_*`) or one of lulu's (`LULU_*`), and its
 `npx` or `uvx` keeps its downloads in the plugin's data folder, not in your
@@ -135,14 +142,15 @@ keyring:
 {
   "protocol": 1,
   "secrets": [
-    { "server": "tavily", "env": "TAVILY_API_KEY", "label": "Tavily API key", "url": "https://app.tavily.com" }
+    { "server": "lulu-tavily", "env": "TAVILY_API_KEY", "label": "Tavily API key", "url": "https://app.tavily.com" }
   ]
 }
 ```
 
 lulu sets the variable when it starts that server, and nowhere else: not in
 your hooks, not in a log. The person sets the key with
-`lulu keys set "mcp:<plugin>/tavily:TAVILY_API_KEY"`; until then the server
+`lulu keys set "mcp:<plugin>/<server>:TAVILY_API_KEY"`, with your plugin and
+server names; until then the server
 starts, its row says `key missing`, and lulu refuses its tool calls with a
 line saying where to set it. Add `"optional": true` when the server works
 without one. [The spec](design/plugins.md#secrets) has the rules.
@@ -493,14 +501,15 @@ servers at once, and keeps its folder and storage.
 
 ## First-party plugins
 
-lulu has no browser and no web search of its own. Each is a plugin that wraps
-the vendor's own MCP server. The plugins live in their own repository,
+lulu has no browser and no web search of its own. Each is a plugin. A browser
+plugin wraps the vendor's own MCP server; a search plugin runs a small server
+of its own. The plugins live in their own repository,
 [`camiloazula/lulu-coding-agents-plugins`](https://github.com/camiloazula/lulu-coding-agents-plugins),
 the official registry. Each folder in it is one plugin. There are five today.
 
 The rule for what leaves lulu: judge a capability by the `Capability` methods
 it overrides, not by its name. One that overrides only `tools` is a set of
-tools, and a plugin can wrap a vendor's server for it. One that overrides
+tools, and a plugin can serve it. One that overrides
 hooks, or binds a resource of lulu's, stays. Passing the test is not enough on
 its own: `web-fetch` and `vision` are only tools and stay, `web-fetch` for the
 URL policy lulu enforces and `vision` for the model call it makes.
@@ -515,63 +524,70 @@ Browsing:
 Web search (there is no DuckDuckGo plugin: DuckDuckGo answers a scraping
 server with a bot challenge, so every search came back empty):
 
-| Plugin | Wraps | Key |
+| Plugin | Searches with | Key |
 |---|---|---|
-| `lulu-tavily` | `tavily-mcp` 0.2.22 (npm) | Optional: Tavily's server also works without one |
-| `lulu-exa` | `exa-mcp-server` 3.4.3 (npm) | Required |
-| `lulu-brave` | `@brave/brave-search-mcp-server` 2.1.4 (npm) | Required |
+| `lulu-tavily` | Tavily's search API | Required |
+| `lulu-exa` | Exa's search API | Required |
+| `lulu-brave` | Brave's web search API | Required |
 
-Each search plugin has the same three stanzas in `dev.lulu/hooks.json`:
-`egress_proxy` with `"env": "HTTPS_PROXY"` (the vendor's server takes its proxy
-from the environment), `tools` with a `web_search` entry that maps the server's
-search tool and its arguments onto lulu's one `web_search(query, max_results)`
-([the spec](design/plugins.md#canonical-tools)), and, for the three vendors
-that take a key, `secrets` ([below](#keys-for-a-search-plugin)). Exa's and
-Brave's are limited to their search tool (`ENABLED_TOOLS` for Exa,
-`--enabled-tools` for Brave); Tavily's server also serves `tavily_extract`,
-`tavily_crawl`, `tavily_map`, `tavily_research` and `tavily_feedback`. The servers are MIT;
-the plugins are `MIT OR Apache-2.0`.
+A search plugin does not wrap the vendor's MCP package. Each has one small
+server of its own, `server/main.mjs`: a single file with no dependency that
+calls the vendor's search API, so nothing is downloaded when it starts. Its one
+tool, `search(query, max_results)`, answers in short text: a number, a title, a
+URL and a snippet of about 200 characters for each result, 3000 characters at
+most. No results is said in one line and is not an error. Each plugin has the
+same three stanzas in `dev.lulu/hooks.json`: `egress_proxy` with
+`"env": "HTTPS_PROXY"` (the server tunnels to the vendor through lulu's proxy
+and never connects directly), `tools` with a `web_search` entry that maps the
+server's `search` and its arguments onto lulu's one `web_search(query,
+max_results)` ([the spec](design/plugins.md#canonical-tools)), and `secrets`
+([below](#keys-for-a-search-plugin)). The plugins are `MIT OR Apache-2.0`.
 
 The repository is private for now. lulu fetches it with your own git
 credentials, the way `git clone` would, so you need access to it.
 
 ### Install a search plugin
 
-You need `npx` (Node.js). It is yours to install: lulu does not ship it.
+You need Node.js 20 or newer. It is yours to install: lulu does not ship it.
+On an older Node the server stops at start with a one-line message.
 
 ```sh
 lulu plugin add lulu-tavily
 ```
 
-Tavily's server searches without a key. To give it one, or for Exa and Brave,
-which need theirs:
+Each search plugin needs its vendor's key (the table [below](#keys-for-a-search-plugin)):
 
 ```sh
-lulu keys set "mcp:lulu-tavily/tavily:TAVILY_API_KEY"
+lulu keys set "mcp:lulu-tavily/lulu-tavily:TAVILY_API_KEY"
 ```
 
 The key is read from the standard input, typed without echo or piped, and kept
 in the credential store. In the terminal UI and the app, `/plugins` (Settings ›
 Plugins) sets it too, and so does Settings › Integrations › Web search for the
 plugin that serves web search; an editor over ACP only says whether it is set
-and names this command. Until a required key is set, a call to the plugin is refused with
+and names this command. Until the key is set, a call to the plugin is refused with
 a line that says where to set it. A key set, changed or forgotten while lulu
 runs applies from the plugin's next call, which starts its server again.
 Installing several is fine: the model has one
 `web_search`, and `/websearch` (or `/websearch lulu-exa`) chooses which plugin
 serves it. With none installed the model has no web search at all.
 
-The model reaches the search through `web_search`. The server's own tools stay
-reachable under `mcp__<plugin>_<server>__<tool>`, deferred, the search tool
-included, and each goes through the permission gate like any plugin tool.
+The model reaches the search through `web_search`, and only so: the server's
+`search` has no `mcp__` name and `mcp_call_tool` refuses it with the name to
+call. A search plugin's server has no other tool. When several search plugins
+are on, only the one that serves `web_search` has a search tool the model can
+reach; the others' are withheld, and their rows say who serves the name.
 `instant_answer` and `find_similar`, which lulu once had, have no
 replacement.
+
+The account of a key is `mcp:<plugin>/<server>:<VARIABLE>`, and a first-party
+plugin's server is named like the plugin: `mcp:lulu-exa/lulu-exa:EXA_API_KEY`.
 
 #### Keys for a search plugin
 
 | Plugin | Variable | Where to get a key |
 |---|---|---|
-| `lulu-tavily` | `TAVILY_API_KEY` (optional) | app.tavily.com |
+| `lulu-tavily` | `TAVILY_API_KEY` | app.tavily.com |
 | `lulu-exa` | `EXA_API_KEY` | dashboard.exa.ai |
 | `lulu-brave` | `BRAVE_API_KEY` | api-dashboard.search.brave.com |
 
@@ -589,7 +605,7 @@ lulu plugin add lulu-chrome
 
 `search` lists both browser plugins. `add` clones the registry, takes the plugin's
 folder, installs it in `~/.lulu/plugins` and checks it. Then start `lulu`. The
-model sees the server's tools, named `mcp__lulu-chrome_chrome__<tool>`:
+model sees the server's tools, named `mcp__lulu-chrome__<tool>`:
 `navigate_page`, `take_snapshot`, `click`, `fill`, `take_screenshot` and the
 rest. A screenshot comes back as a file path, and the model passes it to
 `describe_image`.
@@ -609,7 +625,7 @@ lulu plugin add lulu-playwright
 npx @playwright/mcp@0.0.84 install-browser chromium --no-shell
 ```
 
-Its tools are named `mcp__lulu-playwright_playwright__<tool>`
+Its tools are named `mcp__lulu-playwright__<tool>`
 (`browser_navigate`, `browser_snapshot`, `browser_click` and so on). Node 20 or
 newer is enough. Both plugins can be installed together.
 
@@ -652,7 +668,7 @@ asks for it, in `dev.lulu/hooks.json`:
 {
   "protocol": 1,
   "hooks": {},
-  "egress_proxy": { "server": "chrome", "arg": "--proxy-server={proxy}" }
+  "egress_proxy": { "server": "lulu-chrome", "arg": "--proxy-server={proxy}" }
 }
 ```
 
@@ -671,7 +687,7 @@ its own and macOS cannot start one inside another:
 
 ```json
 "outside_sandbox": [
-  { "server": "chrome", "why": "Chrome runs its own sandbox, which macOS cannot start inside lulu's" }
+  { "server": "lulu-chrome", "why": "Chrome runs its own sandbox, which macOS cannot start inside lulu's" }
 ]
 ```
 
@@ -699,8 +715,14 @@ To use other flags, make your own copy. There are two ways:
   folder.
 
 Then edit `mcp.json`: its `args` and `env` are the plugin's whole
-configuration. Run `lulu plugin check my-chrome` when you are done. The tools
-are now named `mcp__my-chrome_chrome__<tool>`.
+configuration. Run `lulu plugin check my-chrome` when you are done. The server
+is still named `lulu-chrome` in `mcp.json` and in the two stanzas, so the tools
+are named `mcp__my-chrome__lulu-chrome__<tool>`. To get `mcp__my-chrome__<tool>`,
+rename the server to `my-chrome` in all four places: `mcp.json`, the
+`egress_proxy` stanza, the `outside_sandbox` stanza, and the copied
+`skills/browsing/SKILL.md`, which names `mcp__lulu-chrome__navigate_page` and
+"the `lulu-chrome` server". Left as it is, the model reads tool names that do
+not exist.
 
 Keep what guards the browser. Keep the `egress_proxy` stanza, or your copy
 runs unguarded. Keep `outside_sandbox` too: without it the server starts in

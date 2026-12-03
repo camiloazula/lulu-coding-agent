@@ -1,16 +1,17 @@
 //! Web search through a real search plugin's declaration (milestone 23, ticket
 //! #770): lulu ships no search of its own, a search plugin offers
 //! `web_search`, and the model must see the contract's tool. The plugin is
-//! `lulu-tavily`, whose key is optional, so it installs with none.
+//! `lulu-tavily`, whose key is required: with none a call is refused before it
+//! reaches the server, and with one it goes through.
 //!
 //! The test is **skipped** (it prints why and passes) unless
 //! `LULU_LIVE_PLUGINS` names a checkout of the plugins repository whose
 //! `index.json` and `lulu-tavily/` are committed. It needs no network and
-//! never starts the vendor's package (`npx tavily-mcp`): the plugin is
-//! installed by name from that checkout used as the registry (`file://`), and
-//! then the installed copy's `mcp.json` is pointed at this repository's own
-//! test MCP server, serving the vendor's search tool, under the name the
-//! plugin's alias gives it, with `query` and `max_results`. Everything else is
+//! never starts the plugin's own server (`node server/main.mjs`): the plugin
+//! is installed by name from that checkout used as the registry (`file://`),
+//! and then the installed copy's `mcp.json` is pointed at this repository's
+//! own test MCP server, serving the search tool, under the name the plugin's
+//! alias gives it, with `query` and `max_results`. Everything else is
 //! the plugin's own: its `web_search` alias in `dev.lulu/hooks.json` is what
 //! the bundle publishes.
 //!
@@ -22,8 +23,10 @@
 //! It asserts, through the real bundle assembly: with no search plugin the
 //! model's tools hold no `web_search`; with `lulu-tavily` installed the
 //! tool is there, equal to the contract in `capabilities-core` (description,
-//! schema, flags, display), and a call with `query` and `max_results` reaches
-//! the server under the arguments the plugin declares.
+//! schema, flags, display); a call with no key kept is refused with the key's
+//! label and where to set it, and never reaches the server; and with the key
+//! kept, a call with `query` and `max_results` reaches the server under the
+//! arguments the plugin declares.
 //!
 //! Nothing here touches the developer's own folders: the Lulu home and the
 //! workspace are temporary.
@@ -46,6 +49,7 @@ use agent::AgentBundle;
 use capabilities_core::{CanonicalTool, Capability as _, CapabilityContext};
 use capability_plugins::install;
 use capability_plugins::{PluginsCapability, RootSpec, Roots, Scope, Source};
+use config::credentials::{mcp_server_account, CredentialStore as _, MemoryStore, SecretString};
 use config::{Config, Profile, StorageDirs};
 use live_support::NoModel;
 use serde_json::{json, Value};
@@ -69,11 +73,12 @@ fn checkout() -> Result<PathBuf, String> {
 }
 
 /// One assembly of the agent with MCP and plugins, as `lulu` registers them,
-/// and the bundle's tools named `web_search`.
+/// reading the servers' keys from `store`.
 fn build(
     home: &TempDir,
     mcp: &Arc<capability_mcp::McpCapability>,
     plugins: &Arc<PluginsCapability>,
+    store: &Arc<MemoryStore>,
 ) -> AgentBundle {
     let mut cfg = Config::default();
     cfg.set_profile(Profile::Off);
@@ -81,6 +86,7 @@ fn build(
         .config(cfg)
         .model_impl(Arc::new(NoModel))
         .storage(StorageDirs::at(home.path()))
+        .secret_store(store.clone())
         .capability_arc(mcp.clone())
         .capability_arc(plugins.clone())
         .build()
@@ -128,10 +134,11 @@ async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
     let plugins = Arc::new(PluginsCapability::with_storage(StorageDirs::at(
         home.path(),
     )));
-    let bare = build(&home, &mcp, &plugins);
+    let store = Arc::new(MemoryStore::new());
+    let bare = build(&home, &mcp, &plugins, &store);
     settled(&mcp);
     assert!(web_search_defs(&bare).is_empty(), "before discovery");
-    let bare = build(&home, &mcp, &plugins);
+    let bare = build(&home, &mcp, &plugins, &store);
     assert!(
         web_search_defs(&bare).is_empty(),
         "with no plugin that aliases web_search"
@@ -174,9 +181,9 @@ async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
     let installed = home.path().join("plugins").join(PLUGIN);
     assert!(installed.join("plugin.json").is_file());
 
-    // The vendor's package is swapped for the test server, which answers as
-    // the vendor's search tool does, under the server and tool names the
-    // plugin's alias gives.
+    // The plugin's own server is swapped for the test server, which answers
+    // as a search tool does, under the server and tool names the plugin's
+    // alias gives.
     let hooks: Value = serde_json::from_str(
         &std::fs::read_to_string(installed.join("dev.lulu/hooks.json")).unwrap(),
     )
@@ -189,6 +196,21 @@ async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
     );
     let server = alias["server"].as_str().expect("the alias names a server");
     let tool = alias["tool"].as_str().expect("the alias names a tool");
+    // The plugin's one server is named like the plugin, so it goes by the
+    // plugin's name and its tools have no middle part.
+    assert_eq!(server, PLUGIN);
+    // The key is required: the stanza does not say `optional`.
+    let secret = hooks["secrets"]
+        .as_array()
+        .and_then(|secrets| secrets.iter().find(|secret| secret["server"] == server))
+        .expect("the plugin declares the server's key");
+    assert!(
+        secret["optional"].as_bool() != Some(true),
+        "the key is required: {secret}"
+    );
+    let variable = secret["env"].as_str().expect("the key names a variable");
+    let label = secret["label"].as_str().expect("the key has a label");
+    let account = mcp_server_account(&format!("{PLUGIN}/{server}"), variable);
     let declared: Value =
         serde_json::from_str(&std::fs::read_to_string(installed.join("mcp.json")).unwrap())
             .unwrap();
@@ -210,13 +232,15 @@ async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
     // A test binary cannot be the sandbox's launcher (`docs/design/sandbox.md`).
     let plugins =
         Arc::new(PluginsCapability::with_storage(StorageDirs::at(home.path())).without_sandbox());
-    let _first = build(&home, &mcp, &plugins);
+    let store = Arc::new(MemoryStore::new());
+    let _first = build(&home, &mcp, &plugins, &store);
     settled(&mcp);
     let statuses = mcp.server_statuses();
     assert_eq!(statuses.len(), 1, "{statuses:?}");
     assert_eq!(statuses[0].id, format!("{PLUGIN}/{server}"));
+    assert_eq!(statuses[0].name, PLUGIN);
     assert_eq!(statuses[0].status, "ok", "{statuses:?}");
-    let bundle = build(&home, &mcp, &plugins);
+    let bundle = build(&home, &mcp, &plugins, &store);
     let defs = web_search_defs(&bundle);
     assert_eq!(defs.len(), 1, "exactly one web_search: {defs:?}");
     let contract = CanonicalTool::WebSearch.tool_def();
@@ -242,12 +266,45 @@ async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
         "the request's web_search is the contract's"
     );
 
-    // A call reaches the server under the arguments the plugin declares.
+    // With no key kept the call is refused before it reaches the server, with
+    // the label and where to set the key.
     let alias = mcp
         .tools()
         .into_iter()
         .find(|tool| tool.def.name == "web_search")
         .expect("the alias is published");
+    let refused = (alias.handler)(
+        CapabilityContext::detached(),
+        json!({"query": "rust async", "max_results": 3}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        refused.contains(&format!("{label} is not set")),
+        "{refused}"
+    );
+    assert!(
+        refused.contains(&format!("lulu keys set \"{account}\"")),
+        "{refused}"
+    );
+    assert!(
+        !home
+            .path()
+            .join("plugins/data")
+            .join(PLUGIN)
+            .join("args")
+            .exists(),
+        "the server never saw the call"
+    );
+
+    // With the key kept, a call reaches the server under the arguments the
+    // plugin declares.
+    store
+        .set(
+            &account,
+            &SecretString::from("test-key-for-the-fixture".to_owned()),
+        )
+        .unwrap();
     let said = (alias.handler)(
         CapabilityContext::detached(),
         json!({"query": "rust async", "max_results": 3}),

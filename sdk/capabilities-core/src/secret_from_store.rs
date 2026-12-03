@@ -313,8 +313,8 @@ mod tests {
         assert_eq!(optional.note(false), "no key (optional): Tavily API key");
         assert_eq!(optional.note(true), "key set: Tavily API key");
         assert_eq!(
-            optional.account("lulu-tavily/tavily"),
-            "mcp:lulu-tavily/tavily:KEY"
+            optional.account("lulu-tavily/lulu-tavily"),
+            "mcp:lulu-tavily/lulu-tavily:KEY"
         );
     }
 

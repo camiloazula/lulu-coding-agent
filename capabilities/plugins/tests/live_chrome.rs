@@ -138,7 +138,10 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
     }
     let statuses = mcp.server_statuses();
     assert_eq!(statuses.len(), 1, "{statuses:?}");
-    assert_eq!(statuses[0].id, "lulu-chrome/chrome");
+    // The server is named like its plugin, so the model and people know it as
+    // `lulu-chrome`; the key stays `<plugin>/<server>`.
+    assert_eq!(statuses[0].id, "lulu-chrome/lulu-chrome");
+    assert_eq!(statuses[0].name, "lulu-chrome");
     assert_eq!(statuses[0].status, "ok", "{statuses:?}");
 
     // Its tools are listed under the plugin's name.
@@ -149,16 +152,17 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
         .filter(|name| name.starts_with("mcp__lulu"))
         .collect();
     eprintln!("tools: {names:?}");
-    // `mcp__<server>__<tool>`, the server `lulu-chrome/chrome` sanitized.
+    // `mcp__<plugin>__<tool>`: the server is named like its plugin, so the
+    // name has no middle part.
     let tool = |name: &str| {
-        let full = format!("mcp__lulu-chrome_chrome__{name}");
+        let full = format!("mcp__lulu-chrome__{name}");
         assert!(names.contains(&full), "no {full} in {names:?}");
         full
     };
     assert!(
         names
             .iter()
-            .all(|name| name.starts_with("mcp__lulu-chrome_chrome__")),
+            .all(|name| name.starts_with("mcp__lulu-chrome__")),
         "{names:?}"
     );
 

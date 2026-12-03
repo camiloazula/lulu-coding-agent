@@ -19,6 +19,8 @@ pub mod history;
 mod history_maintenance;
 mod hooks;
 mod live_setting;
+mod mcp_server_status;
+mod mcp_user_server;
 pub mod memory;
 mod plain_text;
 mod plugin_mcp_servers;
@@ -77,6 +79,11 @@ pub use hooks::{
     DeferredApproval, DeniedApproval, OutputVerdict, RequestEdit, ToolGate, TAIL_CONTEXT_HEADER,
 };
 pub use live_setting::LiveSetting;
+pub use mcp_server_status::McpServerStatus;
+pub use mcp_user_server::{
+    mcp_user_server_usable, read_mcp_user_server, KeysOnly, McpUserServer,
+    DEFAULT_MCP_STARTUP_TIMEOUT_SECS, DEFAULT_MCP_TOOL_TIMEOUT_SECS,
+};
 pub use memory::{
     quote_around, tidy_title, MemoryError, Quote, SessionLayout, SessionMemory, SessionMeta,
     TraceEntry, TraceFile, TraceLine, TranscriptHit, SEARCH_SCOPE, TITLE_MAX_CHARS, TRACE_VERSION,
@@ -84,7 +91,7 @@ pub use memory::{
 pub use plain_text::{is_hostile, mark_hostile, sanitize_text};
 pub use plugin_mcp_servers::{
     EgressHow, EgressProxy, EgressProxyHost, PluginMcpServer, PluginMcpServers, PluginMcpTransport,
-    SandboxedSpawn, SpawnGuard, SpawnSandbox,
+    SandboxedSpawn, SpawnGuard, SpawnSandbox, WithheldReason, WithheldTool,
 };
 pub use plugin_skill_roots::{PluginSkillRoot, PluginSkillRoots};
 pub use profile::{profile_setting, PROFILE_SETTING};
@@ -104,10 +111,12 @@ pub use status::StatusRow;
 pub use tool_golden::{check as check_golden, model_schema, render as render_golden};
 pub use tool_identity::{
     classify_shell_line, fetches_url, first_shell_command, is_shell_inspection_command,
-    mcp_addresses, mcp_commands, mcp_paths, mcp_texts, runs_inspection_program, strip_leading_cd,
-    tool_label, ShellLineKind, ToolIdentity, CONTENT_ARG, MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES,
-    MCP_CALL_TOOL, MCP_COMMAND_KEYS, MCP_GET_PROMPT, MCP_PATH_KEYS, MCP_TOOL_PREFIX, PATH_ARG,
-    REPLACEMENT_ARG, SHELL_FILTER_COMMANDS, SHELL_INSPECTION_COMMANDS, URL_ARG,
+    mcp_addresses, mcp_commands, mcp_paths, mcp_server_name, mcp_texts, runs_inspection_program,
+    server_name_problem, strip_leading_cd, tool_label, tool_name_part, ShellLineKind, ToolIdentity,
+    CONTENT_ARG, MAX_SERVER_NAME, MAX_TOOL_NAME_LEN, MAX_TOOL_NAME_PART, MCP_ADDRESS_KEYS,
+    MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL, MCP_COMMAND_KEYS, MCP_GET_PROMPT, MCP_PATH_KEYS,
+    MCP_TOOL_PREFIX, PATH_ARG, REPLACEMENT_ARG, SHELL_FILTER_COMMANDS, SHELL_INSPECTION_COMMANDS,
+    URL_ARG,
 };
 pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
 pub use tool_progress::{ProgressChunk, ToolProgress};

@@ -21,7 +21,8 @@
 //! MCP and plugins and checks:
 //!
 //! - both servers are `ok`, and their tools are told apart by the plugin's
-//!   name: `mcp__lulu-chrome_chrome__…` and `mcp__lulu-playwright_playwright__…`;
+//!   name: `mcp__lulu-chrome__…` and `mcp__lulu-playwright__…` (each server is
+//!   named like its plugin, so its tools have no middle part);
 //! - lulu runs one proxy: each plugin's server is spawned with that address in
 //!   its `--proxy-server`, and every `--proxy-server` on a process of either
 //!   plugin (its server, the browser it starts) is that one address;
@@ -82,7 +83,7 @@ fn checkout() -> Result<PathBuf, String> {
 fn playwright_package(registry: &Path) -> String {
     let text = std::fs::read_to_string(registry.join("lulu-playwright/mcp.json")).unwrap();
     let mcp: Value = serde_json::from_str(&text).unwrap();
-    mcp["mcpServers"]["playwright"]["args"]
+    mcp["mcpServers"]["lulu-playwright"]["args"]
         .as_array()
         .into_iter()
         .flatten()
@@ -190,9 +191,13 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
     ids.sort_unstable();
     assert_eq!(
         ids,
-        ["lulu-chrome/chrome", "lulu-playwright/playwright"],
+        ["lulu-chrome/lulu-chrome", "lulu-playwright/lulu-playwright"],
         "{statuses:?}"
     );
+    // The model and people know each by the plugin's name.
+    let mut known: Vec<&str> = statuses.iter().map(|server| server.name.as_str()).collect();
+    known.sort_unstable();
+    assert_eq!(known, ["lulu-chrome", "lulu-playwright"], "{statuses:?}");
     assert!(
         statuses.iter().all(|server| server.status == "ok"),
         "{statuses:?}"
@@ -207,19 +212,18 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
         .collect();
     eprintln!("tools: {names:?}");
     let chrome_tools = |name: &str| {
-        let full = format!("mcp__lulu-chrome_chrome__{name}");
+        let full = format!("mcp__lulu-chrome__{name}");
         assert!(names.contains(&full), "no {full} in {names:?}");
         full
     };
     let playwright_tools = |name: &str| {
-        let full = format!("mcp__lulu-playwright_playwright__{name}");
+        let full = format!("mcp__lulu-playwright__{name}");
         assert!(names.contains(&full), "no {full} in {names:?}");
         full
     };
     assert!(
         names.iter().all(|name| {
-            name.starts_with("mcp__lulu-chrome_chrome__")
-                || name.starts_with("mcp__lulu-playwright_playwright__")
+            name.starts_with("mcp__lulu-chrome__") || name.starts_with("mcp__lulu-playwright__")
         }),
         "{names:?}"
     );
@@ -410,7 +414,7 @@ fn the_skip_names_the_pinned_playwright_package() {
     std::fs::create_dir(checkout.path().join("lulu-playwright")).unwrap();
     std::fs::write(
         checkout.path().join("lulu-playwright/mcp.json"),
-        r#"{"mcpServers":{"playwright":{"type":"stdio","command":"npx","args":["-y","@playwright/mcp@9.8.7","--browser","chromium"]}}}"#,
+        r#"{"mcpServers":{"lulu-playwright":{"type":"stdio","command":"npx","args":["-y","@playwright/mcp@9.8.7","--browser","chromium"]}}}"#,
     )
     .unwrap();
     assert_eq!(playwright_package(checkout.path()), "@playwright/mcp@9.8.7");

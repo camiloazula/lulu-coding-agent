@@ -9,7 +9,7 @@
           "type": "object"
         },
         "server": {
-          "description": "MCP server id, as `mcp_list_tools` shows it.",
+          "description": "MCP server name, as `mcp_list_servers` shows it.",
           "type": "string"
         },
         "tool": {
@@ -101,7 +101,7 @@
           "type": "string"
         },
         "server": {
-          "description": "MCP server id, as `mcp_list_prompts` shows it.",
+          "description": "MCP server name, as `mcp_list_servers` shows it.",
           "type": "string"
         }
       },
@@ -179,7 +179,7 @@
     "arguments": {
       "properties": {
         "server": {
-          "description": "One MCP server's id. Omit for every server.",
+          "description": "One MCP server's name, as `mcp_list_servers` shows it. Omit for every server.",
           "type": "string"
         }
       },
@@ -192,7 +192,7 @@
           "properties": {
             "servers": {
               "additionalProperties": true,
-              "description": "The prompt templates each selected server listed, keyed by server id.",
+              "description": "The prompt templates each selected server listed, keyed by server name.",
               "type": "object"
             }
           },
@@ -250,7 +250,7 @@
     "arguments": {
       "properties": {
         "server": {
-          "description": "One MCP server's id. Omit for every server.",
+          "description": "One MCP server's name, as `mcp_list_servers` shows it. Omit for every server.",
           "type": "string"
         }
       },
@@ -263,7 +263,7 @@
           "properties": {
             "servers": {
               "additionalProperties": true,
-              "description": "Each selected server's `resources` and `templates`, keyed by server id.",
+              "description": "Each selected server's `resources` and `templates`, keyed by server name.",
               "type": "object"
             }
           },
@@ -345,10 +345,6 @@
               "description": "Whether a client is connected to the server now.",
               "type": "boolean"
             },
-            "id": {
-              "description": "The server's configured id.",
-              "type": "string"
-            },
             "implementation": {
               "description": "The server's self-reported implementation name, when connected.",
               "type": "string"
@@ -359,6 +355,10 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            "name": {
+              "description": "The server's name: pass it as `server` to the other `mcp_*` tools.",
+              "type": "string"
             },
             "protocol_version": {
               "description": "The MCP protocol version the server agreed to, when connected.",
@@ -382,7 +382,7 @@
             }
           },
           "required": [
-            "id",
+            "name",
             "transport",
             "trusted",
             "connected",
@@ -439,7 +439,7 @@
     "arguments": {
       "properties": {
         "server": {
-          "description": "One MCP server's id. Omit for every server.",
+          "description": "One MCP server's name, as `mcp_list_servers` shows it. Omit for every server.",
           "type": "string"
         },
         "tool": {
@@ -463,7 +463,7 @@
               "description": "The input schema of the one tool the call named; absent when the call named none, or this server has no tool of that name."
             },
             "tools": {
-              "description": "The tools that have an `mcp__` name, one a line: `<name>: <what it does>`, the name being that `mcp__` name; ` [read-only]` at the end of a line marks a tool that only reads. Absent when none has one, and when the answer gives counts only.",
+              "description": "The tools you call by name, one a line: `<name>: <what it does>`, the name being an `mcp__` name, or a canonical name such as `web_search` for the server's tool that serves it; ` [read-only]` at the end of a line marks a tool that only reads. Absent when none has one, and when the answer gives counts only.",
               "type": "string"
             },
             "via_mcp_call_tool": {
@@ -492,14 +492,14 @@
               "additionalProperties": {
                 "type": "string"
               },
-              "description": "Why each server that did not answer failed, keyed by server id; absent when none failed.",
+              "description": "Why each server that did not answer failed, keyed by server name; absent when none failed.",
               "type": "object"
             },
             "servers": {
               "additionalProperties": {
                 "$ref": "#/$defs/ServerTools"
               },
-              "description": "Each server that answered, keyed by server id: how many tools it has and its tools, one line each.",
+              "description": "Each server that answered, keyed by server name: how many tools it has and its tools, one line each.",
               "type": "object"
             }
           },
@@ -548,7 +548,7 @@
     "arguments": {
       "properties": {
         "server": {
-          "description": "MCP server id, as `mcp_list_resources` shows it.",
+          "description": "MCP server name, as `mcp_list_servers` shows it.",
           "type": "string"
         },
         "uri": {

@@ -19,7 +19,10 @@ type Rules = RwLock<HashSet<SessionRule>>;
 /// gate found `risks` in (none for a call it found nothing in): a risky call
 /// is covered only by the rule `SessionRule::for_asked` gives it, or for a
 /// file call beyond the workspace by a rule kept for a folder above it
-/// (`SessionRule::covers`).
+/// (`SessionRule::covers`). A rule is bound to what the tool belongs to
+/// (`CapabilityContext::call_owner`): the tool name an MCP server gives its
+/// tool can pass to another server, or to another tool of the same server,
+/// when they change, and an allow for the first never covers the second.
 pub(crate) fn allows(
     ctx: &CapabilityContext,
     tool_name: &str,
@@ -29,6 +32,7 @@ pub(crate) fn allows(
     let Some(rule) = SessionRule::for_asked(tool_name, args, risks) else {
         return false;
     };
+    let rule = rule.owned_by(ctx.call_owner.as_deref());
     ctx.session_state
         .get::<Rules>(STATE_OWNER, RULES_KEY)
         .is_some_and(|rules| {
@@ -45,6 +49,7 @@ pub(crate) fn allows(
 /// compound command, a risky line) is allowed once only.
 pub(crate) fn keep(ctx: &CapabilityContext, tool_name: &str, args: &Value, risks: &[RiskFinding]) {
     if let Some(rule) = SessionRule::for_asked(tool_name, args, risks) {
+        let rule = rule.owned_by(ctx.call_owner.as_deref());
         ctx.session_state
             .get_or_insert_with(STATE_OWNER, RULES_KEY, Rules::default)
             .write()

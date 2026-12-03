@@ -178,7 +178,7 @@ mod tests {
 
     use super::*;
 
-    const ACCOUNT: &str = "mcp:lulu-tavily/tavily:TAVILY_API_KEY";
+    const ACCOUNT: &str = "mcp:lulu-tavily/lulu-tavily:TAVILY_API_KEY";
     const VALUE: &str = "tvly-canary-0123456789";
 
     fn kept(store: &MemoryStore) -> Option<String> {

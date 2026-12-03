@@ -1560,7 +1560,7 @@ async fn tools_found_after_the_build_reach_the_next_turn_not_the_one_in_flight()
             let late = late.clone();
             let generation = generation.clone();
             Box::new(move || {
-                LateToolsCap::publish(&late, &generation, "mcp__lulu-chrome_chrome__navigate_page");
+                LateToolsCap::publish(&late, &generation, "mcp__lulu-chrome__navigate_page");
             })
         },
     });
@@ -1600,7 +1600,7 @@ async fn tools_found_after_the_build_reach_the_next_turn_not_the_one_in_flight()
 
     let seen = seen.lock().unwrap_or_else(PoisonError::into_inner).clone();
     assert_eq!(seen.len(), 3, "{seen:?}");
-    let navigate = "mcp__lulu-chrome_chrome__navigate_page".to_string();
+    let navigate = "mcp__lulu-chrome__navigate_page".to_string();
     assert!(!seen[0].contains(&navigate), "in flight: {:?}", seen[0]);
     assert!(seen[1].contains(&navigate), "next turn: {:?}", seen[1]);
     assert!(seen[2].contains(&navigate), "after: {:?}", seen[2]);

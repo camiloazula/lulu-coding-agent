@@ -2390,6 +2390,7 @@ pub(crate) fn skills_run(context: impl Fn() -> HeadlessAppContext) {
 }
 
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, _out: &Path) {
+    mcp_reads_a_plugins_servers_by_the_name_the_model_is_shown(context());
     the_add_menus_plugins_reach_the_file_and_settings(context());
     the_corner_opens_settings_and_help(context());
     skills_are_managed_in_settings(context());
@@ -2407,4 +2408,92 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, _out: &Path) {
     a_rename_in_hand_does_not_take_the_keyboard_from_a_sheet(context());
     a_field_in_hand_is_saved_when_the_sheet_closes(context());
     a_narrow_window_is_filled_by_the_sheet(context());
+}
+
+/// A global plugin `lulu-exa` with a main server (named like the plugin) and
+/// a second, each owed a key.
+fn main_server_plugin() {
+    global_plugin("lulu-exa", "Search the web with Exa");
+    let dir = super::live::process_home().join("plugins/lulu-exa");
+    let schema = "https://agent-plugins.org/schemas/1.0.0";
+    std::fs::write(
+        dir.join("mcp.json"),
+        format!(
+            r#"{{"$schema":"{schema}/mcp.schema.json","mcpServers":{{
+                "lulu-exa":{{"type":"stdio","command":"npx","args":["-y","some-mcp.0.0"]}},
+                "other":{{"type":"stdio","command":"npx","args":["-y","some-mcp.0.0"]}}}}}}"#
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("dev.lulu/hooks.json"),
+        r#"{"protocol":1,"secrets":[
+            {"server":"lulu-exa","env":"EXA_API_KEY","label":"Exa API key"},
+            {"server":"other","env":"OTHER_API_KEY","label":"Other API key"}]}"#,
+    )
+    .unwrap();
+}
+
+/// Settings › MCP servers reads a server as the transcript and `/status` do:
+/// a plugin's main server (named like its plugin) by the plugin's name, its
+/// other server by `plugin/server`; and, once the user configures a server
+/// of the plugin's name, which keeps it, the plugin's main server by
+/// `plugin/plugin`. What a row opens and the keys it holds stay the id's.
+pub(crate) fn mcp_reads_a_plugins_servers_by_the_name_the_model_is_shown(
+    mut cx: HeadlessAppContext,
+) {
+    use super::sidebar::label_of;
+
+    plugins_home();
+    main_server_plugin();
+    registry_says(
+        &mut cx,
+        Ok(lulu_sdk::capabilities::plugins::registry::Index::default()),
+    );
+    let rig = rig(&mut cx);
+    cx.update(|cx| settings::open(Show::section(Section::Mcp), cx));
+    rig.frame(&mut cx);
+    rig.frame(&mut cx);
+    let row = |cx: &mut HeadlessAppContext, at: usize| label_of(cx, rig.handle, ("mcp-server", at));
+    assert_eq!(row(&mut cx, 0), "lulu-exa", "the plugin's main server");
+    assert_eq!(row(&mut cx, 1), "lulu-exa/other");
+
+    // Opening the main server's row opens its keys: the box is the id's account.
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.click(("mcp-server", 0usize), cx);
+    })
+    .unwrap();
+    rig.frame(&mut cx);
+    rig.frame(&mut cx);
+    let settings_sheet = cx.update(|cx| settings::current(cx).unwrap());
+    let shown = cx.update(|cx| {
+        settings_sheet
+            .read(cx)
+            .placeholder_of("i.key:mcp:lulu-exa/lulu-exa:EXA_API_KEY")
+    });
+    assert_eq!(shown.as_deref(), Some("Paste the key"));
+
+    // The user's server of the plugin's name keeps it.
+    rig.saver.with_docs(|cfg, global, writer| {
+        let id = agent::mcp_config::add_server(cfg, global, writer, agent::mcp_config::STDIO);
+        agent::mcp_config::save_field(
+            &id,
+            agent::mcp_config::Field::Name,
+            "lulu-exa",
+            cfg,
+            global,
+            writer,
+        )
+        .unwrap();
+    });
+    cx.update(|cx| settings::open(Show::section(Section::Mcp), cx));
+    rig.frame(&mut cx);
+    rig.frame(&mut cx);
+    assert_eq!(row(&mut cx, 0), "lulu-exa", "the user's server");
+    assert_eq!(
+        row(&mut cx, 1),
+        "lulu-exa/lulu-exa",
+        "the plugin's main server, displaced"
+    );
+    assert_eq!(row(&mut cx, 2), "lulu-exa/other");
 }

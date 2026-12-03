@@ -16,6 +16,7 @@ use serde_json::json;
 
 use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool, sanitize_name};
 use crate::manager::{configure_mcp_state, publish_refresh_result, McpManager, McpState};
+use crate::names::ServerNames;
 use crate::server_config::{file_uri, parse_server_configs};
 use crate::transport::{http_transport_config, run_mcp_on_manager};
 use crate::{DiscoveredTool, McpCapability, ServerConfig, MAX_TOOL_NAME_LEN};
@@ -28,6 +29,13 @@ const FIXTURE_STARTS_ENV: &str = "LULU_MCP_TEST_FIXTURE_STARTS";
 const FIXTURE_EXTRA_ENV: &str = "LULU_MCP_TEST_FIXTURE_EXTRA";
 /// The file the fixture adds the name of each tool called to, when set.
 const FIXTURE_CALLS_ENV: &str = "LULU_MCP_TEST_FIXTURE_CALLS";
+/// The name the fixture gives its one tool instead of `echo`, when set.
+const FIXTURE_TOOL_ENV: &str = "LULU_MCP_TEST_FIXTURE_TOOL";
+
+/// The name of the fixture's one tool.
+fn fixture_tool() -> String {
+    std::env::var(FIXTURE_TOOL_ENV).unwrap_or_else(|_| FIXTURE_TOOL.to_owned())
+}
 
 struct FixtureServer;
 
@@ -53,7 +61,7 @@ impl ServerHandler for FixtureServer {
         }))
         .unwrap();
         let mut tools = vec![McpTool::new(
-            FIXTURE_TOOL,
+            fixture_tool(),
             "Echo fixture text.",
             schema.clone(),
         )];
@@ -90,7 +98,7 @@ impl ServerHandler for FixtureServer {
             writeln!(file, "{}", request.name).unwrap();
         }
         // A tool it does not have is refused as a server does: invalid params.
-        if request.name.as_ref() != FIXTURE_TOOL {
+        if request.name.as_ref() != fixture_tool() {
             return std::future::ready(Err(McpError::invalid_params(
                 format!("Unknown tool: {}", request.name),
                 None,
@@ -267,6 +275,47 @@ capabilities:
     assert_eq!(parsed.len(), 2);
     assert!(matches!(parsed["fs"], ServerConfig::Stdio { .. }));
     assert!(matches!(parsed["docs"], ServerConfig::Http { .. }));
+}
+
+/// A server in a log line or a failed assertion says its names, not the token,
+/// header value or `env` value a person gave it.
+#[test]
+fn a_servers_debug_never_prints_a_token_a_header_value_or_an_env_value() {
+    let cfg: config::Config = serde_yaml::from_str(
+        r"
+capabilities:
+  mcp:
+    configurations:
+      servers:
+        gateway:
+          transport: http
+          url: http://127.0.0.1:7341
+          bearer_token: tok-SECRET-1
+          headers:
+            X-Api-Key: hdr-SECRET-2
+        local:
+          transport: stdio
+          command: serve
+          env:
+            API_KEY: env-SECRET-3
+",
+    )
+    .unwrap();
+    let parsed = parse_server_configs(&cfg);
+    let shown = format!("{:?} {:#?}", parsed["gateway"], parsed["local"]);
+    for secret in ["tok-SECRET-1", "hdr-SECRET-2", "env-SECRET-3"] {
+        assert!(!shown.contains(secret), "{secret} in {shown}");
+    }
+    for kept in [
+        "Http",
+        "Stdio",
+        "X-Api-Key",
+        "API_KEY",
+        "[redacted]",
+        "serve",
+    ] {
+        assert!(shown.contains(kept), "{kept} missing from {shown}");
+    }
 }
 
 #[test]
@@ -1352,9 +1401,12 @@ fn exposed_names_satisfy_provider_constraint_even_when_pathological() {
         // Collision: same server + tool as the previous entry.
         McpTool::new("dup", "", JsonObject::new()),
     ];
+    // A plugin whose name holds a dot: its tools are never short, and the dot
+    // is made safe.
+    let dotted = ServerNames::from_ids([("srv.with.dots/x", Some("srv.with.dots"))]);
     let discovered: Vec<DiscoveredTool> = tools
         .into_iter()
-        .map(|t| discovered_tool("srv.with.dots", false, t))
+        .map(|t| discovered_tool("srv.with.dots/x", &dotted, false, t))
         .collect();
     let deduped = dedupe_exposed_tool_names(discovered);
 
@@ -1372,7 +1424,10 @@ fn exposed_names_satisfy_provider_constraint_even_when_pathological() {
         );
     }
     // Dots became underscores in both segments.
-    assert_eq!(deduped[0].exposed_name, "mcp__srv_with_dots__weather_get");
+    assert_eq!(
+        deduped[0].exposed_name,
+        "mcp__srv_with_dots__x__weather_get"
+    );
 }
 
 #[test]
@@ -1390,6 +1445,7 @@ fn discovered_tool_backfills_missing_param_descriptions() {
     .unwrap();
     let discovered = discovered_tool(
         "srv",
+        &ServerNames::default(),
         false,
         McpTool::new("do_thing", "does a thing", schema),
     );
@@ -1419,7 +1475,12 @@ fn proxy_tool_is_built_from_the_server_schema_without_the_derives() {
         "required": ["query"]
     });
     let schema: JsonObject = serde_json::from_value(server_schema.clone()).unwrap();
-    let discovered = discovered_tool("srv", false, McpTool::new("search", "finds", schema));
+    let discovered = discovered_tool(
+        "srv",
+        &ServerNames::default(),
+        false,
+        McpTool::new("search", "finds", schema),
+    );
 
     let mut expected = server_schema;
     expected["properties"]["limit"]["description"] = json!("Limit");
@@ -1443,6 +1504,7 @@ fn an_mcp_tool_reads_as_its_name_in_words() {
     .unwrap();
     let discovered = discovered_tool(
         "github",
+        &ServerNames::default(),
         false,
         McpTool::new("search_issues", "Search issues", schema),
     );
@@ -1476,14 +1538,14 @@ fn root_file_uri_percent_encodes_workspace_path() {
 fn untrusted_tool_is_writable_even_with_read_only_hint() {
     let tool = McpTool::new("search", "", JsonObject::new())
         .with_annotations(rmcp::model::ToolAnnotations::new().read_only(true));
-    assert!(!discovered_tool("slack", false, tool).read_only);
+    assert!(!discovered_tool("slack", &ServerNames::default(), false, tool).read_only);
 }
 
 #[test]
 fn trusted_tool_can_use_read_only_hint() {
     let tool = McpTool::new("search", "", JsonObject::new())
         .with_annotations(rmcp::model::ToolAnnotations::new().read_only(true));
-    assert!(discovered_tool("slack", true, tool).read_only);
+    assert!(discovered_tool("slack", &ServerNames::default(), true, tool).read_only);
 }
 
 /// The permission gate reads an MCP call's `url`, `uri` and `href` arguments
@@ -1494,6 +1556,7 @@ fn trusted_tool_can_use_read_only_hint() {
 fn the_gate_reads_an_mcp_call_by_the_names_this_capability_gives_its_tools() {
     let dynamic = McpCapability::default().dynamic_tool(discovered_tool(
         "fetch",
+        &ServerNames::default(),
         false,
         McpTool::new("get", "", JsonObject::new()),
     ));
@@ -1572,17 +1635,22 @@ fn plugin_http(plugin: &str, name: &str) -> capabilities_core::PluginMcpServer {
     }
 }
 
+fn withheld(tool: &str) -> capabilities_core::WithheldTool {
+    capabilities_core::WithheldTool {
+        tool: tool.to_owned(),
+        reason: capabilities_core::WithheldReason::SwitchedOff,
+    }
+}
+
 /// A withheld tool is refused under every spelling a server that normalises
 /// names could read as it: padded, with an invisible character, in another
 /// case, with an inner space. Only an empty or all-symbol name matches nothing.
 #[test]
 fn a_withheld_tool_is_refused_under_every_spelling_of_its_name() {
     let mut server = plugin_http("acme", "search");
-    server.withheld_tools = vec![
-        "Search_Fixture".to_owned(),
-        "a-b.c/d".to_owned(),
-        "lookup".to_owned(),
-    ];
+    server.withheld_tools = ["Search_Fixture", "a-b.c/d", "lookup"]
+        .map(withheld)
+        .to_vec();
     let cfg = ServerConfig::from_plugin(server);
     for spelling in [
         "Search_Fixture",
@@ -1600,7 +1668,7 @@ fn a_withheld_tool_is_refused_under_every_spelling_of_its_name() {
         "search_\tfixture",
         "A-B.C/D",
     ] {
-        assert!(cfg.withholds(spelling), "{spelling:?} is withheld");
+        assert!(cfg.withheld(spelling).is_some(), "{spelling:?} is withheld");
     }
     for other in [
         "search_fixtures",
@@ -1610,24 +1678,26 @@ fn a_withheld_tool_is_refused_under_every_spelling_of_its_name() {
         "a-b.c",
         "séarch_fixture",
     ] {
-        assert!(!cfg.withholds(other), "{other:?} is another tool");
+        assert!(cfg.withheld(other).is_none(), "{other:?} is another tool");
     }
     // An empty key matches nothing, whatever the withheld names are.
     for empty in ["", "  ", "\u{200b}", "$%*", "\u{feff}\n"] {
-        assert!(!cfg.withholds(empty), "{empty:?} names nothing");
+        assert!(cfg.withheld(empty).is_none(), "{empty:?} names nothing");
     }
     let mut blank = plugin_http("acme", "search");
-    blank.withheld_tools = vec![String::new(), "\u{200b}".to_owned()];
-    assert!(!ServerConfig::from_plugin(blank).withholds(""));
+    blank.withheld_tools = ["", "\u{200b}"].map(withheld).to_vec();
+    assert!(ServerConfig::from_plugin(blank).withheld("").is_none());
 }
 
 /// A plugin's servers join the user's under `<plugin>/<server>`, are never
-/// trusted, and never replace a server the user configured under that name.
+/// trusted, and never replace a server the user configured: one named like the
+/// plugin keeps the short name, and the plugin's main server runs beside it
+/// under the long one.
 #[test]
 fn a_plugins_server_joins_the_configured_ones_and_never_shadows_one() {
     let manager = McpManager::new();
     manager.set_plugin_servers(Some(Arc::new(StubPlugins(vec![
-        plugin_http("acme", "search"),
+        plugin_http("acme", "acme"),
         plugin_http("acme", "other"),
     ]))));
     let cfg: config::Config = serde_yaml::from_str(
@@ -1636,7 +1706,7 @@ capabilities:
   mcp:
     configurations:
       servers:
-        acme/search:
+        acme:
           transport: http
           url: https://user.example.test/mcp
           trusted: true
@@ -1649,19 +1719,20 @@ capabilities:
     let servers = manager.server_configs(&cfg, &cfg);
     assert_eq!(
         servers.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["acme/other", "acme/search", "mine"]
+        ["acme", "acme/acme", "acme/other", "mine"]
     );
-    let ServerConfig::Http { url, .. } = &servers["acme/search"] else {
+    let ServerConfig::Http { url, .. } = &servers["acme"] else {
         panic!("http");
     };
-    assert_eq!(url, "https://user.example.test/mcp", "the user's wins");
-    assert_eq!(servers["acme/search"].plugin(), None);
-    assert!(servers["acme/search"].trusted());
-    assert_eq!(servers["acme/other"].plugin(), Some("acme"));
+    assert_eq!(url, "https://user.example.test/mcp", "the user's runs");
+    assert_eq!(servers["acme"].plugin(), None);
+    assert!(servers["acme"].trusted());
+    assert_eq!(servers["acme/acme"].plugin(), Some("acme"));
     assert!(
-        !servers["acme/other"].trusted(),
+        !servers["acme/acme"].trusted(),
         "a plugin's server is never trusted"
     );
+    assert_eq!(servers["acme/other"].plugin(), Some("acme"));
     assert_eq!(servers["mine"].plugin(), None);
 
     // With MCP switched off there are no servers at all, a plugin's included.
@@ -1670,26 +1741,94 @@ capabilities:
     assert!(manager.server_configs(&off, &off).is_empty());
 }
 
+/// What a person reads for a server, in its status and its `/status` row, is
+/// the name the model is shown: a plugin's main server goes by the plugin's
+/// name, another by its id, and a user's server of the plugin's name keeps it
+/// while the plugin's main server reads as `plugin/plugin`. The id is the
+/// key all the same.
+#[test]
+fn a_servers_status_and_row_say_the_name_the_model_is_shown() {
+    let read = |user: &str| {
+        let capability = McpCapability::default();
+        capability
+            .manager
+            .set_plugin_servers(Some(Arc::new(StubPlugins(vec![
+                plugin_http("acme", "acme"),
+                plugin_http("acme", "other"),
+            ]))));
+        let cfg: config::Config = serde_yaml::from_str(user).unwrap();
+        capability
+            .state
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .servers = capability.manager.server_configs(&cfg, &cfg);
+        let pairs: Vec<(String, String)> = capability
+            .server_statuses()
+            .into_iter()
+            .map(|status| (status.id, status.name))
+            .collect();
+        let rows: Vec<String> = capability
+            .status_rows(&CapabilityContext::detached())
+            .into_iter()
+            .map(|row| row.field)
+            .collect();
+        (pairs, rows)
+    };
+    let pair = |id: &str, name: &str| (id.to_owned(), name.to_owned());
+
+    let (statuses, rows) = read("{}");
+    assert_eq!(
+        statuses,
+        [pair("acme/acme", "acme"), pair("acme/other", "acme/other")]
+    );
+    assert_eq!(rows, ["mcp acme", "mcp acme/other"]);
+
+    let (statuses, rows) = read(
+        r"
+capabilities:
+  mcp:
+    configurations:
+      servers:
+        acme:
+          transport: stdio
+          command: mine
+",
+    );
+    assert_eq!(
+        statuses,
+        [
+            pair("acme", "acme"),
+            pair("acme/acme", "acme/acme"),
+            pair("acme/other", "acme/other")
+        ]
+    );
+    assert_eq!(rows, ["mcp acme/acme", "mcp acme/other"]);
+}
+
 /// The discovery of the tools: a user's server gets a contested name before a
-/// plugin's does, whichever finishes first.
+/// plugin's does, whichever finishes first. Names only meet through the
+/// 64-byte clamp or the tool's own sanitizing now.
 #[test]
 fn a_plugin_server_cannot_take_a_tool_name_a_user_server_has() {
-    let tool = |server: &str| DiscoveredTool {
+    let tool = |server: &str, name: &str| DiscoveredTool {
         server: server.to_owned(),
-        original_name: "x".to_owned(),
-        exposed_name: "mcp__a_b__x".to_owned(),
+        server_name: server.to_owned(),
+        original_name: name.to_owned(),
+        exposed_name: "mcp__a__x".to_owned(),
+        clamped: false,
+        home_name: None,
+        home_clamped: false,
         description: String::new(),
         parameters: json!({}),
         read_only: false,
     };
-    // `a/b` (a plugin's) and `a_b` (the user's) sanitize to the same name.
-    let mut tools = vec![tool("a/b"), tool("a_b")];
+    let mut tools = vec![tool("a/b", "x"), tool("a", "x")];
     let plugin_ids: HashSet<String> = HashSet::from(["a/b".to_owned()]);
     crate::transport::order_for_dedupe(&mut tools, &plugin_ids);
     let tools = dedupe_exposed_tool_names(tools);
-    assert_eq!(tools[0].server, "a_b");
-    assert_eq!(tools[0].exposed_name, "mcp__a_b__x");
-    assert_eq!(tools[1].exposed_name, "mcp__a_b__x_2");
+    assert_eq!(tools[0].server, "a");
+    assert_eq!(tools[0].exposed_name, "mcp__a__x");
+    assert_eq!(tools[1].exposed_name, "mcp__a__x_2");
 }
 
 /// A stdio server's own `cwd` is the folder it starts in, ahead of the
@@ -1912,6 +2051,8 @@ async fn a_plugin_servers_guard_is_asked_before_each_spawn() {
 }
 
 mod images;
+mod names;
+mod reserved;
 mod secrets;
 
 /// The fixture server beside one that is down, for a listing across both.
@@ -2431,7 +2572,7 @@ fn an_error_repeats_a_name_whole_or_not_at_all() {
     let max = capabilities_core::MAX_ERROR_BYTES;
 
     // Names of an ordinary length come back whole inside the next call.
-    let (server, tool) = ("lulu-playwright/playwright", "t".repeat(60));
+    let (server, tool) = ("lulu-playwright", "t".repeat(60));
     let error = rejection(server, &tool, &"é".repeat(500));
     assert!(error.len() <= max, "{} bytes", error.len());
     assert!(
@@ -2495,23 +2636,26 @@ fn an_error_repeats_a_name_whole_or_not_at_all() {
 }
 
 /// A server named by its plugin, by its name inside the plugin or by the
-/// spelling an `mcp__` tool name gives it is answered with the id to pass.
-/// A name that fits two servers, or none, is sent to the list: no guess.
+/// spelling its tools' names give it is answered with the name to pass. A name
+/// that fits two servers, or none, is sent to the list: no guess.
 #[test]
-fn an_unknown_server_is_answered_with_the_id_it_meant_or_the_list() {
+fn an_unknown_server_is_answered_with_the_name_it_meant_or_the_list() {
     use crate::tools::unknown_server;
-    let ids = ["fixture", "lulu-tavily/tavily", "acme/search", "acme/docs"];
-    let error = |given: &str| unknown_server(given, ids.into_iter());
+    let names = ServerNames::from_ids([
+        ("fixture", None),
+        ("lulu-tavily/lulu-tavily", Some("lulu-tavily")),
+        ("acme/search", Some("acme")),
+        ("acme/docs", Some("acme")),
+    ]);
+    let error = |given: &str| unknown_server(given, &names);
 
-    for given in ["lulu-tavily", "tavily", "lulu-tavily_tavily"] {
-        assert_eq!(
-            error(given),
-            format!("No MCP server \"{given}\". Pass server \"lulu-tavily/tavily\"."),
-        );
-    }
     assert_eq!(
         error("search"),
         "No MCP server \"search\". Pass server \"acme/search\"."
+    );
+    assert_eq!(
+        error("acme__search"),
+        "No MCP server \"acme__search\". Pass server \"acme/search\"."
     );
     // `acme` has two servers, and `other` is nobody's name.
     for given in ["acme", "other", ""] {
@@ -2521,20 +2665,21 @@ fn an_unknown_server_is_answered_with_the_id_it_meant_or_the_list() {
         );
     }
 
-    // A name too long to repeat is given up, never cut; the id to pass stays.
-    let max = capabilities_core::MAX_ERROR_BYTES;
-    let long = format!("lulu-tavily_tavily{}", "/".repeat(500));
+    // A name too long to repeat is given up, never cut; the name to pass stays.
+    let long = format!("acme__search{}", "/".repeat(500));
     assert_eq!(
         error(&long),
-        "No such MCP server. Pass server \"lulu-tavily/tavily\"."
+        "No such MCP server. Next: call mcp_list_servers to see the servers."
     );
     let huge = "s".repeat(500);
     assert_eq!(
-        unknown_server(&huge, ids.into_iter()),
+        error(&huge),
         "No such MCP server. Next: call mcp_list_servers to see the servers."
     );
     let huge_id = format!("p/{huge}");
-    let error = unknown_server("p", [huge_id.as_str()].into_iter());
+    let huge_names = ServerNames::from_ids([(huge_id.as_str(), Some("p"))]);
+    let max = capabilities_core::MAX_ERROR_BYTES;
+    let error = unknown_server("p", &huge_names);
     assert!(error.len() <= max, "{} bytes", error.len());
     assert_eq!(
         error,
@@ -2545,8 +2690,12 @@ fn an_unknown_server_is_answered_with_the_id_it_meant_or_the_list() {
 fn published(server: &str, original: &str, exposed: &str) -> DiscoveredTool {
     DiscoveredTool {
         server: server.to_owned(),
+        server_name: server.to_owned(),
         original_name: original.to_owned(),
         exposed_name: exposed.to_owned(),
+        clamped: false,
+        home_name: None,
+        home_clamped: false,
         description: String::new(),
         parameters: serde_json::Value::Null,
         read_only: false,
@@ -2709,7 +2858,7 @@ async fn a_listing_of_every_server_too_long_to_show_gives_counts_and_the_servers
     assert_eq!(
         all["next"],
         "Too long to list for every server at once. Call `mcp_list_tools` again with `server` \
-         set to one of these ids, each with its number of tools: `a` (26), `b` (26)."
+         set to one of these names, each with its number of tools: `a` (26), `b` (26)."
     );
     for id in ["a", "b"] {
         assert_eq!(all["data"]["servers"][id], json!({"count": 26}), "{all}");

@@ -249,7 +249,7 @@ fn good() -> Value {
 }
 
 /// A fixture plugin bundling a stdio server lists its tools under the
-/// sanitized `mcp__<plugin>_<server>__<tool>` names, runs in the plugin's
+/// sanitized `mcp__<plugin>__<server>__<tool>` names, runs in the plugin's
 /// folder, has its data folder before it spawns, shows the plugin as its
 /// source, and is never trusted to say a tool is read-only.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -262,10 +262,10 @@ async fn a_bundled_server_lists_its_tools_under_the_plugins_name() {
     assert_eq!(
         fx.tool_names(),
         [
-            "mcp__notes_local__getenv",
-            "mcp__notes_local__lookup",
-            "mcp__notes_local__search_fixture",
-            "mcp__notes_local__where"
+            "mcp__notes__local__getenv",
+            "mcp__notes__local__lookup",
+            "mcp__notes__local__search_fixture",
+            "mcp__notes__local__where"
         ]
     );
     let statuses = fx.mcp.server_statuses();
@@ -281,12 +281,12 @@ async fn a_bundled_server_lists_its_tools_under_the_plugins_name() {
         .mcp
         .tools()
         .into_iter()
-        .find(|tool| tool.def.name == "mcp__notes_local__lookup")
+        .find(|tool| tool.def.name == "mcp__notes__local__lookup")
         .unwrap();
     assert!(!lookup.read_only);
 
     // It started in the plugin's folder, with its data folder made.
-    let said = fx.call("mcp__notes_local__where", json!({})).await;
+    let said = fx.call("mcp__notes__local__where", json!({})).await;
     let root = dir.canonicalize().unwrap();
     assert!(said.contains(&root.display().to_string()), "{said}");
     // Its environment is lulu's safe few plus the plugin's folders: none of
@@ -317,6 +317,195 @@ async fn a_bundled_server_lists_its_tools_under_the_plugins_name() {
     let listed = fx.call("mcp_list_servers", json!({})).await;
     let listed: Value = serde_json::from_str(&listed).unwrap();
     assert_eq!(listed["data"]["servers"][0]["source"], "notes", "{listed}");
+
+    fx.mcp
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// A server named like its plugin is the plugin's main one: its tools carry no
+/// middle part, and the model passes its name or its id, and is answered with
+/// the name. A second server keeps `<plugin>/<server>`, both in its tools'
+/// names and in what the model reads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
+    let fx = Fx::new();
+    let server =
+        json!({"type": "stdio", "command": "./bin/server", "args": ["serve", "${PLUGIN_DATA}"]});
+    fx.plugin(
+        false,
+        "notes",
+        &json!({"notes": server.clone(), "local": server}),
+    );
+    let _bundle = fx.build(&config());
+    fx.settled();
+
+    let names = fx.tool_names();
+    for tool in ["getenv", "lookup", "search_fixture", "where"] {
+        assert!(names.contains(&format!("mcp__notes__{tool}")), "{names:?}");
+        assert!(
+            names.contains(&format!("mcp__notes__local__{tool}")),
+            "{names:?}"
+        );
+    }
+
+    let listed: Value =
+        serde_json::from_str(&fx.call("mcp_list_servers", json!({})).await).unwrap();
+    let mut shown: Vec<&str> = listed["data"]["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["name"].as_str().unwrap())
+        .collect();
+    shown.sort_unstable();
+    assert_eq!(shown, ["notes", "notes/local"], "{listed}");
+
+    // A person reads the same names: the statuses carry the name beside the
+    // id they are keyed by, and `/status` rows say the name.
+    let statuses: Vec<(String, String)> = fx
+        .mcp
+        .server_statuses()
+        .into_iter()
+        .map(|status| (status.id, status.name))
+        .collect();
+    assert_eq!(
+        statuses,
+        [
+            ("notes/local".to_owned(), "notes/local".to_owned()),
+            ("notes/notes".to_owned(), "notes".to_owned()),
+        ]
+    );
+    let rows: Vec<String> = fx
+        .mcp
+        .status_rows(&CapabilityContext::detached())
+        .into_iter()
+        .map(|row| row.field)
+        .collect();
+    assert_eq!(rows, ["mcp notes/local", "mcp notes"]);
+
+    // The short name and the full id reach the same server, and the answer
+    // says the name.
+    for given in ["notes", "notes/notes"] {
+        let tools: Value =
+            serde_json::from_str(&fx.call("mcp_list_tools", json!({"server": given})).await)
+                .unwrap();
+        let listing = tools["data"]["servers"].as_object().unwrap();
+        assert_eq!(
+            listing.keys().collect::<Vec<_>>(),
+            ["notes"],
+            "{given}: {tools}"
+        );
+        assert!(
+            listing["notes"]["tools"]
+                .as_str()
+                .unwrap()
+                .starts_with("mcp__notes__"),
+            "{tools}"
+        );
+        let called: Value = serde_json::from_str(
+            &fx.call(
+                "mcp_call_tool",
+                json!({"server": given, "tool": "where", "arguments": {}}),
+            )
+            .await,
+        )
+        .unwrap();
+        assert_eq!(called["data"]["server"], "notes", "{given}: {called}");
+    }
+    let second: Value = serde_json::from_str(
+        &fx.call("mcp_list_tools", json!({"server": "notes/local"}))
+            .await,
+    )
+    .unwrap();
+    assert!(
+        second["data"]["servers"].get("notes/local").is_some(),
+        "{second}"
+    );
+
+    // A wrong guess is told the name to pass.
+    let error = fx
+        .try_call("mcp_call_tool", json!({"server": "local", "tool": "where"}))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error,
+        "No MCP server \"local\". Pass server \"notes/local\"."
+    );
+
+    // A pasted tool name points at the server it belongs to.
+    let error = fx
+        .try_call(
+            "mcp_call_tool",
+            json!({"server": "mcp__notes__local__where", "tool": "where"}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error,
+        "No MCP server \"mcp__notes__local__where\". Pass server \"notes/local\"."
+    );
+
+    // Resources and prompts answer under the name too, whichever is given.
+    for given in ["notes", "notes/notes"] {
+        for tool in ["mcp_list_resources", "mcp_list_prompts"] {
+            let listed: Value =
+                serde_json::from_str(&fx.call(tool, json!({"server": given})).await).unwrap();
+            let keys: Vec<&String> = listed["data"]["servers"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .collect();
+            assert_eq!(keys, ["notes"], "{tool} {given}: {listed}");
+        }
+        let read: Value = serde_json::from_str(
+            &fx.call(
+                "mcp_read_resource",
+                json!({"server": given, "uri": "note://one"}),
+            )
+            .await,
+        )
+        .unwrap();
+        assert_eq!(read["data"]["server"], "notes", "{given}: {read}");
+        let prompt: Value = serde_json::from_str(
+            &fx.call(
+                "mcp_get_prompt",
+                json!({"server": given, "prompt": "greet"}),
+            )
+            .await,
+        )
+        .unwrap();
+        assert_eq!(prompt["data"]["server"], "notes", "{given}: {prompt}");
+    }
+    let second: Value = serde_json::from_str(
+        &fx.call("mcp_list_prompts", json!({"server": "notes/local"}))
+            .await,
+    )
+    .unwrap();
+    assert!(
+        second["data"]["servers"].get("notes/local").is_some(),
+        "{second}"
+    );
+
+    // A person reads a tool on its server by name; the key never shows.
+    let label = |tool: &str| {
+        let tool = fx
+            .mcp
+            .tools()
+            .into_iter()
+            .find(|candidate| candidate.def.name == tool)
+            .unwrap_or_else(|| panic!("no tool {tool}"));
+        tool.def.label(&json!({})).text()
+    };
+    assert!(
+        label("mcp__notes__lookup").ends_with(" notes"),
+        "{}",
+        label("mcp__notes__lookup")
+    );
+    assert!(
+        label("mcp__notes__local__lookup").ends_with(" notes/local"),
+        "{}",
+        label("mcp__notes__local__lookup")
+    );
 
     fx.mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
@@ -421,10 +610,10 @@ async fn only_the_good_server_loads_and_the_three_others_are_reported() {
     assert_eq!(
         names,
         [
-            "mcp__mixed_fine__getenv",
-            "mcp__mixed_fine__lookup",
-            "mcp__mixed_fine__search_fixture",
-            "mcp__mixed_fine__where"
+            "mcp__mixed__fine__getenv",
+            "mcp__mixed__fine__lookup",
+            "mcp__mixed__fine__search_fixture",
+            "mcp__mixed__fine__where"
         ],
         "only the good server's tools"
     );
@@ -650,7 +839,7 @@ async fn a_server_that_asks_is_spawned_with_the_live_proxy_and_two_plugins_share
 
     let argv_of = |plugin: &'static str| {
         let fx = &fx;
-        async move { tool_text(fx, &format!("mcp__{plugin}_browser__argv"), json!({})).await }
+        async move { tool_text(fx, &format!("mcp__{plugin}__browser__argv"), json!({})).await }
     };
     let (one_says, two_says, plain_says) = (
         argv_of("one").await,
@@ -737,7 +926,7 @@ async fn the_env_form_sets_the_variable_and_nothing_else() {
     );
     let _bundle = fx.build(&config());
     fx.settled();
-    let said = tool_text(&fx, "mcp__viaenv_browser__argv", json!({})).await;
+    let said = tool_text(&fx, "mcp__viaenv__browser__argv", json!({})).await;
     assert!(
         said.starts_with("argv=[\"--headless\"] HTTPS_PROXY=http://127.0.0.1:"),
         "{said}"
@@ -831,7 +1020,7 @@ async fn a_redirect_to_a_blocked_host_is_refused_and_the_reason_reaches_the_tool
 
     let page = tool_text(
         &fx,
-        "mcp__chrome_browser__fetch",
+        "mcp__chrome__browser__fetch",
         json!({"url": format!("http://{origin}/")}),
     )
     .await;
@@ -839,7 +1028,7 @@ async fn a_redirect_to_a_blocked_host_is_refused_and_the_reason_reaches_the_tool
 
     let hop = tool_text(
         &fx,
-        "mcp__chrome_browser__fetch",
+        "mcp__chrome__browser__fetch",
         json!({"url": format!("http://{origin}/hop")}),
     )
     .await;
@@ -1009,12 +1198,12 @@ async fn a_declared_secret_reaches_the_server_from_the_store_and_nothing_else_do
 
     let said = tool_text(
         &fx,
-        "mcp__keyed_local__getenv",
+        "mcp__keyed__local__getenv",
         json!({"name": "KEYED_API_KEY"}),
     )
     .await;
     assert_eq!(said, format!("KEYED_API_KEY={KEY_VALUE}"));
-    let names = fx.call("mcp__keyed_local__where", json!({})).await;
+    let names = fx.call("mcp__keyed__local__where", json!({})).await;
     assert!(names.contains("[KEYED_API_KEY]"), "{names}");
     assert!(names.contains("[PLUGIN_ROOT]"), "{names}");
     assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
@@ -1073,7 +1262,10 @@ async fn with_the_store_empty_the_row_says_key_missing_and_the_call_never_reache
         "plugin keyed · stdio · ok · key missing: Keyed API key"
     );
     let refused = fx
-        .try_call("mcp__keyed_local__getenv", json!({"name": "KEYED_API_KEY"}))
+        .try_call(
+            "mcp__keyed__local__getenv",
+            json!({"name": "KEYED_API_KEY"}),
+        )
         .await
         .unwrap_err();
     assert!(refused.contains("Keyed API key is not set"), "{refused}");
@@ -1096,7 +1288,7 @@ async fn with_the_store_empty_the_row_says_key_missing_and_the_call_never_reache
         .unwrap();
     let said = tool_text(
         &fx,
-        "mcp__keyed_local__getenv",
+        "mcp__keyed__local__getenv",
         json!({"name": "KEYED_API_KEY"}),
     )
     .await;
@@ -1125,7 +1317,7 @@ async fn an_optional_secret_with_the_store_empty_lets_the_calls_through() {
     );
     let said = tool_text(
         &fx,
-        "mcp__keyed_local__getenv",
+        "mcp__keyed__local__getenv",
         json!({"name": "KEYED_API_KEY"}),
     )
     .await;
@@ -1149,7 +1341,7 @@ async fn an_optional_secret_that_is_kept_is_set() {
     );
     let said = tool_text(
         &fx,
-        "mcp__keyed_local__getenv",
+        "mcp__keyed__local__getenv",
         json!({"name": "KEYED_API_KEY"}),
     )
     .await;
@@ -1166,7 +1358,7 @@ const NEW_KEY_VALUE: &str = "kd-live-fedcba9876543210";
 async fn server_holds(fx: &Fx, value: &str) -> bool {
     tool_text(
         fx,
-        "mcp__keyed_local__getenv",
+        "mcp__keyed__local__getenv",
         json!({"name": "KEYED_API_KEY"}),
     )
     .await
@@ -1230,7 +1422,10 @@ async fn a_key_forgotten_while_the_server_runs_refuses_the_next_call() {
 
     store.delete(KEY_ACCOUNT).unwrap();
     let refused = fx
-        .try_call("mcp__keyed_local__getenv", json!({"name": "KEYED_API_KEY"}))
+        .try_call(
+            "mcp__keyed__local__getenv",
+            json!({"name": "KEYED_API_KEY"}),
+        )
         .await
         .unwrap_err();
     assert!(refused.contains("Keyed API key is not set"), "{refused}");

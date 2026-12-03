@@ -746,6 +746,34 @@ fn list_shows_each_declared_secret_and_check_reports_a_server_it_cannot_find() {
     );
 }
 
+/// `check` says why a server whose name holds `__` is skipped, and the plugin's
+/// other servers load.
+#[test]
+fn check_reports_a_server_name_that_holds_a_double_underscore() {
+    let fx = Fx::new();
+    let dir = write_plugin(&fx.plugins(), "named", "1.0.0", None);
+    std::fs::write(
+        dir.join("mcp.json"),
+        json!({
+            "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+            "mcpServers": {
+                "double__under": {"type": "stdio", "command": "./bin/server"},
+                "fine": {"type": "stdio", "command": "./bin/server"}
+            }
+        })
+        .to_string(),
+    )
+    .expect("write mcp.json");
+    let output = fx.plugin(&["check", "named"]);
+    let said = stdout(&output);
+    assert!(
+        said.contains("server \"double__under\": the name holds `__`"),
+        "{}",
+        describe(&output)
+    );
+    assert!(!said.contains("server \"fine\""), "{}", describe(&output));
+}
+
 /// `keys set` takes a server secret's account and refuses anything else; in
 /// memory mode it keeps nothing and says so, never echoing the value.
 #[test]

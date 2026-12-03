@@ -16,7 +16,7 @@
           "type": "string"
         },
         "tool": {
-          "description": "The name of the tool that server lists, such as `tavily_search`.",
+          "description": "The name of the tool that server lists, such as `search`.",
           "type": "string"
         }
       },

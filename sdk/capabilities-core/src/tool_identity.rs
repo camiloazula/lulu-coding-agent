@@ -233,10 +233,123 @@ pub fn fetches_url(tool_name: &str) -> bool {
 }
 
 /// The prefix of the name the MCP capability gives a tool it discovered:
-/// `mcp__<server>__<tool>`. The MCP capability builds every such name from
+/// `mcp__<name parts>__<tool>`: the parts of the server's name (the
+/// user's server; or the plugin and, unless it is the plugin's main server,
+/// the server) and the tool, joined by `__`. The MCP capability builds every such name from
 /// this, so the gate that reads a call's address arguments cannot disagree
 /// with it.
 pub const MCP_TOOL_PREFIX: &str = "mcp__";
+
+/// The longest name an MCP server may have.
+pub const MAX_SERVER_NAME: usize = 64;
+
+/// Why `name` cannot be an MCP server's name, or `None` when it can: ASCII
+/// letters, digits, `-` and `_`, 1 to [`MAX_SERVER_NAME`] characters, starting
+/// and ending with a letter or digit, and holding no `__`.
+///
+/// A server's name is a part of its tools' names, which are split at `__`, and
+/// the tool name's sanitizer turns other characters into `_`: a name that
+/// passes here keeps its parts apart, and the sanitizer leaves it as it is.
+#[must_use]
+pub fn server_name_problem(name: &str) -> Option<&'static str> {
+    if name.is_empty() || name.len() > MAX_SERVER_NAME {
+        return Some("the name is empty or longer than 64 characters");
+    }
+    if !name
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return Some("the name has a character other than letters, digits, `-` and `_`");
+    }
+    let edge = |byte: Option<&u8>| byte.is_some_and(u8::is_ascii_alphanumeric);
+    if !edge(name.as_bytes().first()) || !edge(name.as_bytes().last()) {
+        return Some("the name must start and end with a letter or digit");
+    }
+    if name.contains("__") {
+        return Some("the name holds `__`, which separates the parts of a tool's name");
+    }
+    None
+}
+
+/// The most characters a model-facing tool name has. The Anthropic/OpenAI
+/// tool-name constraint is `^[a-zA-Z0-9_-]{1,64}$`; a longer or otherwise
+/// invalid name is rejected with a 400, so every exposed `mcp__server__tool`
+/// name is clamped to this.
+pub const MAX_TOOL_NAME_LEN: usize = 64;
+
+/// The most characters a part of a tool's name keeps ([`tool_name_part`]). The
+/// whole name is clamped as well ([`MAX_TOOL_NAME_LEN`]); this only bounds one
+/// part before it is joined, and no part can be longer than the whole.
+pub const MAX_TOOL_NAME_PART: usize = MAX_TOOL_NAME_LEN;
+
+/// `raw` as a part of a tool's name: ASCII letters, digits, `-` and `_`, every
+/// other character a `_`, and a run of `_` (written or made) one `_`, so no
+/// part holds the `__` that separates the parts. At most
+/// [`MAX_TOOL_NAME_PART`] characters; `unnamed` for a `raw` that leaves
+/// nothing.
+#[must_use]
+pub fn tool_name_part(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut last_was_underscore = false;
+    for ch in raw.chars() {
+        let next = if ch.is_ascii_alphanumeric() || ch == '-' {
+            last_was_underscore = false;
+            ch
+        } else if last_was_underscore {
+            continue;
+        } else {
+            last_was_underscore = true;
+            '_'
+        };
+        out.push(next);
+    }
+    let trimmed = out.trim_matches('_');
+    if trimmed.is_empty() {
+        "unnamed".to_string()
+    } else {
+        trimmed.chars().take(MAX_TOOL_NAME_PART).collect()
+    }
+}
+
+/// The name MCP server `id` goes by, to the model and to the people who read
+/// it. `plugin` is the plugin that declared the server (`None` for one the
+/// user configured) and `user_ids` the ids of every server the user
+/// configured:
+///
+/// - a server the user configured: its id;
+/// - a plugin's server named like its plugin (`<plugin>/<plugin>`, the
+///   plugin's main server): the plugin's name, unless the user configured a
+///   server that makes the same part of a tool's name, which keeps it;
+/// - any other plugin server: its id, `<plugin>/<server>`.
+#[must_use]
+pub fn mcp_server_name(
+    id: &str,
+    plugin: Option<&str>,
+    user_ids: impl IntoIterator<Item = impl AsRef<str>>,
+) -> String {
+    let Some(plugin) = plugin else {
+        return id.to_owned();
+    };
+    if id
+        .strip_prefix(plugin)
+        .and_then(|rest| rest.strip_prefix('/'))
+        != Some(plugin)
+    {
+        return id.to_owned();
+    }
+    // The user's server displaces the plugin's main server when it goes by
+    // the same part of a tool's name, whatever the spelling: `a_b` and the
+    // plugin `a.b` both make `a_b`.
+    let part = tool_name_part(plugin);
+    if user_ids
+        .into_iter()
+        .any(|user| tool_name_part(user.as_ref()) == part)
+    {
+        id.to_owned()
+    } else {
+        plugin.to_owned()
+    }
+}
 
 /// The MCP capability's own `mcp_call_tool`, which calls any tool of a server
 /// by name with its arguments in `arguments`.
@@ -639,8 +752,9 @@ pub fn first_shell_command(command: &str) -> Vec<&str> {
 mod tests {
     use super::{
         classify_shell_line, fetches_url, first_shell_command, mcp_addresses, mcp_commands,
-        mcp_paths, mcp_texts, runs_inspection_program, strip_leading_cd, tool_label, ShellLineKind,
-        ToolIdentity,
+        mcp_paths, mcp_server_name, mcp_texts, runs_inspection_program, server_name_problem,
+        strip_leading_cd, tool_label, tool_name_part, ShellLineKind, ToolIdentity, MAX_SERVER_NAME,
+        MAX_TOOL_NAME_PART,
     };
     use crate::shell_line::ShellScope;
 
@@ -1200,5 +1314,68 @@ mod tests {
         assert_eq!(read("mcp_list_tools", json!({ "url": "http://a/" })), None);
         // A call whose arguments are no object has none.
         assert_eq!(read("mcp__s__t", json!("http://a/")), Some(vec![]));
+    }
+
+    #[test]
+    fn a_server_name_is_letters_digits_hyphen_and_underscore_with_no_double_underscore() {
+        let longest = "a".repeat(MAX_SERVER_NAME);
+        for good in ["a", "a-b", "a_b", "A1", longest.as_str()] {
+            assert_eq!(server_name_problem(good), None, "{good}");
+        }
+        let too_long = "a".repeat(MAX_SERVER_NAME + 1);
+        for bad in [
+            "a.b",
+            "a/b",
+            "a__b",
+            "notes__local",
+            "_a",
+            "a_",
+            "-a",
+            "a-",
+            "\u{fc}ber",
+            "",
+            too_long.as_str(),
+            "a._b",
+            "a_.b",
+        ] {
+            assert!(server_name_problem(bad).is_some(), "{bad:?}");
+        }
+        assert!(server_name_problem("a__b").unwrap().contains("`__`"));
+        assert!(server_name_problem("a.b").unwrap().contains("character"));
+        assert!(server_name_problem("_a").unwrap().contains("start and end"));
+    }
+
+    #[test]
+    fn a_plugins_main_server_goes_by_the_plugin_unless_a_user_server_has_its_name() {
+        let none: [&str; 0] = [];
+        assert_eq!(mcp_server_name("notes", None, none), "notes");
+        assert_eq!(
+            mcp_server_name("lulu-exa/lulu-exa", Some("lulu-exa"), none),
+            "lulu-exa"
+        );
+        assert_eq!(
+            mcp_server_name("lulu-exa/other", Some("lulu-exa"), none),
+            "lulu-exa/other"
+        );
+        assert_eq!(
+            mcp_server_name("lulu-exa/lulu-exa", Some("lulu-exa"), ["lulu-exa"]),
+            "lulu-exa/lulu-exa"
+        );
+        // Another spelling of the same part of a tool's name displaces it too.
+        assert_eq!(mcp_server_name("a.b/a.b", Some("a.b"), ["a_b"]), "a.b/a.b");
+        assert_eq!(mcp_server_name("a.b/a.b", Some("a.b"), ["other"]), "a.b");
+        // A server that only starts like the plugin is not its main server.
+        assert_eq!(mcp_server_name("p/pp", Some("p"), none), "p/pp");
+    }
+
+    #[test]
+    fn a_tool_name_part_has_no_double_underscore() {
+        assert_eq!(
+            tool_name_part("slack/search messages"),
+            "slack_search_messages"
+        );
+        assert_eq!(tool_name_part("a__b"), "a_b");
+        assert_eq!(tool_name_part("!!!"), "unnamed");
+        assert_eq!(tool_name_part(&"a".repeat(80)).len(), MAX_TOOL_NAME_PART);
     }
 }

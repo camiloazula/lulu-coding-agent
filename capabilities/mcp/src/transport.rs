@@ -13,6 +13,7 @@ use rmcp::ServiceExt;
 
 use super::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
 use super::manager::{LuluClientHandler, McpClient, McpManager};
+use super::names::ServerNames;
 use super::secrets::{Held, Keyed, ServerKeys, Spawn};
 use super::{DiscoveredTool, Inventory, PublishedAlias, ServerConfig, SAFE_ENV_PASSTHROUGH};
 use config::credentials::ExposeSecret as _;
@@ -238,6 +239,7 @@ pub(super) async fn connect_client(
                 },
             ))
         }
+        ServerConfig::Refused { reason, .. } => Err(reason.clone()),
     }
 }
 
@@ -401,6 +403,7 @@ pub(super) async fn refresh_inventory(
     // not delay every server after it. JoinSet starts every independent
     // discovery concurrently and aborts its children if the parent background
     // refresh is cancelled by a newer configuration generation.
+    let names = Arc::new(ServerNames::of(&servers));
     let plugin_ids: std::collections::HashSet<String> = servers
         .iter()
         .filter(|(_, cfg)| cfg.plugin().is_some())
@@ -409,9 +412,12 @@ pub(super) async fn refresh_inventory(
     let mut pending = tokio::task::JoinSet::new();
     for (server, cfg) in servers {
         let manager = manager.clone();
+        let names = names.clone();
         pending.spawn(async move {
-            let discovered =
-                Box::pin(discover_server_tools(manager, &server, &cfg, generation)).await;
+            let discovered = Box::pin(discover_server_tools(
+                manager, &names, &server, &cfg, generation,
+            ))
+            .await;
             (server, discovered)
         });
     }
@@ -485,10 +491,15 @@ pub(super) fn order_for_dedupe(
 
 async fn discover_server_tools(
     manager: Arc<McpManager>,
+    names: &ServerNames,
     server: &str,
     cfg: &ServerConfig,
     generation: u64,
 ) -> Result<ServerInventory, String> {
+    // A server that is not used has no tools: its status says why.
+    if let Some(reason) = cfg.refusal() {
+        return Err(reason.to_owned());
+    }
     let trusted = cfg.trusted();
     let timeout = cfg.startup_timeout();
     // Bound the complete connect + initialize + inventory operation, rather
@@ -503,31 +514,71 @@ async fn discover_server_tools(
         }),
     )
     .await?;
-    // A tool the config withholds (an alias's, its canonical name switched
-    // off) is not published under any name, and its row says so.
+    let Split {
+        wrappers,
+        aliases,
+        notes,
+    } = split_tools(server, cfg, remote_tools);
+    Ok(ServerInventory {
+        tools: wrappers
+            .into_iter()
+            .map(|tool| discovered_tool(server, names, trusted, tool))
+            .collect(),
+        aliases,
+        notes,
+    })
+}
+
+/// What a server's listing becomes: the tools that get an `mcp__` wrapper, the
+/// aliases published, and what the server's row says of both.
+pub(super) struct Split {
+    pub(super) wrappers: Vec<rmcp::model::Tool>,
+    pub(super) aliases: Vec<PublishedAlias>,
+    pub(super) notes: Vec<String>,
+}
+
+/// Classify the tools a server listed. A tool the config withholds (an alias's,
+/// its canonical name switched off or served by another plugin) is published
+/// under no name, and its row says why. An alias is published only when the
+/// server lists the tool it names, and that tool is reserved for the canonical
+/// name: it gets no `mcp__` wrapper, so it takes no name and no slot from the
+/// others, and is reached only as the canonical tool.
+pub(super) fn split_tools(
+    server: &str,
+    cfg: &ServerConfig,
+    remote_tools: Vec<rmcp::model::Tool>,
+) -> Split {
     let mut notes = Vec::new();
     let (withheld, remote_tools): (Vec<_>, Vec<_>) = remote_tools
         .into_iter()
-        .partition(|tool| cfg.withholds(&tool.name));
+        .partition(|tool| cfg.withheld(&tool.name).is_some());
     for tool in withheld {
-        notes.push(format!(
-            "{} withheld: switched off by the config",
-            tool.name
-        ));
+        if let Some(reason) = cfg.withheld(&tool.name) {
+            notes.push(format!("{} withheld: {}", tool.name, reason.words()));
+        }
     }
-    // An alias is published only when the server lists the tool it names;
-    // its own tool stays reachable under its `mcp__` name either way.
     let mut aliases = Vec::new();
     for alias in cfg.aliases() {
         let name = alias.canonical.as_str();
-        if remote_tools
+        // The tool is found as it is reserved: by its name's key, so a server
+        // that lists `Web_Search_Exa` for the alias's `web_search_exa` is
+        // called by the spelling it lists, and the exact one wins a tie.
+        let listed = remote_tools
             .iter()
-            .any(|tool| tool.name == alias.tool.as_str())
-        {
+            .find(|tool| tool.name == alias.tool.as_str())
+            .or_else(|| {
+                remote_tools
+                    .iter()
+                    .find(|tool| cfg.reserved(&tool.name).is_some_and(|found| found == alias))
+            });
+        if let Some(listed) = listed {
             notes.push(format!("serves {name}"));
             aliases.push(PublishedAlias {
                 server: server.to_owned(),
-                alias: alias.clone(),
+                alias: capabilities_core::ToolAlias {
+                    tool: listed.name.to_string(),
+                    ..alias.clone()
+                },
             });
         } else {
             tracing::warn!(
@@ -538,12 +589,13 @@ async fn discover_server_tools(
             notes.push(format!("{name}: tool not found: {}", alias.tool));
         }
     }
-    Ok(ServerInventory {
-        tools: remote_tools
-            .into_iter()
-            .map(|tool| discovered_tool(server, trusted, tool))
-            .collect(),
+    let wrappers = remote_tools
+        .into_iter()
+        .filter(|tool| cfg.reserved(&tool.name).is_none())
+        .collect();
+    Split {
+        wrappers,
         aliases,
         notes,
-    })
+    }
 }

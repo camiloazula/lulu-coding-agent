@@ -14,7 +14,7 @@ use capabilities_core::{
     CanonicalTool, Capability, CapabilityContext, CapabilityKind, EgressProxy, EgressProxyHost,
     OutputVerdict, PluginMcpServer, PluginMcpServers, PluginMcpTransport, PluginSkillRoot,
     PluginSkillRoots, RequestEdit, SlashCmd, SlashOutcome, StatusRow, ToolClaim, ToolClaims,
-    ToolGate,
+    ToolGate, WithheldTool,
 };
 use config::{Profile, StorageDirs};
 use serde::Serialize;
@@ -37,6 +37,16 @@ struct Active {
     /// For a project plugin: the check that its folder is still what was
     /// pinned, made at the plugin's first hook of each turn.
     watch: Option<Arc<PinWatch>>,
+}
+
+/// Whether the tool of the call belongs to a server of `plugin`: its owner is
+/// `<server id>\n<tool>`, and a plugin's server id is `<plugin>/<server>`.
+fn owned_by_plugin(ctx: &CapabilityContext, plugin: &str) -> bool {
+    ctx.call_owner
+        .as_deref()
+        .and_then(|owner| owner.split('\n').next())
+        .and_then(|server| server.split_once('/'))
+        .is_some_and(|(owner, _)| owner == plugin)
 }
 
 impl Active {
@@ -292,6 +302,21 @@ impl PluginsCapability {
             .unwrap_or_default()
     }
 
+    /// Whether `spec`'s hook, a hook of `plugin`, is asked about the call of
+    /// `name`: by the name the tool has now, or, when the tool is one of this
+    /// plugin's own servers, by the one it has at home
+    /// (`CapabilityContext::call_home`: a plugin's main server goes by another
+    /// name while the user has a server of the plugin's name, and the hooks
+    /// written for the first still apply). Another plugin's hooks, and hooks
+    /// written for the user's own server, match the name it has now only.
+    fn asked_about(spec: &HookSpec, ctx: &CapabilityContext, plugin: &str, name: &str) -> bool {
+        spec.asks_about(name)
+            || ctx
+                .call_home
+                .as_deref()
+                .is_some_and(|home| owned_by_plugin(ctx, plugin) && spec.asks_about(home))
+    }
+
     /// The word a frontend shows if the hook for `point` of `active` runs
     /// past 300 ms, up until the returned guard drops: the plugin's
     /// `status_message`, else `<plugin> · <hook>`
@@ -362,7 +387,7 @@ impl PluginsCapability {
             let Some(spec) = active.spec(phase) else {
                 continue;
             };
-            if !spec.asks_about(name) {
+            if !Self::asked_about(spec, ctx, &active.plugin.name, name) {
                 continue;
             }
             let input = ToolGateIn {
@@ -589,11 +614,21 @@ impl PluginMcpServers for PluginsCapability {
             // the alias; a shadowed claimant's server gets none.
             let owned: Vec<CanonicalTool> =
                 crate::tool_claims::owned_by(&claims, &plugin.name).collect();
-            // The tool an alias names for a name the config switches off is
-            // withheld on its server, under every name.
-            let withheld: Vec<(String, String)> = crate::tool_claims::withheld_by(&claims, &plugin)
-                .map(|(server, tool)| (server.to_owned(), tool.to_owned()))
-                .collect();
+            // The tool an alias names for a name the config switches off, or
+            // that another plugin owns, is withheld on its server under every
+            // name: there is one way to search.
+            let withheld: Vec<(String, WithheldTool)> =
+                crate::tool_claims::withheld_by(&claims, &plugin)
+                    .map(|(server, tool, reason)| {
+                        (
+                            server.to_owned(),
+                            WithheldTool {
+                                tool: tool.to_owned(),
+                                reason,
+                            },
+                        )
+                    })
+                    .collect();
             for server in &mut plugin.mcp_servers {
                 server.aliases = plugin
                     .hooks
@@ -605,7 +640,7 @@ impl PluginMcpServers for PluginsCapability {
                 server.withheld_tools = withheld
                     .iter()
                     .filter(|(of, _)| *of == server.name)
-                    .map(|(_, tool)| tool.clone())
+                    .map(|(_, held)| held.clone())
                     .collect();
             }
             // Each server gets the secrets the plugin declares for it; MCP
@@ -1005,7 +1040,7 @@ impl Capability for PluginsCapability {
             let Some(spec) = active.spec(HookPoint::AfterTool) else {
                 continue;
             };
-            if !spec.asks_about(name) {
+            if !Self::asked_about(spec, ctx, &active.plugin.name, name) {
                 continue;
             }
             let input = AfterToolIn {

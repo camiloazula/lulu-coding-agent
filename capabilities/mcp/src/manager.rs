@@ -12,7 +12,7 @@ use rmcp::model::{
 use rmcp::service::{Peer, RoleClient, RunningService};
 use rmcp::ClientHandler;
 
-use capabilities_core::PluginMcpServers;
+use capabilities_core::{McpServerStatus, PluginMcpServers};
 
 use super::images::DEFAULT_MAX_IMAGE_BYTES;
 use super::secrets::{Held, Keyed, Recheck, ServerKeys};
@@ -33,6 +33,14 @@ pub(super) struct McpState {
     pub(super) errors: BTreeMap<String, String>,
     pub(super) generation: u64,
     pub(super) refreshing: bool,
+}
+
+impl McpState {
+    /// Whether any configured server is used: one that is refused only has a
+    /// row that says why, and gives the model nothing to call.
+    pub(super) fn has_usable_server(&self) -> bool {
+        self.servers.values().any(|cfg| cfg.refusal().is_none())
+    }
 }
 
 impl Default for McpCapability {
@@ -193,8 +201,12 @@ impl McpManager {
     /// Every server to run: the ones in `user`, the config the user wrote, and
     /// the ones plugins add under `applied`, the config being applied (a
     /// switch or a trust reaches the servers in the rebuild that carries it).
-    /// A plugin's server is named `<plugin>/<server>` and never replaces a
-    /// server the user configured under that name.
+    /// A plugin's server is keyed `<plugin>/<server>`; a user server's name
+    /// holds no `/`, so the two never share a key, and what the model calls
+    /// each is decided by [`ServerNames`](super::names::ServerNames). A user
+    /// server whose name breaks the rule is kept as one that is not used, and
+    /// keeps its key: a plugin's server of that key is not started, so what the
+    /// user stored under the key (`mcp:<key>:<VAR>`) is never handed to it.
     pub(super) fn server_configs(
         &self,
         user: &config::Config,
@@ -214,10 +226,18 @@ impl McpManager {
             .flat_map(|plugins| plugins.mcp_servers(applied))
         {
             let id = server.id();
-            if servers.contains_key(&id) {
+            if let Some(existing) = servers.get_mut(&id) {
+                // A user entry that is not used says it keeps the plugin's
+                // server from starting too.
+                if let ServerConfig::Refused { reason, .. } = existing {
+                    *reason = format!(
+                        "{reason}; it also keeps the server {:?} of the plugin {:?} from starting",
+                        server.name, server.plugin
+                    );
+                }
                 tracing::warn!(
                     mcp.server = id.as_str(),
-                    "a plugin's MCP server has the name of one the user configured: the user's runs"
+                    "a plugin's MCP server has the key of one the user configured: the user's one keeps it"
                 );
                 continue;
             }
@@ -673,6 +693,7 @@ impl McpManager {
     pub(super) async fn keyed_peer(
         &self,
         server: &str,
+        name: &str,
         cfg: &ServerConfig,
         generation: u64,
         what: &str,
@@ -689,6 +710,7 @@ impl McpManager {
         } else {
             Err(crate::secrets::refusal(
                 server,
+                name,
                 cfg.plugin(),
                 what,
                 &missing,
@@ -852,27 +874,6 @@ async fn close_entries(entries: Vec<ClientEntry>) {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct McpServerStatus {
-    pub id: String,
-    pub transport: &'static str,
-    pub trusted: bool,
-    pub connected: bool,
-    pub protocol_version: Option<String>,
-    pub implementation: Option<String>,
-    pub status: String,
-    /// The plugin that declared the server; `None` for one the user configured.
-    pub source: Option<String>,
-    /// One note per secret the server declares, as its last spawn found it in
-    /// the credential store (`key set: <label>`, `key missing: <label>`, `no
-    /// key (optional): <label>`); empty before it spawned. Never a value.
-    pub keys: Vec<String>,
-    /// One note per canonical tool the server serves for its plugin, once
-    /// discovery has listed its tools: `serves web_search`, or `web_search:
-    /// tool not found: <tool>` when it does not list the tool the alias names.
-    pub aliases: Vec<String>,
-}
-
 /// What a test connection to one server found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpTestReport {
@@ -929,11 +930,13 @@ impl McpCapability {
     pub fn server_statuses(&self) -> Vec<McpServerStatus> {
         let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
         let connected = self.manager.connection_snapshot();
+        let names = super::names::ServerNames::of(&state.servers);
         state
             .servers
             .iter()
             .map(|(id, cfg)| McpServerStatus {
                 id: id.clone(),
+                name: names.name_of(id).to_owned(),
                 transport: cfg.transport_name(),
                 trusted: cfg.trusted(),
                 source: cfg.plugin().map(str::to_owned),
