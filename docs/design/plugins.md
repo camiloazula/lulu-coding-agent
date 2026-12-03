@@ -154,12 +154,12 @@ plugin as their source in the existing sheets and in `/status`.
   (`ToolDef::home_name`, `CapabilityContext::call_home`): a hook written for
   the plugin's own `mcp__p__search` keeps being asked when the tool goes by
   `mcp__p__p__search`. Only the owning plugin's hooks are: another plugin's,
-  and hooks written for the user's own `p`, match the name it has now. The other direction is not narrowed: when the user adds
-  a server `p`, `mcp__p__search` is the user's tool, and that hook is asked
-  about it. A matcher such as `*` already reaches every server's tools, so
-  that widens nothing a hook could not already match, and a gate can only make
-  a call stricter. A `stdio` server runs in the
-  plugin's folder unless it gives a `cwd`, which is `./`-relative or rooted at
+  and hooks written for the user's own `p`, match the name it has now. The
+  other direction is not narrowed: when the user adds a server `p`,
+  `mcp__p__search` is the user's tool, and that hook is asked about it. A
+  matcher such as `*` already reaches every server's tools, so that widens
+  nothing a hook could not already match, and a gate can only make a call
+  stricter. A `stdio` server runs in the plugin's folder unless it gives a `cwd`, which is `./`-relative or rooted at
   `${PLUGIN_ROOT}` or `${PLUGIN_DATA}` and stays inside the folder it is rooted
   in. A `command` or `cwd` that leaves the plugin, or walks through a link,
   skips that server. lulu checks again, links resolved, each time it starts

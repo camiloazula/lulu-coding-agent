@@ -511,6 +511,7 @@ fn a_clamped_name_never_pushes_a_whole_one_to_a_suffix() {
             exposed_name,
             clamped,
             home_name: None,
+            home_clamped: false,
             description: String::new(),
             parameters: json!({}),
             read_only: false,
@@ -717,7 +718,10 @@ fn a_displaced_main_server_has_the_name_it_has_at_home() {
     let displaced = names(&[("p", None), ("p/p", Some("p")), ("p/other", Some("p"))]);
     assert_eq!(displaced.tool_name("p/p", "search"), "mcp__p__p__search");
     assert_eq!(
-        displaced.home("p/p", "search").as_deref(),
+        displaced
+            .home("p/p", "search")
+            .map(|home| home.0)
+            .as_deref(),
         Some("mcp__p__search")
     );
     assert_eq!(displaced.home("p/other", "search"), None);
@@ -725,7 +729,8 @@ fn a_displaced_main_server_has_the_name_it_has_at_home() {
     assert_eq!(displaced.home("gone", "search"), None);
     // Sanitized and clamped as its name is.
     let long = "x".repeat(100);
-    assert_eq!(displaced.home("p/p", &long).unwrap().len(), 64);
+    let (cut, clamped) = displaced.home("p/p", &long).unwrap();
+    assert_eq!((cut.len(), clamped), (64, true));
     // At home already: nothing to say.
     let home = names(&[("p/p", Some("p"))]);
     assert_eq!(home.home("p/p", "search"), None);
@@ -799,7 +804,38 @@ fn a_user_server_displaces_a_plugin_whose_name_sanitizes_alike() {
     let names = names(&[("a_b", None), ("a.b/a.b", Some("a.b"))]);
     assert_eq!(name_of(&names, "a.b/a.b"), "a.b/a.b");
     assert_eq!(names.tool_name("a.b/a.b", "t"), "mcp__a_b__a_b__t");
-    assert_eq!(names.home("a.b/a.b", "t").as_deref(), Some("mcp__a_b__t"));
+    assert_eq!(
+        names.home("a.b/a.b", "t"),
+        Some(("mcp__a_b__t".to_owned(), false))
+    );
     assert_eq!(names.tool_name("a_b", "t"), "mcp__a_b__t");
     assert_eq!(names.home("a_b", "t"), None);
+}
+
+/// The home name is shorter than the exposed one, so a tool can be cut at the
+/// exposed name and whole at home: it keeps its plain home name against a
+/// sibling that is cut down to the same text there, whichever came first.
+#[test]
+fn a_tool_whole_at_home_keeps_its_home_name_against_a_sibling_cut_to_it() {
+    let names = names(&[("p", None), ("p/p", Some("p"))]);
+    // `mcp__p__` and the tool is 63 bytes at home: whole. The sibling starts
+    // with it and is cut to 64 at home, its trailing `_` stripped: the same.
+    let whole = "x".repeat(55);
+    let sibling = format!("{whole}_zz");
+    let found = dedupe_exposed_tool_names(vec![
+        discovered("p/p", &names, &sibling),
+        discovered("p/p", &names, &whole),
+    ]);
+    let (y, x) = (&found[0], &found[1]);
+    assert!(y.clamped && x.clamped, "both are cut at the exposed name");
+    assert!(!x.home_clamped && y.home_clamped);
+    assert_eq!(
+        x.home_name.as_deref(),
+        Some(format!("mcp__p__{whole}").as_str())
+    );
+    assert_ne!(y.home_name, x.home_name);
+    assert!(y.home_name.as_deref().unwrap().ends_with("_2"));
+    // At the exposed names the sibling came first and both are cut, so the
+    // order they came in holds.
+    assert_ne!(y.exposed_name, x.exposed_name);
 }

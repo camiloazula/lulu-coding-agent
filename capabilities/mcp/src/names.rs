@@ -129,9 +129,10 @@ impl ServerNames {
 
     /// The name `tool` of server `id` has when nothing displaces it, when that
     /// is not the one it has now.
-    pub(super) fn home(&self, id: &str, tool: &str) -> Option<String> {
+    /// Whether the clamp cut it, as [`Self::exposed`] says of the other.
+    pub(super) fn home(&self, id: &str, tool: &str) -> Option<(String, bool)> {
         self.by_id.get(id)?.home.as_ref()?;
-        Some(self.compose(id, tool, true).0)
+        Some(self.compose(id, tool, true))
     }
 
     fn compose(&self, id: &str, tool: &str, at_home: bool) -> (String, bool) {

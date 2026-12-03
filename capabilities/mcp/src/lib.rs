@@ -105,6 +105,10 @@ struct DiscoveredTool {
     /// that is not `exposed_name` (`ServerNames::home`).
     #[serde(skip)]
     home_name: Option<String>,
+    /// Whether the clamp cut `home_name`: the home name is shorter than the
+    /// exposed one, so it can be whole where the exposed one is cut.
+    #[serde(skip)]
+    home_clamped: bool,
     description: String,
     parameters: Value,
     read_only: bool,

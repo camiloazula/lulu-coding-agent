@@ -320,6 +320,7 @@ mod tests {
                 exposed_name: names.tool_name(server, &tool.name),
                 clamped: false,
                 home_name: None,
+                home_clamped: false,
                 description: String::new(),
                 parameters: Value::Null,
                 read_only: false,

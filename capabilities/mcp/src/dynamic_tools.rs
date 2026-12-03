@@ -17,6 +17,7 @@ pub(super) fn discovered_tool(
 ) -> DiscoveredTool {
     let name = names.name_of(server);
     let (exposed_name, clamped) = names.exposed(server, &tool.name);
+    let home = names.home(server, &tool.name);
     let read_only = trusted
         && tool
             .annotations
@@ -35,7 +36,8 @@ pub(super) fn discovered_tool(
         original_name: tool.name.to_string(),
         exposed_name,
         clamped,
-        home_name: names.home(server, &tool.name),
+        home_name: home.as_ref().map(|(name, _)| name.clone()),
+        home_clamped: home.is_some_and(|(_, clamped)| clamped),
         description,
         parameters,
         read_only,
@@ -91,9 +93,13 @@ pub(super) fn clamp_tool_name(mut name: String, max: usize) -> String {
 /// name is already what the sanitizer makes of it (`foo_bar`) before one it
 /// changed (`foo.bar`). The order the tools came in holds within each rank (the
 /// user's servers first).
-fn rank(tool: &DiscoveredTool) -> (bool, bool) {
+fn rank(tool: &DiscoveredTool, at_home: bool) -> (bool, bool) {
     (
-        tool.clamped,
+        if at_home {
+            tool.home_clamped
+        } else {
+            tool.clamped
+        },
         sanitize_name(&tool.original_name) != tool.original_name,
     )
 }
@@ -131,15 +137,16 @@ fn settle(names: &mut [String], order: &[usize]) {
 /// have with no server displacing its server's name.
 pub(super) fn dedupe_exposed_tool_names(mut tools: Vec<DiscoveredTool>) -> Vec<DiscoveredTool> {
     let mut order: Vec<usize> = (0..tools.len()).collect();
-    order.sort_by_key(|&at| rank(&tools[at]));
+    order.sort_by_key(|&at| rank(&tools[at], false));
     let mut exposed: Vec<String> = tools.iter().map(|tool| tool.exposed_name.clone()).collect();
     settle(&mut exposed, &order);
     // The home names meet among the tools of the displaced servers only.
-    let homed: Vec<usize> = order
-        .iter()
-        .copied()
+    // The home name is shorter than the exposed one, so it is ranked by whether
+    // the clamp cut it, not the exposed one.
+    let mut homed: Vec<usize> = (0..tools.len())
         .filter(|&at| tools[at].home_name.is_some())
         .collect();
+    homed.sort_by_key(|&at| rank(&tools[at], true));
     let mut homes: Vec<String> = tools
         .iter()
         .map(|tool| tool.home_name.clone().unwrap_or_default())
