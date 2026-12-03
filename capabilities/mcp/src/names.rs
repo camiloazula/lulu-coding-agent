@@ -58,10 +58,14 @@ impl ServerNames {
         entries: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
     ) -> Self {
         let entries: Vec<(&str, Option<&str>)> = entries.into_iter().collect();
+        // The user's server displaces a plugin's main server when it goes by
+        // the same part of a tool's name, whatever the spelling: `a_b` and the
+        // plugin `a.b` both make `a_b`.
         let user_has = |name: &str| {
+            let part = sanitize_name(name);
             entries
                 .iter()
-                .any(|(id, plugin)| plugin.is_none() && *id == name)
+                .any(|(id, plugin)| plugin.is_none() && sanitize_name(id) == part)
         };
         let mut names = Self::default();
         for (id, plugin) in &entries {

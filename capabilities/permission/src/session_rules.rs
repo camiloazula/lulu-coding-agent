@@ -21,8 +21,8 @@ type Rules = RwLock<HashSet<SessionRule>>;
 /// file call beyond the workspace by a rule kept for a folder above it
 /// (`SessionRule::covers`). A rule is bound to what the tool belongs to
 /// (`CapabilityContext::call_owner`): the tool name an MCP server gives its
-/// tool can pass to another server when the servers change, and an allow for
-/// the first never covers the second.
+/// tool can pass to another server, or to another tool of the same server,
+/// when they change, and an allow for the first never covers the second.
 pub(crate) fn allows(
     ctx: &CapabilityContext,
     tool_name: &str,

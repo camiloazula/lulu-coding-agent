@@ -162,8 +162,9 @@ pub struct CapabilityContext {
     pub call_guarded: Vec<model::GuardedArg>,
     /// What the tool of the call named by [`Self::tool_call_id`] belongs to
     /// (`model::ToolDef::owner`), set by the run loop for the `before_tool*`
-    /// phases: the gate binds a session rule to it. `None` for a tool that
-    /// declared none, and outside a tool call.
+    /// and `after_tool` phases: the gate binds a session rule to it, and a
+    /// plugin's hook tells its own tools by it. `None` for a tool that declared
+    /// none, and outside a tool call.
     pub call_owner: Option<String>,
     /// The name the tool of the call has when nothing displaces it
     /// (`model::ToolDef::home_name`), set by the run loop for the `before_tool*`

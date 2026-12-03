@@ -732,26 +732,16 @@ fn a_displaced_main_server_has_the_name_it_has_at_home() {
 }
 
 /// A tool whose name another took keeps no one else's: the suffix goes to the
-/// one that lost, never to a tool whose own name it is.
+/// one that lost, never to a tool whose own name it is, and a tool whose own
+/// name is already what the sanitizer makes of it keeps it before one it changed.
 #[test]
 fn a_real_numbered_name_is_never_taken_by_a_suffix() {
     let names = names(&[("s", None)]);
-    let tool = |original: &str| {
-        let (exposed_name, clamped) = names.exposed("s", original);
-        DiscoveredTool {
-            server: "s".to_owned(),
-            server_name: "s".to_owned(),
-            original_name: original.to_owned(),
-            exposed_name,
-            clamped,
-            home_name: None,
-            description: String::new(),
-            parameters: json!({}),
-            read_only: false,
-        }
-    };
-    let found =
-        dedupe_exposed_tool_names(vec![tool("foo.bar"), tool("foo_bar"), tool("foo_bar_2")]);
+    let found = dedupe_exposed_tool_names(
+        ["foo.bar", "foo_bar", "foo_bar_2"]
+            .map(|original| discovered("s", &names, original))
+            .to_vec(),
+    );
     let exposed: Vec<(&str, &str)> = found
         .iter()
         .map(|tool| (tool.original_name.as_str(), tool.exposed_name.as_str()))
@@ -759,9 +749,57 @@ fn a_real_numbered_name_is_never_taken_by_a_suffix() {
     assert_eq!(
         exposed,
         [
-            ("foo.bar", "mcp__s__foo_bar"),
-            ("foo_bar", "mcp__s__foo_bar_3"),
+            ("foo.bar", "mcp__s__foo_bar_3"),
+            ("foo_bar", "mcp__s__foo_bar"),
             ("foo_bar_2", "mcp__s__foo_bar_2"),
         ]
     );
+}
+
+fn discovered(server: &str, names: &ServerNames, original: &str) -> DiscoveredTool {
+    discovered_tool(
+        server,
+        names,
+        false,
+        rmcp::model::Tool::new(original.to_owned(), "", rmcp::model::JsonObject::new()),
+    )
+}
+
+/// The home names of a displaced server's tools meet and are numbered as the
+/// exposed ones are, so a tool's home name is the name it would have at home.
+#[test]
+fn the_home_names_of_a_displaced_servers_tools_are_numbered_like_the_exposed_ones() {
+    let names = names(&[("p", None), ("p/p", Some("p")), ("p/q", Some("p"))]);
+    let found = dedupe_exposed_tool_names(vec![
+        discovered("p/p", &names, "e.cho"),
+        discovered("p/p", &names, "e_cho"),
+        discovered("p/q", &names, "e_cho"),
+        discovered("p", &names, "e_cho"),
+    ]);
+    let pairs: Vec<(&str, Option<&str>)> = found
+        .iter()
+        .map(|tool| (tool.exposed_name.as_str(), tool.home_name.as_deref()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            ("mcp__p__p__e_cho_2", Some("mcp__p__e_cho_2")),
+            ("mcp__p__p__e_cho", Some("mcp__p__e_cho")),
+            ("mcp__p__q__e_cho", None),
+            ("mcp__p__e_cho", None),
+        ]
+    );
+}
+
+/// A user's server and a plugin's main server that make one part of a tool's
+/// name displace each other whatever the spelling: the plugin falls back to
+/// its long form, and keeps the name it would have at home.
+#[test]
+fn a_user_server_displaces_a_plugin_whose_name_sanitizes_alike() {
+    let names = names(&[("a_b", None), ("a.b/a.b", Some("a.b"))]);
+    assert_eq!(name_of(&names, "a.b/a.b"), "a.b/a.b");
+    assert_eq!(names.tool_name("a.b/a.b", "t"), "mcp__a_b__a_b__t");
+    assert_eq!(names.home("a.b/a.b", "t").as_deref(), Some("mcp__a_b__t"));
+    assert_eq!(names.tool_name("a_b", "t"), "mcp__a_b__t");
+    assert_eq!(names.home("a_b", "t"), None);
 }

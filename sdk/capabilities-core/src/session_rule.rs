@@ -197,8 +197,9 @@ pub struct SessionRule {
     /// or `write`), not one tool's name.
     folder: Option<PathBuf>,
     /// What the tool belongs to (`model::ToolDef::owner`), when its name can
-    /// pass to another owner: an MCP tool's server. A rule never covers a call
-    /// of a tool another owner has under the same name.
+    /// pass to another owner: an MCP tool's server id and its own name there.
+    /// A rule never covers a call of a tool another owner has under the same
+    /// name: another server's, or another tool of the same server.
     owner: Option<String>,
 }
 

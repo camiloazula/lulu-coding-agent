@@ -86,26 +86,32 @@ pub(super) fn clamp_tool_name(mut name: String, max: usize) -> String {
     name
 }
 
-pub(super) fn dedupe_exposed_tool_names(mut tools: Vec<DiscoveredTool>) -> Vec<DiscoveredTool> {
-    // A name the clamp did not cut is its tool's own: it is settled before the
-    // cut ones, so a long name never pushes a sibling's natural one aside. The
-    // order the tools came in holds within each kind (the user's servers first).
-    let mut order: Vec<usize> = (0..tools.len()).collect();
-    order.sort_by_key(|&at| tools[at].clamped);
-    // Every tool's own name is reserved first, in that order; only a tool that
-    // lost its name is given another, and one no tool has: a real `foo_bar_2`
-    // is never taken by the `_2` of a `foo_bar` that came twice.
+/// Which tool keeps a name two tools meet at: one the clamp did not cut (its
+/// own name is whole) before one it did, and, among those, a tool whose own
+/// name is already what the sanitizer makes of it (`foo_bar`) before one it
+/// changed (`foo.bar`). The order the tools came in holds within each rank (the
+/// user's servers first).
+fn rank(tool: &DiscoveredTool) -> (bool, bool) {
+    (
+        tool.clamped,
+        sanitize_name(&tool.original_name) != tool.original_name,
+    )
+}
+
+/// Give every name in `names` that another before it in `order` has a suffix
+/// that no name has: every name is reserved first, in `order`, and only one
+/// that lost its name is numbered, so a real `foo_bar_2` is never taken by the
+/// `_2` of a `foo_bar` that came twice.
+fn settle(names: &mut [String], order: &[usize]) {
     let mut reserved = HashSet::new();
     let mut lost = Vec::new();
-    for at in order {
-        if reserved.insert(tools[at].exposed_name.clone()) {
-            continue;
+    for &at in order {
+        if !reserved.insert(names[at].clone()) {
+            lost.push(at);
         }
-        lost.push(at);
     }
-    // The names that are still to be taken: the reserved ones, and those given.
     for at in lost {
-        let base = tools[at].exposed_name.clone();
+        let base = names[at].clone();
         for i in 2.. {
             // Re-clamp after appending the disambiguating suffix so the result
             // still satisfies the length bound.
@@ -113,9 +119,36 @@ pub(super) fn dedupe_exposed_tool_names(mut tools: Vec<DiscoveredTool>) -> Vec<D
             let keep = MAX_TOOL_NAME_LEN.saturating_sub(suffix.len());
             let candidate = format!("{}{suffix}", clamp_tool_name(base.clone(), keep));
             if reserved.insert(candidate.clone()) {
-                tools[at].exposed_name = candidate;
+                names[at] = candidate;
                 break;
             }
+        }
+    }
+}
+
+/// Make the exposed names unique, and the home names of the tools that have
+/// one, each in the same way: a tool's home name is the exposed name it would
+/// have with no server displacing its server's name.
+pub(super) fn dedupe_exposed_tool_names(mut tools: Vec<DiscoveredTool>) -> Vec<DiscoveredTool> {
+    let mut order: Vec<usize> = (0..tools.len()).collect();
+    order.sort_by_key(|&at| rank(&tools[at]));
+    let mut exposed: Vec<String> = tools.iter().map(|tool| tool.exposed_name.clone()).collect();
+    settle(&mut exposed, &order);
+    // The home names meet among the tools of the displaced servers only.
+    let homed: Vec<usize> = order
+        .iter()
+        .copied()
+        .filter(|&at| tools[at].home_name.is_some())
+        .collect();
+    let mut homes: Vec<String> = tools
+        .iter()
+        .map(|tool| tool.home_name.clone().unwrap_or_default())
+        .collect();
+    settle(&mut homes, &homed);
+    for ((tool, exposed), home) in tools.iter_mut().zip(exposed).zip(homes) {
+        tool.exposed_name = exposed;
+        if tool.home_name.is_some() {
+            tool.home_name = Some(home);
         }
     }
     tools

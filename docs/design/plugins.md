@@ -149,11 +149,12 @@ plugin as their source in the existing sheets and in `/status`.
   used, and its row says why; a user entry whose key is a plugin's server's id
   (`<plugin>/<server>`) keeps the key, the plugin's server is not started, and
   the row says so. A plugin's hook matcher is matched against the name a tool
-  has and, for a main server the user's server displaced
-  (`<plugin>/<plugin>`), against the name it would have otherwise
+  has and, for a tool of the plugin's own main server that the user's server
+  displaced (`<plugin>/<plugin>`), against the name it would have otherwise
   (`ToolDef::home_name`, `CapabilityContext::call_home`): a hook written for
   the plugin's own `mcp__p__search` keeps being asked when the tool goes by
-  `mcp__p__p__search`. The other direction is not narrowed: when the user adds
+  `mcp__p__p__search`. Only the owning plugin's hooks are: another plugin's,
+  and hooks written for the user's own `p`, match the name it has now. The other direction is not narrowed: when the user adds
   a server `p`, `mcp__p__search` is the user's tool, and that hook is asked
   about it. A matcher such as `*` already reaches every server's tools, so
   that widens nothing a hook could not already match, and a gate can only make
