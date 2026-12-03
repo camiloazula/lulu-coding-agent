@@ -1386,7 +1386,7 @@ mod tests {
     }
 
     /// The user deleted the provider of the model in use: the config has no
-    /// model and the agent reports none, so the status line stops naming it. A
+    /// model and the agent reports none, so the status row stops naming it. A
     /// reload that merely reports none while the config has one leaves the
     /// selection alone.
     #[tokio::test]

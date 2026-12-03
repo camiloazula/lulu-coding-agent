@@ -912,6 +912,8 @@ fn status_fg(buffer: &Buffer, symbol: &str) -> Option<Color> {
 #[test]
 fn the_status_line_draws_each_width_tier() {
     let mut app = status_app();
+    // A session in use has no hint row, so the slot offers `? keys`.
+    app.spend_hint_row();
     let meter = "◑ 42%";
     for (width, facts, slot) in [
         (
@@ -933,6 +935,25 @@ fn the_status_line_draws_each_width_tier() {
             status,
             format!("  {facts}{}{right}", " ".repeat(gap)),
             "at {width}"
+        );
+    }
+}
+
+/// A new session's hint row draws `? keys`, so the status line's slot offers
+/// no key at all: no key is drawn twice. (At 50 columns the hint row is too
+/// narrow for `? keys` and the minimal status line has no slot.)
+#[test]
+fn a_new_sessions_status_line_has_no_slot_beside_its_hint_row() {
+    for width in [120, 80] {
+        let mut app = status_app();
+        let buffer = live_area_buffer(&mut app, width);
+        let status = status_row(&buffer);
+        assert!(status.ends_with("◑ 42%"), "{width}: {status}");
+        assert!(!status.contains("keys"), "{width}: {status}");
+        let all = rows(&buffer);
+        assert!(
+            all.last().is_some_and(|row| row.contains("? keys")),
+            "{width}: {all:#?}"
         );
     }
 }
@@ -1020,19 +1041,27 @@ fn the_status_line_stays_in_the_box_with_a_sheet_palette_picker_or_question() {
 }
 
 /// On a terminal too short for the chrome, the open sheet gives up rows so
-/// the input and the status line stay on screen.
+/// the input box and its status line stay on screen: the status line is the
+/// last row inside the box, above the box's bottom border and the sheet.
 #[test]
-fn a_short_terminal_keeps_the_status_line_under_a_sheet() {
+fn a_short_terminal_keeps_the_status_line_in_the_box_above_a_sheet() {
     let mut app = status_app();
     app.panel = super::ActivePanel::settings(super::PermissionsSheet::new(
         capability_permission::Mode::Manual,
     ));
     let rows = draw_sized(80, 6, |frame, _| crate::tui::render(&mut app, frame));
+    let prompt = rows.iter().position(|row| row.starts_with("│ ❯")).unwrap();
+    let status = rows
+        .iter()
+        .position(|row| row.starts_with("│ ‖ Manual"))
+        .unwrap_or_else(|| panic!("{rows:#?}"));
+    assert!(prompt < status, "{rows:#?}");
+    assert!(rows[status + 1].starts_with('╰'), "{rows:#?}");
+    // The sheet opens under the box.
     assert!(
-        rows.iter().any(|row| row.starts_with("│ ‖ Manual")),
+        rows[status + 2..].iter().any(|row| row.starts_with('╭')),
         "{rows:#?}"
     );
-    assert!(rows.iter().any(|row| row.starts_with("│ ❯")), "{rows:#?}");
 }
 
 /// One row short on a new session's input, the hint row gives up its row:
@@ -1334,6 +1363,8 @@ fn the_empty_input_is_a_rounded_box_with_its_placeholder() {
                 assert_eq!(style_at(&buffer, x, top + 2).fg, Some(theme.hint), "{x}");
             }
             assert_eq!(status_y(&buffer), top + 3);
+            // The hint row draws `? keys`: the status line's slot is empty.
+            assert!(!status_row(&buffer).contains("keys"));
             assert_eq!(row_at(&buffer, top + 4), border(80, '╰', '╯'));
             assert_eq!(
                 row_at(&buffer, top + 5),

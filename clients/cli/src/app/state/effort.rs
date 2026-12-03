@@ -48,7 +48,7 @@ impl App {
     }
 
     /// Ask the agent to switch the current session's effort to `level`, a
-    /// level of the selected provider. The status bar follows when the agent
+    /// level of the selected provider. The status row follows when the agent
     /// confirms. Before the first turn the session id is reserved here, so
     /// the choice lands on the session that turn uses. Returns whether the
     /// agent accepted the request.
@@ -254,7 +254,7 @@ impl App {
     }
 
     /// Ask the agent to turn the current session's thinking `on` or `off`.
-    /// Like [`Self::request_effort`]: the status bar follows when the agent
+    /// Like [`Self::request_effort`]: the status row follows when the agent
     /// confirms, and the reply is not awaited (callers send only while no
     /// rebuild is pending). Returns whether the agent was reached.
     pub(crate) async fn request_thinking(

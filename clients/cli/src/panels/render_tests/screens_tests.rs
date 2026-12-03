@@ -1420,6 +1420,69 @@ fn every_screen_draws_the_same_roles_in_dark_and_light() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// No key is drawn twice in a frame: of the hint row, the status line's slot,
+/// the live line and the cards' keys rows, each key shows once on every
+/// screen the goldens cover. A diff's fold row (`ctrl+o expand`) is
+/// content, not chrome, and is left out.
+#[test]
+fn no_key_is_drawn_twice_on_a_screen() {
+    let keys = [
+        "esc stop",
+        "esc dismiss",
+        "esc skip",
+        "? keys",
+        "ctrl+o expand",
+        "enter keep",
+        "enter save",
+    ];
+    for screen in Screen::ALL {
+        let (buffer, _) = screen.draw();
+        let all: Vec<String> = (0..buffer.area.height)
+            .map(|y| row_at(&buffer, y))
+            .filter(|row| !row.contains(" more lines"))
+            .collect();
+        for key in keys {
+            let drawn: Vec<&String> = all.iter().filter(|row| row.contains(key)).collect();
+            let times: usize = drawn.iter().map(|row| row.matches(key).count()).sum();
+            assert!(
+                times <= 1,
+                "{}: `{key}` is drawn {times} times: {drawn:#?}",
+                screen.as_str()
+            );
+        }
+    }
+}
+
+/// The same for the states the goldens do not draw: a `!cmd` going between
+/// turns (the slot says `esc stop`, nothing else does), a turn running (the
+/// live line says it, the slot does not), a new session's hint row (the
+/// slot says nothing), and a step to open on a session in use.
+#[test]
+fn no_key_is_drawn_twice_in_the_other_states() {
+    let count = |app: &mut App, key: &str| -> usize {
+        let buffer = live_area_buffer(app, 120);
+        (0..buffer.area.height)
+            .map(|y| row_at(&buffer, y).matches(key).count())
+            .sum()
+    };
+    // A new session: the hint row has `? keys`, and the slot none.
+    let mut app = new_session(0);
+    assert_eq!(count(&mut app, "? keys"), 1);
+    // A turn running on a session in use: the live line's `esc stop` alone.
+    let mut app = on_model(0);
+    app.start_stream();
+    assert_eq!(count(&mut app, "esc stop"), 1);
+    assert_eq!(
+        count(&mut app, "? keys"),
+        1,
+        "the slot, the hint row is gone"
+    );
+    // A step to open: the slot's `ctrl+o expand` alone.
+    let mut app = working(FULL);
+    assert_eq!(count(&mut app, "ctrl+o expand"), 1);
+    assert_eq!(count(&mut app, "esc stop"), 1, "the live line");
+}
+
 /// Every screen has its status line: the last row inside the input box (with
 /// a sheet, the palette, the file picker or a question open too), or the last
 /// row drawn in the detail view, which has no box; and the cursor, when

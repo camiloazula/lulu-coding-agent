@@ -1311,7 +1311,7 @@ by default.
   `rail::Metrics::gutter`), so no tick of the rail lands on their words. A
   test measures all of them at 1100 and at 1800 px.
 - **The tray** (§9.1): inside the composer's box under the text and a
-  `line` rule: on the left the facts of the TUI's status line (the mode's
+  `line` rule: on the left the facts of the TUI's status row (the mode's
   icon and word in its token; the **provider** and the **model**, each with
   the fold's down chevron that marks a menu and a 1 px × 16 px `hint` rule
   between them, the provider being what separates the model from the
@@ -1343,8 +1343,10 @@ by default.
   at once and is saved as the default, so a new session starts with it; every
   running agent is handed the new config, and a session that never chose
   that setting keeps what it runs at (`SessionSettingKept`). Compact widths drop
-  the profile, then shorten the model to its first word. The transient
-  words the status line held (`press esc again to clear`, `enter queues
+  the profile, then shorten the model to its short name
+  (`agent::present::short_model_name`, the TUI's too). The transient
+  words (`press esc again to clear`, which `agent::present` holds for the
+  TUI's status row as well, and `enter queues
   while the turn runs`) take the tray's left side for the moment they
   apply.
 - **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): three

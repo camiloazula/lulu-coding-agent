@@ -143,6 +143,8 @@ fn assert_whole(live: &Live, width: u16, height: u16, what: &str) {
 /// 14s in.
 fn working() -> crate::app::App {
     let mut app = status_app();
+    // A turn is going: a message was sent, so no new session's hint row.
+    app.spend_hint_row();
     app.start_stream();
     app.conversation.transcript.active_block = Some(TurnBlock::ToolCall {
         label: crate::registration::label_of(
@@ -211,11 +213,9 @@ fn the_main_screen_is_whole_at_each_size() {
         assert_eq!(live.rows[at + 1], "", "one blank row between blocks");
         assert_eq!(live.rows[at + 2], "  ⠋ Running  14s · esc stop");
         assert!(live.cursor_row().starts_with("│ ❯"), "{:#?}", live.rows);
-        let hints = &live.rows[live.rows.len() - 1];
-        assert!(
-            hints.starts_with("  / commands") && hints.ends_with("esc stop"),
-            "{width}: {hints}"
-        );
+        // The live line says `esc stop`; nothing is under the box.
+        let last = &live.rows[live.rows.len() - 1];
+        assert!(last.starts_with('╰'), "{width}: {last}");
     }
 }
 

@@ -114,6 +114,8 @@ pub(crate) async fn run(
 /// no `/resume` load notice follows: it says here what the TUI shows of it.
 fn announce_resumed(app: &mut App) {
     if let Some(id) = app.session_id.clone() {
+        // A session with a past is not a new one: no hint row (§9.2).
+        app.spend_hint_row();
         crate::slash::sys_msg(app, agent::present::session_loaded(&id));
     }
 }
@@ -185,6 +187,9 @@ mod tests {
         let mut fresh = app(None);
         announce_resumed(&mut fresh);
         assert!(said(&fresh).is_empty(), "a new session has nothing to say");
+        // A resumed session has a past: no new session's hint row (§9.2).
+        assert!(!resumed.hint_row_wanted());
+        assert!(fresh.hint_row_wanted());
     }
 
     #[tokio::test]

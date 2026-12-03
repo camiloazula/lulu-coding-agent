@@ -181,11 +181,13 @@ impl App {
     }
 
     /// Whether the input's hint row is shown (§9.2): only for a new
-    /// session's empty input, until a key is typed into the composer, a
-    /// message is sent or a session is loaded; it does not come back for
-    /// that session.
+    /// session's empty input, until a key is typed into the composer, the
+    /// input is filled (by history or a completion), a message is sent or a
+    /// session is loaded; it does not come back for that session.
     pub(crate) fn hint_row_wanted(&self) -> bool {
         !self.composer.hints_spent
+            && self.composer.input_buf.is_empty()
+            && self.composer.attachments.is_empty()
     }
 
     /// The session has been used: the hint row is not shown again.

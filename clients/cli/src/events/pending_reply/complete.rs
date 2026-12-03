@@ -144,7 +144,7 @@ async fn complete(
                     app.settings.model = resolved;
                 } else if resolved.is_none() && app.settings.config.model.is_none() {
                     // The config has no model and neither has the agent (the
-                    // user deleted the model's provider): the status line
+                    // user deleted the model's provider): the status row
                     // must stop naming it.
                     app.settings.model = None;
                 }

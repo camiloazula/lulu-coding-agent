@@ -225,7 +225,7 @@ fn the_slot_offers_only_keys_the_input_accepts() {
         let keymap = Keymap::input(state);
         for armed in [None, Some(Armed::Clear), Some(Armed::Quit)] {
             for running in [false, true] {
-                if let Some(Slot::Key(binding)) = keymap.slot(armed, running) {
+                if let Some(Slot::Key(binding)) = keymap.slot(armed, running, &[]) {
                     for key in binding.keys {
                         assert_eq!(
                             keymap.resolve(press(*key)),
@@ -241,11 +241,12 @@ fn the_slot_offers_only_keys_the_input_accepts() {
 }
 
 /// The slot is one key, the first that applies (§9.3): an armed second
-/// press, nothing under a list, `esc` for a card or a `!cmd` (not a turn,
-/// whose live line says it), `ctrl+o expand`, `? keys`, else nothing.
+/// press, nothing under a list, `esc stop` for a `!cmd` between turns (a turn's
+/// live line says it, a card has its own `esc`), `ctrl+o expand`, `? keys`,
+/// else nothing; and never a key the hint row draws.
 #[test]
 fn the_slot_is_the_first_key_that_applies() {
-    let slot = |state: InputState, armed, running| Keymap::input(state).slot(armed, running);
+    let slot = |state: InputState, armed, running| Keymap::input(state).slot(armed, running, &[]);
     let words = |slot: Option<Slot>| match slot {
         Some(Slot::Key(binding)) => Some(format!("{} {}", binding.label(), binding.action.words())),
         _ => None,
@@ -259,11 +260,12 @@ fn the_slot_is_the_first_key_that_applies() {
     assert_eq!(slot(InputState::default(), None, false), None);
     // `ctrl+o expand` once there is a step, on an empty input and while
     // typing, before `? keys`.
+    let step = InputState {
+        step: true,
+        ..empty
+    };
     for state in [
-        InputState {
-            step: true,
-            ..empty
-        },
+        step,
         InputState {
             step: true,
             ..InputState::default()
@@ -274,37 +276,28 @@ fn the_slot_is_the_first_key_that_applies() {
             Some("ctrl+o expand")
         );
     }
-    // A shell card's `esc skip` and an aside card's `esc dismiss` come
-    // first, a turn running or not; a `!cmd`'s `esc stop` only between
-    // turns, the live line saying it during one.
-    let step = InputState {
-        step: true,
-        ..empty
-    };
-    for (state, expected) in [
-        (
-            InputState {
-                shell: true,
-                ..step
-            },
-            "esc skip",
-        ),
-        (
-            InputState {
-                aside: true,
-                ..step
-            },
-            "esc dismiss",
-        ),
+    // A card's `esc` (skip, dismiss) is on the card's own keys row: the slot
+    // does not offer it, and goes on to `ctrl+o expand`.
+    for state in [
+        InputState {
+            shell: true,
+            ..step
+        },
+        InputState {
+            aside: true,
+            ..step
+        },
     ] {
         for running in [false, true] {
             assert_eq!(
                 words(slot(state, None, running)).as_deref(),
-                Some(expected),
+                Some("ctrl+o expand"),
                 "{state:?} {running}"
             );
         }
     }
+    // A `!cmd`'s `esc stop` between turns only, the live line saying it
+    // during one.
     let command = InputState {
         command: true,
         ..step
@@ -350,8 +343,42 @@ fn the_slot_is_the_first_key_that_applies() {
         Keymap::detail(true),
         crate::panels::sheet::field_keymap(),
     ] {
-        assert_eq!(keymap.slot(None, false), None);
+        assert_eq!(keymap.slot(None, false, &[]), None);
     }
+}
+
+/// The slot leaves out a key the hint row draws (§9.3): the new session's
+/// row says `? keys`, so the slot has nothing; a key the row does not draw
+/// (too narrow, or not on it) is still offered.
+#[test]
+fn the_slot_leaves_out_what_the_hint_row_draws() {
+    let empty = InputState {
+        empty: true,
+        ..InputState::default()
+    };
+    let keymap = Keymap::input(empty);
+    let row = keymap.hint_bindings(200);
+    assert!(row.contains(&KEYS_SHEET));
+    assert_eq!(keymap.slot(None, false, &row), None);
+    // A hint row too narrow for `? keys` keeps its ends: the slot offers it.
+    let narrow = keymap.hint_bindings(35);
+    assert!(!narrow.contains(&KEYS_SHEET), "{narrow:?}");
+    assert_eq!(
+        keymap.slot(None, false, &narrow),
+        Some(Slot::Key(KEYS_SHEET))
+    );
+    // `ctrl+o expand` is the next key to offer when the row draws `? keys`.
+    let with_step = Keymap::input(InputState {
+        step: true,
+        ..empty
+    });
+    let row = with_step.hint_bindings(200);
+    assert_eq!(with_step.slot(None, false, &row), None);
+    // An armed press is offered whatever the row draws.
+    assert_eq!(
+        keymap.slot(Some(Armed::Quit), false, &row),
+        Some(Slot::Armed(Armed::Quit))
+    );
 }
 
 /// The slot draws the key in `text` bold and its words in `hint`, as a hint
@@ -364,8 +391,8 @@ fn the_slot_is_drawn_like_a_hint() {
     assert!(key[0].style.add_modifier.contains(Modifier::BOLD));
     assert_eq!(key[2].style.fg, Some(theme().hint));
     for (armed, words) in [
-        (Armed::Clear, "esc again to clear"),
-        (Armed::Quit, "ctrl+c again to exit"),
+        (Armed::Clear, "press esc again to clear"),
+        (Armed::Quit, "press ctrl+c again to exit"),
     ] {
         let spans = Slot::Armed(armed).spans();
         assert_eq!(text(&Line::from(spans.clone())), words);

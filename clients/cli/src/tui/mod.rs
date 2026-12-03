@@ -593,7 +593,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         // The visual row count can exceed the input area's height (capped at
         // INPUT_MAX_ROWS). Scroll the Paragraph so the caret's row stays within
         // the visible window — keeps the caret inside the box and its rows
-        // from spilling onto the border and the status line below.
+        // from spilling onto the rule and the status row below.
         let visible = text_area.height.max(1);
         let scroll = cur_row.saturating_sub(visible - 1);
         frame.render_widget(Paragraph::new(input_lines).scroll((scroll, 0)), text_area);
@@ -724,7 +724,7 @@ fn activity_spans(spinner: &str, label: &str, glint: std::ops::Range<usize>) -> 
 /// passing over it ([`activity_spans`]), the facts in `hint`, then the key that
 /// stops the turn (`stop`, from the keymap; absent while `esc` has something
 /// else to do first). The count is the tokens the model has written this
-/// turn (`out_tok`); what it reads is the status line's meter. When the row
+/// turn (`out_tok`); what it reads is the status row's meter. When the row
 /// is too narrow the count goes first, then the time.
 fn working_line(
     spinner: &str,

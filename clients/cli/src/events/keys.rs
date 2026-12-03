@@ -514,6 +514,7 @@ fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
         }
         PanelAction::CompleteInput(text) => {
             app.panel = ActivePanel::None;
+            app.spend_hint_row();
             app.composer.cursor_pos = text.chars().count();
             app.composer.input_buf = text;
             KeyAction::None

@@ -70,16 +70,6 @@ fn context_percent(app: &App) -> u32 {
     (context_usage_fraction(app) * 100.0).floor() as u32
 }
 
-/// The model's short name for the narrowest status row (§7): the last
-/// path component of its id, up to the first `-` or `:`
-/// (`nemotron-3.5-lightning` is `nemotron`).
-fn short_model_name(id: &str) -> &str {
-    let name = id.rsplit('/').next().unwrap_or(id);
-    name.split(['-', ':'])
-        .find(|part| !part.is_empty())
-        .unwrap_or(name)
-}
-
 /// Draw the status row in `status_area`: the content column, two cells in
 /// from each side, as the input's text and the hint row sit.
 pub(crate) fn render_status_bar(
@@ -192,7 +182,15 @@ impl Kept {
 fn status_content(app: &App, width: usize) -> (Line<'static>, Line<'static>) {
     let inner = width.saturating_sub(2 * usize::from(BOX_SIDE));
     let armed = armed_notice(app);
-    let slot = crate::events::keys::keymap(app).slot(armed, app.turn.is_streaming);
+    let keymap = crate::events::keys::keymap(app);
+    // A new session's hint row draws its keys: the slot offers none of them.
+    let on_hint_row = if app.hint_row_wanted() && keymap.context() == crate::keymap::Context::Input
+    {
+        keymap.hint_bindings(width.saturating_sub(2 * usize::from(BOX_SIDE)))
+    } else {
+        Vec::new()
+    };
+    let slot = keymap.slot(armed, app.turn.is_streaming, &on_hint_row);
     let meter = context_usage_spans(app);
     let right_of = |kept: Kept| {
         let mut spans = Vec::new();
@@ -211,13 +209,45 @@ fn status_content(app: &App, width: usize) -> (Line<'static>, Line<'static>) {
             return (left, right);
         }
     }
+    // Nothing fits whole: the mode's glyph and word are never cut, so the
+    // armed press's words give up cells before it does, then the facts.
     let kept = steps[steps.len() - 1];
-    let right = crate::ui_text::fit_line_to_width(right_of(kept), inner);
-    let room = inner.saturating_sub(crate::ui_text::line_width(&right) + gap);
-    (
-        crate::ui_text::fit_line_to_width(facts_line(app, kept), room),
-        right,
-    )
+    let mode = Glyph::mode_spans(app.permission_mode());
+    let mode_width = mode
+        .iter()
+        .map(|span| crate::ui_text::display_width(&span.content))
+        .sum::<usize>();
+    let meter_width = crate::ui_text::line_width(&Line::from(meter.clone()));
+    let right_room = inner.saturating_sub(mode_width + gap);
+    let right = match slot.filter(|_| kept.slot) {
+        Some(slot) => {
+            let words_room =
+                right_room.saturating_sub(meter_width + crate::ui_text::display_width(SLOT_GAP));
+            let mut spans = if words_room > 1 {
+                crate::ui_text::fit_line_to_width(Line::from(slot.spans()), words_room).spans
+            } else {
+                Vec::new()
+            };
+            if !spans.is_empty() {
+                spans.push(Span::raw(SLOT_GAP));
+            }
+            spans.extend(meter.clone());
+            Line::from(spans)
+        }
+        None => right_of(kept),
+    };
+    let right = crate::ui_text::fit_line_to_width(right, inner);
+    let room = inner
+        .saturating_sub(crate::ui_text::line_width(&right) + gap)
+        .max(mode_width);
+    // A line cut to a room no wider than the mode would end in an ellipsis
+    // inside it: the mode stays alone.
+    let facts = if room <= mode_width {
+        Line::from(mode.to_vec())
+    } else {
+        crate::ui_text::fit_line_to_width(facts_line(app, kept), room)
+    };
+    (facts, right)
 }
 
 /// `ϟ Auto   provider │ model   ✻ Low   ♙ Agents`, as much as `kept` has:
@@ -234,8 +264,9 @@ fn facts_line(app: &App, kept: Kept) -> Line<'static> {
     spans.push(Span::raw(FACT_GAP));
     match &app.settings.model {
         Some(model) => {
+            let faulty = app.provider_problem().is_some();
             if kept.provider {
-                if app.provider_problem().is_some() {
+                if faulty {
                     spans.push(Span::styled(model.provider.as_str().to_string(), err));
                     spans.push(Span::styled(format!(" {}", Glyph::Faulty), err));
                 } else {
@@ -249,11 +280,15 @@ fn facts_line(app: &App, kept: Kept) -> Line<'static> {
                 spans.push(Span::raw(" "));
             }
             let id = if kept.short_model {
-                short_model_name(&model.id)
+                agent::present::short_model_name(&model.id)
             } else {
                 &model.id
             };
             spans.push(Span::styled(id.to_string(), muted));
+            // The provider is given up for width: its mark is not.
+            if faulty && !kept.provider {
+                spans.push(Span::styled(format!(" {}", Glyph::Faulty), err));
+            }
         }
         None => spans.push(Span::styled(crate::format::Unset::NotSet.render(), hint)),
     }
@@ -301,7 +336,16 @@ mod tests {
         )
     }
 
+    /// A session in use: something was typed, so there is no hint row.
     fn test_app(model: Option<agent::ModelRef>) -> App {
+        let mut app = new_session(model);
+        app.spend_hint_row();
+        app
+    }
+
+    /// A new session: nothing typed or sent, so the hint row is under the
+    /// input.
+    fn new_session(model: Option<agent::ModelRef>) -> App {
         App::new(
             model,
             std::sync::Arc::new(working_config()),
@@ -365,15 +409,6 @@ mod tests {
             .unwrap();
         assert_eq!(model.style.fg, Some(theme().hint));
         assert!(!text(&line).contains(PROVIDER_RULE));
-    }
-
-    #[test]
-    fn the_short_model_name_is_the_ids_first_word() {
-        assert_eq!(short_model_name("nemotron-3.5-lightning"), "nemotron");
-        assert_eq!(short_model_name("mlx-community/Qwen3-30B"), "Qwen3");
-        assert_eq!(short_model_name("llama3:8b"), "llama3");
-        assert_eq!(short_model_name("o3"), "o3");
-        assert_eq!(short_model_name("-odd"), "odd");
     }
 
     /// The facts, in order: the mode, the provider and the model apart by a
@@ -612,7 +647,7 @@ mod tests {
         assert_eq!(armed_notice(&app), Some(Armed::Clear));
         let (facts, meter) = status_content(&app, 120);
         assert!(text(&facts).contains("openai │ gpt"), "{}", text(&facts));
-        assert_eq!(text(&meter), "esc again to clear  ○ 0%");
+        assert_eq!(text(&meter), "press esc again to clear  ○ 0%");
         let armed = &meter.spans[0];
         assert_eq!(armed.style.fg, Some(theme().accent));
         assert!(armed
@@ -621,7 +656,7 @@ mod tests {
             .contains(ratatui::style::Modifier::BOLD));
         app.turn.ctrl_c_armed_at = Some(std::time::Instant::now());
         assert_eq!(armed_notice(&app), Some(Armed::Quit));
-        assert_eq!(right(&app, 120), "ctrl+c again to exit  ○ 0%");
+        assert_eq!(right(&app, 120), "press ctrl+c again to exit  ○ 0%");
         app.turn.ctrl_c_armed_at = None;
         app.composer.esc_armed_at = std::time::Instant::now()
             .checked_sub(crate::app::DOUBLE_PRESS_WINDOW + std::time::Duration::from_millis(1));
@@ -664,6 +699,20 @@ mod tests {
             serde_json::Value::Null,
         ));
         assert_eq!(right(&app, 120), "○ 0%", "a question has its keys");
+    }
+
+    /// A new session's hint row draws `? keys`, so the slot offers nothing;
+    /// once a key is typed the row is gone and the slot is back.
+    #[test]
+    fn a_new_sessions_hint_row_has_the_slot_offer_nothing_it_draws() {
+        let mut app = new_session(Some("openai:gpt".parse().unwrap()));
+        assert!(app.hint_row_wanted());
+        assert_eq!(right(&app, 120), "○ 0%");
+        app.insert_char('x');
+        app.composer.input_buf.clear();
+        app.composer.cursor_pos = 0;
+        assert!(!app.hint_row_wanted());
+        assert_eq!(right(&app, 120), "? keys  ○ 0%");
     }
 
     /// While a turn runs the live line shows `esc stop`, so the slot does
@@ -712,7 +761,9 @@ mod tests {
             let (left, right) = status_content(&app, width);
             assert!(text(&left).contains("Auto"), "the mode at {width}");
             assert!(
-                crate::ui_text::line_width(&left) + 3 + crate::ui_text::line_width(&right)
+                crate::ui_text::line_width(&left)
+                    + crate::ui_text::display_width(FACT_GAP)
+                    + crate::ui_text::line_width(&right)
                     <= width - 4
                     || width < 40,
                 "no overlap at {width}"
@@ -756,17 +807,78 @@ mod tests {
         assert_eq!(slot, "○ 0%");
     }
 
-    /// An armed press is not given up for the facts: it stays, and the
-    /// facts around it narrow.
+    /// An armed press is not given up for the facts: it stays, and the facts
+    /// around it narrow. But the mode's glyph and word are never cut: where
+    /// the row is too narrow for both, the press's words give up cells first,
+    /// down to 20 columns, for every mode.
     #[test]
-    fn an_armed_press_outlasts_the_facts() {
+    fn an_armed_press_outlasts_the_facts_but_not_the_mode() {
         let mut app = test_app(Some("openai:gpt-5-codex".parse().unwrap()));
+        app.session_id = Some("s-1".to_string());
         app.composer.esc_armed_at = Some(std::time::Instant::now());
         for width in [120, 80, 60, 50] {
             let (left, right) = status_content(&app, width);
-            assert!(text(&right).starts_with("esc again to clear"), "{width}");
+            assert!(
+                text(&right).starts_with("press esc again to clear"),
+                "{width}"
+            );
             assert!(text(&left).contains("Auto"), "{width}");
         }
+        for (mode, whole) in [
+            ("manual", "‖ Manual"),
+            ("auto", "ϟ Auto"),
+            ("bypass", "» Bypass"),
+        ] {
+            app.session_setting_changed("s-1", "mode", mode);
+            for width in (20..=60).rev() {
+                let (left, right) = status_content(&app, width);
+                assert!(
+                    text(&left).starts_with(whole),
+                    "{mode} at {width}: {}",
+                    text(&left)
+                );
+                assert!(
+                    text(&right).ends_with("0%"),
+                    "the meter at {width}: {}",
+                    text(&right)
+                );
+                assert!(
+                    crate::ui_text::line_width(&left) + crate::ui_text::line_width(&right)
+                        <= width - 4,
+                    "no overlap at {width}"
+                );
+            }
+        }
+    }
+
+    /// A provider that does not work keeps its `!` when its name is given up
+    /// for width: the mark follows the model, in `err`.
+    #[test]
+    fn a_faulty_provider_keeps_its_mark_when_its_name_gives_way() {
+        let mut cfg = crate::app::test_config();
+        cfg.providers
+            .entry(agent::ProviderName::openai())
+            .or_default()
+            .api_key_env = Some("LULU_STATUS_TEST_NO_SUCH_KEY".into());
+        let app = app_with(cfg, Some("openai:gpt-5-codex"));
+        assert!(app.provider_problem().is_some());
+        assert_eq!(
+            left(&app, 100),
+            "ϟ Auto   openai ! │ gpt-5-codex   ✻ Low   ♙ Agents"
+        );
+        // Compact still has its provider.
+        assert!(left(&app, 80).contains("openai ! │"), "{}", left(&app, 80));
+        // Minimal gives the provider up: the mark stays after the short name.
+        for width in [59, 40, 30] {
+            let line = status_content(&app, width).0;
+            assert_eq!(text(&line), "ϟ Auto   gpt !", "{width}");
+            let mark = line.spans.last().unwrap();
+            assert_eq!(mark.content, " !");
+            assert_eq!(mark.style.fg, Some(theme().err));
+        }
+        // A provider that works leaves no mark.
+        let app = test_app(Some("openai:gpt-5-codex".parse().unwrap()));
+        assert_eq!(left(&app, 59), "ϟ Auto   gpt");
     }
 
     /// Each mode is its own glyph and its word, both in its own token:
@@ -867,7 +979,9 @@ mod tests {
                 "unknown context uses the readable zero fallback at {width}"
             );
             assert!(
-                crate::ui_text::line_width(&left) + 1 + crate::ui_text::line_width(&right)
+                crate::ui_text::line_width(&left)
+                    + crate::ui_text::display_width(FACT_GAP)
+                    + crate::ui_text::line_width(&right)
                     <= width - 4,
                 "status columns do not overlap at {width}"
             );

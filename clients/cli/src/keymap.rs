@@ -840,20 +840,36 @@ impl Keymap {
         hint_line(&self.bindings, width)
     }
 
+    /// The bindings a hint row `width` cells wide draws (the row keeps its
+    /// ends when it is too narrow), for [`Self::slot`] to leave out.
+    pub(crate) fn hint_bindings(&self, width: usize) -> Vec<Binding> {
+        hint_visible(&self.bindings, width)
+            .into_iter()
+            .map(|at| self.bindings[at])
+            .collect()
+    }
+
     /// What the status row's one hint slot says now (§9.3): at most one key,
-    /// read from this keymap, the first of
+    /// read from this keymap and never one drawn twice on the screen. The
+    /// first of
     ///
     /// 1. the second press an `armed` first one waits for;
     /// 2. nothing, while a list, sheet, file picker, question or the detail
     ///    view has the keyboard (they carry their own keys rows);
-    /// 3. `esc`, where it skips the shell card's runs, dismisses the aside
-    ///    card, or stops a `!cmd` while no turn `running` shows `esc stop`
-    ///    on its live line;
+    /// 3. `esc stop`, for a `!cmd` going while no turn is `running` (during
+    ///    one the live line shows it; a card over the input binds `esc` to
+    ///    its own keys row);
     /// 4. `ctrl+o expand`, while there is a step to open;
-    /// 5. `? keys`, on an empty input.
+    /// 5. `? keys`, on an empty input;
     ///
-    /// Typing leaves it empty.
-    pub(crate) fn slot(&self, armed: Option<Armed>, running: bool) -> Option<Slot> {
+    /// leaving out any key `on_hint_row`, the ones a new session's hint row
+    /// draws now. Typing leaves it empty unless there is a step to open.
+    pub(crate) fn slot(
+        &self,
+        armed: Option<Armed>,
+        running: bool,
+        on_hint_row: &[Binding],
+    ) -> Option<Slot> {
         if let Some(armed) = armed {
             return Some(Slot::Armed(armed));
         }
@@ -861,21 +877,19 @@ impl Keymap {
         if self.context != Context::Input || self.binding(Action::Move).is_some() {
             return None;
         }
-        let esc = self
+        let stop = self
             .bindings
             .iter()
             .copied()
-            .find(|binding| binding.keys == [Key::ESC]);
-        if let Some(esc) = esc.filter(|binding| match binding.action {
-            Action::Skip | Action::Dismiss => true,
-            Action::Stop => !running,
-            _ => false,
-        }) {
-            return Some(Slot::Key(esc));
-        }
-        [Action::Detail, Action::Keys]
-            .into_iter()
-            .find_map(|action| self.binding(action))
+            .find(|binding| binding.keys == [Key::ESC] && binding.action == Action::Stop)
+            .filter(|_| !running);
+        stop.into_iter()
+            .chain(
+                [Action::Detail, Action::Keys]
+                    .into_iter()
+                    .filter_map(|action| self.binding(action)),
+            )
+            .find(|binding| !on_hint_row.contains(binding))
             .map(Slot::Key)
     }
 }
@@ -904,12 +918,13 @@ impl Slot {
     pub(crate) fn spans(self) -> Vec<Span<'static>> {
         match self {
             Self::Armed(armed) => {
-                let (key, words) = match armed {
-                    Armed::Quit => (Key::ctrl('c'), "exit"),
-                    Armed::Clear => (Key::ESC, "clear"),
+                // The words are the SDK's, the app's tray says the same.
+                let words = match armed {
+                    Armed::Quit => agent::present::CTRL_C_AGAIN_TO_EXIT,
+                    Armed::Clear => agent::present::ESC_AGAIN_TO_CLEAR,
                 };
                 vec![Span::styled(
-                    format!("{} again to {words}", key.label()),
+                    words,
                     Style::default()
                         .fg(theme().accent)
                         .add_modifier(Modifier::BOLD),
@@ -944,6 +959,21 @@ pub(crate) fn hint_pair(keys: String, words: &str) -> [Span<'static>; 3] {
 /// `  ·  `. When the row is too wide the last hint (the way out) stays, then
 /// the first, then as many of the others as fit, in order.
 pub(crate) fn hint_line(bindings: &[Binding], width: usize) -> Line<'static> {
+    let mut spans = Vec::new();
+    for (position, at) in hint_visible(bindings, width).into_iter().enumerate() {
+        if position > 0 {
+            spans.push(Span::styled(
+                crate::format::HINT_SEPARATOR,
+                Style::default().fg(theme().hint),
+            ));
+        }
+        spans.extend(hint_spans(bindings[at]));
+    }
+    crate::ui_text::fit_line_to_width(Line::from(spans), width)
+}
+
+/// The indexes of the `bindings` a hint row `width` cells wide draws.
+fn hint_visible(bindings: &[Binding], width: usize) -> Vec<usize> {
     let separator = crate::ui_text::display_width(crate::format::HINT_SEPARATOR);
     let hint_width = |binding: &Binding| {
         crate::ui_text::display_width(&binding.label())
@@ -952,7 +982,7 @@ pub(crate) fn hint_line(bindings: &[Binding], width: usize) -> Line<'static> {
     };
     let total = bindings.iter().map(hint_width).sum::<usize>()
         + bindings.len().saturating_sub(1) * separator;
-    let visible: Vec<usize> = if total <= width || bindings.len() <= 1 {
+    if total <= width || bindings.len() <= 1 {
         (0..bindings.len()).collect()
     } else {
         let last = bindings.len() - 1;
@@ -970,18 +1000,7 @@ pub(crate) fn hint_line(bindings: &[Binding], width: usize) -> Line<'static> {
             }
         }
         shown
-    };
-    let mut spans = Vec::new();
-    for (position, at) in visible.into_iter().enumerate() {
-        if position > 0 {
-            spans.push(Span::styled(
-                crate::format::HINT_SEPARATOR,
-                Style::default().fg(theme().hint),
-            ));
-        }
-        spans.extend(hint_spans(bindings[at]));
     }
-    crate::ui_text::fit_line_to_width(Line::from(spans), width)
 }
 
 #[cfg(test)]

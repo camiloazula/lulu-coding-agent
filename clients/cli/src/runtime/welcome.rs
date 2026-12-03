@@ -384,7 +384,7 @@ impl Welcome {
         setting("Model", self.model.clone())
     }
 
-    /// `Mode    ‖ Manual  Asks before anything …`: the mode as the status line
+    /// `Mode    ‖ Manual  Asks before anything …`: the mode as the status row
     /// shows it (§9.3), then what it does.
     fn mode(&self) -> Vec<Span<'static>> {
         let hint = Style::default().fg(theme().hint);

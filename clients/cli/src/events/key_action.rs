@@ -811,7 +811,7 @@ mod tests {
 
     /// The providers form renamed the provider the session chose an effort
     /// for: the reload names the rename, and once the agent answers, the
-    /// status bar still shows the level under the new name.
+    /// status row still shows the level under the new name.
     #[tokio::test]
     async fn a_renamed_provider_keeps_the_sessions_effort_on_the_status_bar() {
         let (mut app, renamed) = app_that_chose_high_on_work();
@@ -1037,7 +1037,7 @@ mod tests {
 
     /// A deleted provider takes the session's effort and thinking switch with it
     /// when the agent has rebuilt without it, not before: a rebuild that fails
-    /// leaves the agent with its level (and the status bar with it), so a
+    /// leaves the agent with its level (and the status row with it), so a
     /// provider added again meanwhile shows what the agent would send. Once the
     /// agent has rebuilt, a provider added under that name starts at the default.
     #[tokio::test]

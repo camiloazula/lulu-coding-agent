@@ -1,5 +1,5 @@
 //! The tray (`app.md` §7): inside the composer's box under the text and a
-//! `line` rule, the facts of the TUI's status line on the left — the mode as
+//! `line` rule, the facts of the TUI's status row on the left — the mode as
 //! its icon and word in its token, the provider and the model with a rule
 //! between, the reasoning behind its brain icon, the profile — and on the
 //! right the meter with its figure. Every fact is live
@@ -21,7 +21,7 @@ use crate::sections::Section;
 use crate::theme::{tokens, Slot, Tokens, Type as _};
 
 /// The centre column under this width drops the profile from the tray, and
-/// under [`NARROW`] shortens the model to its first word (§7).
+/// under [`NARROW`] shortens the model to its short name (§7).
 const COMPACT: f32 = 760.;
 const NARROW: f32 = 620.;
 
@@ -113,11 +113,7 @@ fn facts_row(
     let model = {
         let model = facts.model();
         if centre < NARROW {
-            model
-                .split(['-', ':', '/'])
-                .next()
-                .unwrap_or("")
-                .to_string()
+            agent::present::short_model_name(&model).to_string()
         } else {
             model
         }

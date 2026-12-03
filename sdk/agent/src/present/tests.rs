@@ -1180,3 +1180,13 @@ fn a_limit_box_says_what_automatic_is_and_what_saving_says() {
         "Temperature takes a number, or nothing for the default."
     );
 }
+
+#[test]
+fn the_short_model_name_is_the_ids_first_word() {
+    use super::short_model_name;
+    assert_eq!(short_model_name("nemotron-3.5-lightning"), "nemotron");
+    assert_eq!(short_model_name("mlx-community/Qwen3-30B"), "Qwen3");
+    assert_eq!(short_model_name("llama3:8b"), "llama3");
+    assert_eq!(short_model_name("o3"), "o3");
+    assert_eq!(short_model_name("-odd"), "odd");
+}

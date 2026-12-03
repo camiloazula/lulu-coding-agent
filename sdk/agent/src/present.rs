@@ -30,6 +30,26 @@ pub const TAGLINE: &str = "coding agent for local LLMs";
 /// Between facts on one row: `5.4s · 1.8k in · 312 out`.
 pub const FACT_SEPARATOR: &str = " · ";
 
+/// What a first `esc` on an idle input with text says the second does: the
+/// words the TUI's status row and the app's tray both show while it is armed
+/// (the esc ladder's last step).
+pub const ESC_AGAIN_TO_CLEAR: &str = "press esc again to clear";
+
+/// What a first `ctrl+c` on an idle, empty input says the second does.
+pub const CTRL_C_AGAIN_TO_EXIT: &str = "press ctrl+c again to exit";
+
+/// A model's id by its short name, for a row too narrow for the whole of it:
+/// the last path component of the id, up to its first `-` or `:`
+/// (`nemotron-3.5-lightning` is `nemotron`, `mlx-community/Qwen3-30B` is
+/// `Qwen3`). The TUI's status row and the app's tray both use it.
+#[must_use]
+pub fn short_model_name(id: &str) -> &str {
+    let name = id.rsplit('/').next().unwrap_or(id);
+    name.split(['-', ':'])
+        .find(|part| !part.is_empty())
+        .unwrap_or(name)
+}
+
 /// What a pill that holds an error offers: to show, and to hide, the raw words
 /// behind it (an MCP server's status, a provider's failed model list or
 /// connection test).

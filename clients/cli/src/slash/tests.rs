@@ -1824,7 +1824,7 @@ fn system_rows(app: &App) -> Vec<String> {
 
 /// `/thinking on|off` turns the session's thinking on or off where the
 /// engine has a switch: the agent is asked at once, the effort level is not
-/// touched, and the status line follows what the agent confirms in the words
+/// touched, and the status row follows what the agent confirms in the words
 /// every frontend uses.
 #[tokio::test]
 async fn thinking_turns_off_and_on_apart_from_the_effort() {
@@ -1917,7 +1917,7 @@ async fn thinking_saves_and_leaves_the_saved_effort() {
 }
 
 /// Where the engine records no thinking switch, `/thinking` says so for
-/// either state, and the status line shows only the effort.
+/// either state, and the status row shows only the effort.
 #[tokio::test]
 async fn thinking_reports_that_an_engine_has_no_switch() {
     let mut app = thinking_app(None);

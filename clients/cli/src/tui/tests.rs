@@ -143,7 +143,7 @@ fn the_status_row_is_inside_the_box_whatever_is_open() {
 }
 
 /// Short of rows, the live block gives up its rows first, then the open
-/// panel; the input, its rules and the status line keep theirs.
+/// panel; the input, its rules and the status row keep theirs.
 #[test]
 fn a_short_screen_shrinks_the_live_block_then_the_panel() {
     let mut app = test_app();
@@ -185,9 +185,9 @@ fn a_short_screen_shrinks_the_live_block_then_the_panel() {
 }
 
 /// Short of rows on an idle input, the hint row gives up its row; the
-/// input, its rules and the status line keep theirs. With the command list
+/// input, its rules and the status row keep theirs. With the command list
 /// open, its keys are on its own row, and the list gives up all of its rows
-/// before the input or the status line give up any.
+/// before the input or the status row give up any.
 #[test]
 fn a_short_screen_drops_the_hint_row_after_the_dropdowns() {
     let mut app = test_app();
@@ -215,7 +215,7 @@ fn a_short_screen_drops_the_hint_row_after_the_dropdowns() {
     assert_eq!(short.iter().sum::<u16>(), layout.total - 1);
 
     // With the `/` palette open its keys are on its own hint row (§7), and
-    // it gives up its rows before the input or the status line do.
+    // it gives up its rows before the input or the status row do.
     app.composer.input_buf = "/".to_string();
     let layout = compute_chrome(&app, 1, 0, 0);
     let palette = layout.height_of(Section::Palette);
@@ -243,7 +243,7 @@ fn a_short_screen_drops_the_hint_row_after_the_dropdowns() {
 /// screen is known) gives up rows down to what it needs to be used (its
 /// filter, one list row, its keys); then the blank rows, the queued message,
 /// the live line and the input's extra rows give up theirs before it gives
-/// up any more. The input keeps one row and the status line its row.
+/// up any more. The input keeps one row and the status row its row.
 #[test]
 fn a_short_screen_keeps_a_sheet_usable_before_the_rest_of_the_live_area() {
     let mut app = test_app();
@@ -343,12 +343,9 @@ fn a_short_screen_keeps_a_questions_title_and_choices() {
     assert_eq!(at(Section::Working), 0);
 }
 
-/// The input's hint row sits under the input box while the input has the
-/// keyboard, and gives way to a sheet, the palette, the file picker or a
-/// question, which show their own keys.
 /// The hint row is for a new session's empty input (§9.2): the first key
-/// typed into the composer, or a paste, removes it for the session; a new or
-/// cleared session shows it again.
+/// typed into the composer, or a paste, or an input filled from history,
+/// removes it for the session; a new or cleared session shows it again.
 #[test]
 fn the_hint_row_is_for_a_new_sessions_empty_input() {
     let mut app = test_app();
@@ -368,8 +365,25 @@ fn the_hint_row_is_for_a_new_sessions_empty_input() {
     app.clear_conversation_view();
     app.spend_hint_row();
     assert_eq!(hints(&app), 0, "a message sent, or a session loaded");
+
+    // The input filled from history spends it, and stays spent once emptied.
+    app.clear_conversation_view();
+    app.composer.input_history.push("earlier".to_string());
+    app.history_up();
+    assert_eq!(hints(&app), 0, "history");
+    app.composer.input_buf.clear();
+    app.composer.cursor_pos = 0;
+    assert_eq!(hints(&app), 0, "history spent it");
+
+    // An input that holds text has no hint row, whatever put it there.
+    app.clear_conversation_view();
+    app.composer.input_buf = "set by something else".to_string();
+    assert_eq!(hints(&app), 0, "a filled input");
 }
 
+/// The input's hint row sits under the input box while the input has the
+/// keyboard, and gives way to a sheet, the palette, the file picker or a
+/// question, which show their own keys.
 #[test]
 fn the_hint_row_is_there_only_while_the_input_has_the_keyboard() {
     let mut app = test_app();

@@ -235,7 +235,7 @@ so bare letters act there and nowhere else. The detail view: `↑↓` scroll,
    command.
 6. Stop the running turn. Your typed text stays.
 7. Clear the input, on the second press in a row within two seconds: the
-   first only arms it (the status row's slot says `esc again to clear`),
+   first only arms it (the status row's slot says `press esc again to clear`),
    and any other key disarms it. The keys sheet lists `esc esc/ctrl+c
    clear`.
 8. Nothing.
@@ -319,8 +319,9 @@ status row drops the profile, a step's path is its folder and name,
 `…/slash/status.rs`); under 60 minimal (the status row is the mode, the
 model's short name and the meter). Narrower than its facts, the status row
 gives up, in order, the hint slot, the profile, the provider, the
-reasoning, then the model down to its short name (`short_model_name`, the
-first word of its id); the mode's glyph and word are always kept, and an
+reasoning, then the model down to its short name (`agent::present::short_model_name`:
+the last path component of its id, cut at its first `-` or `:`, so
+`mlx-community/Qwen3-30B` is `Qwen3`; the app's tray uses it too); the mode's glyph and word are always kept, and an
 armed second press (§9.3) is kept over the facts. A hint row too narrow
 keeps its last key, then its first.
 
@@ -430,27 +431,28 @@ it: you just pasted it.
 `key action` pairs, key in `text` bold, action in `hint`, separated by
 `  ·  `, generated from the context's keymap (`keymap::hint_line`). It is
 drawn under the input box for a new session's empty input and nowhere else:
-while no message has been sent in the session and no key has been typed into
-the composer since it opened. The first keystroke into the composer removes
-it, and it does not come back for that session; a new or cleared session
-shows it again, a loaded one never does (`App::hint_row_wanted`). Then the
-keys are on the keys sheet (`?`) and the status row's slot offers the one
-that matters (§9.3). The row shows `ctrl+o expand` while there is a step to
-open, after `ctrl+k everything` and before `↑↓ history` and `shift+tab
-mode`; too narrow, it goes before the row's first and last keys (on the
-empty input it shows from 108 columns).
+while no message has been sent in the session, no key has been typed into
+the composer since it opened, and the input is empty. The first keystroke
+into the composer, a paste, an input filled from history or by a
+completion, or a message sent removes it, and it does not come back for
+that session; a new or cleared session shows it again, a loaded one
+(`/resume`, `--session`) never does (`App::hint_row_wanted`). Then the keys
+are on the keys sheet (`?`) and the status row's slot offers the one that
+matters (§9.3). On the empty input it shows from 108 columns; too narrow,
+it keeps the row's first and last keys.
 
 ### 9.3 Status row
 
 The last row of the input box, under a rule (`├──┤`, in the box's border
-style, so it dims with the border when a list has the keyboard):
+style, so it dims with the border when a list has the keyboard; on a short
+screen the rule gives up its row, §7):
 
 ```
-╭──────────────────────────────────────────────────────────────────────────────────────╮
-│ ❯ Ask Lulu anything                                                                  │
-├──────────────────────────────────────────────────────────────────────────────────────┤
-│ ϟ Auto   omlx │ Tiel-Coder-35B-A3B-MLX-oQ4e-MTP   ✻ On   ♙ Agents       ? keys  ◔ 2% │
-╰──────────────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯ Ask Lulu anything                                                                              │
+├──────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ ϟ Auto   omlx │ Tiel-Coder-35B-A3B-MLX-oQ4e-MTP   ✻ On   ♙ Agents                   ? keys  ◔ 2% │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
 The facts start in the input text's column and the meter ends at the same
@@ -459,14 +461,17 @@ app's tray draws no `·`):
 
 1. **The mode**, its glyph and its word (`Mode::title`), both in the mode's
    own token: `‖ Manual` in `mode_manual`, `ϟ Auto` in `mode_auto`,
-   `» Bypass` in `mode_bypass`. Every width tier keeps it, and under
+   `» Bypass` in `mode_bypass`. Every width tier keeps it whole, and under
    `NO_COLOR` the shapes still tell the modes apart. The welcome's Mode row
    shows the mode the same way.
 2. **The provider and the model**: the selected model's provider name, a
    `│` in `line`, the model's id, both in `muted`. A provider that does not
-   work is drawn in `err` followed by `!` in `err` (`omlx !`); what does
-   not work is the SDK's word, `agent::model_ops::provider_problem` (no
-   protocol, no key to send), the same as the app's tray marks. With no
+   work is drawn in `err` followed by `!` in `err` (`omlx !`); when the row
+   is too narrow for the provider's name the `!` stays, after the model.
+   What does not work is the SDK's verdict on the config,
+   `agent::model_ops::provider_problem` (no protocol, no key to send). The
+   TUI reads that alone; the app's tray reads it too, and also a failed
+   model list, which the TUI keeps only inside the `/model` sheet. With no
    model configured there is no provider and the model slot reads `not set`
    in `hint`.
 3. **The reasoning in brief** behind `✻` (in `hint`, the words in `muted`):
@@ -478,25 +483,36 @@ app's tray draws no `·`):
    `present::reasoning`) are the welcome's, `/model`'s and `/effort`'s.
 4. **The profile** behind `♙`, its title in `muted` (`Agents`).
 
-Every label on it starts with a capital, as the app's tray and an ACP
-editor's pickers show it.
+The mode's and the profile's titles and the reasoning's words start with a
+capital, as the app's tray and an ACP editor's pickers show them. A value
+that is not set is the SDK's `not set` (`Unset::NotSet`, lowercase, as the
+app says it), so with no model the facts read
+`ϟ Auto   not set   ✻ Not set   ♙ Agents`.
 
 On the right end, the **hint slot** and the **meter**, two spaces apart. The
 slot shows at most one key, read from the keymap (`Keymap::slot`, never
 written by hand), in the hint row's style (key in `text` bold, action in
-`hint`); the first that applies:
+`hint`). It never shows a key drawn elsewhere on the screen: not one the
+new session's hint row draws, not the live line's `esc stop`, not a card's
+own keys row. The first that applies:
 
-1. An armed second press, in bold `accent`: `esc again to clear` (a first
-   `esc` on an idle input with text) or `ctrl+c again to exit` (a first
-   `ctrl+c` on an idle, empty input). The facts stay.
+1. An armed second press, in bold `accent`, in the SDK's words both
+   frontends use: `press esc again to clear` (a first `esc` on an idle
+   input with text) or `press ctrl+c again to exit` (a first `ctrl+c` on an
+   idle, empty input). The facts stay, narrowing first; the mode is never
+   cut, so the words give up cells before it does.
 2. Nothing while a list, a sheet, the file picker, a question or the detail
    view has the keyboard: they carry their own keys rows.
-3. `esc`, where it skips the shell card's runs, dismisses the aside card or
-   stops a `!cmd` while no turn runs. During a turn the live line already
-   says `esc stop` (§7), so the slot does not.
+3. `esc stop`, for a `!cmd` going between turns. During a turn the live line
+   says it (§7), and with the shell or aside card up `esc` is that card's
+   (`skip`, `dismiss`), on its own keys row.
 4. `ctrl+o expand`, while there is a step to open.
 5. `? keys`, on an empty input.
-6. Otherwise nothing: typing leaves it empty.
+6. Otherwise nothing.
+
+So while typing the slot is empty, unless there is a step to open: then it
+is `ctrl+o expand`. On a session in use with nothing to open it is `? keys`
+on an empty input and empty under typed text.
 
 The meter is one ring and the used share as a figure, `◔ 42%`: `○` at 0%,
 `◔` above it up to 37%, `◑` from 38% to 62%, `◕` from 63% to 87%, `●` from
@@ -1326,7 +1342,8 @@ printed into scrollback, so it leaves nothing behind when it closes.
   row comes from the keymap of the moment, never by hand (§6.3): with a
   sheet, a list or a question over the card it names the step `esc` takes
   first (`esc close`, `esc deny`). While the card is open the live line
-  drops `esc stop` and the status row's slot says `esc dismiss` (§9.3).
+  drops `esc stop`, and the card's keys row is the one place `esc dismiss` shows
+  (the status row's slot offers `ctrl+o expand` or `? keys`, §9.3).
 - **One at a time**: a new `/aside` replaces the card; an answer to a card
   that is gone is dropped. `/clear` and `/resume` close it: it was about the
   conversation that is gone.
@@ -1485,9 +1502,11 @@ They carry the names of the design's browser mockups, which were deleted
 when the redesign landed (they, the spec they illustrated and its
 `tokens.json` are in git history, before #100).
 
-Every screen holds the input box with its status row; only `welcome` and
-`welcome-project` have the hint row under it, being a new session's (§9.2),
-and the detail view draws the status row bare.
+Every screen holds the input box with its status row; only the four
+welcome goldens (`welcome` and `welcome-project`, and their `NO_COLOR`
+forms `welcome-no-color` and `welcome-project-no-color`) have the hint row
+under it, being a new session's (§9.2), and the detail view draws the
+status row bare. No key is drawn twice on any of them (a test walks them).
 
 | Screen | Shows |
 |---|---|

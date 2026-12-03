@@ -23,7 +23,7 @@ use crate::turn::diff_render::{self, Diff};
 pub(crate) use agent::question::{Choice, Preview, COMMAND_ROWS};
 
 /// The card's diff folds after this many rows, so the card, the input and
-/// the status line fit an 80 × 24 terminal together.
+/// the status row fit an 80 × 24 terminal together.
 pub(crate) const DIFF_ROWS: usize = 6;
 
 /// The key action a choice's letter is bound to.

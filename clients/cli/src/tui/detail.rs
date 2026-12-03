@@ -120,7 +120,7 @@ pub(crate) fn render(app: &mut App, frame: &mut Frame) {
         frame.render_widget(Paragraph::new(rule(width)), field);
     }
 
-    // ── the keys, and the status line ──
+    // ── the keys, and the status row ──
     let hints = crate::events::keys::keymap(app).hint_line(usize::from(field.width));
     frame.render_widget(
         Paragraph::new(hints),

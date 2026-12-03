@@ -225,6 +225,7 @@ impl App {
 
     /// Show history entry `idx` in the input, with the images kept for it.
     fn recall_history_entry(&mut self, idx: usize) {
+        self.spend_hint_row();
         self.composer.input_buf = self.composer.input_history[idx].clone();
         self.composer.cursor_pos = self.composer.input_buf.chars().count();
         let kept = self.composer.history_images.get(&self.composer.input_buf);
