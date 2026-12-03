@@ -14,7 +14,7 @@ use capabilities_core::{
     CanonicalTool, Capability, CapabilityContext, CapabilityKind, EgressProxy, EgressProxyHost,
     OutputVerdict, PluginMcpServer, PluginMcpServers, PluginMcpTransport, PluginSkillRoot,
     PluginSkillRoots, RequestEdit, SlashCmd, SlashOutcome, StatusRow, ToolClaim, ToolClaims,
-    ToolGate,
+    ToolGate, WithheldTool,
 };
 use config::{Profile, StorageDirs};
 use serde::Serialize;
@@ -614,11 +614,21 @@ impl PluginMcpServers for PluginsCapability {
             // the alias; a shadowed claimant's server gets none.
             let owned: Vec<CanonicalTool> =
                 crate::tool_claims::owned_by(&claims, &plugin.name).collect();
-            // The tool an alias names for a name the config switches off is
-            // withheld on its server, under every name.
-            let withheld: Vec<(String, String)> = crate::tool_claims::withheld_by(&claims, &plugin)
-                .map(|(server, tool)| (server.to_owned(), tool.to_owned()))
-                .collect();
+            // The tool an alias names for a name the config switches off, or
+            // that another plugin owns, is withheld on its server under every
+            // name: there is one way to search.
+            let withheld: Vec<(String, WithheldTool)> =
+                crate::tool_claims::withheld_by(&claims, &plugin)
+                    .map(|(server, tool, reason)| {
+                        (
+                            server.to_owned(),
+                            WithheldTool {
+                                tool: tool.to_owned(),
+                                reason,
+                            },
+                        )
+                    })
+                    .collect();
             for server in &mut plugin.mcp_servers {
                 server.aliases = plugin
                     .hooks
@@ -630,7 +640,7 @@ impl PluginMcpServers for PluginsCapability {
                 server.withheld_tools = withheld
                     .iter()
                     .filter(|(of, _)| *of == server.name)
-                    .map(|(_, tool)| tool.clone())
+                    .map(|(_, held)| held.clone())
                     .collect();
             }
             // Each server gets the secrets the plugin declares for it; MCP

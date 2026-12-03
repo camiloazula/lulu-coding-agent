@@ -135,6 +135,15 @@ impl ServerNames {
         Some(self.compose(id, tool, true))
     }
 
+    /// The `mcp__` names `tool` of server `id` has, or had before it was
+    /// reserved: the exposed name and the home name. A model that saw one
+    /// passes it back, and is told the name to call instead.
+    pub(super) fn spellings(&self, id: &str, tool: &str) -> Vec<String> {
+        let mut spellings = vec![self.exposed(id, tool).0];
+        spellings.extend(self.home(id, tool).map(|(name, _)| name));
+        spellings
+    }
+
     fn compose(&self, id: &str, tool: &str, at_home: bool) -> (String, bool) {
         let fallback;
         let parts: &[String] = if let Some(named) = self.by_id.get(id) {

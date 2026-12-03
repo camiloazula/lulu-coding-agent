@@ -569,7 +569,7 @@ fn fixture_exe_dir() -> std::path::PathBuf {
 
 /// A plugin's stdio server running the fixture: the program is the test
 /// binary, so the plugin's folder is the one that holds it.
-fn plugin_fixture(
+pub(super) fn plugin_fixture(
     plugin: &str,
     name: &str,
     data: &std::path::Path,

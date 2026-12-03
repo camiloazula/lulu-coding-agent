@@ -159,7 +159,10 @@ plugin as their source in the existing sheets and in `/status`.
   `mcp__p__search` is the user's tool, and that hook is asked about it. A
   matcher such as `*` already reaches every server's tools, so that widens
   nothing a hook could not already match, and a gate can only make a call
-  stricter. A `stdio` server runs in the plugin's folder unless it gives a `cwd`, which is `./`-relative or rooted at
+  stricter. The tool a [canonical name](#canonical-tools) reserves has no
+  `mcp__` name any more: a hook written for it by that name is never asked, and
+  the call it would have gated is the canonical tool's (`web_search`), which a
+  matcher for that name reaches. A `stdio` server runs in the plugin's folder unless it gives a `cwd`, which is `./`-relative or rooted at
   `${PLUGIN_ROOT}` or `${PLUGIN_DATA}` and stays inside the folder it is rooted
   in. A `command` or `cwd` that leaves the plugin, or walks through a link,
   skips that server. lulu checks again, links resolved, each time it starts
@@ -431,9 +434,35 @@ canonical name, and lulu publishes it with the canonical contract.
   `tools_generation` changes as for any tool it finds. A server that does not
   list the tool publishes nothing for the alias, and its row says `web_search:
   tool not found: <tool>`; one that does says `serves web_search`. The
-  server's own tools stay reachable under `mcp__<plugin>__<server>__<tool>`
-  (`mcp__<plugin>__<tool>` for the main server),
-  deferred, the aliased one included.
+  server's other tools stay reachable under `mcp__<plugin>__<server>__<tool>`
+  (`mcp__<plugin>__<tool>` for the main server), deferred.
+- **One way to search: the aliased tool is reserved.** The server's tool an
+  owner's alias names is reached as `web_search` and no other way. It is not
+  published as an `mcp__` wrapper (so it takes no name and no slot from a
+  sibling), it is not among the server's tool names, and `mcp_call_tool`
+  refuses it, under its own name, as a line of a listing, or as the `mcp__`
+  name it had, before anything is sent: `"web_search_exa" on MCP server
+  "lulu-exa" is served as web_search, not through mcp_call_tool. Next: call
+  web_search (query, optional max_results).` `mcp_list_tools` lists it as
+  `web_search: <the contract's first sentence> [read-only]` in `tools`, so a
+  server whose only tool is reserved is never listed empty, and a call that
+  asks for it by any of those names answers with that line and the contract's
+  schema. The set is read from the server's aliases in the config, not from
+  what discovery published, so a rebuild (`/websearch`, a plugin turned on or
+  off) moves it with the owner and no refresh leaves a window. Without it a
+  weak model that calls the vendor's tool by its own name gets the vendor's
+  page whole. `a_model_calling_the_vendors_search_tool_is_told_to_call_web_search`
+  replays that. The tool is found by the key of its name (the letters, digits
+  and `_ - . /`, lowercased), and the alias calls it by the spelling the server
+  lists; a tool the server publishes under a name (a sibling that now holds the
+  `mcp__` name the reserved tool had, a real tool called `web_search`) is that
+  tool and is not refused. A reserved tool whose alias discovery did not
+  publish is not listed at all, and asking for it says the search is not
+  available here. With no server given, `mcp_list_tools` answers a name on
+  every server that has it: the plugin's served `web_search` (with the
+  contract's schema) and a user's server's real tool of that name, and its
+  summary names the servers. The approval comes first: in the manual mode a call to the
+  reserved tool through `mcp_call_tool` is asked before it is refused.
 - **Called.** A call is read as the contract reads it (a loose `"5"` becomes
   `5`, a count outside the range is refused (`max_results must be between 1 and 20 (got 50)`) and
   never reaches the server), each argument the model sent is renamed by the
@@ -449,7 +478,15 @@ canonical name, and lulu publishes it with the canonical contract.
   that are on and trusted and whose entry is valid, the first in plugin order
   (global before project, then by name) owns it; each later one's row says
   `web_search: shadowed by <plugin>`, and its server publishes nothing for the
-  name. The decision is made once, in `capability_plugins::tool_claims`, and
+  name; the tool its alias names is withheld on its server (not listed, not
+  called, the refusal says `web_search is served by <plugin>`, and its row
+  says `<tool> withheld: web_search is served by <plugin>`), so the name has
+  one way to be reached. The plugin's other tools stay. That holds even
+  when the owner's alias is not published (its server is down, or does not
+  list the tool): search is then unavailable until the owner is fixed or
+  switched, and a call to a reserved tool says it is not available here
+  instead of sending the model to `web_search`. The decision is made once, in
+  `capability_plugins::tool_claims`, and
   handed out as `capabilities_core::ToolClaims`: to the MCP capability (only
   the owner's server carries the alias), to bundle assembly and to
   `/websearch`. While a plugin owns `web_search`, `/status` has a row `web
@@ -471,7 +508,8 @@ canonical name, and lulu publishes it with the canonical contract.
   the server tool each claimant's alias names is withheld on its server under
   every name: it is not listed as `mcp__…`, not in `mcp_list_tools`, and
   `mcp_call_tool` refuses it before the server sees it (the server's row says
-  `<tool> withheld: switched off by the config`; its other tools stay). A name
+  `<tool> withheld: switched off by the config`; its other tools stay), as for
+  a shadowed claimant. A name
   is matched by its letters, digits and `_ - . /`, lowercased, so a padded name,
   another case or an invisible character in it is refused too (a server may
   normalise a name; lulu cannot know how). The
@@ -1176,8 +1214,9 @@ access and gets no provider key.
 
 Each plugin is `MIT OR Apache-2.0`; the vendors' servers are fetched by `npx`,
 never bundled. Exa's and Brave's servers are limited to their search tool;
-Tavily's keeps its other tools (extract, crawl, map, research and feedback). Every server tool, the aliased one included, stays reachable under
-its `mcp__<plugin>__<server>__<tool>` name ([Canonical tools](#canonical-tools)).
+Tavily's keeps its other tools (extract, crawl, map, research and feedback),
+reachable under their `mcp__<plugin>__<server>__<tool>` names; the search tool
+is reached as `web_search` only ([Canonical tools](#canonical-tools)).
 The browser plugins' stanzas also include `outside_sandbox`.
 
 ## What other clients would load

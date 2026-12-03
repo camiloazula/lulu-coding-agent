@@ -28,6 +28,9 @@ use serde::Serialize;
 use serde_json::Value;
 use tool_macro::ToolResult;
 
+use capabilities_core::ToolAlias;
+
+use super::server_config::name_key;
 use super::DiscoveredTool;
 
 /// The most characters of a tool's description the listing keeps. With the name
@@ -59,7 +62,7 @@ pub(crate) struct ServerTools {
     )]
     count: usize,
     #[field(
-        description = "The tools that have an `mcp__` name, one a line: `<name>: <what it does>`, the name being that `mcp__` name; ` [read-only]` at the end of a line marks a tool that only reads. Absent when none has one, and when the answer gives counts only."
+        description = "The tools you call by name, one a line: `<name>: <what it does>`, the name being an `mcp__` name, or a canonical name such as `web_search` for the server's tool that serves it; ` [read-only]` at the end of a line marks a tool that only reads. Absent when none has one, and when the answer gives counts only."
     )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tools: Option<String>,
@@ -113,9 +116,22 @@ fn one_line(description: &str) -> String {
     format!("{}…", at_word.trim_end())
 }
 
-/// Whether `listed` holds a tool called `name`.
-pub(super) fn lists_tool(listed: &[McpTool], name: &str) -> bool {
-    listed.iter().any(|tool| tool.name == name)
+/// Whether `tool` is what a call for `name` asks: the tool of that name, or the
+/// tool a served alias of `reserved` names when `name` is its canonical name
+/// (`web_search`).
+fn is_called(tool: &McpTool, reserved: &[ToolAlias], name: &str) -> bool {
+    tool.name == name || {
+        let key = name_key(&tool.name);
+        !key.is_empty()
+            && reserved
+                .iter()
+                .any(|alias| alias.canonical.as_str() == name && name_key(&alias.tool) == key)
+    }
+}
+
+/// Whether `listed` holds a tool a call for `name` asks ([`is_called`]).
+pub(super) fn has_tool(listed: &[McpTool], reserved: &[ToolAlias], name: &str) -> bool {
+    listed.iter().any(|tool| is_called(tool, reserved, name))
 }
 
 /// The names a pasted `tool` of `mcp_list_tools` may mean, the likeliest first: a
@@ -140,25 +156,51 @@ pub(super) fn pasted_names(text: &str) -> Vec<String> {
 }
 
 /// The listing of one server: `listed` is what the server answered,
-/// `advertised` the `mcp__` tools discovery has published (of any server).
+/// `advertised` the `mcp__` tools discovery has published (of any server),
+/// `reserved` the server's aliases: a tool one of them names is listed as its
+/// canonical tool (`web_search: …`), the name to call, with the contract's
+/// description and schema, never under its own name.
 /// With `only`, the one tool of that name, with its schema.
 pub(super) fn server_tools(
     server: &str,
     trusted: bool,
     listed: &[McpTool],
     advertised: &[DiscoveredTool],
+    reserved: &[ToolAlias],
     only: Option<&str>,
 ) -> ServerTools {
     let mine: Vec<&DiscoveredTool> = advertised.iter().filter(|t| t.server == server).collect();
     let (mut named, mut via) = (Vec::new(), Vec::new());
     let mut input_schema = None;
+    let mut reserved_listed = Vec::new();
     for tool in listed
         .iter()
-        .filter(|tool| only.is_none_or(|name| tool.name == name))
+        .filter(|tool| only.is_none_or(|name| is_called(tool, reserved, name)))
     {
         // A tool discovery did not publish (the server added it since, or it
         // is past the cap) has no `mcp__` name: it is called through
         // `mcp_call_tool`, by the server's own name.
+        let key = name_key(&tool.name);
+        if let Some(alias) = reserved
+            .iter()
+            .find(|alias| !key.is_empty() && name_key(&alias.tool) == key)
+        {
+            // Two tools of one key are one tool to call: one line.
+            if !reserved_listed.contains(&alias.canonical) {
+                reserved_listed.push(alias.canonical);
+                let canonical = alias.canonical;
+                let def = canonical.tool_def();
+                let mut line = format!("{}: {}", canonical.as_str(), one_line(&def.description));
+                if canonical.read_only() {
+                    line.push_str(READ_ONLY_MARK);
+                }
+                named.push(line);
+                if only.is_some() {
+                    input_schema = Some(def.parameters);
+                }
+            }
+            continue;
+        }
         let published = mine.iter().find(|t| t.original_name == tool.name.as_ref());
         let mut line = published.map_or_else(|| tool.name.to_string(), |t| t.exposed_name.clone());
         let description = tool.description.as_deref().map(one_line);
@@ -358,7 +400,7 @@ mod tests {
         let listed = browser_tools_with_reads();
         assert_eq!(listed.len(), 32);
         let found = advertised("lulu-chrome/chrome", &listed);
-        let out = server_tools("lulu-chrome/chrome", true, &listed, &found, None);
+        let out = server_tools("lulu-chrome/chrome", true, &listed, &found, &[], None);
         let body = serde_json::to_string(&out).unwrap();
         assert!(
             body.len() < capabilities_core::spill::OFFLOAD_THRESHOLD - 400,
@@ -379,7 +421,7 @@ mod tests {
     fn a_listing_of_tools_that_all_read_still_fits_the_largest_threshold_with_its_envelope() {
         let listed: Vec<McpTool> = browser_tools().into_iter().map(reading).collect();
         let found = advertised("lulu-chrome/chrome", &listed);
-        let out = server_tools("lulu-chrome/chrome", true, &listed, &found, None);
+        let out = server_tools("lulu-chrome/chrome", true, &listed, &found, &[], None);
         let body = serde_json::to_string(&out).unwrap();
         assert!(
             body.len() + 200 < capabilities_core::spill::OFFLOAD_THRESHOLD,
@@ -392,7 +434,7 @@ mod tests {
     fn a_published_tool_is_listed_by_its_mcp_name_and_nothing_else() {
         let listed = browser_tools();
         let found = advertised("chrome", &listed);
-        let out = server_tools("chrome", false, &listed, &found, None);
+        let out = server_tools("chrome", false, &listed, &found, &[], None);
         assert_eq!(
             lines(out.tools.as_deref())[0],
             "mcp__chrome__click: Does the click thing in the page the browser has selected…"
@@ -406,7 +448,7 @@ mod tests {
         let listed = browser_tools();
         // Discovery published all but the first.
         let found = advertised("chrome", &listed[1..]);
-        let out = server_tools("chrome", false, &listed, &found, None);
+        let out = server_tools("chrome", false, &listed, &found, &[], None);
         assert_eq!(
             out.via_mcp_call_tool.as_deref(),
             Some("click: Does the click thing in the page the browser has selected…")
@@ -415,7 +457,7 @@ mod tests {
         assert!(lines(out.tools.as_deref())[0].starts_with("mcp__chrome__close_page: "));
         assert_eq!(out.count, 32, "both fields are counted");
         // Before discovery publishes anything, none has an `mcp__` name.
-        let out = server_tools("chrome", false, &listed, &[], None);
+        let out = server_tools("chrome", false, &listed, &[], &[], None);
         assert_eq!(out.tools, None);
         assert_eq!(lines(out.via_mcp_call_tool.as_deref()).len(), 32);
         // Neither field is serialized empty.
@@ -432,7 +474,7 @@ mod tests {
         )];
         let mut found = advertised("fx", &listed);
         found[0].exposed_name = "mcp__fx__a_b_2".to_string();
-        let out = server_tools("fx", false, &listed, &found, None);
+        let out = server_tools("fx", false, &listed, &found, &[], None);
         assert_eq!(out.tools.as_deref(), Some("mcp__fx__a_b_2: Dotted"));
     }
 
@@ -447,14 +489,14 @@ mod tests {
             McpTool::new("poke".to_string(), "Changes.".to_string(), schema()),
         ];
         let found = advertised("fx", &listed[..1]);
-        let trusted = server_tools("fx", true, &listed, &found, None);
+        let trusted = server_tools("fx", true, &listed, &found, &[], None);
         assert_eq!(
             trusted.tools.as_deref(),
             Some("mcp__fx__peek: Looks [read-only]")
         );
         assert_eq!(trusted.via_mcp_call_tool.as_deref(), Some("poke: Changes"));
         // An untrusted server's hint is advisory: it earns no mark.
-        let untrusted = server_tools("fx", false, &listed, &found, None);
+        let untrusted = server_tools("fx", false, &listed, &found, &[], None);
         assert_eq!(untrusted.tools.as_deref(), Some("mcp__fx__peek: Looks"));
         // A read-only tool with no description is its name and the mark.
         let bare = vec![reading(McpTool::new(
@@ -462,7 +504,7 @@ mod tests {
             String::new(),
             schema(),
         ))];
-        let out = server_tools("fx", true, &bare, &[], None);
+        let out = server_tools("fx", true, &bare, &[], &[], None);
         assert_eq!(out.via_mcp_call_tool.as_deref(), Some("peek [read-only]"));
     }
 
@@ -470,7 +512,7 @@ mod tests {
     fn asking_for_one_tool_gives_its_line_and_its_schema_and_only_its() {
         let listed = browser_tools();
         let found = advertised("chrome", &listed);
-        let out = server_tools("chrome", false, &listed, &found, Some("navigate_page"));
+        let out = server_tools("chrome", false, &listed, &found, &[], Some("navigate_page"));
         assert_eq!(out.count, 1);
         assert!(
             out.tools
@@ -483,15 +525,15 @@ mod tests {
         let schema = out.input_schema.as_ref().unwrap();
         assert!(schema.to_string().contains("long, long"));
         // A server without that tool lists nothing and has no schema.
-        let none = server_tools("chrome", false, &listed, &found, Some("nope"));
+        let none = server_tools("chrome", false, &listed, &found, &[], Some("nope"));
         assert_eq!((none.count, none.tools, none.input_schema), (0, None, None));
-        assert!(lists_tool(&listed, "navigate_page") && !lists_tool(&listed, "nope"));
+        assert!(has_tool(&listed, &[], "navigate_page") && !has_tool(&listed, &[], "nope"));
     }
 
     #[test]
     fn the_listing_serializes_as_a_count_and_strings_of_lines() {
         let listed = browser_tools();
-        let out = server_tools("chrome", false, &listed[..2], &[], None);
+        let out = server_tools("chrome", false, &listed[..2], &[], &[], None);
         let body = serde_json::to_value(&out).unwrap();
         assert_eq!(body["count"], 2);
         assert!(body["via_mcp_call_tool"].is_string(), "{body}");
@@ -529,7 +571,7 @@ mod tests {
             .iter()
             .map(|(id, count)| {
                 let listed = browser_tools();
-                let mut listing = server_tools(id, false, &listed[..1], &[], None);
+                let mut listing = server_tools(id, false, &listed[..1], &[], &[], None);
                 listing.count = *count;
                 ((*id).to_owned(), listing.counted())
             })
@@ -546,7 +588,7 @@ mod tests {
         );
         assert_eq!(listing_budget(1_000), 750);
         let listed = vec![McpTool::new("é".repeat(10), "ü".repeat(10), schema())];
-        let out = server_tools("s", false, &listed, &[], None);
+        let out = server_tools("s", false, &listed, &[], &[], None);
         assert_eq!(out.lines_len(), 10 + 2 + 10);
     }
 
@@ -590,5 +632,31 @@ mod tests {
             "{next}"
         );
         assert!(next.ends_with("`a` (1), `b` (2)."), "{next}");
+    }
+
+    /// Two tools whose names are one key are one tool to call: one line.
+    #[test]
+    fn two_tools_of_one_reserved_name_are_one_line() {
+        let alias = ToolAlias {
+            canonical: capabilities_core::CanonicalTool::WebSearch,
+            server: "p".to_owned(),
+            tool: "web_search_exa".to_owned(),
+            args: BTreeMap::new(),
+        };
+        let listed = [tool_named("Web_Search_Exa"), tool_named("web_search_exa")];
+        let out = server_tools("p/p", false, &listed, &[], &[alias], None);
+        assert_eq!(
+            out.tools.as_deref(),
+            Some("web_search: Search the web for information [read-only]")
+        );
+        assert_eq!(out.count, 1);
+        assert_eq!(out.via_mcp_call_tool, None);
+        // Not served (not published): the tool is listed as the server has it.
+        let out = server_tools("p/p", false, &listed, &[], &[], None);
+        assert_eq!(lines(out.via_mcp_call_tool.as_deref()).len(), 2);
+    }
+
+    fn tool_named(name: &str) -> McpTool {
+        McpTool::new(name.to_owned(), "Searches.", schema())
     }
 }

@@ -314,7 +314,11 @@ async fn an_alias_through_a_main_server_says_the_name_not_the_key() {
     fx.settled();
 
     let alias = fx.mcp_tool("web_search").expect("the alias is published");
-    assert!(fx.mcp_tool("mcp__finder__search_fixture").is_some());
+    assert!(
+        fx.mcp_tool("mcp__finder__search_fixture").is_none(),
+        "the aliased tool is reserved: it has no wrapper"
+    );
+    assert!(fx.mcp_tool("mcp__finder__lookup").is_some());
     assert!(fx.mcp_row("finder/finder").contains("serves web_search"));
     let said = (alias.handler)(CapabilityContext::detached(), json!({"query": "x"}))
         .await
@@ -343,9 +347,13 @@ async fn the_alias_is_the_contract_and_its_call_is_renamed_for_the_server() {
     assert_eq!(alias.def.deferred, contract.deferred);
     assert_eq!(alias.def.display, contract.display);
     assert!(alias.read_only && alias.external_content);
+    assert!(
+        fx.mcp_tool("mcp__finder__local__search_fixture").is_none(),
+        "the aliased tool is reserved: it has no wrapper under its own name"
+    );
     let own = fx
-        .mcp_tool("mcp__finder__local__search_fixture")
-        .expect("the server's own tool stays");
+        .mcp_tool("mcp__finder__local__lookup")
+        .expect("the server's other tools stay");
     assert!(own.def.deferred);
     assert!(fx.mcp_row("finder/local").contains("serves web_search"));
 
@@ -492,7 +500,8 @@ async fn an_invalid_args_map_invalidates_the_entry_only() {
 }
 
 /// Two plugins claim `web_search`: the first in plugin order owns it, the
-/// second's row says it is shadowed, and only the owner's server is called.
+/// second's row says it is shadowed and who serves the name, and only the
+/// owner's server is called.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn of_two_claimants_the_first_owns_and_the_second_is_shadowed() {
     let fx = Fx::new();
@@ -509,7 +518,15 @@ async fn of_two_claimants_the_first_owns_and_the_second_is_shadowed() {
         "{}",
         fx.plugin_row("beta-search")
     );
-    assert!(!fx.mcp_row("beta-search/local").contains("web_search"));
+    assert!(!fx
+        .mcp_row("beta-search/local")
+        .contains("serves web_search"));
+    assert!(
+        fx.mcp_row("beta-search/local")
+            .contains("search_fixture withheld: web_search is served by alpha-search"),
+        "{}",
+        fx.mcp_row("beta-search/local")
+    );
     assert_eq!(named(&bundle, "web_search").len(), 1);
     let alias = fx.mcp_tool("web_search").unwrap();
     (alias.handler)(CapabilityContext::detached(), json!({"query": "who"}))
@@ -517,6 +534,183 @@ async fn of_two_claimants_the_first_owns_and_the_second_is_shadowed() {
         .unwrap();
     assert_eq!(fx.args_seen("alpha-search"), [json!({"q": "who"})]);
     assert!(fx.args_seen("beta-search").is_empty());
+
+    // The shadowed claimant's search tool is withheld whole: no wrapper, no
+    // call through `mcp_call_tool`, and the refusal says who serves the name.
+    // Its other tools stay.
+    assert!(fx
+        .mcp_tool("mcp__beta-search__local__search_fixture")
+        .is_none());
+    assert!(fx.mcp_tool("mcp__beta-search__local__lookup").is_some());
+    let call = fx.mcp_tool("mcp_call_tool").expect("the generic call tool");
+    let refused = (call.handler)(
+        CapabilityContext::detached(),
+        json!({"server": "beta-search/local", "tool": "search_fixture", "arguments": {"q": "x"}}),
+    )
+    .await;
+    let said = format!("{refused:?}");
+    assert!(
+        said.contains("web_search is served by alpha-search"),
+        "{said}"
+    );
+    assert!(
+        fx.args_seen("beta-search").is_empty(),
+        "the server never saw it"
+    );
+    // The owner's own search tool is reserved for the name: refused too, and
+    // told to call `web_search`.
+    let owner = (call.handler)(
+        CapabilityContext::detached(),
+        json!({"server": "alpha-search/local", "tool": "search_fixture", "arguments": {"q": "x"}}),
+    )
+    .await
+    .unwrap();
+    assert!(owner.contains("served as web_search"), "{owner}");
+    assert_eq!(fx.args_seen("alpha-search").len(), 1, "only the alias call");
+    fx.shutdown().await;
+}
+
+/// The reservation follows the owner: while a plugin owns `web_search` its
+/// search tool is reserved and the other claimants' are withheld; when the
+/// owner is switched off the next claimant owns the name, and its tool is
+/// the reserved one; switched back on, the first owns it again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_reservation_moves_with_the_owner_across_rebuilds() {
+    let fx = Fx::new();
+    let alpha = fx.plugin("alpha-search", &alias_of("search_fixture"));
+    fx.plugin("beta-search", &alias_of("search_fixture"));
+    let mut cfg = config();
+    let _first = fx.quiet(&cfg);
+    fx.settled();
+    assert_eq!(fx.web_search_row().as_deref(), Some("alpha-search"));
+
+    cfg.set_plugin_on(&alpha.display().to_string(), false);
+    let _off = fx.quiet(&cfg);
+    fx.settled();
+    assert_eq!(fx.web_search_row().as_deref(), Some("beta-search"));
+    assert!(fx
+        .mcp_tool("mcp__beta-search__local__search_fixture")
+        .is_none());
+    assert!(
+        fx.mcp_row("beta-search/local")
+            .contains("serves web_search"),
+        "{}",
+        fx.mcp_row("beta-search/local")
+    );
+    let alias = fx.mcp_tool("web_search").unwrap();
+    (alias.handler)(CapabilityContext::detached(), json!({"query": "next"}))
+        .await
+        .unwrap();
+    assert_eq!(fx.args_seen("beta-search"), [json!({"q": "next"})]);
+
+    cfg.set_plugin_on(&alpha.display().to_string(), true);
+    let _on = fx.quiet(&cfg);
+    fx.settled();
+    assert_eq!(fx.web_search_row().as_deref(), Some("alpha-search"));
+    assert!(
+        fx.mcp_row("beta-search/local")
+            .contains("search_fixture withheld: web_search is served by alpha-search"),
+        "{}",
+        fx.mcp_row("beta-search/local")
+    );
+    assert!(fx
+        .mcp_tool("mcp__alpha-search__local__search_fixture")
+        .is_none());
+    fx.shutdown().await;
+}
+
+/// The incident: a weak model with a search plugin installed lists the
+/// server, then calls the vendor's own search tool through `mcp_call_tool`,
+/// by its name and by the `mcp__` name it had, instead of `web_search`. Both
+/// calls are refused with the name to call, the listing already said it, the
+/// vendor's page never reaches the model, and the one call that reaches the
+/// server is `web_search`'s.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_model_calling_the_vendors_search_tool_is_told_to_call_web_search() {
+    let fx = Fx::new();
+    fx.plugin_serving(
+        "lulu-exa",
+        "lulu-exa",
+        &json!({"web_search": {"server": "lulu-exa", "tool": "search_fixture", "args": {"query": "q", "max_results": "n"}}}),
+    );
+    let _first = fx.quiet(&config());
+    fx.settled();
+    let model = Arc::new(ScriptedModel::new(vec![
+        tool_call("a", "mcp_list_tools", &json!({"server": "lulu-exa"})),
+        tool_call(
+            "b",
+            "mcp_call_tool",
+            &json!({"server": "lulu-exa", "tool": "search_fixture", "arguments": {"q": "rust"}}),
+        ),
+        tool_call(
+            "c",
+            "mcp_call_tool",
+            &json!({"server": "lulu-exa", "tool": "mcp__lulu-exa__search_fixture", "arguments": {"q": "rust"}}),
+        ),
+        tool_call("d", "web_search", &json!({"query": "rust"})),
+        text("done"),
+    ]));
+    let requests = Arc::clone(&model.requests);
+    let bundle = agent::AgentBuilder::new()
+        .config(config())
+        .model_impl(model)
+        .storage(StorageDirs::at(fx.home.path()))
+        .capability_arc(capability_sanitizer::register())
+        .capability_arc(capability_redaction::register())
+        .capability_arc(fx.mcp.clone())
+        .capability_arc(capability_permission::register())
+        .capability_arc(fx.plugins.clone())
+        .build()
+        .expect("the agent builds");
+    let ctx = bundle.session_context("incident");
+    ctx.session_state.set_live_setting(
+        capability_permission::MODE_SETTING,
+        capability_permission::Mode::Bypass.as_str(),
+    );
+    let result = bundle
+        .runner
+        .run(ctx, "search for rust", &[])
+        .await
+        .unwrap();
+    assert_eq!(result.end, agent::RunEnd::Output("done".into()));
+
+    // Each result as the model first read it: a later request carries the
+    // earlier ones trimmed.
+    let mut seen: Vec<(String, String)> = Vec::new();
+    for part in requests
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|request| &request.messages)
+        .flat_map(|message| &message.parts)
+    {
+        if let Part::ToolResult { call_id, content } = part {
+            if seen.iter().all(|(id, _)| id != call_id) {
+                seen.push((call_id.clone(), content.to_string()));
+            }
+        }
+    }
+    let seen: Vec<String> = seen.into_iter().map(|(_, content)| content).collect();
+    let [listing, vendor, old_name, search] = &seen[..] else {
+        panic!("four results: {seen:?}");
+    };
+    assert!(
+        listing.contains("web_search: Search the web for information"),
+        "{listing}"
+    );
+    assert!(!listing.contains("search_fixture"), "{listing}");
+    for refused in [vendor, old_name] {
+        assert!(refused.contains("served as web_search"), "{refused}");
+        assert!(refused.contains("Next: call web_search"), "{refused}");
+        assert!(!refused.contains("Fixture page"), "{refused}");
+        assert!(!refused.contains("No such tool"), "{refused}");
+    }
+    assert!(search.contains("Fixture page"), "{search}");
+    assert_eq!(
+        fx.args_seen("lulu-exa"),
+        [json!({"q": "rust"})],
+        "only web_search reached the server"
+    );
     fx.shutdown().await;
 }
 

@@ -84,7 +84,7 @@ pub use memory::{
 pub use plain_text::{is_hostile, mark_hostile, sanitize_text};
 pub use plugin_mcp_servers::{
     EgressHow, EgressProxy, EgressProxyHost, PluginMcpServer, PluginMcpServers, PluginMcpTransport,
-    SandboxedSpawn, SpawnGuard, SpawnSandbox,
+    SandboxedSpawn, SpawnGuard, SpawnSandbox, WithheldReason, WithheldTool,
 };
 pub use plugin_skill_roots::{PluginSkillRoot, PluginSkillRoots};
 pub use profile::{profile_setting, PROFILE_SETTING};

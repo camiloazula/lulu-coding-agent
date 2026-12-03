@@ -463,7 +463,7 @@
               "description": "The input schema of the one tool the call named; absent when the call named none, or this server has no tool of that name."
             },
             "tools": {
-              "description": "The tools that have an `mcp__` name, one a line: `<name>: <what it does>`, the name being that `mcp__` name; ` [read-only]` at the end of a line marks a tool that only reads. Absent when none has one, and when the answer gives counts only.",
+              "description": "The tools you call by name, one a line: `<name>: <what it does>`, the name being an `mcp__` name, or a canonical name such as `web_search` for the server's tool that serves it; ` [read-only]` at the end of a line marks a tool that only reads. Absent when none has one, and when the answer gives counts only.",
               "type": "string"
             },
             "via_mcp_call_tool": {

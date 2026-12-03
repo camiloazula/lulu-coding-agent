@@ -6,8 +6,8 @@ use std::sync::{Arc, PoisonError};
 use async_trait::async_trait;
 use capabilities_core::budget::WindowPlan;
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityResources, Instruction, StatusRow, ToolResponse,
-    WorkflowStep, MAX_ERROR_BYTES,
+    CanonicalTool, Capability, CapabilityContext, CapabilityResources, Instruction, StatusRow,
+    ToolResponse, WorkflowStep, MAX_ERROR_BYTES,
 };
 use model::{Tool, ToolDef, ToolDisplay};
 use rmcp::model::{
@@ -17,11 +17,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::images::{self, save_images};
-use super::manager::configure_mcp_state_applying;
+use super::manager::{configure_mcp_state_applying, McpState};
 use super::names::ServerNames;
 use super::summaries::{summarize_call_result, summarize_resource};
 use super::tool_listing::{
-    listing_budget, lists_tool, narrow_next, pasted_names, server_tools, ServerTools,
+    has_tool, listing_budget, narrow_next, pasted_names, server_tools, ServerTools,
 };
 use super::transport::{run_mcp_on_manager, timeout_call};
 use super::{
@@ -127,6 +127,52 @@ fn ending_with(lead: &str, said: &str, tails: &[String]) -> String {
         .map_or("", String::as_str);
     let room = MAX_ERROR_BYTES.saturating_sub(lead.len() + tail.len());
     format!("{lead}{}{tail}", clip(&said, room))
+}
+
+/// The error of a call to the tool a canonical name reserves. When the
+/// canonical tool is published the server's own tool for it is called as
+/// `canonical`, with its arguments, never through `mcp_call_tool` (the tool may
+/// not be loaded yet, so the arguments are named). When it is not (the server
+/// does not list the tool, or is down) there is nothing to call instead, and
+/// the error says so.
+pub(super) fn reserved_tool(
+    server: &str,
+    tool: &str,
+    canonical: CanonicalTool,
+    available: bool,
+) -> String {
+    let name = canonical.as_str();
+    if !available {
+        return first_fitting(vec![
+            format!(
+                "\"{tool}\" on MCP server \"{server}\" is reserved for {name}, which is not \
+                 available here. Next: {SERVERS_CALL}."
+            ),
+            format!(
+                "That tool is reserved for {name}, which is not available here. Next: \
+                 {SERVERS_CALL}."
+            ),
+        ]);
+    }
+    let arguments = canonical
+        .arguments()
+        .into_iter()
+        .map(|(argument, required)| {
+            if required {
+                argument
+            } else {
+                format!("optional {argument}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    first_fitting(vec![
+        format!(
+            "\"{tool}\" on MCP server \"{server}\" is served as {name}, not through \
+             mcp_call_tool. Next: call {name} ({arguments})."
+        ),
+        format!("That tool is served as {name}, not through mcp_call_tool. Next: call {name}."),
+    ])
 }
 
 /// The error of a call to a tool the server does not list.
@@ -668,13 +714,29 @@ impl McpCapability {
         let named = asked
             .as_deref()
             .map(|tool| self.named_tool(given.as_ref().map(|resolved| resolved.id.as_str()), tool));
+        // The reserved tool of a server whose alias is not served answers as a
+        // call to it does, not with the vendor's schema.
+        if let (Some(tool), Some(id)) = (
+            asked.as_deref(),
+            named.as_ref().and_then(|named| named.server.as_deref()),
+        ) {
+            if let Some(alias) = self.reserved_tool(id, tool, false) {
+                if !self.serves(id, &alias) {
+                    let name = self.names().name_of(id).to_owned();
+                    return Ok(ToolResponse::error(
+                        format!("did not list a tool on {name}"),
+                        reserved_tool(&name, tool, alias.canonical, false),
+                    ));
+                }
+            }
+        }
         let server = match &named {
             Some(named) => named.server.clone(),
             None => given.map(|resolved| resolved.id),
         };
         let one_server = server.is_some();
         let names = named.map(|named| named.names);
-        let (servers, failed, unmatched) = run_mcp_on_manager(
+        let (servers, failed, unmatched, wanted) = run_mcp_on_manager(
             self.manager.clone(),
             move |manager, generation| async move {
                 let servers = capability.selected_servers(server, generation)?;
@@ -700,8 +762,18 @@ impl McpCapability {
                     .await;
                     match answered {
                         Ok(mut tools) => {
-                            tools.retain(|tool| !cfg.withholds(&tool.name));
-                            listed.insert(id.clone(), (cfg.trusted(), tools));
+                            // A reserved tool is listed as its canonical name,
+                            // when that is served; when it is not (discovery
+                            // did not publish it) there is nothing to call
+                            // it by, and it is not listed at all.
+                            let served = capability.served_aliases(&id, &cfg);
+                            tools.retain(|tool| {
+                                cfg.withheld(&tool.name).is_none()
+                                    && cfg
+                                        .reserved(&tool.name)
+                                        .is_none_or(|alias| served.contains(alias))
+                            });
+                            listed.insert(id.clone(), (cfg.trusted(), tools, served));
                         }
                         // A server the call named is the whole question, so its
                         // failure is the call's. Among all of them, one down
@@ -718,27 +790,41 @@ impl McpCapability {
                 let wanted = names.as_ref().and_then(|names| {
                     names
                         .iter()
-                        .find(|name| listed.values().any(|(_, tools)| lists_tool(tools, name)))
+                        .find(|name| {
+                            listed
+                                .values()
+                                .any(|(_, tools, served)| has_tool(tools, served, name))
+                        })
                         .cloned()
                 });
                 let unmatched = (names.is_some() && wanted.is_none()).then(|| {
                     (
                         listed.len(),
-                        listed.values().map(|(_, tools)| tools.len()).sum::<usize>(),
+                        listed
+                            .values()
+                            .map(|(_, tools, _)| tools.len())
+                            .sum::<usize>(),
                     )
                 });
                 let mut out = BTreeMap::new();
-                for (id, (trusted, tools)) in &listed {
+                for (id, (trusted, tools, reserved)) in &listed {
                     if wanted
                         .as_deref()
-                        .is_some_and(|name| !lists_tool(tools, name))
+                        .is_some_and(|name| !has_tool(tools, reserved, name))
                     {
                         continue;
                     }
-                    let listing = server_tools(id, *trusted, tools, &advertised, wanted.as_deref());
+                    let listing = server_tools(
+                        id,
+                        *trusted,
+                        tools,
+                        &advertised,
+                        reserved,
+                        wanted.as_deref(),
+                    );
                     out.insert(server_names.name_of(id).to_owned(), listing);
                 }
-                Ok((out, failed, unmatched))
+                Ok((out, failed, unmatched, wanted))
             },
         )
         .await?;
@@ -747,7 +833,27 @@ impl McpCapability {
             .as_deref()
             .filter(|_| unmatched.is_some())
             .map(|tool| clip(tool, SUMMARY_NAME_BYTES));
+        // The tool the call named, when servers have it: which ones do, so that
+        // a name a plugin serves and another server has too says both.
+        let found = wanted
+            .as_deref()
+            .filter(|_| unmatched.is_none() && !one_server)
+            .map(|tool| {
+                let on: Vec<String> = servers
+                    .keys()
+                    .map(|name| clip(name, SUMMARY_NAME_BYTES))
+                    .collect();
+                format!(
+                    "tool \"{}\" found on {}",
+                    clip(tool, SUMMARY_NAME_BYTES),
+                    on.join(", ")
+                )
+            });
         let mut summary = match (&missing, unmatched) {
+            _ if found.is_some() && failed.is_empty() => found.unwrap_or_default(),
+            _ if found.is_some() => {
+                format!("{}; {} failed", found.unwrap_or_default(), failed.len())
+            }
             // No server is selected at all.
             (Some(tool), Some((0, _))) if failed.is_empty() => {
                 format!("no tool \"{tool}\" listed: no MCP server is configured")
@@ -823,6 +929,15 @@ impl McpCapability {
         // The model passes the server's name or its id; every call below is
         // by id, and every word to the model is by name.
         let Resolved { id, name } = self.resolve(&args.server)?;
+        // The tool a canonical name reserves is called as that name, whatever
+        // it is written as (its own name, a line copied from a listing, or
+        // the `mcp__` name it had): one way to search.
+        if let Some(alias) = self.reserved_tool(&id, &args.tool, false) {
+            return Ok(ToolResponse::error(
+                format!("did not call a tool on {name}"),
+                self.reserved_refusal(&id, &name, &args.tool, &alias),
+            ));
+        }
         let tool = self.called_tool(&id, &args.tool);
         if tool == args.tool {
             if let Some(clean) = self.clean_name_for(&id, &args.tool).await {
@@ -833,7 +948,7 @@ impl McpCapability {
             }
         }
         let summary = format!("called {tool} on {name}");
-        let data = match self.invoke(&ctx, &id, &tool, args.arguments).await? {
+        let data = match self.invoke(&ctx, &id, &tool, args.arguments, true).await? {
             Invoked::Replied(data) => data,
             Invoked::Rejected(said) => {
                 // JSON-RPC invalid params is how a server refuses bad
@@ -1068,7 +1183,7 @@ impl McpCapability {
                         ));
                     }
                 };
-                this.invoke_tool(&ctx, &server, &tool_name, args)
+                this.invoke_tool(&ctx, &server, &tool_name, args, true)
                     .await
                     .and_then(|value| {
                         serde_json::to_string_pretty(&value).map_err(|e| e.to_string())
@@ -1112,7 +1227,13 @@ impl McpCapability {
                 let arguments = published.alias.rename(sent);
                 let summary = format!("{name} through {}", this.names().name_of(&published.server));
                 let data = this
-                    .invoke_tool(&ctx, &published.server, &published.alias.tool, arguments)
+                    .invoke_tool(
+                        &ctx,
+                        &published.server,
+                        &published.alias.tool,
+                        arguments,
+                        false,
+                    )
                     .await?;
                 let response = if data.result.get("isError").and_then(Value::as_bool) == Some(true)
                 {
@@ -1139,18 +1260,27 @@ impl McpCapability {
         server: &str,
         tool: &str,
         arguments: JsonObject,
+        raw: bool,
     ) -> Result<McpCallResult, String> {
-        self.invoke(ctx, server, tool, arguments).await?.replied()
+        self.invoke(ctx, server, tool, arguments, raw)
+            .await?
+            .replied()
     }
 
     /// Invoke a remote MCP tool, telling a server's refusal of the arguments
-    /// (JSON-RPC invalid params) from a call that failed otherwise.
+    /// (JSON-RPC invalid params) from a call that failed otherwise. `raw` says
+    /// the call does not come from the canonical tool the plugin's alias
+    /// serves (a wrapper, or `mcp_call_tool`): the tool a canonical name
+    /// reserves is refused then, by the config this call runs with, so a
+    /// rebuild after the caller looked, or a wrapper built before the tool was
+    /// reserved, cannot reach it.
     async fn invoke(
         &self,
         ctx: &CapabilityContext,
         server: &str,
         tool: &str,
         arguments: JsonObject,
+        raw: bool,
     ) -> Result<Invoked, String> {
         let capability = self.clone();
         let server = server.to_string();
@@ -1164,11 +1294,23 @@ impl McpCapability {
                 let name = capability.names().name_of(&server).to_owned();
                 // A tool the config withholds is called by no path, the
                 // model's `mcp_call_tool` included.
-                if cfg.withholds(&tool) {
-                    return Err(format!(
-                        "lulu did not call `{tool}` on the MCP server `{name}`: it serves a \
-                         tool the config switches off here"
-                    ));
+                if let Some(reason) = cfg.withheld(&tool) {
+                    return Err(match reason {
+                        capabilities_core::WithheldReason::SwitchedOff => format!(
+                            "lulu did not call `{tool}` on the MCP server `{name}`: it serves a \
+                             tool the config switches off here"
+                        ),
+                        capabilities_core::WithheldReason::ServedBy { canonical, plugin } => {
+                            let served = canonical.as_str();
+                            format!(
+                                "lulu did not call `{tool}` on the MCP server `{name}`: \
+                                 {served} is served by {plugin}. Next: call {served}."
+                            )
+                        }
+                    });
+                }
+                if let Some(alias) = cfg.reserved(&tool).filter(|_| raw) {
+                    return Err(capability.reserved_refusal(&server, &name, &tool, alias));
                 }
                 let timeout = cfg.tool_timeout();
                 // A server whose key is missing never sees the call: the model
@@ -1227,10 +1369,92 @@ impl McpCapability {
                 };
             }
         }
+        // The tool a canonical name reserves has no wrapper: its own name,
+        // the `mcp__` name it had or the canonical name resolve to it, so the
+        // listing answers with the line the model calls.
+        // With no server given, a tool's own name and the canonical name are
+        // left to the listing: a user's server may have a tool of that name
+        // too, and both are listed.
+        let names_of = ServerNames::of(&state.servers);
+        let reserved = state
+            .servers
+            .keys()
+            .filter(|id| server.is_none_or(|given| given == id.as_str()))
+            .find_map(|id| {
+                reserved_in(&state, &names_of, id, tool, server.is_none())
+                    .map(|alias| (id.clone(), alias))
+            });
+        if let Some((id, alias)) = reserved {
+            // As the server lists it, once discovery has published it.
+            let listed = state
+                .aliases
+                .iter()
+                .find(|published| {
+                    published.server == id && published.alias.canonical == alias.canonical
+                })
+                .map_or(alias.tool, |published| published.alias.tool.clone());
+            return Named {
+                server: Some(id),
+                names: vec![listed],
+            };
+        }
         Named {
             server: server.map(str::to_owned),
             names,
         }
+    }
+
+    /// The alias whose server tool `given` names on server `id`, when the
+    /// tool is reserved: see [`reserved_in`]. `spelled_only` leaves out the
+    /// names a server's listing holds.
+    pub(super) fn reserved_tool(
+        &self,
+        id: &str,
+        given: &str,
+        spelled_only: bool,
+    ) -> Option<capabilities_core::ToolAlias> {
+        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
+        reserved_in(
+            &state,
+            &ServerNames::of(&state.servers),
+            id,
+            given,
+            spelled_only,
+        )
+    }
+
+    /// What a refused call to the reserved tool `tool` of server `id` (shown as
+    /// `name`) says: to call the canonical tool when discovery has published
+    /// it or is still running, that it is not available here otherwise.
+    fn reserved_refusal(
+        &self,
+        id: &str,
+        name: &str,
+        tool: &str,
+        alias: &capabilities_core::ToolAlias,
+    ) -> String {
+        let available = self.serves(id, alias);
+        reserved_tool(name, tool, alias.canonical, available)
+    }
+
+    /// Whether `alias` is served by server `id` as far as is known: discovery
+    /// published it, or has not finished.
+    fn serves(&self, id: &str, alias: &capabilities_core::ToolAlias) -> bool {
+        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
+        state.refreshing
+            || state.aliases.iter().any(|published| {
+                published.server == id && published.alias.canonical == alias.canonical
+            })
+    }
+
+    /// The aliases of server `id` that [`Self::serves`]: the ones a listing
+    /// names as the canonical tool.
+    fn served_aliases(&self, id: &str, cfg: &ServerConfig) -> Vec<capabilities_core::ToolAlias> {
+        cfg.aliases()
+            .iter()
+            .filter(|alias| self.serves(id, alias))
+            .cloned()
+            .collect()
     }
 
     /// Whether discovery published `server`'s tool called `name`.
@@ -1279,7 +1503,9 @@ impl McpCapability {
                 let listed = timeout_call(cfg.startup_timeout(), peer.list_all_tools()).await?;
                 Ok(listed
                     .iter()
-                    .filter(|tool| !cfg.withholds(&tool.name))
+                    .filter(|tool| {
+                        cfg.withheld(&tool.name).is_none() && cfg.reserved(&tool.name).is_none()
+                    })
                     .map(|tool| tool.name.to_string())
                     .collect())
             },
@@ -1381,6 +1607,41 @@ impl McpCapability {
             .cloned()
             .ok_or_else(|| unknown_server(server, &ServerNames::of(&state.servers)))
     }
+}
+
+/// The alias that serves the canonical tool `given` names on server `id`:
+/// the server's own name for it, a line of a listing or a quoted name
+/// ([`pasted_names`]), the `mcp__` name the tool had before it was reserved,
+/// or the canonical name. `None` when `given` is no such tool, and when the
+/// server publishes a tool of that name (a wrapper's `mcp__` name, a tool's
+/// own name): the reserved tool takes no name, so a sibling may now hold its
+/// old one, and a server may have a real tool called `web_search`. With
+/// `spelled_only`, only the `mcp__` names it had count: neither the server's
+/// own name for the tool nor the canonical name does.
+fn reserved_in(
+    state: &McpState,
+    names: &ServerNames,
+    id: &str,
+    given: &str,
+    spelled_only: bool,
+) -> Option<capabilities_core::ToolAlias> {
+    let cfg = state.servers.get(id)?;
+    pasted_names(given).iter().find_map(|name| {
+        if state.tools.iter().any(|tool| {
+            tool.server == id && (tool.exposed_name == *name || tool.original_name == *name)
+        }) {
+            return None;
+        }
+        cfg.reserved(name)
+            .filter(|_| !spelled_only)
+            .or_else(|| {
+                cfg.aliases().iter().find(|alias| {
+                    (!spelled_only && alias.canonical.as_str() == name)
+                        || names.spellings(id, &alias.tool).contains(name)
+                })
+            })
+            .cloned()
+    })
 }
 
 /// A server the model named: its id, and the name it is shown by.

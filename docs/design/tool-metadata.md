@@ -156,7 +156,7 @@ per item:
 | `repo_map` | `directories` | `directory: N files, M symbols`, when the map is folded |
 | `text_search` | `hits` | `file:line: text`, unindented (the engine can also give `file-line- text` context around a hit, `--` between groups; the tool asks for none) |
 | `ast_search` | `hits` | `file:line: code`, or `file:line-end: code` for a match over several lines, its whitespace run together |
-| `mcp_list_tools` | `tools` and `via_mcp_call_tool`, for each server | `<name>: <what it does>`, then ` [read-only]` for a tool that only reads ([below](#the-mcp-management-tools)) |
+| `mcp_list_tools` | `tools` and `via_mcp_call_tool`, for each server | `<name>: <what it does>`, then ` [read-only]` for a tool that only reads; a tool that serves a canonical name is listed as that name ([below](#the-mcp-management-tools)) |
 
 A file or directory a result names is written as the path the file tools
 take, so that the next call can send it as it stands: relative to the primary
@@ -571,7 +571,10 @@ can pick wrongly. So the seven tools are written for it:
   end for a tool that only reads (a trusted server and a read-only hint). `tools`
   holds the tools that have an `mcp__` name, listed by it: call each directly.
   `via_mcp_call_tool` holds those that have none, listed by the server's own
-  name: call each with `mcp_call_tool`. A field is absent when empty, so the
+  name: call each with `mcp_call_tool`. The server's tool that serves a
+  canonical name (`web_search`) is in `tools`, listed as that name with the
+  contract's first sentence, never under its own name
+  ([plugins.md](plugins.md#canonical-tools)). A field is absent when empty, so the
   model never joins a prefix and a name, and nothing is glued to a name that
   it would copy into `tool`. `count` is the total of both. The description is
   the first sentence, cut at 60 characters. A listing has no schemas. A call
@@ -677,7 +680,10 @@ pinned by `sdk/capabilities-core/golden/canonical_tools/web_search.json` and
 by the tests that compare the published tool with the contract
 (`the_alias_is_the_contract_and_its_call_is_renamed_for_the_server` and, with
 the real `lulu-tavily` declaration, `parity_search_plugin`, both in
-`capability-plugins`).
+`capability-plugins`). The server's tool behind the alias is reserved for the
+name: no `mcp__` wrapper, listed by `mcp_list_tools` as `web_search`, refused by
+`mcp_call_tool` with `served as web_search … Next: call web_search (query,
+optional max_results).` (`capability-mcp`, `capabilities/mcp/src/tests/reserved.rs`).
 
 ## Results that pass a backend's answer through
 
