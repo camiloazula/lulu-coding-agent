@@ -119,7 +119,11 @@ ignored. Any other mistake rejects the plugin, and lulu runs nothing of it.
 
 Skills live in `skills/<name>/SKILL.md`, one folder deep. A broken skill is
 skipped and the rest load. Servers live in `mcp.json`: `stdio` and
-`streamable-http` servers run, `sse` is skipped. A server's tools are named
+`streamable-http` servers run, `sse` is skipped. A server's name uses
+letters, digits, `-` and `_` (64 at most), starts and ends with a letter or
+digit, and never holds `__`. A server named otherwise is skipped, and
+`lulu plugin check` says why. A key declared for a skipped server refuses the
+plugin's hooks declaration. A server's tools are named
 `mcp__<plugin>_<server>__<tool>`, and every call goes through the permission
 gate as if it could write. A server's `env` may not set a variable the
 dynamic loader reads (`LD_*`, `DYLD_*`) or one of lulu's (`LULU_*`), and its

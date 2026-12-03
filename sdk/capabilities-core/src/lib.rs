@@ -104,10 +104,11 @@ pub use status::StatusRow;
 pub use tool_golden::{check as check_golden, model_schema, render as render_golden};
 pub use tool_identity::{
     classify_shell_line, fetches_url, first_shell_command, is_shell_inspection_command,
-    mcp_addresses, mcp_commands, mcp_paths, mcp_texts, runs_inspection_program, strip_leading_cd,
-    tool_label, ShellLineKind, ToolIdentity, CONTENT_ARG, MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES,
-    MCP_CALL_TOOL, MCP_COMMAND_KEYS, MCP_GET_PROMPT, MCP_PATH_KEYS, MCP_TOOL_PREFIX, PATH_ARG,
-    REPLACEMENT_ARG, SHELL_FILTER_COMMANDS, SHELL_INSPECTION_COMMANDS, URL_ARG,
+    mcp_addresses, mcp_commands, mcp_paths, mcp_texts, runs_inspection_program,
+    server_name_problem, strip_leading_cd, tool_label, ShellLineKind, ToolIdentity, CONTENT_ARG,
+    MAX_SERVER_NAME, MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL, MCP_COMMAND_KEYS,
+    MCP_GET_PROMPT, MCP_PATH_KEYS, MCP_TOOL_PREFIX, PATH_ARG, REPLACEMENT_ARG,
+    SHELL_FILTER_COMMANDS, SHELL_INSPECTION_COMMANDS, URL_ARG,
 };
 pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
 pub use tool_progress::{ProgressChunk, ToolProgress};

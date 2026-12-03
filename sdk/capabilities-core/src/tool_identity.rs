@@ -238,6 +238,37 @@ pub fn fetches_url(tool_name: &str) -> bool {
 /// with it.
 pub const MCP_TOOL_PREFIX: &str = "mcp__";
 
+/// The longest name an MCP server may have.
+pub const MAX_SERVER_NAME: usize = 64;
+
+/// Why `name` cannot be an MCP server's name, or `None` when it can: ASCII
+/// letters, digits, `-` and `_`, 1 to [`MAX_SERVER_NAME`] characters, starting
+/// and ending with a letter or digit, and holding no `__`.
+///
+/// A server's name is a part of its tools' names, which are split at `__`, and
+/// the tool name's sanitizer turns other characters into `_`: a name that
+/// passes here keeps its parts apart, and the sanitizer leaves it as it is.
+#[must_use]
+pub fn server_name_problem(name: &str) -> Option<&'static str> {
+    if name.is_empty() || name.len() > MAX_SERVER_NAME {
+        return Some("the name is empty or longer than 64 characters");
+    }
+    if !name
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return Some("the name has a character other than letters, digits, `-` and `_`");
+    }
+    let edge = |byte: Option<&u8>| byte.is_some_and(u8::is_ascii_alphanumeric);
+    if !edge(name.as_bytes().first()) || !edge(name.as_bytes().last()) {
+        return Some("the name must start and end with a letter or digit");
+    }
+    if name.contains("__") {
+        return Some("the name holds `__`, which separates the parts of a tool's name");
+    }
+    None
+}
+
 /// The MCP capability's own `mcp_call_tool`, which calls any tool of a server
 /// by name with its arguments in `arguments`.
 pub const MCP_CALL_TOOL: &str = "mcp_call_tool";
@@ -639,8 +670,8 @@ pub fn first_shell_command(command: &str) -> Vec<&str> {
 mod tests {
     use super::{
         classify_shell_line, fetches_url, first_shell_command, mcp_addresses, mcp_commands,
-        mcp_paths, mcp_texts, runs_inspection_program, strip_leading_cd, tool_label, ShellLineKind,
-        ToolIdentity,
+        mcp_paths, mcp_texts, runs_inspection_program, server_name_problem, strip_leading_cd,
+        tool_label, ShellLineKind, ToolIdentity, MAX_SERVER_NAME,
     };
     use crate::shell_line::ShellScope;
 
@@ -1200,5 +1231,34 @@ mod tests {
         assert_eq!(read("mcp_list_tools", json!({ "url": "http://a/" })), None);
         // A call whose arguments are no object has none.
         assert_eq!(read("mcp__s__t", json!("http://a/")), Some(vec![]));
+    }
+
+    #[test]
+    fn a_server_name_is_letters_digits_hyphen_and_underscore_with_no_double_underscore() {
+        let longest = "a".repeat(MAX_SERVER_NAME);
+        for good in ["a", "a-b", "a_b", "A1", longest.as_str()] {
+            assert_eq!(server_name_problem(good), None, "{good}");
+        }
+        let too_long = "a".repeat(MAX_SERVER_NAME + 1);
+        for bad in [
+            "a.b",
+            "a/b",
+            "a__b",
+            "notes__local",
+            "_a",
+            "a_",
+            "-a",
+            "a-",
+            "\u{fc}ber",
+            "",
+            too_long.as_str(),
+            "a._b",
+            "a_.b",
+        ] {
+            assert!(server_name_problem(bad).is_some(), "{bad:?}");
+        }
+        assert!(server_name_problem("a__b").unwrap().contains("`__`"));
+        assert!(server_name_problem("a.b").unwrap().contains("character"));
+        assert!(server_name_problem("_a").unwrap().contains("start and end"));
     }
 }

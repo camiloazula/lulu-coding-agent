@@ -2540,6 +2540,71 @@ fn an_invalid_server_entry_is_skipped_and_reported_by_name() {
     assert_eq!(plugin.findings_on(Rung::TypeInvalid).count(), 0);
 }
 
+/// A server's name becomes a part of its tools' names, which are split at
+/// `__`: a name with `__`, a `.`, a space, a slash, an edge `_` or `-`, or more
+/// than 64 characters is skipped with its reason, and the siblings load. `lulu
+/// plugin check` reads the same findings, and an over-long name is shown cut.
+#[test]
+fn a_server_name_that_cannot_be_split_is_skipped_with_its_reason() {
+    let fx = Fx::new();
+    let dir = fx.plugin(Scope::Global, "names");
+    let longest = "a".repeat(64);
+    let too_long = "b".repeat(65);
+    let entry = json!({"type": "stdio", "command": "npx"});
+    let mut servers = serde_json::Map::new();
+    for name in [
+        "fine",
+        "under_score",
+        longest.as_str(),
+        "double__under",
+        "dotted.v2",
+        "a._b",
+        "x_",
+        "with space",
+        "with/slash",
+        "über",
+        too_long.as_str(),
+    ] {
+        servers.insert(name.to_owned(), entry.clone());
+    }
+    write(&dir, "mcp.json", &mcp_json(&Value::Object(servers)));
+    let found = fx.discover();
+    let plugin = loaded(&found, Scope::Global, "names");
+    let accepted: Vec<&str> = plugin
+        .mcp_servers
+        .iter()
+        .map(|server| server.name.as_str())
+        .collect();
+    assert_eq!(accepted, ["fine", "under_score", longest.as_str()]);
+
+    let report = crate::probe::schema_report(get(&found, Scope::Global, "names"));
+    let skipped: Vec<&str> = report
+        .findings
+        .iter()
+        .filter(|finding| finding.rung == Rung::Skipped && finding.component == Component::Mcp)
+        .map(|finding| finding.message.as_str())
+        .collect();
+    assert_eq!(skipped.len(), 8, "{skipped:#?}");
+    let reason_of = |name: &str| {
+        skipped
+            .iter()
+            .find(|line| line.starts_with(&format!("server {name:?}:")))
+            .unwrap_or_else(|| panic!("{name} is not reported: {skipped:#?}"))
+    };
+    assert!(
+        reason_of("double__under").contains("holds `__`"),
+        "{skipped:#?}"
+    );
+    for name in ["dotted.v2", "a._b", "with space", "with/slash", "über"] {
+        assert!(reason_of(name).contains("character other than"), "{name}");
+    }
+    assert!(reason_of("x_").contains("start and end"), "{skipped:#?}");
+    // The long name is shown cut to 64 characters.
+    let long_line = reason_of(&longest.replace('a', "b"));
+    assert!(long_line.contains("longer than 64"), "{long_line}");
+    assert!(!long_line.contains(&too_long), "{long_line}");
+}
+
 /// The data folder is a valid `cwd`; a placeholder is expanded once, and an
 /// unknown one stays as written.
 #[test]
