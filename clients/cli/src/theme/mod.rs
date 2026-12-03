@@ -77,6 +77,8 @@ tokens! {
     accent => Accent,
     accent_soft => AccentSoft,
     glint => Glint,
+    axon_mid => AxonMid,
+    axon_far => AxonFar,
     ok => Ok,
     warn => Warn,
     err => Err,

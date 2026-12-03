@@ -5724,7 +5724,7 @@ async fn thinking_is_refused_where_the_engine_has_no_switch() {
 
 /// A provider with no effort levels (its protocol cannot be resolved) has no
 /// effort to claim: `/settings` shows no Reasoning row for it, not `effort:
-/// low`, the same as the status line and welcome.
+/// low`, the same as the status line.
 #[tokio::test]
 async fn settings_shows_no_effort_for_a_provider_without_effort_levels() {
     let mut cfg = Config::default();
