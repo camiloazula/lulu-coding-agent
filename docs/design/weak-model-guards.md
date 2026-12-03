@@ -431,7 +431,8 @@ different files each have a line, however deep the folder.
 
 A search plugin's own tool (`search`, or a vendor's `web_search_exa`) is
 reserved for the canonical `web_search`: it has no `mcp__` name,
-`mcp_list_tools` lists it as `web_search`, and `mcp_call_tool` refuses it, under its own name or the `mcp__` name it had,
+`mcp_list_tools` lists it as `web_search`, and `mcp_call_tool` refuses it,
+under its own name or the `mcp__` name it had,
 with `Next: call web_search (query, optional max_results).`, so a weak model
 that reaches for the vendor's name is sent to the one tool and never reads the
 vendor's raw page. A shadowed claimant's search tool is withheld, naming who

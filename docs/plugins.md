@@ -149,7 +149,8 @@ keyring:
 
 lulu sets the variable when it starts that server, and nowhere else: not in
 your hooks, not in a log. The person sets the key with
-`lulu keys set "mcp:lulu-tavily/lulu-tavily:TAVILY_API_KEY"`; until then the server
+`lulu keys set "mcp:<plugin>/<server>:TAVILY_API_KEY"`, with your plugin and
+server names; until then the server
 starts, its row says `key missing`, and lulu refuses its tool calls with a
 line saying where to set it. Add `"optional": true` when the server works
 without one. [The spec](design/plugins.md#secrets) has the rules.
@@ -716,8 +717,12 @@ To use other flags, make your own copy. There are two ways:
 Then edit `mcp.json`: its `args` and `env` are the plugin's whole
 configuration. Run `lulu plugin check my-chrome` when you are done. The server
 is still named `lulu-chrome` in `mcp.json` and in the two stanzas, so the tools
-are named `mcp__my-chrome__lulu-chrome__<tool>`; rename it to `my-chrome` in all
-three places to get `mcp__my-chrome__<tool>`.
+are named `mcp__my-chrome__lulu-chrome__<tool>`. To get `mcp__my-chrome__<tool>`,
+rename the server to `my-chrome` in all four places: `mcp.json`, the
+`egress_proxy` stanza, the `outside_sandbox` stanza, and the copied
+`skills/browsing/SKILL.md`, which names `mcp__lulu-chrome__navigate_page` and
+"the `lulu-chrome` server". Left as it is, the model reads tool names that do
+not exist.
 
 Keep what guards the browser. Keep the `egress_proxy` stanza, or your copy
 runs unguarded. Keep `outside_sandbox` too: without it the server starts in

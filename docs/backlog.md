@@ -1044,8 +1044,8 @@ Decided, so the question is not asked again:
 
 Open:
 
-- **Live checks of the three search plugins, by hand** (#767, #768, #769,
-  #775): a real search through each of the plugins' own servers, a host the
+- **Live checks of the three search plugins, by hand** (#767, #768, #769):
+  a real search through each of the plugins' own servers, a host the
   proxy refuses, a missing key (refused, with where to set it). The offline
   half is
   `capabilities/plugins/tests/parity_search_plugin.rs`. #781's sandbox has not

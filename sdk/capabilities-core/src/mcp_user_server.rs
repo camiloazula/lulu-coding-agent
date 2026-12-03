@@ -36,9 +36,10 @@ fn default_tool_timeout_secs() -> u64 {
 /// aliases) is not here: the capability adds it for a plugin's server and
 /// leaves it empty for this one.
 ///
-/// `Debug` never prints a secret: a bearer token, a header's value and an
-/// `env` value show as `[redacted]`, with the names kept, so a server in a log
-/// line or a failed assertion says what it is without saying what it holds.
+/// `Debug` hides the values a person puts in an entry's own fields: a bearer
+/// token, a header's value and an `env` value show as `[redacted]`, with the
+/// names kept. A token placed in `args` or in a URL's query is not hidden: it
+/// is part of the text those fields hold.
 #[derive(Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case", tag = "transport")]
 #[allow(
@@ -93,8 +94,9 @@ pub enum McpUserServer {
     },
 }
 
-/// A map shown with its keys and no values.
-struct KeysOnly<'a>(&'a BTreeMap<String, String>);
+/// A map of names to values shown with its names and no values, for the
+/// `Debug` of a server's `env` and `headers`.
+pub struct KeysOnly<'a>(pub &'a BTreeMap<String, String>);
 
 impl std::fmt::Debug for KeysOnly<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

@@ -81,8 +81,8 @@ pub use hooks::{
 pub use live_setting::LiveSetting;
 pub use mcp_server_status::McpServerStatus;
 pub use mcp_user_server::{
-    mcp_user_server_usable, read_mcp_user_server, McpUserServer, DEFAULT_MCP_STARTUP_TIMEOUT_SECS,
-    DEFAULT_MCP_TOOL_TIMEOUT_SECS,
+    mcp_user_server_usable, read_mcp_user_server, KeysOnly, McpUserServer,
+    DEFAULT_MCP_STARTUP_TIMEOUT_SECS, DEFAULT_MCP_TOOL_TIMEOUT_SECS,
 };
 pub use memory::{
     quote_around, tidy_title, MemoryError, Quote, SessionLayout, SessionMemory, SessionMeta,

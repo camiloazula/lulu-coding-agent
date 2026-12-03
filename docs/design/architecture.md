@@ -110,7 +110,7 @@ The seam to understand first is **agent -> capabilities**.
   search plugin serves it (`lulu-tavily`, `lulu-brave` or `lulu-exa`, each with a
   small server of its own and a required key;
   [plugins.md](plugins.md#canonical-tools)).
-  One is added with `lulu plugin add <name>`, and a keyed one's key is kept in
+  One is added with `lulu plugin add <name>`, and its key is kept in
   the credential store (`lulu keys set "mcp:<plugin>/<server>:<VARIABLE>"`, or
   Settings; [plugins.md](plugins.md#secrets)).
 - `capability-*` - the pluggable features:
