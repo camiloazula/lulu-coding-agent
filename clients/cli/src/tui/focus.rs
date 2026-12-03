@@ -9,13 +9,14 @@ use crate::keymap::Context;
 /// The box that has the keyboard now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Focus {
-    /// The input box, with no list open under it.
+    /// The input box, with no list open inside it.
     Input,
-    /// A list under the input: the `/` palette or the `@` file picker.
-    /// Typing still lands in the input (its caret stays), but `↑↓`, `enter`
-    /// and `tab` act on the list, where the next action lands.
+    /// A list inside the input box, in the status row's place: the `/`
+    /// palette or the `@` file picker. Typing still lands in the input (its
+    /// caret stays), but `↑↓`, `enter` and `tab` act on the list.
     List,
-    /// An open sheet, a sub-screen included.
+    /// An open sheet, a sub-screen included, inside the input box in the
+    /// status row's place.
     Sheet,
     /// A question card: an approval or a confirmation. Its border stays
     /// `warn` (a call for attention, not focus); no other box has the

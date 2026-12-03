@@ -29,8 +29,8 @@ titles) live in `agent::present`, which `format.rs` re-exports.
   draft (§9.8) or a repeating reply's loop (§9.9).
 - The **live area** at the bottom is the inline viewport, redrawn every
   frame: the running step, streaming text, the live line, the input box
-  with its status row, the hint row of a new session, one sheet, palette or
-  file picker. It holds only what is not printed yet, so no row is in both.
+  with its status row, or one sheet, palette or file picker in that row's
+  place. It holds only what is not printed yet, so no row is in both.
 - **One temporary full-screen view**: `ctrl+o` (or `/expand`) opens the
   detail view on the alternate screen (§9.15); `esc` returns to the inline
   area intact.
@@ -300,11 +300,11 @@ The live area, top to bottom, each part only when present:
 6. Queued messages: `↳ …` (the words in `hint`, chips and tags in their
    colours, §9.1), then `… N more`.
 7. The input box (rounded border): its text rows (1–8), a rule in the
-   box's own border style (`├──┤`), and the status row (§9.3). The status
-   row is always there, with anything open.
-8. The hint row for the input, only in a new session (§9.2). A sheet, the
-   palette and the file picker carry their own keys row instead.
-9. One sheet, palette or file picker, below the box.
+   box's own border style (`├──┤`), and the status row (§9.3), or one
+   open sheet, palette or file picker in the status row's place. The list
+   keeps everything it draws but its own top and bottom borders: the box's
+   rule and bottom border stand for them, and its sides are the box's. The
+   status row is back when it closes. Nothing is drawn under the box.
 
 Spacing, in cells: content starts at column 2 and ends 2 columns before the
 right edge, right-aligned meta too. The input box's text and the status
@@ -338,7 +338,7 @@ its rows; the live area then gives it everything but the input box and its
 status row. Short of rows the live area gives up, in order
 (`tui::ChromeLayout::shrink_order`): the live block (the reasoning's tail
 first, its oldest rows, then the block's top rows), a list above its least
-height, the hint row, blank rows and the box's rule (which keeps no row),
+height, blank rows and the box's rule (which keeps no row),
 queued messages, the shell card's
 output rows (from their top), the aside card's answer rows, the live line, the input down to one row (it scrolls to its caret),
 the list, then a question card down to its title and choices. A sheet
@@ -385,11 +385,12 @@ One formatter each (`format.rs`):
 
 ### 9.1 Input
 
-Rounded box, full width with one column of padding: border `hint` when it
-has the keyboard, `line` under a sheet, a question, or the `/` palette and
-the `@` file picker (they take the moves; typing still lands here, so the
-caret and the text's colours stay). Under its text rows the box holds a
-rule and the status row (§9.3), and its border and rule share one colour.
+Rounded box, full width with one column of padding: border `hint` while
+it, or a sheet, the `/` palette or the `@` file picker open inside it, has
+the keyboard; `line` under a question. With the palette or the file picker
+open, typing still lands here, so the caret and the text's colours stay.
+Under its text rows the box holds a rule and the status row (§9.3), or the
+open list in its place (§7), and its border and rule share one colour.
 The caret is the terminal cursor, a blinking `accent` block (§4 Cursor). `❯ ` in accent, continuation rows
 indented 2; placeholder `Ask Lulu anything` in hint. While
 a turn runs or a `/resume` load is pending, `enter` queues. A question disables it: placeholder `Answer
@@ -436,23 +437,18 @@ it: you just pasted it.
 ### 9.2 Hint row
 
 `key action` pairs, key in `text` bold, action in `hint`, separated by
-`  ·  `, generated from the context's keymap (`keymap::hint_line`). It is
-drawn under the input box for a new session's empty input and nowhere else:
-while no message has been sent in the session, no key has been typed into
-the composer since it opened, and the input is empty. The first keystroke
-into the composer, a paste, an input filled from history or by a
-completion, or a message sent removes it, and it does not come back for
-that session; a new or cleared session shows it again, a loaded one
-(`/resume`, `--session`) never does (`App::hint_row_wanted`). Then the keys
-are on the keys sheet (`?`) and the status row's slot offers the one that
-matters (§9.3). On the empty input it shows from 108 columns; too narrow,
-it keeps the row's first and last keys.
+`  ·  `, generated from the context's keymap (`keymap::hint_line`): the
+keys row of a sheet, the palette, the file picker and a card. The input
+has none: its keys are on the keys sheet (`?`), and the status row's slot
+offers the one that matters (§9.3), `? keys` on an empty input, a new
+session's too. Too narrow, a row keeps its first and last keys.
 
 ### 9.3 Status row
 
 The last row of the input box, under a rule (`├──┤`, in the box's border
-style, so it dims with the border when a list has the keyboard; on a short
-screen the rule gives up its row, §7):
+style, so it dims with the border under a question; on a short screen the
+rule gives up its row, §7). An open sheet, palette or file picker takes its
+place (§7):
 
 ```
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
@@ -499,10 +495,8 @@ app says it), so with no model the facts read
 On the right end, the **hint slot** and the **meter**, two spaces apart. The
 slot shows at most one key, read from the keymap (`Keymap::slot`, never
 written by hand), in the hint row's style (key in `text` bold, action in
-`hint`). It does not repeat a key the chrome draws elsewhere: not one the
-new session's hint row draws (while that row has its row; on a screen too
-short for it the slot offers `? keys`), not the live line's `esc stop`, not
-a card's own keys row. The first that applies:
+`hint`). It does not repeat a key the chrome draws elsewhere: not the live
+line's `esc stop`, not a card's own keys row. The first that applies:
 
 1. An armed second press, in bold `accent`, in the SDK's words both
    frontends use: `press esc again to clear` (a first `esc` on an idle
@@ -791,9 +785,11 @@ Confirmations (`⊘ Delete session 3fa2c1?` with its title in muted) carry
 The one component for every setting, picker and list (`panels/sheet.rs`,
 drawn by `panels/sheet/render.rs`). A panel builds the rows and answers
 `SheetEvent`s; the sheet owns focus, filter, the field editor, scrolling
-and questions. An open sheet, a sub-screen included, has the keyboard: its
-border is `hint` and the input's `line` (§4 Focus); `line` while a
-question has it. Closing it gives the input `hint` back.
+and questions. An open sheet, a sub-screen included, has the keyboard. It
+opens inside the input box in the status row's place (§7), so the box's
+rule and bottom border stand for its own top and bottom borders; the box's
+border stays `hint` (§4 Focus), `line` while a question has it. The box
+below is drawn with its own borders for reference.
 
 ```
 ╭──────────────────────────────────────────────────────────────╮
@@ -1196,9 +1192,9 @@ word starting a command's description or keyword: `detail` finds
 `/expand`); the typed letters bold; a command's row reads `description ·
 key · alias: /x` (`Open the last step in full: output, diff, reasoning ·
 ctrl+o`); a name typed whole takes the focus. `enter` runs, opens or loads;
-`tab` completes a command into an empty input. Under the input, the moves
-act on it, so its border is `hint` and the input's `line` (§4 Focus);
-`esc` or a choice closes it and the input is `hint` again.
+`tab` completes a command into an empty input. It opens inside the input
+box in the status row's place (§7); the moves act on it and the box stays
+`hint` (§4 Focus). `esc` or a choice closes it and the status row is back.
 
 ### 9.14 File picker
 
@@ -1206,8 +1202,8 @@ A sheet titled `Files`, scoped `in ~/…` (the workspace), opened by `@`.
 Folders end in `/` with `folder` on the right; a path's folder in muted,
 the typed part bold. Keys: `↑↓ move · tab insert · enter insert and keep
 typing · ctrl+c clear · esc close` (`ctrl+c` clears the input, which closes
-it). Like the `/` palette, its border is `hint` and the
-input's `line` while it is open (§4 Focus). A path's spaces, a leading `~` and
+it). Like the `/` palette, it opens inside the input box in the status
+row's place, and the box stays `hint` (§4 Focus). A path's spaces, a leading `~` and
 its backslashes are written escaped (`@my\ dir/a\ b.md`, `@\~$plan.docx`), as a
 dropped file's are and as the loader reads them, and the fragment keeps its
 escapes (the query is the name without them), so a folder with a space in its
@@ -1515,11 +1511,9 @@ They carry the names of the design's browser mockups, which were deleted
 when the redesign landed (they, the spec they illustrated and its
 `tokens.json` are in git history, before #100).
 
-Every screen holds the input box with its status row; only the four
-welcome goldens (`welcome` and `welcome-project`, and their `NO_COLOR`
-forms `welcome-no-color` and `welcome-project-no-color`) have the hint row
-under it, being a new session's (§9.2), and the detail view draws the
-status row bare. On each of them, and on states they do not draw, no key of
+Every screen holds the input box with its status row, or with the open
+sheet, palette or file picker in that row's place, and nothing under it;
+the detail view draws the status row bare. On each of them, and on states they do not draw, no key of
 the keymap is drawn twice by the chrome (a test walks them, its phrases
 taken from the keymap). Two things are drawn twice by design and left out: a
 diff's fold row `… N more lines  ctrl+o expand` (content, which opens that

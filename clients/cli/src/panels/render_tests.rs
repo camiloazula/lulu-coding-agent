@@ -479,7 +479,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         }),
         Box::new(|frame, area| {
             let row = Rect::new(area.x, area.y, area.width, 1);
-            crate::tui::status::render_status_bar(&app, frame, row, app.hint_row_wanted());
+            crate::tui::status::render_status_bar(&app, frame, row);
         }),
         Box::new(|frame, _| crate::tui::render(&mut typing.borrow_mut(), frame)),
         Box::new(|frame, _| crate::tui::render(&mut approving.borrow_mut(), frame)),
@@ -869,7 +869,9 @@ fn row_at(buffer: &Buffer, y: u16) -> String {
 
 /// The row of the status line: the last one inside the input box (§9.3),
 /// above its bottom border, which is the first one under the input's prompt.
-/// A sheet opens under the box, and a short terminal gives up the rule.
+/// A sheet, the palette or the file picker takes the status line's place in
+/// the box, so with one open this is the last row of its list; a short
+/// terminal gives up the rule.
 fn status_y(buffer: &Buffer) -> u16 {
     let prompt = (0..buffer.area.height)
         .rev()
@@ -912,8 +914,6 @@ fn status_fg(buffer: &Buffer, symbol: &str) -> Option<Color> {
 #[test]
 fn the_status_line_draws_each_width_tier() {
     let mut app = status_app();
-    // A session in use has no hint row, so the slot offers `? keys`.
-    app.spend_hint_row();
     let meter = "◑ 42%";
     for (width, facts, slot) in [
         (
@@ -939,191 +939,227 @@ fn the_status_line_draws_each_width_tier() {
     }
 }
 
-/// A new session's hint row draws `? keys`, so the status line's slot offers
-/// no key at all: no key is drawn twice. (At 50 columns the hint row is too
-/// narrow for `? keys` and the minimal status line has no slot.)
+/// A new session's empty input offers `? keys` in the status line's slot, as
+/// any other session's does, and nothing is drawn under the box: the box's
+/// bottom border is the last row. (At 50 columns the minimal status line has
+/// no slot.)
 #[test]
-fn a_new_sessions_status_line_has_no_slot_beside_its_hint_row() {
+fn a_new_sessions_status_line_offers_the_keys_and_nothing_is_under_the_box() {
     for width in [120, 80] {
         let mut app = status_app();
         let buffer = live_area_buffer(&mut app, width);
         let status = status_row(&buffer);
-        assert!(status.ends_with("◑ 42%"), "{width}: {status}");
-        assert!(!status.contains("keys"), "{width}: {status}");
+        assert!(status.ends_with("? keys  ◑ 42%"), "{width}: {status}");
         let all = rows(&buffer);
         assert!(
-            all.last().is_some_and(|row| row.contains("? keys")),
+            all.last().is_some_and(|row| row.starts_with('╰')),
+            "{width}: {all:#?}"
+        );
+        assert!(
+            !all.iter().any(|row| row.contains("shift+tab mode")),
             "{width}: {all:#?}"
         );
     }
+    let mut app = status_app();
+    let status = status_row(&live_area_buffer(&mut app, 50));
+    assert!(
+        status.ends_with("◑ 42%") && !status.contains("keys"),
+        "{status}"
+    );
 }
 
-/// With a sheet, the palette, the file picker or a question open, the status
-/// line is still in the input box, and what is open is under the box (or
-/// over it, for a question).
+/// With a sheet, the palette or the file picker open, it takes the status
+/// line's place in the input box (between the rule and the bottom border),
+/// and nothing is under the box; the status line comes back when it closes.
+/// A question is drawn over the box, which keeps its status line.
 #[test]
-fn the_status_line_stays_in_the_box_with_a_sheet_palette_picker_or_question() {
-    type Open = fn(&mut crate::app::App);
-    let openings: [(&str, &str, Open); 5] = [
-        ("sheet", "esc close", |app| {
-            app.panel = super::ActivePanel::settings(super::PermissionsSheet::new(
-                capability_permission::Mode::Manual,
-            ));
-        }),
-        ("palette", "/model", |app| {
-            app.composer.input_buf = "/mo".to_string();
-            app.composer.cursor_pos = 3;
-        }),
-        ("picker", "esc close", |app| {
-            app.composer.picker = agent::file_picker::Picker::listing(
-                "",
-                vec![agent::file_picker::FileEntry {
-                    rel_path: "src/main.rs".to_string(),
-                    name: "src/main.rs".to_string(),
-                    is_dir: false,
-                    len: 0,
-                }],
-            );
-        }),
-        ("question", "esc deny", |app| {
-            app.start_stream();
-            app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
-                1,
-                "bash",
-                serde_json::json!({ "command": "cargo test" }),
-            ));
-        }),
-        ("confirmation", "esc keep", |app| {
-            app.confirmation = Some(crate::app::Confirmation {
-                question: "Delete session 3fa2c1".to_string(),
-                detail: String::new(),
-                action: crate::app::question::Confirmed::DeleteSession("3fa2c1".to_string()),
-            });
-        }),
+fn an_open_list_takes_the_status_lines_place_in_the_box() {
+    type Step = fn(&mut crate::app::App);
+    // What it is, a word it shows, whether it is a list, how to open and
+    // close it.
+    let openings: [(&str, &str, bool, Step, Step); 5] = [
+        (
+            "sheet",
+            "esc close",
+            true,
+            |app| {
+                app.panel = super::ActivePanel::settings(super::PermissionsSheet::new(
+                    capability_permission::Mode::Manual,
+                ));
+            },
+            |app| app.panel = super::ActivePanel::None,
+        ),
+        (
+            "palette",
+            "/model",
+            true,
+            |app| {
+                app.composer.input_buf = "/mo".to_string();
+                app.composer.cursor_pos = 3;
+            },
+            |app| {
+                app.composer.input_buf.clear();
+                app.composer.cursor_pos = 0;
+            },
+        ),
+        (
+            "picker",
+            "esc close",
+            true,
+            |app| {
+                app.composer.picker = agent::file_picker::Picker::listing(
+                    "",
+                    vec![agent::file_picker::FileEntry {
+                        rel_path: "src/main.rs".to_string(),
+                        name: "src/main.rs".to_string(),
+                        is_dir: false,
+                        len: 0,
+                    }],
+                );
+            },
+            |app| app.composer.picker = agent::file_picker::Picker::default(),
+        ),
+        (
+            "question",
+            "esc deny",
+            false,
+            |app| {
+                app.start_stream();
+                app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
+                    1,
+                    "bash",
+                    serde_json::json!({ "command": "cargo test" }),
+                ));
+            },
+            |app| app.turn.approval_prompt = None,
+        ),
+        (
+            "confirmation",
+            "esc keep",
+            false,
+            |app| {
+                app.confirmation = Some(crate::app::Confirmation {
+                    question: "Delete session 3fa2c1".to_string(),
+                    detail: String::new(),
+                    action: crate::app::question::Confirmed::DeleteSession("3fa2c1".to_string()),
+                });
+            },
+            |app| app.confirmation = None,
+        ),
     ];
-    for (what, shows, open) in openings {
+    let is_status = |status: &str| status.starts_with("  ‖ Manual   ") && status.ends_with("42%");
+    for (what, shows, is_list, open, close) in openings {
         for width in [120, 80, 50] {
             let mut app = status_app();
             open(&mut app);
             let buffer = live_area_buffer(&mut app, width);
-            let text = rows(&buffer).join("\n");
+            let all = rows(&buffer);
+            let text = all.join("\n");
             assert!(text.contains(shows), "{what} at {width}: {text}");
-            let status = status_row(&buffer);
+            // Nothing is under the box, whatever is open.
             assert!(
-                status.starts_with("  ‖ Manual   ") && status.ends_with("42%"),
+                all.last().is_some_and(|row| row.starts_with('╰')),
                 "{what} at {width}: {text}"
             );
-            // Whatever has the keyboard carries its own keys: the slot is
-            // empty.
-            assert!(!status.contains("keys"), "{what} at {width}: {text}");
+            let last = status_row(&buffer);
             let y = status_y(&buffer);
-            assert!(
-                row_at(&buffer, y - 1).starts_with('├'),
-                "{what} at {width}: {text}"
-            );
             assert!(
                 row_at(&buffer, y + 1).starts_with('╰'),
                 "{what} at {width}: {text}"
             );
-            if what == "sheet" {
-                // The box ends, and the sheet's own rows follow it: its
-                // hint row, then its bottom border, the last row.
-                let hints = row_at(&buffer, buffer.area.height - 2);
+            if is_list {
+                // The list is between the rule and the bottom border, in the
+                // status line's place.
+                assert!(!is_status(&last), "{what} at {width}: {text}");
                 assert!(
-                    inside(&hints).trim_end().ends_with(shows),
+                    all.iter().any(|row| row.starts_with('├')),
                     "{what} at {width}: {text}"
                 );
-                let border = row_at(&buffer, buffer.area.height - 1);
-                assert!(border.starts_with('╰'), "{what} at {width}: {text}");
+                assert!(
+                    !all.iter().any(|row| row.starts_with("│ ‖ Manual")),
+                    "{what} at {width}: {text}"
+                );
+                close(&mut app);
+                let buffer = live_area_buffer(&mut app, width);
+                assert!(
+                    is_status(&status_row(&buffer)),
+                    "{what} at {width}: {}",
+                    rows(&buffer).join("\n")
+                );
+            } else {
+                // A question is over the box, which keeps its status line:
+                // the question carries its own keys, so the slot is empty.
+                assert!(
+                    is_status(&last) && !last.contains("keys"),
+                    "{what} at {width}: {text}"
+                );
+                assert!(
+                    row_at(&buffer, y - 1).starts_with('├'),
+                    "{what} at {width}: {text}"
+                );
             }
         }
     }
 }
 
-/// On a terminal too short for the chrome, the open sheet gives up rows so
-/// the input box and its status line stay on screen: the status line is the
-/// last row inside the box, above the box's bottom border and the sheet.
+/// On a terminal too short for the chrome, the open sheet gives up rows (and
+/// the rule goes) so the input's text stays on screen: the box is the input
+/// row, the sheet's filter, a row and its keys, and the bottom border, with
+/// no status line and nothing under the box.
 #[test]
-fn a_short_terminal_keeps_the_status_line_in_the_box_above_a_sheet() {
+fn a_short_terminal_keeps_the_input_above_a_sheet_inside_the_box() {
     let mut app = status_app();
     app.panel = super::ActivePanel::settings(super::PermissionsSheet::new(
         capability_permission::Mode::Manual,
     ));
     let rows = draw_sized(80, 6, |frame, _| crate::tui::render(&mut app, frame));
-    let prompt = rows.iter().position(|row| row.starts_with("│ ❯")).unwrap();
-    let status = rows
-        .iter()
-        .position(|row| row.starts_with("│ ‖ Manual"))
-        .unwrap_or_else(|| panic!("{rows:#?}"));
-    assert!(prompt < status, "{rows:#?}");
-    assert!(rows[status + 1].starts_with('╰'), "{rows:#?}");
-    // The sheet opens under the box.
+    assert!(rows[0].starts_with('╭'), "{rows:#?}");
+    assert!(rows[1].starts_with("│ ❯"), "{rows:#?}");
+    assert!(rows[2].starts_with("│ filter"), "{rows:#?}");
+    assert!(rows[4].contains("esc close"), "{rows:#?}");
+    assert!(rows[5].starts_with('╰'), "{rows:#?}");
     assert!(
-        rows[status + 2..].iter().any(|row| row.starts_with('╭')),
+        !rows.iter().any(|row| row.contains("‖ Manual   ")),
+        "no status line while the sheet is open: {rows:#?}"
+    );
+    // The status line is back once the sheet closes.
+    app.panel = super::ActivePanel::None;
+    let rows = draw_sized(80, 6, |frame, _| crate::tui::render(&mut app, frame));
+    assert!(
+        rows.iter().any(|row| row.starts_with("│ ‖ Manual")),
         "{rows:#?}"
     );
 }
 
-/// One row short on a new session's input, the hint row gives up its row:
-/// the input box, its rule and its status line stay whole.
+/// A new session's input is the box and nothing else: its text, a rule and
+/// its status line, and the first key typed changes none of that. One row
+/// short, the rule gives up its row before the input or the status line.
 #[test]
-fn a_short_terminal_drops_the_hint_row_before_the_input_or_status_line() {
+fn a_new_sessions_chrome_is_the_box_and_a_short_terminal_drops_its_rule_first() {
     let mut app = status_app();
-    let full = draw_live_area(&mut app, 80);
-    assert!(
-        full.iter().any(|row| row.contains("shift+tab mode")),
-        "{full:#?}"
-    );
-    assert!(
-        !full
-            .iter()
-            .any(|row| row.starts_with("│ ‖ Manual") && row.contains("? keys")),
-        "the hint row draws `? keys`: {full:#?}"
-    );
+    let whole = |rows: &[String]| {
+        assert!(rows[0].starts_with('╭'), "{rows:#?}");
+        assert!(rows[1].starts_with("│ ❯"), "{rows:#?}");
+        assert!(rows[2].starts_with('├'), "{rows:#?}");
+        assert!(rows[3].starts_with("│ ‖ Manual"), "{rows:#?}");
+        assert!(rows[4].starts_with('╰'), "{rows:#?}");
+        assert_eq!(rows.len(), 5, "{rows:#?}");
+    };
+    let before = draw_live_area(&mut app, 120);
+    whole(&before);
+    set_input(&mut app, "h");
+    let after = draw_live_area(&mut app, 120);
+    whole(&after);
+
+    let mut app = status_app();
     let height = live_area_height(&mut app, 80) - 1;
     let rows = draw_sized(80, height, |frame, _| crate::tui::render(&mut app, frame));
-    assert!(
-        !rows.iter().any(|row| row.contains("shift+tab mode")),
-        "{rows:#?}"
-    );
-    let top = rows.iter().position(|row| row.starts_with('╭')).unwrap();
-    assert!(rows[top + 1].starts_with("│ ❯"), "{rows:#?}");
-    assert!(rows[top + 2].starts_with('├'), "{rows:#?}");
-    assert!(rows[top + 3].starts_with("│ ‖ Manual"), "{rows:#?}");
-    // With no row for the hint row, its `? keys` is the slot's.
-    assert!(rows[top + 3].contains("? keys  ◑ 42%"), "{rows:#?}");
-    assert!(rows[top + 4].starts_with('╰'), "{rows:#?}");
-    assert_eq!(top + 5, rows.len(), "{rows:#?}");
-}
-
-/// Once a key is typed, the hint row is gone for the session and the box is
-/// the whole of the input's chrome: its text, a rule, its status line.
-#[test]
-fn the_hint_row_goes_with_the_first_key_typed() {
-    let mut app = status_app();
-    let before = draw_live_area(&mut app, 120);
-    assert!(
-        before.iter().any(|row| row.contains("shift+tab mode")),
-        "{before:#?}"
-    );
-    press_char(&mut app, 'h');
-    let after = draw_live_area(&mut app, 120);
-    assert!(
-        !after.iter().any(|row| row.contains("shift+tab mode")),
-        "{after:#?}"
-    );
-    assert_eq!(
-        after.last().map(|row| row.chars().next()),
-        Some(Some('╰')),
-        "the box is the last row: {after:#?}"
-    );
-}
-
-fn press_char(app: &mut crate::app::App, ch: char) {
-    crate::events::keys::handle_key(
-        app,
-        crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char(ch)),
-    );
+    assert!(rows[0].starts_with('╭'), "{rows:#?}");
+    assert!(rows[1].starts_with("│ ❯"), "{rows:#?}");
+    assert!(rows[2].starts_with("│ ‖ Manual"), "{rows:#?}");
+    assert!(rows[2].contains("? keys  ◑ 42%"), "{rows:#?}");
+    assert!(rows[3].starts_with('╰'), "{rows:#?}");
+    assert_eq!(rows.len(), 4, "{rows:#?}");
 }
 
 /// The status line's mode is its glyph and its word, every cell of both in
@@ -1280,12 +1316,10 @@ fn the_light_crosses_the_word_and_stops_while_you_are_asked() {
     );
 }
 
-// ── the input box and its hint row (design spec §9.1, §9.2) ──
+// ── the input box (design spec §9.1) ──
 
 /// Put `text` in the input with the caret at its end, as typing it would.
 fn set_input(app: &mut crate::app::App, text: &str) {
-    // Typed text: a new session's hint row has gone (§9.2).
-    app.spend_hint_row();
     app.composer.input_buf = text.to_string();
     app.composer.cursor_pos = text.chars().count();
 }
@@ -1339,8 +1373,9 @@ fn position(x: u16, y: u16) -> ratatui::layout::Position {
 
 /// Empty and idle, in dark and light: a rounded box in `hint` (the input
 /// has the keyboard), the prompt in `accent`, the caret in the cell before
-/// the placeholder, then a rule and the status line inside the box, and under
-/// it a new session's hint row.
+/// the placeholder, then a rule and the status line inside the box, which
+/// is the last row; an open sheet takes the status line's place in it, and
+/// the box stays in `hint`.
 #[test]
 fn the_empty_input_is_a_rounded_box_with_its_placeholder() {
     for theme in [
@@ -1371,37 +1406,37 @@ fn the_empty_input_is_a_rounded_box_with_its_placeholder() {
                 assert_eq!(style_at(&buffer, x, top + 2).fg, Some(theme.hint), "{x}");
             }
             assert_eq!(status_y(&buffer), top + 3);
-            // The hint row draws `? keys`: the status line's slot is empty.
-            assert!(!status_row(&buffer).contains("keys"));
+            // The slot offers `? keys`, and nothing is under the box.
+            assert!(status_row(&buffer).ends_with("? keys  ◑ 42%"));
             assert_eq!(row_at(&buffer, top + 4), border(80, '╰', '╯'));
-            assert_eq!(
-                row_at(&buffer, top + 5),
-                "  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  shift+tab mode"
-            );
-            assert_eq!(top + 5, buffer.area.height - 1, "the hint row is last");
+            assert_eq!(top + 4, buffer.area.height - 1, "the box is the last row");
 
-            // A sheet takes the keyboard: the box, its rule included, goes
-            // to `line`, and the sheet carries its own keys row instead of
-            // the input's.
+            // A sheet takes the keyboard inside the box, in the status
+            // line's place: the box, its rule included, stays in `hint`, and
+            // the sheet carries its own keys row instead of the input's.
             app.panel = super::ActivePanel::settings(super::PermissionsSheet::new(
                 capability_permission::Mode::Manual,
             ));
             let (buffer, _) = live_area(&mut app, 80);
             let (top, rows) = input_box(&buffer);
             assert_eq!(rows[1], boxed("❯", 80));
-            assert_eq!(style_at(&buffer, 0, top).fg, Some(theme.line));
+            assert_eq!(row_at(&buffer, top + 2), border(80, '├', '┤'));
+            assert_eq!(style_at(&buffer, 0, top).fg, Some(theme.hint));
             for x in [0, 40, 79] {
-                assert_eq!(style_at(&buffer, x, top + 2).fg, Some(theme.line), "{x}");
+                assert_eq!(style_at(&buffer, x, top + 2).fg, Some(theme.hint), "{x}");
             }
             assert_eq!(style_at(&buffer, 2, top + 1).fg, Some(theme.hint));
-            assert!(!row_at(&buffer, top + 5).contains("shift+tab mode"));
+            assert!(!status_row(&buffer).contains("42%"), "no status line");
+            let bottom = buffer.area.height - 1;
+            assert_eq!(row_at(&buffer, bottom), border(80, '╰', '╯'));
+            assert_eq!(style_at(&buffer, 0, bottom).fg, Some(theme.hint));
         });
     }
 }
 
 /// Typing: the text in `text`, a known `/command` at the start in accent
 /// bold, an `@path` in `tag_path`, the caret after the last character, and
-/// no hint row under the box or slot on the status line: typing says nothing.
+/// nothing under the box and no slot on the status line: typing says nothing.
 #[test]
 fn typing_shows_a_known_command_and_an_at_path_in_their_colours() {
     let theme = crate::theme::theme();
@@ -1469,7 +1504,7 @@ fn a_multi_line_input_indents_its_continuation_rows() {
 }
 
 /// While a question is open the input is disabled: its own placeholder, the
-/// box in `line` and its text in `hint`, no caret, and no hint row of its
+/// box in `line` and its text in `hint`, no caret, and no keys of its
 /// own (the question's keys are above). Typed text stays, in `hint`.
 #[test]
 fn a_question_disables_the_input() {
@@ -1521,7 +1556,7 @@ fn a_message_sent_during_a_turn_is_queued_above_the_input() {
     set_input(&mut app, "also mention it in --help");
     let (buffer, _) = live_area(&mut app, 100);
     let (top, _) = input_box(&buffer);
-    assert_eq!(top + 4, buffer.area.height - 1, "no hint row under the box");
+    assert_eq!(top + 4, buffer.area.height - 1, "nothing under the box");
 
     // `enter` hands the text over; the run loop parks it while the turn runs.
     let crate::events::keys::KeyAction::Submit(text) =
