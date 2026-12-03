@@ -224,6 +224,37 @@ impl Screen {
         }
     }
 
+    /// Whether a list (a sheet, the palette, the file picker) is open
+    /// inside the input box, in the status line's place.
+    const fn lists(self) -> bool {
+        matches!(
+            self,
+            Screen::Palette
+                | Screen::Model
+                | Screen::ModelNoKey
+                | Screen::Providers
+                | Screen::Plugins
+                | Screen::Skills
+                | Screen::ProviderNew
+                | Screen::ProviderEdit
+                | Screen::ProviderSaving
+                | Screen::ProviderTesting
+                | Screen::ProviderReachable
+                | Screen::ProviderUnreachable
+                | Screen::ProviderEngine
+                | Screen::ProviderEngineUnset
+                | Screen::Settings
+                | Screen::Effort
+                | Screen::EffortUnknown
+                | Screen::Form
+                | Screen::Files
+                | Screen::LimitsDetected
+                | Screen::LimitsBelowTraining
+                | Screen::LimitsConfigured
+                | Screen::LimitsUnknown
+        )
+    }
+
     /// The golden text's file.
     fn golden(self) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -258,7 +289,6 @@ impl Screen {
                 ("❯", Fg(Accent)),
                 ("Ask Lulu anything", Fg(Hint)),
                 ("╭", Fg(Hint)),
-                ("ctrl+k", Bold(Text)),
                 ("‖ Manual", Fg(ModeManual)),
                 ("♙", Fg(Hint)),
                 ("Agents", Fg(Muted)),
@@ -353,8 +383,8 @@ impl Screen {
                 ("❯", Fg(Accent)),
             ],
             Screen::Palette => &[
-                // The palette has the moves: the input's border is `line`.
-                ("╭", Fg(Rule)),
+                // The palette is inside the input box, which keeps `hint`.
+                ("╭", Fg(Hint)),
                 ("/mo", Fg(Text)),
                 ("Commands", Bold(Text)),
                 ("›", Fg(Accent)),
@@ -363,7 +393,7 @@ impl Screen {
             ],
             Screen::Model => &[
                 // The sheet has the keyboard: the input's border is `line`.
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("Model", Fg(Accent)),
@@ -375,7 +405,7 @@ impl Screen {
                 ("in use", Fg(Muted)),
             ],
             Screen::ModelNoKey => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("Model", Fg(Accent)),
                 ("anthropic", Fg(Hint)),
@@ -385,7 +415,7 @@ impl Screen {
                 ("in use", Fg(Muted)),
             ],
             Screen::Providers => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("Providers", Fg(Accent)),
@@ -396,73 +426,73 @@ impl Screen {
                 ("Work OpenAI", Bg(Raised)),
             ],
             Screen::Plugins => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Plugins", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("redact-paths", Fg(Text)),
             ],
             Screen::Skills => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Skills", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("Folders", Bold(Hint)),
             ],
             Screen::ProviderNew => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("Providers", Fg(Hint)),
                 ("Permissions", Fg(Muted)),
             ],
             Screen::ProviderEdit => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("Delete this provider", Fg(Err)),
             ],
             Screen::ProviderSaving => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("saving…", Fg(Hint)),
                 ("Delete this provider", Fg(Err)),
             ],
             Screen::ProviderTesting => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("testing…", Fg(Hint)),
                 ("Delete this provider", Fg(Err)),
             ],
             Screen::ProviderReachable => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("reachable · 12 models", Fg(Hint)),
                 ("Delete this provider", Fg(Err)),
             ],
             Screen::ProviderUnreachable => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("401: the key was refused", Fg(Err)),
                 ("Delete this provider", Fg(Err)),
             ],
             Screen::ProviderEngine => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("●", Fg(Accent)),
                 ("○", Fg(Hint)),
             ],
             Screen::Settings => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Capabilities", Bold(Accent)),
                 ("Integrations", Fg(Muted)),
                 ("›", Fg(Accent)),
                 ("web fetch", Bg(Raised)),
                 ("filter", Fg(Hint)),
             ],
-            Screen::Effort => &[("╭", Fg(Rule)), ("Thinking", Fg(Hint))],
-            Screen::EffortUnknown => &[("╭", Fg(Rule)), ("Thinking", Fg(Hint))],
+            Screen::Effort => &[("╭", Fg(Hint)), ("Thinking", Fg(Hint))],
+            Screen::EffortUnknown => &[("╭", Fg(Hint)), ("Thinking", Fg(Hint))],
             Screen::Form => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("MCP server github", Bold(Text)),
                 ("45", Fg(Text)),
                 ("seconds", Fg(Hint)),
@@ -470,7 +500,7 @@ impl Screen {
                 ("enter", Bold(Text)),
             ],
             Screen::Files => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("@clients/cli/src/tu", Fg(TagPath)),
                 ("Files", Bold(Text)),
                 ("folder", Fg(Hint)),
@@ -504,7 +534,7 @@ impl Screen {
                 ("‖ Manual", Fg(ModeManual)),
             ],
             Screen::ProviderEngineUnset => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("Settings", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("Delete this provider", Fg(Err)),
@@ -515,7 +545,7 @@ impl Screen {
             | Screen::LimitsBelowTraining
             | Screen::LimitsConfigured
             | Screen::LimitsUnknown => &[
-                ("╭", Fg(Rule)),
+                ("╭", Fg(Hint)),
                 ("engine and limits", Bold(Text)),
                 ("read-only", Fg(Hint)),
             ],
@@ -840,16 +870,13 @@ fn providers_cfg() -> Config {
     cfg
 }
 
-/// A session on the mockups' model with `percent` of its context used, and
-/// something said in it: a new session's hint row (§9.2) has gone.
+/// A session on the mockups' model with `percent` of its context used.
 fn on_model(percent: usize) -> App {
-    let mut app = new_session(percent);
-    app.spend_hint_row();
-    app
+    new_session(percent)
 }
 
 /// A new session on the mockups' model with `percent` of its context used:
-/// nothing typed or sent yet, so its input has the hint row under it.
+/// nothing typed or sent yet.
 fn new_session(percent: usize) -> App {
     let mut app = status_app();
     app.turn.context_used_tokens = percent * 1_000;
@@ -918,8 +945,6 @@ fn after_a_turn(cfg: Config) -> App {
     app.turn.context_window_tokens = 100_000;
     app.turn.context_used_tokens = 47_000;
     app.conversation.transcript.pending_blocks = the_last_answer();
-    // A turn was sent: the hint row of a new session has gone (§9.2).
-    app.spend_hint_row();
     app
 }
 
@@ -1586,17 +1611,24 @@ fn no_key_is_drawn_twice_in_the_other_states() {
     }
 }
 
-/// Every screen has its status line: the last row inside the input box (with
-/// a sheet, the palette, the file picker or a question open too), or the last
-/// row drawn in the detail view, which has no box; and the cursor, when
-/// shown, is on screen.
+/// Every screen has its status line: the last row inside the input box, or,
+/// with a sheet, the palette or the file picker open, that list in its place
+/// (the box has no status line then, and its bottom border is the last row);
+/// or the last row drawn in the detail view, which has no box; and the
+/// cursor, when shown, is on screen.
 #[test]
-fn every_screen_has_its_status_line() {
+fn every_screen_has_its_status_line_or_its_list_in_the_box() {
     for screen in Screen::ALL {
         let (buffer, cursor) = screen.draw();
         let rows: Vec<String> = (0..buffer.area.height)
             .map(|y| row_at(&buffer, y))
             .collect();
+        let is_status = |row: &str| {
+            ["‖ Manual", "ϟ Auto", "» Bypass"]
+                .iter()
+                .any(|mode| row.starts_with(&format!("  {mode}   ")))
+                && row.contains('%')
+        };
         let last = match rows.iter().rposition(|row| row.starts_with("│ ❯")) {
             Some(prompt) => {
                 let bottom = rows[prompt..]
@@ -1612,14 +1644,30 @@ fn every_screen_has_its_status_line() {
                 .cloned()
                 .unwrap_or_default(),
         };
-        assert!(
-            ["‖ Manual", "ϟ Auto", "» Bypass"]
-                .iter()
-                .any(|mode| last.starts_with(&format!("  {mode}   "))),
-            "{}: {last}",
-            screen.as_str()
-        );
-        assert!(last.contains('%'), "{}: {last}", screen.as_str());
+        if screen.lists() {
+            // The list is under the box's rule, and the box's bottom border is
+            // the last row drawn.
+            assert!(
+                rows.iter().any(|row| row.starts_with('├')),
+                "{}: no rule: {rows:#?}",
+                screen.as_str()
+            );
+            assert!(
+                rows.iter()
+                    .rfind(|row| !row.is_empty())
+                    .is_some_and(|row| row.starts_with('╰')),
+                "{}: {rows:#?}",
+                screen.as_str()
+            );
+            assert!(
+                !rows.iter().any(|row| is_status(&blank_sides(row))),
+                "{}: no status line beside a list: {rows:#?}",
+                screen.as_str()
+            );
+            assert!(!last.trim().is_empty(), "{}: {rows:#?}", screen.as_str());
+        } else {
+            assert!(is_status(&last), "{}: {last}", screen.as_str());
+        }
         if let Some(cursor) = cursor {
             assert!(
                 buffer.area.contains(cursor),

@@ -778,8 +778,9 @@ fn draw_title(sheet: &Sheet) -> String {
     inside(&row_at(&buffer, 1))
 }
 
-/// In the live area the sheet sits under the input with the status line
-/// below it, and the terminal's cursor is in its filter, not the input.
+/// In the live area the sheet sits inside the input box, under its rule and
+/// in the status line's place, and the terminal's cursor is in its filter,
+/// not the input.
 #[test]
 fn an_open_sheet_holds_the_cursor_in_its_filter() {
     let mut app = status_app();
@@ -790,17 +791,24 @@ fn an_open_sheet_holds_the_cursor_in_its_filter() {
     let (y, _) = find(&buffer, "filter");
     assert_eq!(cursor, Some(position(9, y)));
     let text = rows(&buffer);
-    let top = text
+    let title = text
         .iter()
         .position(|row| row.contains("Settings   saved to ~/.lulu/config.yaml"))
-        .unwrap()
-        - 1;
-    assert_eq!(text[top], border(WIDTH, '╭', '╮'));
+        .unwrap();
+    assert_eq!(text[title - 1], border(WIDTH, '├', '┤'), "{text:#?}");
     assert!(
-        text[top - 1].starts_with('╰'),
-        "the input box above: {text:#?}"
+        text[title - 2].starts_with("│ ❯"),
+        "the input above: {text:#?}"
     );
-    assert!(status_row(&buffer).starts_with("  ‖ Manual"), "{text:#?}");
+    assert_eq!(
+        text.last().map(String::as_str),
+        Some(border(WIDTH, '╰', '╯').as_str()),
+        "the box's bottom border ends the sheet: {text:#?}"
+    );
+    assert!(
+        !text.iter().any(|row| row.contains("‖ Manual")),
+        "no status line while the sheet is open: {text:#?}"
+    );
 }
 
 /// A secret's field shows one `•` per character, the cursor after them; a

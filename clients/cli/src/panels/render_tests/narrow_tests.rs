@@ -67,15 +67,25 @@ impl Live {
         blank_sides(&self.rows[bottom.saturating_sub(1)])
     }
 
-    /// The open sheet's rows, its borders included: from the last box that
-    /// opens, under the input box, to the last row.
+    /// The open list's rows: the ones inside the input box under its rule,
+    /// in the status line's place, down to the one above its bottom border.
+    /// A terminal too short for the rule has given it up: the list then
+    /// follows the input's one row.
     fn sheet(&self) -> &[String] {
-        let top = self
+        let rule = self.rows.iter().rposition(|row| row.starts_with('├'));
+        let top = || {
+            self.rows
+                .iter()
+                .rposition(|row| row.starts_with('╭'))
+                .unwrap_or_else(|| panic!("no input box: {:#?}", self.rows))
+        };
+        let first = rule.map_or_else(|| top() + 2, |rule| rule + 1);
+        let bottom = self
             .rows
             .iter()
-            .rposition(|row| row.starts_with('╭'))
-            .unwrap_or_else(|| panic!("no sheet: {:#?}", self.rows));
-        &self.rows[top..]
+            .rposition(|row| row.starts_with('╰'))
+            .unwrap_or_else(|| panic!("no bottom border: {:#?}", self.rows));
+        &self.rows[first..bottom]
     }
 }
 
@@ -100,11 +110,11 @@ fn on_terminal(app: &mut crate::app::App, width: u16, height: u16) -> Live {
 
 /// Nothing is cut off: the live area fits the screen, its last row is the
 /// whole box and its status line inside it (the meter ending two cells
-/// before the edge), every box that opens closes, every box row reaches its right border, and the
-/// cursor, when shown, is on screen.
+/// before the edge), every box that opens closes, every box row reaches its
+/// right border, and the cursor, when shown, is on screen.
 fn assert_whole(live: &Live, width: u16, height: u16, what: &str) {
+    assert_fits(live, width, height, what);
     let rows = &live.rows;
-    assert!(rows.len() <= usize::from(height), "{what}: {rows:#?}");
     let status = live.status();
     assert!(
         status.starts_with("  ‖ Manual") && status.ends_with(METER),
@@ -115,12 +125,38 @@ fn assert_whole(live: &Live, width: u16, height: u16, what: &str) {
         usize::from(width) - 2,
         "{what}: {rows:#?}"
     );
+}
+
+/// [`assert_whole`] for a list open inside the box, in the status line's
+/// place: the box has no status line, its bottom border is the live area's
+/// last row, and the list has rows under the rule.
+fn assert_whole_list(live: &Live, width: u16, height: u16, what: &str) {
+    assert_fits(live, width, height, what);
+    let rows = &live.rows;
+    assert!(
+        !rows.iter().any(|row| row.contains("‖ Manual")),
+        "{what}: no status line while a list is open: {rows:#?}"
+    );
+    assert!(
+        rows.last().is_some_and(|row| row.starts_with('╰')),
+        "{what}: nothing under the box: {rows:#?}"
+    );
+    assert!(!live.sheet().is_empty(), "{what}: {rows:#?}");
+}
+
+/// What the two share: the live area fits the screen, every box that opens
+/// closes, every box row reaches its right border, and the cursor, when
+/// shown, is on screen.
+fn assert_fits(live: &Live, width: u16, height: u16, what: &str) {
+    let rows = &live.rows;
+    assert!(rows.len() <= usize::from(height), "{what}: {rows:#?}");
     let count = |corner: char| rows.iter().filter(|row| row.contains(corner)).count();
     assert_eq!(count('╭'), count('╰'), "{what}: {rows:#?}");
     for row in rows {
         let (opens, closes) = match row.trim_start().chars().next() {
             Some('╭') => ('╭', '╮'),
             Some('│') => ('│', '│'),
+            Some('├') => ('├', '┤'),
             Some('╰') => ('╰', '╯'),
             _ => continue,
         };
@@ -143,8 +179,6 @@ fn assert_whole(live: &Live, width: u16, height: u16, what: &str) {
 /// 14s in.
 fn working() -> crate::app::App {
     let mut app = status_app();
-    // A turn is going: a message was sent, so no new session's hint row.
-    app.spend_hint_row();
     app.start_stream();
     app.conversation.transcript.active_block = Some(TurnBlock::ToolCall {
         label: crate::registration::label_of(
@@ -180,9 +214,9 @@ fn step(name: &str, args: serde_json::Value, data: serde_json::Value, ms: u64) -
 }
 
 /// The main screen, idle and working, at each size: the input box whole with
-/// the cursor after its prompt, a new session's hint row keeping its first
-/// and last keys,
-/// the narrow mockup's running step and live line, the status line in the box.
+/// the cursor after its prompt and the status line in it (a new session's
+/// offering `? keys` where it fits), the box's bottom border the last row,
+/// the narrow mockup's running step and live line.
 #[test]
 fn the_main_screen_is_whole_at_each_size() {
     for (width, height) in SIZES {
@@ -191,10 +225,16 @@ fn the_main_screen_is_whole_at_each_size() {
         assert_whole(&live, width, height, "idle");
         assert!(live.cursor_row().starts_with("│ ❯"), "{:#?}", live.rows);
         assert_eq!(live.cursor.map(|cursor| cursor.x), Some(4));
-        let hints = &live.rows[live.rows.len() - 1];
+        let last = &live.rows[live.rows.len() - 1];
         assert!(
-            hints.starts_with("  / commands") && hints.ends_with("shift+tab mode"),
-            "{width}: {hints}"
+            last.starts_with('╰'),
+            "{width}: nothing under the box: {last}"
+        );
+        assert_eq!(
+            live.status().contains("? keys"),
+            width >= 80,
+            "{width}: {}",
+            live.status()
         );
 
         let mut app = working();
@@ -282,17 +322,18 @@ fn capabilities_app() -> crate::app::App {
     app
 }
 
-/// A sheet takes 60% of an 80×24 screen (14 rows) and scrolls its list; on
-/// the short 60×20 and 50×16 it takes the whole live area, all but the
-/// input box and the status line. At each size the tab row shows the active
-/// tab, the focused row and the keys are on screen, and the cursor is in the
-/// filter.
+/// A sheet takes 60% of an 80×24 screen (14 rows, 12 inside the input box)
+/// and scrolls its list; on the short 60×20 and 50×16 it takes the whole live
+/// area, all but the input box's own rows (its top border, its text and its
+/// bottom border: the rule is given up). At each size the tab row shows the
+/// active tab, the focused row and the keys are on screen, and the cursor is
+/// in the filter.
 #[test]
 fn a_sheet_takes_its_share_or_the_whole_live_area_of_a_short_terminal() {
-    for (width, height, sheet_rows) in [(80, 24, 14), (60, 20, 16), (50, 16, 12)] {
+    for (width, height, sheet_rows) in [(80, 24, 12), (60, 20, 17), (50, 16, 13)] {
         let mut app = capabilities_app();
         let live = on_terminal(&mut app, width, height);
-        assert_whole(&live, width, height, "sheet");
+        assert_whole_list(&live, width, height, "sheet");
         let sheet = live.sheet();
         assert_eq!(
             sheet.len(),
@@ -309,7 +350,7 @@ fn a_sheet_takes_its_share_or_the_whole_live_area_of_a_short_terminal() {
             sheet.iter().any(|row| row.starts_with("│  › io")),
             "{width}: {sheet:#?}"
         );
-        let hints = inside(&sheet[sheet.len() - 2]);
+        let hints = inside(&sheet[sheet.len() - 1]);
         assert!(
             hints.trim().starts_with("↑↓ move") && hints.trim().ends_with("esc close"),
             "{width}: {hints}"
@@ -333,20 +374,21 @@ fn a_sheet_takes_its_share_or_the_whole_live_area_of_a_short_terminal() {
 /// groups first, the one under the title last, then the rule.
 #[test]
 fn a_short_terminal_gives_up_the_blank_rows_and_the_rule_first() {
-    // (size, blank rows, the rule): 80×24 keeps the blank row under the
-    // title and the rule; 60×20, taking the whole live area, the blank rows
-    // around the tabs and the filter too; 50×16 none of them.
-    for (width, height, blanks, rule) in [(80, 24, 1, true), (60, 20, 3, true), (50, 16, 0, false)]
+    // (size, blank rows, the rule): the sizes leave the sheet 12, 14 and 10
+    // rows (the box's text, borders and no status line take the rest).
+    // 80×24 keeps the blank row under the
+    // title and the rule; 60×17, taking the whole live area, the blank rows
+    // around the tabs and the filter too; 50×13 none of them.
+    for (width, height, blanks, rule) in [(80, 24, 1, true), (60, 17, 3, true), (50, 13, 0, false)]
     {
         let mut app = capabilities_app();
         let live = on_terminal(&mut app, width, height);
-        assert_whole(&live, width, height, "sheet");
+        assert_whole_list(&live, width, height, "sheet");
         let inner: Vec<String> = live
             .sheet()
             .iter()
             .map(|row| inside(row).trim().to_string())
             .collect();
-        let inner = &inner[1..inner.len() - 1];
         let at = |text: &str| {
             inner
                 .iter()
@@ -390,7 +432,7 @@ fn a_narrow_tab_row_keeps_the_active_tab() {
         let mut app = status_app();
         app.panel = ActivePanel::settings(page);
         let live = on_terminal(&mut app, 50, 16);
-        assert_whole(&live, 50, 16, tab);
+        assert_whole_list(&live, 50, 16, tab);
         let sheet = live.sheet();
         let tabs = sheet
             .iter()
@@ -428,7 +470,7 @@ fn a_form_scrolls_with_the_field_and_the_cursor_on_screen() {
                 sheet.set_focus(&row.id);
             }
             let live = on_terminal(&mut app, width, height);
-            assert_whole(&live, width, height, &row.id);
+            assert_whole_list(&live, width, height, &row.id);
             let (_, focused) = live.find("│  › ");
             assert!(focused.contains(&row.label), "{width}: {:#?}", live.rows);
             scrolled |= rows
@@ -444,7 +486,7 @@ fn a_form_scrolls_with_the_field_and_the_cursor_on_screen() {
             );
             crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Char('7')));
             let live = on_terminal(&mut app, width, height);
-            assert_whole(&live, width, height, &row.id);
+            assert_whole_list(&live, width, height, &row.id);
             let line = live.cursor_row();
             assert!(
                 line.contains(&row.label),
@@ -459,7 +501,7 @@ fn a_form_scrolls_with_the_field_and_the_cursor_on_screen() {
                 row.id
             );
             let sheet = live.sheet();
-            let hints = inside(&sheet[sheet.len() - 2]).trim().to_string();
+            let hints = inside(&sheet[sheet.len() - 1]).trim().to_string();
             assert!(
                 hints.ends_with("ctrl+u clear the field"),
                 "{width}: {hints}"
@@ -504,7 +546,7 @@ fn the_provider_form_keeps_its_field_and_the_cursor_on_screen() {
                 sheet.set_focus(&row.id);
             }
             let live = on_terminal(&mut app, width, height);
-            assert_whole(&live, width, height, &row.id);
+            assert_whole_list(&live, width, height, &row.id);
             let (_, focused) = live.find("│  › ");
             assert!(focused.contains(&row.label), "{width}: {:#?}", live.rows);
             if !matches!(row.kind, RowKind::Value { .. }) {
@@ -517,7 +559,7 @@ fn the_provider_form_keeps_its_field_and_the_cursor_on_screen() {
             );
             crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Char('7')));
             let live = on_terminal(&mut app, width, height);
-            assert_whole(&live, width, height, &row.id);
+            assert_whole_list(&live, width, height, &row.id);
             let line = live.cursor_row();
             assert!(
                 line.contains(&row.label),
@@ -532,7 +574,7 @@ fn the_provider_form_keeps_its_field_and_the_cursor_on_screen() {
                 row.id
             );
             let sheet = live.sheet();
-            let hints = inside(&sheet[sheet.len() - 2]).trim().to_string();
+            let hints = inside(&sheet[sheet.len() - 1]).trim().to_string();
             // A secret's last hint is its `ctrl+r` toggle, which stays.
             let last = if row.secret {
                 "ctrl+r show"
@@ -549,7 +591,7 @@ fn the_provider_form_keeps_its_field_and_the_cursor_on_screen() {
 /// draft of several lines) an open sheet still shows its filter with the
 /// cursor, its focused row and its keys: the rest of the live area gives
 /// way. On the short 60×20 and 50×16 it takes the whole live area, all but
-/// the input box (one row, scrolled to its caret) and the status line, as
+/// the input box (one row, scrolled to its caret), as
 /// it does on an idle screen.
 #[test]
 fn a_crowded_short_terminal_keeps_the_sheet_usable() {
@@ -575,7 +617,7 @@ fn a_crowded_short_terminal_keeps_the_sheet_usable() {
             set_input(&mut app, draft);
             let live = on_terminal(&mut app, width, height);
             let at = format!("{what}, {width}×{height}");
-            assert_whole(&live, width, height, &at);
+            assert_whole_list(&live, width, height, &at);
             assert!(
                 live.cursor_row().starts_with("│ filter"),
                 "{at}: {:#?}",
@@ -587,7 +629,7 @@ fn a_crowded_short_terminal_keeps_the_sheet_usable() {
                 "{at}: {sheet:#?}"
             );
             assert!(
-                inside(&sheet[sheet.len() - 2])
+                inside(&sheet[sheet.len() - 1])
                     .trim()
                     .ends_with("esc close"),
                 "{at}: {sheet:#?}"
@@ -595,12 +637,12 @@ fn a_crowded_short_terminal_keeps_the_sheet_usable() {
             if height < 24 {
                 assert_eq!(
                     sheet.len(),
-                    usize::from(height) - 3 - 1,
+                    usize::from(height) - 3,
                     "{at}: {:#?}",
                     live.rows
                 );
                 assert!(!live.rows.iter().any(|row| row.contains("Reading")));
-                let input = live.rows.len() - 1 - sheet.len() - 3;
+                let input = live.rows.len() - 1 - sheet.len() - 2;
                 assert!(live.rows[input].starts_with('╭'), "{at}: {:#?}", live.rows);
                 let last = draft.lines().last().unwrap_or_default();
                 assert!(
@@ -680,7 +722,7 @@ fn a_sheet_asking_on_a_short_terminal_keeps_its_question() {
         .handle_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL));
     app.panel = ActivePanel::Session(sheet);
     let live = on_terminal(&mut app, 50, 10);
-    assert_whole(&live, 50, 10, "asking");
+    assert_whole_list(&live, 50, 10, "asking");
     live.find("⊘ Delete session 3fa2c1?");
     live.find("enter delete  ·  esc keep");
 }

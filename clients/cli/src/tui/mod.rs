@@ -1,7 +1,7 @@
 //! Top-level inline-viewport composition (design spec §7): layout chunks,
-//! active region, the live line, the input box with its rule and status row,
-//! a new session's hint row, and the open panel, palette or file picker
-//! under them.
+//! active region, the live line, and the input box with its rule and its
+//! status row, or the open panel, palette or file picker in that row's
+//! place.
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
@@ -119,20 +119,16 @@ pub(crate) enum Section {
     /// and in its border style: `├──┤`. 1 row; gives its row up with the
     /// blank rows.
     Rule,
-    /// The status row (§9.3), inside the input box under the rule: always
-    /// shown, whatever is open below the box.
+    /// The status row (§9.3), inside the input box under the rule; an open
+    /// sheet, palette or file picker takes its place.
     Status,
     /// The input box's bottom border.
     SepBot,
-    /// The input's hint row (§9.2): present only for a new session's empty
-    /// input, while it has the keyboard. A sheet, the file picker and a
-    /// question draw their own.
-    Hints,
-    /// Slash-command palette dropdown.
+    /// The `/` palette, inside the input box in the status row's place.
     Palette,
-    /// Overlay panel dropdown.
+    /// An open sheet, inside the input box in the status row's place.
     Panel,
-    /// File-picker dropdown.
+    /// The `@` file picker, inside the input box in the status row's place.
     FilePicker,
 }
 
@@ -146,7 +142,7 @@ impl Section {
         Section::AsideSep,
         Section::InputMargin,
     ];
-    /// The lists under the input: a sheet, the palette, the file picker.
+    /// The lists inside the input box: a sheet, the palette, the file picker.
     const LISTS: [Section; 3] = [Section::Panel, Section::Palette, Section::FilePicker];
 }
 
@@ -193,7 +189,7 @@ impl ChromeLayout {
     /// sheet, palette or file picker capped at its share of the screen gives
     /// up rows first, down to what it needs to be used (its filter, a row of
     /// its list, its keys); on a short screen it keeps all of them
-    /// (`Sheet::least_height_on`). Then the hint row, the blank rows, the
+    /// (`Sheet::least_height_on`). Then the blank rows, the
     /// queued messages, the aside card's answer rows and the live line, and
     /// the input's rows down to one (it scrolls to its caret), so on a short
     /// terminal the list takes the whole live area; then the list the rest.
@@ -204,7 +200,6 @@ impl ChromeLayout {
         let mut order: Vec<(Section, u16)> = Section::LISTS
             .map(|list| (list, self.least_of(list)))
             .to_vec();
-        order.push((Section::Hints, 0));
         order.extend(Section::BLANKS.map(|blank| (blank, 0)));
         order.push((Section::Rule, 0));
         order.extend([
@@ -363,21 +358,15 @@ pub(crate) fn compute_chrome(
                 && working_tail_sep == 0
                 && (active_rows > 0 || !app.conversation.last_pushed_was_blank)),
     );
-    // The input's hint row, only for a new session's empty input while it
-    // has the keyboard and no list is open under it: a sheet, the palette,
-    // the file picker and a question each carry their own keys row (§7).
-    let palette_h = palette_height(app);
-    let hints_h: u16 = u16::from(
-        app.hint_row_wanted()
-            && palette_h == 0
-            && crate::events::keys::keymap(app).context() == crate::keymap::Context::Input,
-    );
-    let panel_h = app.panel.height(app.screen_rows);
-    // The rule and the status row sit inside the input box (§7): an open
-    // palette, panel or file picker stacks below the box, never in the
-    // status row's place.
+    let panel_h = inside_box(app.panel.height(app.screen_rows));
+    let palette_h = inside_box(palette_height(app));
+    let fp_h = inside_box(fp_h);
+    // The rule and the status row sit inside the input box (§7). An open
+    // sheet, palette or file picker takes the status row's place, under the
+    // rule and inside the box: its top border is the rule, its bottom
+    // border the box's.
     let rule_h: u16 = 1;
-    let status_h: u16 = 1;
+    let status_h: u16 = u16::from(panel_h == 0 && palette_h == 0 && fp_h == 0);
 
     // The ordered section list — the single source of truth. Listed in
     // top-to-bottom order; zero-height sections are skipped so the list
@@ -387,7 +376,7 @@ pub(crate) fn compute_chrome(
     //
     //   active_sep + active + working_sep + working + working_tail_sep
     //   + question + aside_sep + aside + queue + input_margin + border + input
-    //   + rule + status + border + hints + palette + panel + filepicker
+    //   + rule + (status | palette + panel + filepicker) + border + hints
     let candidates = [
         (Section::ActiveSep, active_sep),
         (Section::Active, active_rows),
@@ -405,18 +394,23 @@ pub(crate) fn compute_chrome(
         (Section::Input, input_h),
         (Section::Rule, rule_h),
         (Section::Status, status_h),
-        (Section::SepBot, 1),
-        (Section::Hints, hints_h),
         (Section::Palette, palette_h),
         (Section::Panel, panel_h),
         (Section::FilePicker, fp_h),
+        (Section::SepBot, 1),
     ];
     let sections: Vec<(Section, u16)> = candidates.into_iter().filter(|(_, h)| *h > 0).collect();
     let total = sections.iter().map(|(_, h)| *h).sum();
     let least = vec![
-        (Section::Panel, app.panel.least_height(app.screen_rows)),
-        (Section::Palette, palette_least_height(app)),
-        (Section::FilePicker, file_picker_least_height(app)),
+        (
+            Section::Panel,
+            inside_box(app.panel.least_height(app.screen_rows)),
+        ),
+        (Section::Palette, inside_box(palette_least_height(app))),
+        (
+            Section::FilePicker,
+            inside_box(file_picker_least_height(app)),
+        ),
         (Section::Question, question::least_height(app)),
         (Section::Shell, shell::least_height(app)),
         (Section::Aside, aside::least_height(app)),
@@ -426,6 +420,25 @@ pub(crate) fn compute_chrome(
         least,
         total,
     }
+}
+
+/// The rows a list (a sheet, the palette, the file picker) of `height` rows
+/// takes inside the input box: its own top and bottom borders are the box's
+/// rule and bottom border, so it gives those two up; 0 while it is closed.
+fn inside_box(height: u16) -> u16 {
+    height.saturating_sub(2)
+}
+
+/// The rect a list draws into for its `area` inside the input box: one row
+/// more above and below, where its borders fall on the box's rule and bottom
+/// border, which the box draws over them.
+fn with_borders(area: Rect) -> Rect {
+    Rect::new(
+        area.x,
+        area.y.saturating_sub(1),
+        area.width,
+        area.height + 2,
+    )
 }
 
 pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame) {
@@ -453,10 +466,10 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     let layout = compute_chrome(app, input_lines.len() as u16, active_rows, aside_rows);
 
     // Chrome layout: active region above; the input box (its top border,
-    // text rows, a rule, the status row and the bottom border); a new
-    // session's hint row; then the open dropdown (palette/panel/file picker),
-    // if any. When a dropdown opens, the chrome grows DOWNWARD: the input box
-    // stays put, the dropdown extends below.
+    // text rows, a rule, the status row or the open palette, panel or file
+    // picker in its place, and the bottom border). When a list opens, the
+    // chrome grows DOWNWARD: the input's text stays put, the box extends
+    // below.
     //
     // Both the constraint vec and the back-mapping are derived from the one
     // ordered `layout.sections` list, so a section can never be reserved a
@@ -571,6 +584,22 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     // the palette, the file picker and the open sheet each ask `focus`.
     let focus = focus::Focus::of(app);
     let look = input::InputLook::of(app);
+
+    // ── an open list, in the status row's place (§7) ────────────────────────
+    // Drawn first, one row taller above and below: its own borders fall on
+    // the box's rule and bottom border, which the box then draws over, so
+    // the list reads as part of the one box.
+    if let Some(a) = palette_area {
+        render_palette(app, frame, with_borders(a), focus == focus::Focus::List);
+    }
+    if let Some(a) = panel_area {
+        app.panel
+            .render(frame, with_borders(a), focus == focus::Focus::Sheet);
+    }
+    if let Some(a) = fp_area {
+        render_file_picker(app, frame, with_borders(a), focus == focus::Focus::List);
+    }
+
     let box_area = Rect::new(
         area.x,
         sep_top_area.y,
@@ -596,6 +625,17 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         // from spilling onto the rule and the status row below.
         let visible = text_area.height.max(1);
         let scroll = cur_row.saturating_sub(visible - 1);
+        // On a short screen the rule gives up its row and a list's top
+        // border would fall on the text's last row: the text clears it.
+        frame.render_widget(
+            Clear,
+            Rect::new(
+                input_area.x + 1,
+                input_area.y,
+                input_area.width.saturating_sub(2),
+                input_area.height,
+            ),
+        );
         frame.render_widget(Paragraph::new(input_lines).scroll((scroll, 0)), text_area);
         // Place the real terminal cursor only while typing lands in the
         // input (a list under it may have the moves). An open panel parks the
@@ -614,31 +654,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         frame.render_widget(Paragraph::new(rule_row(a.width)).style(look.border()), a);
     }
     if let Some(a) = status_area {
-        // The hint row is under the box only when the layout gave it a row.
-        let hint_row = area_of(Section::Hints).is_some_and(|hints| hints.height > 0);
-        render_status_bar(app, frame, a, hint_row);
-    }
-
-    // ── the input's hint row (§9.2), in the content column ──────────────────
-    if let Some(a) = area_of(Section::Hints) {
-        let row = content_column(a);
-        let hints = crate::events::keys::keymap(app).hint_line(row.width as usize);
-        frame.render_widget(Paragraph::new(hints), row);
-    }
-
-    // ── slash command palette (dropdown below input) ──────────────────────────
-    if let Some(a) = palette_area {
-        render_palette(app, frame, a, focus == focus::Focus::List);
-    }
-
-    // ── panel dropdown (below input, in place of palette when open) ──────────
-    if let Some(a) = panel_area {
-        app.panel.render(frame, a, focus == focus::Focus::Sheet);
-    }
-
-    // ── file picker (under input/palette/panel) ──────────────────────────────
-    if let Some(a) = fp_area {
-        render_file_picker(app, frame, a, focus == focus::Focus::List);
+        render_status_bar(app, frame, a);
     }
 }
 
@@ -782,17 +798,6 @@ fn working_line(
         None => spans.extend(activity),
     }
     crate::ui_text::fit_line_to_width(Line::from(spans), width)
-}
-
-/// `area` less the gutter on each side: the content column (§7).
-fn content_column(area: Rect) -> Rect {
-    let gutter = GUTTER.len() as u16;
-    Rect::new(
-        area.x + gutter,
-        area.y,
-        area.width.saturating_sub(2 * gutter),
-        area.height,
-    )
 }
 
 /// Render the queued-message stack: `↳ <text>` per parked entry, its words

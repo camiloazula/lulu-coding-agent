@@ -342,54 +342,28 @@ pub(super) fn states_blocks() -> Vec<TurnBlock> {
     ]
 }
 
-/// After a turn stopped before finishing, the empty input's hint row leads
-/// with the problem's `enter` key, as its keys row in the transcript does.
+/// The status line's slot offers `ctrl+o expand` once there is a step to
+/// open, in place of `? keys`, and not before: with no step the key is
+/// unbound, so the slot does not show it (§9.2).
 #[test]
-fn the_input_row_offers_the_problems_enter_key() {
+fn the_status_slot_offers_ctrl_o_expand_once_there_is_a_step() {
     let mut app = status_app();
-    app.turn.redo = Some(crate::keymap::Redo::Resume);
-    let rows = draw_live_area(&mut app, WIDTH);
-    assert!(
-        rows.iter()
-            .any(|row| row.starts_with("  enter resume  ·  / commands")),
-        "{rows:#?}"
-    );
-    app.turn.redo = Some(crate::keymap::Redo::TryAgain);
-    let rows = draw_live_area(&mut app, WIDTH);
-    assert!(
-        rows.iter()
-            .any(|row| row.starts_with("  enter try again  ·  / commands")),
-        "{rows:#?}"
-    );
-}
-
-/// The input's hint row offers `ctrl+o expand` once there is a step to
-/// open, right after `ctrl+k everything`, and not before: with no step the
-/// key is unbound, so the row does not show it (§9.2).
-#[test]
-fn the_input_row_offers_ctrl_o_expand_once_there_is_a_step() {
-    let mut app = status_app();
-    let hint_row = |app: &mut crate::app::App| {
-        draw_live_area(app, 120)
-            .into_iter()
-            .find(|row| row.starts_with("  / commands"))
-            .unwrap_or_else(|| panic!("no hint row"))
+    let slot = |app: &mut crate::app::App| {
+        let buffer = live_area_buffer(app, 120);
+        let status = status_row(&buffer);
+        assert!(status.ends_with("◑ 42%"), "{status}");
+        status
     };
-    let row = hint_row(&mut app);
-    assert_eq!(
-        row.trim_end(),
-        "  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  shift+tab mode"
-    );
+    let status = slot(&mut app);
+    assert!(status.ends_with("? keys  ◑ 42%"), "{status}");
+    assert!(!status.contains("ctrl+o"), "{status}");
     app.conversation
         .transcript
         .pending_blocks
         .push(crate::app::detail::tests::run("cargo test", 3));
-    let row = hint_row(&mut app);
-    assert_eq!(
-        row.trim_end(),
-        "  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  \
-         ctrl+o expand  ·  shift+tab mode"
-    );
+    let status = slot(&mut app);
+    assert!(status.ends_with("ctrl+o expand  ◑ 42%"), "{status}");
+    assert!(!status.contains("? keys"), "{status}");
 }
 
 /// Assistant text streams into the live area (§9.8): the block being written

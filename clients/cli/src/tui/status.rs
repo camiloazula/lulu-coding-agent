@@ -71,13 +71,11 @@ fn context_percent(app: &App) -> u32 {
 }
 
 /// Draw the status row in `status_area`: the content column, two cells in
-/// from each side, as the input's text and the hint row sit. `hint_row` is
-/// whether the hint row is drawn under the box this frame (§9.2).
+/// from each side, as the input's text sits.
 pub(crate) fn render_status_bar(
     app: &App,
     frame: &mut crate::runtime::terminal::Frame,
     status_area: Rect,
-    hint_row: bool,
 ) {
     let inner = Rect::new(
         status_area.x + BOX_SIDE,
@@ -85,7 +83,7 @@ pub(crate) fn render_status_bar(
         status_area.width.saturating_sub(2 * BOX_SIDE),
         1,
     );
-    let (left, right) = status_content(app, status_area.width as usize, hint_row);
+    let (left, right) = status_content(app, status_area.width as usize);
     let right_width = (crate::ui_text::line_width(&right) as u16).min(inner.width);
     let left_width = (crate::ui_text::line_width(&left) as u16).min(inner.width - right_width);
     frame.render_widget(
@@ -187,8 +185,6 @@ const MIN_METER_CELLS: usize = 4;
 /// The two halves of the status row for a terminal `width` cells wide: the
 /// facts on the left and, on the right, the hint slot and the meter. Both fit
 /// the content column (`width` less the input box's side on each side).
-/// `hint_row` is whether the hint row is drawn under the box this frame: the
-/// slot leaves out the keys it draws.
 ///
 /// The facts give up in the order of [`Kept::steps`]; while one of those fits
 /// whole, the halves are at least [`FACT_GAP`] apart. When none does, the row
@@ -206,18 +202,11 @@ const MIN_METER_CELLS: usize = 4;
 ///   they never touch;
 /// - a provider that does not work keeps its `!`, after the cut model and
 ///   never straight after the mode: where no model fits, there is no mark.
-fn status_content(app: &App, width: usize, hint_row: bool) -> (Line<'static>, Line<'static>) {
+fn status_content(app: &App, width: usize) -> (Line<'static>, Line<'static>) {
     let inner = width.saturating_sub(2 * usize::from(BOX_SIDE));
     let armed = armed_notice(app);
     let keymap = crate::events::keys::keymap(app);
-    // A hint row drawn under the box has its keys: the slot offers none of
-    // them. One the layout gave no row (a short screen) draws nothing.
-    let on_hint_row = if hint_row && keymap.context() == crate::keymap::Context::Input {
-        keymap.hint_bindings(inner)
-    } else {
-        Vec::new()
-    };
-    let slot = keymap.slot(armed, app.turn.is_streaming, &on_hint_row);
+    let slot = keymap.slot(armed, app.turn.is_streaming);
     let meter = context_usage_spans(app);
     let right_of = |kept: Kept| {
         let mut spans = Vec::new();
@@ -390,12 +379,6 @@ mod tests {
     use super::*;
     use crate::keymap::Action;
 
-    /// The status row as the layout draws it: a new session's hint row has its
-    /// row.
-    fn status_content(app: &App, width: usize) -> (Line<'static>, Line<'static>) {
-        super::status_content(app, width, app.hint_row_wanted())
-    }
-
     /// A config whose `openai` and `anthropic` providers send to a local
     /// address, so neither needs a key and none is marked faulty.
     fn working_config() -> agent::Config {
@@ -420,15 +403,11 @@ mod tests {
         )
     }
 
-    /// A session in use: something was typed, so there is no hint row.
     fn test_app(model: Option<agent::ModelRef>) -> App {
-        let mut app = new_session(model);
-        app.spend_hint_row();
-        app
+        new_session(model)
     }
 
-    /// A new session: nothing typed or sent, so the hint row is under the
-    /// input.
+    /// A new session: nothing typed or sent.
     fn new_session(model: Option<agent::ModelRef>) -> App {
         App::new(
             model,
@@ -785,17 +764,11 @@ mod tests {
         assert_eq!(right(&app, 120), "○ 0%", "a question has its keys");
     }
 
-    /// A new session's hint row draws `? keys`, so the slot offers nothing;
-    /// once a key is typed the row is gone and the slot is back.
+    /// A new session's empty input offers `? keys` in the slot, as any
+    /// other's does: there is no hint row under the box.
     #[test]
-    fn a_new_sessions_hint_row_has_the_slot_offer_nothing_it_draws() {
-        let mut app = new_session(Some("openai:gpt".parse().unwrap()));
-        assert!(app.hint_row_wanted());
-        assert_eq!(right(&app, 120), "○ 0%");
-        app.insert_char('x');
-        app.composer.input_buf.clear();
-        app.composer.cursor_pos = 0;
-        assert!(!app.hint_row_wanted());
+    fn a_new_sessions_slot_offers_the_keys_sheet() {
+        let app = new_session(Some("openai:gpt".parse().unwrap()));
         assert_eq!(right(&app, 120), "? keys  ○ 0%");
     }
 
@@ -1047,16 +1020,6 @@ mod tests {
         for width in [22, 19, 16] {
             assert_eq!(text(&status_content(&app, width).0), "ϟ Auto", "{width}");
         }
-    }
-
-    /// The slot leaves out the hint row's keys only while the hint row is
-    /// drawn: on a screen too short for it, the slot offers `? keys`.
-    #[test]
-    fn the_slot_offers_what_a_hint_row_without_a_row_cannot_draw() {
-        let app = new_session(Some("openai:gpt".parse().unwrap()));
-        let right_of = |drawn: bool| text(&super::status_content(&app, 120, drawn).1);
-        assert_eq!(right_of(true), "○ 0%", "the hint row says `? keys`");
-        assert_eq!(right_of(false), "? keys  ○ 0%", "no row for the hint row");
     }
 
     /// Each mode is its own glyph and its word, both in its own token:

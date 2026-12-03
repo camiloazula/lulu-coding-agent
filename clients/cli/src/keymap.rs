@@ -453,8 +453,8 @@ const INTERRUPT: Binding = Binding::new(&[Key::ctrl('c')], Action::Interrupt);
 /// `ctrl+k`, the palette, from the input (§6.1, §9.13) and the file picker
 /// it opens over.
 const PALETTE: Binding = Binding::new(const { &[Key::ctrl('k')] }, Action::Palette);
-/// `ctrl+o expand`, the detail view of the last step (§6.1, §9.15): on the
-/// input's hint row while there is a step to open, an app key of the file
+/// `ctrl+o expand`, the detail view of the last step (§6.1, §9.15): in the
+/// status row's slot while there is a step to open, an app key of the file
 /// picker. A diff's fold row names it (§9.7) and `/expand` shows it
 /// (§10).
 pub(crate) const DETAIL: Binding = Binding::new(const { &[Key::ctrl('o')] }, Action::Detail);
@@ -480,7 +480,7 @@ pub(crate) struct InputState {
     pub(crate) running: bool,
     /// The input holds no text and no attachment.
     pub(crate) empty: bool,
-    /// The slash-command list is open under the input.
+    /// The slash-command list is open inside the input box.
     pub(crate) commands_open: bool,
     /// There is prompt history to walk.
     pub(crate) history: bool,
@@ -840,15 +840,6 @@ impl Keymap {
         hint_line(&self.bindings, width)
     }
 
-    /// The bindings a hint row `width` cells wide draws (the row keeps its
-    /// ends when it is too narrow), for [`Self::slot`] to leave out.
-    pub(crate) fn hint_bindings(&self, width: usize) -> Vec<Binding> {
-        hint_visible(&self.bindings, width)
-            .into_iter()
-            .map(|at| self.bindings[at])
-            .collect()
-    }
-
     /// What the status row's one hint slot says now (§9.3): at most one key,
     /// read from this keymap and never one drawn twice on the screen. The
     /// first of
@@ -860,17 +851,11 @@ impl Keymap {
     ///    one the live line shows it; a card over the input binds `esc` to
     ///    its own keys row);
     /// 4. `ctrl+o expand`, while there is a step to open;
-    /// 5. `? keys`, on an empty input;
+    /// 5. `? keys`, on an empty input.
     ///
-    /// leaving out any key `on_hint_row`, the ones a new session's hint row
-    /// draws now. Under typed text it shows `ctrl+o expand` with a step to
-    /// open, `esc stop` while a `!cmd` runs between turns, and else nothing.
-    pub(crate) fn slot(
-        &self,
-        armed: Option<Armed>,
-        running: bool,
-        on_hint_row: &[Binding],
-    ) -> Option<Slot> {
+    /// Under typed text it shows `ctrl+o expand` with a step to open,
+    /// `esc stop` while a `!cmd` runs between turns, and else nothing.
+    pub(crate) fn slot(&self, armed: Option<Armed>, running: bool) -> Option<Slot> {
         if let Some(armed) = armed {
             return Some(Slot::Armed(armed));
         }
@@ -890,7 +875,7 @@ impl Keymap {
                     .into_iter()
                     .filter_map(|action| self.binding(action)),
             )
-            .find(|binding| !on_hint_row.contains(binding))
+            .next()
             .map(Slot::Key)
     }
 }
