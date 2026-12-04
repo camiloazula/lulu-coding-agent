@@ -8,6 +8,7 @@
 //! follows them while the tab is at its end; the result takes over when the
 //! command ends.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -16,7 +17,8 @@ use agent::present;
 use agent::turn::detail::{self, Content, Tone};
 use agent::turn::diff::Extent;
 use agent::turn::{Block, ToolStatus};
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::{h_flex, v_flex, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, point, px, AnyElement, App, Context, HighlightStyle, InteractiveElement as _,
@@ -65,6 +67,16 @@ pub(super) fn tab(
         .and_then(|(turn, key)| ws.step_facts(turn, &key));
     let place = shown.map_or_else(String::new, |(turn, key)| ws.place_of(&key, Some(turn)));
     let width = ws.pane_room(window);
+    let upper = facts.map(|facts| {
+        super::page::fact_sections(ws, &facts.word, &facts.facts, width, t, window, cx)
+    });
+    let upper = upper.and_then(|parts| {
+        super::sections::upper(
+            parts,
+            super::page::upper_most(window),
+            &ws.pane.upper_scroll,
+        )
+    });
     let Workspace {
         transcript,
         pane,
@@ -104,9 +116,7 @@ pub(super) fn tab(
         .flex_1()
         .min_h_0()
         .child(head(block, &place, running, tick, t))
-        .children(facts.map(|facts| {
-            super::page::facts_block(facts.kind, &facts.word, &facts.facts, width, t, window, cx)
-        }))
+        .children(upper)
         .child(body)
         .children(lower)
         .into_any_element()
@@ -115,7 +125,7 @@ pub(super) fn tab(
 /// The content of what the tab shows (`pane.drawn`): a diff through the
 /// transcript's diff block, else its lines in their tones, the search's
 /// matches marked in either, in a scrolled box.
-pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &App) -> AnyElement {
+pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
     let Some(drawn) = pane.drawn.as_ref() else {
         return div().into_any_element();
     };
@@ -155,23 +165,71 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &App) -> AnyElement {
             .child(render_diff("pane-diff", &shown, t, &mono, |_, _, _| {}))
             .into_any_element()
     } else {
-        let rows = lines.iter().enumerate().map(|(ix, row)| {
-            let marks = marks_in(&row.text, ix, &found, current, query_len, t);
-            let colour = match row.tone {
-                Tone::Text | Tone::Strong => t.text,
-                Tone::Muted => t.muted,
-                Tone::Hint => t.hint,
-                Tone::Err => t.err,
-            };
-            div()
-                .id(("pane-row", ix))
-                .test_support()
-                .aria_label(row.text.clone())
-                .min_h(px(row_height(t.size)))
-                .text_color(colour)
-                .when(row.tone == Tone::Strong, Type::strong)
-                .child(StyledText::new(row.text.clone()).with_highlights(marks))
+        let folds = drawn.folds.clone();
+        // The folds open: those the reader opened, and those a match of the
+        // search is in, so a match is never hidden.
+        let open: HashSet<usize> = folds.as_ref().map_or_else(HashSet::new, |read| {
+            read.folds
+                .iter()
+                .enumerate()
+                .filter(|(_, fold)| {
+                    pane.sections.tools.contains(&lines[fold.head].text)
+                        || found
+                            .iter()
+                            .any(|(row, _)| *row == fold.head || fold.body.contains(row))
+                })
+                .map(|(at, _)| at)
+                .collect()
         });
+        let mut rows = Vec::with_capacity(lines.len());
+        for (ix, row) in lines.iter().enumerate() {
+            let marks = marks_in(&row.text, ix, &found, current, query_len, t);
+            let fold = folds
+                .as_ref()
+                .and_then(|read| read.fold_of(ix).map(|at| (at, read.folds[at].clone())));
+            let group = folds
+                .as_ref()
+                .and_then(|read| read.groups.iter().find(|group| group.row == ix).cloned());
+            rows.push(match (fold, group) {
+                // A row of a folded tool: kept as an empty row, so a row's
+                // place among the rows is still its number.
+                (Some((at, fold)), _) if fold.body.contains(&ix) && !open.contains(&at) => div()
+                    .id(("pane-row", ix))
+                    .h(px(0.))
+                    .overflow_hidden()
+                    .into_any_element(),
+                (Some((at, fold)), _) if fold.head == ix => {
+                    fold_head(ix, row, marks, open.contains(&at), &fold.summary, t, cx)
+                }
+                (_, Some(group)) => {
+                    let names: Vec<String> = folds.as_ref().map_or_else(Vec::new, |read| {
+                        read.folds[group.folds.clone()]
+                            .iter()
+                            .map(|fold| lines[fold.head].text.clone())
+                            .collect()
+                    });
+                    let all_open = group.folds.clone().all(|at| open.contains(&at));
+                    group_head(ix, row, names, all_open, t, cx)
+                }
+                _ => {
+                    let colour = match row.tone {
+                        Tone::Text | Tone::Strong => t.text,
+                        Tone::Muted => t.muted,
+                        Tone::Hint => t.hint,
+                        Tone::Err => t.err,
+                    };
+                    div()
+                        .id(("pane-row", ix))
+                        .test_support()
+                        .aria_label(row.text.clone())
+                        .min_h(px(row_height(t.size)))
+                        .text_color(colour)
+                        .when(row.tone == Tone::Strong, Type::strong)
+                        .child(StyledText::new(row.text.clone()).with_highlights(marks))
+                        .into_any_element()
+                }
+            });
+        }
         v_flex()
             .id("pane-content")
             .test_support()
@@ -179,26 +237,190 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &App) -> AnyElement {
             .into_any_element()
     };
 
+    let holds = !lines.is_empty();
+    let (raised, muted, text) = (t.raised, t.muted, t.text);
     div()
         .flex_1()
         .min_h_0()
         .px(px(space::L))
         .py(px(space::L))
         .child(
+            // The box holds still: the content scrolls inside it, under a
+            // scrollbar that shows it does, and its copy button stays in
+            // the corner.
             div()
-                .id("pane-body")
-                .test_support()
+                .relative()
                 .size_full()
-                .overflow_y_scroll()
-                .track_scroll(&pane.scroll)
-                .code(Slot::Ui, t, mono)
+                .overflow_hidden()
                 .bg(t.bg)
                 .border_1()
                 .border_color(t.line)
                 .rounded(px(4.))
-                .px(px(12.))
-                .py(px(10.))
-                .child(content),
+                .child(
+                    div()
+                        .id("pane-body")
+                        .test_support()
+                        .size_full()
+                        .overflow_y_scroll()
+                        .track_scroll(&pane.scroll)
+                        .code(Slot::Ui, t, mono)
+                        .pl(px(12.))
+                        .pr(px(12. + COPY_ROOM))
+                        .py(px(10.))
+                        .child(content),
+                )
+                .when(holds, |frame| {
+                    frame.child(
+                        div()
+                            .id("pane-content-copy")
+                            .test_support()
+                            .aria_label("Copy the content")
+                            .absolute()
+                            .top(px(space::XS + 2.))
+                            .right(px(space::S + 4.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(COPY_BUTTON))
+                            .rounded(px(4.))
+                            .bg(t.bg)
+                            .border_1()
+                            .border_color(t.line)
+                            .text_color(muted)
+                            .cursor_pointer()
+                            .hover(move |button| button.bg(raised).text_color(text))
+                            .tooltip(|window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new("Copy the content")
+                                    .build(window, cx)
+                            })
+                            .on_click(cx.listener(|ws, _, _, cx| ws.copy_step(cx)))
+                            .child(
+                                gpui_kit::component::Icon::new(icons::Chrome::Copy.shape())
+                                    .with_size(px(13.)),
+                            ),
+                    )
+                })
+                .vertical_scrollbar(&pane.scroll),
+        )
+        .into_any_element()
+}
+
+/// The content's copy button, square, in its box's top right corner.
+const COPY_BUTTON: f32 = 24.;
+/// The room the content keeps clear at its right for the copy button and
+/// the scrollbar.
+const COPY_ROOM: f32 = 20.;
+
+/// The row that heads a fold (a tool's name, `pane-row-N`): its chevron, its
+/// name in its marks, and while folded what it holds in a line (the first
+/// line of its description); a press opens it or folds it, and the pane
+/// keeps that for the tool on the next Prompt node.
+fn fold_head(
+    ix: usize,
+    row: &detail::Row,
+    marks: Vec<(Range<usize>, HighlightStyle)>,
+    open: bool,
+    summary: &str,
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let name = row.text.clone();
+    let raised = t.raised;
+    h_flex()
+        .id(("pane-row", ix))
+        .test_support()
+        .aria_label(row.text.clone())
+        .aria_expanded(open)
+        .min_w_0()
+        .min_h(px(row_height(t.size)))
+        .gap(px(space::S))
+        .items_center()
+        .mx(px(-space::XS))
+        .px(px(space::XS))
+        .rounded(px(4.))
+        .cursor_pointer()
+        .hover(move |row| row.bg(raised))
+        .on_click(cx.listener(move |ws, _, _, cx| {
+            if !ws.pane.sections.tools.remove(&name) {
+                ws.pane.sections.tools.insert(name.clone());
+            }
+            cx.notify();
+        }))
+        .child(if open {
+            Glyph::Unfolded.element(t)
+        } else {
+            Glyph::Folded.element(t)
+        })
+        .child(
+            div()
+                .flex_none()
+                .text_color(t.text)
+                .strong()
+                .child(StyledText::new(row.text.clone()).with_highlights(marks)),
+        )
+        .when(!open && !summary.is_empty(), |head| {
+            head.child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(t.muted)
+                    .child(SharedString::from(summary.to_string())),
+            )
+        })
+        .into_any_element()
+}
+
+/// The row that heads a group of folds (a server's tools, `pane-row-N`):
+/// its words in `muted`, and at its end `Expand all`, or `Fold all` once
+/// every one of them is open.
+fn group_head(
+    ix: usize,
+    row: &detail::Row,
+    names: Vec<String>,
+    all_open: bool,
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let raised = t.raised;
+    let words = if all_open { "Fold all" } else { "Expand all" };
+    h_flex()
+        .id(("pane-row", ix))
+        .test_support()
+        .aria_label(row.text.clone())
+        .min_h(px(row_height(t.size)))
+        .items_center()
+        .when(ix > 0, |head| head.mt(px(space::S)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_color(t.muted)
+                .strong()
+                .child(row.text.clone()),
+        )
+        .child(
+            div()
+                .id(("pane-fold-all", ix))
+                .test_support()
+                .aria_label(words)
+                .flex_none()
+                .px(px(space::XS))
+                .rounded(px(4.))
+                .cursor_pointer()
+                .text_color(t.accent)
+                .hover(move |button| button.bg(raised))
+                .on_click(cx.listener(move |ws, _, _, cx| {
+                    for name in &names {
+                        if all_open {
+                            ws.pane.sections.tools.remove(name);
+                        } else {
+                            ws.pane.sections.tools.insert(name.clone());
+                        }
+                    }
+                    cx.notify();
+                }))
+                .child(words),
         )
         .into_any_element()
 }
@@ -287,6 +509,7 @@ fn refresh(
         lines: Rc::new(kept_lines(content.lines(), not_kept)),
         diff,
         tab: None,
+        folds: None,
     });
     true
 }

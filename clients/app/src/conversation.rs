@@ -359,6 +359,12 @@ impl Conversation {
         self.transcript.request_text(turn, n)
     }
 
+    /// What request `n` of turn `turn` (from 0) thought, whole.
+    #[must_use]
+    pub fn request_thought(&self, turn: usize, n: u32) -> Option<String> {
+        self.transcript.request_thought(turn, n)
+    }
+
     /// The message that began turn `turn` (from 0), whole.
     #[must_use]
     pub fn message_of(&self, turn: usize) -> Option<String> {

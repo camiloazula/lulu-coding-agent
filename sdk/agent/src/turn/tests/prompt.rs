@@ -566,3 +566,59 @@ fn a_schema_change_is_its_tools_section_alone() {
         .collect();
     assert_eq!(titles, ["Tool read"]);
 }
+
+/// The Tools view of a request offered MCP tools besides the built-in
+/// ones: each server's tools under a heading that names it and counts them,
+/// the built-in ones under `Built in`; each tool a fold whose head is its
+/// name, its summary the first line of its description, its body its
+/// description, its schema and a blank row.
+#[test]
+fn the_tools_view_folds_each_tool_under_its_server() {
+    const MIXED: &[(&str, &str)] = &[
+        ("read", "Read a UTF-8 text file\nWhole or a range."),
+        ("mcp__lulu-chrome__chrome_click", "Click an element"),
+        ("mcp__lulu-chrome__chrome_fill", "Fill a field"),
+    ];
+    let mut held = Held::new();
+    turn_of(&mut held, 0, vec![sent(SYSTEM, MIXED, "2026-11-06", "r")]);
+    let first = prompt_ids(&held, 0)[0];
+    let tools = held
+        .t
+        .prompt_page(0, first, PageTab::Tools)
+        .expect("a page");
+    let text = |at: usize| tools.rows[at].text.as_str();
+    assert_eq!(tools.groups.len(), 2, "{:#?}", tools.rows);
+    assert_eq!(text(tools.groups[0].row), "Built in · 1 tool");
+    assert_eq!(text(tools.groups[1].row), "lulu-chrome · 2 tools");
+    assert_eq!(tools.groups[1].folds, 1..3);
+    assert_eq!(tools.folds.len(), 3);
+    let read = &tools.folds[0];
+    assert_eq!(text(read.head), "read");
+    assert_eq!(tools.rows[read.head].tone, Tone::Strong);
+    assert_eq!(read.summary, "Read a UTF-8 text file");
+    assert_eq!(text(read.body.start), "Read a UTF-8 text file");
+    assert_eq!(text(read.body.end - 1), "", "a blank row ends it");
+    assert_eq!(
+        read.body.end, tools.groups[1].row,
+        "the next group after it"
+    );
+    assert_eq!(text(tools.folds[2].head), "mcp__lulu-chrome__chrome_fill");
+    assert_eq!(tools.fold_of(read.body.start + 1), Some(0));
+    assert_eq!(tools.fold_of(tools.groups[1].row), None);
+}
+
+/// Tools that are all built in have no heading: the view starts with the
+/// first tool's name.
+#[test]
+fn built_in_tools_alone_have_no_heading() {
+    let mut held = Held::new();
+    turn_of(&mut held, 0, vec![sent(SYSTEM, TOOLS, "2026-11-06", "r")]);
+    let first = prompt_ids(&held, 0)[0];
+    let tools = held
+        .t
+        .prompt_page(0, first, PageTab::Tools)
+        .expect("a page");
+    assert!(tools.groups.is_empty());
+    assert_eq!(tools.rows[0].text, "read");
+    assert_eq!(tools.folds.len(), 2);
+}

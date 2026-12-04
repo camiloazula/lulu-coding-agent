@@ -22,12 +22,14 @@ use agent::turn::trace::{
     Fact, FactTone, NodeKind, Outcome, PageRead, PageTab, SentWith, Share, TraceTurn, Track,
 };
 use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, relative, AnyElement, App, Context, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, Window,
 };
 
+use super::sections::{self, Section};
 use super::{Drawn, StepKey};
 use crate::icons::Kind;
 use crate::theme::{highlight_theme, space, text_width, Colour, Slot, Tokens, Type as _};
@@ -111,7 +113,6 @@ fn tab_of(tabs: &[PageTab], chosen: PageTab) -> Option<PageTab> {
 
 /// What the facts block over a step says: its type and its facts.
 pub(super) struct StepFacts {
-    pub kind: Kind,
     pub word: String,
     pub facts: Vec<Fact>,
 }
@@ -185,7 +186,6 @@ impl Workspace {
         let node = read.node_of_step(&step)?;
         let offset = self.conversation.clock().offset();
         Some(StepFacts {
-            kind: Kind::of(&node.kind),
             word: read.words(node).word,
             facts: read.facts(node, offset),
         })
@@ -241,11 +241,14 @@ impl Workspace {
                     }
                     NodeKind::Request(facts) => {
                         sent = transcript.sent_with(*turn, facts.n);
-                        if sent.is_some() {
-                            tabs = &PageTab::REQUEST;
-                            tab = tab_of(tabs, self.pane.request_tab);
-                        }
-                        if tab == Some(PageTab::Sent) {
+                        tabs = PageTab::request(read.thought_in(*id), sent.is_some());
+                        tab = tab_of(tabs, self.pane.request_tab);
+                        if tab == Some(PageTab::Thinking) {
+                            (
+                                self.conversation.request_thought(*turn, facts.n),
+                                Vec::new(),
+                            )
+                        } else if tab == Some(PageTab::Sent) {
                             read_view = kept_read(
                                 &mut self.pane.page_read,
                                 key,
@@ -315,7 +318,7 @@ impl Workspace {
 
 /// One fact (number `at` of its block): its name in `hint` in a column
 /// `name_w` wide, its value in its tone, its box never under `least` wide.
-fn fact(fact: &Fact, at: usize, name_w: f32, least: f32, t: &Tokens) -> AnyElement {
+fn fact(fact: &Fact, at: usize, name_w: f32, least: f32, one_line: bool, t: &Tokens) -> AnyElement {
     let colour = match fact.tone {
         FactTone::Plain => t.text,
         FactTone::Quiet => t.hint,
@@ -344,13 +347,14 @@ fn fact(fact: &Fact, at: usize, name_w: f32, least: f32, t: &Tokens) -> AnyEleme
                 .flex_1()
                 .min_w(px(least))
                 .text_color(colour)
+                .when(one_line, |value| value.min_w_0().truncate())
                 .child(SharedString::from(fact.value.clone())),
         )
         .into_any_element()
 }
 
 /// The facts as a caption sets them: one under the other, the names in a
-/// column.
+/// column, each value on one line cut with `…` (a list says how many).
 pub(in crate::views) fn fact_rows(facts: &[Fact], t: &Tokens) -> AnyElement {
     let name_w = names_width(t);
     v_flex()
@@ -360,7 +364,7 @@ pub(in crate::views) fn fact_rows(facts: &[Fact], t: &Tokens) -> AnyElement {
             facts
                 .iter()
                 .enumerate()
-                .map(|(at, one)| fact(one, at, name_w, 0., t)),
+                .map(|(at, one)| div().min_w_0().child(fact(one, at, name_w, 0., true, t))),
         )
         .into_any_element()
 }
@@ -450,11 +454,60 @@ impl FactsLayout {
     }
 }
 
-/// The facts block over a step or a page (`pane-facts`) in a pane `width`
-/// wide: the type's tile and word, then the facts, two to a row where they
-/// fit whole, so the step under it keeps its room ([`FactsLayout`]).
-pub(super) fn facts_block(
-    kind: Kind,
+/// The sections over a step or a page (`sections`): its Details, the facts
+/// two to a row where they fit whole ([`facts_block`]), then a section for
+/// each fact that is a long list, which the details leave out.
+pub(super) fn fact_sections(
+    ws: &Workspace,
+    word: &str,
+    facts: &[Fact],
+    width: f32,
+    t: &Tokens,
+    window: &Window,
+    cx: &mut Context<Workspace>,
+) -> Vec<AnyElement> {
+    let (lists, short): (Vec<&Fact>, Vec<&Fact>) =
+        facts.iter().partition(|fact| !fact.items.is_empty());
+    let short: Vec<Fact> = short.into_iter().cloned().collect();
+    let mut out = Vec::new();
+    if !short.is_empty() {
+        let copy = sections::facts_text(&short);
+        let block = facts_block(word, &short, width, t, window, cx);
+        out.push(sections::section(
+            ws,
+            sections::Head {
+                section: Section::Details,
+                title: present::DETAILS,
+                summary: None,
+                copy,
+            },
+            move || block,
+            t,
+            cx,
+        ));
+    }
+    for fact in lists {
+        let body = sections::list(ws, fact, t, cx);
+        out.push(sections::section(
+            ws,
+            sections::Head {
+                section: Section::List(fact.name),
+                title: fact.name,
+                summary: Some(sections::list_summary(fact)),
+                copy: fact.items.join("\n"),
+            },
+            move || body,
+            t,
+            cx,
+        ));
+    }
+    out
+}
+
+/// The facts of a step or a page (`pane-facts`) in a pane `width` wide,
+/// two to a row where they fit whole, so the step under it keeps its room
+/// ([`FactsLayout`]); its section names it.
+fn facts_block(
     word: &str,
     facts: &[Fact],
     width: f32,
@@ -479,12 +532,8 @@ pub(super) fn facts_block(
                 .join(present::FACT_SEPARATOR),
         ))
         .flex_none()
-        .gap(px(space::S))
         .px(px(space::L))
-        .py(px(space::M))
-        .border_b_1()
-        .border_color(t.line)
-        .child(kind_word(kind, word, t))
+        .pb(px(space::M))
         .child(
             div()
                 .flex()
@@ -506,6 +555,7 @@ pub(super) fn facts_block(
                         at,
                         layout.name_w,
                         (least - layout.name_w - 2. * FACT_GAP).max(0.),
+                        false,
                         t,
                     ))
                 })),
@@ -533,11 +583,8 @@ fn shares(shares: &[Share], t: &Tokens) -> AnyElement {
         .flex_none()
         .gap(px(space::XS))
         .px(px(space::L))
-        .py(px(space::M))
-        .border_b_1()
-        .border_color(t.line)
+        .pb(px(space::M))
         .slot(Slot::Meta, t)
-        .child(div().text_color(t.muted).strong().child(present::TIME_WENT))
         .children(shares.iter().map(|share| {
             let filled = f32::from(share.percent) / 100.;
             h_flex()
@@ -590,6 +637,11 @@ fn head(page: &PageView, place: &str, t: &Tokens) -> AnyElement {
         .border_b_1()
         .border_color(t.line)
         .slot(Slot::Ui, t)
+        .child(crate::views::trace::tile(
+            page.kind,
+            space::compact(t.size),
+            t,
+        ))
         .child(
             div()
                 .flex_none()
@@ -762,11 +814,8 @@ fn sent_part(sent: &SentWith, t: &Tokens, cx: &mut Context<Workspace>) -> AnyEle
         .flex_none()
         .gap(px(space::XS))
         .px(px(space::L))
-        .py(px(space::M))
-        .border_b_1()
-        .border_color(t.line)
+        .pb(px(space::M))
         .slot(Slot::Meta, t)
-        .child(div().text_color(t.muted).strong().child(present::SENT_WITH))
         .children(sent.pieces.iter().enumerate().map(|(at, piece)| {
             let row = h_flex()
                 .id(("pane-sent-piece", at))
@@ -830,7 +879,21 @@ fn sent_part(sent: &SentWith, t: &Tokens, cx: &mut Context<Workspace>) -> AnyEle
                             FactTone::Quiet => t.hint,
                             _ => t.text,
                         })
-                        .child(SharedString::from(fact.value.clone())),
+                        // A long list a row an item, all of it: what a
+                        // request was sent at its end is a few blocks.
+                        .child(if fact.items.is_empty() {
+                            div()
+                                .child(SharedString::from(fact.value.clone()))
+                                .into_any_element()
+                        } else {
+                            v_flex()
+                                .children(
+                                    fact.items
+                                        .iter()
+                                        .map(|item| SharedString::from(item.clone())),
+                                )
+                                .into_any_element()
+                        }),
                 )
         }))
         .into_any_element()
@@ -887,14 +950,57 @@ pub(super) fn tab(
             lines: Rc::new(lines),
             diff,
             tab: page.tab,
+            folds: page.read.clone().filter(|read| !read.folds.is_empty()),
         });
     }
     let place = ws.place_of(key, Some(page.turn));
     let head = head(&page, &place, t);
     let width = ws.pane_room(window);
-    let facts = facts_block(page.kind, &page.word, &page.facts, width, t, window, cx);
-    let shared = (!page.shares.is_empty()).then(|| shares(&page.shares, t));
-    let sent = page.sent.as_ref().map(|sent| sent_part(sent, t, cx));
+    let mut parts = fact_sections(ws, &page.word, &page.facts, width, t, window, cx);
+    if !page.shares.is_empty() {
+        let copy = page
+            .shares
+            .iter()
+            .map(|share| format!("{}: {}", share.name(), share.words()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let body = shares(&page.shares, t);
+        parts.push(sections::section(
+            ws,
+            sections::Head {
+                section: Section::Shares,
+                title: present::TIME_WENT,
+                summary: None,
+                copy,
+            },
+            move || body,
+            t,
+            cx,
+        ));
+    }
+    if let Some(sent) = page.sent.as_ref() {
+        let copy = sent
+            .pieces
+            .iter()
+            .map(|piece| format!("{}: {}", piece.name, piece.words))
+            .chain(std::iter::once(sections::facts_text(&sent.facts)))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let body = sent_part(sent, t, cx);
+        parts.push(sections::section(
+            ws,
+            sections::Head {
+                section: Section::Sent,
+                title: present::SENT_WITH,
+                summary: None,
+                copy,
+            },
+            move || body,
+            t,
+            cx,
+        ));
+    }
+    let upper = sections::upper(parts, upper_most(window), &ws.pane.upper_scroll);
     let views = page.tab.map(|shown| views_bar(page.tabs, shown, t, cx));
     let held = if page.text.is_some() || page.read.is_some() {
         Some(super::steps::content(&mut ws.pane, t, cx))
@@ -910,13 +1016,17 @@ pub(super) fn tab(
         .flex_1()
         .min_h_0()
         .child(head)
-        .child(facts)
-        .children(shared)
-        .children(sent)
+        .children(upper)
         .children(views)
         .children(held)
         .children(lower)
         .into_any_element()
+}
+
+/// The most the sections over what a step or a page holds take: half the
+/// window's height, so what it holds keeps the other half.
+pub(super) fn upper_most(window: &Window) -> f32 {
+    f32::from(window.viewport_size().height) / 2.
 }
 
 #[cfg(test)]
@@ -928,6 +1038,7 @@ mod tests {
             name,
             value: value.to_string(),
             tone: FactTone::Plain,
+            items: Vec::new(),
         }
     }
 

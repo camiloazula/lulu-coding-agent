@@ -52,7 +52,7 @@ use image::RgbaImage;
 /// Settings › Skills at its Folders (`app-skills`, `app-skills-crowded`, §10):
 /// folders on and off, two the user added, and the same in a crowd of long
 /// paths.
-pub(crate) const BOARDS: [&str; 85] = [
+pub(crate) const BOARDS: [&str; 86] = [
     "app-empty",
     "app-workspace-menu",
     "app-working",
@@ -128,6 +128,7 @@ pub(crate) const BOARDS: [&str; 85] = [
     "app-trace-prompt-tools",
     "app-trace-nudge",
     "app-trace-settings",
+    "app-trace-tools-added",
     "app-trace-shed",
     "app-trace-recorded",
     "app-chat-recorded",

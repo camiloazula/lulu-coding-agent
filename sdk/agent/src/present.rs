@@ -243,6 +243,9 @@ pub const NOT_REPORTED: &str = "not reported";
 /// A fact a saved session does not keep (a saved turn's time).
 pub const NOT_KEPT: &str = "not kept";
 
+/// Over the facts of a step or a page of the trace, its section's title.
+pub const DETAILS: &str = "Details";
+
 /// Over the bars of where a turn's time went (`TraceTurn::shares`).
 pub const TIME_WENT: &str = "Where the time went";
 

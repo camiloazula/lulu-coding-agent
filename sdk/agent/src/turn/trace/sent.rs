@@ -367,16 +367,21 @@ impl PromptFacts {
             (&self.changed, "Changed"),
         ] {
             if !names.is_empty() {
-                facts.push(Fact::new(name, names.join(", ")));
+                facts.push(Fact::list(name, names, "tool", "tools"));
             }
         }
         facts.push(if self.blocks.is_empty() {
             Fact::new("Context", "none").toned(FactTone::Quiet)
         } else {
-            Fact::new("Context", self.blocks.join(", "))
+            Fact::list("Context", &self.blocks, "block", "blocks")
         });
         if !self.blocks_changed.is_empty() {
-            facts.push(Fact::new("Context changed", self.blocks_changed.join(", ")));
+            facts.push(Fact::list(
+                "Context changed",
+                &self.blocks_changed,
+                "block",
+                "blocks",
+            ));
         }
         facts.push(Fact::new("Reasoning", self.reasoning.clone()));
         facts.push(Fact::new(
@@ -636,29 +641,11 @@ impl Transcript {
                 Some(text) => text_rows(text, Tone::Text),
                 None => vec![row(present::SENT_NOT_KEPT, Tone::Hint)],
             }),
-            PageTab::Tools => {
-                let mut rows = Vec::new();
-                for tool in refs.tools.iter() {
-                    if !rows.is_empty() {
-                        rows.push(row("", Tone::Text));
-                    }
-                    rows.push(row(tool.name.to_string(), Tone::Strong));
-                    match store.tool(tool.version) {
-                        Some(kept) => {
-                            rows.extend(text_rows(&kept.description, Tone::Text));
-                            let schema =
-                                serde_json::to_string_pretty(&kept.parameters).unwrap_or_default();
-                            rows.extend(text_rows(&schema, Tone::Muted));
-                        }
-                        None => rows.push(row(present::SENT_NOT_KEPT, Tone::Hint)),
-                    }
-                }
-                PageRead::rows(rows)
-            }
+            PageTab::Tools => tools_read(store, &refs.tools),
             PageTab::Context => {
                 PageRead::rows(blocks_rows(store, &refs.blocks, present::NOTHING_IN_SYSTEM))
             }
-            PageTab::Reply | PageTab::Sent => return None,
+            PageTab::Reply | PageTab::Thinking | PageTab::Sent => return None,
         })
     }
 
@@ -805,7 +792,7 @@ impl Transcript {
         facts.push(if tail.is_empty() {
             Fact::new("At its end", "nothing").toned(FactTone::Quiet)
         } else {
-            Fact::new("At its end", tail.join(", "))
+            Fact::list("At its end", &tail, "block", "blocks")
         });
         Some(SentWith { pieces, facts })
     }
@@ -854,6 +841,65 @@ fn tokens_in(bytes: usize) -> String {
 }
 
 /// `text` a row a line, in `tone`.
+/// A Prompt node's Tools view: each tool its name, then its description
+/// and its schema laid out (and a blank row) folded under it; the tools of
+/// one MCP server under a heading that names it and counts them, the
+/// built-in ones first under `Built in` when any server's are offered.
+fn tools_read(store: &SentStore, tools: &[ToolRef]) -> PageRead {
+    let names: Vec<String> = tools.iter().map(|tool| tool.name.to_string()).collect();
+    let groups = super::list_groups(&names);
+    let headed = groups.len() > 1 || groups.iter().any(|group| !group.prefix.is_empty());
+    let mut read = PageRead::rows(Vec::new());
+    for group in &groups {
+        let first = read.folds.len();
+        let heading = headed.then(|| {
+            read.rows.push(row(
+                format!(
+                    "{}{}{}",
+                    group.label().unwrap_or_else(|| BUILT_IN.to_string()),
+                    present::FACT_SEPARATOR,
+                    present::count_of(group.rests.len(), "tool", "tools")
+                ),
+                Tone::Muted,
+            ));
+            read.rows.len() - 1
+        });
+        for rest in &group.rests {
+            let name = format!("{}{rest}", group.prefix);
+            let Some(tool) = tools.iter().find(|tool| *tool.name == *name) else {
+                continue;
+            };
+            let head = read.rows.len();
+            read.rows.push(row(name, Tone::Strong));
+            let summary = if let Some(kept) = store.tool(tool.version) {
+                read.rows.extend(text_rows(&kept.description, Tone::Text));
+                let schema = serde_json::to_string_pretty(&kept.parameters).unwrap_or_default();
+                read.rows.extend(text_rows(&schema, Tone::Muted));
+                crate::first_line(&kept.description).to_string()
+            } else {
+                read.rows.push(row(present::SENT_NOT_KEPT, Tone::Hint));
+                present::SENT_NOT_KEPT.to_string()
+            };
+            read.rows.push(row("", Tone::Text));
+            read.folds.push(RowFold {
+                head,
+                body: head + 1..read.rows.len(),
+                summary,
+            });
+        }
+        if let Some(row) = heading {
+            read.groups.push(RowGroup {
+                row,
+                folds: first..read.folds.len(),
+            });
+        }
+    }
+    read
+}
+
+/// The heading of the tools no MCP server offers.
+const BUILT_IN: &str = "Built in";
+
 fn text_rows(text: &str, tone: Tone) -> Vec<Row> {
     text.split('\n').map(|line| row(line, tone)).collect()
 }
@@ -901,6 +947,8 @@ pub enum PageTab {
     Context,
     /// A request: its reply (its text, or the calls it made).
     Reply,
+    /// A request: what it thought, whole.
+    Thinking,
     /// A request: the blocks added at its end, by who added them.
     Sent,
 }
@@ -908,8 +956,22 @@ pub enum PageTab {
 impl PageTab {
     /// A Prompt node's views, in order.
     pub const PROMPT: [Self; 4] = [Self::Diff, Self::SystemPrompt, Self::Tools, Self::Context];
-    /// A request's views, in order.
-    pub const REQUEST: [Self; 2] = [Self::Reply, Self::Sent];
+    /// A request's views, in order, when it thought and says what it was
+    /// sent.
+    pub const REQUEST: [Self; 3] = [Self::Reply, Self::Thinking, Self::Sent];
+
+    /// A request's views: Reply, then Thinking when it `thought` (with
+    /// words), then Context for this request when it says what it was
+    /// `sent`; none when Reply would be alone.
+    #[must_use]
+    pub const fn request(thought: bool, sent: bool) -> &'static [Self] {
+        match (thought, sent) {
+            (true, true) => &Self::REQUEST,
+            (true, false) => &[Self::Reply, Self::Thinking],
+            (false, true) => &[Self::Reply, Self::Sent],
+            (false, false) => &[],
+        }
+    }
 
     /// The view's name on its tab.
     #[must_use]
@@ -920,6 +982,7 @@ impl PageTab {
             Self::Tools => "Tools",
             Self::Context => "Context",
             Self::Reply => "Reply",
+            Self::Thinking => "Thinking",
             Self::Sent => "Context for this request",
         }
     }
@@ -987,10 +1050,33 @@ impl DiffSection {
 
 /// A view of a page, read: its rows as search and copy read them, and its
 /// diff when it is one (its rows are then the diff's, section by section).
+/// A Tools view also says how its rows fold: a tool a fold, under the
+/// heading of its server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageRead {
     pub rows: Vec<Row>,
     pub diff: Vec<DiffSection>,
+    pub folds: Vec<RowFold>,
+    pub groups: Vec<RowGroup>,
+}
+
+/// Rows that fold under the row that heads them (a tool under its name):
+/// folded, the head alone is drawn, with `summary` beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowFold {
+    pub head: usize,
+    /// The rows it hides, right after its head.
+    pub body: std::ops::Range<usize>,
+    /// What the head says while folded: the first line of its description.
+    pub summary: String,
+}
+
+/// A row that heads a group of folds (the tools of one server): `folds`
+/// are their indices in [`PageRead::folds`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowGroup {
+    pub row: usize,
+    pub folds: std::ops::Range<usize>,
 }
 
 impl PageRead {
@@ -998,6 +1084,8 @@ impl PageRead {
         Self {
             rows,
             diff: Vec::new(),
+            folds: Vec::new(),
+            groups: Vec::new(),
         }
     }
 
@@ -1005,7 +1093,17 @@ impl PageRead {
         Self {
             rows: sections.iter().flat_map(DiffSection::rows).collect(),
             diff: sections,
+            folds: Vec::new(),
+            groups: Vec::new(),
         }
+    }
+
+    /// The fold whose head or body holds `row`, by its index.
+    #[must_use]
+    pub fn fold_of(&self, row: usize) -> Option<usize> {
+        self.folds
+            .iter()
+            .position(|fold| fold.head == row || fold.body.contains(&row))
     }
 }
 

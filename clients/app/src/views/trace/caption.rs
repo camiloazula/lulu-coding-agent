@@ -26,6 +26,9 @@ use crate::views::Workspace;
 
 /// The caption's corners.
 const RADIUS: f32 = 8.;
+/// The most lines a caption's title takes, cut with `…` past them: a
+/// caption tells whether to open a node, the pane holds the rest.
+const TITLE_LINES: usize = 2;
 
 /// The look of a caption's card, the plane's and the turn rail's: on
 /// `surface` in a `hint` border, 8 px round, its shadow under it, 12 px of
@@ -53,7 +56,7 @@ fn estimate(caption: &Caption, m: &Metrics, t: &Tokens) -> f32 {
     let across = (m.caption_w - 2. * space::M).max(1.);
     let letters = (across / (0.55 * Slot::Ui.size_at(size))).max(1.);
     let title = caption.title.chars().count().max(1) as f32;
-    let lines = (title / letters).ceil();
+    let lines = (title / letters).ceil().min(TITLE_LINES as f32);
     2. * space::M
         + space::compact(size)
         + 2. * space::S
@@ -137,6 +140,7 @@ pub(super) fn caption(
             div()
                 .slot(Slot::Ui, t)
                 .text_color(t.text)
+                .line_clamp(TITLE_LINES)
                 .child(SharedString::from(said.title.clone())),
         )
         .child(fact_rows(&said.facts, t))

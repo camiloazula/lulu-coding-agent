@@ -186,14 +186,14 @@ fn one_call_sits_on_the_spine_between_its_request_and_the_next() {
     assert_eq!((read.began_ms, read.elapsed_ms), (1_000, 100));
     assert_eq!(read.status, NodeStatus::Done);
     assert_eq!(read.request, Some(1), "the reply that made it");
-    assert_eq!(read.cell, spine(4), "under the thought");
+    assert_eq!(read.cell, spine(3), "right under its request");
     assert_eq!(read.step, Some(StepRef::Call(CallRef::new(0, "c1"))));
     assert_eq!(
         second.cell,
-        spine(5),
+        spine(4),
         "sent as the first was: no Prompt node"
     );
-    assert_eq!(end.cell, spine(6));
+    assert_eq!(end.cell, spine(5));
 
     // Usage and first token land on the request they belong to.
     let (NodeKind::Request(one), NodeKind::Request(two)) = (&first.kind, &second.kind) else {
@@ -217,26 +217,31 @@ fn one_call_sits_on_the_spine_between_its_request_and_the_next() {
     assert_eq!(two.thought_ms, 0);
     assert!(two.answer);
 
-    // The thought is a card under the first request and opens the turn's
-    // thought.
+    // The thought rides in the first request: no card of its own, no stop
+    // of the walk; the request's card marks it with its time, and its words
+    // are read whole on the request's Thinking tab.
     let thought = only(turn, |node| matches!(node.kind, NodeKind::Thinking));
-    assert_eq!((thought.inside, thought.cell), (None, spine(3)));
+    assert_eq!(thought.inside, Some(first.id));
+    assert!(matches!(thought.cell.lane, Lane::Beside { .. }));
     assert_eq!(thought.request, Some(1));
     assert_eq!(thought.label, "I should read the file.");
     assert_eq!((thought.began_ms, thought.elapsed_ms), (100, 500));
-    let blocks = held.t.turns();
-    let Some(StepRef::Block { turn: 0, at }) = thought.step else {
-        panic!("a thought opens its block: {:?}", thought.step);
-    };
-    assert!(matches!(blocks[0].blocks[at], Block::Thinking { .. }));
+    assert_eq!(turn.opens(thought), None, "read on its request's page");
+    assert!(turn.walk().iter().all(|stop| stop.node != thought.id));
+    assert_eq!(turn.words(first).thought.as_deref(), Some("500ms"));
+    assert_eq!(turn.words(second).thought, None, "it did not think");
+    assert_eq!(
+        held.t.request_thought(0, 1).as_deref(),
+        Some("I should read the file.")
+    );
+    assert_eq!(held.t.request_thought(0, 2), None);
 
     assert_eq!(
         turn.edges,
         [
             edge(you(turn).id, prompt(turn).id, EdgeKind::Next),
             edge(prompt(turn).id, first.id, EdgeKind::Next),
-            edge(first.id, thought.id, EdgeKind::Next),
-            edge(thought.id, read.id, EdgeKind::Call),
+            edge(first.id, read.id, EdgeKind::Call),
             edge(read.id, second.id, EdgeKind::Result),
             edge(second.id, end.id, EdgeKind::Next),
         ]
@@ -1231,10 +1236,10 @@ fn a_fold_counts_its_failed_calls_on_its_card() {
     assert_eq!(turn.words(fold).meta.as_deref(), Some("2 failed"));
 }
 
-/// A thought cut at the length limit before it had words is a card where
-/// its words came, in the request that continued it, once.
+/// A thought cut at the length limit before it had words marks the request
+/// its words came in, not the one that ran out, and no thought is a card.
 #[test]
-fn a_thought_with_words_only_past_a_cut_is_a_card_where_they_came() {
+fn a_thought_with_words_only_past_a_cut_marks_the_request_they_came_in() {
     let mut held = Held::new();
     held.begin(0, "think it over");
     held.on(10, &request_start(1));
@@ -1249,26 +1254,27 @@ fn a_thought_with_words_only_past_a_cut_is_a_card_where_they_came() {
 
     let trace = held.trace(1_000);
     let turn = &trace.turns[0];
-    let cards: Vec<&TraceNode> = turn
-        .nodes
-        .iter()
-        .filter(|node| matches!(node.kind, NodeKind::Thinking) && node.inside.is_none())
-        .collect();
-    let [card] = cards.as_slice() else {
-        panic!("one card for the thought: {cards:#?}");
-    };
-    assert_eq!(card.request, Some(2));
-    assert_eq!(card.label, "Now it has words.");
+    assert!(
+        turn.nodes
+            .iter()
+            .all(|node| !matches!(node.kind, NodeKind::Thinking) || node.inside.is_some()),
+        "no thought is a card: {:#?}",
+        turn.nodes
+    );
+    let (first, second) = (request(turn, 1), request(turn, 2));
+    assert_eq!(turn.words(first).thought, None, "it had no words yet");
+    assert_eq!(turn.words(second).thought.as_deref(), Some("290ms"));
     let walk = turn.walk();
-    let thoughts: Vec<_> = walk
-        .iter()
-        .filter(|stop| {
-            matches!(
-                stop.opens,
-                crate::turn::trace::Opens::Step(StepRef::Block { .. })
-            )
-        })
-        .collect();
-    assert_eq!(thoughts.len(), 1, "one stop: {walk:#?}");
-    assert_eq!(thoughts[0].drawn_as, card.id);
+    assert!(
+        walk.iter().all(|stop| !matches!(
+            stop.opens,
+            crate::turn::trace::Opens::Step(StepRef::Block { .. })
+        )),
+        "no thought is a stop: {walk:#?}"
+    );
+    assert_eq!(
+        held.t.request_thought(0, 2).as_deref(),
+        Some("  Now it has words."),
+        "the block it carried on, whole"
+    );
 }

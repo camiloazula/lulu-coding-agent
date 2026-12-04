@@ -73,7 +73,7 @@ fn a_plain_answer_is_three_stops_and_its_prompt() {
 }
 
 /// A reply of three calls with a thought before them and a wait on the
-/// last: the request, its thought (drawn as the request), the calls left to
+/// last: the request (its thought rides in it, no stop), the calls left to
 /// right, the wait just before the call it held, the next request, the end.
 #[test]
 fn a_fan_is_read_left_to_right_a_wait_before_its_call() {
@@ -105,7 +105,6 @@ fn a_fan_is_read_left_to_right_a_wait_before_its_call() {
             "you",
             "prompt",
             "request 1",
-            "thought",
             "call a",
             "call b",
             "wait c",
@@ -115,16 +114,6 @@ fn a_fan_is_read_left_to_right_a_wait_before_its_call() {
         ]
     );
     let walk = turn.walk();
-    let thought = stop(turn, &walk, "thought");
-    assert_eq!(
-        thought.drawn_as, thought.node,
-        "a thought is a card of its own"
-    );
-    assert!(!thought.rides());
-    assert!(matches!(
-        thought.opens,
-        Opens::Step(StepRef::Block { turn: 0, .. })
-    ));
     let (wait, run) = (stop(turn, &walk, "wait c"), stop(turn, &walk, "call c"));
     assert_eq!(wait.drawn_as, wait.node, "a wait is drawn on its edge");
     assert_eq!(wait.opens, Opens::Page, "a wait has a page of its own");
@@ -326,7 +315,8 @@ fn turns_follow_each_other() {
 }
 
 /// As a turn runs, what came stays where it was: each walk is the start of
-/// the next, and a thought carried on into the next request is one stop.
+/// the next, and a thought, carried on into the next request or not, is no
+/// stop.
 #[test]
 fn the_order_holds_as_a_running_turn_grows() {
     let mut held = Held::new();
@@ -365,7 +355,6 @@ fn the_order_holds_as_a_running_turn_grows() {
             "you",
             "prompt",
             "request 1",
-            "thought",
             "request 2",
             "call a",
             "request 3",
