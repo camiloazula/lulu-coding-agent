@@ -209,6 +209,590 @@ fn workspace_walker_omits_symlinked_files_and_directories() {
     assert!(!names.contains(&std::ffi::OsStr::new("dir-link")));
 }
 
+/// A repository as git lays it out: `<dir>/.git` is a folder holding a
+/// `config` and a `worktrees` folder. Returns the common git directory, as
+/// git writes it into a pointer: its real path.
+fn repository(dir: &Path, config: &str) -> PathBuf {
+    let common = dir.join(".git");
+    std::fs::create_dir_all(common.join("worktrees")).unwrap();
+    std::fs::write(common.join("config"), config).unwrap();
+    common.canonicalize().unwrap()
+}
+
+const WORKING_TREE: &str = "[core]\n\tbare = false\n";
+const BARE: &str = "[core]\n\tbare = true\n";
+
+/// A linked worktree of `common` at `dir`, as `git worktree add` lays it out:
+/// the admin folder `<common>/worktrees/<name>` with its `commondir` and the
+/// `gitdir` naming the checkout back, and in `dir` a `.git` file pointing at
+/// it and a file `marker.rs`.
+fn add_worktree(common: &Path, dir: &Path, name: &str) {
+    let admin = common.join("worktrees").join(name);
+    std::fs::create_dir_all(&admin).unwrap();
+    std::fs::write(admin.join("commondir"), "../..\n").unwrap();
+    std::fs::write(
+        admin.join("gitdir"),
+        format!("{}\n", dir.join(".git").display()),
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
+    std::fs::write(dir.join("marker.rs"), "fn marker() {}\n").unwrap();
+}
+
+fn walked(root: &Path, options: &WalkOptions) -> Vec<PathBuf> {
+    walk_nofollow(root, options)
+        .unwrap()
+        .collect::<std::io::Result<Vec<_>>>()
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.path)
+        .collect()
+}
+
+fn reaches(paths: &[PathBuf], inside: &Path) -> bool {
+    paths.iter().any(|path| path.starts_with(inside))
+}
+
+/// The two ways a caller can open the walk up: both still hide a worktree.
+fn wide_open() -> WalkOptions {
+    WalkOptions {
+        include_hidden: true,
+        standard_filters: false,
+        ..WalkOptions::default()
+    }
+}
+
+#[test]
+fn the_walk_hides_a_worktree_of_the_repository_it_is_in() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let common = repository(root, WORKING_TREE);
+    std::fs::write(root.join("main.rs"), "fn main() {}\n").unwrap();
+    add_worktree(&common, &root.join("copies/one"), "one");
+    // A pointer written relative to its file leads to the same folder.
+    add_worktree(&common, &root.join("copies/rel"), "rel");
+    std::fs::write(
+        root.join("copies/rel/.git"),
+        "gitdir: ../../.git/worktrees/rel\n",
+    )
+    .unwrap();
+
+    for options in [WalkOptions::default(), wide_open()] {
+        let paths = walked(root, &options);
+        assert!(paths.contains(&root.join("main.rs")));
+        assert!(paths.contains(&root.join("copies")));
+        assert!(!reaches(&paths, &root.join("copies/one")), "{paths:?}");
+        assert!(!reaches(&paths, &root.join("copies/rel")), "{paths:?}");
+    }
+}
+
+#[test]
+fn the_walk_from_a_subfolder_of_a_checkout_hides_its_worktrees() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let common = repository(root, WORKING_TREE);
+    add_worktree(&common, &root.join("src/copies/one"), "one");
+    std::fs::write(root.join("src/lib.rs"), "fn lib() {}\n").unwrap();
+
+    let paths = walked(&root.join("src"), &WalkOptions::default());
+    assert!(paths.contains(&root.join("src/lib.rs")));
+    assert!(!reaches(&paths, &root.join("src/copies/one")), "{paths:?}");
+}
+
+#[test]
+fn the_walk_in_a_worktree_hides_the_worktrees_inside_it() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let common = repository(&root.join("main"), WORKING_TREE);
+    let wt = root.join("wt");
+    add_worktree(&common, &wt, "wt");
+    add_worktree(&common, &wt.join("inner"), "inner");
+    std::fs::create_dir_all(wt.join("src")).unwrap();
+    std::fs::write(wt.join("src/lib.rs"), "fn lib() {}\n").unwrap();
+
+    // The root is walked, whatever it is, and so is a path below it.
+    let paths = walked(&wt, &WalkOptions::default());
+    assert!(paths.contains(&wt.join("marker.rs")));
+    assert!(paths.contains(&wt.join("src/lib.rs")));
+    assert!(!reaches(&paths, &wt.join("inner")), "{paths:?}");
+    let below = walked(&wt.join("src"), &WalkOptions::default());
+    assert!(below.contains(&wt.join("src/lib.rs")));
+}
+
+#[test]
+fn the_walk_walks_a_worktree_of_another_repository() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path().join("code");
+    let other = repository(&workspace.path().join("app"), WORKING_TREE);
+    repository(&root, WORKING_TREE);
+    add_worktree(&other, &root.join("hotfix"), "hotfix");
+
+    let paths = walked(&root, &WalkOptions::default());
+    assert!(paths.contains(&root.join("hotfix/marker.rs")), "{paths:?}");
+}
+
+#[test]
+fn the_walk_walks_the_checkouts_of_a_bare_repository() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let common = repository(root, BARE);
+    add_worktree(&common, &root.join("main"), "main");
+    add_worktree(&common, &root.join("feat"), "feat");
+
+    let paths = walked(root, &WalkOptions::default());
+    assert!(paths.contains(&root.join("main/marker.rs")), "{paths:?}");
+    assert!(paths.contains(&root.join("feat/marker.rs")), "{paths:?}");
+
+    // The same folder layout with a working tree would hide them.
+    std::fs::write(common.join("config"), WORKING_TREE).unwrap();
+    let paths = walked(root, &WalkOptions::default());
+    assert!(!reaches(&paths, &root.join("main")), "{paths:?}");
+    assert!(!reaches(&paths, &root.join("feat")), "{paths:?}");
+}
+
+#[test]
+fn the_walk_outside_any_repository_hides_nothing() {
+    let elsewhere = tempfile::tempdir().unwrap();
+    let common = repository(elsewhere.path(), WORKING_TREE);
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    add_worktree(&common, &root.join("copies/one"), "one");
+
+    let paths = walked(root, &WalkOptions::default());
+    assert!(
+        paths.contains(&root.join("copies/one/marker.rs")),
+        "{paths:?}"
+    );
+}
+
+#[test]
+fn the_walk_walks_a_stale_worktree_pointer() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let common = repository(root, WORKING_TREE);
+    std::fs::create_dir_all(root.join("gone")).unwrap();
+    std::fs::write(
+        root.join("gone/.git"),
+        format!("gitdir: {}\n", common.join("worktrees/gone").display()),
+    )
+    .unwrap();
+    std::fs::write(root.join("gone/marker.rs"), "fn marker() {}\n").unwrap();
+
+    let paths = walked(root, &WalkOptions::default());
+    assert!(paths.contains(&root.join("gone/marker.rs")), "{paths:?}");
+}
+
+#[test]
+fn the_walk_walks_submodules_and_plain_nested_repositories() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let common = repository(root, WORKING_TREE);
+    // A submodule added at `worktrees/foo` keeps its git folder under
+    // `.git/modules/worktrees/foo`: a folder named `worktrees`, but not
+    // `<common>/worktrees/<name>`.
+    let module = common.join("modules/worktrees/foo");
+    std::fs::create_dir_all(&module).unwrap();
+    std::fs::create_dir_all(root.join("worktrees/foo")).unwrap();
+    std::fs::write(
+        root.join("worktrees/foo/.git"),
+        format!("gitdir: {}\n", module.display()),
+    )
+    .unwrap();
+    std::fs::write(root.join("worktrees/foo/lib.rs"), "fn lib() {}\n").unwrap();
+    // A submodule at an ordinary path, pointing relative.
+    std::fs::create_dir_all(common.join("modules/sub")).unwrap();
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    std::fs::write(root.join("sub/.git"), "gitdir: ../.git/modules/sub\n").unwrap();
+    std::fs::write(root.join("sub/lib.rs"), "fn lib() {}\n").unwrap();
+    // A plain repository nested in the workspace.
+    std::fs::create_dir_all(root.join("nested/.git")).unwrap();
+    std::fs::write(root.join("nested/lib.rs"), "fn lib() {}\n").unwrap();
+
+    let paths = walked(root, &WalkOptions::default());
+    assert!(
+        paths.contains(&root.join("worktrees/foo/lib.rs")),
+        "{paths:?}"
+    );
+    assert!(paths.contains(&root.join("sub/lib.rs")));
+    assert!(paths.contains(&root.join("nested/lib.rs")));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_walk_does_not_follow_a_symlinked_git_file() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let common = repository(root, WORKING_TREE);
+    add_worktree(&common, &root.join("real"), "real");
+    std::fs::create_dir_all(root.join("linked")).unwrap();
+    symlink(root.join("real/.git"), root.join("linked/.git")).unwrap();
+    std::fs::write(root.join("linked/marker.rs"), "fn marker() {}\n").unwrap();
+
+    let paths = walked(root, &WalkOptions::default());
+    assert!(paths.contains(&root.join("linked/marker.rs")), "{paths:?}");
+    assert!(!reaches(&paths, &root.join("real")));
+}
+
+#[test]
+fn the_walk_enters_a_worktree_when_asked() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let common = repository(root, WORKING_TREE);
+    add_worktree(&common, &root.join("copies/one"), "one");
+
+    let paths = walked(
+        root,
+        &WalkOptions {
+            enter_worktrees: true,
+            ..WalkOptions::default()
+        },
+    );
+    assert!(paths.contains(&root.join("copies/one")));
+    assert!(paths.contains(&root.join("copies/one/marker.rs")));
+}
+
+#[test]
+fn the_walk_skips_names_and_worktrees_together() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let common = repository(root, WORKING_TREE);
+    std::fs::create_dir_all(root.join("target")).unwrap();
+    std::fs::write(root.join("target/out.rs"), "x\n").unwrap();
+    std::fs::write(root.join("main.rs"), "fn main() {}\n").unwrap();
+    add_worktree(&common, &root.join("copies/one"), "one");
+
+    let options = WalkOptions {
+        skip_names: vec!["target".into()],
+        ..WalkOptions::default()
+    };
+    let paths = walked(root, &options);
+    assert!(paths.contains(&root.join("main.rs")));
+    assert!(!reaches(&paths, &root.join("target")));
+    assert!(!reaches(&paths, &root.join("copies/one")));
+
+    let paths = walked(
+        root,
+        &WalkOptions {
+            enter_worktrees: true,
+            ..options
+        },
+    );
+    assert!(paths.contains(&root.join("copies/one/marker.rs")));
+    assert!(!reaches(&paths, &root.join("target")));
+}
+
+/// `git clone --bare url proj/.bare`, `proj/.git` holding `gitdir: ./.bare`,
+/// `git worktree add main` and `feat`: `.git` is a file, and the bare
+/// repository it names has no `commondir`.
+#[test]
+fn the_walk_walks_the_checkouts_of_a_dot_bare_repository() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let common = repository(root, BARE);
+    std::fs::rename(&common, root.join(".bare")).unwrap();
+    let common = root.join(".bare").canonicalize().unwrap();
+    std::fs::write(root.join(".git"), "gitdir: ./.bare\n").unwrap();
+    add_worktree(&common, &root.join("main"), "main");
+    add_worktree(&common, &root.join("feat"), "feat");
+
+    let paths = walked(root, &WalkOptions::default());
+    assert!(paths.contains(&root.join("main/marker.rs")), "{paths:?}");
+    assert!(paths.contains(&root.join("feat/marker.rs")), "{paths:?}");
+
+    // With a working tree in `.bare` they would be copies.
+    std::fs::write(common.join("config"), WORKING_TREE).unwrap();
+    let paths = walked(root, &WalkOptions::default());
+    assert!(!reaches(&paths, &root.join("main")), "{paths:?}");
+}
+
+/// `git sparse-checkout` in a worktree sets `extensions.worktreeConfig` and
+/// moves `core.bare` from `config` to `config.worktree`.
+#[test]
+fn the_walk_reads_bare_from_the_worktree_config() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let common = repository(root, "[core]\n[extensions]\n\tworktreeConfig = true\n");
+    std::fs::write(common.join("config.worktree"), BARE).unwrap();
+    add_worktree(&common, &root.join("main"), "main");
+    add_worktree(&common, &root.join("feat"), "feat");
+
+    let paths = walked(root, &WalkOptions::default());
+    assert!(paths.contains(&root.join("main/marker.rs")), "{paths:?}");
+    assert!(paths.contains(&root.join("feat/marker.rs")), "{paths:?}");
+
+    // Without the extension `config.worktree` is not read.
+    std::fs::write(common.join("config"), "[core]\n").unwrap();
+    let paths = walked(root, &WalkOptions::default());
+    assert!(!reaches(&paths, &root.join("main")), "{paths:?}");
+}
+
+#[test]
+fn the_walk_hides_only_what_the_back_link_confirms() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let common = repository(root, WORKING_TREE);
+    add_worktree(&common, &root.join("copies/one"), "one");
+
+    // A forged pointer at another worktree's real admin folder.
+    std::fs::create_dir_all(root.join("copies/forged")).unwrap();
+    std::fs::write(
+        root.join("copies/forged/.git"),
+        format!("gitdir: {}\n", common.join("worktrees/one").display()),
+    )
+    .unwrap();
+    std::fs::write(root.join("copies/forged/marker.rs"), "x\n").unwrap();
+
+    // A copied worktree: the same `.git` file, the admin folder names another.
+    std::fs::create_dir_all(root.join("copies/copy")).unwrap();
+    std::fs::copy(root.join("copies/one/.git"), root.join("copies/copy/.git")).unwrap();
+    std::fs::write(root.join("copies/copy/marker.rs"), "x\n").unwrap();
+
+    // A relative pointer with a relative back-link (`worktree.useRelativePaths`).
+    add_worktree(&common, &root.join("copies/rel"), "rel");
+    std::fs::write(
+        root.join("copies/rel/.git"),
+        "gitdir: ../../.git/worktrees/rel\n",
+    )
+    .unwrap();
+    std::fs::write(
+        common.join("worktrees/rel/gitdir"),
+        "../../../copies/rel/.git\n",
+    )
+    .unwrap();
+
+    // A worktree moved by hand: its admin folder still names the old place.
+    add_worktree(&common, &root.join("copies/old"), "moved");
+    std::fs::rename(root.join("copies/old"), root.join("copies/new")).unwrap();
+
+    let paths = walked(root, &WalkOptions::default());
+    assert!(!reaches(&paths, &root.join("copies/one")), "{paths:?}");
+    assert!(!reaches(&paths, &root.join("copies/rel")), "{paths:?}");
+    assert!(
+        paths.contains(&root.join("copies/forged/marker.rs")),
+        "{paths:?}"
+    );
+    assert!(
+        paths.contains(&root.join("copies/copy/marker.rs")),
+        "{paths:?}"
+    );
+    assert!(
+        paths.contains(&root.join("copies/new/marker.rs")),
+        "{paths:?}"
+    );
+}
+
+/// A pointer outside `<common>/worktrees/` is not the repository's, and is not
+/// looked at: the walk does not resolve it.
+#[test]
+fn the_walk_does_not_resolve_a_pointer_outside_the_worktrees_folder() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let common = repository(root, WORKING_TREE);
+    let deeper = format!("gitdir: {}/worktrees/one/deeper\n", common.display());
+    for (name, pointer) in [
+        ("absolute", "gitdir: /no/such/lulu-place/worktrees/one\n"),
+        ("sideways", deeper.as_str()),
+        ("escaping", "gitdir: ../../../../../no/such/worktrees/one\n"),
+    ] {
+        std::fs::create_dir_all(root.join("copies").join(name)).unwrap();
+        std::fs::write(root.join("copies").join(name).join(".git"), pointer).unwrap();
+        std::fs::write(root.join("copies").join(name).join("marker.rs"), "x\n").unwrap();
+    }
+
+    let paths = walked(root, &WalkOptions::default());
+    for name in ["absolute", "sideways", "escaping"] {
+        assert!(
+            paths.contains(&root.join("copies").join(name).join("marker.rs")),
+            "{name}: {paths:?}"
+        );
+    }
+}
+
+/// A real worktree (admin folder, `commondir`, a matching back-link) whose
+/// pointer is spelled through a link is not read as one: the spelling is
+/// refused before anything is resolved, though everything else would match.
+#[cfg(unix)]
+#[test]
+fn the_walk_walks_a_worktree_whose_pointer_is_spelled_through_a_link() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let common = repository(root, WORKING_TREE);
+    add_worktree(&common, &root.join("copies/one"), "one");
+    symlink(common.join("worktrees"), root.join("link")).unwrap();
+    std::fs::write(
+        root.join("copies/one/.git"),
+        format!(
+            "gitdir: {}\n",
+            root.canonicalize().unwrap().join("link/one").display()
+        ),
+    )
+    .unwrap();
+
+    let paths = walked(root, &WalkOptions::default());
+    assert!(
+        paths.contains(&root.join("copies/one/marker.rs")),
+        "{paths:?}"
+    );
+}
+
+/// A pointer that reads as `<common>/worktrees/alias` but resolves, through a
+/// link, to an admin-shaped folder elsewhere (whose back-link names this
+/// folder) is not the repository's either.
+#[cfg(unix)]
+#[test]
+fn the_walk_walks_a_worktree_whose_admin_folder_resolves_elsewhere() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let common = repository(root, WORKING_TREE);
+    let copy = root.join("copies/alias");
+    let outside = root.join("elsewhere/admin");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::create_dir_all(&copy).unwrap();
+    std::fs::write(outside.join("commondir"), "../../.git\n").unwrap();
+    std::fs::write(
+        outside.join("gitdir"),
+        format!("{}\n", copy.join(".git").display()),
+    )
+    .unwrap();
+    symlink(&outside, common.join("worktrees/alias")).unwrap();
+    std::fs::write(
+        copy.join(".git"),
+        format!("gitdir: {}\n", common.join("worktrees/alias").display()),
+    )
+    .unwrap();
+    std::fs::write(copy.join("marker.rs"), "x\n").unwrap();
+
+    let paths = walked(root, &WalkOptions::default());
+    assert!(paths.contains(&copy.join("marker.rs")), "{paths:?}");
+}
+
+fn config_of(text: &str) -> GitCoreConfig {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("config"), text).unwrap();
+    git_core_config(dir.path())
+}
+
+#[test]
+fn the_core_config_says_bare_and_worktree_as_git_reads_them() {
+    let bare = GitCoreConfig {
+        bare: true,
+        worktree: false,
+    };
+    let none = GitCoreConfig::default();
+    for text in [
+        "[core]\n\tbare = true\n",
+        "[CORE]\nBARE=Yes\n",
+        "[core]\nbare = ON\n",
+        "[core]\nbare = 1\n",
+        "[core]\n\tbare\n",
+        "[core] bare = true\n",
+        "[core]\nbare = true ; a comment\n",
+        "[core]\nbare = \"true\"\n",
+        "[remote \"o\"]\nbare = false\n[core]\nbare = true\n",
+        "[core]\nbare = false\nbare = true\n",
+    ] {
+        assert_eq!(config_of(text), bare, "{text:?}");
+    }
+    for text in [
+        "",
+        "[core]\n\trepositoryformatversion = 0\n",
+        "[core]\nbare = false\n",
+        "[core]\nbare = 0\n",
+        "[core]\nbare = off\n",
+        "[core]\nbare = true\nbare = false\n",
+        "[core \"x\"]\nbare = true\n",
+        "[remote \"o\"]\nbare = true\n",
+        "[core]\n# bare = true\n; bare = true\n",
+        "[core]\nbare = false # true\n",
+        "bare = true\n[core]\n",
+        "[core\nbare = true\n",
+    ] {
+        assert_eq!(config_of(text), none, "{text:?}");
+    }
+    assert_eq!(
+        config_of("[core]\n\tworktree = ../elsewhere\n"),
+        GitCoreConfig {
+            bare: false,
+            worktree: true
+        }
+    );
+    assert!(!config_of("[other]\nworktree = x\n").worktree);
+    assert!(!config_of("[core]\n# worktree = x\n").worktree);
+
+    // No config, a folder where the file should be, and a link are unknown.
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(git_core_config(dir.path()), none);
+    std::fs::create_dir(dir.path().join("config")).unwrap();
+    assert_eq!(git_core_config(dir.path()), none);
+    #[cfg(unix)]
+    {
+        let real = dir.path().join("real");
+        std::fs::write(&real, BARE).unwrap();
+        let linked = tempfile::tempdir().unwrap();
+        symlink(&real, linked.path().join("config")).unwrap();
+        assert_eq!(git_core_config(linked.path()), none);
+    }
+}
+
+/// The values git moves to `config.worktree` once `extensions.worktreeConfig`
+/// is on win over the shared `config`; without the extension that file is not
+/// read. A leading byte order mark does not hide the first section.
+#[test]
+fn the_core_config_reads_the_worktree_config_and_skips_a_bom() {
+    let of = |config: &str, own: Option<&str>| {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("config"), config).unwrap();
+        if let Some(own) = own {
+            std::fs::write(dir.path().join("config.worktree"), own).unwrap();
+        }
+        git_core_config(dir.path())
+    };
+    let on = "[core]\n[extensions]\n\tworktreeConfig = true\n";
+    let bare = GitCoreConfig {
+        bare: true,
+        worktree: false,
+    };
+    assert_eq!(of(on, Some(BARE)), bare);
+    assert_eq!(
+        of("[core]\n[Extensions]\nWORKTREECONFIG\n", Some(BARE)),
+        bare
+    );
+    assert_eq!(of("[extensions]\nworktreeConfig = yes\n", Some(BARE)), bare);
+    // Its values win over the shared file's.
+    assert_eq!(
+        of(
+            "[core]\n\tbare = true\n[extensions]\n\tworktreeConfig = true\n",
+            Some("[core]\n\tbare = false\n")
+        ),
+        GitCoreConfig::default()
+    );
+    assert_eq!(
+        of(on, Some("[core]\n\tworktree = /elsewhere\n")),
+        GitCoreConfig {
+            bare: false,
+            worktree: true
+        }
+    );
+    // Off, absent, or not in `[extensions]`: `config.worktree` is not read.
+    assert_eq!(of("[core]\n", Some(BARE)), GitCoreConfig::default());
+    assert_eq!(
+        of(
+            "[core]\n[extensions]\n\tworktreeConfig = false\n",
+            Some(BARE)
+        ),
+        GitCoreConfig::default()
+    );
+    assert_eq!(
+        of("[core]\n\tworktreeConfig = true\n", Some(BARE)),
+        GitCoreConfig::default()
+    );
+    assert_eq!(of(on, None), GitCoreConfig::default());
+
+    assert_eq!(of("\u{feff}[core]\n\tbare = true\n", None), bare);
+    assert_eq!(of(&format!("\u{feff}{on}"), Some(BARE)), bare);
+}
+
 #[test]
 fn lulu_gitignore_is_written_on_fresh_workspace_state_dir() {
     let workspace = tempfile::tempdir().unwrap();

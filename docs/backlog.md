@@ -38,6 +38,18 @@ on their own.
   search over the store's sessions reads the index, a schema bump rebuilds
   it, and a replay without it answers the same.
 
+### Workspace file reads
+
+- **A FIFO swapped in for a file blocks the read.** `workspace_fs`'s no-follow
+  reads (`read_to_string_nofollow` and the walker's `.git` and `config` reads)
+  check that a path is a regular file and then open it, so a FIFO put there in
+  between blocks the open; the workspace context block's `read_regular`
+  (`capabilities/workspace-context/src/context.rs`, `std::fs::metadata` and
+  `File::open`) does the same on its own. *From:* the walker's linked-worktree
+  rule, which reads `.git` files. *Done when:* `open_nofollow` opens read-only
+  with `O_NONBLOCK` and checks the handle, which closes it for every caller of
+  `workspace_fs`, and `read_regular` goes through that helper instead.
+
 ### `/model` and the settings sheets
 
 Small; best done next to any `/model` work. *From:* engines PR 11.

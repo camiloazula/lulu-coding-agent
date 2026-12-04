@@ -9,7 +9,11 @@
   `WorkflowStep` where its tools are used, so a capability that is off leaves
   nothing behind. Each capability's guidance sits in its own `prompts/` folder.
 - Facts about the workspace go in the workspace block: the date, the working
-  directory and its git branch, then, for a project with more than one
+  directory and its git branch, then, when the working directory is in a linked
+  git worktree whose main checkout can be named (the common git directory is
+  a folder named `.git` that is neither bare nor has its working tree
+  elsewhere), a `Git worktree of` line naming that checkout, then, for a
+  project with more than one
   source ([projects](projects.md)), one `Other source folder` line per other
   source with its branch when it has one. The block names no project: the
   capability reads the folders, not the record. The project guide is named,

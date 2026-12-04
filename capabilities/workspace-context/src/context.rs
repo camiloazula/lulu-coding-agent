@@ -306,7 +306,8 @@ fn one_line(text: &str) -> String {
 }
 
 /// Render the context block added to the system prompt: facts about the
-/// workspace (date, folder, branch, any other source folder with its branch,
+/// workspace (date, folder, branch, the main checkout when the folder is a
+/// linked worktree, any other source folder with its branch,
 /// and the name of the project guide), then
 /// the project config's `instructions`. The guide's text is never added. The
 /// `instructions` are workspace content, not something the user typed, so they
@@ -330,6 +331,12 @@ pub(crate) async fn render_context(
             tokio::task::spawn_blocking(move || branch_of(&dir))
         })
         .collect();
+    // The first folder's main checkout is read beside them, when it is a
+    // linked worktree.
+    let main_checkout = workspace_dirs.first().map(|dir| {
+        let dir = dir.clone();
+        tokio::task::spawn_blocking(move || main_checkout_of(&dir))
+    });
     let mut branches = branches.into_iter();
     if let (Some(dir), Some(branch)) = (workspace_dirs.first(), branches.next()) {
         lines.push(format!(
@@ -339,6 +346,15 @@ pub(crate) async fn render_context(
         if let Some(branch) = branch.await.ok().flatten() {
             lines.push(format!("- Git branch: {}", one_line(&branch)));
         }
+    }
+    if let Some(main) = match main_checkout {
+        Some(read) => read.await.ok().flatten(),
+        None => None,
+    } {
+        lines.push(format!(
+            "- Git worktree of: {} (a separate checkout of the same repository)",
+            one_line(&main.display().to_string())
+        ));
     }
     // A project's other sources (`docs/design/projects.md`): the model reaches
     // them by absolute path, so it is told each exists and where it stands.
@@ -407,6 +423,14 @@ fn is_regular(path: &Path) -> bool {
 /// (`config` is beside its `HEAD`). A pointer to anything else (a folder a
 /// cloned project names, a repository that is not this one's) is not followed.
 fn pointed_git_dir(dot_git: &Path) -> Option<PathBuf> {
+    let target = pointed_folder(dot_git)?;
+    let worktree = is_worktree_admin(&target, dot_git)?;
+    let submodule = is_regular(&target.join("config"));
+    (worktree || submodule).then_some(target)
+}
+
+/// The existing folder a `.git` file names on its `gitdir:` line, canonical.
+fn pointed_folder(dot_git: &Path) -> Option<PathBuf> {
     let pointer = read_regular(dot_git)?;
     let target = PathBuf::from(
         pointer
@@ -422,21 +446,25 @@ fn pointed_git_dir(dot_git: &Path) -> Option<PathBuf> {
     }
     .canonicalize()
     .ok()?;
-    if !target.is_dir() {
-        return None;
+    target.is_dir().then_some(target)
+}
+
+/// Whether `admin` is the folder of a linked worktree whose `.git` file is
+/// `dot_git`: it has a `commondir`, and its `gitdir` file names `dot_git` back,
+/// as `git worktree` checks. `Some(false)` when it has no `commondir` or names
+/// another checkout, `None` when the back-link cannot be read.
+fn is_worktree_admin(admin: &Path, dot_git: &Path) -> Option<bool> {
+    if !is_regular(&admin.join("commondir")) {
+        return Some(false);
     }
-    let worktree = is_regular(&target.join("commondir")) && {
-        let back = read_regular(&target.join("gitdir"))?;
-        let back = PathBuf::from(back.trim());
-        let back = if back.is_relative() {
-            target.join(back)
-        } else {
-            back
-        };
-        back.canonicalize().ok()? == dot_git.canonicalize().ok()?
+    let back = read_regular(&admin.join("gitdir"))?;
+    let back = PathBuf::from(back.trim());
+    let back = if back.is_relative() {
+        admin.join(back)
+    } else {
+        back
     };
-    let submodule = is_regular(&target.join("config"));
-    (worktree || submodule).then_some(target)
+    Some(back.canonicalize().ok()? == dot_git.canonicalize().ok()?)
 }
 
 /// The branch checked out in the repository holding `dir`: its `.git` found
@@ -464,6 +492,53 @@ pub fn branch_of(dir: &Path) -> Option<String> {
         return None;
     };
     parse_head(&read_regular(&git_dir.join("HEAD"))?)
+}
+
+/// The main checkout of the linked worktree holding `dir`, when it can be
+/// named. Its `.git` found from `dir` upwards is a regular file whose pointer
+/// leads to a worktree's admin folder (a `commondir`, and a `gitdir` naming the
+/// `.git` file back: a submodule's folder is not one), laid out as git does it,
+/// `<common git dir>/worktrees/<name>`. The common git directory is a folder
+/// named `.git` whose configuration (`config`, and `config.worktree` when
+/// `extensions.worktreeConfig` is on: `workspace_fs::git_core_config`) does not say `bare`
+/// or `worktree`, and its parent is the main checkout. `None` for anything
+/// else: a plain repository, a submodule, a worktree of a repository that is
+/// bare or keeps its working tree elsewhere or whose common git directory is
+/// not named `.git` (no checkout is known to sit beside it), an unreadable or
+/// foreign pointer, or no repository.
+fn main_checkout_of(dir: &Path) -> Option<PathBuf> {
+    let dot_git = dir
+        .ancestors()
+        .map(|dir| dir.join(".git"))
+        .find(|path| std::fs::symlink_metadata(path).is_ok())?;
+    if !std::fs::symlink_metadata(&dot_git).ok()?.is_file() {
+        return None;
+    }
+    let admin = pointed_folder(&dot_git)?;
+    if is_worktree_admin(&admin, &dot_git) != Some(true) {
+        return None;
+    }
+    let common = read_regular(&admin.join("commondir"))?;
+    let common = PathBuf::from(common.lines().next()?.trim());
+    let common = if common.is_relative() {
+        admin.join(common)
+    } else {
+        common
+    }
+    .canonicalize()
+    .ok()?;
+    let worktrees = admin.parent()?;
+    if worktrees.file_name()? != "worktrees" || worktrees.parent()? != common {
+        return None;
+    }
+    if common.file_name()? != ".git" || !common.is_dir() {
+        return None;
+    }
+    let core = capabilities_core::workspace_fs::git_core_config(&common);
+    if core.bare || core.worktree {
+        return None;
+    }
+    common.parent().map(Path::to_path_buf)
 }
 
 /// Extract a branch name from a `.git/HEAD` body: `ref: refs/heads/<branch>` →

@@ -348,4 +348,16 @@ guard release first, then a version bump here.
   `password: password`. The gate reads the same table for what
   a `write` puts in a file ([approvals](approvals.md#secrets-in-what-a-write-puts-in-a-file)).
 - **All workspace file traversal goes through
-  `capabilities_core::workspace_fs`.** Never hand-roll symlink handling.
+  `capabilities_core::workspace_fs`.** Never hand-roll symlink handling. The
+  walker never enters a linked worktree of the repository the walk is in below
+  its root (another checkout of the same files, so every match would show
+  twice). A folder counts as one only when git's own record agrees: its `.git`
+  file names `<common git dir>/worktrees/<name>` and that folder's `gitdir`
+  names the `.git` file back, so a copied or hand-moved checkout is walked,
+  and so is a worktree of another repository; the pointer is compared as git
+  wrote it, so a worktree whose path changed under it after it was added (an
+  ancestor folder later replaced by a link, a rename that differs only in
+  case) is walked until `git worktree repair` rewrites the pointer. A walk
+  outside a working tree (no repository, or a bare one, whether `.git` is the
+  bare folder or a file naming one) hides nothing. A one-level listing sets
+  `enter_worktrees` to name the folder anyway.

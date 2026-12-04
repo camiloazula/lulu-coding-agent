@@ -724,6 +724,273 @@ async fn the_requests_block_names_a_worktrees_branch() {
     assert!(block.contains("- Git branch: feat/sidebar"), "{block}");
 }
 
+/// The block of `dir` as a lone working directory.
+async fn block_of(dir: &Path) -> String {
+    render_context(
+        &[dir.to_path_buf()],
+        &ProjectContext::default(),
+        unknown_window_bytes(),
+    )
+    .await
+}
+
+/// A session in a linked worktree is told where the main checkout is, on the
+/// line after the branch (or after the working directory when there is none).
+#[tokio::test]
+async fn a_session_in_a_worktree_is_told_the_main_checkout() {
+    let repo = repo_on("ref: refs/heads/main\n");
+    let main = repo.path().canonicalize().unwrap();
+    let worktree = tempfile::tempdir().unwrap();
+    let admin = linked_worktree(
+        repo.path(),
+        worktree.path(),
+        "ref: refs/heads/feat/sidebar\n",
+        "gitdir: {admin}\n",
+    );
+    let line = format!(
+        "- Git worktree of: {} (a separate checkout of the same repository)",
+        main.display()
+    );
+    let lines: Vec<String> = block_of(worktree.path())
+        .await
+        .lines()
+        .map(String::from)
+        .collect();
+    let branch = lines
+        .iter()
+        .position(|line| line == "- Git branch: feat/sidebar")
+        .unwrap();
+    assert_eq!(lines[branch + 1], line, "{lines:?}");
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| l.starts_with("- Git worktree"))
+            .count(),
+        1
+    );
+
+    // From a folder inside the worktree too.
+    let inside = worktree.path().join("src");
+    std::fs::create_dir(&inside).unwrap();
+    assert!(block_of(&inside).await.contains(&line));
+
+    // A detached worktree has no branch line: the line follows the folder.
+    std::fs::write(admin.join("HEAD"), "0123456789abcdef\n").unwrap();
+    let block = block_of(worktree.path()).await;
+    let lines: Vec<&str> = block.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with("- Working directory: "))
+        .unwrap();
+    assert_eq!(lines[at + 1], line, "{block}");
+    assert!(!block.contains("- Git branch"), "{block}");
+}
+
+/// Only a linked worktree of a normal repository gets the line: a plain
+/// repository, a submodule, a worktree of a bare repository and one whose
+/// back-link is broken do not.
+#[tokio::test]
+async fn only_a_linked_worktree_of_a_checkout_is_named() {
+    let repo = repo_on("ref: refs/heads/main\n");
+    assert!(!block_of(repo.path()).await.contains("Git worktree of"));
+    assert!(!block_of(tempfile::tempdir().unwrap().path())
+        .await
+        .contains("Git worktree of"));
+
+    let module = repo.path().join(".git/modules/sub");
+    std::fs::create_dir_all(&module).unwrap();
+    std::fs::write(module.join("HEAD"), "ref: refs/heads/feat\n").unwrap();
+    std::fs::write(module.join("config"), "[core]\n").unwrap();
+    let sub = tempfile::tempdir().unwrap();
+    std::fs::write(
+        sub.path().join(".git"),
+        format!("gitdir: {}\n", module.display()),
+    )
+    .unwrap();
+    let block = block_of(sub.path()).await;
+    assert!(block.contains("- Git branch: feat"), "the pointer is read");
+    assert!(!block.contains("Git worktree of"), "{block}");
+
+    // A bare repository keeps its worktrees' admin folders beside its objects.
+    let bare = tempfile::tempdir().unwrap();
+    let bare_worktree = tempfile::tempdir().unwrap();
+    let admin = bare.path().join("worktrees/one");
+    std::fs::create_dir_all(&admin).unwrap();
+    std::fs::write(admin.join("HEAD"), "ref: refs/heads/feat\n").unwrap();
+    std::fs::write(admin.join("commondir"), "../..\n").unwrap();
+    std::fs::write(
+        admin.join("gitdir"),
+        format!("{}\n", bare_worktree.path().join(".git").display()),
+    )
+    .unwrap();
+    std::fs::write(
+        bare_worktree.path().join(".git"),
+        format!("gitdir: {}\n", admin.display()),
+    )
+    .unwrap();
+    let block = block_of(bare_worktree.path()).await;
+    assert!(block.contains("- Git branch: feat"), "the pointer is read");
+    assert!(!block.contains("Git worktree of"), "{block}");
+
+    // A worktree whose admin folder does not name it back is not followed.
+    let worktree = tempfile::tempdir().unwrap();
+    let admin = linked_worktree(
+        repo.path(),
+        worktree.path(),
+        "ref: refs/heads/feat\n",
+        "gitdir: {admin}\n",
+    );
+    assert!(block_of(worktree.path()).await.contains("Git worktree of"));
+    std::fs::remove_file(admin.join("gitdir")).unwrap();
+    assert!(!block_of(worktree.path()).await.contains("Git worktree of"));
+
+    // Nor one without a `commondir`.
+    std::fs::write(
+        admin.join("gitdir"),
+        format!("{}\n", worktree.path().join(".git").display()),
+    )
+    .unwrap();
+    std::fs::remove_file(admin.join("commondir")).unwrap();
+    assert!(!block_of(worktree.path()).await.contains("Git worktree of"));
+}
+
+/// A worktree whose back-link is relative to its admin folder
+/// (`worktree.useRelativePaths`) is still named.
+#[tokio::test]
+async fn a_worktree_with_a_relative_back_link_is_named() {
+    let repo = repo_on("ref: refs/heads/main\n");
+    let main = repo.path().canonicalize().unwrap();
+    let worktree = repo.path().join("wt");
+    std::fs::create_dir(&worktree).unwrap();
+    let admin = linked_worktree(
+        repo.path(),
+        &worktree,
+        "ref: refs/heads/feat\n",
+        "gitdir: ../.git/worktrees/one\n",
+    );
+    std::fs::write(admin.join("gitdir"), "../../../wt/.git\n").unwrap();
+    let block = block_of(&worktree).await;
+    assert!(
+        block.contains(&format!("- Git worktree of: {} ", main.display())),
+        "{block}"
+    );
+}
+
+/// The line names a checkout, so it is not written where none sits beside the
+/// common git directory, or where the admin folder is not what git lays out.
+#[tokio::test]
+async fn the_line_is_left_out_where_no_checkout_can_be_named() {
+    const LINE: &str = "Git worktree of";
+    let feature = "ref: refs/heads/feat\n";
+
+    // A bare repository kept in a folder named `.git`.
+    let repo = repo_on("ref: refs/heads/main\n");
+    let worktree = tempfile::tempdir().unwrap();
+    linked_worktree(repo.path(), worktree.path(), feature, "gitdir: {admin}\n");
+    assert!(block_of(worktree.path()).await.contains(LINE), "control");
+    std::fs::write(repo.path().join(".git/config"), "[core]\n\tbare = true\n").unwrap();
+    let block = block_of(worktree.path()).await;
+    assert!(block.contains("- Git branch: feat"), "{block}");
+    assert!(!block.contains(LINE), "{block}");
+
+    // `git sparse-checkout` moves `bare` out of `config` into `config.worktree`.
+    let repo = repo_on("ref: refs/heads/main\n");
+    let worktree = tempfile::tempdir().unwrap();
+    linked_worktree(repo.path(), worktree.path(), feature, "gitdir: {admin}\n");
+    std::fs::write(
+        repo.path().join(".git/config"),
+        "[core]\n[extensions]\n\tworktreeConfig = true\n",
+    )
+    .unwrap();
+    assert!(
+        block_of(worktree.path()).await.contains(LINE),
+        "no bare yet"
+    );
+    std::fs::write(
+        repo.path().join(".git/config.worktree"),
+        "[core]\n\tbare = true\n",
+    )
+    .unwrap();
+    assert!(!block_of(worktree.path()).await.contains(LINE));
+
+    // A git folder whose working tree is elsewhere.
+    let repo = repo_on("ref: refs/heads/main\n");
+    let worktree = tempfile::tempdir().unwrap();
+    linked_worktree(repo.path(), worktree.path(), feature, "gitdir: {admin}\n");
+    std::fs::write(
+        repo.path().join(".git/config"),
+        "[core]\n\tbare = false\n\tworktree = /somewhere/else\n",
+    )
+    .unwrap();
+    assert!(!block_of(worktree.path()).await.contains(LINE));
+
+    // A folder with a `config` and a `commondir` is a submodule's by the one
+    // test and a worktree's by the other: with no back-link, or one naming
+    // another checkout, it is not a worktree's, and its `commondir` is not
+    // followed to name a folder.
+    let repo = repo_on("ref: refs/heads/main\n");
+    let mine = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let admin = linked_worktree(repo.path(), other.path(), feature, "gitdir: {admin}\n");
+    std::fs::write(admin.join("config"), "[core]\n").unwrap();
+    std::fs::write(
+        mine.path().join(".git"),
+        format!("gitdir: {}\n", admin.display()),
+    )
+    .unwrap();
+    let block = block_of(mine.path()).await;
+    assert!(block.contains("- Git branch: feat"), "{block}");
+    assert!(!block.contains(LINE), "back-link names another: {block}");
+    std::fs::remove_file(admin.join("gitdir")).unwrap();
+    assert!(!block_of(mine.path()).await.contains(LINE), "no back-link");
+
+    // An admin folder that is not `<common git dir>/worktrees/<name>`.
+    let repo = repo_on("ref: refs/heads/main\n");
+    let worktree = tempfile::tempdir().unwrap();
+    let admin = linked_worktree(repo.path(), worktree.path(), feature, "gitdir: {admin}\n");
+    let moved = repo.path().join(".git/elsewhere/one");
+    std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+    std::fs::rename(&admin, &moved).unwrap();
+    std::fs::write(
+        worktree.path().join(".git"),
+        format!("gitdir: {}\n", moved.display()),
+    )
+    .unwrap();
+    let block = block_of(worktree.path()).await;
+    assert!(block.contains("- Git branch: feat"), "the pointer is read");
+    assert!(!block.contains(LINE), "{block}");
+
+    // A `commondir` that leads to a folder the admin folder is not under.
+    let repo = repo_on("ref: refs/heads/main\n");
+    let decoy = repo_on("ref: refs/heads/main\n");
+    let worktree = tempfile::tempdir().unwrap();
+    let admin = linked_worktree(repo.path(), worktree.path(), feature, "gitdir: {admin}\n");
+    std::fs::write(
+        admin.join("commondir"),
+        format!("{}\n", decoy.path().join(".git").display()),
+    )
+    .unwrap();
+    assert!(!block_of(worktree.path()).await.contains(LINE));
+}
+
+/// The line is about the session's working directory: a project's other
+/// source folders, worktrees or not, never carry one.
+#[tokio::test]
+async fn the_other_source_folders_are_not_named_as_worktrees() {
+    let repo = repo_on("ref: refs/heads/main\n");
+    let worktree = tempfile::tempdir().unwrap();
+    linked_worktree(
+        repo.path(),
+        worktree.path(),
+        "ref: refs/heads/feat\n",
+        "gitdir: {admin}\n",
+    );
+    let dirs = [repo.path().to_path_buf(), worktree.path().to_path_buf()];
+    let block = render_context(&dirs, &ProjectContext::default(), unknown_window_bytes()).await;
+    assert!(!block.contains("Git worktree of"), "{block}");
+    assert!(block.contains("- Other source folder: "), "{block}");
+}
+
 /// A project's other sources follow the working directory and its branch,
 /// one line each, with the branch of each when it is in a repository and
 /// none when it is not. One folder has no such line (the tests above pin

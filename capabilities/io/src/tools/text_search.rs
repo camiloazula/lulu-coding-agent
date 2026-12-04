@@ -514,6 +514,40 @@ mod tests {
         assert!(!out.data.expect("hits").truncated);
     }
 
+    /// A linked worktree nested in the workspace is another checkout of the
+    /// same repository: its copy of a match is not a second hit, unless the
+    /// search names the worktree.
+    #[test]
+    fn a_nested_linked_worktree_is_searched_only_when_named() {
+        let tmp = tempfile::tempdir().unwrap();
+        let worktree = tmp.path().join("copies/one");
+        std::fs::create_dir_all(&worktree).unwrap();
+        // The workspace is a repository, and `copies/one` its linked worktree.
+        let admin = tmp.path().join(".git/worktrees/one");
+        std::fs::create_dir_all(&admin).unwrap();
+        std::fs::write(admin.join("commondir"), "../..\n").unwrap();
+        std::fs::write(
+            admin.join("gitdir"),
+            format!("{}\n", worktree.join(".git").display()),
+        )
+        .unwrap();
+        std::fs::write(worktree.join(".git"), "gitdir: ../../.git/worktrees/one\n").unwrap();
+        std::fs::write(worktree.join("copy.txt"), "needle\n").unwrap();
+        std::fs::write(tmp.path().join("main.txt"), "needle\n").unwrap();
+        let ws = [tmp.path().to_path_buf()];
+
+        let out = run_text_search_in(&ws, ts_args("needle", false, None));
+        let data = out.data.expect("hits");
+        assert_eq!(data.count, 1, "{}", data.hits);
+        assert!(data.hits.contains("main.txt"), "{}", data.hits);
+        assert!(!data.hits.contains("copy.txt"), "{}", data.hits);
+
+        let out = run_text_search_in(&ws, ts_args("needle", false, Some("copies/one")));
+        let data = out.data.expect("hits");
+        assert_eq!(data.count, 1, "{}", data.hits);
+        assert!(data.hits.contains("copy.txt"), "{}", data.hits);
+    }
+
     fn files(counts: &[(&str, usize)]) -> Vec<(String, usize)> {
         counts
             .iter()

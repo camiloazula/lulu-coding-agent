@@ -75,8 +75,8 @@ shell start from; a project is what fills it with more than one.
 - **Permission** judges a path inside any source as inside the workspace: the
   sources widen what the agent may write, which is why the record is the
   user's.
-- **Workspace context** names the working directory and its branch as before,
-  then each other source with its branch (`- Other source folder: <path>
+- **Workspace context** names the working directory and its branch as before
+  (and the main checkout, when it is a linked worktree), then each other source with its branch (`- Other source folder: <path>
   (branch <name>)`), so the model knows they exist and reaches them by
   absolute path. It names no project: a capability reads the folders, never
   `agent` ([system prompt](system-prompt.md)).

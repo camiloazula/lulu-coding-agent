@@ -70,6 +70,28 @@ fn a_scan_lists_folders_first_and_skips_hidden_and_build_folders() {
 }
 
 #[test]
+fn a_scan_leaves_out_a_nested_worktree_of_the_same_repository() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let admin = root.join(".git/worktrees/one");
+    let copy = root.join("copies/one");
+    std::fs::create_dir_all(&admin).unwrap();
+    std::fs::create_dir_all(&copy).unwrap();
+    std::fs::write(admin.join("commondir"), "../..\n").unwrap();
+    std::fs::write(
+        admin.join("gitdir"),
+        format!("{}\n", copy.join(".git").display()),
+    )
+    .unwrap();
+    std::fs::write(copy.join(".git"), "gitdir: ../../.git/worktrees/one\n").unwrap();
+    std::fs::write(copy.join("copy.rs"), "").unwrap();
+    std::fs::write(root.join("main.rs"), "").unwrap();
+
+    let found = scan_files(root);
+    assert_eq!(paths(&found), ["copies", "main.rs"]);
+}
+
+#[test]
 fn an_empty_query_lists_the_top_level_folders_first() {
     let found = query_files(&tree(), "", LIMIT);
     assert_eq!(paths(&found), ["my dir", "src", "README.md"]);

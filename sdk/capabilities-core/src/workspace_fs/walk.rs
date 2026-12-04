@@ -5,6 +5,8 @@ use std::sync::Arc;
 use ignore::overrides::OverrideBuilder;
 use ignore::{Walk, WalkBuilder};
 
+use super::git;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WalkEntryKind {
     File,
@@ -28,6 +30,15 @@ pub struct WalkOptions {
     pub skip_names: Vec<String>,
     pub include_globs: Vec<String>,
     pub exclude_globs: Vec<String>,
+    /// Whether the walk goes into a linked worktree of the repository the
+    /// walk is in. Such a worktree below the root is another checkout of the
+    /// same repository, so by default (`false`) it is neither yielded nor
+    /// entered; the root itself is always walked, whatever it is. A worktree
+    /// of any other repository is walked, and so is every folder when the
+    /// root is in no repository, is unreadable, or is in a bare repository's
+    /// folder (nothing is hidden). A one-level listing sets this so that it
+    /// still names the folder.
+    pub enter_worktrees: bool,
 }
 
 impl Default for WalkOptions {
@@ -40,6 +51,7 @@ impl Default for WalkOptions {
             skip_names: Vec::new(),
             include_globs: Vec::new(),
             exclude_globs: Vec::new(),
+            enter_worktrees: false,
         }
     }
 }
@@ -126,13 +138,31 @@ pub fn walk_nofollow(root: &Path, options: &WalkOptions) -> std::io::Result<Work
         .hidden(!options.include_hidden)
         .max_depth(options.max_depth);
 
-    if !options.skip_names.is_empty() {
+    // The repository the walk is in, found once: a linked worktree of it
+    // below the root is hidden (`git::is_worktree_of`).
+    let repository = if options.enter_worktrees {
+        None
+    } else {
+        git::common_git_dir(root)
+    };
+    // One filter holds both checks: the builder keeps a single closure.
+    if !options.skip_names.is_empty() || repository.is_some() {
         let skipped: Arc<HashSet<String>> = Arc::new(options.skip_names.iter().cloned().collect());
         builder.filter_entry(move |entry| {
-            entry
+            if entry
                 .file_name()
                 .to_str()
-                .is_none_or(|name| !skipped.contains(name))
+                .is_some_and(|name| skipped.contains(name))
+            {
+                return false;
+            }
+            // `ignore` does not call the filter for the root today; the rule
+            // must not depend on that.
+            entry.depth() == 0
+                || !entry.file_type().is_some_and(|kind| kind.is_dir())
+                || repository
+                    .as_deref()
+                    .is_none_or(|common| !git::is_worktree_of(entry.path(), common))
         });
     }
 

@@ -309,6 +309,10 @@ with nothing saved takes its clean worktree and branch with it) is
 delete and the editor server's `/resume delete` follow (`app.md` §7,
 `acp.md`).
 
+When the main checkout can be named, the workspace block of a session in a
+linked worktree says so on a `Git worktree of` line; what the walker does with
+a worktree below its root is in [architecture](architecture.md).
+
 ## A session can be archived
 
 `SessionMeta::archived` says a session was put away: out of every list, and
