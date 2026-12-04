@@ -781,7 +781,7 @@ pub(crate) fn running_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     }
     let (handle, ws) = trace_of(&mut cx, 1440., "run the shell card tests", running_turn());
     assert!(has(&mut cx, handle, "liveline"), "the live line stays");
-    assert!(has(&mut cx, handle, "stop"), "and Stop");
+    assert!(!has(&mut cx, handle, "stop"), "with no Stop of its own");
     let (done, running) = (
         node_of(&mut cx, &ws, call("a")),
         node_of(&mut cx, &ws, call("b")),

@@ -575,7 +575,7 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
         .children(live)
 }
 
-/// The live area alone (the question card, the line with Stop, the queued
+/// The live area alone (the question card, the line, the queued
 /// messages): what the Trace view keeps under its plane, as the transcript
 /// keeps it under its list.
 pub(super) fn live_area(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {

@@ -1616,6 +1616,41 @@ fn pid_in(file: &Path) -> Option<String> {
         .filter(|pid| !pid.is_empty())
 }
 
+/// The running line has no Stop of its own: the composer's send button is a
+/// square Stop while a turn runs, in the transcript and under Trace alike, and
+/// a press on it asks the agent to cancel the turn.
+fn the_composers_stop_ends_a_running_turn_in_both_views(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let agent = linked(&mut cx, dir.path().to_path_buf());
+    agent.begin(&mut cx, "work");
+    for (n, view) in [lulu_app::views::View::Chat, lulu_app::views::View::Trace]
+        .into_iter()
+        .enumerate()
+    {
+        cx.update(|cx| agent.ws.update(cx, |ws, cx| ws.set_view(view, cx)));
+        render(&mut cx, agent.handle);
+        assert!(
+            has(&mut cx, agent.handle, "liveline"),
+            "{view:?}: a turn runs"
+        );
+        assert!(
+            !has(&mut cx, agent.handle, "stop"),
+            "{view:?}: no Stop on the line"
+        );
+        click(&mut cx, agent.handle, "send");
+        let seen = agent.wait_for_seen(&mut cx, n + 1);
+        assert_eq!(
+            seen,
+            vec![Seen::Cancel; n + 1],
+            "{view:?}: the composer's Stop cancels the turn"
+        );
+        agent.apply(&mut cx, vec![AgentEvent::TurnIdle]);
+        cx.update(|cx| assert!(!agent.ws.read(cx).conversation.running()));
+        // The next turn, for the other view.
+        agent.begin(&mut cx, "again");
+    }
+}
+
 /// The Stop button and `esc` stop a running `!cmd` (tui.md §6.2, §9.18): the
 /// shell and the `sleep` it started are killed, and the run ends as the
 /// stopped step, which asks nothing. While a turn runs the first press stops
@@ -1706,6 +1741,7 @@ fn stop_stops_a_running_command(mut cx: HeadlessAppContext) {
 
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     answers_reach_the_agent(context());
+    the_composers_stop_ends_a_running_turn_in_both_views(context());
     the_trace_plane_hears_esc_and_leaves_the_question_its_keys(context());
     shell_runs_go_with_the_next_message(context());
     a_shell_command_runs_in_the_sessions_own_folder(context());

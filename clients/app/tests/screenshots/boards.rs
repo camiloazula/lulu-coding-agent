@@ -420,8 +420,8 @@ pub(crate) fn rows_of(
 }
 
 /// The Working board: two folded turns, the third open with its thought, its
-/// three reads folded, two edits and a `Run` still going, the live line with
-/// its Stop button and a queued message.
+/// three reads folded, two edits and a `Run` still going, the live line
+/// and a queued message.
 pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -498,7 +498,11 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         (mark.origin.y.as_f32() + lulu_app::scene::middle() - line.center().y.as_f32()).abs() < 0.5,
         "centred on the line: {mark:?} in {line:?}"
     );
-    assert!(has(&mut cx, handle, "stop"), "Stop");
+    assert!(
+        !has(&mut cx, handle, "stop"),
+        "no Stop on the line: the composer's send button is the one"
+    );
+    assert!(has(&mut cx, handle, "send"), "the composer's Stop");
     assert!(
         has(&mut cx, handle, ("queued", 0usize)),
         "the queued message"
@@ -718,7 +722,6 @@ fn done_scene(
     let footers = rows_of(cx, handle, "footer", count);
     assert_eq!(footers.len(), 1, "the footer");
     assert!(!has(cx, handle, "liveline"), "the turn is over");
-    assert!(!has(cx, handle, "stop"));
     assert!(has(cx, handle, "files-changed"), "2 files changed");
     assert_eq!(
         rows_of(cx, handle, "diff", count).len(),

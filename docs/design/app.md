@@ -388,7 +388,7 @@ window, that each icon is 14 px wide and high.
 | none | the same branch, `hint`, `warn` or `ahead` | a session's git status at the right end of its row (§7): clean, changed and not committed, or clean with commits not pushed; a state that needs you takes the slot instead |
 
 - **The live line shows the critter, not the ring.** In the row of the live
-  area (`Running · 17s · 3.1k tokens · Stop`, §9.4) the ring's place is taken
+  area (`Running · 17s · 3.1k tokens`, §9.4) the ring's place is taken
   by the mark (§4), 44 px wide, doing a little scene for the phase the turn is
   in; the ring stays everywhere else it is drawn: a step running, the Trace
   view's nodes, an aside's card and a running session in the rail. The scene's
@@ -707,7 +707,7 @@ by default.
 │ current     ⎇ │   ✓ Read 3 files ▸               31ms    │ ───────────────  │
 │   yesterday   │   ✓ Edit shell.rs  +1 −1         12ms    │ the diff         │
 │ COCO… bridge  │   ⊙ Run cargo test …        running 14s  │                  │
-│ ⊘ waiting     │ live: ⠋ Running 14s · 3.1k · [Stop]      │ Open · Revert    │
+│ ⊘ waiting     │ live: ⠋ Running 14s · 3.1k              │ Open · Revert    │
 │ older session │   ↳ queued  ✎ ×                          │        [Commit…] │
 │ ▸ 4 more      │ ┌ composer ──────────────────────────┐   │                  │
 │               │ │ [thumb] [thumb]                    │   │                  │
@@ -2586,7 +2586,7 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 |---|---|---|---|
 | Empty session | `app-empty-dark.png`, `app-empty-light.png` | 1440 × 900 | Two workspaces in the sidebar, one session running and one waiting in the other workspace (Needs you above them lists the waiting one); the welcome: the mark above the setup row (the workspace button, its branch, the Worktree box), the composer with its tray in the middle of the column and a little above its middle, and the chip under it (the files the last session changed), over the neurons held still on the sidebar's colour |
 | Workspace menu | `app-workspace-menu-dark.png`, `app-workspace-menu-light.png` | 1440 × 900 | The welcome with its workspace button pressed: the menu over it listing the two workspaces with their branches in mono on the right, the session's ticked, and `Open folder…` with `⌘O` under a rule |
-| Working | `app-working-dark.png`, `app-working-light.png` | 1100 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line (the critter hammering, its still frame, 44 px wide, then the word, the time and a Stop button) and a queued message with edit and remove |
+| Working | `app-working-dark.png`, `app-working-light.png` | 1100 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line (the critter hammering, its still frame, 44 px wide, then the word and the time) and a queued message with edit and remove |
 | Done | `app-done-dark.png`, `app-done-light.png` | 1100 × 900 | The finished turn, its answer and footer saying `2 files changed`; its message carries a dropped PNG, a thumbnail under the words (§15); its answer has a paragraph that wraps around two inline code spans |
 | Working, unfolded | `app-working-unfolded-dark.png`, `app-working-unfolded-light.png` | 1100 × 900 | The Working board with its first folded turn opened: its message behind the bar with the `▾` that folds it again before the bar, where the `▸` was, so the bar lines up with the folded rows' bars (§15), and its steps |
 | Working, with the pane | `app-working-pane-dark.png`, `app-working-pane-light.png` | 1440 × 900 | The review pane beside the transcript on the running `Run`: the Steps tab, the step row and where it is in the walk (`17 of 17 · turn 3`), the Details section under it (`Running`, when it started, `14s so far`), and the lines the command has printed so far under its command (§14) |
@@ -2639,7 +2639,7 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 | Trace, done | `app-trace-done-dark.png`, `app-trace-done-light.png` | 1440 × 1180 | The Trace view (§16) on a session resumed from disk with a turn after it, the board as tall as the session, the timeline over it (a dashed block for the saved turn, then the second turn's block): the quiet row saying its saved turn has no record of its steps (`present::UNRECORDED`), the saved turn's frame of your message and the answer, then `Turn 2 · 2.7s · 9.8k → 142` with You, the conversation's first Prompt node (`Initial system prompt`, its tokens and `5 tools`), the request (its text cut with `…`, its tokens in `muted`, `2.7s` at its right end, after the thought mark: `sparkles` and how long it thought) and Done, joined by edges at their ports, each frame's title inside it at its top left; the switch on Trace in the strip, and `Fit turn` and the zoom control on Near in one row at the top right |
 | Trace, fan | `app-trace-fan-dark.png`, `app-trace-fan-light.png` | 1100 × 900 | A request that wrote no text, `Called 3 tools`, whose reply made three calls side by side, centred on the spine (Read with its path cut from the left, Search, Run, each with its kind's tile), the run's wait of `3.1s` on the edge into it, the next request joining the three, and the run chosen with a click in a narrow window: its border and ports in its kind's colour, the edges touching it brighter, the pane not opened, and its caption beside it (shown at once by a click where the pane would take the plane's place); the plane's `Search nodes` field at its top left, as on every Trace board |
 | Trace, crowded | `app-trace-crowded-dark.png`, `app-trace-crowded-light.png` | 1440 × 900 | One long turn: six reads folded into `Read · 6 files` on the spine, a slow hook as a quiet chip aside that row, two edits with long paths cut from the left, their file names whole, and a run that failed (the circled cross at its right end, the `err` edge down its left side, `exit 101`), the plane opened on the turn's top with its foot under the composer; one turn, so the timeline over it is a ghost (dimmed, no window) |
-| Trace, running | `app-trace-running-dark.png`, `app-trace-running-light.png` | 1440 × 900 | A turn that runs: `Turn 1 · running`, a read done and a run going on beside it, the ring at the run's right end, the `accent` edge down its left side and the dashed `accent` edge into it; under the plane the live line with Stop, as under the transcript |
+| Trace, running | `app-trace-running-dark.png`, `app-trace-running-light.png` | 1440 × 900 | A turn that runs: `Turn 1 · running`, a read done and a run going on beside it, the ring at the run's right end, the `accent` edge down its left side and the dashed `accent` edge into it; under the plane the live line, as under the transcript |
 | Trace, switch | `app-trace-switch-dark.png`, `app-trace-switch-light.png` | 1440 × 900 | A finished turn on the chat: the strip's switch with Chat in use (on `raised`, its icon in `accent`) and the pointer on Trace, its tooltip `Trace`, the name alone (§7) |
 | Trace, Mid | `app-trace-mid-dark.png`, `app-trace-mid-light.png` | 1440 × 900 | The zoom control's `−` and then Fit on a turn of each shape Mid is for: every node a chip of its tile and its word, a fan of three side by side, the wait on the edge into the run the glyph alone, six reads one `Read` chip, the run that failed with its `err` edge, the whole turn in the middle of the view and the control saying `Mid` |
 | Trace, Far | `app-trace-far-dark.png`, `app-trace-far-light.png` | 1440 × 940 | The keys `-` twice on a session of a saved turn, two that ended and one that runs: the quiet row, then each turn a block of four lanes, the saved one a mark and one bar, a request's two tones, a failed run's bar in `err`, the running run's in `accent`, and the third turn chosen with a click, its border `accent` (the click opened the turn's facts in the pane, and `esc` closed it again) |
@@ -3615,7 +3615,8 @@ How the transcript differs from the first design, and what it adds:
 - **Live area.** Under the list while a turn runs: the critter (§4, 44 px, in the
   scene of the phase, §5), the word for what
   the turn does (`agent::turn::Phase`) with the light crossing it, the time in
-  whole seconds and the tokens, and Stop. The light starts at the first
+  whole seconds and the tokens. It has no Stop of its own: the composer's send
+  button is a square Stop while a turn runs (§9.1), and `esc` stops too. The light starts at the first
   letter each time the word changes and stops while a question waits. Messages
   queued behind the turn are rows under it with edit (the text goes back to
   the composer, ahead of what is typed) and remove. `Workspace::queue_message`
@@ -3719,7 +3720,7 @@ only places and draws them (`views/trace/`).
   session's (each session in the window has its own, and a new one starts on
   the chat), and a cleared conversation goes back to the chat. The live area
   stays under the plane exactly as under the transcript, the question card,
-  the live line with Stop and the queued messages, and the composer under it,
+  the live line and the queued messages, and the composer under it,
   so a turn is sent, watched and answered from the plane. An empty session
   shows its welcome on either view; where the pane takes the centre column's
   place (under 1280 px, or expanded) it does so on either view too.

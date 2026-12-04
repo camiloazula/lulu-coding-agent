@@ -1,6 +1,6 @@
 //! The live area (`app.md` §9.4, §7): under the transcript, while a turn
 //! runs, its line (the critter doing the phase's scene, the word for what the
-//! turn does with the light crossing it, the time and the tokens, and Stop),
+//! turn does with the light crossing it, the time and the tokens),
 //! and the messages queued behind it, each with edit and remove. The line
 //! lays out the box the critter is painted in and leaves the painting to
 //! `views::live_mark`: a frame of the critter draws that view and never this
@@ -12,8 +12,8 @@ use agent::present;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     canvas, div, px, AnyElement, Context, HighlightStyle, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledText, TestSupportExt as _,
+    IntoElement as _, ParentElement as _, SharedString, Styled as _, StyledText,
+    TestSupportExt as _,
 };
 
 use super::button::icon_button;
@@ -73,7 +73,7 @@ pub(super) fn area(
             .pb(px(8.))
             .slot(Slot::Ui, t)
             .children(cards)
-            .children(line.map(|line| live_line(&line, t, still, &slot, view.clone())))
+            .children(line.map(|line| live_line(&line, t, still, &slot)))
             .children(
                 waiting_behind
                     .iter()
@@ -137,13 +137,7 @@ fn mark_slot(slot: &Rc<MarkSlot>) -> impl gpui_kit::IntoElement {
         )
 }
 
-fn live_line(
-    line: &LiveLine<'_>,
-    t: &Tokens,
-    still: bool,
-    slot: &Rc<MarkSlot>,
-    view: gpui_kit::WeakEntity<Workspace>,
-) -> AnyElement {
+fn live_line(line: &LiveLine<'_>, t: &Tokens, still: bool, slot: &Rc<MarkSlot>) -> AnyElement {
     let t = *t;
     let marks = if still { Vec::new() } else { sweep(line, &t) };
     let word = StyledText::new(line.word.to_string()).with_highlights(marks);
@@ -165,28 +159,6 @@ fn live_line(
             div()
                 .text_color(t.hint)
                 .child(facts.join(present::FACT_SEPARATOR)),
-        )
-        .child(
-            div()
-                .id("stop")
-                .test_support()
-                .flex()
-                .items_center()
-                .h(px(Slot::Meta.line_at(t.size) + 6.))
-                .px(px(8.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(t.line)
-                .bg(t.surface)
-                .slot(Slot::Meta, &t)
-                .text_color(t.text)
-                .cursor_pointer()
-                .hover(move |button| button.bg(t.raised))
-                .aria_label("Stop the turn")
-                .child("Stop")
-                .on_click(move |_, _, cx| {
-                    let _ = view.update(cx, Workspace::stop);
-                }),
         )
         .into_any_element()
 }
