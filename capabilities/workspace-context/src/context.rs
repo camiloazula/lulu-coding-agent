@@ -306,7 +306,8 @@ fn one_line(text: &str) -> String {
 }
 
 /// Render the context block added to the system prompt: facts about the
-/// workspace (date, folder, branch, any other source folder with its branch,
+/// workspace (date, folder, branch, the main checkout when the folder is a
+/// linked worktree, any other source folder with its branch,
 /// and the name of the project guide), then
 /// the project config's `instructions`. The guide's text is never added. The
 /// `instructions` are workspace content, not something the user typed, so they
@@ -330,6 +331,12 @@ pub(crate) async fn render_context(
             tokio::task::spawn_blocking(move || branch_of(&dir))
         })
         .collect();
+    // The first folder's main checkout is read beside them, when it is a
+    // linked worktree.
+    let main_checkout = workspace_dirs.first().map(|dir| {
+        let dir = dir.clone();
+        tokio::task::spawn_blocking(move || main_checkout_of(&dir))
+    });
     let mut branches = branches.into_iter();
     if let (Some(dir), Some(branch)) = (workspace_dirs.first(), branches.next()) {
         lines.push(format!(
@@ -339,6 +346,15 @@ pub(crate) async fn render_context(
         if let Some(branch) = branch.await.ok().flatten() {
             lines.push(format!("- Git branch: {}", one_line(&branch)));
         }
+    }
+    if let Some(main) = match main_checkout {
+        Some(read) => read.await.ok().flatten(),
+        None => None,
+    } {
+        lines.push(format!(
+            "- Git worktree of: {} (a separate checkout; change files here, not there)",
+            one_line(&main.display().to_string())
+        ));
     }
     // A project's other sources (`docs/design/projects.md`): the model reaches
     // them by absolute path, so it is told each exists and where it stands.
@@ -464,6 +480,36 @@ pub fn branch_of(dir: &Path) -> Option<String> {
         return None;
     };
     parse_head(&read_regular(&git_dir.join("HEAD"))?)
+}
+
+/// The main checkout of the linked worktree holding `dir`: its `.git` found
+/// from `dir` upwards is a file pointing (see [`pointed_git_dir`]) at a git
+/// folder with a `commondir`, and that common git directory is a folder named
+/// `.git`, whose parent is the main checkout. `None` for anything else: a
+/// plain repository, a submodule, a worktree of a bare repository, an
+/// unreadable pointer, or no repository.
+fn main_checkout_of(dir: &Path) -> Option<PathBuf> {
+    let dot_git = dir
+        .ancestors()
+        .map(|dir| dir.join(".git"))
+        .find(|path| path.exists())?;
+    if !std::fs::metadata(&dot_git).ok()?.is_file() {
+        return None;
+    }
+    let admin = pointed_git_dir(&dot_git)?;
+    let common = read_regular(&admin.join("commondir"))?;
+    let common = PathBuf::from(common.lines().next()?.trim());
+    let common = if common.is_relative() {
+        admin.join(common)
+    } else {
+        common
+    }
+    .canonicalize()
+    .ok()?;
+    if common.file_name()? != ".git" || !common.is_dir() {
+        return None;
+    }
+    common.parent().map(Path::to_path_buf)
 }
 
 /// Extract a branch name from a `.git/HEAD` body: `ref: refs/heads/<branch>` →

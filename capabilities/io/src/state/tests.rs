@@ -139,6 +139,28 @@ async fn read_directory_lists_entries() {
     }
 }
 
+/// A directory listing still names a nested linked worktree's folder (the
+/// walk of a search does not enter it).
+#[tokio::test]
+async fn read_directory_names_a_linked_worktree_folder() {
+    let (root, _g) = temp_workspace();
+    std::fs::create_dir_all(root.join("copies/one")).unwrap();
+    std::fs::write(
+        root.join("copies/one/.git"),
+        "gitdir: /repo/.git/worktrees/one\n",
+    )
+    .unwrap();
+    let inner = inner_at(root);
+    match inner
+        .read(Path::new("copies"), MAX_FILE_BYTES)
+        .await
+        .unwrap()
+    {
+        ReadOutput::Dir(es) => assert!(es.iter().any(|e| e == "one/"), "{es:?}"),
+        other => panic!("expected dir, got {other:?}"),
+    }
+}
+
 /// What the `edit` tool does to a file: read it, plan the replacement, write.
 async fn edit(inner: &Inner, path: &Path, old: &str, new: &str) -> SandboxResult<()> {
     let ReadOutput::File(bytes) = inner.read(path, MAX_FILE_BYTES).await? else {

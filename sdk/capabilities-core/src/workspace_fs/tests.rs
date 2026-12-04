@@ -209,6 +209,183 @@ fn workspace_walker_omits_symlinked_files_and_directories() {
     assert!(!names.contains(&std::ffi::OsStr::new("dir-link")));
 }
 
+/// A folder laid out as a linked worktree: a `.git` file whose `gitdir:` line
+/// names `<repo>/.git/worktrees/one`, with a file `marker.rs` inside.
+fn worktree_at(dir: &Path, pointer: &str) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join(".git"), pointer).unwrap();
+    std::fs::write(dir.join("marker.rs"), "fn marker() {}\n").unwrap();
+}
+
+fn walked(root: &Path, options: &WalkOptions) -> Vec<PathBuf> {
+    walk_nofollow(root, options)
+        .unwrap()
+        .collect::<std::io::Result<Vec<_>>>()
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.path)
+        .collect()
+}
+
+#[test]
+fn is_linked_worktree_reads_the_gitdir_pointer() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+
+    worktree_at(&at("absolute"), "gitdir: /repo/.git/worktrees/one\n");
+    assert!(is_linked_worktree(&at("absolute")));
+    worktree_at(&at("relative"), "gitdir: ../.git/worktrees/one");
+    assert!(is_linked_worktree(&at("relative")), "relative, no newline");
+    worktree_at(
+        &at("spaced"),
+        "gitdir:   /repo/.git/worktrees/one  \r\nmore\n",
+    );
+    assert!(is_linked_worktree(&at("spaced")));
+
+    worktree_at(&at("submodule"), "gitdir: ../.git/modules/sub\n");
+    assert!(!is_linked_worktree(&at("submodule")));
+    worktree_at(&at("direct"), "gitdir: /repo/.git/worktrees\n");
+    assert!(
+        !is_linked_worktree(&at("direct")),
+        "no name below worktrees"
+    );
+    worktree_at(&at("garbage"), "not a pointer\n");
+    assert!(!is_linked_worktree(&at("garbage")));
+    worktree_at(&at("second"), "\ngitdir: /repo/.git/worktrees/one\n");
+    assert!(!is_linked_worktree(&at("second")), "first line only");
+    worktree_at(&at("empty"), "");
+    assert!(!is_linked_worktree(&at("empty")));
+
+    std::fs::create_dir_all(at("plain/.git")).unwrap();
+    assert!(!is_linked_worktree(&at("plain")), "a .git folder");
+    std::fs::create_dir_all(at("none")).unwrap();
+    assert!(!is_linked_worktree(&at("none")));
+    assert!(!is_linked_worktree(&at("missing")));
+
+    #[cfg(unix)]
+    {
+        std::fs::create_dir_all(at("linked")).unwrap();
+        symlink(at("absolute/.git"), at("linked/.git")).unwrap();
+        assert!(!is_linked_worktree(&at("linked")), "a .git symlink");
+    }
+}
+
+#[test]
+fn workspace_walker_never_enters_a_nested_linked_worktree() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    std::fs::write(root.join("main.rs"), "fn main() {}\n").unwrap();
+    worktree_at(
+        &root.join("copies/one"),
+        "gitdir: /repo/.git/worktrees/one\n",
+    );
+
+    let visible = walked(root, &WalkOptions::default());
+    assert!(visible.contains(&root.join("main.rs")));
+    assert!(visible.contains(&root.join("copies")));
+    assert!(!visible
+        .iter()
+        .any(|path| path.starts_with(root.join("copies/one"))));
+
+    let everything = WalkOptions {
+        include_hidden: true,
+        standard_filters: false,
+        ..WalkOptions::default()
+    };
+    let all = walked(root, &everything);
+    assert!(all.contains(&root.join("copies")));
+    assert!(!all
+        .iter()
+        .any(|path| path.starts_with(root.join("copies/one"))));
+}
+
+#[test]
+fn workspace_walker_walks_a_worktree_it_is_rooted_in() {
+    let workspace = tempfile::tempdir().unwrap();
+    let wt = workspace.path().join("copies/one");
+    worktree_at(&wt, "gitdir: /repo/.git/worktrees/one\n");
+    std::fs::create_dir_all(wt.join("src")).unwrap();
+    std::fs::write(wt.join("src/lib.rs"), "fn lib() {}\n").unwrap();
+
+    let at_root = walked(&wt, &WalkOptions::default());
+    assert!(at_root.contains(&wt.join("marker.rs")));
+    assert!(at_root.contains(&wt.join("src/lib.rs")));
+
+    let below = walked(&wt.join("src"), &WalkOptions::default());
+    assert!(below.contains(&wt.join("src/lib.rs")));
+}
+
+#[test]
+fn workspace_walker_walks_submodules_and_plain_nested_repositories() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    worktree_at(&root.join("sub"), "gitdir: ../.git/modules/sub\n");
+    std::fs::create_dir_all(root.join("nested/.git")).unwrap();
+    std::fs::write(root.join("nested/lib.rs"), "fn lib() {}\n").unwrap();
+
+    let paths = walked(root, &WalkOptions::default());
+    assert!(paths.contains(&root.join("sub/marker.rs")));
+    assert!(paths.contains(&root.join("nested/lib.rs")));
+}
+
+#[test]
+fn workspace_walker_enters_a_nested_worktree_when_asked() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    worktree_at(
+        &root.join("copies/one"),
+        "gitdir: /repo/.git/worktrees/one\n",
+    );
+
+    let paths = walked(
+        root,
+        &WalkOptions {
+            enter_worktrees: true,
+            ..WalkOptions::default()
+        },
+    );
+    assert!(paths.contains(&root.join("copies/one")));
+    assert!(paths.contains(&root.join("copies/one/marker.rs")));
+}
+
+#[test]
+fn workspace_walker_skips_names_and_worktrees_together() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    std::fs::create_dir_all(root.join("target")).unwrap();
+    std::fs::write(root.join("target/out.rs"), "x\n").unwrap();
+    std::fs::write(root.join("main.rs"), "fn main() {}\n").unwrap();
+    worktree_at(
+        &root.join("copies/one"),
+        "gitdir: /repo/.git/worktrees/one\n",
+    );
+
+    let options = WalkOptions {
+        skip_names: vec!["target".into()],
+        ..WalkOptions::default()
+    };
+    let paths = walked(root, &options);
+    assert!(paths.contains(&root.join("main.rs")));
+    assert!(!paths
+        .iter()
+        .any(|path| path.starts_with(root.join("target"))));
+    assert!(!paths
+        .iter()
+        .any(|path| path.starts_with(root.join("copies/one"))));
+
+    let paths = walked(
+        root,
+        &WalkOptions {
+            enter_worktrees: true,
+            ..options
+        },
+    );
+    assert!(paths.contains(&root.join("copies/one/marker.rs")));
+    assert!(!paths
+        .iter()
+        .any(|path| path.starts_with(root.join("target"))));
+}
+
 #[test]
 fn lulu_gitignore_is_written_on_fresh_workspace_state_dir() {
     let workspace = tempfile::tempdir().unwrap();

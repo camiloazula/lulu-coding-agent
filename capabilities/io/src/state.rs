@@ -256,6 +256,7 @@ impl Inner {
                     max_depth: Some(1),
                     standard_filters: false,
                     include_hidden: true,
+                    enter_worktrees: true,
                     ..capabilities_core::workspace_fs::WalkOptions::default()
                 };
                 let mut entries = capabilities_core::workspace_fs::walk_nofollow(&path, &options)?

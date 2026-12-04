@@ -17,7 +17,9 @@ pub use path::{
     resolve_workspace_candidate, tool_path, workspace_root_for, ResolvedWorkspacePath,
     ToolSpelling,
 };
-pub use walk::{walk_nofollow, WalkEntry, WalkEntryKind, WalkOptions, WorkspaceWalk};
+pub use walk::{
+    is_linked_worktree, walk_nofollow, WalkEntry, WalkEntryKind, WalkOptions, WorkspaceWalk,
+};
 
 fn invalid_input(message: &'static str) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidInput, message)

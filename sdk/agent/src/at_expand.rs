@@ -31,6 +31,7 @@ fn list_dir(full_path: &Path) -> String {
         standard_filters: false,
         include_hidden: false,
         skip_names: SKIP_DIRS.iter().map(|name| (*name).to_string()).collect(),
+        enter_worktrees: true,
         ..capabilities_core::workspace_fs::WalkOptions::default()
     };
     let Ok(entries) = capabilities_core::workspace_fs::walk_nofollow(full_path, &options) else {

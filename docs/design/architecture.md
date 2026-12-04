@@ -348,4 +348,7 @@ guard release first, then a version bump here.
   `password: password`. The gate reads the same table for what
   a `write` puts in a file ([approvals](approvals.md#secrets-in-what-a-write-puts-in-a-file)).
 - **All workspace file traversal goes through
-  `capabilities_core::workspace_fs`.** Never hand-roll symlink handling.
+  `capabilities_core::workspace_fs`.** Never hand-roll symlink handling. The
+  walker never enters a linked git worktree below its root (another session's
+  checkout of the same repository, so every match would show twice); a
+  one-level listing sets `enter_worktrees` to name the folder anyway.
