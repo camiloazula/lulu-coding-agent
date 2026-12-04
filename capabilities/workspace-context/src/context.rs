@@ -499,11 +499,13 @@ pub fn branch_of(dir: &Path) -> Option<String> {
 /// leads to a worktree's admin folder (a `commondir`, and a `gitdir` naming the
 /// `.git` file back: a submodule's folder is not one), laid out as git does it,
 /// `<common git dir>/worktrees/<name>`. The common git directory is a folder
-/// named `.git` whose `config` does not say `bare` or `worktree`, and its
-/// parent is the main checkout. `None` for anything else: a plain repository,
-/// a submodule, a bare repository's or a `--separate-git-dir` store's worktree
-/// (no checkout sits beside its git folder), an unreadable or foreign pointer,
-/// or no repository.
+/// named `.git` whose configuration (`config`, and `config.worktree` when
+/// `extensions.worktreeConfig` is on: `workspace_fs::git_core_config`) does not say `bare`
+/// or `worktree`, and its parent is the main checkout. `None` for anything
+/// else: a plain repository, a submodule, a worktree of a repository that is
+/// bare or keeps its working tree elsewhere or whose common git directory is
+/// not named `.git` (no checkout is known to sit beside it), an unreadable or
+/// foreign pointer, or no repository.
 fn main_checkout_of(dir: &Path) -> Option<PathBuf> {
     let dot_git = dir
         .ancestors()

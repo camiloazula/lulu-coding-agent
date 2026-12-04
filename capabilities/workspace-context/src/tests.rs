@@ -854,6 +854,28 @@ async fn only_a_linked_worktree_of_a_checkout_is_named() {
     assert!(!block_of(worktree.path()).await.contains("Git worktree of"));
 }
 
+/// A worktree whose back-link is relative to its admin folder
+/// (`worktree.useRelativePaths`) is still named.
+#[tokio::test]
+async fn a_worktree_with_a_relative_back_link_is_named() {
+    let repo = repo_on("ref: refs/heads/main\n");
+    let main = repo.path().canonicalize().unwrap();
+    let worktree = repo.path().join("wt");
+    std::fs::create_dir(&worktree).unwrap();
+    let admin = linked_worktree(
+        repo.path(),
+        &worktree,
+        "ref: refs/heads/feat\n",
+        "gitdir: ../.git/worktrees/one\n",
+    );
+    std::fs::write(admin.join("gitdir"), "../../../wt/.git\n").unwrap();
+    let block = block_of(&worktree).await;
+    assert!(
+        block.contains(&format!("- Git worktree of: {} ", main.display())),
+        "{block}"
+    );
+}
+
 /// The line names a checkout, so it is not written where none sits beside the
 /// common git directory, or where the admin folder is not what git lays out.
 #[tokio::test]
@@ -870,6 +892,26 @@ async fn the_line_is_left_out_where_no_checkout_can_be_named() {
     let block = block_of(worktree.path()).await;
     assert!(block.contains("- Git branch: feat"), "{block}");
     assert!(!block.contains(LINE), "{block}");
+
+    // `git sparse-checkout` moves `bare` out of `config` into `config.worktree`.
+    let repo = repo_on("ref: refs/heads/main\n");
+    let worktree = tempfile::tempdir().unwrap();
+    linked_worktree(repo.path(), worktree.path(), feature, "gitdir: {admin}\n");
+    std::fs::write(
+        repo.path().join(".git/config"),
+        "[core]\n[extensions]\n\tworktreeConfig = true\n",
+    )
+    .unwrap();
+    assert!(
+        block_of(worktree.path()).await.contains(LINE),
+        "no bare yet"
+    );
+    std::fs::write(
+        repo.path().join(".git/config.worktree"),
+        "[core]\n\tbare = true\n",
+    )
+    .unwrap();
+    assert!(!block_of(worktree.path()).await.contains(LINE));
 
     // A git folder whose working tree is elsewhere.
     let repo = repo_on("ref: refs/heads/main\n");

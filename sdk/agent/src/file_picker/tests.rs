@@ -83,7 +83,7 @@ fn a_scan_leaves_out_a_nested_worktree_of_the_same_repository() {
         format!("{}\n", copy.join(".git").display()),
     )
     .unwrap();
-    std::fs::write(copy.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
+    std::fs::write(copy.join(".git"), "gitdir: ../../.git/worktrees/one\n").unwrap();
     std::fs::write(copy.join("copy.rs"), "").unwrap();
     std::fs::write(root.join("main.rs"), "").unwrap();
 

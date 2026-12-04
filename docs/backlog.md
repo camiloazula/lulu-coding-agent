@@ -38,6 +38,14 @@ on their own.
   search over the store's sessions reads the index, a schema bump rebuilds
   it, and a replay without it answers the same.
 
+### Workspace file reads
+
+- **A FIFO swapped in for a file blocks the read.** `workspace_fs`'s no-follow
+  reads check that a path is a regular file and then open it, so a FIFO put
+  there in between blocks the open (a search, or the context block's read of a
+  `.git` file). *Done when:* `open_nofollow` opens read-only with `O_NONBLOCK`
+  and checks the handle, which closes it for every caller.
+
 ### `/model` and the settings sheets
 
 Small; best done next to any `/model` work. *From:* engines PR 11.

@@ -531,11 +531,7 @@ mod tests {
             format!("{}\n", worktree.join(".git").display()),
         )
         .unwrap();
-        std::fs::write(
-            worktree.join(".git"),
-            format!("gitdir: {}\n", admin.display()),
-        )
-        .unwrap();
+        std::fs::write(worktree.join(".git"), "gitdir: ../../.git/worktrees/one\n").unwrap();
         std::fs::write(worktree.join("copy.txt"), "needle\n").unwrap();
         std::fs::write(tmp.path().join("main.txt"), "needle\n").unwrap();
         let ws = [tmp.path().to_path_buf()];

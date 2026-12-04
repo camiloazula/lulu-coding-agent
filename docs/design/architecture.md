@@ -351,6 +351,10 @@ guard release first, then a version bump here.
   `capabilities_core::workspace_fs`.** Never hand-roll symlink handling. The
   walker never enters a linked worktree of the repository the walk is in below
   its root (another checkout of the same files, so every match would show
-  twice); a worktree of another repository is walked, a walk outside a working
-  tree (no repository, or a bare one) hides nothing, and a one-level listing
-  sets `enter_worktrees` to name the folder anyway.
+  twice). A folder counts as one only when git's own record agrees: its `.git`
+  file names `<common git dir>/worktrees/<name>` and that folder's `gitdir`
+  names the `.git` file back, so a copied or hand-moved checkout is walked,
+  and so is a worktree of another repository. A walk outside a working tree
+  (no repository, or a bare one, whether `.git` is the bare folder or a file
+  naming one) hides nothing. A one-level listing sets `enter_worktrees` to
+  name the folder anyway.

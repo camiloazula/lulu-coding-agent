@@ -132,7 +132,13 @@ fn a_folder_listing_names_a_worktree_folder() {
     let copy = root.join("copies/one");
     std::fs::create_dir_all(&admin).unwrap();
     std::fs::create_dir_all(&copy).unwrap();
-    std::fs::write(copy.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
+    std::fs::write(admin.join("commondir"), "../..\n").unwrap();
+    std::fs::write(
+        admin.join("gitdir"),
+        format!("{}\n", copy.join(".git").display()),
+    )
+    .unwrap();
+    std::fs::write(copy.join(".git"), "gitdir: ../../.git/worktrees/one\n").unwrap();
 
     let (text, _) = expand_at_refs("@copies ", root);
     assert!(text.contains("[folder: copies/]"), "text: {text}");

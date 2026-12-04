@@ -148,9 +148,15 @@ async fn read_directory_names_a_linked_worktree_folder() {
     // The workspace is a repository, and `copies/one` its linked worktree.
     let admin = root.join(".git/worktrees/one");
     std::fs::create_dir_all(&admin).unwrap();
+    std::fs::write(admin.join("commondir"), "../..\n").unwrap();
+    std::fs::write(
+        admin.join("gitdir"),
+        format!("{}\n", root.join("copies/one/.git").display()),
+    )
+    .unwrap();
     std::fs::write(
         root.join("copies/one/.git"),
-        format!("gitdir: {}\n", admin.display()),
+        "gitdir: ../../.git/worktrees/one\n",
     )
     .unwrap();
     let inner = inner_at(root);
