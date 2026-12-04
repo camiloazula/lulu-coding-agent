@@ -260,38 +260,35 @@ pub(crate) async fn delete_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>,
 /// another saved session works in, stays and says so; one with files not
 /// committed asks, in the card's words (`enter` deletes it, `esc` keeps it).
 async fn leave_worktree(app: &mut App, session_id: &str, folder: &std::path::Path) {
-    use agent::worktree::{discard, of_cwd, plan, used_elsewhere, Outcome, Plan};
-    let Some((workspace, name)) = of_cwd(folder) else {
-        return;
-    };
+    use agent::worktree::{discard, leaving, Leaving, Outcome, Plan};
     let memory = std::sync::Arc::clone(&app.settings.capabilities.memory);
     // This terminal works in it when its own folder is in it.
-    let here = std::env::current_dir()
-        .ok()
-        .and_then(|cwd| of_cwd(&cwd))
-        .is_some_and(|(owner, found)| found == name && owner == workspace);
-    let in_use = here || used_elsewhere(memory.as_ref(), &workspace, &name, &[]).await;
-    let (planned_in, planned_name) = (workspace.clone(), name.clone());
-    let planned =
-        tokio::task::spawn_blocking(move || plan(&planned_in, &planned_name, in_use)).await;
-    match planned {
-        Ok(Plan::Remove | Plan::Gone) => {
+    let here: Vec<std::path::PathBuf> = std::env::current_dir().ok().into_iter().collect();
+    let Some(Leaving {
+        workspace,
+        name,
+        plan,
+    }) = leaving(memory.as_ref(), folder, &here).await
+    else {
+        return;
+    };
+    match plan {
+        Plan::Remove | Plan::Gone => {
             let done =
                 tokio::task::spawn_blocking(move || discard(&workspace, &name, false, false)).await;
             if let Ok(done) = done {
                 say_worktree(app, &done);
             }
         }
-        Ok(Plan::Ask(changes)) => {
+        Plan::Ask(changes) => {
             app.confirmation = Some(crate::app::Confirmation {
                 question: agent::present::worktree_delete_question(session_id),
                 detail: agent::present::worktree_uncommitted(&changes),
                 action: crate::app::question::Confirmed::RemoveWorktree { workspace, name },
             });
         }
-        Ok(Plan::InUse) => say_worktree(app, &Outcome::InUse),
-        Ok(Plan::Failed(refusal)) => say_worktree(app, &Outcome::Failed(refusal)),
-        Err(failed) => error_msg(app, failed.to_string()),
+        Plan::InUse => say_worktree(app, &Outcome::InUse),
+        Plan::Failed(refusal) => say_worktree(app, &Outcome::Failed(refusal)),
     }
 }
 

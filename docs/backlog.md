@@ -930,8 +930,7 @@ badge and its notifications are written against the Metal path.
   keep the order they were made in).
 - **Worktrees: not now** (#538). A worktree whose base is another branch (a
   picker), handing a session over between the folder and a worktree (Codex), a
-  pull request from the pane. ACP leaves a session's worktree alone (the
-  `agent::worktree` rule is wired into the app and the terminal only).
+  pull request from the pane.
 - **A workspace that is a folder inside a repository** (a monorepo's `app/`):
   the worktree is a checkout of the whole repository and the session starts at
   its root, not at `<worktree>/app`; `git rev-parse --show-prefix` says where.
