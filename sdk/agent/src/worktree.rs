@@ -709,6 +709,41 @@ pub fn plan(workspace: &Path, name: &str, in_use: bool) -> Plan {
     }
 }
 
+/// A worktree a deleted session ran in, and what leaving it comes to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Leaving {
+    pub workspace: PathBuf,
+    pub name: String,
+    pub plan: Plan,
+}
+
+/// What deleting a session that ran in `cwd` comes to for its worktree: none
+/// when `cwd` is not in one ([`of_cwd`]), else [`plan`] for it. The worktree is
+/// in use when a folder the caller works in (`working_in`: the terminal's own
+/// folder, the editor's open threads) is in it, or another saved session
+/// ([`used_elsewhere`]) is. `git` runs on a blocking thread.
+pub async fn leaving(
+    memory: &dyn SessionMemory,
+    cwd: &Path,
+    working_in: &[PathBuf],
+) -> Option<Leaving> {
+    let (workspace, name) = of_cwd(cwd)?;
+    let here = working_in.iter().any(|folder| {
+        of_cwd(folder)
+            .is_some_and(|(owner, found)| found == name && same_folder(&owner, &workspace))
+    });
+    let in_use = here || used_elsewhere(memory, &workspace, &name, &[]).await;
+    let (planned_in, planned_name) = (workspace.clone(), name.clone());
+    let plan = tokio::task::spawn_blocking(move || plan(&planned_in, &planned_name, in_use))
+        .await
+        .unwrap_or_else(|failed| Plan::Failed(Refusal::Failed(failed.to_string())));
+    Some(Leaving {
+        workspace,
+        name,
+        plan,
+    })
+}
+
 /// Remove the worktree `name`, with its uncommitted files when `force`; its
 /// branch stays. `asked` says whether the person was asked, which decides
 /// whether the [`Outcome`] has words.

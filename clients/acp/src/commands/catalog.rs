@@ -179,6 +179,21 @@ impl AcpState {
             .and_then(|active| active.as_ref().map(|active| active.cwd.clone()))
     }
 
+    /// The folders this server works in: the agent's workspace folders, the
+    /// folder of every thread an editor opened and the active thread's.
+    pub(crate) fn working_folders(&self) -> Vec<std::path::PathBuf> {
+        let mut folders = self
+            .workspace_dirs
+            .lock()
+            .map(|held| held.clone())
+            .unwrap_or_default();
+        if let Ok(threads) = self.thread_folders.lock() {
+            folders.extend(threads.values().cloned());
+        }
+        folders.extend(self.active_cwd());
+        folders
+    }
+
     /// The session-memory id the agent ops for thread `sid` name: the
     /// conversation the active thread was pointed at, else the thread id.
     pub(crate) fn conversation_for(&self, sid: &SessionId) -> String {

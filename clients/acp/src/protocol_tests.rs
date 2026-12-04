@@ -1535,7 +1535,19 @@ async fn run_with<R: Send + 'static>(
             )
             .on_receive_request(
                 async move |req: RequestPermissionRequest, responder, _cx: ConnectionTo<Agent>| {
-                    requests_sink.lock().unwrap().permission_requests.push(req);
+                    // `delete_then_<choice>` answers the first question `delete`
+                    // and every later one `<choice>`: `/resume delete`, then
+                    // what it asks about the session's worktree.
+                    let decision = {
+                        let mut sink = requests_sink.lock().unwrap();
+                        let first = sink.permission_requests.is_empty();
+                        sink.permission_requests.push(req);
+                        match decision.strip_prefix("delete_then_") {
+                            Some(_) if first => "delete",
+                            Some(choice) => choice,
+                            None => decision,
+                        }
+                    };
                     // `<choice>_late` is the editor taking its time to answer.
                     let decision = match decision.strip_suffix("_late") {
                         Some(choice) => {
@@ -2943,6 +2955,280 @@ async fn the_editors_session_list_holds_its_worktrees_sessions() {
     let mut expected = [in_folder.as_str(), in_tree.as_str()];
     expected.sort_unstable();
     assert_eq!(ids, expected);
+}
+
+/// `git` in `dir`, as a test of a repository needs it: a committer, no signing.
+fn git(dir: &Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .current_dir(dir)
+        .args([
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "user.name=T",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+/// What is different about the worktree a deleted session ran in.
+#[derive(Clone, Copy, Default)]
+struct Worktree {
+    /// A file in it is not committed.
+    dirty: bool,
+    /// Another saved session ran in it.
+    other_session: bool,
+    /// An editor thread is open in it.
+    thread_in_it: bool,
+    /// Its folder is gone.
+    folder_gone: bool,
+}
+
+/// A session deleted by `/resume delete`, and where it ran.
+struct Deleted {
+    harness: Harness,
+    repo: PathBuf,
+    folder: PathBuf,
+    id: String,
+}
+
+impl Deleted {
+    fn said(&self) -> String {
+        all_agent_text(&self.harness.client.lock().unwrap())
+    }
+
+    fn questions(&self) -> Vec<RequestPermissionRequest> {
+        self.harness
+            .client
+            .lock()
+            .unwrap()
+            .permission_requests
+            .clone()
+    }
+
+    fn branches(&self) -> String {
+        git(&self.repo, &["branch", "--list", "lulu/ab12cd34"])
+    }
+}
+
+/// `/resume delete` of a session saved in a worktree `ab12cd34` of a real
+/// repository, the editor answering with `decision`.
+async fn deleted_in_worktree(decision: &'static str, worktree: Worktree) -> Deleted {
+    let (found, harness) = run(decision, Some("openai:alpha"), async move |cx, harness| {
+        let repo = harness.dir.0.join("repo");
+        std::fs::create_dir_all(&repo).map_err(|e| util::internal_error(e.to_string()))?;
+        git(&repo, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        git(&repo, &["add", "a.txt"]);
+        git(&repo, &["commit", "-q", "-m", "one"]);
+        let made = agent::worktree::add(&repo, "ab12cd34").unwrap();
+        let id = saved_in(harness, &made.folder).await?;
+        if worktree.other_session {
+            saved_in(harness, &made.folder).await?;
+        }
+        if worktree.dirty {
+            std::fs::write(made.folder.join("notes.txt"), "not committed\n").unwrap();
+        }
+        let opened_in = if worktree.thread_in_it {
+            made.folder.clone()
+        } else {
+            harness.dir.0.clone()
+        };
+        let sid = initialize_and_open(&cx, &opened_in).await?;
+        if worktree.folder_gone {
+            std::fs::remove_dir_all(&made.folder).unwrap();
+        }
+        prompt(&cx, &sid, &format!("/resume delete {id}")).await?;
+        Ok((repo, made.folder, id))
+    })
+    .await;
+    let (repo, folder, id) = found;
+    Deleted {
+        harness,
+        repo,
+        folder,
+        id,
+    }
+}
+
+/// A session deleted from a clean worktree takes the worktree with it, its
+/// branch kept, and says nothing about it: no second question either.
+#[tokio::test]
+async fn deleting_a_session_removes_its_clean_worktree_without_a_word() {
+    let left = deleted_in_worktree("delete", Worktree::default()).await;
+    assert!(!left.folder.exists(), "the worktree is gone");
+    assert!(!left.branches().is_empty(), "its branch is kept");
+    assert_eq!(left.said(), format!("Session deleted: `{}`.", left.id));
+    assert_eq!(left.questions().len(), 1, "only the session's question");
+}
+
+/// A worktree with a file not committed asks the editor, the file in the
+/// question's content: `Remove` takes the worktree and says so; `Keep` and a
+/// closed question leave it and its file.
+#[tokio::test]
+async fn deleting_a_session_asks_before_removing_a_worktree_with_uncommitted_files() {
+    let dirty = Worktree {
+        dirty: true,
+        ..Worktree::default()
+    };
+    for (decision, removed) in [
+        ("delete_then_delete", true),
+        ("delete_then_keep", false),
+        ("delete_then_cancelled", false),
+    ] {
+        let left = deleted_in_worktree(decision, dirty).await;
+        let questions = left.questions();
+        assert_eq!(questions.len(), 2, "{decision}");
+        let ask = &questions[1];
+        assert_eq!(
+            ask.tool_call.fields.title.as_deref(),
+            Some(agent::present::worktree_delete_question(&left.id).as_str()),
+            "{decision}"
+        );
+        assert_eq!(
+            serde_json::to_value(ask.tool_call.fields.kind).unwrap(),
+            json!("delete"),
+            "{decision}"
+        );
+        let detail = serde_json::to_value(&ask.tool_call.fields.content).unwrap();
+        assert_eq!(
+            detail,
+            json!([{
+                "type": "content",
+                "content": {
+                    "type": "text",
+                    "text": agent::present::worktree_uncommitted(&["?? notes.txt".to_string()])
+                }
+            }]),
+            "{decision}"
+        );
+        let options: Vec<(String, String)> = ask
+            .options
+            .iter()
+            .map(|option| (option.option_id.0.to_string(), option.name.clone()))
+            .collect();
+        assert_eq!(
+            options,
+            [
+                ("delete".to_string(), "Remove".to_string()),
+                ("keep".to_string(), "Keep".to_string())
+            ],
+            "{decision}"
+        );
+        assert!(!left.branches().is_empty(), "{decision}: the branch stays");
+        let session_gone = format!("Session deleted: `{}`.", left.id);
+        if removed {
+            assert!(!left.folder.exists(), "{decision}");
+            assert_eq!(
+                left.said(),
+                format!(
+                    "{session_gone}\n\n{}",
+                    agent::present::worktree_removed(Some("lulu/ab12cd34"))
+                ),
+                "{decision}"
+            );
+        } else {
+            assert!(left.folder.join("notes.txt").is_file(), "{decision}");
+            assert_eq!(left.said(), session_gone, "{decision}");
+        }
+    }
+}
+
+/// Another saved session in the worktree keeps it, and it is said.
+#[tokio::test]
+async fn a_worktree_another_saved_session_works_in_stays() {
+    let left = deleted_in_worktree(
+        "delete",
+        Worktree {
+            dirty: true,
+            other_session: true,
+            ..Worktree::default()
+        },
+    )
+    .await;
+    assert!(left.folder.join("notes.txt").is_file(), "left as it was");
+    assert_eq!(
+        left.said(),
+        format!(
+            "Session deleted: `{}`.\n\n{}",
+            left.id,
+            agent::present::WORKTREE_IN_USE
+        )
+    );
+    assert_eq!(left.questions().len(), 1, "nothing more is asked");
+}
+
+/// A thread the editor opened in the worktree works in it, so it stays: the
+/// session deleted is another saved one.
+#[tokio::test]
+async fn a_worktree_an_open_thread_works_in_stays() {
+    let left = deleted_in_worktree(
+        "delete",
+        Worktree {
+            thread_in_it: true,
+            ..Worktree::default()
+        },
+    )
+    .await;
+    assert!(left.folder.is_dir(), "the thread's folder is not removed");
+    assert_eq!(
+        left.said(),
+        format!(
+            "Session deleted: `{}`.\n\n{}",
+            left.id,
+            agent::present::WORKTREE_IN_USE
+        )
+    );
+}
+
+/// A worktree whose folder is gone has git's record pruned, and nothing fails.
+#[tokio::test]
+async fn deleting_a_session_whose_worktree_folder_is_gone_prunes_it_quietly() {
+    let left = deleted_in_worktree(
+        "delete",
+        Worktree {
+            folder_gone: true,
+            ..Worktree::default()
+        },
+    )
+    .await;
+    assert_eq!(left.said(), format!("Session deleted: `{}`.", left.id));
+    assert_eq!(left.questions().len(), 1);
+    assert_eq!(
+        git(&left.repo, &["worktree", "list", "--porcelain"])
+            .matches("worktree ")
+            .count(),
+        1,
+        "git's record of it is pruned"
+    );
+}
+
+/// A session that ran outside a worktree is deleted as before.
+#[tokio::test]
+async fn deleting_a_session_outside_a_worktree_says_only_that_it_is_deleted() {
+    let ((id, said, asked), _harness) = run("delete", Some("openai:alpha"), async |cx, harness| {
+        let id = saved_in(harness, &harness.dir.0.join("plain")).await?;
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, &format!("/resume delete {id}")).await?;
+        let client = harness.client.lock().unwrap();
+        Ok((
+            id,
+            all_agent_text(&client),
+            client.permission_requests.len(),
+        ))
+    })
+    .await;
+    assert_eq!(said, format!("Session deleted: `{id}`."));
+    assert_eq!(asked, 1);
 }
 
 /// A folder whose sessions are all older than the newest 200 of other

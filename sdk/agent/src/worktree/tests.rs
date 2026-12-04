@@ -470,6 +470,40 @@ async fn another_saved_session_in_the_worktree_is_found_unless_archived() {
     assert!(used_elsewhere(&memory, workspace, "ab12cd34", &[]).await);
 }
 
+/// Leaving by deleting a session: no worktree, no plan; a folder the caller
+/// works in (the worktree's own or one inside it) keeps the worktree; else the
+/// one rule's plan.
+#[tokio::test]
+async fn deleting_a_session_plans_its_worktree_unless_the_caller_works_in_it() {
+    let home = tempfile::tempdir().unwrap();
+    let memory = capability_memory::FileMemory::at(home.path().to_path_buf());
+    let repo = repository();
+    let made = add(repo.path(), "ab12cd34").unwrap();
+
+    assert_eq!(leaving(&memory, repo.path(), &[]).await, None);
+    let plan_with = |working_in: Vec<PathBuf>| {
+        let (memory, folder) = (&memory, made.folder.clone());
+        async move {
+            leaving(memory, &folder, &working_in)
+                .await
+                .map(|leaving| (leaving.name, leaving.plan))
+        }
+    };
+    assert_eq!(
+        plan_with(vec![]).await,
+        Some(("ab12cd34".to_string(), Plan::Remove))
+    );
+    assert_eq!(
+        plan_with(vec![repo.path().to_path_buf()]).await,
+        Some(("ab12cd34".to_string(), Plan::Remove)),
+        "the workspace itself is not the worktree"
+    );
+    assert_eq!(
+        plan_with(vec![made.folder.join("src")]).await,
+        Some(("ab12cd34".to_string(), Plan::InUse))
+    );
+}
+
 #[test]
 fn a_session_in_a_worktree_belongs_to_the_workspace_it_was_made_in() {
     let cwd = Path::new("/work/lulu/.lulu/worktrees/ab12cd34");
