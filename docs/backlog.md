@@ -41,10 +41,14 @@ on their own.
 ### Workspace file reads
 
 - **A FIFO swapped in for a file blocks the read.** `workspace_fs`'s no-follow
-  reads check that a path is a regular file and then open it, so a FIFO put
-  there in between blocks the open (a search, or the context block's read of a
-  `.git` file). *Done when:* `open_nofollow` opens read-only with `O_NONBLOCK`
-  and checks the handle, which closes it for every caller.
+  reads (`read_to_string_nofollow` and the walker's `.git` and `config` reads)
+  check that a path is a regular file and then open it, so a FIFO put there in
+  between blocks the open; the workspace context block's `read_regular`
+  (`capabilities/workspace-context/src/context.rs`, `std::fs::metadata` and
+  `File::open`) does the same on its own. *From:* the walker's linked-worktree
+  rule, which reads `.git` files. *Done when:* `open_nofollow` opens read-only
+  with `O_NONBLOCK` and checks the handle, which closes it for every caller of
+  `workspace_fs`, and `read_regular` goes through that helper instead.
 
 ### `/model` and the settings sheets
 

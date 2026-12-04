@@ -354,7 +354,10 @@ guard release first, then a version bump here.
   twice). A folder counts as one only when git's own record agrees: its `.git`
   file names `<common git dir>/worktrees/<name>` and that folder's `gitdir`
   names the `.git` file back, so a copied or hand-moved checkout is walked,
-  and so is a worktree of another repository. A walk outside a working tree
-  (no repository, or a bare one, whether `.git` is the bare folder or a file
-  naming one) hides nothing. A one-level listing sets `enter_worktrees` to
+  and so is a worktree of another repository; the pointer is compared as git
+  wrote it, so a worktree whose path changed under it after it was added (an
+  ancestor folder later replaced by a link, a rename that differs only in
+  case) is walked until `git worktree repair` rewrites the pointer. A walk
+  outside a working tree (no repository, or a bare one, whether `.git` is the
+  bare folder or a file naming one) hides nothing. A one-level listing sets `enter_worktrees` to
   name the folder anyway.

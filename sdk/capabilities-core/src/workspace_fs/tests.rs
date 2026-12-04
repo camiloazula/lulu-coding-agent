@@ -609,6 +609,64 @@ fn the_walk_does_not_resolve_a_pointer_outside_the_worktrees_folder() {
     }
 }
 
+/// A real worktree (admin folder, `commondir`, a matching back-link) whose
+/// pointer is spelled through a link is not read as one: the spelling is
+/// refused before anything is resolved, though everything else would match.
+#[cfg(unix)]
+#[test]
+fn the_walk_walks_a_worktree_whose_pointer_is_spelled_through_a_link() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let common = repository(root, WORKING_TREE);
+    add_worktree(&common, &root.join("copies/one"), "one");
+    symlink(common.join("worktrees"), root.join("link")).unwrap();
+    std::fs::write(
+        root.join("copies/one/.git"),
+        format!(
+            "gitdir: {}\n",
+            root.canonicalize().unwrap().join("link/one").display()
+        ),
+    )
+    .unwrap();
+
+    let paths = walked(root, &WalkOptions::default());
+    assert!(
+        paths.contains(&root.join("copies/one/marker.rs")),
+        "{paths:?}"
+    );
+}
+
+/// A pointer that reads as `<common>/worktrees/alias` but resolves, through a
+/// link, to an admin-shaped folder elsewhere (whose back-link names this
+/// folder) is not the repository's either.
+#[cfg(unix)]
+#[test]
+fn the_walk_walks_a_worktree_whose_admin_folder_resolves_elsewhere() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let common = repository(root, WORKING_TREE);
+    let copy = root.join("copies/alias");
+    let outside = root.join("elsewhere/admin");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::create_dir_all(&copy).unwrap();
+    std::fs::write(outside.join("commondir"), "../../.git\n").unwrap();
+    std::fs::write(
+        outside.join("gitdir"),
+        format!("{}\n", copy.join(".git").display()),
+    )
+    .unwrap();
+    symlink(&outside, common.join("worktrees/alias")).unwrap();
+    std::fs::write(
+        copy.join(".git"),
+        format!("gitdir: {}\n", common.join("worktrees/alias").display()),
+    )
+    .unwrap();
+    std::fs::write(copy.join("marker.rs"), "x\n").unwrap();
+
+    let paths = walked(root, &WalkOptions::default());
+    assert!(paths.contains(&copy.join("marker.rs")), "{paths:?}");
+}
+
 fn config_of(text: &str) -> GitCoreConfig {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("config"), text).unwrap();
