@@ -135,6 +135,55 @@ fn a_worktree_writes_its_repositorys_objects_and_not_its_config() {
 }
 
 #[test]
+fn a_worktree_added_with_relative_paths_gets_the_same_grants() {
+    let dirs = dirs();
+    let common = dirs.home.join("repo/.git");
+    let gitdir = common.join("worktrees/w1");
+    std::fs::create_dir_all(&gitdir).unwrap();
+    std::fs::write(gitdir.join("commondir"), "../..\n").unwrap();
+    let pointer = dirs.source.join(".git");
+    std::fs::write(&pointer, format!("gitdir: {}\n", gitdir.display())).unwrap();
+    std::fs::write(gitdir.join("gitdir"), format!("{}\n", pointer.display())).unwrap();
+    let absolute = plan(&dirs, &Settings::default());
+    // What `git worktree add --relative-paths` writes (and
+    // `worktree.useRelativePaths`): the pointer relative to the worktree, the
+    // back-link relative to the folder that holds it.
+    std::fs::write(&pointer, "gitdir: ../home/repo/.git/worktrees/w1\n").unwrap();
+    std::fs::write(gitdir.join("gitdir"), "../../../../../project/.git\n").unwrap();
+    let relative = plan(&dirs, &Settings::default());
+    let common = common.canonicalize().unwrap();
+    assert!(relative.writes(&common.join("objects/ab/cdef")));
+    assert!(relative.writes(&gitdir.canonicalize().unwrap().join("index")));
+    assert!(!relative.writes(&common.join("config")));
+    assert!(!relative.writes(&pointer), "the pointer itself");
+    assert_eq!(relative.write_dirs, absolute.write_dirs);
+    assert_eq!(relative.read_only, absolute.read_only);
+}
+
+#[test]
+fn a_relative_back_link_to_another_folder_grants_nothing() {
+    let dirs = dirs();
+    let before = plan(&dirs, &Settings::default()).write_dirs;
+    let gitdir = dirs.home.join("repo/.git/worktrees/w1");
+    std::fs::create_dir_all(&gitdir).unwrap();
+    std::fs::write(gitdir.join("commondir"), "../..\n").unwrap();
+    // The repository links back, relative to `w1`, to another worktree: a
+    // `.git` file that is there, and is not this source's.
+    let other = dirs.home.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join(".git"), "gitdir: ../repo/.git/worktrees/w1\n").unwrap();
+    std::fs::write(gitdir.join("gitdir"), "../../../../other/.git\n").unwrap();
+    std::fs::write(
+        dirs.source.join(".git"),
+        "gitdir: ../home/repo/.git/worktrees/w1\n",
+    )
+    .unwrap();
+    let after = plan(&dirs, &Settings::default());
+    assert_eq!(after.write_dirs, before, "a pointer granted a folder");
+    assert!(!after.writes(&gitdir.canonicalize().unwrap().join("index")));
+}
+
+#[test]
 fn a_git_file_that_points_anywhere_else_grants_nothing() {
     let dirs = dirs();
     let before = plan(&dirs, &Settings::default()).write_dirs;

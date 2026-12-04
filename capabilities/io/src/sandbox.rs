@@ -245,7 +245,9 @@ fn linked_worktree(dot_git: &std::path::Path) -> Option<(PathBuf, PathBuf)> {
     let commondir = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
     let named_common = gitdir.join(commondir.trim()).canonicalize().ok()?;
     let back = std::fs::read_to_string(gitdir.join("gitdir")).ok()?;
-    let back = PathBuf::from(back.trim()).canonicalize().ok()?;
+    // Relative to the folder that holds it when the worktree was added with
+    // relative paths (`extensions.relativeWorktrees`); absolute otherwise.
+    let back = gitdir.join(back.trim()).canonicalize().ok()?;
     let linked = back == dot_git.canonicalize().ok()?;
     (shaped && named_common == common && common.is_dir() && linked)
         .then(|| (gitdir.clone(), common.to_path_buf()))
