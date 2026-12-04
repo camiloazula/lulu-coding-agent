@@ -349,6 +349,8 @@ guard release first, then a version bump here.
   a `write` puts in a file ([approvals](approvals.md#secrets-in-what-a-write-puts-in-a-file)).
 - **All workspace file traversal goes through
   `capabilities_core::workspace_fs`.** Never hand-roll symlink handling. The
-  walker never enters a linked git worktree below its root (another session's
-  checkout of the same repository, so every match would show twice); a
-  one-level listing sets `enter_worktrees` to name the folder anyway.
+  walker never enters a linked worktree of the repository the walk is in below
+  its root (another checkout of the same files, so every match would show
+  twice); a worktree of another repository is walked, a walk outside a working
+  tree (no repository, or a bare one) hides nothing, and a one-level listing
+  sets `enter_worktrees` to name the folder anyway.

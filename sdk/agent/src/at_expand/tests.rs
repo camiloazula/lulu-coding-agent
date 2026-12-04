@@ -122,6 +122,23 @@ fn oversized_image_is_a_breadcrumb_not_attached() {
     assert!(text.contains("too large to attach"), "text: {text}");
 }
 
+/// `@folder` lists the folder one level down and names a nested linked
+/// worktree's folder, which a walk of the folder would not enter.
+#[test]
+fn a_folder_listing_names_a_worktree_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let admin = root.join(".git/worktrees/one");
+    let copy = root.join("copies/one");
+    std::fs::create_dir_all(&admin).unwrap();
+    std::fs::create_dir_all(&copy).unwrap();
+    std::fs::write(copy.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
+
+    let (text, _) = expand_at_refs("@copies ", root);
+    assert!(text.contains("[folder: copies/]"), "text: {text}");
+    assert!(text.contains("- one/"), "text: {text}");
+}
+
 #[test]
 fn plain_text_yields_no_images_and_is_unchanged() {
     let (text, images) = expand_at_refs("just some text, no refs", &std::env::temp_dir());

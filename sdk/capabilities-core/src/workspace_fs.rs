@@ -7,19 +7,19 @@
 
 use std::path::{Component, Path, PathBuf};
 
+mod git;
 mod locked_jsonl;
 mod path;
 mod walk;
 
+pub use git::{git_core_config, GitCoreConfig};
 pub use locked_jsonl::{append_jsonl_locked, LockedJsonlOptions, LockedJsonlOutcome};
 pub use path::{
     normalize_absolute, resolve_candidate_anywhere, resolve_existing, resolve_existing_anywhere,
     resolve_workspace_candidate, tool_path, workspace_root_for, ResolvedWorkspacePath,
     ToolSpelling,
 };
-pub use walk::{
-    is_linked_worktree, walk_nofollow, WalkEntry, WalkEntryKind, WalkOptions, WorkspaceWalk,
-};
+pub use walk::{walk_nofollow, WalkEntry, WalkEntryKind, WalkOptions, WorkspaceWalk};
 
 fn invalid_input(message: &'static str) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidInput, message)

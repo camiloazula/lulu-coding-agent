@@ -308,10 +308,9 @@ with nothing saved takes its clean worktree and branch with it) is
 `agent::worktree`'s one rule, which the app's sidebar and the terminal's
 `/resume` delete follow (`app.md` §7).
 
-A session in a linked worktree is told so: the workspace block names the main
-checkout on a `Git worktree of` line. Its searches and listings leave other
-sessions' worktrees below the workspace alone (`workspace_fs`'s walker does not
-enter them), while the worktree it runs in is walked as its root.
+When the main checkout can be named, the workspace block of a session in a
+linked worktree says so on a `Git worktree of` line; what the walker does with
+a worktree below its root is in [architecture](architecture.md).
 
 ## A session can be archived
 

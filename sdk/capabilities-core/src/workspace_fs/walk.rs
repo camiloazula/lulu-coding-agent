@@ -5,6 +5,8 @@ use std::sync::Arc;
 use ignore::overrides::OverrideBuilder;
 use ignore::{Walk, WalkBuilder};
 
+use super::git;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WalkEntryKind {
     File,
@@ -28,11 +30,14 @@ pub struct WalkOptions {
     pub skip_names: Vec<String>,
     pub include_globs: Vec<String>,
     pub exclude_globs: Vec<String>,
-    /// Whether the walk goes into a linked git worktree below its root. A
-    /// nested worktree is another session's checkout of the same repository,
-    /// so by default (`false`) it is neither yielded nor entered; the root
-    /// itself is always walked, whatever it is. A one-level listing sets this
-    /// so that it still names the folder.
+    /// Whether the walk goes into a linked worktree of the repository the
+    /// walk is in. Such a worktree below the root is another checkout of the
+    /// same repository, so by default (`false`) it is neither yielded nor
+    /// entered; the root itself is always walked, whatever it is. A worktree
+    /// of any other repository is walked, and so is every folder when the
+    /// root is in no repository, is unreadable, or is in a bare repository's
+    /// folder (nothing is hidden). A one-level listing sets this so that it
+    /// still names the folder.
     pub enter_worktrees: bool,
 }
 
@@ -49,45 +54,6 @@ impl Default for WalkOptions {
             enter_worktrees: false,
         }
     }
-}
-
-/// The most of a `.git` file [`is_linked_worktree`] reads.
-const DOT_GIT_BYTES: u64 = 4096;
-
-/// Whether `dir` is the top of a git linked worktree: `dir/.git` is a regular
-/// file (not a symlink, not a folder) whose first line is `gitdir: <path>`
-/// with `<path>` inside a folder named `worktrees`, where git lays a linked
-/// worktree's admin folder (`<common git dir>/worktrees/<name>`). A submodule
-/// points into `modules/` and does not match. The target need not exist: a
-/// stale worktree is still a checkout. Any read error is `false`.
-#[must_use]
-pub fn is_linked_worktree(dir: &Path) -> bool {
-    use std::io::Read as _;
-    let dot_git = dir.join(".git");
-    let Ok(metadata) = std::fs::symlink_metadata(&dot_git) else {
-        return false;
-    };
-    if !metadata.file_type().is_file() {
-        return false;
-    }
-    let mut head = Vec::new();
-    let Ok(file) = std::fs::File::open(&dot_git) else {
-        return false;
-    };
-    if file.take(DOT_GIT_BYTES).read_to_end(&mut head).is_err() {
-        return false;
-    }
-    let head = String::from_utf8_lossy(&head);
-    let Some(first) = head.lines().next() else {
-        return false;
-    };
-    let Some(target) = first.trim().strip_prefix("gitdir:") else {
-        return false;
-    };
-    Path::new(target.trim())
-        .parent()
-        .and_then(Path::file_name)
-        .is_some_and(|name| name == "worktrees")
 }
 
 pub struct WorkspaceWalk {
@@ -172,10 +138,16 @@ pub fn walk_nofollow(root: &Path, options: &WalkOptions) -> std::io::Result<Work
         .hidden(!options.include_hidden)
         .max_depth(options.max_depth);
 
+    // The repository the walk is in, found once: a linked worktree of it
+    // below the root is hidden (`git::is_worktree_of`).
+    let repository = if options.enter_worktrees {
+        None
+    } else {
+        git::common_git_dir(root)
+    };
     // One filter holds both checks: the builder keeps a single closure.
-    if !options.skip_names.is_empty() || !options.enter_worktrees {
+    if !options.skip_names.is_empty() || repository.is_some() {
         let skipped: Arc<HashSet<String>> = Arc::new(options.skip_names.iter().cloned().collect());
-        let enter_worktrees = options.enter_worktrees;
         builder.filter_entry(move |entry| {
             if entry
                 .file_name()
@@ -184,10 +156,13 @@ pub fn walk_nofollow(root: &Path, options: &WalkOptions) -> std::io::Result<Work
             {
                 return false;
             }
-            enter_worktrees
-                || entry.depth() == 0
+            // `ignore` does not call the filter for the root today; the rule
+            // must not depend on that.
+            entry.depth() == 0
                 || !entry.file_type().is_some_and(|kind| kind.is_dir())
-                || !is_linked_worktree(entry.path())
+                || repository
+                    .as_deref()
+                    .is_none_or(|common| !git::is_worktree_of(entry.path(), common))
         });
     }
 

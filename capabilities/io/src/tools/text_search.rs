@@ -522,7 +522,20 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let worktree = tmp.path().join("copies/one");
         std::fs::create_dir_all(&worktree).unwrap();
-        std::fs::write(worktree.join(".git"), "gitdir: /repo/.git/worktrees/one\n").unwrap();
+        // The workspace is a repository, and `copies/one` its linked worktree.
+        let admin = tmp.path().join(".git/worktrees/one");
+        std::fs::create_dir_all(&admin).unwrap();
+        std::fs::write(admin.join("commondir"), "../..\n").unwrap();
+        std::fs::write(
+            admin.join("gitdir"),
+            format!("{}\n", worktree.join(".git").display()),
+        )
+        .unwrap();
+        std::fs::write(
+            worktree.join(".git"),
+            format!("gitdir: {}\n", admin.display()),
+        )
+        .unwrap();
         std::fs::write(worktree.join("copy.txt"), "needle\n").unwrap();
         std::fs::write(tmp.path().join("main.txt"), "needle\n").unwrap();
         let ws = [tmp.path().to_path_buf()];
