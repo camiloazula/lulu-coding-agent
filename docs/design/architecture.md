@@ -359,5 +359,5 @@ guard release first, then a version bump here.
   ancestor folder later replaced by a link, a rename that differs only in
   case) is walked until `git worktree repair` rewrites the pointer. A walk
   outside a working tree (no repository, or a bare one, whether `.git` is the
-  bare folder or a file naming one) hides nothing. A one-level listing sets `enter_worktrees` to
-  name the folder anyway.
+  bare folder or a file naming one) hides nothing. A one-level listing sets
+  `enter_worktrees` to name the folder anyway.
