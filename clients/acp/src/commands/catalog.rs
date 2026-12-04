@@ -179,8 +179,9 @@ impl AcpState {
             .and_then(|active| active.as_ref().map(|active| active.cwd.clone()))
     }
 
-    /// The folders this server works in: the agent's workspace folders, the
-    /// folder of every thread an editor opened and the active thread's.
+    /// The folders this server works in: the agent's workspace folders and the
+    /// folder of every thread an editor opened (the active thread's included:
+    /// `activate_session` records it there as it makes the thread active).
     pub(crate) fn working_folders(&self) -> Vec<std::path::PathBuf> {
         let mut folders = self
             .workspace_dirs
@@ -190,7 +191,6 @@ impl AcpState {
         if let Ok(threads) = self.thread_folders.lock() {
             folders.extend(threads.values().cloned());
         }
-        folders.extend(self.active_cwd());
         folders
     }
 

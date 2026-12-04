@@ -728,8 +728,10 @@ pub async fn leaving(
     working_in: &[PathBuf],
 ) -> Option<Leaving> {
     let (workspace, name) = of_cwd(cwd)?;
+    // A folder reached through a symbolic link is the worktree's too.
     let here = working_in.iter().any(|folder| {
-        of_cwd(folder)
+        let folder = folder.canonicalize().unwrap_or_else(|_| folder.clone());
+        of_cwd(&folder)
             .is_some_and(|(owner, found)| found == name && same_folder(&owner, &workspace))
     });
     let in_use = here || used_elsewhere(memory, &workspace, &name, &[]).await;

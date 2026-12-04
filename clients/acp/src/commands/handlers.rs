@@ -174,8 +174,7 @@ impl AcpState {
                                 .map(|meta| std::path::PathBuf::from(meta.cwd));
                             let (mut text, reset, deleted) = self.delete_session(&id).await;
                             if let (true, Some(ran_in)) = (deleted, ran_in) {
-                                if let Some(said) =
-                                    self.leave_worktree(cx, sid, &id, &ran_in).await?
+                                if let Some(said) = self.leave_worktree(cx, sid, &id, &ran_in).await
                                 {
                                     text = format!("{text}\n\n{said}");
                                 }
@@ -936,25 +935,25 @@ impl AcpState {
     /// session works in stays and says so.
     ///
     /// This server works in a worktree when a folder it holds is in it: the
-    /// agent's workspace folders, the folder of each thread an editor opened
-    /// and the active thread's, which a deleted active session leaves
-    /// continuing in a fresh conversation.
+    /// agent's workspace folders and the folder of each thread an editor
+    /// opened, the active thread's among them (a deleted active session leaves
+    /// it continuing in a fresh conversation in the same folder).
+    ///
+    /// The session is deleted already, so a question the editor fails to
+    /// answer is a `Keep`: the worktree stays and the command goes on.
     async fn leave_worktree(
         &self,
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
         id: &str,
         ran_in: &std::path::Path,
-    ) -> Result<Option<String>> {
-        use agent::worktree::{discard, leaving, Leaving, Outcome, Plan};
-        let Some(Leaving {
+    ) -> Option<String> {
+        use agent::worktree::{discard, leaving, Leaving, Outcome, Plan, Refusal};
+        let Leaving {
             workspace,
             name,
             plan,
-        }) = leaving(self.memory.as_ref(), ran_in, &self.working_folders()).await
-        else {
-            return Ok(None);
-        };
+        } = leaving(self.memory.as_ref(), ran_in, &self.working_folders()).await?;
         let outcome = match plan {
             Plan::Remove | Plan::Gone => {
                 tokio::task::spawn_blocking(move || discard(&workspace, &name, false, false)).await
@@ -968,20 +967,26 @@ impl AcpState {
                         Some(present::worktree_uncommitted(&changes)),
                         "Remove",
                     )
-                    .await?;
-                if !asked {
-                    return Ok(None);
+                    .await;
+                match asked {
+                    Ok(true) => {}
+                    Ok(false) => return None,
+                    Err(error) => {
+                        tracing::warn!(%error, "the worktree question failed; the worktree is kept");
+                        return None;
+                    }
                 }
                 tokio::task::spawn_blocking(move || discard(&workspace, &name, true, true)).await
             }
             Plan::InUse => Ok(Outcome::InUse),
             Plan::Failed(refusal) => Ok(Outcome::Failed(refusal)),
         };
-        Ok(match outcome {
-            Ok(done @ Outcome::Failed(_)) => done.words().map(command_failure),
-            Ok(done) => done.words(),
-            Err(failed) => Some(command_failure(failed.to_string())),
-        })
+        let done =
+            outcome.unwrap_or_else(|failed| Outcome::Failed(Refusal::Failed(failed.to_string())));
+        match done {
+            Outcome::Failed(_) => done.words().map(command_failure),
+            _ => done.words(),
+        }
     }
 
     /// After the active thread's conversation `deleted` is gone, point the

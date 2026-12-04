@@ -1110,7 +1110,7 @@ by default.
     `-`, 40 at most) while the branch is one lulu made, has no commit of its own
     and is not pushed, with no model call and no word said when it may not.
   - **Leaving a worktree** is `agent::worktree`'s one rule, which the app and
-    the terminal's `/resume` delete follow. **The worktree is the unit, not the
+    the terminal's and the editor server's `/resume` delete follow. **The worktree is the unit, not the
     session**: another session in it, saved and not archived
     (`used_elsewhere`, asked of the memory capability, not of the sidebar's
     fifty rows) or open in the window (`Shell::open_trees`, saved or not: after

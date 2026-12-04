@@ -1556,6 +1556,10 @@ async fn run_with<R: Send + 'static>(
                         }
                         None => decision,
                     };
+                    // `error` is the editor answering with a JSON-RPC error.
+                    if decision == "error" {
+                        return responder.respond_with_internal_error("the editor failed");
+                    }
                     // `cancelled` is the editor closing the question unanswered.
                     let outcome = if decision == "cancelled" {
                         RequestPermissionOutcome::Cancelled
@@ -2991,6 +2995,13 @@ struct Worktree {
     thread_in_it: bool,
     /// Its folder is gone.
     folder_gone: bool,
+    /// The agent's own workspace folder is it.
+    agent_folder_in_it: bool,
+    /// The session deleted is the active thread's own conversation, and the
+    /// thread is open in the worktree.
+    active_session: bool,
+    /// Git cannot say what is changed in it: its record is corrupt.
+    broken: bool,
 }
 
 /// A session deleted by `/resume delete`, and where it ran.
@@ -3031,14 +3042,35 @@ async fn deleted_in_worktree(decision: &'static str, worktree: Worktree) -> Dele
         git(&repo, &["add", "a.txt"]);
         git(&repo, &["commit", "-q", "-m", "one"]);
         let made = agent::worktree::add(&repo, "ab12cd34").unwrap();
-        let id = saved_in(harness, &made.folder).await?;
+        let id = if worktree.active_session {
+            // The conversation the thread opens on, saved where it ran.
+            harness
+                .store
+                .save_transcript(
+                    RESERVED_ID,
+                    &[Message::user("earlier")],
+                    "openai:alpha",
+                    &made.folder.to_string_lossy(),
+                )
+                .await
+                .map_err(|e| util::internal_error(e.to_string()))?;
+            RESERVED_ID.to_string()
+        } else {
+            saved_in(harness, &made.folder).await?
+        };
         if worktree.other_session {
             saved_in(harness, &made.folder).await?;
         }
         if worktree.dirty {
             std::fs::write(made.folder.join("notes.txt"), "not committed\n").unwrap();
         }
-        let opened_in = if worktree.thread_in_it {
+        if worktree.broken {
+            std::fs::write(repo.join(".git/worktrees/ab12cd34/HEAD"), "garbage\n").unwrap();
+        }
+        if worktree.agent_folder_in_it {
+            harness.state.set_workspace_dirs(vec![made.folder.clone()]);
+        }
+        let opened_in = if worktree.thread_in_it || worktree.active_session {
             made.folder.clone()
         } else {
             harness.dir.0.clone()
@@ -3188,6 +3220,94 @@ async fn a_worktree_an_open_thread_works_in_stays() {
             agent::present::WORKTREE_IN_USE
         )
     );
+}
+
+/// The agent's own workspace folder in the worktree keeps it.
+#[tokio::test]
+async fn a_worktree_the_agents_workspace_folder_is_in_stays() {
+    let left = deleted_in_worktree(
+        "delete",
+        Worktree {
+            agent_folder_in_it: true,
+            ..Worktree::default()
+        },
+    )
+    .await;
+    assert!(left.folder.is_dir());
+    assert_eq!(
+        left.said(),
+        format!(
+            "Session deleted: `{}`.\n\n{}",
+            left.id,
+            agent::present::WORKTREE_IN_USE
+        )
+    );
+}
+
+/// Deleting the active thread's own conversation, run in the worktree the
+/// thread is open in: the thread moves to a fresh conversation in the same
+/// folder, so the worktree stays; one text says both.
+#[tokio::test]
+async fn deleting_the_active_threads_conversation_keeps_the_worktree_it_runs_in() {
+    let left = deleted_in_worktree(
+        "delete",
+        Worktree {
+            active_session: true,
+            ..Worktree::default()
+        },
+    )
+    .await;
+    assert!(left.folder.is_dir());
+    assert_eq!(left.id, RESERVED_ID);
+    assert_eq!(
+        left.said(),
+        format!(
+            "Session deleted: `{RESERVED_ID}`. This thread continues in a new session: \
+             `{NEXT_RESERVED_ID}`.\n\n{}",
+            agent::present::WORKTREE_IN_USE
+        )
+    );
+    assert_eq!(left.questions().len(), 1);
+}
+
+/// A second question the editor fails to answer is a `Keep`: the session is
+/// deleted already, so its text is still said and the worktree stays.
+#[tokio::test]
+async fn a_failed_worktree_question_keeps_the_worktree_and_the_command_goes_on() {
+    let left = deleted_in_worktree(
+        "delete_then_error",
+        Worktree {
+            dirty: true,
+            ..Worktree::default()
+        },
+    )
+    .await;
+    assert_eq!(left.questions().len(), 2);
+    assert!(left.folder.join("notes.txt").is_file());
+    assert_eq!(left.said(), format!("Session deleted: `{}`.", left.id));
+}
+
+/// When git cannot say what is changed, the refusal reaches the editor as a
+/// command failure after the session's words, and the worktree stays.
+#[tokio::test]
+async fn a_worktree_git_cannot_read_says_why_it_stays() {
+    let left = deleted_in_worktree(
+        "delete",
+        Worktree {
+            broken: true,
+            ..Worktree::default()
+        },
+    )
+    .await;
+    assert!(left.folder.is_dir());
+    let said = left.said();
+    let first = format!("Session deleted: `{}`.\n\n", left.id);
+    let failure = said.strip_prefix(first.as_str()).unwrap_or(&said);
+    assert!(
+        failure.starts_with(&format!("{} ", agent::present::glyph::FAILED)),
+        "{said}"
+    );
+    assert!(said.starts_with(&first), "{said}");
 }
 
 /// A worktree whose folder is gone has git's record pruned, and nothing fails.

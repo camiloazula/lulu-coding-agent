@@ -504,6 +504,22 @@ async fn deleting_a_session_plans_its_worktree_unless_the_caller_works_in_it() {
     );
 }
 
+/// A folder the caller reaches the worktree through a symbolic link by is in
+/// the worktree.
+#[tokio::test]
+async fn a_folder_reached_through_a_symbolic_link_keeps_the_worktree() {
+    let home = tempfile::tempdir().unwrap();
+    let memory = capability_memory::FileMemory::at(home.path().to_path_buf());
+    let repo = repository();
+    let made = add(repo.path(), "ab12cd34").unwrap();
+    let links = tempfile::tempdir().unwrap();
+    let link = links.path().join("elsewhere");
+    std::os::unix::fs::symlink(&made.folder, &link).unwrap();
+
+    let leaving = leaving(&memory, &made.folder, &[link]).await.unwrap();
+    assert_eq!(leaving.plan, Plan::InUse);
+}
+
 #[test]
 fn a_session_in_a_worktree_belongs_to_the_workspace_it_was_made_in() {
     let cwd = Path::new("/work/lulu/.lulu/worktrees/ab12cd34");
