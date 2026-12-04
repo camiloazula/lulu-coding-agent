@@ -173,6 +173,36 @@ fn right_end(look: &Look, node: &TraceNode, took: Option<String>) -> Option<AnyE
     }
 }
 
+/// The mark of a request that thought (`app.md` §16): the `sparkles` glyph
+/// in `ahead`, and how long it thought in `hint` when `time` is given (a
+/// card; a chip has the glyph alone). Its words are read on the request's
+/// Thinking tab.
+fn thought_mark(t: &Tokens, time: Option<&str>) -> AnyElement {
+    h_flex()
+        .id("trace-thought")
+        .test_support()
+        .flex_none()
+        .gap(px(space::XS))
+        .items_center()
+        .child(Kind::Thinking.icon(t))
+        .children(time.map(|time| {
+            div()
+                .slot(Slot::Meta, t)
+                .text_color(t.hint)
+                .child(SharedString::from(time.to_string()))
+        }))
+        .into_any_element()
+}
+
+/// What a reader hears for a card's status or time: `16.5s`, with how long
+/// it thought when it did (`16.5s · thought 508ms`).
+fn heard(value: String, thought: Option<&str>) -> SharedString {
+    SharedString::from(match thought {
+        Some(thought) => format!("{value}{}thought {thought}", agent::present::FACT_SEPARATOR),
+        None => value,
+    })
+}
+
 /// The tile that names a kind: its colour at a tile's tint, its icon in it.
 pub(in crate::views) fn tile(kind: Kind, size: f32, t: &Tokens) -> AnyElement {
     div()
@@ -218,7 +248,7 @@ fn chip(look: &Look, turn: &TraceTurn, node: &TraceNode, placed: &NodePlace) -> 
             "{}: {}",
             words.word, words.title
         )))
-        .aria_value(SharedString::from(value))
+        .aria_value(heard(value, words.thought.as_deref()))
         .aria_selected(chosen)
         .items_center()
         .gap(px(space::XS + 2.))
@@ -246,6 +276,7 @@ fn chip(look: &Look, turn: &TraceTurn, node: &TraceNode, placed: &NodePlace) -> 
                 .truncate()
                 .child(SharedString::from(words.word)),
         )
+        .children(words.thought.is_some().then(|| thought_mark(t, None)))
         .into_any_element()
 }
 
@@ -305,6 +336,12 @@ pub(super) fn card(
                 .child(SharedString::from(words.word.clone())),
         )
         .child(div().flex_1())
+        .children(
+            words
+                .thought
+                .as_deref()
+                .map(|thought| thought_mark(t, Some(thought))),
+        )
         .children(right_end(look, node, words.took.clone()));
     let line = h_flex()
         .min_w_0()
@@ -343,7 +380,7 @@ pub(super) fn card(
             "{}: {}",
             words.word, words.title
         )))
-        .aria_value(SharedString::from(value))
+        .aria_value(heard(value, words.thought.as_deref()))
         .aria_selected(chosen)
         .flex()
         .flex_col()

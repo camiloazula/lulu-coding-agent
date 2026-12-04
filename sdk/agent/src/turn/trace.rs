@@ -76,13 +76,16 @@ use model::{StopReason, ToolLabel, Usage};
 pub use changes::{
     CallRef, Change, ContextAside, NudgeFacts, Rewrite, Setting, ShedFacts, ToolChange, Unplaced,
 };
-pub use facts::{Caption, Fact, FactTone, Share, CAPTION_FACTS};
+pub use facts::{
+    group_label, list_groups, Caption, Fact, FactTone, ListGroup, Share, CAPTION_FACTS,
+};
 pub use lanes::{Bar, Lanes, Tone, Track};
 pub(super) use record::TraceLog;
 use record::{AsideKind, CallLog, PartKind, Placed};
 pub(super) use sent::SentLedger;
 pub use sent::{
-    DiffSection, PageRead, PageTab, PromptFacts, SentOrigin, SentPiece, SentWith, KEPT_BYTES,
+    DiffSection, PageRead, PageTab, PromptFacts, RowFold, RowGroup, SentOrigin, SentPiece,
+    SentWith, KEPT_BYTES,
 };
 
 pub(in crate::turn) use saved::Restored;
@@ -249,7 +252,8 @@ pub enum NodeKind {
     /// set, the blocks added to the system prompt.
     Prompt(PromptFacts),
     Request(RequestFacts),
-    /// A thought of its request.
+    /// A thought of its request, riding in it: its card's mark and its
+    /// Thinking tab, never a card of its own.
     Thinking,
     /// Text its request wrote; `answer` when it is the turn's answer.
     Text {
@@ -312,7 +316,7 @@ pub enum Lane {
     /// spine.
     Fan { at: usize, of: usize },
     /// Beside the request it rides in, to the left of the spine: `at` counts
-    /// out from it. Its text, and a thought with no words; not drawn.
+    /// out from it. Its text and its thoughts; not drawn.
     Beside { at: usize },
     /// To the right of the spine, `at` counting out: something that happened
     /// during the row, not a step of it.
@@ -402,6 +406,10 @@ pub struct NodeWords {
     /// How long it took, or has taken so far; `None` for your message, a
     /// text and the end, which take no time of their own.
     pub took: Option<String>,
+    /// How long a request thought, when a thought with words rides in it:
+    /// the card marks it, and its words are read on the request's Thinking
+    /// tab.
+    pub thought: Option<String>,
 }
 
 impl TraceTurn {
@@ -551,12 +559,27 @@ impl TraceTurn {
                 None,
             ),
         };
+        let thought = match &node.kind {
+            NodeKind::Request(facts) if self.thought_in(node.id) => {
+                Some(present::duration(facts.thought_ms))
+            }
+            _ => None,
+        };
         NodeWords {
             word,
             title,
             meta,
             took,
+            thought,
         }
+    }
+
+    /// Whether a thought with words rides in the request `id`.
+    #[must_use]
+    pub fn thought_in(&self, id: NodeId) -> bool {
+        self.nodes
+            .iter()
+            .any(|node| node.inside == Some(id) && matches!(node.kind, NodeKind::Thinking))
     }
 }
 
@@ -656,39 +679,12 @@ fn outcome(view: &TurnView<'_>) -> Outcome {
     }
 }
 
-/// Whether `part`, one of `parts`, is a card of its own: a rejected draft
-/// where it began, and a thought at its first piece with words (where it
-/// began, or the piece a reply continued in the next request when what came
-/// before the cut had none). The text, and a thought's other pieces, ride in
-/// their request's card.
-fn is_own_card<T>(part: &record::PartLog<T>, parts: &[record::PartLog<T>]) -> bool {
-    match part.kind {
-        PartKind::Draft { .. } => !part.continues,
-        PartKind::Text => false,
-        PartKind::Thinking => part.shown && !shown_before(part, parts),
-    }
-}
-
-/// Whether a piece before `part` of the same thought, carried on across
-/// requests, had words.
-fn shown_before<T>(part: &record::PartLog<T>, parts: &[record::PartLog<T>]) -> bool {
-    if !part.continues {
-        return false;
-    }
-    let at = parts.iter().position(|p| p.id == part.id).unwrap_or(0);
-    for before in parts[..at]
-        .iter()
-        .rev()
-        .filter(|p| p.kind == PartKind::Thinking)
-    {
-        if before.shown {
-            return true;
-        }
-        if !before.continues {
-            return false;
-        }
-    }
-    false
+/// Whether `part` is a card of its own: a rejected draft, where it began.
+/// The text and the thoughts ride in their request's card: a thought is one
+/// call's reasoning, not a step after it, and is read on the request's
+/// Thinking tab.
+const fn is_own_card<T>(part: &record::PartLog<T>) -> bool {
+    matches!(part.kind, PartKind::Draft { .. }) && !part.continues
 }
 
 /// The first line of `text` with words in it, as a node's title.
@@ -1406,11 +1402,10 @@ fn live(
                     .find(|(id, _)| *id == part.id)
                     .map(|(_, step)| step.clone()),
             };
-            // A thought with words and a rejected draft are cards of their
-            // own, on the spine under their request in the order it
-            // streamed them, a thought once ([`is_own_card`]); the text is
-            // the request's title.
-            if is_own_card(part, &log.parts) {
+            // A rejected draft is a card of its own, on the spine under its
+            // request in the order it streamed them ([`is_own_card`]); the
+            // text is the request's title, a thought its mark.
+            if is_own_card(part) {
                 layout.spine(TraceNode {
                     inside: None,
                     ..node

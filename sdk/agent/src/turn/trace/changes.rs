@@ -62,7 +62,7 @@ impl NudgeFacts {
             },
         ));
         if !self.calls.is_empty() {
-            facts.push(Fact::new("Discarded", self.calls.join(", ")));
+            facts.push(Fact::list("Discarded", &self.calls, "call", "calls"));
         }
         if let Some(n) = after {
             facts.push(Fact::new("After", format!("Request {n}")));
@@ -152,6 +152,23 @@ pub enum Change {
     Tools { how: ToolChange, names: Vec<String> },
 }
 
+/// Tools a change names, as its title: the one tool by name; many from one
+/// MCP server by the server and how many (`lulu-chrome · 32 tools`); else
+/// how many. A card's title and a caption stay one line.
+fn tools_title(names: &[String]) -> String {
+    if let [one] = names {
+        return one.clone();
+    }
+    let count = present::count_of(names.len(), "tool", "tools");
+    match super::list_groups(names).as_slice() {
+        [group] => group.label().map_or_else(
+            || count.clone(),
+            |label| format!("{label}{}{count}", present::FACT_SEPARATOR),
+        ),
+        _ => count,
+    }
+}
+
 /// A model as a Setting node names it: its id, and its provider after.
 fn model_words(model: Option<&ModelRef>) -> String {
     model.map_or_else(
@@ -198,7 +215,7 @@ impl Change {
                 None => is.clone(),
             },
             Self::Kept { value, .. } => value.clone(),
-            Self::Tools { names, .. } => names.join(", "),
+            Self::Tools { names, .. } => tools_title(names),
         }
     }
 
@@ -223,13 +240,15 @@ impl Change {
                 Fact::new("Kept", value.clone()),
                 Fact::new("Why", "a new default reaches new sessions only"),
             ],
-            Self::Tools { names, how } => vec![Fact::new(
+            Self::Tools { names, how } => vec![Fact::list(
                 match how {
                     ToolChange::Added => "Added",
                     ToolChange::Removed => "Removed",
                     ToolChange::Changed => "Changed",
                 },
-                names.join(", "),
+                names,
+                "tool",
+                "tools",
             )],
         };
         facts.push(Fact::new(
@@ -301,7 +320,7 @@ impl ContextAside {
                     Fact::new("Why", "the request neared the context window"),
                 ];
                 if !shed.calls.is_empty() {
-                    facts.push(Fact::new("Calls", shed.calls.join(", ")));
+                    facts.push(Fact::list("Calls", &shed.calls, "call", "calls"));
                 }
                 facts
             }

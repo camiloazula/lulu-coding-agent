@@ -442,7 +442,11 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         label_of(&mut cx, handle, card(model)),
         "Model: The turn reducer folds the agent's events into the blocks every frontend draws."
     );
-    assert_eq!(value_of(&mut cx, handle, card(model)), "2.7s");
+    assert_eq!(
+        value_of(&mut cx, handle, card(model)),
+        "2.7s · thought 1.2s",
+        "its thought marked on its card"
+    );
     capture(
         &mut cx,
         handle,
@@ -1157,6 +1161,7 @@ pub(crate) fn boards(context: fn() -> HeadlessAppContext, out: &Path, dark: bool
     prompt_tools_board(context(), out, dark);
     nudge_board(context(), out, dark);
     settings_board(context(), out, dark);
+    tools_added_board(context(), out, dark);
     shed_board(context(), out, dark);
     recorded_trace_board(context(), out, dark);
     recorded_chat_board(context(), out, dark);
@@ -2014,14 +2019,16 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     assert!(facts.contains("Cache read: 72%"), "{facts}");
     assert!(facts.contains("First token: 420ms"), "{facts}");
     assert!(!has(&mut cx, handle, "pane-find"), "no text: no search");
-    // `→` goes to its first step, its thought.
+    // Its thought is its Thinking tab, searched as a text is; back on Reply
+    // for the requests after it.
+    click(&mut cx, handle, ("pane-view", 1usize));
+    assert_eq!(value_of(&mut cx, handle, "pane-views"), "Thinking");
+    assert!(has(&mut cx, handle, "pane-find"), "a thought: its search");
+    click(&mut cx, handle, ("pane-view", 0usize));
+    assert_eq!(value_of(&mut cx, handle, "pane-views"), "Reply");
+    // `→` goes to its first call: the thought is no stop of its own.
     click(&mut cx, handle, "pane-next");
-    assert!(matches!(
-        pane_step(&mut cx, &ws),
-        Some(StepKey::Block(0, _))
-    ));
-    // The thought's card under it is chosen and brought into view, which
-    // can scroll the request's card up out of reach: `←` goes back to it.
+    assert_eq!(pane_step(&mut cx, &ws), Some(call_key(0, "a")));
     click(&mut cx, handle, "pane-previous");
     assert_eq!(one_selection(&mut cx, &ws).node, first);
     assert_eq!(
@@ -2060,11 +2067,9 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
         node_of(&mut cx, &ws, call("b")),
     );
     let sent = node_of(&mut cx, &ws, prompt_node);
-    let thought = node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::Thinking));
     for (key, to) in [
         ("down", sent),
         ("down", first),
-        ("down", thought),
         ("down", b),
         ("right", run),
         ("left", b),
@@ -2469,8 +2474,8 @@ fn in_view(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: NodeId) 
 /// pane's previous and next, the plane's arrows with the pane open beside
 /// and with it closed, `enter`, a search hit and a step opened from the
 /// conversation all leave the pane's stop and the plane's choice the same;
-/// previous then next comes back; a wait and a thought are stops (the
-/// thought its own card, under its request); the buttons
+/// previous then next comes back; a wait is a stop, a thought rides in its
+/// request and is none; the buttons
 /// are inert only at the ends; the walk crosses turns, a saved one's two
 /// nodes counted, the rail following; Chat and Trace keep the stop.
 pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
@@ -2487,19 +2492,16 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
         node_of(&mut cx, &ws, call("b")),
         node_of(&mut cx, &ws, call("c")),
     );
-    let (wait, thought) = (
-        node_of(&mut cx, &ws, |node| {
-            matches!(node.kind, NodeKind::Waiting { .. })
-        }),
-        node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::Thinking)),
-    );
+    let wait = node_of(&mut cx, &ws, |node| {
+        matches!(node.kind, NodeKind::Waiting { .. })
+    });
 
-    // A press: the run, the eighth of ten (what the first request was sent
-    // is a stop before it).
+    // A press: the run, the seventh of nine (what the first request was
+    // sent is a stop before it; its thought rides in it, no stop).
     click(&mut cx, handle, card(run));
-    assert_eq!(value_of(&mut cx, handle, "tab-steps"), "10", "the stops");
+    assert_eq!(value_of(&mut cx, handle, "tab-steps"), "9", "the stops");
     assert_eq!(one_selection(&mut cx, &ws).node, run);
-    assert_eq!(place(&mut cx, handle), "8 of 10 · turn 1");
+    assert_eq!(place(&mut cx, handle), "7 of 9 · turn 1");
     // Previous: the wait on it, a stop with a page of its own.
     click(&mut cx, handle, "pane-previous");
     let stop = one_selection(&mut cx, &ws);
@@ -2508,7 +2510,7 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
         pane_step(&mut cx, &ws),
         Some(StepKey::Node { turn: 0, id: wait })
     );
-    assert_eq!(place(&mut cx, handle), "7 of 10 · turn 1");
+    assert_eq!(place(&mut cx, handle), "6 of 9 · turn 1");
     assert_eq!(
         label_of(&mut cx, handle, ("pane-call", 0usize)),
         "Run: rg -n 'leave out' docs",
@@ -2517,31 +2519,24 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
     // Next comes back.
     click(&mut cx, handle, "pane-next");
     assert_eq!(one_selection(&mut cx, &ws).node, run);
-    // Back to the thought: its own card is chosen, with no caption.
+    // Back to the request, past the calls: its card is chosen, with no
+    // caption, and nothing stands between it and its first call.
     for _ in 0..4 {
         click(&mut cx, handle, "pane-previous");
         one_selection(&mut cx, &ws);
     }
     let stop = one_selection(&mut cx, &ws);
-    assert_eq!((stop.node, stop.drawn_as), (thought, thought));
-    assert!(matches!(
-        pane_step(&mut cx, &ws),
-        Some(StepKey::Block(0, _))
-    ));
+    assert_eq!((stop.node, stop.drawn_as), (first, first));
     assert_eq!(caption_on(&mut cx, &ws), None);
-    assert_eq!(place(&mut cx, handle), "4 of 10 · turn 1");
-    // The request has a card of its own: no caption.
-    click(&mut cx, handle, "pane-previous");
-    assert_eq!(one_selection(&mut cx, &ws).node, first);
-    assert_eq!(caption_on(&mut cx, &ws), None);
+    assert_eq!(place(&mut cx, handle), "3 of 9 · turn 1");
     // What it was sent, a page of its own before it.
     click(&mut cx, handle, "pane-previous");
     assert_eq!(one_selection(&mut cx, &ws).node, sent);
-    assert_eq!(place(&mut cx, handle), "2 of 10 · turn 1");
+    assert_eq!(place(&mut cx, handle), "2 of 9 · turn 1");
     // The first stop: previous is inert there.
     click(&mut cx, handle, "pane-previous");
     assert_eq!(one_selection(&mut cx, &ws).node, you);
-    assert_eq!(place(&mut cx, handle), "1 of 10 · turn 1");
+    assert_eq!(place(&mut cx, handle), "1 of 9 · turn 1");
     click(&mut cx, handle, "pane-previous");
     assert_eq!(
         one_selection(&mut cx, &ws).node,
@@ -2550,7 +2545,7 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
     );
     // And the last: next is inert there.
     click(&mut cx, handle, card(end));
-    assert_eq!(place(&mut cx, handle), "10 of 10 · turn 1");
+    assert_eq!(place(&mut cx, handle), "9 of 9 · turn 1");
     click(&mut cx, handle, "pane-next");
     assert_eq!(
         one_selection(&mut cx, &ws).node,
@@ -2564,7 +2559,6 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
     for (key, to) in [
         ("down", sent),
         ("down", first),
-        ("down", thought),
         ("down", b),
         ("right", run),
         ("up", wait),
@@ -2610,7 +2604,7 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
         ],
     );
     let walk = cx2.update(|cx| ws.read(cx).conversation.trace().walk());
-    assert_eq!(walk.len(), 14, "{walk:#?}");
+    assert_eq!(walk.len(), 12, "{walk:#?}");
     let answer = walk[1].clone();
     cx2.update_window(handle.into(), |_, window, cx| {
         ws.update(cx, |ws, cx| {
@@ -2621,15 +2615,15 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
     render(&mut cx2, handle);
     assert_eq!(
         value_of(&mut cx2, handle, "tab-steps"),
-        "14",
+        "12",
         "a saved turn's two nodes count"
     );
     assert_eq!(one_selection(&mut cx2, &ws), answer);
-    assert_eq!(place(&mut cx2, handle), "2 of 14 · turn 1");
+    assert_eq!(place(&mut cx2, handle), "2 of 12 · turn 1");
     click(&mut cx2, handle, "pane-next");
     let stop = one_selection(&mut cx2, &ws);
     assert_eq!(stop, walk[2], "on into the next turn");
-    assert_eq!(place(&mut cx2, handle), "3 of 14 · turn 2");
+    assert_eq!(place(&mut cx2, handle), "3 of 12 · turn 2");
     render(&mut cx2, handle);
     assert_eq!(
         selected(&mut cx2, handle, ("timeline-turn", 1usize)),
@@ -2818,19 +2812,22 @@ pub(crate) fn walk_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 }
 
-/// A thought's stop: next once more from the request, the thought's own
-/// card chosen under it.
+/// A request that thought: its card marked (`sparkles` and how long it
+/// thought), no card for the thought under it, its page on the Thinking tab
+/// with the thought whole.
 pub(crate) fn thought_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     let (handle, ws) = fan_session(&mut cx, 1440.);
     let first = node_of(&mut cx, &ws, request_node(1));
+    assert!(has(&mut cx, handle, "trace-thought"), "its card's mark");
     click(&mut cx, handle, card(first));
-    click(&mut cx, handle, "pane-next");
-    let stop = one_selection(&mut cx, &ws);
-    assert!(stop.drawn_as != first, "the thought is a card of its own");
-    assert_eq!(stop.drawn_as, stop.node);
+    assert_eq!(label_of(&mut cx, handle, ("pane-view", 1usize)), "Thinking");
+    click(&mut cx, handle, ("pane-view", 1usize));
+    assert_eq!(value_of(&mut cx, handle, "pane-views"), "Thinking");
+    assert_eq!(one_selection(&mut cx, &ws).node, first, "still the request");
+    assert!(has(&mut cx, handle, ("pane-row", 0usize)), "the thought");
     capture(
         &mut cx,
         handle,
@@ -3004,6 +3001,80 @@ pub(crate) fn prompt_tools_board(mut cx: HeadlessAppContext, out: &Path, dark: b
         out,
         &super::golden::named("app-trace-prompt-tools", dark),
     );
+    // Each tool folded to its name and the first line of its description;
+    // a press opens it, and the search opens the tool a match is in.
+    let rows: Vec<String> = cx.update(|cx| {
+        ws.read(cx)
+            .pane_lines()
+            .iter()
+            .map(|row| row.text.clone())
+            .collect()
+    });
+    let edit = rows.iter().position(|row| row == "edit").expect("edit");
+    let expanded = |cx: &mut HeadlessAppContext, row: usize| {
+        cx.update_window(handle.into(), |_, window, _| {
+            window
+                .try_find(("pane-row", row))
+                .and_then(|found| found.expanded())
+        })
+        .unwrap()
+    };
+    assert_eq!(expanded(&mut cx, 0), Some(false), "read, folded");
+    assert_eq!(expanded(&mut cx, edit), Some(false));
+    click(&mut cx, handle, ("pane-row", 0usize));
+    assert_eq!(expanded(&mut cx, 0), Some(true), "opened by a press");
+    assert_eq!(label_of(&mut cx, handle, ("pane-row", 1usize)), rows[1]);
+    click(&mut cx, handle, "pane-find");
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.input("replacing", cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert_eq!(
+        expanded(&mut cx, edit),
+        Some(true),
+        "a match is never hidden"
+    );
+    // Every tool open, the view is taller than its box: the wheel scrolls
+    // it inside the box.
+    press_key(&mut cx, handle, "escape");
+    for name in ["edit", "bash", "text_search"] {
+        let at = rows.iter().position(|row| row == name).expect("a tool");
+        click(&mut cx, handle, ("pane-row", at));
+    }
+    let body = bounds_of(&mut cx, handle, "pane-body");
+    let inner = bounds_of(&mut cx, handle, "pane-content");
+    assert!(
+        inner.size.height > body.size.height,
+        "{inner:?} in {body:?}"
+    );
+    let first = bounds_of(&mut cx, handle, ("pane-row", 0usize));
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.dispatch_event(
+            gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+                position: body.center(),
+                delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-120.))),
+                modifiers: gpui_kit::Modifiers::default(),
+                touch_phase: gpui_kit::TouchPhase::Moved,
+            }),
+            cx,
+        );
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    let moved = bounds_of(&mut cx, handle, ("pane-row", 0usize));
+    assert!(
+        moved.origin.y < first.origin.y,
+        "scrolled: {first:?} then {moved:?}, in {body:?}"
+    );
+    // The copy button in the box's corner holds still as it scrolls, and
+    // copies the view whole, folded tools too.
+    let button = bounds_of(&mut cx, handle, "pane-content-copy");
+    assert!(body.contains(&button.origin), "{button:?} in {body:?}");
+    click(&mut cx, handle, "pane-content-copy");
+    let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(copied, Some(rows.join("\n")));
 }
 
 /// What a request was sent, in the pane: a Prompt node's views each
@@ -3531,6 +3602,133 @@ pub(crate) fn settings_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
         out,
         &super::golden::named("app-trace-settings", dark),
     );
+}
+
+/// The 32 tools a browser plugin's MCP server offers, by their full names.
+fn chrome_tools() -> Vec<String> {
+    [
+        "click",
+        "close_page",
+        "drag",
+        "emulate",
+        "evaluate_script",
+        "fill",
+        "fill_form",
+        "get_console_message",
+        "get_css_styles",
+        "get_network_request",
+        "handle_dialog",
+        "hover",
+        "lighthouse_audit",
+        "list_console_messages",
+        "list_network_requests",
+        "list_pages",
+        "navigate_page",
+        "new_page",
+        "performance_analyze_insight",
+        "performance_start_trace",
+        "performance_stop_trace",
+        "press_key",
+        "resize_page",
+        "screencast_start",
+        "screencast_stop",
+        "select_page",
+        "take_screenshot",
+        "take_snapshot",
+        "type_text",
+        "upload_file",
+        "wait_for",
+        "scroll",
+    ]
+    .iter()
+    .map(|tool| format!("mcp__lulu-chrome__chrome_{tool}"))
+    .collect()
+}
+
+/// A plugin's MCP server added 32 tools before a turn: its card titled by
+/// the server and the count, its caption a line a fact (the list counted),
+/// its page a Details section and an `Added` section that lists the first
+/// eight under their shared prefix, then `Show all 32`; each section folds
+/// and copies.
+pub(crate) fn tools_added_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let mut ws = None;
+    let handle = open(&mut cx, 1440., repo(), &mut ws);
+    let ws = ws.unwrap();
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("explain the turn reducer", cx)));
+    play(&mut cx, handle, &ws, short_turn());
+    play(
+        &mut cx,
+        handle,
+        &ws,
+        vec![
+            wait(2_000),
+            Beat::Events(vec![AgentEvent::ToolsChanged {
+                added: chrome_tools(),
+                removed: Vec::new(),
+                changed: Vec::new(),
+            }]),
+            wait(2_000),
+        ],
+    );
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    render(&mut cx, handle);
+    let added = node_of(
+        &mut cx,
+        &ws,
+        |node| matches!(&node.kind, NodeKind::Setting(change) if change.word() == "Tools added"),
+    );
+    assert_eq!(
+        label_of(&mut cx, handle, card(added)),
+        "Tools added: lulu-chrome · 32 tools"
+    );
+    rest_on(&mut cx, handle, card(added));
+    assert_eq!(
+        value_of(&mut cx, handle, "trace-caption"),
+        "Added: 32 tools · Applies from: the next turn",
+        "the list counted, never listed"
+    );
+    open_node(&mut cx, handle, &ws, 0, added);
+    let expanded = |cx: &mut HeadlessAppContext, id: &'static str| {
+        cx.update_window(handle.into(), |_, window, _| {
+            window.try_find(id).and_then(|found| found.expanded())
+        })
+        .unwrap()
+    };
+    assert_eq!(expanded(&mut cx, "pane-section-details"), Some(true));
+    assert_eq!(expanded(&mut cx, "pane-section-list-added"), Some(true));
+    assert!(has(&mut cx, handle, "pane-list-all-list-added"), "Show all");
+    assert_eq!(
+        label_of(&mut cx, handle, "pane-list-all-list-added"),
+        "Show all 32"
+    );
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-tools-added", dark),
+    );
+    // The copy button puts the list whole on the clipboard, a name a line.
+    click(&mut cx, handle, "pane-section-copy-list-added");
+    let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(copied, Some(chrome_tools().join("\n")));
+    assert_eq!(
+        expanded(&mut cx, "pane-section-list-added"),
+        Some(true),
+        "a copy never folds it"
+    );
+    // Show all, then a press on the header folds it; the fold is kept.
+    click(&mut cx, handle, "pane-list-all-list-added");
+    assert!(!has(&mut cx, handle, "pane-list-all-list-added"));
+    click(&mut cx, handle, "pane-section-list-added");
+    assert_eq!(expanded(&mut cx, "pane-section-list-added"), Some(false));
+    assert!(!has(&mut cx, handle, "pane-list-list-added"));
+    click(&mut cx, handle, "pane-section-details");
+    assert!(!has(&mut cx, handle, "pane-facts"), "Details folded");
+    click(&mut cx, handle, "pane-section-details");
+    assert!(has(&mut cx, handle, "pane-facts"));
 }
 
 /// A turn whose third request was shed of two old tool results to fit.

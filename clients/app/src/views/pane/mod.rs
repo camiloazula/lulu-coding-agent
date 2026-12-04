@@ -30,6 +30,7 @@ pub(super) mod commit;
 mod file;
 mod page;
 mod picture;
+mod sections;
 mod steps;
 mod walk;
 mod widgets;
@@ -153,6 +154,8 @@ struct Drawn {
     diff: Option<Rc<DiffBlock>>,
     /// The view of its page it was drawn from, when the page has views.
     tab: Option<agent::turn::trace::PageTab>,
+    /// How its rows fold, when they do (a Prompt node's Tools view).
+    folds: Option<Rc<agent::turn::trace::PageRead>>,
 }
 
 /// The field on the Changes tab's toolbar that narrows its list of files.
@@ -268,6 +271,11 @@ pub struct Pane {
     request_tab: agent::turn::trace::PageTab,
     /// The view of a page last read ([`page::PageView::read`]).
     page_read: Option<PageReadKept>,
+    /// The sections folded, the lists shown whole and the tools open, kept
+    /// from one step to the next.
+    sections: sections::Folds,
+    /// Where the sections over a step or a page are scrolled to.
+    upper_scroll: ScrollHandle,
 }
 
 /// A view of a page as it was read, for the page, view and state of what
@@ -318,6 +326,8 @@ impl Pane {
             prompt_tab: agent::turn::trace::PageTab::Diff,
             request_tab: agent::turn::trace::PageTab::Reply,
             page_read: None,
+            sections: sections::Folds::default(),
+            upper_scroll: ScrollHandle::new(),
         }
     }
 

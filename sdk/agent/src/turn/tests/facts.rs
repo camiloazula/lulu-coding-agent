@@ -317,7 +317,8 @@ fn a_turns_facts_say_where_the_time_went() {
 }
 
 /// A search finds nodes by their type or title, ignoring case, in reading
-/// order, each as the node it is drawn as: a thought as its own card.
+/// order, each as the node it is drawn as: a thought as the request it
+/// rides in.
 #[test]
 fn a_search_finds_nodes_as_they_are_drawn() {
     let held = held_turn();
@@ -325,10 +326,11 @@ fn a_search_finds_nodes_as_they_are_drawn() {
     let turn = &trace.turns[0];
     let reads = turn.find("READ");
     assert_eq!(reads, [call(turn, "a").id, call(turn, "b").id]);
+    let thought = find(turn, |node| matches!(node.kind, NodeKind::Thinking));
     assert_eq!(
         turn.find("where is"),
-        [find(turn, |node| matches!(node.kind, NodeKind::Thinking)).id],
-        "the thought's own card"
+        [thought.inside.expect("it rides in its request")],
+        "the request it rides in"
     );
     assert_eq!(turn.find("run"), [call(turn, "c").id]);
     assert!(turn.find("  ").is_empty());
@@ -416,11 +418,13 @@ fn a_saved_turn_says_its_times_are_not_kept() {
         name: "Started",
         value: "not kept".to_string(),
         tone: FactTone::Quiet,
+        items: Vec::new(),
     }));
     assert!(facts.contains(&Fact {
         name: "Took",
         value: "not kept".to_string(),
         tone: FactTone::Plain,
+        items: Vec::new(),
     }));
     assert!(turn.shares().is_empty(), "no times, no shares");
 }
@@ -550,4 +554,67 @@ fn a_wait_says_what_made_the_gate_ask() {
         expected.first(),
         "the first reason fits the caption"
     );
+}
+
+/// A change of many tools names them by their server and counts them; its
+/// fact is a list a row a tool, counted, which is all a caption says. A
+/// short list stays on its line.
+#[test]
+fn a_long_list_is_counted_and_kept_whole() {
+    use crate::turn::trace::{group_label, list_groups, Change, ToolChange};
+    let names: Vec<String> = ["click", "fill", "hover", "drag"]
+        .iter()
+        .map(|tool| format!("mcp__lulu-chrome__chrome_{tool}"))
+        .collect();
+    let change = Change::Tools {
+        how: ToolChange::Added,
+        names: names.clone(),
+    };
+    assert_eq!(change.title(), "lulu-chrome · 4 tools");
+    let added = &change.facts(false)[0];
+    assert_eq!((added.name, added.value.as_str()), ("Added", "4 tools"));
+    assert_eq!(added.items, names);
+
+    let one = Change::Tools {
+        how: ToolChange::Removed,
+        names: vec!["web_search".to_string()],
+    };
+    assert_eq!(one.title(), "web_search");
+    let removed = &one.facts(false)[0];
+    assert_eq!(removed.value, "web_search");
+    assert!(removed.items.is_empty(), "a short list stays on its line");
+
+    let mixed = Change::Tools {
+        how: ToolChange::Added,
+        names: vec![
+            "read".to_string(),
+            names[0].clone(),
+            "edit".to_string(),
+            "bash".to_string(),
+        ],
+    };
+    assert_eq!(mixed.title(), "4 tools", "no one server");
+
+    let groups = list_groups(&mixed_names());
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0].prefix, "");
+    assert_eq!(groups[0].rests, ["read", "edit"]);
+    assert_eq!(groups[1].prefix, "mcp__lulu-playwright__browser__");
+    assert_eq!(
+        groups[1].label().as_deref(),
+        Some("lulu-playwright · browser")
+    );
+    assert_eq!(group_label(""), None);
+}
+
+fn mixed_names() -> Vec<String> {
+    [
+        "read",
+        "mcp__lulu-playwright__browser__click",
+        "edit",
+        "mcp__lulu-playwright__browser__type",
+    ]
+    .iter()
+    .map(ToString::to_string)
+    .collect()
 }

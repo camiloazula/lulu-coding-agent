@@ -2474,12 +2474,21 @@ mod tests {
         );
         assert_eq!(
             key(node(
-                NodeKind::Thinking,
+                NodeKind::Draft {
+                    capability: "grounding".to_string()
+                },
                 Some(StepRef::Block { turn: 2, at: 4 })
             )),
             Some(StepKey::Block(2, 4))
         );
-        assert_eq!(key(node(NodeKind::Thinking, None)), None, "no words");
+        assert_eq!(
+            key(node(
+                NodeKind::Thinking,
+                Some(StepRef::Block { turn: 2, at: 4 })
+            )),
+            None,
+            "a thought is read on its request's Thinking tab"
+        );
         assert_eq!(
             key(node(NodeKind::End(Outcome::Done), None)),
             Some(StepKey::Turn(2))

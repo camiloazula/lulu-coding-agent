@@ -199,15 +199,15 @@ impl TraceTurn {
             request.began_ms,
             request.began_ms.saturating_add(request.elapsed_ms),
         );
-        // What it streamed: what rides in its card, and its thoughts and
-        // drafts with cards of their own, known by its number within its
-        // time (a run resumed in the same turn numbers its requests from 1
-        // again).
+        // What it streamed: what rides in its card (its text, its thoughts),
+        // and its drafts with cards of their own, known by its number within
+        // its time (a run resumed in the same turn numbers its requests from
+        // 1 again).
         let inside = || {
             self.nodes.iter().filter(move |node| {
                 node.inside == Some(request.id)
                     || (node.inside.is_none()
-                        && matches!(node.kind, NodeKind::Thinking | NodeKind::Draft { .. })
+                        && matches!(node.kind, NodeKind::Draft { .. })
                         && node.request == request.request
                         && (began..=ended).contains(&node.began_ms))
             })

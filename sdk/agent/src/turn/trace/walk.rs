@@ -8,10 +8,10 @@
 //! - your message;
 //! - what a request was sent, where it changed (a Prompt node), just before
 //!   the request;
-//! - each request, then its thoughts with words and its rejected drafts
-//!   (each a card under it and a step of the detail view), in the order it
-//!   streamed them; its text is read on the request's own page, and is no
-//!   stop of its own;
+//! - each request, then its rejected drafts (each a card under it and a
+//!   step of the detail view), in the order it streamed them; its text and
+//!   its thoughts are read on the request's own page (its Reply and Thinking
+//!   tabs), and are no stops of their own;
 //! - the calls of one reply, left to right, a wait on you just before the
 //!   call it held;
 //! - a fold, then each call it holds (a wait just before its call): the fold
@@ -28,13 +28,11 @@
 //!   then what the turn could not place. Before the conversation's first
 //!   turn, what happened is read first, before your message.
 //!
-//! A saved turn is its two nodes, your message and the answer. A thought
-//! carried on into the next request is one block: it is a stop once, where
-//! it began. A node that opens nothing (a thought with no words, a request's
-//! text) is no stop.
+//! A saved turn is its two nodes, your message and the answer. A node that
+//! opens nothing (a thought, a request's text) is no stop.
 //!
 //! Each stop says which drawn node carries it ([`TraceTurn::drawn_as`]: a
-//! folded call its fold, a thought's piece carried on its request) and what the detail view
+//! folded call its fold) and what the detail view
 //! opens for it ([`Opens`]). A node kind added to the trace joins the walk by
 //! being given its place here and what it opens.
 
@@ -46,7 +44,7 @@ use crate::present;
 /// What the detail view opens for a stop.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Opens {
-    /// A step of the conversation: a call, a thought, a rejected draft.
+    /// A step of the conversation: a call, a rejected draft.
     Step(StepRef),
     /// The node's own page: your message, what a request was sent, a
     /// request, a fold, a wait, a hook or a cut, a saved answer.
@@ -69,7 +67,7 @@ pub struct Stop {
 }
 
 impl Stop {
-    /// It has no card of its own: a call in its fold, a thought's piece
+    /// It has no card of its own: a call in its fold, a draft's piece
     /// carried on into the next request.
     #[must_use]
     pub fn rides(&self) -> bool {
@@ -106,10 +104,10 @@ const fn across(lane: Lane) -> usize {
 }
 
 impl TraceTurn {
-    /// What the detail view opens for `node`, one of this turn's: a call,
-    /// a thought or a draft its step (none for a thought with no words), the
-    /// end the turn's page, a request's text nothing (its request's page
-    /// holds it), anything else a page of its own.
+    /// What the detail view opens for `node`, one of this turn's: a call or
+    /// a draft its step, the end the turn's page, a request's text and its
+    /// thoughts nothing (its request's page holds them), anything else a
+    /// page of its own.
     #[must_use]
     pub fn opens(&self, node: &TraceNode) -> Option<Opens> {
         match &node.kind {
@@ -119,9 +117,9 @@ impl TraceTurn {
             NodeKind::Tool(call) if call.yours => {
                 Some(node.step.clone().map_or(Opens::Page, Opens::Step))
             }
-            NodeKind::Tool(_) | NodeKind::Thinking | NodeKind::Draft { .. } => {
-                node.step.clone().map(Opens::Step)
-            }
+            NodeKind::Tool(_) | NodeKind::Draft { .. } => node.step.clone().map(Opens::Step),
+            // Read on its request's Thinking tab.
+            NodeKind::Thinking => None,
             NodeKind::Text { .. } => node.inside.is_none().then_some(Opens::Page),
             NodeKind::You
             | NodeKind::Prompt(_)
@@ -214,7 +212,7 @@ impl TraceTurn {
 }
 
 /// A turn's walk as it is made: the stops so far, and the blocks they open,
-/// so that a thought carried on into the next request is landed on once (a
+/// so that a draft carried on into the next request is landed on once (a
 /// call is one node).
 struct Walker<'a> {
     turn: &'a TraceTurn,

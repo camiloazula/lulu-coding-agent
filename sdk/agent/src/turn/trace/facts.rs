@@ -37,7 +37,69 @@ pub struct Fact {
     pub name: &'static str,
     pub value: String,
     pub tone: FactTone,
+    /// A list too long to read on one line (tool names, calls), one item a
+    /// row: `value` then counts them (`32 tools`), which is all a caption
+    /// says. Empty for a fact of one value.
+    pub items: Vec<String>,
 }
+
+/// Items of a list that share a prefix: what they share up to their last
+/// `__` (an MCP tool's `mcp__{plugin}__`), empty for none, and what is left
+/// of each.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListGroup {
+    pub prefix: String,
+    pub rests: Vec<String>,
+}
+
+impl ListGroup {
+    /// The group's name in words: an MCP tool's plugin and server
+    /// (`lulu-chrome`, `lulu-playwright · browser`); `None` with no prefix.
+    #[must_use]
+    pub fn label(&self) -> Option<String> {
+        group_label(&self.prefix)
+    }
+}
+
+/// `items` grouped by their prefix ([`ListGroup`]), each group where its
+/// first item stands, its items in their order.
+#[must_use]
+pub fn list_groups(items: &[String]) -> Vec<ListGroup> {
+    let mut groups: Vec<ListGroup> = Vec::new();
+    for item in items {
+        let (prefix, rest) = item
+            .rfind("__")
+            .map_or(("", item.as_str()), |at| item.split_at(at + 2));
+        // An item that is all prefix (`mcp__x__`) keeps its whole name.
+        let (prefix, rest) = if rest.is_empty() {
+            ("", item.as_str())
+        } else {
+            (prefix, rest)
+        };
+        match groups.iter_mut().find(|group| group.prefix == prefix) {
+            Some(group) => group.rests.push(rest.to_string()),
+            None => groups.push(ListGroup {
+                prefix: prefix.to_string(),
+                rests: vec![rest.to_string()],
+            }),
+        }
+    }
+    groups
+}
+
+/// A prefix in words: `mcp__lulu-chrome__` is `lulu-chrome`, each further
+/// `__` a ` · `; `None` for no prefix.
+#[must_use]
+pub fn group_label(prefix: &str) -> Option<String> {
+    let inner = prefix.strip_prefix("mcp__").unwrap_or(prefix);
+    let inner = inner.strip_suffix("__").unwrap_or(inner);
+    (!inner.is_empty()).then(|| inner.replace("__", present::FACT_SEPARATOR))
+}
+
+/// A list of at most this many items, this many characters together, is
+/// read on its fact's line; a longer one is a list of its own.
+const INLINE_ITEMS: usize = 3;
+const INLINE_CHARS: usize = 48;
 
 impl Fact {
     pub(super) fn new(name: &'static str, value: impl Into<String>) -> Self {
@@ -45,6 +107,21 @@ impl Fact {
             name,
             value: value.into(),
             tone: FactTone::Plain,
+            items: Vec::new(),
+        }
+    }
+
+    /// `items` as one fact: on its line, joined, when short; else counted
+    /// (`32 tools`, `one` and `many` naming an item) with the items a row
+    /// each.
+    pub(super) fn list(name: &'static str, items: &[String], one: &str, many: &str) -> Self {
+        let joined = items.join(", ");
+        if items.len() <= INLINE_ITEMS && joined.chars().count() <= INLINE_CHARS {
+            return Self::new(name, joined);
+        }
+        Self {
+            items: items.to_vec(),
+            ..Self::new(name, present::count_of(items.len(), one, many))
         }
     }
 
@@ -750,13 +827,50 @@ impl Transcript {
     /// in, cut.
     #[must_use]
     pub fn request_text(&self, turn: usize, n: u32) -> Option<String> {
-        let view = self.turn_view(turn)?;
         let log = &self.marks.get(turn)?.log;
         let request = log.requests.iter().rev().find(|request| request.n == n)?;
-        // The text parts, grouped by the block each group is.
+        self.request_blocks(turn, n, super::record::PartKind::Text)
+            .or_else(|| {
+                let head = request.head.trim_end();
+                (!head.trim().is_empty()).then(|| head.to_string())
+            })
+    }
+
+    /// What request `n` of turn `turn` (from 0) thought, whole: the thought
+    /// blocks its parts became, a thought carried on past the length limit
+    /// whole in each request it ran in. `None` when it thought nothing with
+    /// words, or the blocks no longer count what the record does; then the
+    /// first line of each of its thoughts the record kept stands in.
+    #[must_use]
+    pub fn request_thought(&self, turn: usize, n: u32) -> Option<String> {
+        let log = &self.marks.get(turn)?.log;
+        self.request_blocks(turn, n, super::record::PartKind::Thinking)
+            .or_else(|| {
+                let heads: Vec<&str> = log
+                    .parts
+                    .iter()
+                    .filter(|part| {
+                        part.kind == super::record::PartKind::Thinking
+                            && part.request == Some(n)
+                            && part.shown
+                    })
+                    .map(|part| part.head.trim_end())
+                    .collect();
+                (!heads.is_empty()).then(|| heads.join("\n\n"))
+            })
+    }
+
+    /// The blocks of `kind` (text or thought) request `n` of turn `turn`
+    /// streamed, whole and joined, matched to the record's parts of that
+    /// kind; `None` when it streamed none with words, or the blocks no
+    /// longer count what the record does.
+    fn request_blocks(&self, turn: usize, n: u32, kind: super::record::PartKind) -> Option<String> {
+        let view = self.turn_view(turn)?;
+        let log = &self.marks.get(turn)?.log;
+        // The parts of `kind`, grouped by the block each group is.
         let mut groups: Vec<Vec<&super::record::PartLog>> = Vec::new();
         for part in &log.parts {
-            if part.kind != super::record::PartKind::Text {
+            if part.kind != kind {
                 continue;
             }
             match groups.last_mut() {
@@ -765,25 +879,27 @@ impl Transcript {
             }
         }
         groups.retain(|group| group.iter().any(|part| part.shown));
+        let thinking = kind == super::record::PartKind::Thinking;
         let blocks: Vec<&str> = view
             .blocks
             .iter()
             .filter_map(|block| match block {
-                Block::Text { text } if !text.trim().is_empty() => Some(text.as_str()),
+                Block::Text { text } if !thinking => Some(text.as_str()),
+                Block::Thinking { text, .. } if thinking => Some(text.as_str()),
                 _ => None,
             })
+            .filter(|text| !text.trim().is_empty())
             .collect();
-        if groups.len() == blocks.len() {
-            let texts: Vec<&str> = groups
-                .iter()
-                .zip(&blocks)
-                .filter(|(group, _)| group.iter().any(|part| part.request == Some(n)))
-                .map(|(_, text)| text.trim_end())
-                .collect();
-            return (!texts.is_empty()).then(|| texts.join("\n\n"));
+        if groups.len() != blocks.len() {
+            return None;
         }
-        let head = request.head.trim_end();
-        (!head.trim().is_empty()).then(|| head.to_string())
+        let texts: Vec<&str> = groups
+            .iter()
+            .zip(&blocks)
+            .filter(|(group, _)| group.iter().any(|part| part.request == Some(n)))
+            .map(|(_, text)| text.trim_end())
+            .collect();
+        (!texts.is_empty()).then(|| texts.join("\n\n"))
     }
 
     /// The message that began turn `turn` (from 0), whole.

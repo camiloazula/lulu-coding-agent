@@ -550,6 +550,11 @@ Decided on 2026-11-29, each as recommended above:
    for thoughts and rejected drafts: on the canvas nothing said the model
    had thought at all, so each thought with words and each rejected draft
    is a card under its request (`app.md` §16). The text still rides in it.
+   Reversed again for thoughts on 2026-12-04: a thought card read as a step
+   after the reply and doubled a thinking model's spine, so a thought rides
+   in its request again, the card marks it (`sparkles` and how long it
+   thought), and its words are the request page's Thinking tab. Rejected
+   drafts stay cards.
 6. **Saved sessions: live only, at first.** A turn replayed from disk was a
    frame of two nodes and said so. Reversed later: the record on disk (§6)
    is built, and a saved turn is drawn from it as it ran; one with no record

@@ -2485,7 +2485,7 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 | Working | `app-working-dark.png`, `app-working-light.png` | 1100 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line with a Stop button, a queued message with edit and remove |
 | Done | `app-done-dark.png`, `app-done-light.png` | 1100 × 900 | The finished turn, its answer and footer saying `2 files changed`; its message carries a dropped PNG, a thumbnail under the words (§15); its answer has a paragraph that wraps around two inline code spans |
 | Working, unfolded | `app-working-unfolded-dark.png`, `app-working-unfolded-light.png` | 1100 × 900 | The Working board with its first folded turn opened: its message behind the bar with the `▾` that folds it again before the bar, where the `▸` was, so the bar lines up with the folded rows' bars (§15), and its steps |
-| Working, with the pane | `app-working-pane-dark.png`, `app-working-pane-light.png` | 1440 × 900 | The review pane beside the transcript on the running `Run`: the Steps tab, the step row and where it is in the walk (`17 of 17 · turn 3`), the facts block under it (the type's tile and word, `Running`, when it started, `14s so far`), and the lines the command has printed so far under its command (§14) |
+| Working, with the pane | `app-working-pane-dark.png`, `app-working-pane-light.png` | 1440 × 900 | The review pane beside the transcript on the running `Run`: the Steps tab, the step row and where it is in the walk (`17 of 17 · turn 3`), the Details section under it (`Running`, when it started, `14s so far`), and the lines the command has printed so far under its command (§14) |
 | Done, with the pane | `app-done-pane-dark.png`, `app-done-pane-light.png` | 1440 × 900 | The footer's `2 files changed` opened on the Changes tab: the toolbar with Revert all… and Commit 2 files…, two files, the first one open on its diff against its base, each with its `…` menu (§14) |
 | Approval | `app-approval-dark.png`, `app-approval-light.png` | 1100 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop |
 | Approval, risky | `app-approval-risky-dark.png`, `app-approval-risky-light.png` | 1100 × 900 | The question card on a command the gate judged risky: a `warn` row under the command for each finding, `<reason> · <target>`, and two choices, Allow once and Deny, since no rule covers it (§9.11) |
@@ -2532,7 +2532,7 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 | File viewer, expanded | `app-file-viewer-expanded-dark.png`, `app-file-viewer-expanded-light.png` | 1440 × 820 | The File viewer board after Expand Side Panel: the pane in the session's place, beside the sidebar, the transcript and the composer out of sight, and Show session (an icon, its name in the tooltip) before the strip's Hide Side Panel |
 | Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
 | Done, large text | `app-done-large-dark.png`, `app-done-large-light.png` | 1100 × 900 | The Done board at 17 px, the largest size: the same finished turn with its thumbnail, steps, answer and footer, the rows grown with the text |
-| Trace, done | `app-trace-done-dark.png`, `app-trace-done-light.png` | 1440 × 1180 | The Trace view (§16) on a session resumed from disk with a turn after it, the board as tall as the session, the timeline over it (a dashed block for the saved turn, then the second turn's block): the quiet row saying its saved turn has no record of its steps (`present::UNRECORDED`), the saved turn's frame of your message and the answer, then `Turn 2 · 2.7s · 9.8k → 142` with You, the conversation's first Prompt node (`Initial system prompt`, its tokens and `5 tools`), the request (its text cut with `…`, its tokens in `muted`, `2.7s` at its right end), its thought (`Thinking` and its first line) and Done, joined by edges at their ports, each frame's title inside it at its top left; the switch on Trace in the strip, and `Fit turn` and the zoom control on Near in one row at the top right |
+| Trace, done | `app-trace-done-dark.png`, `app-trace-done-light.png` | 1440 × 1180 | The Trace view (§16) on a session resumed from disk with a turn after it, the board as tall as the session, the timeline over it (a dashed block for the saved turn, then the second turn's block): the quiet row saying its saved turn has no record of its steps (`present::UNRECORDED`), the saved turn's frame of your message and the answer, then `Turn 2 · 2.7s · 9.8k → 142` with You, the conversation's first Prompt node (`Initial system prompt`, its tokens and `5 tools`), the request (its text cut with `…`, its tokens in `muted`, `2.7s` at its right end, after the thought mark: `sparkles` and how long it thought) and Done, joined by edges at their ports, each frame's title inside it at its top left; the switch on Trace in the strip, and `Fit turn` and the zoom control on Near in one row at the top right |
 | Trace, fan | `app-trace-fan-dark.png`, `app-trace-fan-light.png` | 1100 × 900 | A request that wrote no text, `Called 3 tools`, whose reply made three calls side by side, centred on the spine (Read with its path cut from the left, Search, Run, each with its kind's tile), the run's wait of `3.1s` on the edge into it, the next request joining the three, and the run chosen with a click in a narrow window: its border and ports in its kind's colour, the edges touching it brighter, the pane not opened, and its caption beside it (shown at once by a click where the pane would take the plane's place); the plane's `Search nodes` field at its top left, as on every Trace board |
 | Trace, crowded | `app-trace-crowded-dark.png`, `app-trace-crowded-light.png` | 1440 × 900 | One long turn: six reads folded into `Read · 6 files` on the spine, a slow hook as a quiet chip aside that row, two edits with long paths cut from the left, their file names whole, and a run that failed (the circled cross at its right end, the `err` edge down its left side, `exit 101`), the plane opened on the turn's top with its foot under the composer; one turn, so the timeline over it is a ghost (dimmed, no window) |
 | Trace, running | `app-trace-running-dark.png`, `app-trace-running-light.png` | 1440 × 900 | A turn that runs: `Turn 1 · running`, a read done and a run going on beside it, the ring at the run's right end, the `accent` edge down its left side and the dashed `accent` edge into it; under the plane the live line with Stop, as under the transcript |
@@ -2541,19 +2541,20 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 | Trace, Far | `app-trace-far-dark.png`, `app-trace-far-light.png` | 1440 × 900 | The keys `-` twice on a session of a saved turn, two that ended and one that runs: the quiet row, then each turn a block of four lanes, the saved one a mark and one bar, a request's two tones, a failed run's bar in `err`, the running run's in `accent`, and the third turn chosen with a click, its border `accent` (the click opened the turn's facts in the pane, and `esc` closed it again) |
 | Trace, Follow | `app-trace-follow-dark.png`, `app-trace-follow-light.png` | 1440 × 900 | A turn that runs with the plane moved up to the session's top, away from the newest node: the `Follow` chip at the plane's foot, and the timeline at the top with its window over the saved turn's foot and the second turn, whose name is in `text`, and the fourth's name, running, in `accent` |
 | Trace, Mid large | `app-trace-mid-large-dark.png`, `app-trace-mid-large-light.png` | 1440 × 900 | The Mid board at the largest text size (17 px): every chip 34 px high, its tile and its word whole in its nine letters of width, the fan, the wait's glyph and the fold as at the default size |
-| Trace, call | `app-trace-call-dark.png`, `app-trace-call-light.png` | 1440 × 900 | The fan's run chosen with a click at full width: the pane beside the plane on its step, the run whole in the narrowed plane, and over the step its facts block, the `Run` tile and word, `Done`, when it started by the clock, `40ms`, `Waited on you 3.1s, allowed` in `warn` and `Request 1` (§14) |
+| Trace, call | `app-trace-call-dark.png`, `app-trace-call-light.png` | 1440 × 900 | The fan's run chosen with a click at full width: the pane beside the plane on its step, the run whole in the narrowed plane, and over the step its Details, `Done`, when it started by the clock, `40ms`, `Waited on you 3.1s, allowed` in `warn` and `Request 1` (§14) |
 | Trace, request | `app-trace-request-dark.png`, `app-trace-request-light.png` | 1440 × 1080 | The request that wrote no text chosen: its page in the Steps tab, `Model Called 3 tools` and `3 of 10 · turn 1` on the rule, its facts two to a row (the model on a row of its own, `Answered`, when it started, `1.9s`, its tokens in and out, `72%` read from the cache, its first token, its thought, `Tool calls`), then `Sent with this request` (its system prompt, tools and context each `changed here` in `chip_paste`, its reasoning, max tokens, tool choice and the memory's block at its end), its Reply and Context for this request tabs on Reply, and `Calls it made`, a row a call with its tile, word, title and size |
 | Trace, end | `app-trace-end-dark.png`, `app-trace-end-light.png` | 1440 × 900 | The end chosen: the turn's page, its facts (`Done`, when it started, `6.4s`, its tokens, `2` requests, `3` calls) and `Where the time went`, a bar for the model, the tools and waiting on you, each its share and its time |
 | Trace, caption on a request | `app-trace-caption-request-dark.png`, `app-trace-caption-request-light.png` | 1440 × 900 | The pointer at rest on the first request for 350 ms: its caption to its right, the `Model` tile and word, `Called 3 tools` whole, then `Took 1.9s`, `Tokens 12k → 96`, `Cache read 72%`, `Thought 1.5s` |
 | Trace, caption on a call | `app-trace-caption-call-dark.png`, `app-trace-caption-call-light.png` | 1440 × 900 | The pointer at rest on the run, the last of the fan, with no room on its right: its caption to its left, `Done`, `40ms` and `Waited on you 3.1s, allowed` in `warn` |
 | Trace, caption at Mid | `app-trace-caption-mid-dark.png`, `app-trace-caption-mid-light.png` | 1440 × 900 | The Mid board with the pointer at rest on the fold's chip: the caption names what the chip does not, `6 files`, with `Done`, `60ms` and `6` calls |
 | Trace, walk | `app-trace-walk-dark.png`, `app-trace-walk-light.png` | 1440 × 1080 | Your message chosen with a click, then the pane's next twice, through the first request's Prompt node: the first request's page in the pane, `3 of 10 · turn 1` on its rule, `Sent with this request` under its facts and its Reply and Context for this request tabs, and the same request's card chosen on the plane, its border and ports in its kind's colour (§14, §16) |
-| Trace, thought | `app-trace-thought-dark.png`, `app-trace-thought-light.png` | 1440 × 900 | Next once more from the request: the pane on its thought, `Thought for 1.5s` and `4 of 10 · turn 1`, and the thought's own card chosen on the spine under the request, the `sparkles` tile in `ahead`, `Thinking` and its first line |
+| Trace, thought | `app-trace-thought-dark.png`, `app-trace-thought-light.png` | 1440 × 900 | The first request of the fan session chosen, its card marked with the `sparkles` glyph in `ahead` and how long it thought, no thought card under it, its page in the pane on the Thinking tab (Reply, Thinking, Context for this request) with the thought whole |
 | Trace, initial prompt | `app-trace-prompt-dark.png`, `app-trace-prompt-light.png` | 1440 × 900 | A short turn with the conversation's first Prompt node chosen: its card on the spine between your message and the request, the `file-sliders` tile in `chip_paste`, `Initial system prompt` with its tokens and `5 tools`; its page with its facts and three tabs (no Diff), on System prompt whole |
 | Trace, prompt diff | `app-trace-prompt-diff-dark.png`, `app-trace-prompt-diff-light.png` | 1440 × 900 | A second turn whose request was sent another model's system prompt and no web search: its Prompt node chosen, `System prompt and tools updated · 1 line · −1 tool`, the pane on its Diff, the system prompt's changed line and the tools a line each, the web search removed |
-| Trace, prompt tools | `app-trace-prompt-tools-dark.png`, `app-trace-prompt-tools-light.png` | 1440 × 900 | The same node on its Tools view: each tool's name in bold, its description, then its schema in `muted` |
+| Trace, prompt tools | `app-trace-prompt-tools-dark.png`, `app-trace-prompt-tools-light.png` | 1440 × 900 | The same node on its Tools view: each tool folded to its chevron, its name in bold and the first line of its description in `muted` |
 | Trace, nudge | `app-trace-nudge-dark.png`, `app-trace-nudge-light.png` | 1440 × 900 | A reply that announced a read and made no call: `Lulu asked again · Announced an action, made no call` chosen on the spine between that request and the one that read, the `reply` tile in `accent`; its page `4 of 8 · turn 1`, its facts (why, sent as a message to the model, after request 1, when) and what lulu sent the model, whole |
 | Trace, settings | `app-trace-settings-dark.png`, `app-trace-settings-light.png` | 1440 × 900 | Two turns, and between them the model switched and the web search tool turned off: `Model changed · deepseek-flash → nemotron-3.5-lightning` and `Tool removed · web_search` after the first turn's end inside its frame, joined to nothing, the `sliders-vertical` tiles in `chip_paste`; the model change chosen, its page saying was and is (each with its provider), that it applies from the next turn, and when |
+| Trace, tools added | `app-trace-tools-added-dark.png`, `app-trace-tools-added-light.png` | 1440 × 900 | A plugin's MCP server added 32 tools after the first turn: the change's card titled `lulu-chrome · 32 tools`, chosen, its page in the pane with Details (`Applies from`, when) and `Added 32 tools · lulu-chrome`, the shared prefix in a pill and the first eight tools after a `…`, then `Show all 32`; each section header with its chevron and copy button |
 | Trace, shed | `app-trace-shed-dark.png`, `app-trace-shed-light.png` | 1440 × 900 | A turn whose third request was shed of two old tool results: the `Shed 2 old t…` chip aside that request's row, chosen; its page saying 2 old tool results, 6.1k tokens freed, why, and the two runs it cut by their labels |
 | Trace, facts narrow | `app-trace-facts-narrow-dark.png`, `app-trace-facts-narrow-light.png` | 1440 × 900 | A request to a model whose id is `mlx-community/Qwen3-30B-A3B-4bit`, its page in a 320 px pane at the largest text size (17 px): its facts one to a row, the name column as wide as its longest name, every other value whole, and the id, one word wider than the row, broken where it must be (here at its `/`), inside the pane |
 | Trace, recorded | `app-trace-recorded-dark.png`, `app-trace-recorded-light.png` | 1440 × 1560 | A session an earlier launch saved, opened as the sidebar opens it, on the Trace view: its first turn, saved before the record was kept, a frame of your message and the answer under the quiet row saying `present::UNRECORDED`, over it alone; its second drawn whole from its record as it ran, the Shed board's turn with its `Shed 2 old t…` chip aside its request's row (§13, §16) |
@@ -3707,13 +3708,15 @@ only places and draws them (`views/trace/`).
   middle for your message, each request and the end, a reply's calls in the
   row under it side by side and centred on the spine, a card and 16 px apart,
   and more than five as one fold card on the spine that counts them
-  (`Read · 6 files`). A request's thoughts with words and its rejected drafts
-  are cards on the spine under it, a row each, in the order it streamed them,
-  so what the model thought is on the plane and not only in the pane; a
-  thought carried on into the next request is one card, where it began. Its
-  text rides inside its card (its first line is the title), as does a
-  thought with no words, and a fold's calls inside the fold: none is a card
-  of its own.
+  (`Read · 6 files`). A request's rejected drafts are cards on the spine
+  under it, a row each, in the order it streamed them. Its text rides inside
+  its card (its first line is the title), as do its thoughts, and a fold's
+  calls inside the fold: none is a card of its own. A thought is the
+  reasoning of the one call, not a step after it: as a card it read as
+  something that happened after the reply, its time as if added to the
+  request's, and a thinking model's turn grew twice as long. The request's
+  card marks it instead (below), so what the model thought is still on the
+  plane, and its words are read on the request's Thinking tab.
 - **A card** (`views/trace/node.rs`) is on `surface` in a 1 px `line` border
   with the transcript cards' 10 px radius, 222 px wide at the default text
   size, and every size of it follows the text size (§4). Its first row is the
@@ -3730,8 +3733,11 @@ only places and draws them (`views/trace/`).
   its file's name stays. What qualifies it follows in `muted`, as wide as it
   needs, the title taking the rest: a request's tokens `12k → 96`, a call's
   `212 lines`. A request's model is not on the card (the caption and the
-  facts block say it). A thought's card is the `sparkles` tile in `ahead`,
-  `Thinking`, the thought's first line and its time; a rejected draft's is
+  facts block say it). A request that thought with words has a mark before
+  its right end (`views/trace/node.rs`, `NodeWords::thought`): the `sparkles`
+  glyph in `ahead` and how long it thought in `hint` (`✦ 508ms  16.5s`); at
+  Mid the chip has the glyph alone after its word, and a reader hears it
+  after the status or time (`16.5s · thought 508ms`). A rejected draft's card is
   the retry tile in `hint`, `Draft` and why it was sent back. A fold
   card says what went wrong among its calls in `muted` after its count
   (`1 failed · 2 denied`), so a failure is not hidden in it. A 2 px edge down its left side
@@ -3824,38 +3830,37 @@ only places and draws them (`views/trace/`).
   and one taken back is no longer chosen; its caption goes with it.
 - **One walk, one selection.** The places a reader can land on are one
   sequence, the walk (`TraceTurn::walk`, the SDK's): your message; a Prompt
-  node just before its request; each request, then its thoughts with words
-  and its rejected drafts, each a card under it; a reply's calls left to right, a wait just before the call it
+  node just before its request; each request, then its rejected drafts, each
+  a card under it (its thoughts ride in it and are no stops); a reply's calls left to right, a wait just before the call it
   held; a fold, then each call it holds; a nudge where it is drawn; the
   hooks, cuts, sheds, changes and your own runs of a row after its cards;
   the end; then what happened after it, before the next turn, and what could
   not be placed. A call is known by its turn, its id and how many of the
   turn's calls had that id before it (`CallRef`): an engine that names its
   calls `call_0`, `call_1` in every reply never has a press, the walk, the
-  pane or a row of the conversation land on another turn's call. A request's text is read on its page and is no stop of
-  its own, a thought carried on into the next request is one stop, and a
-  turn saved without a record is its two nodes. The node the plane has chosen and the stop the
+  pane or a row of the conversation land on another turn's call. A request's text and its thoughts are read on its page and are no
+  stops of their own, and a turn saved without a record is its two nodes. The node the plane has chosen and the stop the
   pane shows are one selection, set in one place (`Workspace::choose_stop`)
   by a press on the plane, its arrows, `enter`, a search hit, a row of the
   conversation or of a page, and the pane's previous and next: the plane
   chooses the card drawn for the stop and brings it into the safe part, and
   the timeline names its turn in `text` once the plane has brought it to
   the middle of the view. A stop with no card of its own (a call in
-  its fold, a thought's piece carried on into the next request) has its card
+  its fold, a draft's piece carried on into the next request) has its card
   chosen and the caption beside it names the stop itself, so the reader
   sees which part of the card the pane is on. A step opened on the chat is
   chosen too, and comes into view when the Trace view is put on; the chat
   keeps the pane's stop when the view goes back. Clearing the choice (`esc`,
   a click on the ground) leaves the pane as it is, and the pane opening on
   its stop again chooses it again. A step the trace has no node for (your
-  own `!cmd`, a thought before any request) stands right after the stop of
+  own `!cmd`, a thought opened on the chat) stands right after the stop of
   the step before it in its turn, else after the turn's message; a page the
   walk does not hold (a running turn's, a node that is gone) stands after
   its turn's stops: previous and next go to the stops around them.
 - **Reading a node.** The Steps tab is the inspector: there is no other. Over
-  a step, whether it was opened from the plane or from the conversation, a
-  facts block says what the trace knows of it (`TraceTurn::facts`, the
-  SDK's): its type's tile and word, its status, when it started by the clock
+  a step, whether it was opened from the plane or from the conversation, its
+  Details say what the trace knows of it (`TraceTurn::facts`, the SDK's):
+  its status, when it started by the clock
   (`15:44:49`; on a held clock the held moment), how long it took, how long
   it waited on you and your answer (`3.1s, allowed`, or `allowed for this
   session`, or `denied`, in `warn`), what an allow for this session covers
@@ -3869,7 +3874,9 @@ only places and draws them (`views/trace/`).
   started, how long it took, its tokens in and out, the share its cache read
   or `not reported`, its first token, its thought, the reason it stopped) and
   then its reply whole (`Transcript::request_text`), or, when it wrote none,
-  `Calls it made`, a row a call that opens its step; a fold's page lists its
+  `Calls it made`, a row a call that opens its step; when it thought with
+  words, a Thinking tab after Reply holds the thought whole
+  (`Transcript::request_thought`, `PageTab::request`), searched as a text is; a fold's page lists its
   calls the same way; a wait's page its facts (how long it waited and your
   answer) and `The call it held`, a row that opens its step; your message's
   page and a saved answer's hold their text whole; a hook's and a cut's their
@@ -3882,8 +3889,14 @@ only places and draws them (`views/trace/`).
   shown underlined in `chip_paste`: **Diff** (the system prompt line by line,
   the tools by name a line each and a changed tool whole, each block that
   changed, each part under its title, drawn as a step's whole diff is),
-  **System prompt** (whole), **Tools** (each its name, its description and
-  its schema laid out in `muted`) and **Context** (the blocks added to the
+  **System prompt** (whole), **Tools** (each tool a row that folds: its
+  name in bold and, folded, the first line of its description in `muted`; a
+  press opens it on its description and its schema laid out in `muted`, and
+  the pane keeps it open on the next Prompt node; the tools of one MCP
+  server under a heading that names it and counts them, `lulu-chrome · 32
+  tools`, the built-in ones under `Built in`, each heading with `Expand all`
+  or `Fold all`; a search match is never folded away: the tool it is in
+  opens; `PageRead::folds`, `PageRead::groups`) and **Context** (the blocks added to the
   system prompt, each under who added it and its size); the first Prompt
   node has nothing to compare with and shows no Diff. A request's page has,
   under its facts, `Sent with this request`: its system prompt, its tools and
@@ -3912,10 +3925,34 @@ only places and draws them (`views/trace/`).
   `mlx-community/Qwen3-30B-A3B-4bit` in a narrow pane, a run of text with no
   space) breaks by character as the last resort, and no value ever reaches
   past the pane; from a 320 px pane at 17 px text to a 760 px pane at 13 px.
+- **Sections** (`views/pane/sections.rs`). What sits over a step or a page
+  is in sections, each under a header: Details (the facts), a section for
+  each fact that is a long list, `Where the time went`, `Sent with this
+  request`. A header is the fold's chevron, its title in `muted`, what it
+  holds in `hint` (a list's count and its server, `32 tools · lulu-chrome`)
+  and at its right end a copy button that puts the section on the clipboard
+  as text (a list a name a line) and says so under the content; a press on
+  the header folds the section or opens it, and the pane keeps the fold from
+  one step to the next. The sections sit in one box that scrolls and never
+  takes more than half the window's height, so what the step or the page
+  holds keeps the rest. A list too long for its fact's line (more than three
+  items, or more than 48 characters: tools added, removed or changed, the
+  blocks of a Prompt node, the calls a nudge discarded or a shed cut;
+  `Fact::items`) is counted on its line (`32 tools`) and listed in its own
+  section a row an item in the code face, the prefix its items share said
+  once over them (`mcp__lulu-chrome__` and how many, `list_groups`) and each
+  item after a `…`; the first eight, then `Show all 32`. The type's tile
+  and word are the head's, on the rule, and the Details do not repeat them.
+  What a step or a page holds sits in a box that holds still: its content
+  scrolls inside it under a scrollbar (the sections' box has one too), and a
+  copy button in its top right corner (`pane-content-copy`) copies the view
+  shown whole, folded tools included, as `y` does.
 - **The caption.** A pointer at rest on a card, a chip, a wait, an aside or a
   block at Far for 350 ms, or the keyboard arriving on it, shows a small card
   beside it (`views/trace/caption.rs`): on `surface` in a `hint` border, the
-  type's tile and word, the title whole and wrapped, and up to four facts
+  type's tile and word, the title wrapped to two lines at most and cut with
+  `…` past them, and up to four facts, each value on one line cut with `…`
+  (a list counted, `Added: 32 tools`, never listed)
   (`TraceTurn::caption`): a request's time, tokens in and out, cache read and
   thought (while it runs, its time so far and its thought: the rest comes
   with its end); a call's status, time, result and the time it waited on
@@ -3936,7 +3973,7 @@ only places and draws them (`views/trace/`).
   the zoom control, and takes no press of the plane's; `/` gives
   it the keyboard. It finds nodes by their title and their type's word,
   ignoring case (`TraceTurn::find`, a folded call found as its fold, a
-  thought's piece carried on as the request it continues in), in reading order; typing goes to the first,
+  thought as the request it rides in), in reading order; typing goes to the first,
   `enter` to the next (the last round to the first), each chosen, in view and
   with its caption (and shown in the pane when it is open beside the
   plane), `N of M` at the field's end. At Far a hit marks its turn,
@@ -4074,7 +4111,7 @@ only places and draws them (`views/trace/`).
   rest. `one_walk_one_selection` and `every_way_in_keeps_one_selection`
   (`-- walk` runs them alone) check that the pane's stop and the plane's
   choice stay the same after a press, a double click in a narrow window,
-  the pane's previous and next (across turns, onto a wait and a thought,
+  the pane's previous and next (across turns, onto a wait and past a thought,
   from a step and a page the walk does not hold), the plane's arrows at Near
   and at Far with the pane beside, closed and on Changes, `enter`, a search
   hit, a row of a page, a step opened on the chat, a call folding under the
