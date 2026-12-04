@@ -79,6 +79,30 @@ pub(crate) fn the_menus_open_fully_with_the_composer_in_the_middle(mut cx: Headl
             composer_top > 80. && composer_bottom < height - 80.,
             "the composer is in the middle at {height}: {composer_top}..{composer_bottom}"
         );
+        // The mark is 56 px wide and 16 px over the setup row, and adds its
+        // room under the block without moving what is under it: the block
+        // from the setup row down (the composer, its tray, what is under
+        // them: the chip, when the last session changed files) is centred
+        // 48 px above the column's middle (`composer_middle`'s row), as it
+        // was before the mark.
+        let (mark_top, mark_bottom) = span(&mut cx, handle, "welcome-mark");
+        let (setup_top, _) = span(&mut cx, handle, "setup");
+        let (_, block_bottom) = span(&mut cx, handle, "welcome-block");
+        assert!(
+            (mark_bottom - mark_top - 44.).abs() < 0.5,
+            "the mark is 44 px high: {mark_top}..{mark_bottom}"
+        );
+        assert!(
+            (setup_top - mark_bottom - 16.).abs() < 0.5,
+            "16 px over the setup row: {mark_bottom} {setup_top}"
+        );
+        let (column_top, column_bottom) = span(&mut cx, handle, "empty-session");
+        let middle = f32::midpoint(setup_top, block_bottom) - column_top;
+        let expected = (column_bottom - column_top) / 2. - 48.;
+        assert!(
+            (middle - expected).abs() < 0.5,
+            "the block under the mark is where it was at {height}: {middle} vs {expected}"
+        );
         for which in [Which::Mode, Which::Provider, Which::Model, Which::Effort] {
             cx.update_window(handle.into(), |_, window, cx| {
                 ws.update(cx, |ws, cx| ws.open_popover(which, window, cx));

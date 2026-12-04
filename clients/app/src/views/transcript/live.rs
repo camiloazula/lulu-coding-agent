@@ -1,5 +1,5 @@
 //! The live area (`app.md` §9.4, §7): under the transcript, while a turn
-//! runs, its line (the ring, the word for what the turn does with the light
+//! runs, its line (the mark looking around, the word for what the turn does with the light
 //! crossing it, the time and the tokens, and Stop), and the messages queued
 //! behind it, each with edit and remove.
 
@@ -15,8 +15,12 @@ use super::button::icon_button;
 use super::turn::at_paths;
 use crate::glint as light;
 use crate::icons::{self, Chrome, Glyph};
+use crate::theme::brand::Mark;
 use crate::theme::{Slot, Tokens, Type as _};
-use crate::views::Workspace;
+use crate::views::{brand, Workspace};
+
+/// How wide the mark in the running line is.
+const MARK_WIDTH: f32 = 18.;
 
 /// What the turn is doing, for its line.
 pub(super) struct LiveLine<'a> {
@@ -39,7 +43,7 @@ pub(super) fn area(
     ws: &Workspace,
     t: &Tokens,
     mono: &SharedString,
-    tick: u32,
+    scale: f32,
     cx: &mut Context<Workspace>,
 ) -> Option<AnyElement> {
     let asking = ws.conversation.question.is_some();
@@ -55,6 +59,10 @@ pub(super) fn area(
         return None;
     }
     let still = ws.is_clock_still();
+    let calm = cx.reduce_motion();
+    // The mark's round counts from the turn's first tick, as the sidebar's
+    // light does, so every turn begins with the eyes centred and open.
+    let tick = ws.light().unwrap_or_default();
     let view = cx.weak_entity();
     let cards = super::cards::live(ws, t, mono, cx);
     Some(
@@ -66,7 +74,9 @@ pub(super) fn area(
             .pb(px(8.))
             .slot(Slot::Ui, t)
             .children(cards)
-            .children(line.map(|line| live_line(&line, t, still, tick, view.clone())))
+            .children(
+                line.map(|line| live_line(&line, t, still, calm, (tick, scale), view.clone())),
+            )
             .children(
                 waiting_behind
                     .iter()
@@ -101,15 +111,14 @@ fn live_line(
     line: &LiveLine<'_>,
     t: &Tokens,
     still: bool,
-    tick: u32,
+    calm: bool,
+    (tick, scale): (u32, f32),
     view: gpui_kit::WeakEntity<Workspace>,
 ) -> AnyElement {
     let t = *t;
-    let ring = if still {
-        Glyph::Running.element(&t)
-    } else {
-        icons::ring(&t, tick)
-    };
+    // The running line's mark looks around on the window's tick; it stands
+    // still where the clock is held and where less motion is asked for.
+    let look = brand::eyes_at(tick, still || calm);
     let marks = if still { Vec::new() } else { sweep(line, &t) };
     let word = StyledText::new(line.word.to_string()).with_highlights(marks);
     let mut facts = vec![present::whole_seconds(line.elapsed_ms / 1_000)];
@@ -124,7 +133,21 @@ fn live_line(
         .test_support()
         .items_center()
         .gap(px(10.))
-        .child(ring)
+        .child(
+            // In the slot the ring had, 14 px, with the mark (18 px) centred
+            // over it, so that the word keeps its place.
+            h_flex()
+                .flex_none()
+                .w(px(icons::SIZE))
+                .justify_center()
+                .child(brand::looking(
+                    "live-mark",
+                    MARK_WIDTH,
+                    Mark::solid(t.bg),
+                    look,
+                    scale,
+                )),
+        )
         .child(div().strong().text_color(t.accent).child(word))
         .child(
             div()

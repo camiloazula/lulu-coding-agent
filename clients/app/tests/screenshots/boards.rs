@@ -476,6 +476,22 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
     assert_eq!(rows_of(&mut cx, handle, "thought", count).len(), 1);
     assert!(has(&mut cx, handle, "liveline"), "the live line");
+    // The line's mark, in the place of the ring: 18 px wide, 14.1 high, in
+    // the middle of the line's height; the steps keep their ring.
+    let (line, mark) = cx
+        .update_window(handle.into(), |_, window, _| {
+            (
+                window.find("liveline").bounds(),
+                window.find("live-mark").bounds(),
+            )
+        })
+        .unwrap();
+    assert!((mark.size.width.as_f32() - 18.).abs() < 0.5, "{mark:?}");
+    assert!((mark.size.height.as_f32() - 14.14).abs() < 0.5, "{mark:?}");
+    assert!(
+        (mark.center().y - line.center().y).abs().as_f32() < 0.5,
+        "centred on the line: {mark:?} in {line:?}"
+    );
     assert!(has(&mut cx, handle, "stop"), "Stop");
     assert!(
         has(&mut cx, handle, ("queued", 0usize)),
