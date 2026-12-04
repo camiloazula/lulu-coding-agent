@@ -36,6 +36,7 @@ pub mod popover;
 pub mod popovers;
 pub mod project_dialog;
 pub mod review;
+pub mod scene;
 pub mod sections;
 pub mod sessions;
 pub mod settings;

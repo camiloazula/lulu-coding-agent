@@ -509,11 +509,7 @@ pub(super) fn sync_cards(ws: &mut Workspace, window: &mut Window, cx: &mut Conte
     cards::sync(ws, window, cx);
 }
 
-pub(super) fn render(
-    ws: &mut Workspace,
-    scale: f32,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     keep_current(ws, cx);
     let t = *tokens(cx);
     ws.transcript.measured_at(t.size, theme::sans(cx), cx);
@@ -562,7 +558,7 @@ pub(super) fn render(
     let (seen, spot) = ws.transcript.rail_seen(cx);
     let recheck = ws.transcript.rail_recheck();
     let rail = rail::render(ws, seen, spot, Some(recheck), cx);
-    let live = live::area(ws, &t, &mono, scale, cx);
+    let live = live::area(ws, &t, &mono, cx);
     v_flex()
         .id("transcript")
         .test_support()
@@ -582,14 +578,10 @@ pub(super) fn render(
 /// The live area alone (the question card, the line with Stop, the queued
 /// messages): what the Trace view keeps under its plane, as the transcript
 /// keeps it under its list.
-pub(super) fn live_area(
-    ws: &Workspace,
-    scale: f32,
-    cx: &mut Context<Workspace>,
-) -> Option<AnyElement> {
+pub(super) fn live_area(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let t = *tokens(cx);
     let mono = theme::mono(cx);
-    live::area(ws, &t, &mono, scale, cx)
+    live::area(ws, &t, &mono, cx)
 }
 
 /// One row of the list, with the space above it.

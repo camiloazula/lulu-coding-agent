@@ -922,8 +922,8 @@ mod macos {
             run_line::the_line_spans_the_column(context());
             run_line::the_red_goes_out_and_the_line_follows_the_front(context());
             run_line::only_the_line_asks_for_frames(context());
-            run_line::the_live_marks_eyes_look_around_from_the_turns_start(context());
-            run_line::the_live_marks_eyes_look_around_from_the_turns_start(context());
+            run_line::the_live_mark_is_the_critter_and_each_phase_plays_its_scene(context());
+            run_line::the_live_mark_moves_with_the_clock_and_stands_still_without_it(context());
             run_line::the_toggles_answer_while_a_turn_runs(context());
             golden::finish(false);
             return;
@@ -1050,6 +1050,8 @@ mod macos {
         run_line::the_line_spans_the_column(context());
         run_line::the_red_goes_out_and_the_line_follows_the_front(context());
         run_line::only_the_line_asks_for_frames(context());
+        run_line::the_live_mark_is_the_critter_and_each_phase_plays_its_scene(context());
+        run_line::the_live_mark_moves_with_the_clock_and_stands_still_without_it(context());
         run_line::the_toggles_answer_while_a_turn_runs(context());
         neurons::the_neurons_move_alone(context());
         neurons::the_neurons_go_with_the_first_message(context());

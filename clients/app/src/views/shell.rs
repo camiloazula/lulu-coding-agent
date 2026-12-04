@@ -354,6 +354,10 @@ pub struct Shell {
     /// The running line over the centre column (`app.md` §7): a view of its
     /// own, following the session in front, mounted cached over the strip.
     line: Entity<super::run_line::RunLine>,
+    /// The critter on the running line (`app.md` §5): a view of its own,
+    /// following the session in front, mounted cached over it, so that its
+    /// frames draw it and the shell, never the session.
+    mark: Entity<super::live_mark::LiveMark>,
     /// The neurons under an empty session in front (`app.md` §9.16): a view
     /// of its own, following the session in front, mounted cached under it.
     neurons: Entity<super::neurons::Neurons>,
@@ -488,6 +492,7 @@ impl Shell {
             keys: cx.focus_handle(),
             keeping: None,
             line: cx.new(|_| super::run_line::RunLine::new()),
+            mark: cx.new(|_| super::live_mark::LiveMark::new()),
             neurons: cx.new(super::neurons::Neurons::new),
             renders: 0,
             _subscriptions: subscriptions,
@@ -1158,6 +1163,8 @@ impl Shell {
         let front = self.front().cloned();
         self.line
             .update(cx, |line, cx| line.follow(front.clone(), cx));
+        self.mark
+            .update(cx, |mark, cx| mark.follow(front.clone(), cx));
         self.neurons
             .update(cx, |neurons, cx| neurons.follow(front, cx));
     }
@@ -1166,6 +1173,12 @@ impl Shell {
     #[must_use]
     pub fn run_line(&self) -> &Entity<super::run_line::RunLine> {
         &self.line
+    }
+
+    /// The critter on the running line.
+    #[must_use]
+    pub fn live_mark(&self) -> &Entity<super::live_mark::LiveMark> {
+        &self.mark
     }
 
     /// The neurons under an empty session.
@@ -2131,6 +2144,15 @@ impl Render for Shell {
                 self.neurons.clone().cached(whole()).into_any_element(),
             ]
         });
+        let mark = front.as_ref().map(|_| {
+            self.mark.clone().cached(
+                StyleRefinement::default()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .size_full(),
+            )
+        });
         let sheet = sheet::render(self, window, cx);
         // The sheet is drawn beside the window's root, not inside it: the
         // window's chords (`⌘N`, `⌘O`, `⌘1…9`) are bound in the root's key
@@ -2216,6 +2238,11 @@ impl Render for Shell {
                                             .into_any_element(),
                                         None => nothing_open(&t).into_any_element(),
                                     })
+                                    // Over the session, the critter on the
+                                    // running line: its own view, painted
+                                    // into the slot the session lays out
+                                    // (`views::live_mark`).
+                                    .children(mark)
                                     .children(recent::chooser(self, window, cx)),
                             )
                             .children(line),

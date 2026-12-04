@@ -1626,7 +1626,7 @@ pub(super) fn render(
         .clone();
     ws.ensure_trace_find(window, cx);
     let place = ws.trace_find_place();
-    let live = super::transcript::live_area(ws, window.scale_factor(), cx);
+    let live = super::transcript::live_area(ws, cx);
     let plane = match &ws.trace.drawn {
         Some(drawn) => plane(ws, drawn, (pan, view), running, keys, place, cx).into_any_element(),
         None => div().flex_1().into_any_element(),

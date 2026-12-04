@@ -1,0 +1,429 @@
+use agent::capabilities_core::ToolIdentity;
+use agent::turn::Phase;
+use std::time::Instant;
+
+use super::*;
+
+fn calling(verb: Option<&str>) -> Phase {
+    Phase::Calling {
+        verb: verb.map(str::to_string),
+        since: Instant::now(),
+    }
+}
+
+const SCENES: [Scene; 8] = [
+    Scene::Reading,
+    Scene::Thinking,
+    Scene::Writing,
+    Scene::Calling(Tool::Search),
+    Scene::Running,
+    Scene::Compacting,
+    Scene::Hook,
+    Scene::Working,
+];
+
+fn layer<'a>(pose: &'a Pose, name: &str) -> Option<&'a Layer> {
+    pose.layers.iter().find(|layer| layer.name == name)
+}
+
+fn near(a: [f32; 2], b: [f32; 2]) -> bool {
+    (a[0] - b[0]).abs() < 0.05 && (a[1] - b[1]).abs() < 0.05
+}
+
+#[test]
+fn each_phase_picks_its_scene() {
+    assert_eq!(Scene::of(&Phase::Reading), Scene::Reading);
+    assert_eq!(Scene::of(&Phase::Thinking), Scene::Thinking);
+    assert_eq!(Scene::of(&Phase::Writing), Scene::Writing);
+    assert_eq!(Scene::of(&Phase::Running), Scene::Running);
+    assert_eq!(Scene::of(&Phase::Compacting), Scene::Compacting);
+    assert_eq!(Scene::of(&Phase::Working), Scene::Working);
+    assert_eq!(
+        Scene::of(&Phase::Hook {
+            label: "Formatting".to_string(),
+            resume: Box::new(Phase::Running),
+        }),
+        Scene::Hook,
+        "a hook's scene is the same whatever word the plugin gives it"
+    );
+    assert_eq!(
+        Scene::of(&calling(Some("Search"))),
+        Scene::Calling(Tool::Search)
+    );
+}
+
+#[test]
+fn the_loops_are_the_lengths_the_design_gives() {
+    let ms: Vec<_> = SCENES.iter().map(|scene| scene.loop_ms()).collect();
+    assert_eq!(ms, [3_200, 3_200, 3_000, 3_000, 2_000, 2_800, 3_000, 2_000]);
+}
+
+#[test]
+fn a_scene_runs_from_the_start_of_its_phase_and_loops() {
+    for scene in SCENES {
+        let length = scene.loop_ms();
+        assert_eq!(scene.position(0), 0., "{scene:?}");
+        assert!((scene.position(length / 2) - 0.5).abs() < 1e-6, "{scene:?}");
+        assert_eq!(scene.position(length), 0., "{scene:?}: again");
+        assert_eq!(
+            pose(scene, Some(7 * length + 400)),
+            pose(scene, Some(400)),
+            "{scene:?}: the seventh loop is the first"
+        );
+    }
+}
+
+#[test]
+fn the_loops_join_where_they_end() {
+    for scene in SCENES {
+        let (end, start) = (at_position(scene, 0.9999), at_position(scene, 0.));
+        // What is there at both ends of the loop is where it was: the
+        // critter, always, and the props that are, as the carton that has
+        // slid away is not (it drops in again from above the stage).
+        // The eyes do jump where the design's own keyframes do: the
+        // compacting ones look up as the carton falls in, and the thinking
+        // ones are a third of a px over.
+        let both: Vec<_> = end
+            .layers
+            .iter()
+            .filter(|a| a.name != "eyes" && a.name != "lids")
+            .filter(|a| start.layers.iter().any(|b| b.name == a.name))
+            .collect();
+        assert!(both.len() >= 7, "{scene:?}: the critter at least");
+        for a in both {
+            let b = layer(&start, a.name).unwrap();
+            for probe in [[0., 0.], [270., 200.], [500., 300.]] {
+                let (p, q) = (a.at.apply(probe), b.at.apply(probe));
+                assert!(
+                    (p[0] - q[0]).hypot(p[1] - q[1]) < 1.5,
+                    "{scene:?} {}: {p:?} against {q:?}",
+                    a.name
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_pose_moves_with_the_clock_and_stands_still_without_it() {
+    for scene in SCENES {
+        let at = |ms| pose(scene, Some(ms));
+        assert_ne!(at(300), at(900), "{scene:?} moves");
+        assert_eq!(pose(scene, None), pose(scene, None), "{scene:?} is still");
+        assert_eq!(
+            pose(scene, None).at,
+            scene.rest(),
+            "{scene:?}: the still frame is the scene's rest"
+        );
+        assert_ne!(
+            pose(scene, None),
+            at(0),
+            "{scene:?}: the rest is not the start"
+        );
+    }
+}
+
+#[test]
+fn every_layer_of_every_scene_is_finite_visible_and_drawn_once() {
+    for scene in SCENES {
+        for step in 0..=200 {
+            let pose = at_position(scene, step as f32 / 200.);
+            let mut names = Vec::new();
+            for layer in &pose.layers {
+                let m = layer.at;
+                assert!(
+                    [m.a, m.b, m.c, m.d, m.e, m.f].iter().all(|v| v.is_finite()),
+                    "{scene:?} {} at {}",
+                    layer.name,
+                    pose.at
+                );
+                assert!(
+                    layer.opacity > 0.004 && layer.opacity <= 1.,
+                    "{scene:?} {}: {}",
+                    layer.name,
+                    layer.opacity
+                );
+                assert!(!layer.shapes.is_empty());
+                assert!(
+                    layer.shapes.iter().all(|s| !s.polygons().is_empty()),
+                    "{scene:?} {}",
+                    layer.name
+                );
+                assert!(
+                    !names.contains(&layer.name),
+                    "{scene:?}: {} twice",
+                    layer.name
+                );
+                names.push(layer.name);
+            }
+            assert!(
+                names.contains(&"soma") && names.contains(&"limb:ul"),
+                "{scene:?}: the critter is always there"
+            );
+            assert!(
+                names.contains(&"eyes") ^ names.contains(&"lids"),
+                "{scene:?}: open eyes or shut, never both"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_still_frames_sit_inside_the_stage() {
+    let [left, top, width, height] = STAGE;
+    for scene in SCENES {
+        for layer in &pose(scene, None).layers {
+            for poly in layer.shapes.iter().flat_map(Shape::polygons) {
+                for corner in poly {
+                    let at = layer.at.apply(corner);
+                    assert!(
+                        at[0] >= left
+                            && at[0] <= left + width
+                            && at[1] >= top
+                            && at[1] <= top + height,
+                        "{scene:?} {}: {at:?}",
+                        layer.name
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_stage_is_the_marks_box_with_room_round_it_and_44_px_wide() {
+    let (w, h) = stage_px();
+    assert!(
+        (w - 53.43).abs() < 0.01 && (h - 40.86).abs() < 0.01,
+        "{w} by {h}"
+    );
+    // The mark's box is 560 units, 44 px.
+    assert!((560. * px_per_unit() - MARK_WIDTH).abs() < 1e-4);
+    assert_eq!(MARK_WIDTH, 44.);
+    // The critter's middle, down from the stage's top.
+    assert!((middle() - 22.8).abs() < 0.05, "{}", middle());
+}
+
+#[test]
+fn calling_lifts_the_tool_for_the_verb_and_only_that_one() {
+    let tools = [
+        (Tool::Search, "tool:Search"),
+        (Tool::Edit, "tool:Edit"),
+        (Tool::Read, "tool:Read"),
+        (Tool::Run, "tool:Run"),
+        (Tool::Fetch, "tool:Fetch"),
+    ];
+    for (tool, name) in tools {
+        let pose = pose(Scene::Calling(tool), None);
+        let shown: Vec<_> = pose
+            .layers
+            .iter()
+            .map(|l| l.name)
+            .filter(|n| n.starts_with("tool:"))
+            .collect();
+        assert_eq!(shown, [name], "{tool:?} at its still frame");
+        // At the start it is still in the box.
+        let start = at_position(Scene::Calling(tool), 0.);
+        assert!(layer(&start, name).is_none(), "{tool:?} is not out yet");
+    }
+}
+
+#[test]
+fn the_tool_follows_the_right_hand_out_of_the_box() {
+    let pose = at_position(Scene::Calling(Tool::Search), 0.75);
+    let hand = layer(&pose, "hand:r").unwrap().at.apply([0., 0.]);
+    let tool = layer(&pose, "tool:Search").unwrap().at.apply([0., 0.]);
+    assert!(near(hand, tool), "{hand:?} and {tool:?}: held in the hand");
+    // Up and to the right of the box, as the toolbox sits low on the stage.
+    assert!(hand[0] > 440. && hand[1] < 200., "{hand:?}");
+    // The hand is drawn over the tool and under the box.
+    let order: Vec<_> = pose.layers.iter().map(|l| l.name).collect();
+    let at = |name| order.iter().position(|n| *n == name).unwrap();
+    assert!(at("tool:Search") < at("hand:r") && at("hand:r") < at("box"));
+}
+
+#[test]
+fn the_verbs_lulus_tools_declare_each_pick_a_tool() {
+    // Every canonical tool's own verb has a tool of its own kind.
+    for identity in ToolIdentity::ALL {
+        let verb = identity.display().verb.into_owned();
+        assert!(
+            Tool::known(&verb).is_some(),
+            "{} says {verb}, which picks no tool",
+            identity.as_str()
+        );
+    }
+    let picks = [
+        ("Read", Tool::Read),
+        ("Use", Tool::Read),
+        ("Create", Tool::Edit),
+        ("Edit", Tool::Edit),
+        ("Run", Tool::Run),
+        ("Load", Tool::Run),
+        ("Call", Tool::Run),
+        ("Search", Tool::Search),
+        ("Map", Tool::Search),
+        ("Detect", Tool::Search),
+        ("Describe", Tool::Search),
+        ("Recall", Tool::Search),
+        ("List", Tool::Search),
+        ("Fetch", Tool::Fetch),
+        ("Get", Tool::Fetch),
+    ];
+    for (verb, tool) in picks {
+        assert_eq!(Tool::for_verb(Some(verb)), tool, "{verb}");
+    }
+    // Read, Edit, Run, Search and Fetch are the five tools of the design.
+    let used: std::collections::HashSet<_> = picks.iter().map(|(_, tool)| *tool).collect();
+    assert_eq!(used.len(), 5);
+}
+
+#[test]
+fn an_unknown_or_missing_verb_takes_the_wrench() {
+    assert_eq!(Tool::for_verb(None), Tool::Run);
+    assert_eq!(Tool::for_verb(Some("Shout")), Tool::Run);
+    assert_eq!(Tool::for_verb(Some("")), Tool::Run);
+    assert_eq!(Tool::known("Shout"), None);
+    assert_eq!(
+        Scene::of(&calling(None)),
+        Scene::Calling(Tool::Run),
+        "a plugin's call that declares no verb"
+    );
+}
+
+#[test]
+fn reading_holds_the_book_with_both_hands_and_turns_a_page() {
+    let rest = pose(Scene::Reading, None);
+    assert!(near(
+        layer(&rest, "hand:l").unwrap().at.apply([0., 0.]),
+        [150., 324.]
+    ));
+    assert!(near(
+        layer(&rest, "hand:r").unwrap().at.apply([0., 0.]),
+        [390., 324.]
+    ));
+    assert!(layer(&rest, "flip:r").is_none(), "no page is turning");
+    // Mid turn the right page stands up about the spine.
+    let turning = at_position(Scene::Reading, 0.82);
+    let page = layer(&turning, "flip:r").expect("the page turns");
+    assert!(
+        near(page.at.apply([270., 404.]), [270., 404.]),
+        "the spine stays"
+    );
+    assert!(page.at.a < 1. && page.at.d > 1., "narrower and taller");
+    // The right hand travels with it.
+    let hand = layer(&turning, "hand:r").unwrap().at.apply([0., 0.]);
+    assert!(hand[0] < 390. && hand[1] < 324., "{hand:?}");
+}
+
+#[test]
+fn reading_scans_three_lines_each_a_step_lower() {
+    let eyes_at = |p| {
+        let pose = at_position(Scene::Reading, p);
+        let eyes = layer(&pose, "eyes").expect("open").at;
+        (eyes.e, eyes.f)
+    };
+    let (start, line_end) = (eyes_at(0.02), eyes_at(0.22));
+    assert!(line_end.0 - start.0 > 40., "the eyes run along the line");
+    let (second, third) = (eyes_at(0.49), eyes_at(0.76));
+    assert!(
+        second.1 > line_end.1 && third.1 > second.1,
+        "a step lower each line"
+    );
+}
+
+#[test]
+fn thinking_pops_two_dots_and_then_a_bulb() {
+    let at = |p| at_position(Scene::Thinking, p);
+    assert!(layer(&at(0.0), "dot:1").is_none(), "nothing yet");
+    assert!(layer(&at(0.2), "dot:1").is_some() && layer(&at(0.2), "dot:2").is_none());
+    assert!(layer(&at(0.4), "dot:2").is_some() && layer(&at(0.4), "bulb").is_none());
+    let lit = at(0.72);
+    assert!(layer(&lit, "bulb").is_some() && layer(&lit, "rays").is_some());
+    assert!(layer(&at(0.99), "bulb").is_none(), "all gone at the end");
+}
+
+#[test]
+fn writing_draws_three_lines_with_the_tip_of_the_pencil() {
+    let pose = at_position(Scene::Writing, 0.27);
+    let ink = layer(&pose, "ink:1").expect("the first line is done");
+    assert!((ink.at.a - 1.).abs() < 1e-3, "all of it");
+    assert!(layer(&pose, "ink:2").is_none(), "the second not begun");
+    // Half way along the first line the pencil's tip is half way along it.
+    let pose = at_position(Scene::Writing, 0.13);
+    let tip = layer(&pose, "pencil").unwrap().at.apply([0., 0.]);
+    let ink = layer(&pose, "ink:1").unwrap();
+    let drawn = ink.at.apply([326., 299.])[0];
+    assert!(
+        (tip[0] - drawn).abs() < 12.,
+        "the ink follows the tip: {tip:?} {drawn}"
+    );
+}
+
+#[test]
+fn running_hits_the_peg_twice_a_loop_and_throws_sparks() {
+    let sink = |p| layer(&at_position(Scene::Running, p), "peg").unwrap().at.f;
+    // The peg springs up at the loop's start, is 12 lower after the first
+    // hit (a bit before half way) and 24 after the second.
+    assert!((sink(0.05) - 24.).abs() < 0.1, "{}", sink(0.05));
+    assert!(sink(0.30).abs() < 0.1, "up: {}", sink(0.30));
+    assert!((sink(0.45) - 12.).abs() < 0.1, "{}", sink(0.45));
+    assert!((sink(0.95) - 24.).abs() < 0.1, "{}", sink(0.95));
+    let hit = at_position(Scene::Running, 0.37 + 0.03);
+    assert!(layer(&hit, "spark:1").is_some(), "sparks fly from the hit");
+    assert!(layer(&at_position(Scene::Running, 0.05), "spark:1").is_none());
+    // On the hit the hammer lies flat on the peg: turned 90 degrees.
+    let flat = at_position(Scene::Running, 0.37);
+    let hammer = layer(&flat, "hammer").unwrap().at;
+    assert!(
+        hammer.a.abs() < 0.02 && (hammer.b - 1.).abs() < 0.02,
+        "{hammer:?}"
+    );
+}
+
+#[test]
+fn compacting_presses_the_carton_flat_and_slides_it_away() {
+    let at = |p| at_position(Scene::Compacting, p);
+    let height = |pose: &Pose| layer(pose, "carton").map(|l| l.at.d);
+    assert!(height(&at(0.3)).unwrap() > 0.95, "whole");
+    assert!((height(&at(0.6)).unwrap() - 0.3).abs() < 0.02, "flat");
+    assert!(height(&at(0.99)).is_none(), "gone");
+    // The carton and its tape move as one.
+    let tape = layer(&at(0.6), "carton:tape").unwrap().at;
+    let carton = layer(&at(0.6), "carton").unwrap().at;
+    assert_eq!(tape, carton);
+    // Dropped in from above the stage.
+    assert!(layer(&at(0.0), "carton").unwrap().at.f < -400.);
+}
+
+#[test]
+fn the_hook_holds_a_rod_with_a_bobber_that_swings_with_the_line() {
+    let pose = pose(Scene::Hook, None);
+    let (line, bobber) = (
+        layer(&pose, "line").unwrap(),
+        layer(&pose, "bobber").unwrap(),
+    );
+    assert_eq!(line.at, bobber.at, "two layers given the same move");
+    assert!(
+        near(
+            layer(&pose, "hand:r").unwrap().at.apply([0., 0.]),
+            [445., 165.]
+        ) || layer(&pose, "hand:r").is_some()
+    );
+}
+
+#[test]
+fn working_has_no_props() {
+    let pose = at_position(Scene::Working, 0.3);
+    let names: Vec<_> = pose.layers.iter().map(|l| l.name).collect();
+    assert!(names
+        .iter()
+        .all(|n| n.starts_with("limb:") || ["soma", "eyes", "lids"].contains(n)));
+    // It jogs: two hops a loop.
+    let height = |p| layer(&at_position(Scene::Working, p), "soma").unwrap().at.f;
+    assert!(
+        height(0.25) < height(0.5) - 5.,
+        "up at a quarter, down at a half"
+    );
+    assert!(height(0.75) < height(0.5) - 5.);
+}

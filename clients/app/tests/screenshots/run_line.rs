@@ -12,6 +12,7 @@ use gpui_kit::component::{Root, TITLE_BAR_HEIGHT};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::facts::Facts;
+use lulu_app::scene::{self, Scene, Tool};
 use lulu_app::views::run_line::{Look, HEIGHT};
 use lulu_app::views::{Shell, Tab, View, Workspace};
 
@@ -624,6 +625,7 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
 /// on, what it wakes, and the draw that follows.
 struct Cost {
     line: u64,
+    mark: u64,
     shell: u64,
     session: u64,
     draws: u32,
@@ -640,10 +642,12 @@ fn cost(
     hz: u32,
 ) -> Cost {
     let line_entity = cx.update(|cx| shell.read(cx).run_line().clone());
+    let mark_entity = cx.update(|cx| shell.read(cx).live_mark().clone());
     let counts = |cx: &mut HeadlessAppContext| {
         cx.update(|cx| {
             (
                 line_entity.read(cx).renders(),
+                mark_entity.read(cx).renders(),
                 shell.read(cx).renders(),
                 ws.read(cx).renders(),
             )
@@ -673,8 +677,9 @@ fn cost(
     }
     Cost {
         line: last.0 - before.0,
-        shell: last.1 - before.1,
-        session: last.2 - before.2,
+        mark: last.1 - before.1,
+        shell: last.2 - before.2,
+        session: last.3 - before.3,
         draws,
         spent,
         worst,
@@ -734,20 +739,31 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
     assert_eq!(line(&mut cx, handle, &shell).0, Look::Band);
     assert_eq!(
         asked_after(&mut cx, handle),
-        1,
-        "running in front of the active window, the line asks for the next frame"
+        2,
+        "running in front of the active window, the line and the critter on it each ask for the next frame"
     );
 
     for hz in [60, 120] {
         let moving = cost(&mut cx, handle, &ws, &shell, hz, hz);
         eprintln!(
-            "the running line at {hz} Hz, a second: line {} renders, shell {}, session {}; {} draws, {:?} in all, worst {:?}",
-            moving.line, moving.shell, moving.session, moving.draws, moving.spent, moving.worst
+            "the running line at {hz} Hz, a second: line {} renders, critter {}, shell {}, session {}; {} draws, {:?} in all, worst {:?}",
+            moving.line,
+            moving.mark,
+            moving.shell,
+            moving.session,
+            moving.draws,
+            moving.spent,
+            moving.worst
         );
         assert!(
             moving.line + 2 >= u64::from(hz),
             "the line is drawn at the display's rate: {}",
             moving.line
+        );
+        assert!(
+            moving.mark + 2 >= u64::from(hz),
+            "so is the critter, a view of its own: {}",
+            moving.mark
         );
         assert!(
             moving.session <= 14,
@@ -824,69 +840,233 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
     assert_eq!(asked, 0, "a failure asks for no frame");
 }
 
-/// Where the eyes of the live line's mark are, in px from the mark's left edge,
-/// and the scale the window draws at.
-fn eyes_offset(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> (f32, f32) {
-    cx.update_window(handle.into(), |_, window, _| {
-        let mark = window.find("live-mark").bounds();
-        let eyes = window.find(("live-mark", 1_usize)).bounds();
-        ((eyes.left() - mark.left()).as_f32(), window.scale_factor())
-    })
-    .unwrap()
-}
-
-/// One tick of the window's clock, drawn.
-fn one_tick(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
-    cx.advance_clock(Duration::from_millis(80));
-    cx.settle();
+/// What the critter on the line drew last, and where its box is.
+fn mark(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    shell: &Entity<Shell>,
+) -> Option<lulu_app::views::live_mark::Shown> {
     render(cx, handle);
+    cx.update(|cx| shell.read(cx).live_mark().read(cx).shown().cloned())
 }
 
-/// The eyes of the live line's mark look around on the window's tick, counted
-/// from the turn's first, so a turn begins with them centred; they look left
-/// by the shift in whole device pixels and right by the same, and with less
-/// motion asked for they do not move.
-pub(crate) fn the_live_marks_eyes_look_around_from_the_turns_start(mut cx: HeadlessAppContext) {
+/// One frame of a display at 120 Hz, as the window asks for it.
+fn frame(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
+    cx.advance_clock(Duration::from_millis(8));
+    cx.settle();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.simulate_next_frame(cx)
+    })
+    .unwrap();
+    cx.settle();
+}
+
+/// Feed `events` to the session and say which scene the critter plays.
+fn scene_after(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    ws: &Entity<Workspace>,
+    shell: &Entity<Shell>,
+    events: Vec<AgentEvent>,
+) -> Scene {
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(events, cx)));
+    mark(cx, handle, shell).expect("a turn runs").pose.scene
+}
+
+fn calling(verb: Option<&str>) -> Vec<AgentEvent> {
+    vec![AgentEvent::ToolCalling {
+        verb: verb.map(str::to_string),
+    }]
+}
+
+/// The critter on the running line is 44 px wide in a box of the scene's
+/// size, with the word and the time centred on it; each phase of the turn
+/// plays its own scene, and a call plays the tool of its verb.
+pub(crate) fn the_live_mark_is_the_critter_and_each_phase_plays_its_scene(
+    mut cx: HeadlessAppContext,
+) {
     let (handle, ws, shell) = window(&mut cx, 1440., false, crowded());
     cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
-    // Some ticks go by before the turn: its round does not begin with them.
+    assert!(
+        mark(&mut cx, handle, &shell).is_none(),
+        "no turn, no critter"
+    );
     cx.update(|cx| {
         ws.update(cx, |ws, cx| {
             ws.begin_turn("how does the progress bar decide red?", cx);
         });
     });
-    render(&mut cx, handle);
-    let (rest, scale) = eyes_offset(&mut cx, handle);
-    // 18 px wide, 34 of 560 units, in whole device pixels.
-    let look = (34. / 560. * 18. * scale).round() / scale;
-    assert!(look > 0.5, "the glance is visible: {look}");
-    let mut offsets = vec![rest];
-    for _ in 1..12 {
-        one_tick(&mut cx, handle);
-        offsets.push(eyes_offset(&mut cx, handle).0);
-    }
-    let want = |tick: usize| match tick {
-        3..=8 => rest - look,
-        11 => rest + look,
-        _ => rest,
-    };
-    for (tick, offset) in offsets.iter().enumerate() {
-        assert!(
-            (offset - want(tick)).abs() < 0.01,
-            "tick {tick}: {offset} vs {} (at rest {rest}): {offsets:?}",
-            want(tick)
-        );
-    }
+    let shown = mark(&mut cx, handle, &shell).expect("the turn begins reading");
+    assert_eq!(shown.pose.scene, Scene::Reading);
+    assert!(
+        shown.moving,
+        "in front of the active window, on a moving clock"
+    );
 
-    // Less motion: back to the start of the round, then the same ticks, and
-    // the eyes stay where they are at rest.
+    // The box: the scene's stage, 53.4 by 40.9 px, round a critter 44 px
+    // wide; the word and the time are centred on the critter's middle.
+    let (slot, line) = cx
+        .update_window(handle.into(), |_, window, _| {
+            (
+                window.find("live-mark").bounds(),
+                window.find("liveline").bounds(),
+            )
+        })
+        .unwrap();
+    let (width, height) = scene::stage_px();
+    assert!((slot.size.width.as_f32() - width).abs() < 0.5, "{slot:?}");
+    assert!((slot.size.height.as_f32() - height).abs() < 0.5, "{slot:?}");
+    let critter = slot.size.width.as_f32() * scene::MARK_UNITS / scene::STAGE[2];
+    assert!(
+        (critter - 44.).abs() < 0.5,
+        "the critter is 44 px wide: {critter}"
+    );
+    let middle = slot.origin.y.as_f32() + scene::middle();
+    assert!(
+        (middle - line.center().y.as_f32()).abs() < 0.5,
+        "centred on the critter: {middle} in {line:?}"
+    );
+    assert!(
+        line.size.height.as_f32() > 44.,
+        "the line grew for the scene: {line:?}"
+    );
+
+    // Each phase picks its scene.
+    let mut run = |events| scene_after(&mut cx, handle, &ws, &shell, events);
+    assert_eq!(
+        run(vec![thought("The reducer folds events.")]),
+        Scene::Thinking
+    );
+    assert_eq!(
+        run(vec![text(" ")]),
+        Scene::Working,
+        "nothing names the phase"
+    );
+    assert_eq!(
+        run(vec![text("It folds them into blocks.")]),
+        Scene::Writing
+    );
+    assert_eq!(
+        run(calling(Some("Search"))),
+        Scene::Calling(Tool::Search),
+        "a call for a search"
+    );
+    assert_eq!(run(calling(Some("Fetch"))), Scene::Calling(Tool::Fetch));
+    assert_eq!(run(calling(Some("Create"))), Scene::Calling(Tool::Edit));
+    assert_eq!(run(calling(Some("Read"))), Scene::Calling(Tool::Read));
+    assert_eq!(run(calling(Some("Run"))), Scene::Calling(Tool::Run));
+    assert_eq!(
+        run(calling(None)),
+        Scene::Calling(Tool::Run),
+        "a call that says no verb takes the wrench"
+    );
+    assert_eq!(run(vec![read("c1", "a.rs")]), Scene::Running);
+    assert_eq!(run(vec![read_end("c1", 20)]), Scene::Reading);
+    assert_eq!(run(vec![AgentEvent::Compacting]), Scene::Compacting);
+    assert_eq!(
+        run(vec![AgentEvent::HookRunning {
+            label: Some("Formatting".to_string()),
+        }]),
+        Scene::Hook,
+        "whatever the plugin calls it"
+    );
+}
+
+/// The critter moves with the clock, smoothly: the pose a frame draws is the
+/// scene's at the phase's age, so two frames a moment apart are two poses.
+/// With less motion asked for, on a held clock, behind another window and
+/// while a question waits it stands still, and no frame is asked for.
+pub(crate) fn the_live_mark_moves_with_the_clock_and_stands_still_without_it(
+    mut cx: HeadlessAppContext,
+) {
+    let (handle, ws, shell) = window(&mut cx, 1440., false, crowded());
+    cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.begin_turn("how does the progress bar decide red?", cx);
+        });
+    });
+    let first = mark(&mut cx, handle, &shell).unwrap();
+    assert!(first.moving);
+    std::thread::sleep(Duration::from_millis(200));
+    frame(&mut cx, handle);
+    let second = mark(&mut cx, handle, &shell).unwrap();
+    assert!(second.moving);
+    assert!(
+        second.pose.at > first.pose.at,
+        "the loop moved on: {} to {}",
+        first.pose.at,
+        second.pose.at
+    );
+    assert_ne!(
+        first.pose.layers, second.pose.layers,
+        "and so did the critter"
+    );
+    assert_eq!(
+        second.pose,
+        scene::pose(Scene::Reading, Some((second.pose.at * 3_200.) as u64)),
+        "a pose is the scene's at a time, nothing else"
+    );
+
+    // Less motion asked for: the scene's still frame, and no frame asked for.
     cx.update(|cx| cx.set_reduce_motion(true));
-    for tick in 0..8 {
-        one_tick(&mut cx, handle);
-        let offset = eyes_offset(&mut cx, handle).0;
-        assert!(
-            (offset - rest).abs() < 0.01,
-            "less motion, tick {tick}: {offset} vs {rest}"
-        );
-    }
+    let calm = mark(&mut cx, handle, &shell).unwrap();
+    assert!(!calm.moving);
+    assert_eq!(calm.pose, scene::pose(Scene::Reading, None));
+    assert_eq!(asked_after(&mut cx, handle), 0, "no frame for the critter");
+    std::thread::sleep(Duration::from_millis(200));
+    frame(&mut cx, handle);
+    assert_eq!(
+        mark(&mut cx, handle, &shell).unwrap().pose,
+        calm.pose,
+        "it stays where it was"
+    );
+    // A call's tool is in the box on the still frame.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| ws.apply_events(calling(Some("Fetch")), cx));
+    });
+    let tool = mark(&mut cx, handle, &shell).unwrap();
+    let names: Vec<_> = tool.pose.layers.iter().map(|layer| layer.name).collect();
+    assert!(names.contains(&"tool:Fetch"), "{names:?}");
+    assert_eq!(
+        names
+            .iter()
+            .filter(|name| name.starts_with("tool:"))
+            .count(),
+        1
+    );
+    cx.update(|cx| cx.set_reduce_motion(false));
+    assert!(
+        mark(&mut cx, handle, &shell).unwrap().moving,
+        "and moves again"
+    );
+
+    // The window behind another stands still too, and a question takes the
+    // line's place and the critter with it.
+    cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(false, cx)));
+    let behind = mark(&mut cx, handle, &shell).unwrap();
+    assert!(!behind.moving, "behind another window");
+    assert_eq!(asked_after(&mut cx, handle), 0);
+    cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(vec![approval(9, "c2")], cx)));
+    assert!(
+        mark(&mut cx, handle, &shell).is_none(),
+        "a question gives the line's place to its card"
+    );
+    assert!(
+        !cx.update_window(handle.into(), |_, window, _| window
+            .try_find("live-mark")
+            .is_some())
+            .unwrap(),
+        "no box for the critter"
+    );
+
+    // A held clock: the still frame, whatever the window.
+    let (handle, ws, shell) = window(&mut cx, 1440., true, Vec::new());
+    cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("hold on", cx)));
+    let held = mark(&mut cx, handle, &shell).unwrap();
+    assert!(!held.moving, "a held clock");
+    assert_eq!(held.pose, scene::pose(Scene::Reading, None));
+    assert_eq!(asked_after(&mut cx, handle), 0);
 }
