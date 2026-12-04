@@ -1,5 +1,6 @@
 //! The asset source: gpui-kit's default icons and the few Lucide icons the
-//! app adds (`app.md` §5), all ISC-licensed and embedded by gpui-kit.
+//! app adds (`app.md` §5), all ISC-licensed and embedded by gpui-kit, and the
+//! three layers of the mark (`app.md` §4), the app's own drawings.
 
 use std::borrow::Cow;
 
@@ -78,7 +79,17 @@ gpui_kit::assets::icon_assets!(
     ]
 );
 
-/// The app's asset source: the extra icons, then gpui-kit's.
+/// The mark's outline layer (`views::brand`): the soma and the limbs, wide.
+pub const MARK_OUTLINE: &str = "brand/mark-outline.svg";
+/// The mark's body layer: the soma and the limbs, narrower, over the outline.
+pub const MARK_BODY: &str = "brand/mark-body.svg";
+/// The mark's eyes layer: the two pills.
+pub const MARK_EYES: &str = "brand/mark-eyes.svg";
+/// The mark's eyes layer with the eyes closed: two flat pills, a blink.
+pub const MARK_EYES_CLOSED: &str = "brand/mark-eyes-closed.svg";
+
+/// The app's asset source: the extra icons, the mark's layers, then
+/// gpui-kit's.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AppAssets;
 
@@ -87,12 +98,28 @@ impl AssetSource for AppAssets {
         if let Some(bytes) = ExtraIcons.load(path)? {
             return Ok(Some(bytes));
         }
+        let layer: Option<&'static [u8]> = match path {
+            MARK_OUTLINE => Some(include_bytes!("../assets/brand/mark-outline.svg")),
+            MARK_BODY => Some(include_bytes!("../assets/brand/mark-body.svg")),
+            MARK_EYES => Some(include_bytes!("../assets/brand/mark-eyes.svg")),
+            MARK_EYES_CLOSED => Some(include_bytes!("../assets/brand/mark-eyes-closed.svg")),
+            _ => None,
+        };
+        if let Some(bytes) = layer {
+            return Ok(Some(Cow::Borrowed(bytes)));
+        }
         gpui_kit::assets::Assets.load(path)
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
         let mut paths = gpui_kit::assets::Assets.list(path)?;
         paths.extend(ExtraIcons.list(path)?);
+        paths.extend(
+            [MARK_OUTLINE, MARK_BODY, MARK_EYES, MARK_EYES_CLOSED]
+                .into_iter()
+                .filter(|layer| layer.starts_with(path))
+                .map(SharedString::from),
+        );
         paths.sort();
         paths.dedup();
         Ok(paths)
@@ -182,5 +209,20 @@ mod tests {
             assert!(svg.is_some_and(|svg| svg.starts_with(b"<svg")), "{path}");
         }
         assert!(!matches!(AppAssets.load("icons/nope.svg"), Ok(Some(_))));
+    }
+
+    #[test]
+    fn the_marks_layers_resolve_and_share_one_view_box() {
+        for path in [MARK_OUTLINE, MARK_BODY, MARK_EYES, MARK_EYES_CLOSED] {
+            let svg = AppAssets.load(path).unwrap().expect(path);
+            let svg = std::str::from_utf8(&svg).unwrap();
+            assert!(svg.starts_with("<svg"), "{path}");
+            assert!(svg.contains("viewBox=\"-10 -10 560 440\""), "{path}");
+            assert!(AppAssets
+                .list("brand/")
+                .unwrap()
+                .iter()
+                .any(|listed| listed.as_ref() == path));
+        }
     }
 }

@@ -50,8 +50,9 @@ const STEP: f32 = 64.;
 const DRIFT_STEP: f32 = 0.25;
 
 /// How far the fog reaches past the block: beside the composer, above its
-/// middle (the setup row is there) and under it (the chips), and how softly
-/// it fades out past that.
+/// middle (the setup row is there, and over it the mark, whose room
+/// [`empty::mark_room`] is added to this) and under it (the chips), and how
+/// softly it fades out past that.
 const FOG_SIDE: f32 = 64.;
 const FOG_UP: f32 = 130.;
 const FOG_DOWN: f32 = 150.;
@@ -428,14 +429,15 @@ impl Neurons {
             let by = bounds.origin + point(px(*x), px(*y));
             paint_light(&mut ops, field, depth, by, look);
         }
-        // The middle, where the welcome's block is (the setup row, the
-        // composer, the chips), quieter: the ground at 72 %, fading out to
-        // nothing past it.
+        // The middle, where the welcome's block is (the mark, the setup row,
+        // the composer, the chips), quieter: the ground at 72 %, fading out
+        // to nothing past it.
         let [middle_x, middle_y] = empty::composer_middle(width, height);
         let reach = empty::composer_half(width) + FOG_SIDE;
+        let up = FOG_UP + empty::mark_room();
         let fog = Bounds::new(
-            bounds.origin + point(px((middle_x - reach).max(0.)), px(middle_y - FOG_UP)),
-            size(px((2. * reach).min(width)), px(FOG_UP + FOG_DOWN)),
+            bounds.origin + point(px((middle_x - reach).max(0.)), px(middle_y - up)),
+            size(px((2. * reach).min(width)), px(up + FOG_DOWN)),
         );
         ops.push(Op::Fog(fog, FOG_SOFT, look.fog()));
         ops

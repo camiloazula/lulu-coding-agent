@@ -8,6 +8,7 @@
 //! [`derive`] the measures of contrast they are held to, and [`Look`] is
 //! what Settings › Appearance chooses among them.
 
+pub mod brand;
 pub mod derive;
 pub mod neurons;
 pub mod picker;
@@ -790,9 +791,6 @@ impl Slot {
 /// one would be drawn as this one anyway.
 pub const STRONG: FontWeight = FontWeight::MEDIUM;
 
-/// The About mark's glyph, a drawing and not text.
-const MARK_SIZE: f32 = 30.;
-
 /// How a view sets its type: by slot, never by size.
 pub trait Type: Styled + Sized {
     /// Inter at `slot`'s size and line at the text size in force (`t.size`).
@@ -837,11 +835,6 @@ pub trait Type: Styled + Sized {
     /// its state, under a parent that may be strong.
     fn emphasis(self, strong: bool) -> Self {
         self.font_weight(if strong { STRONG } else { FontWeight::NORMAL })
-    }
-
-    /// The About mark: the prompt's chevron in the code face, 30 px.
-    fn mark(self, mono: impl Into<SharedString>) -> Self {
-        self.font_family(mono).text_size(px(MARK_SIZE)).strong()
     }
 }
 

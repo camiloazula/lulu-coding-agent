@@ -12,7 +12,7 @@
 
 use agent::config::ThemePreset;
 
-use super::{Colour, Hex, Palette, Tokens};
+use super::{brand, Colour, Hex, Palette, Tokens};
 
 /// What one preset is: its name, its two sets and the accents it offers.
 struct Entry {
@@ -58,14 +58,14 @@ const fn h(value: u32) -> Hex {
 const LULU: Entry = Entry {
     name: "Lulu",
     dark: Palette {
-        bg: h(0x161719),
+        bg: h(brand::INK),
         sunk: h(0x111214),
         surface: h(0x1c1d20),
         line: h(0x26282c),
         text: h(0xe3e4e6),
         muted: h(0x8a8d93),
         hint: h(0x5f626a),
-        accent: h(0xff7033),
+        accent: h(brand::ORANGE),
         glint: h(0xffc6a8),
         ok: h(0x8fc26b),
         warn: h(0xe0b24a),
@@ -102,7 +102,7 @@ const LULU: Entry = Entry {
     accents: &[
         Accent {
             name: "Orange",
-            dark: h(0xff7033),
+            dark: h(brand::ORANGE),
             light: h(0xb63c0a),
         },
         Accent {

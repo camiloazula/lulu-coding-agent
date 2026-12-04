@@ -3,6 +3,7 @@
 //! header, no status line, no hint row.
 
 mod add_menu;
+mod brand;
 mod commands;
 mod composer;
 mod composer_list;
@@ -611,8 +612,9 @@ impl Workspace {
     }
 
     /// The window's tick (80 ms, once for each step while a turn runs): what
-    /// turns the ring of the live line and of a running step, and moves both
-    /// lights, the live line's and the sidebar's (see [`Self::light`]).
+    /// turns the ring of a running step and moves the live line's light and
+    /// the sidebar's (the live line's mark counts from the turn's first, see
+    /// [`Self::light`]).
     #[must_use]
     pub const fn tick(&self) -> u32 {
         self.tick
@@ -819,7 +821,7 @@ impl Render for Workspace {
                 } else if self.trace.view() == View::Trace {
                     trace::render(self, window, cx).into_any_element()
                 } else {
-                    transcript::render(self, cx).into_any_element()
+                    transcript::render(self, window.scale_factor(), cx).into_any_element()
                 })
                 .when(!expanded, |centre| {
                     centre.child(composer::render(self, window, cx))

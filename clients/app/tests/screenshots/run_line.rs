@@ -823,3 +823,70 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
     let asked = asked_after(&mut cx, handle);
     assert_eq!(asked, 0, "a failure asks for no frame");
 }
+
+/// Where the eyes of the live line's mark are, in px from the mark's left edge,
+/// and the scale the window draws at.
+fn eyes_offset(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> (f32, f32) {
+    cx.update_window(handle.into(), |_, window, _| {
+        let mark = window.find("live-mark").bounds();
+        let eyes = window.find(("live-mark", 1_usize)).bounds();
+        ((eyes.left() - mark.left()).as_f32(), window.scale_factor())
+    })
+    .unwrap()
+}
+
+/// One tick of the window's clock, drawn.
+fn one_tick(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
+    cx.advance_clock(Duration::from_millis(80));
+    cx.settle();
+    render(cx, handle);
+}
+
+/// The eyes of the live line's mark look around on the window's tick, counted
+/// from the turn's first, so a turn begins with them centred; they look left
+/// by the shift in whole device pixels and right by the same, and with less
+/// motion asked for they do not move.
+pub(crate) fn the_live_marks_eyes_look_around_from_the_turns_start(mut cx: HeadlessAppContext) {
+    let (handle, ws, shell) = window(&mut cx, 1440., false, crowded());
+    cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
+    // Some ticks go by before the turn: its round does not begin with them.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.begin_turn("how does the progress bar decide red?", cx);
+        });
+    });
+    render(&mut cx, handle);
+    let (rest, scale) = eyes_offset(&mut cx, handle);
+    // 18 px wide, 34 of 560 units, in whole device pixels.
+    let look = (34. / 560. * 18. * scale).round() / scale;
+    assert!(look > 0.5, "the glance is visible: {look}");
+    let mut offsets = vec![rest];
+    for _ in 1..12 {
+        one_tick(&mut cx, handle);
+        offsets.push(eyes_offset(&mut cx, handle).0);
+    }
+    let want = |tick: usize| match tick {
+        3..=8 => rest - look,
+        11 => rest + look,
+        _ => rest,
+    };
+    for (tick, offset) in offsets.iter().enumerate() {
+        assert!(
+            (offset - want(tick)).abs() < 0.01,
+            "tick {tick}: {offset} vs {} (at rest {rest}): {offsets:?}",
+            want(tick)
+        );
+    }
+
+    // Less motion: back to the start of the round, then the same ticks, and
+    // the eyes stay where they are at rest.
+    cx.update(|cx| cx.set_reduce_motion(true));
+    for tick in 0..8 {
+        one_tick(&mut cx, handle);
+        let offset = eyes_offset(&mut cx, handle).0;
+        assert!(
+            (offset - rest).abs() < 0.01,
+            "less motion, tick {tick}: {offset} vs {rest}"
+        );
+    }
+}

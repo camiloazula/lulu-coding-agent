@@ -20,6 +20,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
 };
 
+use super::brand;
 use super::keycap::keycap;
 use super::shell::{self, Close, SECTIONS_WIDTH};
 use crate::catalog::Catalog;
@@ -27,6 +28,9 @@ use crate::help::{self, Section};
 use crate::icons::Page;
 use crate::platform::Platform;
 use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
+
+/// How big About's picture of the app icon is.
+const ICON_SIZE: f32 = 72.;
 /// The width the key at the head of a row is given, so the words line up.
 const KEY_WIDTH: f32 = 64.;
 /// Open the Help sheet on `section` over the main window, or show `section`
@@ -276,8 +280,9 @@ fn tool_rows(
         .collect()
 }
 
-/// About: the mark, the name and version, the tagline, and /// the licence line, which opens the third-party notices in the browser.
-fn about(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
+/// About: the app icon, the name and version, the tagline, and
+/// the licence line, which opens the third-party notices in the browser.
+fn about(t: &Tokens) -> AnyElement {
     let about = help::about();
     v_flex()
         .id("about")
@@ -286,23 +291,7 @@ fn about(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
         .items_center()
         .gap(px(10.))
         .pt(px(20.))
-        .child(
-            div()
-                .id("mark")
-                .test_support()
-                .size(px(64.))
-                .rounded(px(16.))
-                .border_1()
-                .border_color(t.line)
-                .bg(t.surface)
-                .flex()
-                .items_center()
-                .justify_center()
-                .mark(family)
-                .strong()
-                .text_color(t.accent)
-                .child("❯"),
-        )
+        .child(brand::icon("mark", ICON_SIZE))
         .child(div().slot(Slot::Title, t).strong().child(about.name))
         .child(
             div()
@@ -412,7 +401,7 @@ impl Render for HelpSheet {
                 Section::Keys => key_rows("", &t),
                 Section::Commands => command_rows("", &t),
                 Section::Tools => tool_rows(&catalog, "", &t, family),
-                Section::About => vec![about(&t, family)],
+                Section::About => vec![about(&t)],
             }
         };
         let sections = v_flex()

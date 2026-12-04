@@ -1,7 +1,8 @@
-//! The welcome, the empty session (`app.md` §9.16): no mark, no version, no
-//! tagline, no path. While the session is drawn empty the centre column holds
-//! one block, in the middle of it and a little above (the composer is at the
-//! bottom in every other state): the **setup row** (where the session begins:
+//! The welcome, the empty session (`app.md` §9.16): no version, no tagline, no
+//! path. While the session is drawn empty the centre column holds one block,
+//! in the middle of it and a little above (the composer is at the bottom in
+//! every other state): lulu's **mark** (the outlined neuron, [`super::brand`]),
+//! the **setup row** (where the session begins:
 //! its workspace, its branch and a worktree, [`super::setup`]), the composer
 //! with its tray, and under it the **chip**, when the last session changed
 //! files: one click asks for them to be reviewed, and the keyboard reaches it
@@ -14,9 +15,10 @@ use gpui_kit::{
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use super::{composer, setup, Workspace, COLUMN_MARGIN};
+use super::{brand, composer, setup, Workspace, COLUMN_MARGIN};
 use crate::icons::{Chrome, Glyph};
 use crate::neurons::At;
+use crate::theme::brand::Mark;
 use crate::theme::{tokens, Slot, Tokens, Type as _};
 
 /// How wide the block's composer gets.
@@ -26,10 +28,32 @@ pub(super) const WIDTH: f32 = 760.;
 /// that is centred would look below.
 const LIFT: f32 = 48.;
 
+/// How wide the mark above the setup row is.
+const MARK_WIDTH: f32 = 56.;
+
+/// The space between the mark and the setup row under it.
+const MARK_GAP: f32 = 16.;
+
+/// The height the mark and its gap add to the block.
+pub(super) fn mark_room() -> f32 {
+    brand::height(MARK_WIDTH) + MARK_GAP
+}
+
+/// How much room the block leaves under it in the column. The block is
+/// centred in the column minus this, so it sits [`LIFT`] above the middle;
+/// the mark is the block's top, so the room under it is what the mark adds
+/// again (the block grows upwards and the composer, which is its lower part,
+/// stays where it was).
+fn room_below() -> f32 {
+    2. * LIFT + mark_room()
+}
+
 /// Where the middle of the composer is in a column `width` by `height`, in
 /// px from its top left corner: the neurons around it fire at its sides and
-/// keep the middle quiet. (The block's middle is the composer's: the setup
-/// row above it and the chips under it are of a height.)
+/// keep the middle quiet. (The block's middle is not the composer's by the
+/// difference of what is over it and under it: the setup row, taller than the
+/// chip or the none under it, puts the composer half that difference under
+/// this; the mark's room is made up in [`room_below`].)
 #[must_use]
 pub(super) fn composer_middle(width: f32, height: f32) -> At {
     [width / 2., height / 2. - LIFT]
@@ -125,7 +149,7 @@ impl Workspace {
     }
 }
 
-/// The welcome: the setup row, the composer and the chips in one block, in
+/// The welcome: the mark, the setup row, the composer and the chips in one block, in
 /// the middle of the centre column and a little above (`views/mod.rs` builds
 /// the column around it).
 pub(super) fn welcome(
@@ -147,9 +171,11 @@ pub(super) fn welcome(
         .min_h_0()
         .items_center()
         .justify_center()
-        .pb(px(2. * LIFT))
+        .pb(px(room_below()))
         .child(
             v_flex()
+                .id("welcome-block")
+                .test_support()
                 .w_full()
                 .max_w(px(WIDTH + 2. * COLUMN_MARGIN))
                 .children((!notices.is_empty()).then(|| {
@@ -166,6 +192,17 @@ pub(super) fn welcome(
                                 .child(text)
                         }))
                 }))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .justify_center()
+                        .pb(px(MARK_GAP))
+                        .child(brand::mark(
+                            "welcome-mark",
+                            MARK_WIDTH,
+                            Mark::outlined(t.sunk, &t),
+                        )),
+                )
                 .children(setup)
                 .child(composer)
                 .children((!chips.is_empty()).then(|| {
