@@ -6,9 +6,10 @@ use agent::present::{self, Setting};
 
 use super::super::{
     format_command_help, format_profiles_markdown, markdown_table, merge_command_lists, oneshot,
-    AcpState, AgentOp, Client, ConnectionTo, Mode, PermissionOption, PermissionOptionKind,
-    RequestPermissionOutcome, RequestPermissionRequest, Result, SessionId, SessionUpdate,
-    SlashOutcome, StopReason, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
+    AcpState, AgentOp, Client, ConnectionTo, Content, ContentBlock, Mode, PermissionOption,
+    PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest, Result, SessionId,
+    SessionUpdate, SlashOutcome, StopReason, TextContent, ToolCallContent, ToolCallStatus,
+    ToolCallUpdate, ToolCallUpdateFields, ToolKind,
 };
 use crate::settings::{EffortRefusal, ThinkingRefusal};
 use crate::turn::Running;
@@ -165,7 +166,20 @@ impl AcpState {
                     // Every destructive action asks (§9.11).
                     Resume::ConfirmDelete(id) => {
                         if self.confirm_delete(cx, sid, &id).await? {
-                            self.delete_session(&id).await
+                            // Where it ran, read before it is gone.
+                            let ran_in = self
+                                .memory
+                                .session_meta(&id)
+                                .await
+                                .map(|meta| std::path::PathBuf::from(meta.cwd));
+                            let (mut text, reset, deleted) = self.delete_session(&id).await;
+                            if let (true, Some(ran_in)) = (deleted, ran_in) {
+                                if let Some(said) = self.leave_worktree(cx, sid, &id, &ran_in).await
+                                {
+                                    text = format!("{text}\n\n{said}");
+                                }
+                            }
+                            (text, reset)
                         } else {
                             (String::new(), false)
                         }
@@ -637,6 +651,7 @@ impl AcpState {
             cx,
             sid,
             format!("{}?", present::delete_session(id)),
+            None,
             "Delete",
         )
         .await
@@ -722,7 +737,7 @@ impl AcpState {
         let step = match step {
             Step::Ask(removal) => {
                 if !self
-                    .ask_to_delete(cx, sid, removal.question.clone(), "Remove")
+                    .ask_to_delete(cx, sid, removal.question.clone(), None, "Remove")
                     .await?
                 {
                     return Ok(format!("Kept skill {}.", removal.name));
@@ -795,7 +810,7 @@ impl AcpState {
         let step = match step {
             Step::Ask(removal) => {
                 if !self
-                    .ask_to_delete(cx, sid, removal.question.clone(), "Remove")
+                    .ask_to_delete(cx, sid, removal.question.clone(), None, "Remove")
                     .await?
                 {
                     return Ok(format!("Kept plugin {}.", removal.name));
@@ -826,23 +841,28 @@ impl AcpState {
     }
 
     /// Ask the editor `question` before something is deleted: a permission
-    /// request with `yes` and `Keep`. Only `yes` goes ahead; `Keep`, a cancel
-    /// or any other answer keeps it.
+    /// request with `yes` and `Keep`, and `detail` (what would be lost) as the
+    /// question's content when there is some. Only `yes` goes ahead; `Keep`, a
+    /// cancel or any other answer keeps it.
     async fn ask_to_delete(
         &self,
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
         question: String,
+        detail: Option<String>,
         yes: &str,
     ) -> Result<bool> {
         let call_id = self.next_tool_call_id("delete");
-        let question = ToolCallUpdate::new(
-            call_id.clone(),
-            ToolCallUpdateFields::new()
-                .title(question)
-                .kind(ToolKind::Delete)
-                .status(ToolCallStatus::Pending),
-        );
+        let mut fields = ToolCallUpdateFields::new()
+            .title(question)
+            .kind(ToolKind::Delete)
+            .status(ToolCallStatus::Pending);
+        if let Some(detail) = detail {
+            fields = fields.content(vec![ToolCallContent::Content(Content::new(
+                ContentBlock::Text(TextContent::new(detail)),
+            ))]);
+        }
+        let question = ToolCallUpdate::new(call_id.clone(), fields);
         let options = vec![
             PermissionOption::new(DELETE, yes.to_string(), PermissionOptionKind::AllowOnce),
             PermissionOption::new(KEEP, "Keep", PermissionOptionKind::RejectOnce),
@@ -854,7 +874,23 @@ impl AcpState {
                 options,
             ))
             .block_task()
-            .await?;
+            .await;
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(error) => {
+                // The editor failed the question: its entry must not stay
+                // pending either. Best effort; the error is what is returned.
+                let _ = self.chunk(
+                    cx,
+                    sid,
+                    SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
+                        call_id,
+                        ToolCallUpdateFields::new().status(ToolCallStatus::Failed),
+                    )),
+                );
+                return Err(error);
+            }
+        };
         let delete = matches!(
             answer.outcome,
             RequestPermissionOutcome::Selected(choice) if choice.option_id.0.as_ref() == DELETE
@@ -878,28 +914,94 @@ impl AcpState {
         Ok(delete)
     }
 
-    /// Delete session `id`, confirmed. Returns the text and whether the
+    /// Delete session `id`, confirmed. Returns the text, whether the
     /// active thread moved to a fresh conversation (it was the one
-    /// deleted).
-    pub(crate) async fn delete_session(&self, id: &str) -> (String, bool) {
+    /// deleted), and whether the session was deleted at all.
+    pub(crate) async fn delete_session(&self, id: &str) -> (String, bool, bool) {
         match self.memory.delete_session(id).await {
             Ok(true) if id == self.active_conversation() => {
-                self.replace_active_conversation(id).await
+                let (text, moved) = self.replace_active_conversation(id).await;
+                (text, moved, true)
             }
-            Ok(true) => (format!("Session deleted: `{id}`."), false),
+            Ok(true) => (format!("Session deleted: `{id}`."), false, true),
             Ok(false) => (
                 command_failure(format!("Session not found: `{id}`.")),
+                false,
                 false,
             ),
             // Another lulu process writes it: left alone, and said so.
             Err(agent::capabilities_core::MemoryError::Busy(_)) => (
                 command_failure(present::session_open_elsewhere().to_string()),
                 false,
+                false,
             ),
             Err(error) => (
                 command_failure(format!("Session delete failed: {error}")),
                 false,
+                false,
             ),
+        }
+    }
+
+    /// A deleted session `id` ran in `ran_in`: when that is a worktree of its
+    /// own, leave it by the rule every frontend shares (`agent::worktree`).
+    /// Returns what is to be said, when something is. A clean worktree is
+    /// removed without a word; one with files not committed asks the editor
+    /// (the files are the question's content); one this server or another saved
+    /// session works in stays and says so.
+    ///
+    /// This server works in a worktree when a folder it holds is in it: the
+    /// agent's workspace folders and the folder of each thread an editor
+    /// opened, the active thread's among them (a deleted active session leaves
+    /// it continuing in a fresh conversation in the same folder).
+    ///
+    /// The session is deleted already, so a question the editor fails to
+    /// answer is a `Keep`: the worktree stays and the command goes on.
+    async fn leave_worktree(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        id: &str,
+        ran_in: &std::path::Path,
+    ) -> Option<String> {
+        use agent::worktree::{discard, leaving, Leaving, Outcome, Plan, Refusal};
+        let Leaving {
+            workspace,
+            name,
+            plan,
+        } = leaving(self.memory.as_ref(), ran_in, &self.working_folders()).await?;
+        let outcome = match plan {
+            Plan::Remove | Plan::Gone => {
+                tokio::task::spawn_blocking(move || discard(&workspace, &name, false, false)).await
+            }
+            Plan::Ask(changes) => {
+                let asked = self
+                    .ask_to_delete(
+                        cx,
+                        sid,
+                        present::worktree_delete_question(id),
+                        Some(present::worktree_uncommitted(&changes)),
+                        "Remove",
+                    )
+                    .await;
+                match asked {
+                    Ok(true) => {}
+                    Ok(false) => return None,
+                    Err(error) => {
+                        tracing::warn!(%error, "the worktree question failed; the worktree is kept");
+                        return None;
+                    }
+                }
+                tokio::task::spawn_blocking(move || discard(&workspace, &name, true, true)).await
+            }
+            Plan::InUse => Ok(Outcome::InUse),
+            Plan::Failed(refusal) => Ok(Outcome::Failed(refusal)),
+        };
+        let done =
+            outcome.unwrap_or_else(|failed| Outcome::Failed(Refusal::Failed(failed.to_string())));
+        match done {
+            Outcome::Failed(_) => done.words().map(command_failure),
+            _ => done.words(),
         }
     }
 

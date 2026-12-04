@@ -305,8 +305,9 @@ the session renames its branch (`agent::title::set`). The memory capability
 deletes no worktree; what leaving one comes to (another session in it keeps it,
 a clean one goes unasked, one with files not committed asks, a session closed
 with nothing saved takes its clean worktree and branch with it) is
-`agent::worktree`'s one rule, which the app's sidebar and the terminal's
-`/resume` delete follow (`app.md` §7).
+`agent::worktree`'s one rule, which the app's sidebar, the terminal's `/resume`
+delete and the editor server's `/resume delete` follow (`app.md` §7,
+`acp.md`).
 
 When the main checkout can be named, the workspace block of a session in a
 linked worktree says so on a `Git worktree of` line; what the walker does with
