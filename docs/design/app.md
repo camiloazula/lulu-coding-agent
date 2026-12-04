@@ -425,8 +425,11 @@ window, that each icon is 14 px wide and high.
 - **The scene is a pure function of time.** Each scene is its layers placed at
   a position (0 to 1) in its loop, from eased keyframes (`scene::pose(scene,
   ms)`: the same time is the same picture whatever was drawn before it) and
-  runs from the start of its phase (`Conversation::phase_ms`, the age of the
-  word), so every phase begins at the start of its scene. A layer is one
+  runs from the start of its phase, so every phase begins at the start of its
+  scene (`Conversation::scene_ms`: the age of the word, and again from nothing
+  when a call with another verb replaces the call being written, which keeps
+  the word `Calling` and so its age and the light on it: the page is not
+  swapped for a pencil in the hand, the pencil's scene begins). A layer is one
   drawing in one colour given a scale, a turn and a move about its pivot, and an
   opacity; the critter is nine layers (six limbs behind, the soma, the open
   eyes and the shut ones, one of the two drawn), squash and stretch are the
@@ -442,7 +445,9 @@ window, that each icon is 14 px wide and high.
   for frames: it is a view of its own (`views::live_mark::LiveMark`), mounted
   cached in the shell over the session, which paints the scene into the box
   the session laid out for it (the session reports the box's place as the line
-  is laid out, `Workspace::live_slot`, and takes it away as it is drawn again),
+  is laid out, `Workspace::live_slot`, and takes it away as it is drawn again;
+  a box laid out somewhere other than where the critter was last painted asks
+  the view to paint again),
   so a frame of the critter draws it and the shell around it and never the
   session. It asks for the next frame by the running line's rule
   (`run_line::moves`: a turn runs in the session in front of the active window,
@@ -2581,7 +2586,7 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 |---|---|---|---|
 | Empty session | `app-empty-dark.png`, `app-empty-light.png` | 1440 × 900 | Two workspaces in the sidebar, one session running and one waiting in the other workspace (Needs you above them lists the waiting one); the welcome: the mark above the setup row (the workspace button, its branch, the Worktree box), the composer with its tray in the middle of the column and a little above its middle, and the chip under it (the files the last session changed), over the neurons held still on the sidebar's colour |
 | Workspace menu | `app-workspace-menu-dark.png`, `app-workspace-menu-light.png` | 1440 × 900 | The welcome with its workspace button pressed: the menu over it listing the two workspaces with their branches in mono on the right, the session's ticked, and `Open folder…` with `⌘O` under a rule |
-| Working | `app-working-dark.png`, `app-working-light.png` | 1100 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line (the critter reading, still, 44 px wide, then the word, the time and a Stop button) and a queued message with edit and remove |
+| Working | `app-working-dark.png`, `app-working-light.png` | 1100 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line (the critter hammering, its still frame, 44 px wide, then the word, the time and a Stop button) and a queued message with edit and remove |
 | Done | `app-done-dark.png`, `app-done-light.png` | 1100 × 900 | The finished turn, its answer and footer saying `2 files changed`; its message carries a dropped PNG, a thumbnail under the words (§15); its answer has a paragraph that wraps around two inline code spans |
 | Working, unfolded | `app-working-unfolded-dark.png`, `app-working-unfolded-light.png` | 1100 × 900 | The Working board with its first folded turn opened: its message behind the bar with the `▾` that folds it again before the bar, where the `▸` was, so the bar lines up with the folded rows' bars (§15), and its steps |
 | Working, with the pane | `app-working-pane-dark.png`, `app-working-pane-light.png` | 1440 × 900 | The review pane beside the transcript on the running `Run`: the Steps tab, the step row and where it is in the walk (`17 of 17 · turn 3`), the Details section under it (`Running`, when it started, `14s so far`), and the lines the command has printed so far under its command (§14) |
@@ -3607,21 +3612,22 @@ How the transcript differs from the first design, and what it adds:
 - **Reasoning** (§9.5). `◇ Thought for 3s ▸`; a click reads all of it in the
   pane's Steps tab (§14); live, `◇ Thinking…` and the
   last three rows.
-- **Live area.** Under the list while a turn runs: the ring, the word for what
+- **Live area.** Under the list while a turn runs: the critter (§4, 44 px, in the
+  scene of the phase, §5), the word for what
   the turn does (`agent::turn::Phase`) with the light crossing it, the time in
   whole seconds and the tokens, and Stop. The light starts at the first
   letter each time the word changes and stops while a question waits. Messages
   queued behind the turn are rows under it with edit (the text goes back to
   the composer, ahead of what is typed) and remove. `Workspace::queue_message`
   holds one, and the composer sends the queue when the turn ends.
-- **Nothing animates on a frame callback, but the running line and the
-  neurons.** The ring, the light and the clocks move with one 80 ms tick of
+- **Nothing animates on a frame callback, but the running line, the critter and
+  the neurons.** The ring, the light and the clocks move with one 80 ms tick of
   the window (as the TUI's), which runs only while a turn does: a library
   animation asks for a frame at the display's rate and draws the whole window
-  each time. Two things ask for frames continuously, each a cached view of its
+  each time. Three things ask for frames continuously, each a cached view of its
   own that draws nothing of the session: the running line's band (§5, §7)
-  while a turn runs, and the neurons under an empty session (§9.16), on their
-  own 33 ms timer.
+  and the critter on the live line (§5, `views::live_mark`) while a turn runs,
+  and the neurons under an empty session (§9.16), on their own 33 ms timer.
 - **gpui-kit 0.7.3** (#495). gpui-kit, gpui-pre and gpui-component-macros are
   pinned exactly (`=0.7.3`, `=0.3.9`, `=0.7.3`). Moving from 0.6.1 changed what
   some of the references draw (Help and Settings are unchanged);

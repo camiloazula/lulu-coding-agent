@@ -1,5 +1,6 @@
 use agent::capabilities_core::ToolIdentity;
 use agent::turn::Phase;
+use std::sync::Arc;
 use std::time::Instant;
 
 use super::*;
@@ -109,7 +110,12 @@ fn the_pose_moves_with_the_clock_and_stands_still_without_it() {
     for scene in SCENES {
         let at = |ms| pose(scene, Some(ms));
         assert_ne!(at(300), at(900), "{scene:?} moves");
-        assert_eq!(pose(scene, None), pose(scene, None), "{scene:?} is still");
+        // Asked at no time it is the same frame whenever it is asked.
+        assert_eq!(
+            pose(scene, None),
+            at_position(scene, scene.rest()),
+            "{scene:?} is still"
+        );
         assert_eq!(
             pose(scene, None).at,
             scene.rest(),
@@ -426,4 +432,23 @@ fn working_has_no_props() {
         "up at a quarter, down at a half"
     );
     assert!(height(0.75) < height(0.5) - 5.);
+}
+
+#[test]
+fn a_layers_polygons_are_worked_out_once_and_are_its_shapes() {
+    let pose = pose(Scene::Calling(Tool::Search), None);
+    for layer in &pose.layers {
+        let (first, again) = (polygons(layer), polygons(layer));
+        assert!(Arc::ptr_eq(&first, &again), "{}: shared", layer.name);
+        let worked: Vec<Poly> = layer.shapes.iter().flat_map(Shape::polygons).collect();
+        assert_eq!(&first[..], &worked[..], "{}", layer.name);
+    }
+    // Two poses of a scene hold the same layers' shapes, so share them.
+    let (a, b) = (
+        at_position(Scene::Working, 0.1),
+        at_position(Scene::Working, 0.6),
+    );
+    for (x, y) in a.layers.iter().zip(&b.layers) {
+        assert!(Arc::ptr_eq(&polygons(x), &polygons(y)), "{}", x.name);
+    }
 }

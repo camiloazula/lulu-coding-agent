@@ -41,7 +41,6 @@ pub use shell::{Env, Shell};
 pub use trace::{TraceState, View};
 pub use transcript::{ScrollerState, TranscriptState};
 
-use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -52,8 +51,8 @@ use futures::StreamExt as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, Bounds, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    Render, Styled as _, Subscription, TestSupportExt as _, WeakEntity, Window,
+    div, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    Styled as _, Subscription, TestSupportExt as _, WeakEntity, Window,
 };
 
 use crate::bridge::{drain_ready, Bridge};
@@ -174,7 +173,7 @@ pub struct Workspace {
     /// drawn: set as the line is laid out, taken away as the session is
     /// drawn again, and read by the view that paints the mark over it
     /// ([`live_mark::LiveMark`]).
-    live_slot: Rc<Cell<Option<Bounds<Pixels>>>>,
+    live_slot: Rc<live_mark::Slot>,
     /// How many times the session was saved: the sidebar lists it again each
     /// time (a title, a time).
     saves: u32,
@@ -292,7 +291,7 @@ impl Workspace {
     /// as the line is laid out and empty while the line is not drawn. The
     /// view that paints the mark holds it too and reads it as it paints.
     #[must_use]
-    pub fn live_slot(&self) -> Rc<Cell<Option<Bounds<Pixels>>>> {
+    pub fn live_slot(&self) -> Rc<live_mark::Slot> {
         self.live_slot.clone()
     }
 
@@ -808,7 +807,7 @@ impl Render for Workspace {
         self.renders += 1;
         // The running line, when it is drawn, says where its mark is as it is
         // laid out.
-        self.live_slot.set(None);
+        self.live_slot.clear();
         // What the composer, a key or a press changed is seen as it is drawn.
         self.see_activity();
         transcript::sync_cards(self, window, cx);

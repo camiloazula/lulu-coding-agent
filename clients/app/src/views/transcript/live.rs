@@ -6,14 +6,13 @@
 //! `views::live_mark`: a frame of the critter draws that view and never this
 //! one.
 
-use std::cell::Cell;
 use std::rc::Rc;
 
 use agent::present;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    canvas, div, px, AnyElement, Bounds, Context, HighlightStyle, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _,
+    canvas, div, px, AnyElement, Context, HighlightStyle, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
     Styled as _, StyledText, TestSupportExt as _,
 };
 
@@ -23,6 +22,7 @@ use crate::glint as light;
 use crate::icons::{Chrome, Glyph};
 use crate::scene;
 use crate::theme::{Slot, Tokens, Type as _};
+use crate::views::live_mark::Slot as MarkSlot;
 use crate::views::Workspace;
 
 /// What the turn is doing, for its line.
@@ -110,7 +110,7 @@ fn sweep(line: &LiveLine<'_>, t: &Tokens) -> Vec<(std::ops::Range<usize>, Highli
 /// that the line's row, which centres what it holds, centres the word and
 /// the time on the critter and not on the stage, which has the room for
 /// props above it.
-fn mark_slot(slot: &Rc<Cell<Option<Bounds<Pixels>>>>) -> impl gpui_kit::IntoElement {
+fn mark_slot(slot: &Rc<MarkSlot>) -> impl gpui_kit::IntoElement {
     let slot = slot.clone();
     let (width, height) = scene::stage_px();
     div()
@@ -128,8 +128,11 @@ fn mark_slot(slot: &Rc<Cell<Option<Bounds<Pixels>>>>) -> impl gpui_kit::IntoElem
                 .w(px(width))
                 .h(px(height))
                 .child(
-                    canvas(move |bounds, _, _| slot.set(Some(bounds)), |_, (), _, _| {})
-                        .size_full(),
+                    canvas(
+                        move |bounds, _, cx| slot.place(bounds, cx),
+                        |_, (), _, _| {},
+                    )
+                    .size_full(),
                 ),
         )
 }
@@ -138,7 +141,7 @@ fn live_line(
     line: &LiveLine<'_>,
     t: &Tokens,
     still: bool,
-    slot: &Rc<Cell<Option<Bounds<Pixels>>>>,
+    slot: &Rc<MarkSlot>,
     view: gpui_kit::WeakEntity<Workspace>,
 ) -> AnyElement {
     let t = *t;

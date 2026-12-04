@@ -7,6 +7,7 @@
 //! and footer); `views::transcript` only draws its `turns()`. It holds no
 //! GPUI type, so its tests run without a window.
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -17,6 +18,16 @@ use agent::{AgentEvent, AgentOp};
 
 use crate::clock::Clock;
 use crate::pictures::Picture;
+use crate::scene::Scene;
+
+/// The scene the running line's critter played when it was last looked at,
+/// the word's age then, and when the scene began ([`Conversation::scene_ms`]).
+#[derive(Debug, Clone, Copy)]
+struct SceneSeen {
+    scene: Scene,
+    phase_at: Instant,
+    began: Instant,
+}
 
 /// What applying an event asks of the window beyond a redraw.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +66,8 @@ pub struct Conversation {
     /// the words, not the images (`app.md` §9.4). One entry for every turn
     /// the reducer has.
     pictures: Arc<Vec<Vec<Picture>>>,
+    /// Since when the critter has played the scene it plays now.
+    scene_seen: Cell<Option<SceneSeen>>,
 }
 
 impl Conversation {
@@ -128,6 +141,31 @@ impl Conversation {
                 .as_millis(),
         )
         .unwrap_or(u64::MAX)
+    }
+
+    /// How long the critter on the running line has played `scene`, as the
+    /// clock reads it: a scene begins with its word, and also when the call
+    /// being written changes to another verb under the same word (`Calling`
+    /// is the word of every call, so the reducer keeps the word's age across
+    /// them, and the light on it goes on; the critter starts the other tool's
+    /// scene from its beginning). Asked as the critter is drawn, so a change
+    /// is seen a frame after it was made.
+    pub fn scene_ms(&self, scene: Scene) -> u64 {
+        let now = self.now();
+        let phase_at = self.transcript.live.phase_at;
+        let began = match self.scene_seen.get() {
+            Some(seen) if seen.scene == scene => seen.began,
+            // The same word, another verb: it begins now.
+            Some(seen) if seen.phase_at == phase_at => now,
+            // A new word: the scene is as old as the word.
+            _ => phase_at,
+        };
+        self.scene_seen.set(Some(SceneSeen {
+            scene,
+            phase_at,
+            began,
+        }));
+        u64::try_from(now.saturating_duration_since(began).as_millis()).unwrap_or(u64::MAX)
     }
 
     /// Every step that has started and not ended, with how long it has run.
@@ -592,6 +630,56 @@ mod tests {
             args: serde_json::json!({"path": "src/lib.rs"}),
             call_id: call.to_string(),
         }
+    }
+
+    fn calling(verb: &str) -> AgentEvent {
+        AgentEvent::ToolCalling {
+            verb: Some(verb.to_string()),
+        }
+    }
+
+    /// A second call being written under the same word (`Calling`) with
+    /// another verb is another scene: the critter starts its loop again, as
+    /// the prototype does, while the word's own age (the light on it) goes
+    /// on; a new word begins its scene with the word.
+    #[test]
+    fn a_call_with_another_verb_starts_the_critters_scene_again() {
+        use crate::scene::{Scene, Tool};
+        let (read, edit) = (Scene::Calling(Tool::Read), Scene::Calling(Tool::Edit));
+        let mut conversation = Conversation::default();
+        conversation.set_clock(Clock::Still);
+        conversation.begin("q".to_string());
+        assert_eq!(conversation.scene_ms(Scene::Reading), 0);
+        conversation.advance(Duration::from_millis(400));
+        assert_eq!(conversation.scene_ms(Scene::Reading), 400);
+
+        conversation.apply(&calling("Read"));
+        assert_eq!(
+            conversation.scene_ms(read),
+            0,
+            "a new word: the scene is as old as the word"
+        );
+        conversation.advance(Duration::from_millis(1_000));
+        assert_eq!(conversation.scene_ms(read), 1_000);
+        assert_eq!(
+            conversation.scene_ms(read),
+            1_000,
+            "asking again changes nothing"
+        );
+
+        conversation.apply(&calling("Edit"));
+        assert_eq!(conversation.phase_ms(), 1_000, "the word's age goes on");
+        assert_eq!(conversation.scene_ms(edit), 0, "the pencil's scene begins");
+        conversation.advance(Duration::from_millis(500));
+        assert_eq!(conversation.scene_ms(edit), 500);
+        assert_eq!(conversation.phase_ms(), 1_500);
+
+        // Another word begins its scene with the word.
+        conversation.apply(&AgentEvent::TextDelta {
+            data: "done".to_string(),
+        });
+        conversation.advance(Duration::from_millis(100));
+        assert_eq!(conversation.scene_ms(Scene::Writing), 100);
     }
 
     /// The question about reading `path`, named as the run names it.

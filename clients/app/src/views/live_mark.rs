@@ -15,9 +15,8 @@
 //! frame and ask for none.
 
 use std::cell::Cell;
-use std::rc::Rc;
 
-use gpui::{FillOptions, FillRule, PathBuilder, PathStyle};
+use gpui::{App, EntityId, FillOptions, FillRule, PathBuilder, PathStyle};
 use gpui_kit::{
     canvas, div, point, px, size, Bounds, ContentMask, Context, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, Styled as _, Subscription,
@@ -29,6 +28,64 @@ use super::Workspace;
 use crate::scene::{self, Pose, Scene, STAGE};
 use crate::theme::brand::Cast;
 use crate::theme::tokens;
+
+/// Where the critter's box is in the window, shared by the session that lays
+/// it out and the view that paints into it.
+///
+/// The session clears it as it is drawn again and sets it as the line is laid
+/// out ([`Self::place`]); the view reads it as it paints ([`Self::get`]). A
+/// view drawn from its cache repeats what it painted, so a session that is
+/// drawn again for another reason (a view inside it was notified) and lays the
+/// line out somewhere else would leave the critter where it was: `place`
+/// notices that the box is not where the critter was last painted, and asks the
+/// view to paint again.
+#[derive(Debug, Default)]
+pub struct Slot {
+    /// Where the line's box is now, `None` while the line is not drawn.
+    bounds: Cell<Option<Bounds<Pixels>>>,
+    /// Where the view last painted (`None`: nothing).
+    painted: Cell<Option<Bounds<Pixels>>>,
+    /// The view that paints into the box.
+    owner: Cell<Option<EntityId>>,
+}
+
+impl Slot {
+    /// The view that paints into the box, which is told when the box moves.
+    pub fn owned_by(&self, view: EntityId) {
+        self.owner.set(Some(view));
+    }
+
+    /// The session is drawn again: the line says where its box is if it is
+    /// drawn.
+    pub fn clear(&self) {
+        self.bounds.set(None);
+    }
+
+    /// The line was laid out with its box at `bounds`: the view paints again,
+    /// after this frame, if it painted the critter anywhere else.
+    pub fn place(&self, bounds: Bounds<Pixels>, cx: &mut App) {
+        self.bounds.set(Some(bounds));
+        if self.painted.get() != Some(bounds) {
+            if let Some(view) = self.owner.get() {
+                cx.defer(move |cx| cx.notify(view));
+            }
+        }
+    }
+
+    /// Where the box is, as the view paints into it.
+    #[must_use]
+    pub fn get(&self) -> Option<Bounds<Pixels>> {
+        let bounds = self.bounds.get();
+        self.painted.set(bounds);
+        bounds
+    }
+
+    /// Where the box is now, as a test reads it.
+    #[must_use]
+    pub fn peek(&self) -> Option<Bounds<Pixels>> {
+        self.bounds.get()
+    }
+}
 
 /// What was drawn last: the pose, and whether it moves.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,6 +125,9 @@ impl LiveMark {
         if self.front.as_ref().map(|ws| ws.entity_id()) == front.as_ref().map(Entity::entity_id) {
             return;
         }
+        if let Some(ws) = &front {
+            ws.read(cx).live_slot().owned_by(cx.entity_id());
+        }
         self.watch = front
             .as_ref()
             .map(|ws| cx.observe(ws, |_, _, cx| cx.notify()));
@@ -106,9 +166,12 @@ impl Render for LiveMark {
         let (scene, ms, slot, moving) = {
             let ws = front.read(cx);
             let running = ws.conversation.running() && ws.conversation.question.is_none();
+            let scene = running.then(|| Scene::of(&ws.conversation.live().phase));
             (
-                running.then(|| Scene::of(&ws.conversation.live().phase)),
-                ws.conversation.phase_ms(),
+                scene,
+                // How long the scene has played: from its phase's start, and
+                // again from its start when another verb's call replaces it.
+                scene.map_or(0, |scene| ws.conversation.scene_ms(scene)),
                 ws.live_slot(),
                 moves(
                     ws.signal(),
@@ -153,7 +216,7 @@ fn snapped(length: f32, scale: f32) -> f32 {
 /// `pose` in the slot the session reported, if it did: each layer's polygons,
 /// moved by its place, filled together in its colour and opacity, clipped to
 /// the stage so that a carton dropped from above comes in at its top.
-fn paint(window: &mut Window, slot: &Rc<Cell<Option<Bounds<Pixels>>>>, pose: &Pose, cast: &Cast) {
+fn paint(window: &mut Window, slot: &Slot, pose: &Pose, cast: &Cast) {
     let Some(slot) = slot.get() else {
         return;
     };
@@ -176,7 +239,7 @@ fn paint(window: &mut Window, slot: &Rc<Cell<Option<Bounds<Pixels>>>>, pose: &Po
             let mut path = PathBuilder::fill().with_style(PathStyle::Fill(
                 FillOptions::default().with_fill_rule(FillRule::NonZero),
             ));
-            for poly in layer.shapes.iter().flat_map(scene::Shape::polygons) {
+            for poly in scene::polygons(layer).iter() {
                 let mut corners = poly.iter().map(|&p| at(layer.at.apply(p)));
                 let Some(first) = corners.next() else {
                     continue;

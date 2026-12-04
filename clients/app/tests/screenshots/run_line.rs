@@ -970,6 +970,28 @@ pub(crate) fn the_live_mark_is_the_critter_and_each_phase_plays_its_scene(
         Scene::Hook,
         "whatever the plugin calls it"
     );
+
+    // A call with another verb begins its own scene again: the word, and so
+    // its age, is the same `Calling`, but the pencil does not come up in a
+    // hand that held a page half way through its loop.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.apply_events(vec![AgentEvent::HookRunning { label: None }], cx);
+        });
+    });
+    scene_after(&mut cx, handle, &ws, &shell, calling(Some("Read")));
+    std::thread::sleep(Duration::from_millis(400));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(calling(Some("Read")), cx)));
+    let page = mark(&mut cx, handle, &shell).unwrap().pose;
+    assert!(page.at > 0.1, "the page's scene is {} of the way", page.at);
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(calling(Some("Edit")), cx)));
+    let pencil = mark(&mut cx, handle, &shell).unwrap().pose;
+    assert_eq!(pencil.scene, Scene::Calling(Tool::Edit));
+    assert!(
+        pencil.at < 0.05,
+        "the pencil's scene begins at its start: {}",
+        pencil.at
+    );
 }
 
 /// The critter moves with the clock, smoothly: the pose a frame draws is the
@@ -1004,7 +1026,7 @@ pub(crate) fn the_live_mark_moves_with_the_clock_and_stands_still_without_it(
     );
     assert_eq!(
         second.pose,
-        scene::pose(Scene::Reading, Some((second.pose.at * 3_200.) as u64)),
+        scene::at_position(Scene::Reading, second.pose.at),
         "a pose is the scene's at a time, nothing else"
     );
 
@@ -1069,4 +1091,26 @@ pub(crate) fn the_live_mark_moves_with_the_clock_and_stands_still_without_it(
     assert!(!held.moving, "a held clock");
     assert_eq!(held.pose, scene::pose(Scene::Reading, None));
     assert_eq!(asked_after(&mut cx, handle), 0);
+
+    // On a held clock, where nothing else draws the session, a critter standing still is painted again when the session lays its
+    // box out somewhere else without telling the view (a view inside the
+    // session was notified, not the session): and not when it is laid out
+    // where the critter was painted.
+    let slot = cx.update(|cx| ws.read(cx).live_slot());
+    let at = slot.peek().expect("the line is drawn");
+    let mark_view = cx.update(|cx| shell.read(cx).live_mark().clone());
+    // The view is told it has to paint again by a notice to it.
+    let told = std::rc::Rc::new(std::cell::Cell::new(0_u32));
+    let counter = told.clone();
+    let _watch = cx.update(|cx| cx.observe(&mark_view, move |_, _| counter.set(counter.get() + 1)));
+    cx.update(|cx| slot.place(at, cx));
+    cx.settle();
+    assert_eq!(told.get(), 0, "the same place: nothing to paint again");
+    let mut moved = at;
+    moved.origin.y += px(30.);
+    cx.update(|cx| slot.place(moved, cx));
+    cx.settle();
+    render(&mut cx, handle);
+    cx.settle();
+    assert_eq!(told.get(), 1, "another place: the critter is painted again");
 }

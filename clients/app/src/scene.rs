@@ -22,6 +22,9 @@ mod rig;
 mod scenes;
 mod shape;
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+
 use agent::turn::Phase;
 
 pub use motion::Affine;
@@ -197,6 +200,25 @@ pub fn at_position(scene: Scene, at: f32) -> Pose {
         at,
         layers: scenes::draw(scene, at),
     }
+}
+
+/// The polygons that fill a layer's shapes, in the shapes' own units. A
+/// layer's shapes are fixed (the pose only moves them), so they are worked out
+/// the first time a layer is asked for and shared after that: a frame applies
+/// each layer's move to them and builds nothing.
+#[must_use]
+pub fn polygons(layer: &Layer) -> Arc<[Poly]> {
+    /// A layer's shapes (where they are, how many) and their polygons.
+    type Worked = Mutex<HashMap<(usize, usize), Arc<[Poly]>>>;
+    static WORKED: OnceLock<Worked> = OnceLock::new();
+    let key = (layer.shapes.as_ptr() as usize, layer.shapes.len());
+    WORKED
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(key)
+        .or_insert_with(|| layer.shapes.iter().flat_map(Shape::polygons).collect())
+        .clone()
 }
 
 #[cfg(test)]
