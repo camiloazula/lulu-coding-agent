@@ -520,6 +520,25 @@ async fn a_folder_reached_through_a_symbolic_link_keeps_the_worktree() {
     assert_eq!(leaving.plan, Plan::InUse);
 }
 
+/// A worktree whose `.lulu` is a link to another folder is still the folder
+/// as it is spelled: the caller's open thread there keeps it.
+#[tokio::test]
+async fn a_folder_spelled_through_a_linked_lulu_folder_keeps_the_worktree() {
+    let home = tempfile::tempdir().unwrap();
+    let memory = capability_memory::FileMemory::at(home.path().to_path_buf());
+    let repo = repository();
+    let elsewhere = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), repo.path().join(".lulu")).unwrap();
+    let made = add(repo.path(), "ab12cd34").unwrap();
+    let folder = folder_of(repo.path(), "ab12cd34");
+    assert!(folder.is_dir() && made.folder == folder);
+
+    let leaving = leaving(&memory, &folder, std::slice::from_ref(&folder))
+        .await
+        .unwrap();
+    assert_eq!(leaving.plan, Plan::InUse);
+}
+
 #[test]
 fn a_session_in_a_worktree_belongs_to_the_workspace_it_was_made_in() {
     let cwd = Path::new("/work/lulu/.lulu/worktrees/ab12cd34");

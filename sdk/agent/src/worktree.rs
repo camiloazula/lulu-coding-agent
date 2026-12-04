@@ -728,11 +728,16 @@ pub async fn leaving(
     working_in: &[PathBuf],
 ) -> Option<Leaving> {
     let (workspace, name) = of_cwd(cwd)?;
-    // A folder reached through a symbolic link is the worktree's too.
+    // A folder is the worktree's as it is spelled and as the file system
+    // names it: a link into the worktree is, and so is a worktree whose
+    // `.lulu` is itself a link.
     let here = working_in.iter().any(|folder| {
-        let folder = folder.canonicalize().unwrap_or_else(|_| folder.clone());
-        of_cwd(&folder)
-            .is_some_and(|(owner, found)| found == name && same_folder(&owner, &workspace))
+        std::iter::once(folder.clone())
+            .chain(folder.canonicalize().ok())
+            .any(|folder| {
+                of_cwd(&folder)
+                    .is_some_and(|(owner, found)| found == name && same_folder(&owner, &workspace))
+            })
     });
     let in_use = here || used_elsewhere(memory, &workspace, &name, &[]).await;
     let (planned_in, planned_name) = (workspace.clone(), name.clone());

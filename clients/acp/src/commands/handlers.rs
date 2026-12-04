@@ -874,7 +874,23 @@ impl AcpState {
                 options,
             ))
             .block_task()
-            .await?;
+            .await;
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(error) => {
+                // The editor failed the question: its entry must not stay
+                // pending either. Best effort; the error is what is returned.
+                let _ = self.chunk(
+                    cx,
+                    sid,
+                    SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
+                        call_id,
+                        ToolCallUpdateFields::new().status(ToolCallStatus::Failed),
+                    )),
+                );
+                return Err(error);
+            }
+        };
         let delete = matches!(
             answer.outcome,
             RequestPermissionOutcome::Selected(choice) if choice.option_id.0.as_ref() == DELETE

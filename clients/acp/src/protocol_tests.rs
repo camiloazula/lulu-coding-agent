@@ -3282,9 +3282,21 @@ async fn a_failed_worktree_question_keeps_the_worktree_and_the_command_goes_on()
         },
     )
     .await;
-    assert_eq!(left.questions().len(), 2);
+    let questions = left.questions();
+    assert_eq!(questions.len(), 2);
     assert!(left.folder.join("notes.txt").is_file());
     assert_eq!(left.said(), format!("Session deleted: `{}`.", left.id));
+    // The failed question's entry is settled, not left pending.
+    let client = left.harness.client.lock().unwrap();
+    let settled = client.updates.iter().rev().find_map(|update| match update {
+        SessionUpdate::ToolCallUpdate(update)
+            if update.tool_call_id == questions[1].tool_call.tool_call_id =>
+        {
+            update.fields.status
+        }
+        _ => None,
+    });
+    assert_eq!(serde_json::to_value(settled).unwrap(), json!("failed"));
 }
 
 /// When git cannot say what is changed, the refusal reaches the editor as a
