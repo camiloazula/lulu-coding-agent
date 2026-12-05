@@ -24,7 +24,7 @@ use super::changes::{
 use super::sent::{SentRefs, Taken};
 use super::{NodeId, NodeStatus, PromptFacts};
 use crate::turn::{Block, Transcript};
-use crate::{present, AgentEvent, ApprovalAnswer, RequestEnding};
+use crate::{present, AgentEvent, ApprovalAnswer, RequestEnding, StreamBreak};
 
 /// How much of a part's text is kept for its first line: past this, or once
 /// a line with words in it is whole, the rest is not.
@@ -91,8 +91,14 @@ pub(super) struct RequestLog<T = Instant> {
     pub(super) usage: Usage,
     /// The server reported the cache counts in `usage`.
     pub(super) cache_reported: bool,
+    /// The server reported the request's tokens: `usage` is a count. Not so
+    /// for a request that ended without one, whose `usage` is zero (or the
+    /// run's estimate).
+    pub(super) usage_reported: bool,
     pub(super) first_token_ms: Option<u64>,
     pub(super) stop: Option<StopReason>,
+    /// What its stream held when it broke during a tool call.
+    pub(super) broke: Option<StreamBreak>,
     /// The start of the text it streamed.
     pub(super) head: String,
     /// When a capability or the run last sent its text back.
@@ -267,8 +273,10 @@ impl<T: Copy> TraceLog<T> {
                     ending: r.ending,
                     usage: r.usage.clone(),
                     cache_reported: r.cache_reported,
+                    usage_reported: r.usage_reported,
                     first_token_ms: r.first_token_ms,
                     stop: r.stop.clone(),
+                    broke: r.broke.clone(),
                     head: r.head.clone(),
                     drafted: opt(r.drafted),
                     sent: r.sent.clone(),
@@ -516,6 +524,23 @@ impl TraceLog {
                 )
             })
         })
+    }
+
+    /// How many of the turn's requests ended without the server reporting
+    /// their tokens: the turn's tokens leave them out. A request still
+    /// running, or stopped by the run (which counts what it spent), is not
+    /// one.
+    pub(super) fn unreported(&self) -> usize {
+        self.requests
+            .iter()
+            .filter(|request| {
+                matches!(
+                    request.ending,
+                    Some(RequestEnding::Answered | RequestEnding::Failed)
+                )
+            })
+            .filter(|request| !request.usage_reported)
+            .count()
     }
 
     /// A question waits on you: a wait not yet answered.
@@ -895,8 +920,10 @@ impl Transcript {
                     ending: None,
                     usage: Usage::default(),
                     cache_reported: false,
+                    usage_reported: false,
                     first_token_ms: None,
                     stop: None,
+                    broke: None,
                     head: String::new(),
                     drafted: None,
                     sent: taken.as_ref().map(|taken| taken.refs.clone()),
@@ -960,16 +987,20 @@ impl Transcript {
                 ending,
                 usage,
                 cache_reported,
+                usage_reported,
                 first_token_ms,
                 stop,
+                broke,
             } => {
                 if let Some(request) = log.request_mut(*n) {
                     request.ended = Some(now);
                     request.ending = Some(*ending);
                     request.usage = usage.clone();
                     request.cache_reported = *cache_reported;
+                    request.usage_reported = *usage_reported;
                     request.first_token_ms = *first_token_ms;
                     request.stop.clone_from(stop);
+                    request.broke.clone_from(broke);
                 }
             }
             AgentEvent::TextDelta { data } => {

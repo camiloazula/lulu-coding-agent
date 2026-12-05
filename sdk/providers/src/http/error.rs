@@ -75,18 +75,26 @@ pub(crate) fn classify_sse_error_event(value: &Value) -> ModelError {
             window: crate::engine::generic::overflow_window(&raw),
         };
     }
+    // The server's own code travels with the error, so a record of the turn
+    // says what the server called it.
+    let code = value
+        .get("error")
+        .and_then(|error| error.get("code"))
+        .and_then(Value::as_str);
     if is_broken_call(value) {
         return ModelError::stream(
             StreamErrorKind::Truncated,
             provider_error_message(value),
             true,
-        );
+        )
+        .with_code(code);
     }
     ModelError::stream(
         StreamErrorKind::Provider,
         provider_error_message(value),
         is_transient_overload(&raw),
     )
+    .with_code(code)
 }
 
 /// Whether an in-stream error says the model's tool call did not parse

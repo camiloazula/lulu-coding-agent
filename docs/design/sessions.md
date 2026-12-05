@@ -455,7 +455,7 @@ memory's in `capabilities/memory/tests/golden/memory.json`):
   when read back.
 
 Memory never reads a body. A turn's body is the agent's
-(`agent::turn::trace::RECORD_SCHEMA` 1, pinned by a checked-in record,
+(`agent::turn::trace::RECORD_SCHEMA` 2, pinned by a checked-in record,
 `sdk/agent/tests/golden/trace-record.jsonl`: one test fails when a line
 this build writes differs from it, another when it no longer reads back as
 the turns it was written from, so a renamed type cannot turn every saved
@@ -464,7 +464,8 @@ bump and a migration or an honest fallback): the wall time the turn began (milli
 it took, whether it opened with your message, the turns it refers to, its
 blocks (bounded) and the trace's log, with times in milliseconds from the
 turn's start, and the lines each edit added and removed. The log holds the
-requests (usage, ending, stop reason, first token, the versions each was
+requests (usage and whether the server reported it, ending, stop reason,
+first token, what a stream that broke during a call held, the versions each was
 sent), the calls (labels, statuses, sizes, rewrites), the waits on you and the
 answers, the first lines and times of thoughts and drafts, hooks, context
 asides, nudges with their text, changes to the settings, and what could not
@@ -475,7 +476,21 @@ be placed.
 - Your message and the answer of a turn that answered are the transcript's,
   not written again.
 - A text, a thought and a rejected draft keep their first lines (20 lines,
-  2 KB).
+  2 KB) and their last (the same bounds), with the number of bytes between
+  them; a page of a turn read back shows the two ends with a line saying what
+  lies between. Where a stream broke, the end of what it wrote is what says
+  whether it was whole.
+- A request whose stream broke during a tool call keeps what it held: the
+  server's own error (its code, `invalid_tool_call` for oMLX, and its message),
+  and each call the server delivered first, by name and its arguments' first
+  and last 1 KB (`StreamBreak`, redacted whole before it is cut). The reply
+  the run sends again is never in the conversation, so this is the only place
+  it stays.
+- A request's tokens are a count only when the server reported them
+  (`usage_reported`, as `cache_reported` says it of the cache): a stream that
+  broke before its closing frame often reports none, and its usage is zero
+  and not known, never a count of zero. A page says `not reported`, and the
+  turn's facts say how many requests its token totals leave out.
 - A call's arguments are kept up to 2 KB, else not at all. Its result is kept
   as its envelope with every text cut to its first lines and every list to 20
   items, so its size, status and exit code read the same; an edit's or a
@@ -494,7 +509,8 @@ be placed.
 - One turn's line keeps at most 512 KiB (`TURN_MAX_BYTES`): a turn of
   hundreds of calls keeps less, in stages (each result as its row reads it,
   then what each request was sent and each text past its first line, then
-  the calls' arguments), and its pages say what was not kept.
+  the calls' arguments, a broken stream's too), and its pages say what was
+  not kept.
 
 **Scrubbed.** Memory redacts every string of every line on its way to disk
 (`redaction::scrub_text`), a tool's description and schema included. A text

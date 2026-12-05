@@ -227,6 +227,7 @@ where
                 mut tc_order,
                 saw_done: _saw_done,
                 last_stream_usage: _last_stream_usage,
+                usage_reported: _usage_reported,
                 last_stop,
                 usage_delta: _usage_delta,
                 thinking_cut,

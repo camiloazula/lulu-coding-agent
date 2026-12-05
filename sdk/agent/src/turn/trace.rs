@@ -142,6 +142,9 @@ pub struct TraceTurn {
     /// its requests' until then.
     pub tokens_in: u32,
     pub tokens_out: u32,
+    /// How many of its requests ended without the server reporting their
+    /// tokens: `tokens_in` and `tokens_out` leave them out.
+    pub unreported: usize,
     pub outcome: Outcome,
     /// It was replayed from a saved session, which keeps your message and the
     /// answer only (`present::SAVED_KEEPS`): its two nodes are all there is.
@@ -202,8 +205,11 @@ pub struct RequestFacts {
     pub ending: Option<RequestEnding>,
     pub model: String,
     /// Its own tokens: in, out, and the input read from and written to the
-    /// server's cache. Zero until it ends.
+    /// server's cache. Zero until it ends, and zero (or the run's estimate)
+    /// when the server reported none: see `usage_reported`.
     pub usage: Usage,
+    /// The server reported its tokens, so `usage` is a count.
+    pub usage_reported: bool,
     /// How much of its input the server read from its cache, in percent;
     /// `None` when its input, or its cache, is not known (the server reported
     /// no closing usage).
@@ -218,6 +224,19 @@ pub struct RequestFacts {
     pub answer: bool,
     /// The stop reason the server reported.
     pub stop: Option<StopReason>,
+    /// What its stream held when it broke during a tool call: the server's
+    /// error and the calls it delivered.
+    pub broke: Option<crate::StreamBreak>,
+}
+
+impl RequestFacts {
+    /// Its usage is a count: the server reported it, or the run's estimate
+    /// stands in for it (a stream the run stopped). Not so for zeros the
+    /// server never sent.
+    #[must_use]
+    pub fn counted(&self) -> bool {
+        self.usage_reported || self.usage.input_tokens > 0 || self.usage.output_tokens > 0
+    }
 }
 
 /// What a call is, beyond its words.
@@ -440,13 +459,12 @@ impl TraceTurn {
                 None,
             ),
             NodeKind::Request(facts) => {
-                let meta =
-                    (facts.usage.input_tokens > 0 || facts.usage.output_tokens > 0).then(|| {
-                        present::tokens_in_out(
-                            u64::from(facts.usage.input_tokens),
-                            u64::from(facts.usage.output_tokens),
-                        )
-                    });
+                let meta = facts.counted().then(|| {
+                    present::tokens_in_out(
+                        u64::from(facts.usage.input_tokens),
+                        u64::from(facts.usage.output_tokens),
+                    )
+                });
                 // What it said, else what it did: the calls its reply made.
                 let calls = self
                     .nodes
@@ -621,6 +639,7 @@ impl Transcript {
             elapsed_ms: ms(mark.began, ended),
             tokens_in: 0,
             tokens_out: 0,
+            unreported: 0,
             outcome: outcome(view),
             saved: mark.saved,
             nodes: Vec::new(),
@@ -638,6 +657,7 @@ impl Transcript {
             let (tokens_in, tokens_out) = log.tokens();
             built.tokens_in = tokens_in;
             built.tokens_out = tokens_out;
+            built.unreported = log.unreported();
             live(&mut built, turn, log, mark.message.as_deref(), view, clock);
         }
         built
@@ -1347,12 +1367,14 @@ fn live(
                 ending: request.ending,
                 model: request.model.clone(),
                 usage: usage.clone(),
+                usage_reported: request.usage_reported,
                 cache_read_percent,
                 first_token_ms: request.first_token_ms,
                 thought_ms,
                 text,
                 answer,
                 stop: request.stop.clone(),
+                broke: request.broke.clone(),
             }),
             label: request.model.clone(),
             began_ms: clock.at(request.began),

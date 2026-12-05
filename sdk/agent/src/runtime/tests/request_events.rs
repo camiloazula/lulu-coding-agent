@@ -75,11 +75,15 @@ async fn each_request_has_its_start_and_its_end_with_its_own_usage() {
                 ending,
                 usage,
                 cache_reported,
+                usage_reported,
                 first_token_ms,
                 stop,
+                broke,
             } => {
                 assert!(first_token_ms.is_some(), "the model began answering");
                 assert!(cache_reported, "the closing frame reported it");
+                assert!(usage_reported, "and it carried a count");
+                assert_eq!(*broke, None, "the stream did not break");
                 seen.push(format!(
                     "end {n} {ending:?}: {} in, {} out, {} read, {} written, {}",
                     usage.input_tokens,

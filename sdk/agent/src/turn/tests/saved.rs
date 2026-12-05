@@ -326,7 +326,71 @@ fn conversation(rec: &mut Rec) -> (Held, Vec<(&'static str, &'static str)>, u64)
     at += 1_000;
     rec.turn_ended(&held, n, "r7");
     turns.push(("deny it", "r7"));
+    // A stream that broke during a call: a long text, the call the server
+    // delivered, its own error, and no usage.
+    turn(
+        &mut turns,
+        &mut held,
+        rec,
+        "quote it",
+        "r8",
+        vec![
+            (5, sent(1, "You are lulu, now longer.", true)),
+            (10, text_delta(&long_text())),
+            (20, broken_end(1)),
+            (
+                22,
+                AgentEvent::TurnIncomplete {
+                    ending: crate::TurnIncomplete {
+                        reason: crate::IncompleteReason::Truncated,
+                        promised: "NAME".to_string(),
+                        recovery_spent: false,
+                    },
+                },
+            ),
+            (24, done()),
+            (25, idle()),
+        ],
+        &mut at,
+    );
     (held, turns, at)
+}
+
+/// Sixty lines of text: more than a record keeps of one end, the first line
+/// `line 0: ...` and the last `line 59: ...`.
+fn long_text() -> String {
+    (0..60)
+        .map(|n| {
+            [
+                "line ",
+                &n.to_string(),
+                ": what the report said, as the stream broke\n",
+            ]
+            .concat()
+        })
+        .collect()
+}
+
+/// The end of request `n`, whose stream broke during a call the server had
+/// delivered whole, and reported no usage.
+fn broken_end(n: u32) -> AgentEvent {
+    AgentEvent::RequestEnd {
+        n,
+        ending: crate::RequestEnding::Failed,
+        usage: model::Usage::default(),
+        cache_reported: false,
+        usage_reported: false,
+        first_token_ms: Some(12),
+        stop: None,
+        broke: Some(crate::StreamBreak {
+            code: Some("invalid_tool_call".to_string()),
+            message: "Model output contains an unrecoverable tool call.".to_string(),
+            calls: vec![crate::BrokenCall {
+                name: "NAME".to_string(),
+                args: crate::Ends::of(r#"{"KEY": "VALUE"}"#),
+            }],
+        }),
+    }
 }
 
 /// Replay `turns` of `live` into a fresh reducer from `recorded`.
@@ -352,12 +416,17 @@ fn a_recorded_turn_reads_back_as_it_ran() {
     let (now_live, now_back) = (live.at(end), back.at(end));
     let (trace_live, trace_back) = (live.t.trace_at(now_live), back.t.trace_at(now_back));
     assert_eq!(trace_live.turns.len(), turns.len());
+    // The last turn wrote more text than a record keeps: its blocks read
+    // back shorter, and `a_broken_stream_keeps_its_two_ends_…` pins how.
+    let cut = turns.len() - 1;
     for at in 0..turns.len() {
-        assert_eq!(
-            said(&live, at, rec.blocks[at]),
-            said(&back, at, rec.blocks[at]),
-            "turn {at}'s blocks and what it says of itself"
-        );
+        if at != cut {
+            assert_eq!(
+                said(&live, at, rec.blocks[at]),
+                said(&back, at, rec.blocks[at]),
+                "turn {at}'s blocks and what it says of itself"
+            );
+        }
         assert_eq!(
             format!("{:?}", trace_live.turns[at]),
             format!("{:?}", trace_back.turns[at]),
@@ -465,6 +534,93 @@ fn what_a_record_does_not_keep_is_said_not_kept() {
     );
 }
 
+/// A stream that broke during a call keeps, in the record, what it held: the
+/// first and the last lines of its text with a line saying what lies between,
+/// the call the server delivered, the server's own error, and its tokens as
+/// not reported (never as a count of zero).
+#[test]
+fn a_broken_stream_keeps_its_two_ends_its_call_its_error_and_no_count() {
+    let mut rec = Rec::default();
+    let (live, turns, end) = conversation(&mut rec);
+    let back = replayed(&live, &turns, &rec.read());
+    let at = turns.len() - 1;
+    let text = back
+        .t
+        .turn_view(at)
+        .unwrap()
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::Text { text } => Some(text.clone()),
+            _ => None,
+        })
+        .expect("the text the stream wrote");
+    assert!(text.starts_with("line 0:"), "{text}");
+    assert!(
+        text.trim_end()
+            .ends_with("line 59: what the report said, as the stream broke"),
+        "{text}"
+    );
+    assert!(text.contains("bytes not kept"), "{text}");
+    assert!(!text.contains("line 30:"), "the middle is not kept");
+
+    let trace = back.t.trace_at(back.at(end));
+    let turn = &trace.turns[at];
+    let node = turn
+        .nodes
+        .iter()
+        .find(|node| matches!(node.kind, crate::turn::trace::NodeKind::Request(_)))
+        .expect("the request");
+    let offset = chrono::FixedOffset::east_opt(0).unwrap();
+    let facts = turn.request_facts(node, offset);
+    let fact = |name: &str| facts.iter().find(|fact| fact.name == name).expect(name);
+    assert_eq!(fact("Error code").value, "invalid_tool_call");
+    assert!(fact("Error").value.contains("unrecoverable tool call"));
+    assert_eq!(
+        fact("Calls delivered").value,
+        "NAME {\"KEY\": \"VALUE\"} · 16 bytes"
+    );
+    assert_eq!(fact("Tokens").value, "not reported");
+    assert_eq!(fact("Tokens").tone, crate::turn::trace::FactTone::Quiet);
+    let turn_facts = turn.turn_facts(offset);
+    assert!(
+        turn_facts
+            .iter()
+            .any(|fact| fact.name == "Tokens left out" && fact.value == "1 request reported none"),
+        "{turn_facts:?}"
+    );
+    // Live and read back say the same of the request.
+    let live_trace = live.t.trace_at(live.at(end));
+    assert_eq!(
+        format!("{:?}", live_trace.turns[at].nodes),
+        format!("{:?}", turn.nodes)
+    );
+}
+
+/// A record of another schema than this build's (the first, before a text
+/// kept its last lines) is a turn with no record: it is shown as saved.
+#[test]
+fn a_record_of_the_first_schema_is_a_turn_with_no_record() {
+    let mut rec = Rec::default();
+    let (live, turns, _) = conversation(&mut rec);
+    for line in &mut rec.lines {
+        if let capabilities_core::TraceEntry::Turn { body, .. } = &mut line.entry {
+            body["schema"] = serde_json::json!(1);
+        }
+    }
+    let recorded = rec.read();
+    let mut back = Held::new();
+    for (at, (message, run)) in turns.iter().enumerate() {
+        let answer = live.t.turn_view(at).unwrap().answer();
+        assert!(
+            !back
+                .t
+                .replay_recorded((*message).to_string(), answer, run, &recorded),
+            "turn {run}"
+        );
+    }
+}
+
 /// A record that does not read, or holds another schema, or no turn of a
 /// run, leaves that turn to be replayed as saved; nothing panics.
 #[test]
@@ -495,7 +651,10 @@ fn a_bad_record_falls_back_turn_by_turn() {
     }
     let trace = back.t.trace();
     let saved: Vec<bool> = trace.turns.iter().map(|turn| turn.saved).collect();
-    assert_eq!(saved, [false, true, true, false, false, false, false]);
+    assert_eq!(
+        saved,
+        [false, true, true, false, false, false, false, false]
+    );
     // The turns after the ones that fell back read as they ran.
     let live_trace = live.t.trace();
     for at in 3..turns.len() {

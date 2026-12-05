@@ -74,7 +74,10 @@ impl AgentTurn {
 /// usage, and the streamed answer. `FinalOutput` / `Done` / `Error` are not
 /// forwarded — they are consumed by `run_with_events`'s return value (the
 /// assembled output, the usage, and any error).
-async fn forward_agent_events(mut rx: mpsc::Receiver<RunEvent<String>>, tx: impl EventOut) {
+pub(crate) async fn forward_agent_events(
+    mut rx: mpsc::Receiver<RunEvent<String>>,
+    tx: impl EventOut,
+) {
     // Weak local models sometimes leak `<thinking>` / `</thinking>` / tool-call
     // markers as raw text; strip them from what reaches the screen.
     let mut filter = ShownText::new();
@@ -157,8 +160,10 @@ async fn forward_agent_events(mut rx: mpsc::Receiver<RunEvent<String>>, tx: impl
                 ending,
                 usage,
                 cache_reported,
+                usage_reported,
                 first_token_ms,
                 stop,
+                broke,
             } => {
                 let _ = tx
                     .send(AgentEvent::RequestEnd {
@@ -166,8 +171,10 @@ async fn forward_agent_events(mut rx: mpsc::Receiver<RunEvent<String>>, tx: impl
                         ending,
                         usage,
                         cache_reported,
+                        usage_reported,
                         first_token_ms,
                         stop,
+                        broke,
                     })
                     .await;
             }

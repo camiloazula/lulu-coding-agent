@@ -2509,6 +2509,7 @@ mod tests {
             elapsed_ms: 0,
             tokens_in: 0,
             tokens_out: 0,
+            unreported: 0,
             outcome: Outcome::Done,
             saved: false,
             nodes: Vec::new(),

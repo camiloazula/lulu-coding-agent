@@ -240,6 +240,40 @@ pub fn tokens_in_out(input: u64, output: u64) -> String {
 /// its server reports no usage).
 pub const NOT_REPORTED: &str = "not reported";
 
+/// What a turn's facts say of the requests whose tokens its totals leave
+/// out: `2 requests reported none`.
+#[must_use]
+pub fn reported_none(n: usize) -> String {
+    let (count, verb) = if n == 1 {
+        ("1 request".to_string(), "reported")
+    } else {
+        (format!("{n} requests"), "reported")
+    };
+    format!("{count} {verb} none")
+}
+
+/// A call a broken stream delivered, one row of a request's facts:
+/// `NAME {"KEY": "VALUE"} · 16 bytes` (its arguments' first line, cut to a
+/// row).
+#[must_use]
+pub fn broken_call(name: &str, args_first_line: &str, bytes: usize) -> String {
+    const ROW: usize = 80;
+    let first = match args_first_line.char_indices().nth(ROW) {
+        Some((end, _)) => format!("{}…", &args_first_line[..end]),
+        None => args_first_line.to_string(),
+    };
+    let size = if bytes == 1 {
+        "1 byte".to_string()
+    } else {
+        format!("{bytes} bytes")
+    };
+    if first.is_empty() {
+        format!("{name}{FACT_SEPARATOR}no arguments")
+    } else {
+        format!("{name} {first}{FACT_SEPARATOR}{size}")
+    }
+}
+
 /// A fact a saved session does not keep (a saved turn's time).
 pub const NOT_KEPT: &str = "not kept";
 
@@ -1152,8 +1186,15 @@ pub const UNRECORDED: &str =
 
 /// What a step's page says of a turn read back from its record where the
 /// record did not keep the rest of a text: a saved turn keeps the first
-/// lines of a thought, a draft and a text.
-pub const TEXT_NOT_KEPT: &str = "Not kept: a saved turn keeps the first lines of this.";
+/// lines of a thought, and the first and the last lines of a draft and a text.
+pub const TEXT_NOT_KEPT: &str =
+    "Not kept: a saved turn keeps the first and the last lines of this, not what is between.";
+
+/// Where a saved turn's text was cut between its first and its last lines.
+#[must_use]
+pub fn text_elided(bytes: usize) -> String {
+    format!("[… {bytes} bytes not kept …]")
+}
 
 /// What it says where the record did not keep a call's arguments (past
 /// 2 KB).

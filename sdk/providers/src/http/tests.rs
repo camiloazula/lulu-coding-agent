@@ -80,10 +80,12 @@ fn sse_error_event_classifies_provider_errors() {
             kind,
             message,
             retryable,
+            code,
         } => {
             assert_eq!(kind, StreamErrorKind::Provider);
             assert_eq!(message, "stream exploded");
             assert!(!retryable);
+            assert_eq!(code, None, "the server named none");
         }
         other => panic!("expected Stream error, got {other:?}"),
     }
@@ -130,10 +132,14 @@ fn sse_error_event_classifies_provider_errors() {
         });
         match classify_sse_error_event(&broken) {
             ModelError::Stream {
-                kind, retryable, ..
+                kind,
+                retryable,
+                code: named,
+                ..
             } => {
                 assert_eq!(kind, StreamErrorKind::Truncated, "{code}");
                 assert!(retryable, "{code}");
+                assert_eq!(named.as_deref(), Some(code), "the server's own code");
             }
             other => panic!("{code}: expected a truncated Stream error, got {other:?}"),
         }
@@ -409,6 +415,7 @@ async fn an_unterminated_sse_line_over_the_cap_fails_the_stream() {
             kind,
             message,
             retryable,
+            ..
         }) => {
             assert_eq!(kind, StreamErrorKind::Transport);
             assert!(message.contains("exceeds 64 bytes"), "{message}");

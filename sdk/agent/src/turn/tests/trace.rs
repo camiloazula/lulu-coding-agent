@@ -1009,8 +1009,10 @@ fn a_failed_or_stopped_request_says_so() {
             cache_creation_tokens: 0,
         },
         cache_reported,
+        usage_reported: true,
         first_token_ms: None,
         stop: None,
+        broke: None,
     };
     let mut held = Held::new();
     held.begin(0, "go");

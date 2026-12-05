@@ -2788,8 +2788,10 @@ mod cli_tests {
                 ending: agent::RequestEnding::Answered,
                 usage: agent::model::Usage::default(),
                 cache_reported: true,
+                usage_reported: false,
                 first_token_ms: Some(5),
                 stop: None,
+                broke: None,
             },
             AgentEvent::UsageUpdate {
                 input_tokens: 1,

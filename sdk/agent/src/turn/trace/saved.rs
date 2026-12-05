@@ -13,7 +13,9 @@
 //!
 //! - your message and the answer of a turn that answered are the
 //!   transcript's, never written twice;
-//! - text, a thought and a rejected draft keep their first lines;
+//! - text, a thought and a rejected draft keep their first lines and their
+//!   last ([`Tail`]): where a stream broke, the end of what it wrote is
+//!   what says whether it was whole;
 //! - a call's arguments are kept up to [`ARGS_BYTES`], its result as its
 //!   envelope with each text cut to its first lines (its size, status and
 //!   exit code read the same) and an edit's file before and after dropped
@@ -35,13 +37,14 @@ use super::sent::Kept;
 use super::{steps_of, CallRef, NodeId, StepRef, Unplaced};
 use crate::sent::Version;
 use crate::turn::{Block, Failure, Progress, ToolStatus, Transcript, UserMessage};
-use crate::TurnIncomplete;
+use crate::{present, TurnIncomplete};
 
 /// The version of a turn's body this build writes and reads: a body of
 /// another is a turn with no record.
-pub const RECORD_SCHEMA: u32 = 1;
+pub const RECORD_SCHEMA: u32 = 2;
 
-/// How much of a text the record keeps: its first lines, up to these.
+/// How much of a text the record keeps at each end: its first lines and its
+/// last, up to these.
 const HEAD_LINES: usize = 20;
 const HEAD_BYTES: usize = 2048;
 /// The most bytes of a call's arguments the record keeps; past it, none.
@@ -82,6 +85,14 @@ struct RunRef {
     base: u64,
 }
 
+/// The last lines of a text the record kept the first lines of, when the
+/// two do not meet: `skipped` bytes lie between them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Tail {
+    text: String,
+    skipped: usize,
+}
+
 /// One call as the record keeps it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct CallRec {
@@ -112,15 +123,18 @@ enum BlockRec {
     Text {
         text: String,
         cut: bool,
+        tail: Option<Tail>,
     },
     Thinking {
         text: String,
         cut: bool,
+        tail: Option<Tail>,
         elapsed_ms: Option<u64>,
     },
     Draft {
         text: String,
         cut: bool,
+        tail: Option<Tail>,
         capability: String,
         reason: String,
         continues: bool,
@@ -278,7 +292,11 @@ impl Recorded {
 fn head(text: &str) -> (String, bool) {
     let mut whole = text.to_string();
     redaction::scrub_text(&mut whole);
-    let text = whole.as_str();
+    first_lines(&whole)
+}
+
+/// The first lines of `text`, already redacted, and whether any was cut.
+fn first_lines(text: &str) -> (String, bool) {
     let mut out = String::new();
     for (at, line) in text.split_inclusive('\n').enumerate() {
         if at >= HEAD_LINES || out.len() + line.len() > HEAD_BYTES {
@@ -294,6 +312,66 @@ fn head(text: &str) -> (String, bool) {
         out.push_str(line);
     }
     (out, false)
+}
+
+/// The last lines of `text`, already redacted: at most [`HEAD_LINES`] of
+/// them and [`HEAD_BYTES`] bytes, the last bytes of a last line that is
+/// longer.
+fn last_lines(text: &str) -> &str {
+    let mut start = text.len();
+    for (at, line) in text.split_inclusive('\n').rev().enumerate() {
+        if at >= HEAD_LINES || text.len() - start + line.len() > HEAD_BYTES {
+            if start == text.len() {
+                start = text.len() - HEAD_BYTES.min(line.len());
+                while !text.is_char_boundary(start) {
+                    start += 1;
+                }
+            }
+            break;
+        }
+        start -= line.len();
+    }
+    &text[start..]
+}
+
+/// A text as the record keeps it: its first lines, whether it was cut, and,
+/// when it was, its last lines (redacted before the cut, as [`head`] is).
+/// A text the two ends cover whole is kept whole.
+fn ends(text: &str) -> (String, bool, Option<Tail>) {
+    let mut whole = text.to_string();
+    redaction::scrub_text(&mut whole);
+    let (first, cut) = first_lines(&whole);
+    if !cut {
+        return (first, false, None);
+    }
+    let rest = &whole[first.len()..];
+    let last = last_lines(rest);
+    let skipped = rest.len() - last.len();
+    if skipped == 0 {
+        return (whole, false, None);
+    }
+    (
+        first,
+        true,
+        Some(Tail {
+            text: last.to_string(),
+            skipped,
+        }),
+    )
+}
+
+/// The text a record's ends make when read back: the first lines, a line
+/// saying how much lies between, and the last lines.
+fn joined(head: String, tail: Option<Tail>) -> String {
+    match tail {
+        Some(tail) => format!(
+            "{}\n\n{}\n\n{}",
+            head.trim_end(),
+            present::text_elided(tail.skipped),
+            tail.text.trim_start_matches('\n')
+        ),
+        None => head,
+    }
 }
 
 /// `value` with every text cut to its first lines and every list to
@@ -498,6 +576,19 @@ impl TurnBody {
                 _ => call.args = None,
             }
         }
+        if stage >= 2 {
+            for broke in self
+                .log
+                .requests
+                .iter_mut()
+                .filter_map(|request| request.broke.as_mut())
+            {
+                for call in &mut broke.calls {
+                    call.args.head.clear();
+                    call.args.tail.clear();
+                }
+            }
+        }
         if stage == 1 {
             for request in &mut self.log.requests {
                 request.sent = None;
@@ -506,10 +597,15 @@ impl TurnBody {
                 prompt.before = None;
             }
             for block in &mut self.blocks {
-                if let BlockRec::Text { text, cut }
-                | BlockRec::Thinking { text, cut, .. }
-                | BlockRec::Draft { text, cut, .. } = block
+                if let BlockRec::Text { text, cut, tail }
+                | BlockRec::Thinking {
+                    text, cut, tail, ..
+                }
+                | BlockRec::Draft {
+                    text, cut, tail, ..
+                } = block
                 {
+                    *cut |= tail.take().is_some();
                     if let Some(first) = text.lines().next().map(str::to_string) {
                         *cut |= first.len() < text.len();
                         *text = first;
@@ -589,14 +685,15 @@ impl Transcript {
                 },
                 Block::Text { .. } if by_reference && at >= last_step => BlockRec::Answer,
                 Block::Text { text } => {
-                    let (text, cut) = head(text);
-                    BlockRec::Text { text, cut }
+                    let (text, cut, tail) = ends(text);
+                    BlockRec::Text { text, cut, tail }
                 }
                 Block::Thinking { text, elapsed_ms } => {
-                    let (text, cut) = head(text);
+                    let (text, cut, tail) = ends(text);
                     BlockRec::Thinking {
                         text,
                         cut,
+                        tail,
                         elapsed_ms: *elapsed_ms,
                     }
                 }
@@ -606,10 +703,11 @@ impl Transcript {
                     reason,
                     continues,
                 } => {
-                    let (text, cut) = head(text);
+                    let (text, cut, tail) = ends(text);
                     BlockRec::Draft {
                         text,
                         cut,
+                        tail,
                         capability: capability.clone(),
                         reason: head(reason).0,
                         continues: *continues,
@@ -982,7 +1080,11 @@ impl Transcript {
         let mut cut: Vec<(usize, NotKept)> = Vec::new();
         let mut calls: Vec<NotKept> = Vec::new();
         let mut answer = Some(answer);
-        let text = |text: String, was_cut: bool, at: usize, cut: &mut Vec<(usize, NotKept)>| {
+        let text = |text: String,
+                    tail: Option<Tail>,
+                    was_cut: bool,
+                    at: usize,
+                    cut: &mut Vec<(usize, NotKept)>| {
             if was_cut {
                 cut.push((
                     at,
@@ -992,7 +1094,7 @@ impl Transcript {
                     },
                 ));
             }
-            text
+            joined(text, tail)
         };
         let mut message = Some(message);
         for rec in body.blocks {
@@ -1005,25 +1107,31 @@ impl Transcript {
                 BlockRec::Answer => Block::Text {
                     text: answer.take().unwrap_or_default(),
                 },
-                BlockRec::Text { text: t, cut: c } => Block::Text {
-                    text: text(t, c, at, &mut cut),
+                BlockRec::Text {
+                    text: t,
+                    cut: c,
+                    tail,
+                } => Block::Text {
+                    text: text(t, tail, c, at, &mut cut),
                 },
                 BlockRec::Thinking {
                     text: t,
                     cut: c,
+                    tail,
                     elapsed_ms,
                 } => Block::Thinking {
-                    text: text(t, c, at, &mut cut),
+                    text: text(t, tail, c, at, &mut cut),
                     elapsed_ms,
                 },
                 BlockRec::Draft {
                     text: t,
                     cut: c,
+                    tail,
                     capability,
                     reason,
                     continues,
                 } => Block::RejectedDraft {
-                    text: text(t, c, at, &mut cut),
+                    text: text(t, tail, c, at, &mut cut),
                     capability,
                     reason,
                     continues,
@@ -1267,5 +1375,72 @@ impl RecordWriter {
             }
             None => Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines(range: std::ops::Range<usize>) -> String {
+        range
+            .map(|n| ["line ", &n.to_string(), "\n"].concat())
+            .collect()
+    }
+
+    #[test]
+    fn a_text_the_two_ends_cover_is_kept_whole() {
+        let text = lines(0..30);
+        assert_eq!(ends(&text), (text, false, None));
+        let short = lines(0..3);
+        assert_eq!(ends(&short), (short, false, None));
+    }
+
+    #[test]
+    fn a_long_text_keeps_its_first_and_its_last_lines_and_counts_the_rest() {
+        let text = lines(0..100);
+        let (first, cut, tail) = ends(&text);
+        assert!(cut);
+        assert_eq!(first, lines(0..HEAD_LINES));
+        let tail = tail.expect("a tail");
+        assert_eq!(tail.text, lines(100 - HEAD_LINES..100));
+        assert_eq!(tail.skipped, text.len() - first.len() - tail.text.len());
+        // Read back it is the two ends and a line between.
+        let joined = joined(first, Some(tail));
+        assert!(joined.starts_with("line 0\n"));
+        assert!(joined.contains("bytes not kept"));
+        assert!(joined.ends_with("line 99\n"));
+        assert!(!joined.contains("line 50\n"));
+    }
+
+    #[test]
+    fn the_last_lines_are_cut_by_bytes_as_the_first_are() {
+        let long_line = format!("{}\n", "x".repeat(HEAD_BYTES * 3));
+        let text = format!("{}{long_line}", lines(0..30));
+        let (_, cut, tail) = ends(&text);
+        assert!(cut);
+        let tail = tail.expect("a tail");
+        assert_eq!(tail.text.len(), HEAD_BYTES);
+        assert!(tail.text.ends_with("x\n"));
+        // And on a character boundary.
+        let wide = format!("{}{}\n", lines(0..30), "é".repeat(HEAD_BYTES));
+        let (_, _, tail) = ends(&wide);
+        assert!(tail
+            .expect("a tail")
+            .text
+            .chars()
+            .all(|c| c == 'é' || c == '\n'));
+    }
+
+    #[test]
+    fn a_secret_is_scrubbed_before_either_end_is_cut() {
+        let key = format!("sk-proj-{}", "A1b2C3d4".repeat(6));
+        let text = format!("{}{key}\n", lines(0..100));
+        let (first, _, tail) = ends(&text);
+        let tail = tail.expect("a tail");
+        assert!(
+            !first.contains(&key) && !tail.text.contains("A1b2C3d4"),
+            "{tail:?}"
+        );
     }
 }
