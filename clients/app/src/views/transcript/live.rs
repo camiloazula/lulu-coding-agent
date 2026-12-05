@@ -1,26 +1,29 @@
 //! The live area (`app.md` §9.4, §7): under the transcript, while a turn
-//! runs, its line (the mark looking around, the word for what the turn does with the light
-//! crossing it, the time and the tokens, and Stop), and the messages queued
-//! behind it, each with edit and remove.
+//! runs, its line (the critter doing the phase's scene, the word for what the
+//! turn does with the light crossing it, the time and the tokens),
+//! and the messages queued behind it, each with edit and remove. The line
+//! lays out the box the critter is painted in and leaves the painting to
+//! `views::live_mark`: a frame of the critter draws that view and never this
+//! one.
+
+use std::rc::Rc;
 
 use agent::present;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, px, AnyElement, Context, HighlightStyle, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText,
+    canvas, div, px, AnyElement, Context, HighlightStyle, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, SharedString, Styled as _, StyledText,
     TestSupportExt as _,
 };
 
 use super::button::icon_button;
 use super::turn::at_paths;
 use crate::glint as light;
-use crate::icons::{self, Chrome, Glyph};
-use crate::theme::brand::Mark;
+use crate::icons::{Chrome, Glyph};
+use crate::scene;
 use crate::theme::{Slot, Tokens, Type as _};
-use crate::views::{brand, Workspace};
-
-/// How wide the mark in the running line is.
-const MARK_WIDTH: f32 = 18.;
+use crate::views::live_mark::Slot as MarkSlot;
+use crate::views::Workspace;
 
 /// What the turn is doing, for its line.
 pub(super) struct LiveLine<'a> {
@@ -43,7 +46,6 @@ pub(super) fn area(
     ws: &Workspace,
     t: &Tokens,
     mono: &SharedString,
-    scale: f32,
     cx: &mut Context<Workspace>,
 ) -> Option<AnyElement> {
     let asking = ws.conversation.question.is_some();
@@ -59,10 +61,7 @@ pub(super) fn area(
         return None;
     }
     let still = ws.is_clock_still();
-    let calm = cx.reduce_motion();
-    // The mark's round counts from the turn's first tick, as the sidebar's
-    // light does, so every turn begins with the eyes centred and open.
-    let tick = ws.light().unwrap_or_default();
+    let slot = ws.live_slot();
     let view = cx.weak_entity();
     let cards = super::cards::live(ws, t, mono, cx);
     Some(
@@ -74,9 +73,7 @@ pub(super) fn area(
             .pb(px(8.))
             .slot(Slot::Ui, t)
             .children(cards)
-            .children(
-                line.map(|line| live_line(&line, t, still, calm, (tick, scale), view.clone())),
-            )
+            .children(line.map(|line| live_line(&line, t, still, &slot)))
             .children(
                 waiting_behind
                     .iter()
@@ -107,18 +104,41 @@ fn sweep(line: &LiveLine<'_>, t: &Tokens) -> Vec<(std::ops::Range<usize>, Highli
     light::marks(line.word, head, t)
 }
 
-fn live_line(
-    line: &LiveLine<'_>,
-    t: &Tokens,
-    still: bool,
-    calm: bool,
-    (tick, scale): (u32, f32),
-    view: gpui_kit::WeakEntity<Workspace>,
-) -> AnyElement {
+/// The box the critter is painted in, the scene's stage (`crate::scene`: 44 px
+/// of mark, 53 by 41 round it), reported to `slot` as it is laid out. It is
+/// set in a column as tall as the critter is on both sides of its middle, so
+/// that the line's row, which centres what it holds, centres the word and
+/// the time on the critter and not on the stage, which has the room for
+/// props above it.
+fn mark_slot(slot: &Rc<MarkSlot>) -> impl gpui_kit::IntoElement {
+    let slot = slot.clone();
+    let (width, height) = scene::stage_px();
+    div()
+        .flex_none()
+        .relative()
+        .w(px(width))
+        .h(px(2. * scene::middle()))
+        .child(
+            div()
+                .id("live-mark")
+                .test_support()
+                .absolute()
+                .top_0()
+                .left_0()
+                .w(px(width))
+                .h(px(height))
+                .child(
+                    canvas(
+                        move |bounds, _, cx| slot.place(bounds, cx),
+                        |_, (), _, _| {},
+                    )
+                    .size_full(),
+                ),
+        )
+}
+
+fn live_line(line: &LiveLine<'_>, t: &Tokens, still: bool, slot: &Rc<MarkSlot>) -> AnyElement {
     let t = *t;
-    // The running line's mark looks around on the window's tick; it stands
-    // still where the clock is held and where less motion is asked for.
-    let look = brand::eyes_at(tick, still || calm);
     let marks = if still { Vec::new() } else { sweep(line, &t) };
     let word = StyledText::new(line.word.to_string()).with_highlights(marks);
     let mut facts = vec![present::whole_seconds(line.elapsed_ms / 1_000)];
@@ -133,48 +153,12 @@ fn live_line(
         .test_support()
         .items_center()
         .gap(px(10.))
-        .child(
-            // In the slot the ring had, 14 px, with the mark (18 px) centred
-            // over it, so that the word keeps its place.
-            h_flex()
-                .flex_none()
-                .w(px(icons::SIZE))
-                .justify_center()
-                .child(brand::looking(
-                    "live-mark",
-                    MARK_WIDTH,
-                    Mark::solid(t.bg),
-                    look,
-                    scale,
-                )),
-        )
+        .child(mark_slot(slot))
         .child(div().strong().text_color(t.accent).child(word))
         .child(
             div()
                 .text_color(t.hint)
                 .child(facts.join(present::FACT_SEPARATOR)),
-        )
-        .child(
-            div()
-                .id("stop")
-                .test_support()
-                .flex()
-                .items_center()
-                .h(px(Slot::Meta.line_at(t.size) + 6.))
-                .px(px(8.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(t.line)
-                .bg(t.surface)
-                .slot(Slot::Meta, &t)
-                .text_color(t.text)
-                .cursor_pointer()
-                .hover(move |button| button.bg(t.raised))
-                .aria_label("Stop the turn")
-                .child("Stop")
-                .on_click(move |_, _, cx| {
-                    let _ = view.update(cx, Workspace::stop);
-                }),
         )
         .into_any_element()
 }

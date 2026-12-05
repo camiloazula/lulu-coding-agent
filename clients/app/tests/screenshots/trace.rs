@@ -20,11 +20,17 @@ use lulu_app::views::{StepKey, View, Workspace};
 use serde_json::json;
 
 use super::boards::{
-    capture, done, edit, edit_end, open, play, read, read_end, repo, run, text, thought, wait, Beat,
+    capture, done, edit, edit_end, open, open_sized, play, read, read_end, repo, run, text,
+    thought, wait, Beat,
 };
 use crate::Settle as _;
 
 const MODEL: &str = "nemotron-3.5-lightning";
+
+/// How tall the Far board is: the running line is as tall as its critter (46
+/// px, where the ring's was 22), and the plane, which follows the running
+/// turn, needs the room to keep the saved turn in view.
+const FAR_HEIGHT: f32 = 940.;
 
 /// The system prompt the boards' session is sent, on `model`.
 fn system_prompt(model: &str) -> String {
@@ -339,7 +345,7 @@ fn trace_sized(
     beats: Vec<Beat>,
 ) -> (WindowHandle<Root>, Entity<Workspace>) {
     let mut ws = None;
-    let handle = super::boards::open_sized(cx, width, height, repo(), &mut ws);
+    let handle = open_sized(cx, width, height, repo(), &mut ws);
     let ws = ws.unwrap();
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
     play(cx, handle, &ws, beats);
@@ -374,7 +380,7 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // frame and the turn after it (whose first request has its Prompt node)
     // all show.
     let mut ws = None;
-    let handle = super::boards::open_sized(&mut cx, 1440., 1180., repo(), &mut ws);
+    let handle = open_sized(&mut cx, 1440., 1180., repo(), &mut ws);
     let ws = ws.unwrap();
     let saved = [
         agent::model::Message::user("what does the bridge do?"),
@@ -775,7 +781,7 @@ pub(crate) fn running_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     }
     let (handle, ws) = trace_of(&mut cx, 1440., "run the shell card tests", running_turn());
     assert!(has(&mut cx, handle, "liveline"), "the live line stays");
-    assert!(has(&mut cx, handle, "stop"), "and Stop");
+    assert!(!has(&mut cx, handle, "stop"), "with no Stop of its own");
     let (done, running) = (
         node_of(&mut cx, &ws, call("a")),
         node_of(&mut cx, &ws, call("b")),
@@ -1030,8 +1036,17 @@ fn sessions_of(
     cx: &mut HeadlessAppContext,
     played: Vec<(&str, Vec<Beat>)>,
 ) -> (WindowHandle<Root>, Entity<Workspace>) {
+    sessions_sized(cx, 900., played)
+}
+
+/// [`sessions_of`] in a window `height` tall.
+fn sessions_sized(
+    cx: &mut HeadlessAppContext,
+    height: f32,
+    played: Vec<(&str, Vec<Beat>)>,
+) -> (WindowHandle<Root>, Entity<Workspace>) {
     let mut ws = None;
-    let handle = open(cx, 1440., repo(), &mut ws);
+    let handle = open_sized(cx, 1440., height, repo(), &mut ws);
     let ws = ws.unwrap();
     let saved = [
         agent::model::Message::user("what does the bridge do?"),
@@ -1066,8 +1081,9 @@ pub(crate) fn far_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = sessions_of(
+    let (handle, ws) = sessions_sized(
         &mut cx,
+        FAR_HEIGHT,
         vec![
             ("explain the turn reducer", short_turn()),
             ("run the shell card tests", calls_turn()),
@@ -3978,7 +3994,7 @@ fn recorded_session(
         agent::model::Message::assistant_text(answer).stamped(Some(&run), None),
     ];
     let mut ws = None;
-    let handle = super::boards::open_sized(cx, width, height, repo(), &mut ws);
+    let handle = open_sized(cx, width, height, repo(), &mut ws);
     let ws = ws.unwrap();
     cx.update(|cx| {
         ws.update(cx, |ws, cx| {

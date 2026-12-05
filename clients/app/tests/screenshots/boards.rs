@@ -420,8 +420,8 @@ pub(crate) fn rows_of(
 }
 
 /// The Working board: two folded turns, the third open with its thought, its
-/// three reads folded, two edits and a `Run` still going, the live line with
-/// its Stop button and a queued message.
+/// three reads folded, two edits and a `Run` still going, the live line
+/// and a queued message.
 pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -476,8 +476,9 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
     assert_eq!(rows_of(&mut cx, handle, "thought", count).len(), 1);
     assert!(has(&mut cx, handle, "liveline"), "the live line");
-    // The line's mark, in the place of the ring: 18 px wide, 14.1 high, in
-    // the middle of the line's height; the steps keep their ring.
+    // The line's critter, in the place of the ring: a scene's box 53.4 by
+    // 40.9 px round a mark 44 px wide, whose middle is the middle of the
+    // line's height; the steps keep their ring.
     let (line, mark) = cx
         .update_window(handle.into(), |_, window, _| {
             (
@@ -486,13 +487,22 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             )
         })
         .unwrap();
-    assert!((mark.size.width.as_f32() - 18.).abs() < 0.5, "{mark:?}");
-    assert!((mark.size.height.as_f32() - 14.14).abs() < 0.5, "{mark:?}");
+    let (width, height) = lulu_app::scene::stage_px();
+    assert!((mark.size.width.as_f32() - width).abs() < 0.5, "{mark:?}");
+    assert!((mark.size.height.as_f32() - height).abs() < 0.5, "{mark:?}");
     assert!(
-        (mark.center().y - line.center().y).abs().as_f32() < 0.5,
+        (mark.size.width.as_f32() * 560. / lulu_app::scene::STAGE[2] - 44.).abs() < 0.5,
+        "the critter is 44 px wide: {mark:?}"
+    );
+    assert!(
+        (mark.origin.y.as_f32() + lulu_app::scene::middle() - line.center().y.as_f32()).abs() < 0.5,
         "centred on the line: {mark:?} in {line:?}"
     );
-    assert!(has(&mut cx, handle, "stop"), "Stop");
+    assert!(
+        !has(&mut cx, handle, "stop"),
+        "no Stop on the line: the composer's send button is the one"
+    );
+    assert!(has(&mut cx, handle, "send"), "the composer's Stop");
     assert!(
         has(&mut cx, handle, ("queued", 0usize)),
         "the queued message"
@@ -712,7 +722,6 @@ fn done_scene(
     let footers = rows_of(cx, handle, "footer", count);
     assert_eq!(footers.len(), 1, "the footer");
     assert!(!has(cx, handle, "liveline"), "the turn is over");
-    assert!(!has(cx, handle, "stop"));
     assert!(has(cx, handle, "files-changed"), "2 files changed");
     assert_eq!(
         rows_of(cx, handle, "diff", count).len(),

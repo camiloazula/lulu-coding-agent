@@ -15,6 +15,7 @@ mod files;
 pub mod help;
 mod keycap;
 mod lightbox;
+pub mod live_mark;
 mod meter;
 pub mod neurons;
 pub mod palette;
@@ -41,6 +42,7 @@ pub use trace::{TraceState, View};
 pub use transcript::{ScrollerState, TranscriptState};
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use agent::capabilities_core::{SessionMemory, SessionMeta};
@@ -167,6 +169,11 @@ pub struct Workspace {
     /// How many times the session was drawn: a test reads it to see what a
     /// notification elsewhere in the window redraws.
     renders: u64,
+    /// Where the running line's mark is, in the window, while the line is
+    /// drawn: set as the line is laid out, taken away as the session is
+    /// drawn again, and read by the view that paints the mark over it
+    /// ([`live_mark::LiveMark`]).
+    live_slot: Rc<live_mark::Slot>,
     /// How many times the session was saved: the sidebar lists it again each
     /// time (a title, a time).
     saves: u32,
@@ -248,6 +255,7 @@ impl Workspace {
             active: None,
             sidebar: sidebar::WIDTH,
             renders: 0,
+            live_slot: Rc::default(),
             saves: 0,
             clearing: false,
             starters: Starters::default(),
@@ -277,6 +285,14 @@ impl Workspace {
     /// sweeps, so a render reads the same on every run.
     pub fn is_clock_still(&self) -> bool {
         self.clock == Clock::Still
+    }
+
+    /// Where the running line's mark is in the window (its scene's box), set
+    /// as the line is laid out and empty while the line is not drawn. The
+    /// view that paints the mark holds it too and reads it as it paints.
+    #[must_use]
+    pub fn live_slot(&self) -> Rc<live_mark::Slot> {
+        self.live_slot.clone()
     }
 
     /// How many times the composer's text has changed.
@@ -789,6 +805,9 @@ async fn reserve_session_id(
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
+        // The running line, when it is drawn, says where its mark is as it is
+        // laid out.
+        self.live_slot.clear();
         // What the composer, a key or a press changed is seen as it is drawn.
         self.see_activity();
         transcript::sync_cards(self, window, cx);
@@ -821,7 +840,7 @@ impl Render for Workspace {
                 } else if self.trace.view() == View::Trace {
                     trace::render(self, window, cx).into_any_element()
                 } else {
-                    transcript::render(self, window.scale_factor(), cx).into_any_element()
+                    transcript::render(self, cx).into_any_element()
                 })
                 .when(!expanded, |centre| {
                     centre.child(composer::render(self, window, cx))

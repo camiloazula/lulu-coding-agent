@@ -85,8 +85,6 @@ pub const MARK_OUTLINE: &str = "brand/mark-outline.svg";
 pub const MARK_BODY: &str = "brand/mark-body.svg";
 /// The mark's eyes layer: the two pills.
 pub const MARK_EYES: &str = "brand/mark-eyes.svg";
-/// The mark's eyes layer with the eyes closed: two flat pills, a blink.
-pub const MARK_EYES_CLOSED: &str = "brand/mark-eyes-closed.svg";
 
 /// The app's asset source: the extra icons, the mark's layers, then
 /// gpui-kit's.
@@ -102,7 +100,6 @@ impl AssetSource for AppAssets {
             MARK_OUTLINE => Some(include_bytes!("../assets/brand/mark-outline.svg")),
             MARK_BODY => Some(include_bytes!("../assets/brand/mark-body.svg")),
             MARK_EYES => Some(include_bytes!("../assets/brand/mark-eyes.svg")),
-            MARK_EYES_CLOSED => Some(include_bytes!("../assets/brand/mark-eyes-closed.svg")),
             _ => None,
         };
         if let Some(bytes) = layer {
@@ -115,7 +112,7 @@ impl AssetSource for AppAssets {
         let mut paths = gpui_kit::assets::Assets.list(path)?;
         paths.extend(ExtraIcons.list(path)?);
         paths.extend(
-            [MARK_OUTLINE, MARK_BODY, MARK_EYES, MARK_EYES_CLOSED]
+            [MARK_OUTLINE, MARK_BODY, MARK_EYES]
                 .into_iter()
                 .filter(|layer| layer.starts_with(path))
                 .map(SharedString::from),
@@ -213,7 +210,7 @@ mod tests {
 
     #[test]
     fn the_marks_layers_resolve_and_share_one_view_box() {
-        for path in [MARK_OUTLINE, MARK_BODY, MARK_EYES, MARK_EYES_CLOSED] {
+        for path in [MARK_OUTLINE, MARK_BODY, MARK_EYES] {
             let svg = AppAssets.load(path).unwrap().expect(path);
             let svg = std::str::from_utf8(&svg).unwrap();
             assert!(svg.starts_with("<svg"), "{path}");

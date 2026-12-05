@@ -131,19 +131,22 @@ the Lulu preset's dark accent and the app icon's tile, `#161719`, its dark
 ground, and `presets.rs` reads both values from `theme/brand.rs`, where the
 mark's colours are named). It is drawn as three stacked
 one-colour layers in one box (`views/brand.rs`; the drawings are
-`assets/brand/mark-outline.svg`, `mark-body.svg` and `mark-eyes.svg`, and a
-fourth, `mark-eyes-closed.svg`, flat pills 38 units tall on the eyes' middle,
-that stands in for the eyes' layer in a blink (§5); they share one tight view
-box and so one aspect, 560 × 440), each tinted by a
-colour of `theme::brand::Mark`, so it follows the set. Three looks, by where it
-is (the solid one is also the live line's, §5, where its eyes look around):
+`assets/brand/mark-outline.svg`, `mark-body.svg` and `mark-eyes.svg`; they
+share one tight view box and so one aspect, 560 × 440), each tinted by a
+colour of `theme::brand::Mark`, so it follows the set. Two looks, by where it
+is:
 
 | Look | Outline | Body | Eyes | Where |
 |---|---|---|---|---|
 | Outlined, dark set | orange | orange 15 % over the ground (the icon's brown, `#3a2218`, on its tile) | orange | the welcome (§9.16) |
 | Outlined, light set | orange | orange | ink (`#161719`) | the welcome (§9.16) |
 | Icon | as the dark set, on the tile `#161719`, in either set | | | About (§10) |
-| Solid | none | orange | the ground's colour, so they are cut out | the live line (§5) |
+
+The running line's critter is not this drawing but the same shapes drawn
+solid and moving, a scene for each phase of a turn (§5): it is drawn by
+`views/live_mark.rs` from the motion in `src/scene.rs`, in the four colours of
+`theme::brand::Cast` (the brand's orange; the line's ground, in which the eyes
+and what a prop has cut out of it are drawn; `text`; `muted`).
 
 The app icon (`assets/icon.svg`, which `icon.png` is drawn from, 1024 px with
 100 px of margin round a 824 px tile) is the icon look on that tile; the
@@ -384,44 +387,102 @@ window, that each icon is 14 px wide and high.
 | none | a git branch (`git-branch`), `hint` | the branch in the strip (§7) |
 | none | the same branch, `hint`, `warn` or `ahead` | a session's git status at the right end of its row (§7): clean, changed and not committed, or clean with commits not pushed; a state that needs you takes the slot instead |
 
-- **The live line shows the mark, not the ring.** In the row of the live area
-  (`Running · 17s · 3.1k tokens · Stop`, §9.4) the ring's place is taken by the
-  small solid mark (§4, 18 px wide and 14 high, in the ring's 14 px slot and
-  centred on the row, so the word keeps its place) whose eyes look around;
-  the ring stays everywhere else it is drawn: a step running, the Trace
-  view's nodes, an aside's card and a running session in the rail.
-- **The ring and the mark's eyes turn with the window's tick**, not with an animation of its
+- **The live line shows the critter, not the ring.** In the row of the live
+  area (`Running · 17s · 3.1k tokens`, §9.4) the ring's place is taken
+  by the mark (§4), 44 px wide, doing a little scene for the phase the turn is
+  in; the ring stays everywhere else it is drawn: a step running, the Trace
+  view's nodes, an aside's card and a running session in the rail. The scene's
+  box is 53 × 41 px (the stage, 680 × 520 units round the mark's 560 × 440,
+  so the critter never shifts when the phase changes and its props have room
+  to reach out), set at the line's left in a column 46 px tall, so the line
+  grows from 22 to 46 and the word and the time are centred on the critter's
+  middle, not on the box (`transcript::live::mark_slot`; a test reads the
+  mark's size and middle on the Working board). The phase's word comes after
+  it, 10 px on, as before.
+- **The scenes** (`src/scene.rs`, one for each `Phase`; each is flat
+  one-colour layers that only move, turn, scale and fade, so nothing morphs):
+
+  | Phase | Scene | Loop |
+  |---|---|---|
+  | Reading | open book; the eyes run along three lines, a step lower each, then a page turns | 3.2 s |
+  | Thinking | eyes up, a scratch of the head, thought dots rising into a bulb | 3.2 s |
+  | Writing | a pencil scribbles three lines on a pad, then looks up, pleased | 3.0 s |
+  | Calling | rummages in a toolbox, bits fly out, lifts the tool for the verb | 3.0 s |
+  | Running | a hammer on a peg, twice a loop, sparks on each hit | 2.0 s |
+  | Compacting | a carton drops in and is pressed flat, puffs, slides away | 2.8 s |
+  | Hook | fishing: a rod and a bobber, a nibble | 3.0 s |
+  | Working | jogs on the spot | 2.0 s |
+
+  Calling's tool is picked by the verb the call declares (`Phase::Calling`,
+  the tool's `ToolDisplay` verb): `Read` and `Use` (a skill) a page; `Create`
+  and `Edit` a pencil; `Run`, `Load` and `Call` a wrench; `Search`, `Map`,
+  `Detect`, `Describe`, `Recall` and `List` a magnifier; `Fetch` and `Get` a
+  globe. A call that declares no verb (an MCP tool, whose label needs its
+  arguments) or one this table does not know takes the wrench: a tool is a tool
+  (`scene::Tool::for_verb`; a test pins that every verb of `ToolIdentity`
+  has an entry). The Hook scene is the same whatever word the plugin gives
+  (`Formatting`).
+- **The scene is a pure function of time.** Each scene is its layers placed at
+  a position (0 to 1) in its loop, from eased keyframes (`scene::pose(scene,
+  ms)`: the same time is the same picture whatever was drawn before it) and
+  runs from the start of its phase, so every phase begins at the start of its
+  scene (`Conversation::scene_ms`: the age of the word, and again from nothing
+  when a call with another verb replaces the call being written, which keeps
+  the word `Calling` and so its age and the light on it: the page is not
+  swapped for a pencil in the hand, the pencil's scene begins). A layer is one
+  drawing in one colour given a scale, a turn and a move about its pivot, and an
+  opacity; the critter is nine layers (six limbs behind, the soma, the open
+  eyes and the shut ones, one of the two drawn), squash and stretch are the
+  soma's alone (it and the eyes scale about its bottom centre and each limb is
+  moved so that its root stays where the soma's edge went), and a limb's end is
+  moved to a target (a hand disc over what it holds). Its shapes are filled
+  polygons, strokes included (a line is a capsule, an arc a band), all a layer's
+  together under the non-zero rule, painted as one path with the layer's colour
+  and opacity and clipped to the stage, so that a carton dropping in from
+  above comes in at the stage's top.
+- **Frames and still frames.** The scenes want a faster beat than the
+  window's tick (80 ms), so the critter, like the running line (below), asks
+  for frames: it is a view of its own (`views::live_mark::LiveMark`), mounted
+  cached in the shell over the session, which paints the scene into the box
+  the session laid out for it (the session reports the box's place as the line
+  is laid out, `Workspace::live_slot`, and takes it away as it is drawn again;
+  a box laid out somewhere other than where the critter was last painted asks
+  the view to paint again),
+  so a frame of the critter draws it and the shell around it and never the
+  session. It asks for the next frame by the running line's rule
+  (`run_line::moves`: a turn runs in the session in front of the active window,
+  on a moving clock, with no less motion asked for). A held clock, less motion
+  asked for (`App::reduce_motion`, which the ring does not honour and the
+  critter does) and a window behind another draw the scene's one **still
+  frame** instead (the position `Scene::rest` names: Reading 0.12, Thinking
+  0.72, Writing 0.42, Calling 0.75, Running 0.27, Compacting 0.6, Hook 0.3,
+  Working 0.125) and ask for none; a question takes the line's place and the
+  critter with it. The body is always the brand's orange, the eyes cut out in
+  the row's ground (`bg`), props in `text` and furniture in `muted`, so it reads
+  in every preset, light and dark.
+- **The ring turns with the window's tick**, not with an animation of its
   own: one turn in eight ticks of 80 ms (`Workspace::tick`, as the TUI's
   spinner), only while a turn runs, because a library animation asks for a
   frame at the display's rate and draws the whole window each time. On a held
-  clock or in a card that is only drawn, it stands still. The mark's eyes go
-  by the same tick, in rounds of 24 ticks (about two seconds): centred for
-  three, left by 34 of the mark's 560 units for six, centred for two, right
-  for six and centred for seven, and closed (flat pills, `mark-eyes-closed.svg`)
-  on the 22nd and 23rd tick (`views::brand::eyes_at`); the eyes' layer moves
-  by a share of the mark's width, rounded to whole device pixels so that the
-  glance is the same both ways (about 1 px at 18 px), and the round counts from
-  the turn's first tick, so every turn begins with the eyes centred and open.
-  They stand centred and open on a held clock and when the system asks for
-  less motion (the ring itself does not honour that; the mark does), and the
-  body is always the brand orange, the eyes cut out in the row's ground (`bg`). A session's row in
+  clock or in a card that is only drawn, it stands still. A session's row in
   the sidebar has no ring: the same tick moves a light across its title (`glint`,
   below and §7), and the shell draws the sidebar only for a step of that light
-  (§13). One thing does not move with the tick: the band of the running line
+  (§13). Two things do not move with the tick: the band of the running line
   over the content (§7), which at the tick would step a twenty-eighth of the
-  column at a time and read as a stutter on a wide window. It asks for frames
-  continuously, as only the neurons under an empty session (§9.16) also do,
-  and it is kept small: it is a view of its
+  column at a time and read as a stutter on a wide window, and the critter.
+  They ask for frames continuously, as only the neurons under an empty session
+  (§9.16) also do, and each is kept small: the band is a view of its
   own (`run_line::RunLine`), mounted cached in the shell over the strip's
   rule, so a frame draws it, the shell around it and nothing of the session; it asks for the next frame
   only while the session in front runs a turn in the active window on a moving
   clock, and never on a held clock or when GPUI reports that less motion is
   asked for (`App::reduce_motion`; gpui-pre 0.3.9 does not read that from the
   system, [backlog](../backlog.md)). Measured headless on a debug build, with
-  sixty sessions in the sidebar, a second of a running turn draws the line
-  and the shell at the display's rate and the session only at the tick (the
+  sixty sessions in the sidebar, a second of a running turn draws the line, the
+  critter and the shell at the display's rate and the session only at the tick (the
   numbers are in [app-trace-proposal.md](app-trace-proposal.md) §10: a frame
-  of the line is about 0.6 ms, a tick's about 1 ms).
+  of the line is about 0.6 ms, a tick's about 1 ms; the critter's frame is
+  one more view of that size).
 - **The light** (`glint`) is a window of three letters in the `glint` colour
   that moves from the first letter of a text to past the last, then comes round
   again (`glint::head`, `glint::lit`: one pure rule for both users). On the live
@@ -646,7 +707,7 @@ by default.
 │ current     ⎇ │   ✓ Read 3 files ▸               31ms    │ ───────────────  │
 │   yesterday   │   ✓ Edit shell.rs  +1 −1         12ms    │ the diff         │
 │ COCO… bridge  │   ⊙ Run cargo test …        running 14s  │                  │
-│ ⊘ waiting     │ live: ⠋ Running 14s · 3.1k · [Stop]      │ Open · Revert    │
+│ ⊘ waiting     │ live: ⠋ Running 14s · 3.1k              │ Open · Revert    │
 │ older session │   ↳ queued  ✎ ×                          │        [Commit…] │
 │ ▸ 4 more      │ ┌ composer ──────────────────────────┐   │                  │
 │               │ │ [thumb] [thumb]                    │   │                  │
@@ -2525,7 +2586,7 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 |---|---|---|---|
 | Empty session | `app-empty-dark.png`, `app-empty-light.png` | 1440 × 900 | Two workspaces in the sidebar, one session running and one waiting in the other workspace (Needs you above them lists the waiting one); the welcome: the mark above the setup row (the workspace button, its branch, the Worktree box), the composer with its tray in the middle of the column and a little above its middle, and the chip under it (the files the last session changed), over the neurons held still on the sidebar's colour |
 | Workspace menu | `app-workspace-menu-dark.png`, `app-workspace-menu-light.png` | 1440 × 900 | The welcome with its workspace button pressed: the menu over it listing the two workspaces with their branches in mono on the right, the session's ticked, and `Open folder…` with `⌘O` under a rule |
-| Working | `app-working-dark.png`, `app-working-light.png` | 1100 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line with a Stop button, a queued message with edit and remove |
+| Working | `app-working-dark.png`, `app-working-light.png` | 1100 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line (the critter hammering, its still frame, 44 px wide, then the word and the time) and a queued message with edit and remove |
 | Done | `app-done-dark.png`, `app-done-light.png` | 1100 × 900 | The finished turn, its answer and footer saying `2 files changed`; its message carries a dropped PNG, a thumbnail under the words (§15); its answer has a paragraph that wraps around two inline code spans |
 | Working, unfolded | `app-working-unfolded-dark.png`, `app-working-unfolded-light.png` | 1100 × 900 | The Working board with its first folded turn opened: its message behind the bar with the `▾` that folds it again before the bar, where the `▸` was, so the bar lines up with the folded rows' bars (§15), and its steps |
 | Working, with the pane | `app-working-pane-dark.png`, `app-working-pane-light.png` | 1440 × 900 | The review pane beside the transcript on the running `Run`: the Steps tab, the step row and where it is in the walk (`17 of 17 · turn 3`), the Details section under it (`Running`, when it started, `14s so far`), and the lines the command has printed so far under its command (§14) |
@@ -2578,10 +2639,10 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 | Trace, done | `app-trace-done-dark.png`, `app-trace-done-light.png` | 1440 × 1180 | The Trace view (§16) on a session resumed from disk with a turn after it, the board as tall as the session, the timeline over it (a dashed block for the saved turn, then the second turn's block): the quiet row saying its saved turn has no record of its steps (`present::UNRECORDED`), the saved turn's frame of your message and the answer, then `Turn 2 · 2.7s · 9.8k → 142` with You, the conversation's first Prompt node (`Initial system prompt`, its tokens and `5 tools`), the request (its text cut with `…`, its tokens in `muted`, `2.7s` at its right end, after the thought mark: `sparkles` and how long it thought) and Done, joined by edges at their ports, each frame's title inside it at its top left; the switch on Trace in the strip, and `Fit turn` and the zoom control on Near in one row at the top right |
 | Trace, fan | `app-trace-fan-dark.png`, `app-trace-fan-light.png` | 1100 × 900 | A request that wrote no text, `Called 3 tools`, whose reply made three calls side by side, centred on the spine (Read with its path cut from the left, Search, Run, each with its kind's tile), the run's wait of `3.1s` on the edge into it, the next request joining the three, and the run chosen with a click in a narrow window: its border and ports in its kind's colour, the edges touching it brighter, the pane not opened, and its caption beside it (shown at once by a click where the pane would take the plane's place); the plane's `Search nodes` field at its top left, as on every Trace board |
 | Trace, crowded | `app-trace-crowded-dark.png`, `app-trace-crowded-light.png` | 1440 × 900 | One long turn: six reads folded into `Read · 6 files` on the spine, a slow hook as a quiet chip aside that row, two edits with long paths cut from the left, their file names whole, and a run that failed (the circled cross at its right end, the `err` edge down its left side, `exit 101`), the plane opened on the turn's top with its foot under the composer; one turn, so the timeline over it is a ghost (dimmed, no window) |
-| Trace, running | `app-trace-running-dark.png`, `app-trace-running-light.png` | 1440 × 900 | A turn that runs: `Turn 1 · running`, a read done and a run going on beside it, the ring at the run's right end, the `accent` edge down its left side and the dashed `accent` edge into it; under the plane the live line with Stop, as under the transcript |
+| Trace, running | `app-trace-running-dark.png`, `app-trace-running-light.png` | 1440 × 900 | A turn that runs: `Turn 1 · running`, a read done and a run going on beside it, the ring at the run's right end, the `accent` edge down its left side and the dashed `accent` edge into it; under the plane the live line, as under the transcript |
 | Trace, switch | `app-trace-switch-dark.png`, `app-trace-switch-light.png` | 1440 × 900 | A finished turn on the chat: the strip's switch with Chat in use (on `raised`, its icon in `accent`) and the pointer on Trace, its tooltip `Trace`, the name alone (§7) |
 | Trace, Mid | `app-trace-mid-dark.png`, `app-trace-mid-light.png` | 1440 × 900 | The zoom control's `−` and then Fit on a turn of each shape Mid is for: every node a chip of its tile and its word, a fan of three side by side, the wait on the edge into the run the glyph alone, six reads one `Read` chip, the run that failed with its `err` edge, the whole turn in the middle of the view and the control saying `Mid` |
-| Trace, Far | `app-trace-far-dark.png`, `app-trace-far-light.png` | 1440 × 900 | The keys `-` twice on a session of a saved turn, two that ended and one that runs: the quiet row, then each turn a block of four lanes, the saved one a mark and one bar, a request's two tones, a failed run's bar in `err`, the running run's in `accent`, and the third turn chosen with a click, its border `accent` (the click opened the turn's facts in the pane, and `esc` closed it again) |
+| Trace, Far | `app-trace-far-dark.png`, `app-trace-far-light.png` | 1440 × 940 | The keys `-` twice on a session of a saved turn, two that ended and one that runs: the quiet row, then each turn a block of four lanes, the saved one a mark and one bar, a request's two tones, a failed run's bar in `err`, the running run's in `accent`, and the third turn chosen with a click, its border `accent` (the click opened the turn's facts in the pane, and `esc` closed it again) |
 | Trace, Follow | `app-trace-follow-dark.png`, `app-trace-follow-light.png` | 1440 × 900 | A turn that runs with the plane moved up to the session's top, away from the newest node: the `Follow` chip at the plane's foot, and the timeline at the top with its window over the saved turn's foot and the second turn, whose name is in `text`, and the fourth's name, running, in `accent` |
 | Trace, Mid large | `app-trace-mid-large-dark.png`, `app-trace-mid-large-light.png` | 1440 × 900 | The Mid board at the largest text size (17 px): every chip 34 px high, its tile and its word whole in its nine letters of width, the fan, the wait's glyph and the fold as at the default size |
 | Trace, call | `app-trace-call-dark.png`, `app-trace-call-light.png` | 1440 × 900 | The fan's run chosen with a click at full width: the pane beside the plane on its step, the run whole in the narrowed plane, and over the step its Details, `Done`, when it started by the clock, `40ms`, `Waited on you 3.1s, allowed` in `warn` and `Request 1` (§14) |
@@ -3551,21 +3612,23 @@ How the transcript differs from the first design, and what it adds:
 - **Reasoning** (§9.5). `◇ Thought for 3s ▸`; a click reads all of it in the
   pane's Steps tab (§14); live, `◇ Thinking…` and the
   last three rows.
-- **Live area.** Under the list while a turn runs: the ring, the word for what
+- **Live area.** Under the list while a turn runs: the critter (§4, 44 px, in the
+  scene of the phase, §5), the word for what
   the turn does (`agent::turn::Phase`) with the light crossing it, the time in
-  whole seconds and the tokens, and Stop. The light starts at the first
+  whole seconds and the tokens. It has no Stop of its own: the composer's send
+  button is a square Stop while a turn runs (§9.1), and `esc` stops too. The light starts at the first
   letter each time the word changes and stops while a question waits. Messages
   queued behind the turn are rows under it with edit (the text goes back to
   the composer, ahead of what is typed) and remove. `Workspace::queue_message`
   holds one, and the composer sends the queue when the turn ends.
-- **Nothing animates on a frame callback, but the running line and the
-  neurons.** The ring, the light and the clocks move with one 80 ms tick of
+- **Nothing animates on a frame callback, but the running line, the critter and
+  the neurons.** The ring, the light and the clocks move with one 80 ms tick of
   the window (as the TUI's), which runs only while a turn does: a library
   animation asks for a frame at the display's rate and draws the whole window
-  each time. Two things ask for frames continuously, each a cached view of its
+  each time. Three things ask for frames continuously, each a cached view of its
   own that draws nothing of the session: the running line's band (§5, §7)
-  while a turn runs, and the neurons under an empty session (§9.16), on their
-  own 33 ms timer.
+  and the critter on the live line (§5, `views::live_mark`) while a turn runs,
+  and the neurons under an empty session (§9.16), on their own 33 ms timer.
 - **gpui-kit 0.7.3** (#495). gpui-kit, gpui-pre and gpui-component-macros are
   pinned exactly (`=0.7.3`, `=0.3.9`, `=0.7.3`). Moving from 0.6.1 changed what
   some of the references draw (Help and Settings are unchanged);
@@ -3657,7 +3720,7 @@ only places and draws them (`views/trace/`).
   session's (each session in the window has its own, and a new one starts on
   the chat), and a cleared conversation goes back to the chat. The live area
   stays under the plane exactly as under the transcript, the question card,
-  the live line with Stop and the queued messages, and the composer under it,
+  the live line and the queued messages, and the composer under it,
   so a turn is sent, watched and answered from the plane. An empty session
   shows its welcome on either view; where the pane takes the centre column's
   place (under 1280 px, or expanded) it does so on either view too.
