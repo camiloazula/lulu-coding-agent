@@ -22,8 +22,8 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     canvas, div, px, AnyElement, Context, InteractiveElement as _, IntoElement as _, MouseButton,
-    MouseDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _,
+    MouseDownEvent, MouseMoveEvent, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
 use super::geometry::{self, Metrics, Pan, Plane, Zoom};
@@ -54,6 +54,9 @@ pub const LEAST_W: f32 = 28.;
 pub const WINDOW_LEAST: f32 = 6.;
 /// Under this width a turn's name is its number alone.
 const NAME_LEAST: f32 = 64.;
+/// How far the ring around the node chosen stands out from its bars: its
+/// 2 px border and 1 px clear of them.
+const RING_OUT: f32 = 3.;
 
 /// The strip is whole from this many turns; under it, it is a ghost.
 pub const LEAST_TURNS: usize = 2;
@@ -277,16 +280,182 @@ pub fn pan_for(map: &Map, x: f32, pan: Pan, m: &Metrics) -> Pan {
     }
 }
 
+/// How far a press on the track goes before it marks a span: less is a
+/// click.
+pub const MARK_SLOP: f32 = 3.;
+
+/// A place along the strip by time: a turn, and how far through its clock.
+/// Kept as time, not pixels, so a span marked stays on the same moments as
+/// the strip is drawn at another width.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub struct Point {
+    pub turn: usize,
+    pub share: f32,
+}
+
+/// Where `x` along the track is in time: in a turn's block, that far through
+/// it; in the gap after a turn, its end; before the first, its start; past
+/// the last, its end.
+#[must_use]
+pub fn point_at(blocks: &[Block], x: f32) -> Option<Point> {
+    let last = blocks.len().checked_sub(1)?;
+    let at = blocks.partition_point(|block| block.x + block.w < x);
+    let Some(block) = blocks.get(at) else {
+        return Some(Point {
+            turn: last,
+            share: 1.,
+        });
+    };
+    if x < block.x {
+        return Some(match at.checked_sub(1) {
+            Some(before) => Point {
+                turn: before,
+                share: 1.,
+            },
+            None => Point { turn: 0, share: 0. },
+        });
+    }
+    let share = if block.w > 0. {
+        ((x - block.x) / block.w).clamp(0., 1.)
+    } else {
+        0.
+    };
+    Some(Point { turn: at, share })
+}
+
+/// Where `point` is along the track.
+#[must_use]
+pub fn x_of(blocks: &[Block], point: Point) -> f32 {
+    blocks
+        .get(point.turn)
+        .map_or(0., |block| block.at(point.share))
+}
+
+/// A span marked on the strip by a drag along its track, from its earlier
+/// moment to its later.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Range {
+    pub from: Point,
+    pub to: Point,
+    /// The node chosen as it was marked: choosing another one outside it
+    /// clears it.
+    chosen: Option<NodeId>,
+}
+
+impl Range {
+    /// Whether node `id` of turn `turn` ran in the span: one of its bars
+    /// meets it, or, for a node with no bar, its turn does.
+    fn holds(&self, lanes: &[Rc<Lanes>], turn: usize, id: NodeId) -> bool {
+        let Some(read) = lanes.get(turn) else {
+            return false;
+        };
+        let mut bars = read.bars.iter().filter(|bar| bar.node == id).peekable();
+        if bars.peek().is_none() {
+            return (self.from.turn..=self.to.turn).contains(&turn);
+        }
+        bars.any(|bar| {
+            let (from, to) = read.share(bar);
+            Point { turn, share: to } >= self.from && Point { turn, share: from } <= self.to
+        })
+    }
+}
+
+/// What a span holds: how long lulu worked in it, and how long each lane
+/// ([`TRACKS`]) was busy in it, calls side by side counted once.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Totals {
+    pub ms: u64,
+    pub lanes: [u64; 3],
+}
+
+/// The totals of the span from `from` to `to` over the turns' `lanes`. A
+/// saved turn has no clock and adds nothing.
+#[must_use]
+pub fn totals(lanes: &[Rc<Lanes>], from: Point, to: Point) -> Totals {
+    let mut totals = Totals::default();
+    for turn in from.turn..=to.turn {
+        let Some(read) = lanes.get(turn) else {
+            break;
+        };
+        if read.saved || read.span_ms == 0 {
+            continue;
+        }
+        let begin = if turn == from.turn { from.share } else { 0. };
+        let end = if turn == to.turn { to.share } else { 1. };
+        if end <= begin {
+            continue;
+        }
+        let ms = |share: f32| (f64::from(share) * read.span_ms as f64).round() as u64;
+        let (a, b) = (ms(begin), ms(end));
+        totals.ms += b - a;
+        for (lane, track) in TRACKS.iter().enumerate() {
+            let mut spans: Vec<(u64, u64)> = read
+                .bars
+                .iter()
+                .filter(|bar| bar.track == *track)
+                .map(|bar| (bar.began_ms.max(a), bar.ended_ms().min(b)))
+                .filter(|(began, ended)| ended > began)
+                .collect();
+            spans.sort_unstable();
+            let mut reach = 0;
+            for (began, ended) in spans {
+                let began = began.max(reach);
+                if ended > began {
+                    totals.lanes[lane] += ended - began;
+                    reach = ended;
+                }
+            }
+        }
+    }
+    totals
+}
+
+/// The totals in words: `41s · Model 30s · Tools 9.0s · Waiting 2.2s`, a
+/// lane that was not busy left out.
+#[must_use]
+pub fn summary(totals: Totals) -> String {
+    if totals.ms == 0 {
+        return "No clock".to_string();
+    }
+    let mut words = vec![agent::present::duration(totals.ms)];
+    for (track, ms) in TRACKS.iter().zip(totals.lanes) {
+        if ms > 0 {
+            words.push(format!(
+                "{} {}",
+                track.words(),
+                agent::present::duration(ms)
+            ));
+        }
+    }
+    words.join(agent::present::FACT_SEPARATOR)
+}
+
+/// What a press on the strip holds until it is let go: where along the track
+/// it was pressed, on a bar's node or on the ground, and, pressed inside the
+/// window where the plane can pan, how far from the window's left. Let go
+/// within [`MARK_SLOP`] of where it was pressed it is a click; dragged, it
+/// pans the plane when it began in the window, else it marks a span.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Hold {
+    from: f32,
+    on: Option<NodeId>,
+    window: Option<f32>,
+    moved: bool,
+}
+
 /// The strip's state, the session's: its turns' lanes as last read, where its
-/// track was drawn in the window, and a drag of its window.
+/// track was drawn in the window, a press held on it, the span marked and
+/// where the pointer is over it.
 #[derive(Default)]
 pub struct Strip {
     /// Each turn's lanes, read again only for a turn that changed.
     lanes: Vec<(Rc<TraceTurn>, Rc<Lanes>)>,
     /// The track's left in the window and its width, as last drawn.
     track: Rc<Cell<Option<(f32, f32)>>>,
-    /// A drag of the window: how far from its left it was pressed.
-    hold: Option<f32>,
+    hold: Option<Hold>,
+    range: Option<Range>,
+    /// Where the pointer is along the track, while it is over it.
+    hover: Option<f32>,
 }
 
 impl Strip {
@@ -304,15 +473,21 @@ impl Strip {
         self.lanes.iter().map(|(_, lanes)| lanes.clone()).collect()
     }
 
-    /// Whether the window is held by a drag.
+    /// Whether a press on the strip is held.
     #[must_use]
     pub const fn is_held(&self) -> bool {
         self.hold.is_some()
     }
 
-    /// The drag is over.
-    pub fn let_go(&mut self) {
-        self.hold = None;
+    /// The span marked, if any.
+    #[must_use]
+    pub const fn range(&self) -> Option<Range> {
+        self.range
+    }
+
+    /// The span marked is cleared; the plane stays where it is.
+    pub fn unmark(&mut self) {
+        self.range = None;
     }
 }
 
@@ -345,10 +520,13 @@ fn lay(ws: &mut Workspace, track_w: f32) -> Option<Laid> {
 }
 
 impl Workspace {
-    /// A press on the strip's track at `x` (window pixels): on the window, a
-    /// drag of it begins; elsewhere the plane goes there (the window centred
-    /// on it) and the drag goes on from the window's middle.
-    fn press_strip(&mut self, x: f32, cx: &mut Context<Self>) {
+    /// A press on the strip's track at `x` (window pixels), on the node `on`
+    /// of a bar or on the ground. What it is waits for the pointer: let go
+    /// where it was pressed, a click (on a bar it chooses the node; on the
+    /// ground outside the window it takes the plane there); dragged inside
+    /// the window, where the plane can pan, it pans it; dragged anywhere
+    /// else, it marks a span.
+    fn press_strip(&mut self, x: f32, on: Option<NodeId>) {
         let Some((left, track_w)) = self.trace.strip.track.get() else {
             return;
         };
@@ -357,27 +535,95 @@ impl Workspace {
         };
         let x = x - left;
         let window = laid.window;
-        let offset = if (window.x..=window.x + window.w).contains(&x) {
-            x - window.x
-        } else {
-            let offset = window.w / 2.;
-            self.strip_to(&laid.map, x - offset, cx);
-            offset
-        };
-        self.trace.strip.hold = Some(offset);
+        let pans = window.w < track_w - 0.5;
+        let in_window = (window.x..=window.x + window.w).contains(&x);
+        self.trace.strip.hold = Some(Hold {
+            from: x,
+            on,
+            window: (pans && in_window).then_some(x - window.x),
+            moved: false,
+        });
     }
 
-    /// The pointer moved to `x` (window pixels) with the window held.
+    /// The pointer moved to `x` (window pixels) with a press on the strip
+    /// held: past [`MARK_SLOP`], the window goes with it, or the span from
+    /// where it was pressed to here is marked.
     pub(super) fn drag_strip(&mut self, x: f32, cx: &mut Context<Self>) {
-        let (Some(offset), Some((left, track_w))) =
+        let (Some(hold), Some((left, track_w))) =
             (self.trace.strip.hold, self.trace.strip.track.get())
+        else {
+            return;
+        };
+        let x = x - left;
+        if !hold.moved && (x - hold.from).abs() <= MARK_SLOP {
+            return;
+        }
+        self.trace.strip.hold = Some(Hold {
+            moved: true,
+            ..hold
+        });
+        let Some(laid) = lay(self, track_w) else {
+            return;
+        };
+        if let Some(offset) = hold.window {
+            self.strip_to(&laid.map, x - offset, cx);
+            return;
+        }
+        let (a, b) = (hold.from.min(x).max(0.), hold.from.max(x).min(track_w));
+        let (Some(start), Some(end)) = (point_at(&laid.blocks, a), point_at(&laid.blocks, b))
+        else {
+            return;
+        };
+        self.trace.strip.range = Some(Range {
+            from: start,
+            to: end,
+            chosen: self.trace.chosen,
+        });
+        self.trace.hide_caption();
+        cx.notify();
+    }
+
+    /// The press on the strip is let go: a click on a bar chooses its node
+    /// as a press on its card does; a click on the ground outside the window
+    /// clears the span marked and takes the plane there, the window centred
+    /// on it; a span dragged out is brought into view.
+    pub(super) fn release_strip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(hold) = self.trace.strip.hold.take() else {
+            return;
+        };
+        match (hold.moved, hold.on, hold.window) {
+            (false, Some(id), _) => self.press_node(id, 1, window, cx),
+            (false, None, None) => {
+                self.trace.strip.range = None;
+                if let Some((_, track_w)) = self.trace.strip.track.get() {
+                    if let Some(laid) = lay(self, track_w) {
+                        self.strip_to(&laid.map, hold.from - laid.window.w / 2., cx);
+                    }
+                }
+                cx.notify();
+            }
+            (true, _, None) => self.show_range(cx),
+            (false, None, Some(_)) | (true, _, Some(_)) => {}
+        }
+    }
+
+    /// Bring the span marked into view, at the nearest step of zoom it fits.
+    fn show_range(&mut self, cx: &mut Context<Self>) {
+        let (Some(range), Some((_, track_w))) =
+            (self.trace.strip.range, self.trace.strip.track.get())
         else {
             return;
         };
         let Some(laid) = lay(self, track_w) else {
             return;
         };
-        self.strip_to(&laid.map, x - left - offset, cx);
+        let (from, to) = (x_of(&laid.blocks, range.from), x_of(&laid.blocks, range.to));
+        let size = crate::theme::tokens(cx).size;
+        self.trace.show_span(size, |plane| {
+            let map = Map::of(plane, &laid.lanes, &laid.blocks);
+            (map.y_at(from), map.y_at(to))
+        });
+        cx.notify();
     }
 
     /// The plane moved so that the window's left is at `x` along the track:
@@ -446,6 +692,15 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
         .map(|at| plane.frames[at].turn);
     let chosen = ws.trace.chosen;
     let stop = ws.trace.stop;
+    // A node chosen since the span was marked, and outside it, clears it.
+    if let (Some(range), Some(id), Some(turn)) = (ws.trace.strip.range, chosen, ws.trace.chosen_in)
+    {
+        if range.chosen != Some(id) && !range.holds(&laid.lanes, turn, id) {
+            ws.trace.strip.range = None;
+        }
+    }
+    let range = ws.trace.strip.range;
+    let hover = ws.trace.strip.hover;
     let hits: HashSet<NodeId> = ws
         .trace
         .find
@@ -503,6 +758,8 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
     let mut grounds: Vec<AnyElement> = Vec::new();
     let mut bars: Vec<AnyElement> = Vec::new();
     let mut marks: Vec<AnyElement> = Vec::new();
+    // The node chosen's extent on each lane it has bars on: one ring each.
+    let mut picked_at: Vec<(Track, f32, f32)> = Vec::new();
     // No turn yet: the lanes alone, across the track.
     if laid.blocks.is_empty() {
         for track in TRACKS {
@@ -567,6 +824,16 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
                 let id = bar.node;
                 let caption_turn = turn.clone();
                 let mark = matches!(bar.tone, Tone::Nudge | Tone::Machinery);
+                if picked {
+                    let drawn_w = if mark { BAR_FLOOR } else { w };
+                    match picked_at.iter_mut().find(|(on, ..)| *on == track) {
+                        Some(extent) => {
+                            extent.1 = extent.1.min(x);
+                            extent.2 = extent.2.max(x + drawn_w);
+                        }
+                        None => picked_at.push((track, x, x + drawn_w)),
+                    }
+                }
                 bars.push(
                     div()
                         .id(SharedString::from(format!(
@@ -582,7 +849,6 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
                         .rounded(px(BAR_FLOOR))
                         .bg(tone(bar.tone, &t))
                         .cursor_pointer()
-                        .when(picked, |bar| bar.border_1().border_color(t.text))
                         .tooltip(move |window, cx| {
                             let words = caption_turn
                                 .node(id)
@@ -603,11 +869,14 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
                                 .unwrap_or_default();
                             Tooltip::new(words).build(window, cx)
                         })
+                        // Chosen when let go where it was pressed; dragged,
+                        // it marks a span like the ground does.
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(move |ws, _: &MouseDownEvent, window, cx| {
+                            cx.listener(move |ws, event: &MouseDownEvent, window, cx| {
                                 cx.stop_propagation();
-                                ws.press_node(id, 1, window, cx);
+                                ws.trace_takes_keys(window, cx);
+                                ws.press_strip(event.position.x.as_f32(), Some(id));
                             }),
                         )
                         .into_any_element(),
@@ -628,6 +897,56 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
         }
     }
 
+    // The node chosen: a ring around its bars on each lane, 1 px clear of
+    // them, so it is found at a glance on a long session.
+    let rings = picked_at.into_iter().map(|(track, from, to)| {
+        div()
+            .id((
+                "timeline-chosen",
+                TRACKS.iter().position(|each| *each == track).unwrap_or(0),
+            ))
+            .test_support()
+            .absolute()
+            .top(px(lane_top(track) - RING_OUT))
+            .left(px(from - RING_OUT))
+            .w(px(to - from + 2. * RING_OUT))
+            .h(px(LANE_H + 2. * RING_OUT))
+            .border_2()
+            .border_color(t.text)
+            .rounded(px(BAR_FLOOR + RING_OUT))
+    });
+    // The span marked: a band in `accent` over the lanes, edged at its two
+    // ends, and its totals over it in the row of names.
+    let marked = range.map(|range| {
+        let (from, to) = (x_of(&laid.blocks, range.from), x_of(&laid.blocks, range.to));
+        (range, from, (to - from).max(2.))
+    });
+    let band = marked.map(|(_, from, w)| {
+        div()
+            .id("timeline-range")
+            .test_support()
+            .aria_label("Span marked")
+            .absolute()
+            .top(px(-3.))
+            .h(px(track_h + 6.))
+            .left(px(from))
+            .w(px(w))
+            .bg(t.accent_soft)
+            .border_l_2()
+            .border_r_2()
+            .border_color(t.accent)
+    });
+    let line = hover.filter(|_| !ghost).map(|x| {
+        div()
+            .id("timeline-hover")
+            .test_support()
+            .absolute()
+            .top(px(-3.))
+            .h(px(track_h + 6.))
+            .left(px(x.round()))
+            .w(px(1.))
+            .bg(t.muted)
+    });
     let window = laid.window;
     let measured = ws.trace.strip.track.clone();
     let track = div()
@@ -642,9 +961,26 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
             MouseButton::Left,
             cx.listener(|ws, event: &MouseDownEvent, window, cx| {
                 ws.trace_takes_keys(window, cx);
-                ws.press_strip(event.position.x.as_f32(), cx);
+                ws.press_strip(event.position.x.as_f32(), None);
             }),
         )
+        // A line across the lanes where the pointer is, so a call lines up
+        // with the request above it.
+        .on_mouse_move(cx.listener(|ws, event: &MouseMoveEvent, _, cx| {
+            let Some((left, _)) = ws.trace.strip.track.get() else {
+                return;
+            };
+            let x = event.position.x.as_f32() - left;
+            if ws.trace.strip.hover.is_none_or(|at| (at - x).abs() >= 1.) {
+                ws.trace.strip.hover = Some(x);
+                cx.notify();
+            }
+        }))
+        .on_hover(cx.listener(|ws, over: &bool, _, cx| {
+            if !*over && ws.trace.strip.hover.take().is_some() {
+                cx.notify();
+            }
+        }))
         .child(
             canvas(
                 move |bounds, window, _| {
@@ -678,12 +1014,56 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
                     .cursor_grab(),
             )
         })
+        .children(band)
         .children(bars)
         .children(marks)
+        .children(rings)
+        .children(line)
         .on_mouse_up_out(
             MouseButton::Left,
-            cx.listener(|ws, _, _, _| ws.trace.strip.let_go()),
+            cx.listener(|ws, _, window, cx| ws.release_strip(window, cx)),
         );
+    // The span's totals over it, in the row of names: from its left, or to
+    // its right when it lies in the right half, so they stay on the strip;
+    // `×` clears it.
+    let totals_label = marked.map(|(range, from, w)| {
+        let words = summary(totals(&laid.lanes, range.from, range.to));
+        let right_half = from + w / 2. > track_w / 2.;
+        h_flex()
+            .id("timeline-range-totals")
+            .test_support()
+            .aria_label(SharedString::from(words.clone()))
+            .absolute()
+            .top_0()
+            .when(right_half, |label| {
+                label.right(px((track_w - from - w).max(0.)))
+            })
+            .when(!right_half, |label| label.left(px(from)))
+            .gap(px(space::XS))
+            .px(px(space::XS))
+            .bg(t.bg)
+            .text_color(t.text)
+            .whitespace_nowrap()
+            .child(SharedString::from(words))
+            .child(
+                div()
+                    .id("timeline-range-clear")
+                    .test_support()
+                    .aria_label("Clear span")
+                    .cursor_pointer()
+                    .text_color(t.muted)
+                    .hover(|clear| clear.text_color(t.text))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|ws, _: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            ws.trace.strip.unmark();
+                            cx.notify();
+                        }),
+                    )
+                    .child("×"),
+            )
+    });
 
     let labels = v_flex()
         .flex_none()
@@ -727,7 +1107,8 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
                             .flex_1()
                             .min_w_0()
                             .h(px(names_h))
-                            .children(names),
+                            .children(names)
+                            .children(totals_label),
                     ),
             )
             .child(
@@ -796,6 +1177,138 @@ mod tests {
         assert_eq!(map.y_at(150.), 190.);
         assert_eq!(map.y_at(50.), 100.);
         assert_eq!(Map::default().x_at(10.), 0.);
+    }
+
+    /// A place on the track is read as time and back: inside a block, that
+    /// far through its turn; in a gap, the end of the turn before; before
+    /// the first, its start; past the last, its end.
+    #[test]
+    fn a_place_on_the_track_is_a_moment() {
+        let laid = [Block { x: 0., w: 100. }, Block { x: 106., w: 50. }];
+        let at = |x| point_at(&laid, x).unwrap();
+        assert_eq!(
+            at(25.),
+            Point {
+                turn: 0,
+                share: 0.25
+            }
+        );
+        assert_eq!(at(103.), Point { turn: 0, share: 1. }, "the gap");
+        assert_eq!(
+            at(131.),
+            Point {
+                turn: 1,
+                share: 0.5
+            }
+        );
+        assert_eq!(at(-4.), Point { turn: 0, share: 0. });
+        assert_eq!(at(400.), Point { turn: 1, share: 1. });
+        assert_eq!(x_of(&laid, at(131.)), 131.);
+        assert_eq!(point_at(&[], 10.), None);
+    }
+
+    fn bar(track: Track, node: u64, began_ms: u64, took_ms: u64) -> agent::turn::trace::Bar {
+        agent::turn::trace::Bar {
+            track,
+            node: NodeId(node),
+            began_ms,
+            took_ms,
+            tone: Tone::Writing,
+        }
+    }
+
+    /// A span's totals: the time it covers across turns, each lane's busy
+    /// time inside it, calls side by side counted once, a saved turn none.
+    #[test]
+    fn a_span_counts_its_time_and_each_lane_once() {
+        let first = Rc::new(Lanes {
+            span_ms: 10_000,
+            bars: vec![
+                bar(Track::Model, 1, 0, 4_000),
+                // Two calls side by side: 5 s to 9 s, counted once.
+                bar(Track::Tools, 2, 5_000, 3_000),
+                bar(Track::Tools, 3, 6_000, 3_000),
+            ],
+            saved: false,
+        });
+        let saved = Rc::new(Lanes {
+            span_ms: 0,
+            bars: vec![bar(Track::Model, 4, 0, 0)],
+            saved: true,
+        });
+        let last = Rc::new(Lanes {
+            span_ms: 4_000,
+            bars: vec![
+                bar(Track::Waiting, 5, 0, 1_000),
+                bar(Track::Model, 6, 1_000, 3_000),
+            ],
+            saved: false,
+        });
+        let lanes = [first, saved, last];
+        // From 2 s into the first turn to halfway through the last.
+        let got = totals(
+            &lanes,
+            Point {
+                turn: 0,
+                share: 0.2,
+            },
+            Point {
+                turn: 2,
+                share: 0.5,
+            },
+        );
+        assert_eq!(got.ms, 8_000 + 2_000);
+        assert_eq!(got.lanes, [2_000 + 1_000, 4_000, 1_000]);
+        let d = agent::present::duration;
+        assert_eq!(
+            summary(got),
+            [
+                d(10_000),
+                format!("Model {}", d(3_000)),
+                format!("Tools {}", d(4_000)),
+                format!("Waiting {}", d(1_000)),
+            ]
+            .join(agent::present::FACT_SEPARATOR)
+        );
+        // A span over the saved turn alone has no clock.
+        let none = totals(
+            &lanes,
+            Point { turn: 1, share: 0. },
+            Point { turn: 1, share: 1. },
+        );
+        assert_eq!(summary(none), "No clock");
+    }
+
+    /// A node is in a span when one of its bars meets it; a node with no
+    /// bar, when its turn does.
+    #[test]
+    fn a_span_holds_the_nodes_that_ran_in_it() {
+        let lanes = [Rc::new(Lanes {
+            span_ms: 10_000,
+            bars: vec![
+                bar(Track::Model, 1, 0, 2_000),
+                bar(Track::Tools, 2, 6_000, 1_000),
+            ],
+            saved: false,
+        })];
+        let range = Range {
+            from: Point {
+                turn: 0,
+                share: 0.5,
+            },
+            to: Point {
+                turn: 0,
+                share: 0.8,
+            },
+            chosen: None,
+        };
+        assert!(range.holds(&lanes, 0, NodeId(2)), "the call ran in it");
+        assert!(
+            !range.holds(&lanes, 0, NodeId(1)),
+            "the request ended before"
+        );
+        assert!(range.holds(&lanes, 0, NodeId(9)), "no bar: its turn");
+        assert!(!range.holds(&lanes, 3, NodeId(9)), "another turn");
     }
 
     /// A pan read as a window and the window read back as a pan is the same

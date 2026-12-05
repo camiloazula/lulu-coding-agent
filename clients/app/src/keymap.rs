@@ -630,7 +630,7 @@ pub const BINDINGS: &[Binding] = &[
         Trace,
         "esc",
         "Back one level",
-        "Closes the pane, then clears the choice, then as in the composer (deny, stop the turn), then back to the chat",
+        "Clears the span marked on the timeline, then closes the pane, then clears the choice, then as in the composer (deny, stop the turn), then back to the chat",
     ),
     Binding::new(Palette, "↑ ↓", "Move", ""),
     Binding::new(Palette, "enter", "Run, open or load", ""),
