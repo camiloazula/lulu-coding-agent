@@ -443,7 +443,7 @@ file no longer matches.
 | pico-args | 0.5.0 | MIT |
 | pin-project | 1.1.13 | Apache-2.0 OR MIT |
 | pin-project-internal | 1.1.13 | Apache-2.0 OR MIT |
-| pin-project-lite | 0.2.17 | Apache-2.0 OR MIT |
+| pin-project-lite | 0.2.19 | Apache-2.0 OR MIT |
 | piper | 0.2.5 | MIT OR Apache-2.0 |
 | png | 0.17.16 | MIT OR Apache-2.0 |
 | png | 0.18.1 | MIT OR Apache-2.0 |
@@ -11960,7 +11960,7 @@ Used by:
 - parking 2.2.1
 - paste 1.0.15
 - pin-project-internal 1.1.13
-- pin-project-lite 0.2.17
+- pin-project-lite 0.2.19
 - pin-project 1.1.13
 - piper 0.2.5
 - polling 3.11.0
