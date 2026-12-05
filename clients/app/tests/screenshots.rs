@@ -946,6 +946,7 @@ mod macos {
             }
             welcome::the_setup_row_tells_where_the_session_is(context());
             welcome::the_menus_open_fully_with_the_composer_in_the_middle(context());
+            welcome::the_welcome_stays_beside_the_pane(context());
             welcome::choosing_another_workspace_moves_the_empty_session(context());
             welcome::ticking_new_worktree_moves_the_session_into_one_and_back(context());
             welcome::outside_a_repository_the_box_is_disabled(context());
@@ -1056,6 +1057,7 @@ mod macos {
         neurons::a_held_clock_holds_the_neurons_still(context());
         welcome::the_setup_row_tells_where_the_session_is(context());
         welcome::the_menus_open_fully_with_the_composer_in_the_middle(context());
+        welcome::the_welcome_stays_beside_the_pane(context());
         welcome::choosing_another_workspace_moves_the_empty_session(context());
         welcome::ticking_new_worktree_moves_the_session_into_one_and_back(context());
         welcome::outside_a_repository_the_box_is_disabled(context());
