@@ -617,9 +617,9 @@ switch session, `⇧⌘O` the review pane, `⌘⏎` commit from the Changes tab,
 keyboard, `=` and `-` step the zoom and `0` fits the turn, plain keys, since
 `⌘=`, `⌘−` and `⌘0` are the text size; `↑↓` and `←→` move the choice,
 which the pane shows at once when it is open beside the plane,
-`enter` opens it in the pane, `/` searches the nodes, and `esc` closes the
-pane, then clears the choice, then walks the composer's ladder, then goes
-back to the chat),
+`enter` opens it in the pane, `/` searches the nodes, and `esc` clears a
+span marked on the timeline, then closes the pane, then clears the
+choice, then walks the composer's ladder, then goes back to the chat),
 `⌘U` add files or photos to the message (§9.1), `⌘,` settings, `⌘=` larger text, `⌘−` smaller text and `⌘0` the default
 text size (the View menu's three items; they work over Settings too, §10),
 `⇧⌘A` archives the session in front, `⌃⇥` and `⌃⇧⇥` cycle the
@@ -2671,6 +2671,7 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 | Trace, recorded | `app-trace-recorded-dark.png`, `app-trace-recorded-light.png` | 1440 × 1560 | A session an earlier launch saved, opened as the sidebar opens it, on the Trace view: its first turn, saved before the record was kept, a frame of your message and the answer under the quiet row saying `present::UNRECORDED`, over it alone; its second drawn whole from its record as it ran, the Shed board's turn with its `Shed 2 old t…` chip aside its request's row (§13, §16) |
 | Chat, recorded | `app-chat-recorded-dark.png`, `app-chat-recorded-light.png` | 1440 × 1000 | The same session in the conversation: the quiet row before the first turn, folded, its fold row leaving empty the place of the steps and the time; the recorded turn, the last, open on its two `Run` step rows with their times, its answer and its footer, as a turn this launch ran is (§13, §15) |
 | Trace, timeline | `app-trace-timeline-dark.png`, `app-trace-timeline-light.png` | 1440 × 900 | Five turns on the plane (two done, one failed, one done, one running) and no turn rail: the timeline across the top, its three lanes named at the left, each turn a block as wide as its share of the time (the third, short, its number alone), the second turn's failed run a bar in `err`, the running fifth's call in `accent` and its name in `accent`, and the window over the fifth turn, where the plane opens (§16) |
+| Trace, span | `app-trace-span-dark.png`, `app-trace-span-light.png` | 1440 × 900 | The same session with the first three turns marked as a span on the timeline: the band in `accent_soft` edged in `accent`, its totals and `×` over it in the row of names, the plane brought to Far with the span in view and the window on it, the second turn's first model call chosen (its ring on the timeline, the pane open beside the plane), and the pointer's line over the fifth turn (§16) |
 | Turn rail, caption | `app-rail-caption-dark.png`, `app-rail-caption-light.png` | 1440 × 900 | The same session on the conversation with the pointer on the third tick: the rail's ground on `surface` in a `line` border, every tick grown, and to its left the caption level with the tick, `Turn 3 · 1.2s` in `muted` and `failed` in `err` over your message cut with `…` (§7) |
 | Turn rail, Chat | `app-rail-chat-dark.png`, `app-rail-chat-light.png` | 1440 × 900 | The same session on the conversation: the rail in the same place, left of the list's scrollbar, every turn on screen, the last current (§7, §15) |
 | Turn rail, long | `app-rail-long-dark.png`, `app-rail-long-light.png` | 1440 × 900 | A hundred and forty short turns on the conversation after a press went to the seventy-first, its first row at the list's top: a window of forty-one ticks at their 6 px floor round it, the current one in the window's middle, both ends fading over three ticks, the turns on screen under it in `muted` (§7) |
@@ -3801,8 +3802,9 @@ only places and draws them (`views/trace/`).
   (`running` for its time while it runs, a saved turn's number alone), its
   number alone under 64 px; the turn at the middle of the plane's view is in
   `text`, a running one in `accent`, the rest `muted`. A search hit is a 2 px
-  `warn` tick over its bar, and the node chosen's bars have a 1 px `text`
-  border.
+  `warn` tick over its bar, and the node chosen has a ring around its bars on
+  each lane it has bars on: a 2 px `text` border 1 px clear of them, round as
+  they are, so it is found at a glance on a long session.
   - **The window** marks the part of the plane in view, from its top under
     the controls to its foot: a 1 px `text` border, 4 px round, on `raised`,
     3 px over and under the lanes, never narrower than 6 px. The plane and
@@ -3812,17 +3814,40 @@ only places and draws them (`views/trace/`).
     to the last to end; between two of those points each is read from the
     other along the line through them. At Far, where no card is drawn, the
     frames alone join them.
-  - **The pointer.** A drag of the window pans the plane down the session and
-    stops following, and goes on over the plane while it is held; a press on
-    the track away from the window takes the plane there (the window centred
-    on it) and the drag goes on from the window's middle; both give the plane
-    the keyboard. A press on a bar chooses its node as a click on its card
-    does (the pane opens on it beside the plane, and the plane brings it into
-    view). A press on a turn's name brings its frame's top under the
-    controls, stops following and leaves the keyboard where it was. The
-    pointer resting on a bar shows a tooltip, the node's caption in words
-    (`Run · cargo test -p lulu`, then its facts), the plane's caption being
-    for a node in view.
+  - **The pointer.** A press on the track waits for the pointer and gives
+    the plane the keyboard; let go where it was pressed (within 3 px) it is a
+    click. Dragged from inside the window (bars under it included) it pans
+    the plane down the session, stops following, and goes on over the plane
+    while it is held; dragged from anywhere else, or anywhere when the whole
+    session is in view and the window cannot pan, it marks a span. A click on
+    a bar chooses its node as a click on its card does (the pane opens on it
+    beside the plane, and the plane brings it into view); a click on the
+    ground outside the window clears the span marked and takes the plane
+    there, the window centred on it. A press on a turn's name brings its
+    frame's top under the controls, stops following and leaves the
+    keyboard where it was. The pointer resting on a bar shows a tooltip,
+    the node's caption in words (`Run · cargo test -p lulu`, then its facts), the plane's caption being
+    for a node in view; anywhere over the track a 1 px `muted` line stands
+    across the lanes where it is, so a call lines up with the request above
+    it.
+  - **A span** (`timeline::Range`) is marked by a drag along the track,
+    from where it was pressed to where it is let go, and kept as moments
+    (a turn and how far through its clock), so it stays on the same time at
+    any width. It is a band in `accent_soft` over the lanes, as tall as the
+    window, edged in 2 px of `accent` at its two ends, and its totals stand
+    over it in the row of the turns' names, on `bg`, from its left (to its
+    right when it lies in the right half): how long lulu worked in it, then
+    each lane busy in it (`41s · Model 30s · Tools 9.0s · Waiting 2.2s`, calls
+    side by side counted once, a lane not busy left out, `No clock` over
+    saved turns alone), then a `×` in `muted` that clears it. Let go, the
+    plane brings the span into view at the nearest step of zoom it fits at
+    (Near, then Mid, then Far, which takes it whatever its size), in the
+    middle of the view, or its top under the controls where it is taller, and
+    stops following; the window then lies on the span. The rows outside it
+    are not dimmed: the plane stays whole. It goes with `esc` (before the
+    pane, the choice and the rest of the plane's ladder, `agent::ladder`'s
+    `CanvasRung::Unmark`), its `×`, a click on the track's ground, or a node
+    chosen outside it after it was marked; the plane stays where it is.
 - **The layout** is the reducer's cells: a row for each step in time (the
   card's height and 48 px for the edge to curve through), the spine down the
   middle for your message, each request and the end, a reply's calls in the

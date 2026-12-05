@@ -43,7 +43,7 @@ use image::RgbaImage;
 /// page, the end's page, the caption on a request, on a call and on a
 /// chip at Mid, a request walked to with next, a thought's stop, and the
 /// facts block in a 320 px pane at the largest text size, the first Prompt
-/// node's page, a later one's Diff and its Tools, the timeline (`app-trace-timeline`), the turn rail's three (`app-rail-caption`, `-chat`,
+/// node's page, a later one's Diff and its Tools, the timeline (`app-trace-timeline`) and a span marked on it (`app-trace-span`), the turn rail's three (`app-rail-caption`, `-chat`,
 /// `-long`, §7): five turns on the plane, the same under the pointer with a
 /// caption, on the conversation, and a long session's window of ticks, and
 /// the running line's three
@@ -52,7 +52,7 @@ use image::RgbaImage;
 /// Settings › Skills at its Folders (`app-skills`, `app-skills-crowded`, §10):
 /// folders on and off, two the user added, and the same in a crowd of long
 /// paths.
-pub(crate) const BOARDS: [&str; 86] = [
+pub(crate) const BOARDS: [&str; 87] = [
     "app-empty",
     "app-workspace-menu",
     "app-working",
@@ -133,6 +133,7 @@ pub(crate) const BOARDS: [&str; 86] = [
     "app-trace-recorded",
     "app-chat-recorded",
     "app-trace-timeline",
+    "app-trace-span",
     "app-rail-caption",
     "app-rail-chat",
     "app-rail-long",

@@ -599,6 +599,7 @@ mod macos {
         rail::hover_shows_the_caption_and_leaving_hides_it(context());
         rail::the_ticks_say_how_each_turn_stands(context());
         rail::the_timeline_moves_the_plane(context());
+        rail::the_timeline_marks_a_span(context());
         rail::hover_goes_when_the_rail_is_put_away(context());
     }
 

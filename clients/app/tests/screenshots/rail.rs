@@ -121,6 +121,68 @@ pub(crate) fn timeline_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     );
 }
 
+/// Trace: a span marked on the timeline over the first three turns, the
+/// plane brought to it, its totals over it, the second turn's first request
+/// chosen with its ring, and the pointer's line over the track.
+pub(crate) fn span_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = session(&mut cx, 1440.);
+    view(&mut cx, handle, &ws, View::Trace);
+    let track = bounds_of(&mut cx, handle, "timeline-track");
+    let ends = cx.update(|cx| {
+        let state = ws.read(cx).trace_state();
+        (state.turns().len(), track.size.width.as_f32())
+    });
+    assert_eq!(ends.0, 5);
+    // From the first turn's start to the third turn's end.
+    let third = bounds_of(&mut cx, handle, ("timeline-turn", 2usize));
+    let fourth = bounds_of(&mut cx, handle, ("timeline-turn", 3usize));
+    let y = track.center().y;
+    let (from, to) = (
+        gpui_kit::point(track.left() + px(1.), y),
+        gpui_kit::point(fourth.left() - px(2.), y),
+    );
+    assert!(to.x > third.left(), "{third:?} {fourth:?}");
+    pointer(&mut cx, handle, Pointer::Move(false), from);
+    pointer(&mut cx, handle, Pointer::Down, from);
+    pointer(&mut cx, handle, Pointer::Move(true), to);
+    pointer(&mut cx, handle, Pointer::Up, to);
+    render(&mut cx, handle);
+    let range = cx
+        .update(|cx| ws.read(cx).trace_state().marked())
+        .expect("a span");
+    assert_eq!((range.from.turn, range.to.turn), (0, 2), "{range:?}");
+    let (id, began) = cx.update(|cx| {
+        let turn = ws.read(cx).trace_state().turns()[1].clone();
+        let bar = turn
+            .lanes()
+            .bars
+            .into_iter()
+            .find(|bar| bar.track == agent::turn::trace::Track::Model)
+            .expect("a model bar");
+        (bar.node, bar.began_ms)
+    });
+    click(&mut cx, handle, format!("timeline-bar-{}-{began}", id.0));
+    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().chosen(), Some(id)));
+    assert!(
+        cx.update(|cx| ws.read(cx).trace_state().marked()).is_some(),
+        "a node in the span keeps it"
+    );
+    // The pane opened beside the plane: the track is narrower now.
+    let track = bounds_of(&mut cx, handle, "timeline-track");
+    let over = gpui_kit::point(track.right() - px(120.), y);
+    pointer(&mut cx, handle, Pointer::Move(false), over);
+    assert!(has(&mut cx, handle, "timeline-hover"));
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-span", dark),
+    );
+}
+
 /// The rail under the pointer: its ground, every tick grown, and the
 /// caption of the failed turn beside its tick.
 pub(crate) fn caption_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
@@ -236,6 +298,7 @@ pub(crate) fn long_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 /// The navigators' boards, in `dark` or light.
 pub(crate) fn boards(context: fn() -> HeadlessAppContext, out: &Path, dark: bool) {
     timeline_board(context(), out, dark);
+    span_board(context(), out, dark);
     caption_board(context(), out, dark);
     chat_board(context(), out, dark);
     long_board(context(), out, dark);
@@ -587,6 +650,140 @@ pub(crate) fn the_timeline_moves_the_plane(mut cx: HeadlessAppContext) {
         cx.update(|cx| list.read(cx).spot()),
         before,
         "the list scrolled"
+    );
+}
+
+/// The timeline marks a span: a drag along its track away from the window
+/// marks it (a band with its totals over it), lets go to bring it into view
+/// (the plane stops following and moves), `esc` clears it first, and its
+/// `×` does too; a click on the ground clears it and takes the plane there.
+/// The pointer over the track draws a line across the lanes, and the node
+/// chosen has a ring around its bars.
+pub(crate) fn the_timeline_marks_a_span(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let (handle, ws) = session(&mut cx, 1440.);
+    view(&mut cx, handle, &ws, View::Trace);
+    let marked = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).trace_state().marked());
+    let pan_y =
+        |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).trace_state().pan().unwrap().y);
+
+    // A drag over the first turns, left of the window on the last.
+    let (track, window) = (
+        bounds_of(&mut cx, handle, "timeline-track"),
+        bounds_of(&mut cx, handle, "timeline-window"),
+    );
+    let y = track.center().y;
+    let from = gpui_kit::point(track.left() + px(4.), y);
+    let to = gpui_kit::point(window.left() - px(40.), y);
+    assert!(
+        to.x > from.x + px(40.),
+        "room to drag: {track:?} {window:?}"
+    );
+    let before = pan_y(&mut cx);
+    pointer(&mut cx, handle, Pointer::Move(false), from);
+    pointer(&mut cx, handle, Pointer::Down, from);
+    pointer(&mut cx, handle, Pointer::Move(true), to);
+    assert!(marked(&mut cx).is_some(), "the drag marks a span");
+    assert_eq!(pan_y(&mut cx), before, "the plane waits for the release");
+    pointer(&mut cx, handle, Pointer::Up, to);
+    render(&mut cx, handle);
+    let range = marked(&mut cx).expect("the span stays");
+    assert_eq!(range.from.turn, 0, "{range:?}");
+    assert!(range.to.turn < 4, "{range:?}");
+    assert!(has(&mut cx, handle, "timeline-range"));
+    let words = label_of(&mut cx, handle, "timeline-range-totals");
+    assert!(words.contains("Model"), "the totals: {words}");
+    assert!(pan_y(&mut cx) > before, "the plane went up the session");
+    cx.update(|cx| assert!(!ws.read(cx).trace_state().is_following()));
+    let band = bounds_of(&mut cx, handle, "timeline-range");
+    let window = bounds_of(&mut cx, handle, "timeline-window");
+    assert!(
+        window.left() < band.right() && window.right() > band.left(),
+        "the window is on the span: {window:?} {band:?}"
+    );
+
+    // `esc` clears it, and the plane stays.
+    let kept = pan_y(&mut cx);
+    super::cards::press(&mut cx, handle, "escape");
+    assert!(marked(&mut cx).is_none(), "esc clears the span first");
+    assert_eq!(pan_y(&mut cx), kept);
+    assert!(!has(&mut cx, handle, "timeline-range"));
+
+    // The window now lies on that span, and a drag in it pans: a span is
+    // marked from outside it. One at the right end, dragged leftwards; its
+    // `×` clears it.
+    let drag = |cx: &mut HeadlessAppContext, a, b| {
+        pointer(cx, handle, Pointer::Move(false), a);
+        pointer(cx, handle, Pointer::Down, a);
+        pointer(cx, handle, Pointer::Move(true), b);
+        pointer(cx, handle, Pointer::Up, b);
+    };
+    let right = gpui_kit::point(track.right() - px(4.), y);
+    let window = bounds_of(&mut cx, handle, "timeline-window");
+    assert!(window.right() < right.x - px(100.), "{window:?}");
+    drag(&mut cx, right, gpui_kit::point(right.x - px(100.), y));
+    let range = marked(&mut cx).expect("a span from the right");
+    assert_eq!(range.to.turn, 4, "{range:?}");
+    click(&mut cx, handle, "timeline-range-clear");
+    assert!(marked(&mut cx).is_none(), "the × clears it");
+
+    // Marked again on the left, a click on the ground at the right end (the
+    // Waiting lane, empty in this session) clears it and takes the plane
+    // there.
+    drag(&mut cx, from, to);
+    assert!(marked(&mut cx).is_some());
+    let ground = gpui_kit::point(right.x, track.bottom() - px(4.));
+    let at_span = pan_y(&mut cx);
+    pointer(&mut cx, handle, Pointer::Move(false), ground);
+    pointer(&mut cx, handle, Pointer::Down, ground);
+    pointer(&mut cx, handle, Pointer::Up, ground);
+    assert!(marked(&mut cx).is_none(), "a click clears it");
+    assert!(
+        pan_y(&mut cx) < at_span,
+        "and takes the plane down to the last turn"
+    );
+
+    // The pointer over the track: a line across the lanes; gone when it
+    // leaves.
+    pointer(&mut cx, handle, Pointer::Move(false), to);
+    assert!(
+        has(&mut cx, handle, "timeline-hover"),
+        "the line under the pointer"
+    );
+    let line = bounds_of(&mut cx, handle, "timeline-hover");
+    assert!((line.left() - to.x).abs() < px(1.5), "{line:?} at {to:?}");
+    let plane = bounds_of(&mut cx, handle, "trace-plane");
+    pointer(&mut cx, handle, Pointer::Move(false), plane.center());
+    assert!(
+        !has(&mut cx, handle, "timeline-hover"),
+        "gone off the track"
+    );
+
+    // A bar chosen has a ring around it.
+    let (id, began) = cx.update(|cx| {
+        let turn = ws.read(cx).trace_state().turns()[1].clone();
+        let bar = turn
+            .lanes()
+            .bars
+            .into_iter()
+            .find(|bar| bar.track == agent::turn::trace::Track::Model)
+            .expect("a model bar");
+        (bar.node, bar.began_ms)
+    });
+    let bar = format!("timeline-bar-{}-{began}", id.0);
+    click(&mut cx, handle, bar.clone());
+    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().chosen(), Some(id)));
+    assert!(
+        has(&mut cx, handle, ("timeline-chosen", 0usize)),
+        "the ring"
+    );
+    let (ring, drawn) = (
+        bounds_of(&mut cx, handle, ("timeline-chosen", 0usize)),
+        bounds_of(&mut cx, handle, bar),
+    );
+    assert!(
+        ring.left() < drawn.left() && ring.right() > drawn.right(),
+        "around the bar: {ring:?} {drawn:?}"
     );
 }
 

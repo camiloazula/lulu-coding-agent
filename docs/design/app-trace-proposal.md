@@ -418,8 +418,8 @@ Mid, fitting or not, since Far draws no node; and it centres the turn.
 
 `↑↓` along the spine and from row to row (into a fan at its middle call, and
 on into the next turn), `←→` within a row, `enter` opens the node in the
-pane, `esc` closes the pane, then clears the choice, then walks the
-conversation's ladder (a question, a turn that runs), then leaves the view
+pane, `esc` clears a span marked on the timeline, then closes the pane,
+then clears the choice, then walks the conversation's ladder (a question, a turn that runs), then leaves the view
 (`agent::ladder::canvas`). The plane has a search field of its own, `Search
 nodes` at its top left (`/`): it finds nodes by title and type and the plane
 moves to each match. As built, the Steps tab's field is not it: that field

@@ -120,6 +120,9 @@ enum Pending {
     Keep(Anchor),
     /// Turn `0` fitted: in the middle of the view.
     Fit(usize),
+    /// A span of the plane at the step it was laid out at, from its top to
+    /// its foot: in the middle of the view when it fits, else its top in view.
+    Span(f32, f32),
 }
 
 /// What a caption is about: a node, or a turn by its block at Far.
@@ -324,6 +327,12 @@ impl TraceState {
     #[must_use]
     pub const fn is_following(&self) -> bool {
         self.following
+    }
+
+    /// The span marked on the timeline, if any.
+    #[must_use]
+    pub const fn marked(&self) -> Option<timeline::Range> {
+        self.strip.range()
     }
 
     /// The node chosen, if any: the card drawn for the stop chosen.
@@ -549,6 +558,67 @@ impl TraceState {
         let frame = geometry::lay_out_turn(turn, read, &near).frame;
         self.zoom = geometry::fit_step(frame, geometry::fit_room(view, &near));
         self.pending = Some(Pending::Fit(turn));
+        self.following = false;
+        self.placed = Placed::Moved;
+        self.hold = None;
+        self.hide_caption();
+    }
+
+    /// The plane as it would be laid out at `metrics`: the turns read, from
+    /// the layouts kept at that size (the turns that ended), the others laid
+    /// out now.
+    fn plane_at(&mut self, metrics: Metrics) -> Rc<Plane> {
+        let Some(drawn) = &self.drawn else {
+            return Rc::default();
+        };
+        if drawn.metrics == metrics {
+            return drawn.plane.clone();
+        }
+        let turns = drawn.turns.clone();
+        let ended = self.kept.len();
+        let cache = self.layouts_at(metrics);
+        let mut plane = Plane::default();
+        for (at, turn) in turns.iter().enumerate() {
+            let layout = match cache.get(at) {
+                Some(layout) if at < ended => layout.clone(),
+                _ => {
+                    let layout = Rc::new(geometry::lay_out_turn(at, turn, &metrics));
+                    if at < ended && cache.len() == at {
+                        cache.push(layout.clone());
+                    }
+                    layout
+                }
+            };
+            plane.push_turn(&layout, turn.saved, &metrics);
+        }
+        Rc::new(plane)
+    }
+
+    /// Bring a span of the session into view: at the nearest step of zoom
+    /// it fits at (Near, Mid, then Far, which takes it whatever its size),
+    /// in the middle of the view, or its top under the controls where it is
+    /// taller. The text is `size`; `span` reads where it is down a plane,
+    /// from its top to its foot.
+    fn show_span(&mut self, size: TextSize, span: impl Fn(&Plane) -> (f32, f32)) {
+        let Some(view) = self.seen.get() else {
+            return;
+        };
+        let mut chosen = None;
+        for zoom in Zoom::ALL {
+            let metrics = Metrics::at(zoom, size);
+            let plane = self.plane_at(metrics);
+            let (top, foot) = span(&plane);
+            let room = geometry::fit_room(view, &metrics).h;
+            chosen = Some((zoom, top, foot));
+            if foot - top <= room {
+                break;
+            }
+        }
+        let Some((zoom, top, foot)) = chosen else {
+            return;
+        };
+        self.zoom = zoom;
+        self.pending = Some(Pending::Span(top, foot));
         self.following = false;
         self.placed = Placed::Moved;
         self.hold = None;
@@ -829,6 +899,7 @@ impl TraceState {
                     })
                 }
                 Pending::Fit(turn) => geometry::centring(&plane, &metrics, turn, view),
+                Pending::Span(top, foot) => Some(geometry::spanning(&metrics, top, foot, view)),
             };
             if let Some(placed) = placed {
                 pan = placed;
@@ -1286,11 +1357,14 @@ impl Workspace {
     fn trace_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         use agent::ladder::{canvas, Canvas, CanvasRung};
         let rung = canvas(Canvas {
+            marked: self.trace.strip.range().is_some(),
             detail: self.pane_open() && !self.pane_run_waits(),
             chosen: self.trace.chosen.is_some() || self.trace.chosen_turn.is_some(),
             conversation: self.ladder_escape(false, cx),
         });
         match rung {
+            // The span marked on the timeline; the plane stays where it is.
+            CanvasRung::Unmark => self.trace.strip.unmark(),
             // One level of the pane, as the composer's `esc` closes it (a
             // dialog, a question or a menu in it, its search, then the pane),
             // and the plane keeps the keyboard.
@@ -1633,20 +1707,23 @@ pub(super) fn render(
         .test_support()
         .flex_1()
         .min_h_0()
-        // A drag of the timeline's window goes on over the plane.
-        .on_mouse_move(cx.listener(|ws, event: &gpui_kit::MouseMoveEvent, _, cx| {
-            if !ws.trace.strip.is_held() {
-                return;
-            }
-            if event.pressed_button == Some(MouseButton::Left) {
-                ws.drag_strip(event.position.x.as_f32(), cx);
-            } else {
-                ws.trace.strip.let_go();
-            }
-        }))
+        // A drag on the timeline (its window, or a span being marked) goes
+        // on over the plane.
+        .on_mouse_move(
+            cx.listener(|ws, event: &gpui_kit::MouseMoveEvent, window, cx| {
+                if !ws.trace.strip.is_held() {
+                    return;
+                }
+                if event.pressed_button == Some(MouseButton::Left) {
+                    ws.drag_strip(event.position.x.as_f32(), cx);
+                } else {
+                    ws.release_strip(window, cx);
+                }
+            }),
+        )
         .on_mouse_up(
             MouseButton::Left,
-            cx.listener(|ws, _, _, _| ws.trace.strip.let_go()),
+            cx.listener(|ws, _, window, cx| ws.release_strip(window, cx)),
         )
         .children(strip)
         .child(plane)

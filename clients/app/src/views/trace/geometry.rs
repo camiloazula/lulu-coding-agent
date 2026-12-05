@@ -1285,6 +1285,23 @@ pub fn fit_step(near: Rect, room: View) -> Zoom {
     }
 }
 
+/// Where the plane shows the stretch of it from `top` to `foot` down: the
+/// spine in the middle, the stretch in the middle of the view when it fits
+/// between the rows of controls, else its top under them.
+#[must_use]
+pub fn spanning(m: &Metrics, top: f32, foot: f32, view: View) -> Pan {
+    let h = (foot - top).max(0.);
+    let y = if h + 2. * top_room(m) <= view.h {
+        (view.h - h) / 2. - top
+    } else {
+        top_room(m) - top
+    };
+    Pan {
+        x: 0.,
+        y: y.round(),
+    }
+}
+
 /// Where the plane shows turn `turn` fitted: the spine in the middle, the
 /// frame in the middle of the view when it fits it, else its top in view.
 #[must_use]

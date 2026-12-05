@@ -109,10 +109,13 @@ pub const fn escape(on: Escape) -> Rung {
 }
 
 /// What is on screen that `esc` could answer while a canvas drawn in the
-/// conversation's place has the keyboard (the window's Trace view): its
-/// detail view, the node chosen on it, and the conversation under it.
+/// conversation's place has the keyboard (the window's Trace view): a span
+/// marked on its timeline, its detail view, the node chosen on it, and the
+/// conversation under it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Canvas {
+    /// A span is marked on its timeline.
+    pub marked: bool,
     /// The detail view is open beside it, on what was chosen.
     pub detail: bool,
     /// A node (or a turn) is chosen on it.
@@ -125,6 +128,8 @@ pub struct Canvas {
 /// The one thing `esc` does on a canvas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CanvasRung {
+    /// Clear the span marked on the timeline.
+    Unmark,
     /// Close the detail view; the keyboard stays on the canvas.
     Detail,
     /// Clear the choice.
@@ -136,12 +141,15 @@ pub enum CanvasRung {
     Leave,
 }
 
-/// The first rung of a canvas's ladder that applies: the detail view, then
-/// the choice, then whatever the conversation's ladder would do first (a
-/// running turn stops before the canvas is left; typed text is never
-/// cleared from it), then leaving the canvas.
+/// The first rung of a canvas's ladder that applies: the span marked, the
+/// detail view, then the choice, then whatever the conversation's ladder
+/// would do first (a running turn stops before the canvas is left; typed
+/// text is never cleared from it), then leaving the canvas.
 #[must_use]
 pub const fn canvas(on: Canvas) -> CanvasRung {
+    if on.marked {
+        return CanvasRung::Unmark;
+    }
     if on.detail {
         return CanvasRung::Detail;
     }
@@ -320,7 +328,8 @@ mod tests {
         );
     }
 
-    /// On a canvas: the detail view closes first, then the choice is
+    /// On a canvas: a span marked on the timeline goes first, then the detail
+    /// view closes, then the choice is
     /// cleared, then the conversation's ladder answers (a question, a turn
     /// that runs), and only then is the canvas left. Typed text is never
     /// cleared from it.
@@ -332,6 +341,7 @@ mod tests {
             ..Escape::default()
         };
         let mut on = Canvas {
+            marked: true,
             detail: true,
             chosen: true,
             conversation: Escape {
@@ -339,6 +349,8 @@ mod tests {
                 ..running
             },
         };
+        assert_eq!(canvas(on), CanvasRung::Unmark);
+        on.marked = false;
         assert_eq!(canvas(on), CanvasRung::Detail);
         on.detail = false;
         assert_eq!(canvas(on), CanvasRung::Unchoose);
