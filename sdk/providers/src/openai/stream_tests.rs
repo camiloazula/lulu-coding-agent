@@ -151,11 +151,10 @@ async fn a_recognised_stop_reason_raises_no_warning() {
 
 /// oMLX's answer to a tool call the model wrote and it could not parse,
 /// recorded live: the call's text is kept back and only an error with
-/// `incomplete_tool_call` arrives. The run reads it as a stream that broke
-/// during a tool call, which it sends again once, never as a turn-ending
-/// provider error.
+/// `incomplete_tool_call` arrives. The run reads it as a broken call, never
+/// as a turn-ending provider error.
 #[tokio::test]
-async fn an_omlx_broken_tool_call_is_a_truncated_stream() {
+async fn an_omlx_broken_tool_call_is_a_broken_call_stream() {
     let body = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/engines/omlx/error-broken-call-stream-openai.sse"),
@@ -168,11 +167,83 @@ async fn an_omlx_broken_tool_call_is_a_truncated_stream() {
         events.iter().any(|event| matches!(
             event,
             Err(model::ModelError::Stream {
-                kind: model::StreamErrorKind::Truncated,
+                kind: model::StreamErrorKind::BrokenCall,
                 ..
             })
         )),
         "{events:?}"
+    );
+}
+
+/// What oMLX does with a tool-call tag the model only quotes in its answer,
+/// recorded live (2026-12-05): the tags leave the text, a whole call to the
+/// quoted name arrives between two pieces of the answer, the answer runs to
+/// its end, and then the error comes, with no finish reason and no usage.
+/// The decoder keeps the order: the text, the call, more text, and the
+/// broken-call error with the server's own code last.
+#[tokio::test]
+async fn an_omlx_quoted_call_arrives_between_the_text_and_ends_in_a_broken_call() {
+    let body = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/engines/omlx/error-quoted-call-stream-openai.sse"),
+    )
+    .expect("the recorded stream");
+    let base_url = crate::http::serve_sse_once(body).await;
+    let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
+    let events: Vec<_> = model.stream(request()).collect().await;
+
+    let at = |wanted: &dyn Fn(&Result<StreamEvent, model::ModelError>) -> bool| {
+        events.iter().position(wanted)
+    };
+    let call =
+        at(&|event| matches!(event, Ok(StreamEvent::ToolCallStart { name, .. }) if name == "NAME"))
+            .expect("the call to NAME");
+    let is_text = |event: &Result<StreamEvent, model::ModelError>| {
+        matches!(event, Ok(StreamEvent::TextDelta(_)))
+    };
+    assert!(
+        events[..call].iter().any(is_text),
+        "the answer began before the call"
+    );
+    assert!(
+        events[call..].iter().any(is_text),
+        "and went on after it: the call came in the middle of the text"
+    );
+    let arguments: String = events
+        .iter()
+        .filter_map(|event| match event {
+            Ok(StreamEvent::ToolCallArgsDelta { fragment, .. }) => Some(fragment.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&arguments).expect("whole arguments"),
+        serde_json::json!({"KEY": "VALUE"})
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Ok(StreamEvent::Done { .. }))),
+        "no closing frame"
+    );
+    match events.last() {
+        Some(Err(model::ModelError::Stream {
+            kind: model::StreamErrorKind::BrokenCall,
+            code,
+            ..
+        })) => assert_eq!(code.as_deref(), Some("invalid_tool_call")),
+        other => panic!("the stream ends in the broken-call error, not {other:?}"),
+    }
+    let text: String = events
+        .iter()
+        .filter_map(|event| match event {
+            Ok(StreamEvent::TextDelta(text)) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !text.contains("<function"),
+        "the server took the quoted tags out of the text: {text}"
     );
 }
 

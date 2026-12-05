@@ -109,10 +109,17 @@ given".
 - **A stream that ends with a call still open** (no error, no
   `finish_reason: tool_calls`, `openai/stream_decoder.rs:216`) is unchanged.
 
-**Where.** `run_loop.rs` (the `is_truncated` branch), `stream_decoder.rs` if
-the decoder has to say which calls it delivered, `docs/design/weak-model-guards.md`
-("Stopped streams"), `docs/design/engines.md` (what oMLX does with a quoted
-call).
+**Where.** The decoder needed no change. The server's error got its own kind
+(`StreamErrorKind::BrokenCall`), so a stream that ended with a call open
+(`Truncated`) is never salvaged. The decision is made in `iteration.rs` once
+the stream is read (`runtime/quoted_call.rs`), so the request ends `Answered`
+and the run loop sees a reply that is text alone; `run_loop.rs` only reads both
+kinds as a broken call. The call's place in the text is the length of the text
+when its start came (`StreamOutcome::tc_text_at`). A reply with no text is not
+salvaged (a call to an unknown name and nothing else is sent again as before),
+and the rebuilt tags skip `tool_recovery` and the malformed-call nudge.
+`docs/design/weak-model-guards.md` ("Code quoted in an answer") and
+`docs/design/engines/omlx.md` say it.
 
 **Test.** The recording is the fixture:
 

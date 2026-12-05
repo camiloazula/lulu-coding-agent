@@ -36,7 +36,8 @@ An unfinished reply gets a retry:
 - A reply cut off: "continue", once.
 - A stream that broke mid-call, or a server's word that the model's call
   did not parse (oMLX's `incomplete_tool_call`, `invalid_tool_call`): the
-  request is re-sent, once.
+  request is re-sent, once. Not when the server took quoted text for a call
+  ([code quoted in an answer](#code-quoted-in-an-answer)).
 
 Then the turn ends `RunEnd::Incomplete`.
 
@@ -59,6 +60,44 @@ incomplete on their own:
 - A reply that says a block a third time: the stream is dropped and the reply
   is kept up to where the loop began, as a finished answer
   ([engines.md](engines.md), "Stopping a repeating reply").
+
+### Code quoted in an answer
+
+A model that writes `<function=NAME>` in a markdown answer makes oMLX read
+the quote as a tool call: it takes the tags out of the text, delivers a whole
+call between two pieces of the answer, streams the answer to its end and
+then sends its broken-call error (`StreamErrorKind::BrokenCall`, code
+`invalid_tool_call`; [oMLX](engines/omlx.md)). Re-sending that request
+loses a complete answer, so the run reads the stream by what it delivered. A
+call is real only when it names a tool the request offered, the rule
+`tool_recovery` already holds text to:
+
+- **No delivered call names an offered tool** (a name that was not offered,
+  or no call at all), and the model wrote text: the server took text for a
+  call, and the text is the answer. The turn finishes as an answered one,
+  nothing is sent again, and the answer is saved like any other (it goes
+  through the same terminal checks and the sanitizer).
+- **Each delivered call goes back where it arrived**, at the end of the text
+  that had streamed when its start came, in the tags the server read, one
+  `<parameter=KEY>` per key in the order they arrived:
+  `<function=NAME><parameter=KEY>VALUE</parameter></function>`. A string value
+  is written as it is and any other value as its JSON; arguments that are not
+  an object are written as they arrived, between the tags, and none at all
+  leave them empty. The rebuilt tags are a quote, so neither `tool_recovery`
+  nor the malformed-call nudge reads them as an attempt at a call.
+- **What the screen showed while it streamed is not rewritten**: the call's
+  place was already empty in it, and ACP cannot take text back. The saved
+  answer is the whole one.
+- **The trace keeps the evidence.** The request ends `Answered`, with the
+  server's code and message and the calls it delivered (`StreamBreak`;
+  [sessions.md](sessions.md)), so the turn reads as answered and a reader of
+  the trace can still see the server's complaint.
+- **A delivered call that names an offered tool, or a reply with no text**, is
+  a broken call as before: the request is sent again once, and when it breaks
+  again the text is kept and the turn ends incomplete.
+- **A stream that ends with a call still open and no error from the server**
+  (`StreamErrorKind::Truncated`) is never salvaged: it is a call that was
+  cut off.
 
 Any next message resumes an unfinished turn (incomplete, errored, cancelled):
 the model sees a journal note and the question instead of it, and must call a

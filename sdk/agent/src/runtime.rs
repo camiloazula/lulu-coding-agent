@@ -38,6 +38,7 @@ mod iteration;
 mod lifecycle;
 mod poison;
 mod progress_scrub;
+mod quoted_call;
 mod repetition;
 mod request;
 mod request_cycle;
@@ -447,7 +448,8 @@ const STALL_PROGRESS_CALLS: u32 = 2;
 const MAX_TOKENS_CONTINUE_LIMIT: u32 = 1;
 
 /// How many times a run may send a request again after its stream broke
-/// during a tool call (`StreamErrorKind::Truncated`). Once: a stream that
+/// during a tool call (`StreamErrorKind::Truncated`, or the server's `BrokenCall`
+/// naming a tool the request offered). Once: a stream that
 /// breaks again ends the turn [`RunEnd::Incomplete`].
 const TRUNCATED_RESEND_LIMIT: u32 = 1;
 

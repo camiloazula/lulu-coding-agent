@@ -63,7 +63,8 @@ pub struct StreamBreak {
 
 impl StreamBreak {
     /// What the stream held when it ended in `result`: `None` unless the
-    /// stream broke during a tool call (`StreamErrorKind::Truncated`).
+    /// stream broke during a tool call (`StreamErrorKind::Truncated`, or the
+    /// server's `BrokenCall`).
     /// `order` is the calls' ids in the order they began, `starts` their
     /// names and `args` their arguments. Everything is redacted and bounded
     /// here: the server's words and the model's arguments are both data.
@@ -74,7 +75,7 @@ impl StreamBreak {
         args: &HashMap<String, String>,
     ) -> Option<Self> {
         let Err(AgentError::Model(model::ModelError::Stream {
-            kind: model::StreamErrorKind::Truncated,
+            kind: model::StreamErrorKind::Truncated | model::StreamErrorKind::BrokenCall,
             message,
             code,
             ..

@@ -83,7 +83,7 @@ pub(crate) fn classify_sse_error_event(value: &Value) -> ModelError {
         .and_then(Value::as_str);
     if is_broken_call(value) {
         return ModelError::stream(
-            StreamErrorKind::Truncated,
+            StreamErrorKind::BrokenCall,
             provider_error_message(value),
             true,
         )
