@@ -22,11 +22,11 @@ impl Shell {
         // The light on a running session's title in the sidebar moves with that
         // session's tick. The sidebar is told only when the light is somewhere
         // else (or gone), and only while it is drawn: a hidden sidebar and the
-        // rail cost no frame, and a resting light costs none either.
+        // closed floating sidebar cost no frame, and a resting light costs none either.
         let glow = self.glow_of(at, cx);
         if glow != self.open[at].glow {
             self.open[at].glow = glow;
-            if !self.sidebar_hidden && !self.compact {
+            if self.sidebar_drawn() {
                 cx.notify();
             }
         }

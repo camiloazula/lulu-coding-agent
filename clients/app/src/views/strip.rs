@@ -2,7 +2,8 @@
 //! sidebar's title row, so the two read as one bar across the window, with a
 //! `line` rule along its bottom edge. It says where you are and acts on it:
 //! at the left, after the window controls, the sidebar's toggle while the
-//! sidebar is hidden and Back and Forward (which start the strip in the rail),
+//! sidebar is not beside it (hidden, or floating in a narrow window) and Back
+//! and Forward,
 //! the session's title (a click opens the session's menu, hung from it), the
 //! workspace's folder (a click reveals it) and its branch; at the right the
 //! view switch (Chat and Trace, icon buttons), the changes the session's tools made (`2 files · +14 −3`, a
@@ -35,6 +36,11 @@ use agent::commands::Builtin;
 /// sidebar that holds them is hidden.
 const AFTER_CONTROLS: f32 = 80.;
 
+/// Under this column width the strip leaves out the folder and the branch, so
+/// the session's title keeps its words (§7): a narrow window, or a pane
+/// beside the session.
+const ROOMY: f32 = 640.;
+
 /// A press on one of the strip's buttons is no press on the strip: it never
 /// starts a drag of the window.
 fn no_drag<E: gpui_kit::InteractiveElement>(element: E) -> E {
@@ -54,7 +60,9 @@ fn changes_words(files: usize, added: usize, removed: usize) -> String {
 /// The strip.
 pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> impl IntoElement {
     let t = *tokens(cx);
-    let hidden = shell.sidebar_hidden();
+    // No sidebar beside the session: hidden, or floating in a narrow window.
+    // The window controls, the toggle, Back and Forward start the strip.
+    let hidden = !shell.sidebar_docked();
     let front = shell.front().cloned();
     let viewport = window.viewport_size().width.as_f32();
     // With the side panel beside the session the strip is two headers, the
@@ -62,8 +70,7 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
     // under the strip, and the panel's own edge below it).
     let beside = front.as_ref().and_then(|ws| {
         let ws = ws.read(cx);
-        ws.pane_beside(viewport)
-            .then(|| ws.pane_shown_width(viewport))
+        ws.pane_beside().then(|| ws.pane_shown_width(viewport))
     });
     let switch = front
         .as_ref()
@@ -80,6 +87,9 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         .map_or_else(String::new, crate::directory::Group::folder_name);
     let branch = shell.front_branch();
     let folder_path = shell.front_group().map(|group| group.path.clone());
+    let roomy = front
+        .as_ref()
+        .is_none_or(|ws| ws.read(cx).column_width(viewport) >= ROOMY);
     let front_id = front.as_ref().and_then(|ws| ws.read(cx).current.clone());
     let editing = shell
         .renaming()
@@ -148,8 +158,8 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         .items_center()
         .min_w_0()
         // Back and Forward, with the sidebar's toggle before them while
-        // the sidebar is hidden; in the rail they start the strip.
-        .when(hidden || shell.compact(), |left| {
+        // the sidebar is not beside the session.
+        .when(hidden, |left| {
             left.child(title_buttons(
                 shell,
                 hidden.then_some(("show-sidebar", true)),
@@ -158,11 +168,14 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         })
         .child(title_el)
         .children(
-            front
-                .is_some()
+            (roomy && front.is_some())
                 .then(|| folder_button(&folder, folder_path, &t, cx).into_any_element()),
         )
-        .children(branch.map(|branch| branch_label(&branch, &t, cx).into_any_element()))
+        .children(
+            branch
+                .filter(|_| roomy)
+                .map(|branch| branch_label(&branch, &t, cx).into_any_element()),
+        )
         .test_support();
     // The session's header: where you are at its left, and at its right, at
     // the edge the panel starts from, what the column shows (`Chat | Trace`)

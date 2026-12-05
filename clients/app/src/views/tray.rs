@@ -32,8 +32,8 @@ pub(super) fn render(
 ) -> impl IntoElement {
     let t = *tokens(cx);
     let facts = &ws.facts;
-    // The centre column: the window less the sidebar, or the rail, or nothing.
-    let centre = window.viewport_size().width.as_f32() - ws.sidebar_width();
+    // The centre column: the window less the sidebar and a pane beside it.
+    let centre = ws.column_width(window.viewport_size().width.as_f32());
     let open = ws.composer.open_kind();
 
     let left: AnyElement = match ws.composer.transient(ws, cx) {

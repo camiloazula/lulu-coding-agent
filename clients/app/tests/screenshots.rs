@@ -546,14 +546,14 @@ mod macos {
 
     /// The sidebar's flows that draw no board.
     fn sidebar_flows() {
-        sidebar::the_rail(context());
+        sidebar::the_sidebar_floats_in_a_narrow_window(context());
         sidebar::the_light_sweeps_a_running_title(context());
         sidebar::the_slot_holds_a_needs_you_icon_else_the_git_icon(context());
         sidebar::a_worktree_that_comes_into_the_list_is_a_folder_to_read(context());
         sidebar::one_reading_of_the_lists_is_one_listing_whatever_the_folders(context());
         sidebar::a_session_through_a_link_is_read_in_the_workspaces_folder(context());
         sidebar::a_long_running_title_is_cut_with_the_light_on_it(context());
-        sidebar::the_centre_column_has_the_rails_width(context());
+        sidebar::the_centre_column_has_the_sidebars_width(context());
         sidebar::the_sidebar_edge_drags(context());
         sidebar::the_panel_toggles(context());
         sidebar::a_top_row_moves_the_window_only_while_held(context());
@@ -567,7 +567,6 @@ mod macos {
         sidebar::an_open_menu_stays_in_the_window_when_the_text_grows(context());
         sidebar::deleting_the_only_open_session_leaves_an_empty_one(context());
         sidebar::the_rows_say_when_the_sessions_were_saved_and_no_heading_is_drawn(context());
-        sidebar::the_rails_numbers_count_its_rows(context());
         sidebar::an_open_session_not_in_the_list_yet_can_be_renamed(context());
         sidebar::needs_you_mirrors_what_waits_and_is_gone_when_nothing_does(context());
         sidebar::needs_you_lists_a_session_the_fold_hides(context());
@@ -792,13 +791,12 @@ mod macos {
             return;
         }
         // `-- rows`: a session's row on real memory: its keys, rename, delete,
-        // the words of the rows with no day heading and the rail's numbers.
+        // the words of the rows with no day heading.
         if std::env::args().nth(1).as_deref() == Some("rows") {
             sidebar::renaming_from_the_keyboard(context());
             sidebar::renaming_and_deleting(context());
             sidebar::deleting_the_only_open_session_leaves_an_empty_one(context());
             sidebar::the_rows_say_when_the_sessions_were_saved_and_no_heading_is_drawn(context());
-            sidebar::the_rails_numbers_count_its_rows(context());
             sidebar::an_open_session_not_in_the_list_yet_can_be_renamed(context());
             return;
         }

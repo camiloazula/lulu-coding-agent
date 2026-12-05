@@ -95,9 +95,6 @@ const FINISHED_FOR: Duration = Duration::from_secs(8);
 const KEEP_AFTER: Duration = Duration::from_millis(400);
 /// The most results the search lists.
 const RESULTS: usize = 20;
-/// Under this window width the sidebar shows its state icons only (`app.md`
-/// §7).
-pub(super) const COMPACT_BELOW: f32 = 1180.;
 
 /// What starts agents and reads sessions: absent in a window of scripted
 /// sessions (a test's).
@@ -294,13 +291,18 @@ pub struct Shell {
     size: Option<(f32, f32)>,
     sidebar_hidden: bool,
     /// The sidebar's width as its edge was dragged ([`sidebar::WIDTH`] until
-    /// it is), kept between launches. The rail does not drag.
+    /// it is), kept between launches.
     sidebar_dragged: f32,
     /// The sidebar's edge is held: a move sets its width.
     sidebar_resizing: bool,
-    /// The window is narrower than [`COMPACT_BELOW`]: the sidebar shows its
-    /// state icons only. Read from the window each time it is drawn.
-    compact: bool,
+    /// The window is too narrow for the sidebar beside the session
+    /// ([`Shell::floats`]): it floats over the window when it is shown. Read
+    /// from the window each time it is drawn.
+    floats: bool,
+    /// The floating sidebar is shown over the window. It closes when a
+    /// session is chosen, on `esc`, on a press outside it, and when the window
+    /// is wide enough to dock it again.
+    float_open: bool,
     /// The menu of a session's row, while it is open (see [`rows`]).
     menu: Option<rows::Menu>,
     /// The listener for the menu's keys, up while the menu is.
@@ -430,7 +432,8 @@ impl Shell {
                 width.clamp(sidebar::WIDTH_RANGE.0, sidebar::WIDTH_RANGE.1)
             }),
             sidebar_resizing: false,
-            compact: false,
+            floats: false,
+            float_open: false,
             sheet: None,
             menu: None,
             menu_keys: None,
@@ -900,10 +903,8 @@ impl Shell {
 
     /// The rows the sidebar draws, in the order `⌘1…9` counts them: what is on
     /// screen (each workspace's, or each day group's, in the order drawn),
-    /// never a mirror (Needs you's, Pinned's), so the rail's are the open
-    /// sessions only. A
-    /// collapsed workspace draws no rows, so it has no numbers (the rail lists
-    /// the open sessions whatever is collapsed).
+    /// never a mirror (Needs you's, Pinned's). A collapsed workspace draws
+    /// no rows, so it has no numbers.
     pub(super) fn rows(&self, cx: &App) -> Vec<directory::Entry> {
         self.drawn_rows(&self.sidebar(cx))
             .into_iter()
@@ -1093,6 +1094,8 @@ impl Shell {
         if at >= self.open.len() {
             return;
         }
+        // A session chosen closes the floating sidebar it was chosen from.
+        self.float_open = false;
         self.front = at;
         if self.cycling.is_none() {
             let key = self.open[at].key;
@@ -1233,6 +1236,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.close_float(cx);
         if let Some(at) = self.slot_of_id(id, cx) {
             self.switch_to(at, window, cx);
             if let Some(find) = find {
@@ -1611,7 +1615,7 @@ impl Shell {
             Act::CloseSession => self.close_front_session(window, cx),
             Act::CloseWorkspace => self.close_front_workspace(window, cx),
             Act::ToggleSidebar => {
-                self.sidebar_hidden = !self.sidebar_hidden;
+                self.toggle_sidebar();
                 tracing::debug!(
                     target: POINTER_LOG,
                     hidden = self.sidebar_hidden,
@@ -2074,7 +2078,7 @@ impl Render for Shell {
         // nothing drawn, so a key, or a button that asks for what a key does
         // (the strip's Show sidebar), would be heard by the window's root
         // alone, never by the shell. The session in front takes it back.
-        let stranded = self.sidebar_hidden && self.keyboard_in_sidebar(window, cx);
+        let stranded = !self.sidebar_drawn() && self.keyboard_in_sidebar(window, cx);
         self.refocus |= stranded;
         // A sheet has the keyboard: the session in front takes it back when
         // the sheet is gone.
@@ -2103,7 +2107,14 @@ impl Render for Shell {
         if window.focused(cx).is_none() || (stranded && self.front().is_none()) {
             window.focus(&self.keys, cx);
         }
-        let sidebar = (!self.sidebar_hidden).then(|| sidebar::render(self, window, cx));
+        let sidebar = self
+            .sidebar_docked()
+            .then(|| sidebar::render(self, window, cx));
+        // Where the sidebar floats, it is drawn over everything but the menus
+        // and the sheet.
+        let float = self
+            .float_open()
+            .then(|| sidebar::floating(self, window, cx));
         let strip = strip::render(self, window, cx);
         let front = self.front().cloned();
         // The running line over the strip's rule, across the centre column
@@ -2250,6 +2261,7 @@ impl Render for Shell {
                     // Over both columns, so its half over the centre column
                     // is pressed as well as its half over the sidebar.
                     .children(self.sidebar_edge_shown().then(|| sidebar::edge(width, cx)))
+                    .children(float)
                     .children(toast::render(self, cx))
                     .children(closing::render(self, window, cx))
                     .children(project::render(self, window, cx))

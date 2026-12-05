@@ -297,7 +297,7 @@ pub(crate) fn failed_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 }
 
-/// Where the pane is the column (under 1280 px, or expanded), the line spans
+/// Where the pane is the column (expanded), the line spans
 /// it whole; beside it, it stops at the pane's edge; with the sidebar hidden it
 /// starts at the window's edge; idle, it draws nothing. Each is drawn, and the
 /// rule under it read.
@@ -307,7 +307,10 @@ pub(crate) fn the_line_spans_the_column(mut cx: HeadlessAppContext) {
     assert_eq!(line(&mut cx, handle, &shell).0, Look::Nothing, "idle");
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("a turn", cx)));
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.open_pane(Tab::Steps, window, cx));
+        ws.update(cx, |ws, cx| {
+            ws.open_pane(Tab::Steps, window, cx);
+            ws.set_pane_expanded(true, window, cx);
+        });
     })
     .unwrap();
     render(&mut cx, handle);

@@ -298,13 +298,17 @@ pub(crate) fn capture(
     super::golden::record(&image, out, name);
 }
 
+/// The session boards' window: the sidebar docked at its 260 px and the
+/// transcript 1028 px beside it.
+pub(crate) const BOARD_WIDTH: f32 = 1288.;
+
 /// Play the first two turns and the third's `rest`, in front of the board's
 /// sidebar.
 pub(crate) fn session(
     cx: &mut HeadlessAppContext,
     rest: Vec<Beat>,
 ) -> (WindowHandle<Root>, Entity<Workspace>) {
-    session_at(cx, 1100., repo(), rest, &[])
+    session_at(cx, BOARD_WIDTH, repo(), rest, &[])
 }
 
 /// [`session`] over a workspace folder the board made itself with [`repo`].
@@ -313,7 +317,7 @@ pub(crate) fn session_in(
     folder: PathBuf,
     rest: Vec<Beat>,
 ) -> (WindowHandle<Root>, Entity<Workspace>) {
-    session_at(cx, 1100., folder, rest, &[])
+    session_at(cx, BOARD_WIDTH, folder, rest, &[])
 }
 
 /// The words of the third turn when a PNG was dropped on it.
@@ -345,7 +349,7 @@ pub(crate) fn session_with_image(
     cx: &mut HeadlessAppContext,
     rest: Vec<Beat>,
 ) -> (WindowHandle<Root>, Entity<Workspace>) {
-    session_at(cx, 1100., repo(), rest, &[card_png()])
+    session_at(cx, BOARD_WIDTH, repo(), rest, &[card_png()])
 }
 
 /// [`session`] in a window `width` px wide (the pane sits beside the
@@ -1437,7 +1441,7 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 }
 
-/// Under 1280 px the pane replaces the transcript.
+/// Expanded, the pane replaces the transcript.
 pub(crate) fn narrow_pane(mut cx: HeadlessAppContext) {
     let mut beats = third_turn_to_the_run();
     beats.extend(answer_beats());
@@ -1445,7 +1449,10 @@ pub(crate) fn narrow_pane(mut cx: HeadlessAppContext) {
     render_twice(&mut cx, handle);
     assert!(has(&mut cx, handle, "transcript"));
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.expand(window, cx));
+        ws.update(cx, |ws, cx| {
+            ws.expand(window, cx);
+            ws.set_pane_expanded(true, window, cx);
+        });
         window.render_frame(cx);
         window.render_frame(cx);
     })
@@ -1455,5 +1462,8 @@ pub(crate) fn narrow_pane(mut cx: HeadlessAppContext) {
         !has(&mut cx, handle, "transcript"),
         "the pane took its place"
     );
-    assert!(has(&mut cx, handle, "composer"), "the composer stays");
+    assert!(
+        !has(&mut cx, handle, "composer"),
+        "expanded, it takes the composer's place too"
+    );
 }

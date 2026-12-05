@@ -68,7 +68,8 @@ fn char_width(size: TextSize) -> f32 {
     7.5 * Slot::Body.size_at(size) / Slot::Body.size_at(TextSize::DEFAULT)
 }
 /// The text's room beside the box's padding, the `+` and the send button; the
-/// sidebar's width (`Workspace::sidebar_width`) comes off the window too.
+/// column's width (`Workspace::column_width`) is the window less the sidebar and
+/// a pane beside it.
 const CHROME: f32 = 2. * COLUMN_MARGIN + 106.;
 /// The padding gpui-component puts inside an editor (its `Medium` size: 10 px
 /// across, 8 px down), which the composer takes back with a negative margin.
@@ -1528,7 +1529,7 @@ pub(super) fn render(
 
     let text = ws.composer.text(cx);
     // The column the box is in: the welcome's block is no wider than its own.
-    let column = (window.viewport_size().width.as_f32() - ws.sidebar_width()).max(0.);
+    let column = ws.column_width(window.viewport_size().width.as_f32());
     let column = if super::neurons::shows(ws) {
         column.min(super::empty::WIDTH + 2. * COLUMN_MARGIN)
     } else {

@@ -13,18 +13,11 @@ use gpui_kit::{App, Context, Entity, Window};
 
 use super::{title_of, Hit, Shell, RESULTS, SEARCH_PAUSE};
 use crate::directory;
-use crate::keymap::Act;
 
 impl Shell {
     /// `⇧⌘F`: the sidebar's search takes the keyboard.
     pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // The rail has no field, shown or hidden: the palette's Sessions group
-        // searches.
-        if self.compact() {
-            self.run(Act::Palette, window, cx);
-            return;
-        }
-        self.sidebar_hidden = false;
+        self.show_sidebar();
         self.refresh_all(cx);
         self.search
             .input

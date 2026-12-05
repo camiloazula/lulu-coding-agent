@@ -1,5 +1,5 @@
-//! The sidebar (`app.md` §7), headless: its boards (full, and the rail of
-//! state icons under 1180 px), the window's tick stepping in a background
+//! The sidebar (`app.md` §7), headless: its boards (docked, and floating over
+//! a narrow window), the window's tick stepping in a background
 //! session with nothing else redrawing, Needs you and the fold, the drag that arranges
 //! workspaces and what the window keeps of it, the branch of a worktree, and
 //! the words of a search marked in their quote.
@@ -103,29 +103,10 @@ fn states(cx: &mut HeadlessAppContext, width: f32) -> Rig {
     rig
 }
 
-/// What Needs you lists in [`states`], newest activity first (the held clock
-/// gives every session that did something one moment, so a tie keeps the order
-/// of each workspace's list): the title, the meta (the words of the row's
-/// tooltip) and the workspace the row names where it names one.
-const NEEDS_STATES: [(&str, &str, &str); 4] = [
-    (
-        "Chips take syn_* colours",
-        "stopped early",
-        "lulu-coding-agent",
-    ),
-    ("Long paste as a chip", "done", "lulu-coding-agent"),
-    (
-        "Refactor the bridge",
-        "waiting on you",
-        "coco-mcp-inspector",
-    ),
-    ("Headless screenshot flows", "done", "coco-mcp-inspector"),
-];
-
 /// The two boards of the sidebar: the full one at 1440 px
-/// ([`design_board`]) and the rail of state icons the window shows under
-/// 1180 px: Needs you's rows first, then each workspace's initial and its open
-/// sessions.
+/// ([`design_board`]) and, in a window too narrow for it beside the session
+/// (900 px), the same sidebar floating over the session, opened from the
+/// strip's toggle.
 pub(crate) fn boards(mut cx: HeadlessAppContext, out: &Path, dark: bool, narrow: bool) {
     if !narrow {
         design_board(cx, out, dark);
@@ -134,61 +115,16 @@ pub(crate) fn boards(mut cx: HeadlessAppContext, out: &Path, dark: bool, narrow:
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let rig = states(&mut cx, 1100.);
+    let rig = states(&mut cx, 900.);
     render(&mut cx, rig.handle);
-    // Needs you's rows first: what waits on you, stopped early or ended unseen,
-    // across both workspaces.
-    let needs: Vec<(String, String)> = (0..4).map(|at| rig.needs_row(&mut cx, at)).collect();
-    assert_eq!(
-        needs,
-        NEEDS_STATES
-            .map(|(title, meta, workspace)| (title.to_string(), format!("{meta} · {workspace}"))),
-        "{needs:?}"
-    );
-    assert!(
-        !has(&mut cx, rig.handle, ("needs-workspace", 0_usize)),
-        "the rail draws no label: its value carries the workspace"
-    );
-    assert!(!has(&mut cx, rig.handle, ("needs-session", 4_usize)));
-    // Then each workspace's open sessions, newest activity first.
-    let rows: Vec<(String, String)> = (0..6).map(|at| rig.row(&mut cx, at)).collect();
-    let words = |at: usize| (rows[at].0.as_str(), rows[at].1.as_str());
-    assert_eq!(words(0), ("New session", "now"), "{rows:?}");
-    assert_eq!(words(1), ("Shell card says esc skip", "running"));
-    assert_eq!(words(2), ("Chips take syn_* colours", "stopped early"));
-    assert_eq!(words(3), ("Long paste as a chip", "done"));
-    assert_eq!(words(4), ("Refactor the bridge", "waiting on you"));
-    assert_eq!(words(5), ("Headless screenshot flows", "done"));
-    for at in 0..6_usize {
-        assert!(has(&mut cx, rig.handle, ("session-state", at)));
-    }
-    for at in 0..4_usize {
-        assert!(has(&mut cx, rig.handle, ("needs-state", at)));
-    }
-    assert!(
-        !has(&mut cx, rig.handle, ("unread", 0_usize)),
-        "no count on a workspace: Needs you says which"
-    );
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).compact()), narrow);
-    assert_eq!(has(&mut cx, rig.handle, "rail-hide"), narrow);
-    assert!(
-        has(&mut cx, rig.handle, "sidebar"),
-        "the rail is the sidebar, narrower"
-    );
-    assert_eq!(has(&mut cx, rig.handle, "search"), !narrow);
-    assert_eq!(has(&mut cx, rig.handle, ("new-session", 0_usize)), !narrow);
+    click(&mut cx, rig.handle, "show-sidebar");
+    render(&mut cx, rig.handle);
+    assert!(cx.update(|cx| rig.shell.read(cx).float_open()));
     capture(
         &mut cx,
         rig.handle,
         out,
-        &super::golden::named(
-            if narrow {
-                "app-sidebar-narrow"
-            } else {
-                "app-sidebar"
-            },
-            dark,
-        ),
+        &super::golden::named("app-sidebar-narrow", dark),
     );
 }
 
@@ -548,83 +484,85 @@ fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 }
 
-/// Under 1180 px the sidebar is a rail of state icons: the same rows with
-/// the same words behind them, a click that opens the session, `⌘B` that
-/// hides it and brings it back, and a search that opens the palette.
-pub(crate) fn the_rail(mut cx: HeadlessAppContext) {
-    let rig = states(&mut cx, 1100.);
-    assert!(cx.update(|cx| rig.shell.read(cx).compact()));
-    assert!(has(&mut cx, rig.handle, "rail-hide"));
-    assert!(!has(&mut cx, rig.handle, "search"), "no field in the rail");
-    // Each row keeps its title and its words for the screen reader, and the
-    // state icon is there for the ones that have a state. Needs you's rows
-    // come first.
-    let needs: Vec<(String, String)> = (0..4).map(|at| rig.needs_row(&mut cx, at)).collect();
-    assert_eq!(
-        needs,
-        NEEDS_STATES
-            .map(|(title, meta, workspace)| (title.to_string(), format!("{meta} · {workspace}")))
+/// Where the window is too narrow for the sidebar beside the session, it
+/// floats: closed at first, the strip's toggle (or `⌘B`) draws the whole
+/// sidebar over the window with the session unmoved under it, and a session
+/// chosen, `esc`, a press outside it or the toggle again closes it. A window
+/// wide enough docks it again.
+pub(crate) fn the_sidebar_floats_in_a_narrow_window(mut cx: HeadlessAppContext) {
+    let rig = states(&mut cx, 900.);
+    let shell = |cx: &mut HeadlessAppContext, read: fn(&Shell) -> bool| {
+        cx.update(|cx| read(rig.shell.read(cx)))
+    };
+    assert!(shell(&mut cx, Shell::floats));
+    assert!(!shell(&mut cx, Shell::float_open), "closed at first");
+    assert!(!has(&mut cx, rig.handle, "sidebar"));
+    assert!(
+        has(&mut cx, rig.handle, "show-sidebar"),
+        "the strip has the toggle"
     );
-    let rows: Vec<(String, String)> = (0..6).map(|at| rig.row(&mut cx, at)).collect();
-    assert_eq!(rows[0].1, "now");
-    assert_eq!(
-        rows[1],
-        ("Shell card says esc skip".into(), "running".into())
+    let column = |cx: &mut HeadlessAppContext| {
+        let front = rig.front(cx);
+        cx.update(|cx| rig.sessions[front].read(cx).sidebar_width().round() as u32)
+    };
+    assert_eq!(column(&mut cx), 0, "the session has the whole window");
+    // The toggle draws the whole sidebar over the session, which keeps its
+    // width; it does not drag.
+    click(&mut cx, rig.handle, "show-sidebar");
+    assert!(shell(&mut cx, Shell::float_open));
+    assert!(has(&mut cx, rig.handle, "sidebar-float"));
+    assert!(
+        has(&mut cx, rig.handle, "search"),
+        "the full sidebar, its field too"
     );
-    assert_eq!(rows[2].1, "stopped early");
-    assert_eq!(rows[3].1, "done");
-    assert_eq!(rows[4].1, "waiting on you");
-    assert_eq!(rows[5].1, "done");
-    assert_eq!(
-        value_of(&mut cx, rig.handle, ("group", 0_usize)),
-        "main",
-        "a workspace's branch is its value"
-    );
-    assert_eq!(
-        label_of(&mut cx, rig.handle, ("group", 0_usize)),
-        "lulu-coding-agent"
-    );
-    // A click on a row brings its session to the front, in Needs you or in
-    // its workspace.
-    assert_eq!(rig.front(&mut cx), 0);
-    click(&mut cx, rig.handle, ("needs-session", 2_usize));
-    assert_eq!(rig.front(&mut cx), 2, "the waiting session");
-    // Looking at the one that ended clears its mark, and with it its row in
-    // Needs you.
-    assert!(has(&mut cx, rig.handle, ("needs-session", 2_usize)));
+    assert!(!has(&mut cx, rig.handle, "sidebar-edge"));
+    assert_eq!(column(&mut cx), 0, "nothing under it moved");
+    // A session chosen in it closes it.
     click(&mut cx, rig.handle, ("session", 5_usize));
     assert_eq!(rig.front(&mut cx), 3);
-    assert!(
-        !has(&mut cx, rig.handle, ("needs-session", 3_usize)),
-        "three rows are left in Needs you"
-    );
-    assert_eq!(
-        rig.needs_row(&mut cx, 2).1,
-        "waiting on you · coco-mcp-inspector"
-    );
-
-    // `⌘B` hides it; the toggle in the gutter brings it back.
+    assert!(!shell(&mut cx, Shell::float_open), "a choice closes it");
+    // `esc` closes it.
     press(&mut cx, rig.handle, "cmd-b");
-    assert!(!has(&mut cx, rig.handle, "rail-hide"));
-    assert!(has(&mut cx, rig.handle, "gutter"));
-    click(&mut cx, rig.handle, "show-sidebar");
-    assert!(has(&mut cx, rig.handle, "rail-hide"));
-    click(&mut cx, rig.handle, "rail-hide");
-    assert!(!has(&mut cx, rig.handle, "rail-hide"));
-    press(&mut cx, rig.handle, "cmd-b");
-    assert!(has(&mut cx, rig.handle, "rail-hide"));
-
-    // It has no field: the search is the palette's Sessions group.
-    assert!(!has(&mut cx, rig.handle, "palette-overlay"));
-    click(&mut cx, rig.handle, "rail-search");
-    assert!(has(&mut cx, rig.handle, "palette-overlay"));
+    assert!(shell(&mut cx, Shell::float_open), "`⌘B` opens it");
+    click(&mut cx, rig.handle, "search");
     press(&mut cx, rig.handle, "escape");
-
-    // Open workspace stays with the list in the rail too, under its search.
+    assert!(!shell(&mut cx, Shell::float_open), "`esc` closes it");
+    // A press outside it closes it, and reaches nothing under it.
+    click(&mut cx, rig.handle, "show-sidebar");
+    assert!(shell(&mut cx, Shell::float_open));
+    click(&mut cx, rig.handle, "sidebar-float");
     assert!(
-        has(&mut cx, rig.handle, "rail-open-workspace"),
-        "the rail keeps Open workspace"
+        !shell(&mut cx, Shell::float_open),
+        "a press outside closes it"
     );
+    assert_eq!(rig.front(&mut cx), 3, "and chose nothing");
+    // The sidebar's own toggle closes it too.
+    click(&mut cx, rig.handle, "show-sidebar");
+    click(&mut cx, rig.handle, "sidebar-toggle");
+    assert!(!shell(&mut cx, Shell::float_open));
+    // A window wide enough docks it, beside the session.
+    click(&mut cx, rig.handle, "show-sidebar");
+    cx.update_window(rig.handle.into(), |_, window, _| {
+        window.resize(size(px(1200.), px(900.)));
+    })
+    .unwrap();
+    render(&mut cx, rig.handle);
+    assert!(!shell(&mut cx, Shell::floats));
+    assert!(
+        !shell(&mut cx, Shell::float_open),
+        "docking closes the float"
+    );
+    assert!(has(&mut cx, rig.handle, "sidebar"));
+    assert!(!has(&mut cx, rig.handle, "sidebar-float"));
+    assert_eq!(column(&mut cx), 260);
+    // And narrow again, it floats closed.
+    cx.update_window(rig.handle.into(), |_, window, _| {
+        window.resize(size(px(900.), px(900.)));
+    })
+    .unwrap();
+    render(&mut cx, rig.handle);
+    assert!(shell(&mut cx, Shell::floats));
+    assert!(!has(&mut cx, rig.handle, "sidebar"));
 }
 
 /// A workspace that has no `hold_clock_still`: its tick runs.
@@ -1071,26 +1009,29 @@ pub(crate) fn the_slot_holds_a_needs_you_icon_else_the_git_icon(mut cx: Headless
     assert!(!has(&mut cx, handle, ("session-state", running)));
 }
 
-/// What the rail takes off the centre column: the session in front is told the
-/// width of what sits left of it, and the composer, the tray and the pane
-/// read that, not the sidebar's 260 px.
-pub(crate) fn the_centre_column_has_the_rails_width(mut cx: HeadlessAppContext) {
+/// What the sidebar takes off the centre column: the session in front is told
+/// the width of what sits left of it (the docked sidebar's, nothing when it is
+/// hidden or floats over the session), and the composer, the tray and the
+/// pane read that.
+pub(crate) fn the_centre_column_has_the_sidebars_width(mut cx: HeadlessAppContext) {
     let lulu = super::boards::repo();
     let wide = rig(&mut cx, 1440., 0, true, None, |window, cx| {
         vec![session(window, cx, &lulu, Some("s-1"), None)]
     });
-    let narrow = rig(&mut cx, 1100., 0, true, None, |window, cx| {
+    let narrow = rig(&mut cx, 900., 0, true, None, |window, cx| {
         vec![session(window, cx, &lulu, Some("s-1"), None)]
     });
     let width = |cx: &mut HeadlessAppContext, rig: &Rig| {
         cx.update(|cx| rig.sessions[0].read(cx).sidebar_width().round() as u32)
     };
     assert_eq!(width(&mut cx, &wide), 260);
-    assert_eq!(width(&mut cx, &narrow), 72);
+    press(&mut cx, wide.handle, "cmd-b");
+    assert_eq!(width(&mut cx, &wide), 0, "hidden: the whole window");
+    press(&mut cx, wide.handle, "cmd-b");
+    assert_eq!(width(&mut cx, &wide), 260);
+    assert_eq!(width(&mut cx, &narrow), 0, "floating: the whole window");
     press(&mut cx, narrow.handle, "cmd-b");
-    assert_eq!(width(&mut cx, &narrow), 0, "hidden: the whole window");
-    press(&mut cx, narrow.handle, "cmd-b");
-    assert_eq!(width(&mut cx, &narrow), 72);
+    assert_eq!(width(&mut cx, &narrow), 0, "open, it is over the session");
 }
 
 /// The pointer presses the element `id` at its middle, moves to `to_x` with
@@ -1309,8 +1250,8 @@ pub(crate) fn the_sidebar_edge_drags(mut cx: HeadlessAppContext) {
         "a hidden sidebar does not drag"
     );
 
-    // The rail does not drag: it has no edge.
-    let narrow = super::sessions::rig(&mut cx, 1100., 0, true, None, |window, cx| {
+    // A floating sidebar does not drag: it has no edge.
+    let narrow = super::sessions::rig(&mut cx, 900., 0, true, None, |window, cx| {
         vec![session(window, cx, &lulu, Some("s-2"), None)]
     });
     assert!(!has(&mut cx, narrow.handle, "sidebar-edge"));
@@ -2539,39 +2480,6 @@ pub(crate) fn the_panel_toggles(mut cx: HeadlessAppContext) {
     assert_eq!(label_of(&mut cx, handle, "pane-toggle"), "Hide Side Panel");
     click(&mut cx, handle, "pane-toggle");
     assert!(!cx.update(|cx| rig.sessions[0].read(cx).pane_open()));
-
-    // The rail has the saved sessions out of sight: its rows are the open
-    // ones, and `⌘1…9` counts only them.
-    let narrow = rig_with_saved_and_open(&mut cx);
-    assert!(has(&mut cx, narrow.handle, "rail-hide"));
-    assert!(has(&mut cx, narrow.handle, ("session", 0_usize)));
-    assert!(
-        !has(&mut cx, narrow.handle, ("session", 1_usize)),
-        "a saved session is not in the rail"
-    );
-}
-
-/// A rail of 1100 px with one open session and two saved ones.
-fn rig_with_saved_and_open(cx: &mut HeadlessAppContext) -> Rig {
-    let lulu = super::boards::repo();
-    let rig = rig(cx, 1100., 0, true, None, |window, cx| {
-        vec![session(window, cx, &lulu, Some("s-1"), None)]
-    });
-    cx.update(|cx| {
-        rig.shell.update(cx, |shell, _| {
-            shell.set_saved(
-                &lulu,
-                saved(&[
-                    ("s-1", "Open", "now"),
-                    ("s-2", "Saved, not open", "2h ago"),
-                    ("s-3", "Saved too", "yesterday"),
-                ]),
-                None,
-            );
-        });
-    });
-    render(cx, rig.handle);
-    rig
 }
 
 /// The titles of a workspace's rows, in order, from number `from` while they
@@ -2818,29 +2726,6 @@ pub(crate) fn a_click_moves_no_row_and_a_turn_puts_a_session_on_top(mut cx: Head
     );
     assert_eq!(rig.row(&mut cx, 0).1, "running");
     assert!(!has(&mut cx, handle, "needs-you"), "running is not waiting");
-}
-
-/// `⌘1…9` counts what the sidebar draws: in the rail only the open sessions,
-/// so a number never starts a session that is not on screen.
-pub(crate) fn the_rails_numbers_count_its_rows(mut cx: HeadlessAppContext) {
-    let memory = memory();
-    let rig = real_rig_at(&mut cx, &memory, 1100.);
-    assert!(cx.update(|cx| rig.shell.read(cx).compact()));
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 2);
-    // The rail's rows: w-3, then p-2. A third number is a saved session in
-    // the full sidebar and nothing here.
-    press(&mut cx, rig.handle, "cmd-3");
-    cx.settle();
-    render(&mut cx, rig.handle);
-    std::thread::sleep(Duration::from_millis(300));
-    cx.settle();
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 2);
-    press(&mut cx, rig.handle, "cmd-2");
-    assert_eq!(
-        rig.front(&mut cx),
-        1,
-        "the second row is the second open session"
-    );
 }
 
 /// An open session whose first save the list has not read yet is called what
@@ -3731,7 +3616,7 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
 /// The Archived view on real memory: reached from the view menu, rows with
 /// their time and workspace, Restore from the menu and the button, Delete…
 /// asking as it does in the column, `esc` from a row and the way back going
-/// back, and the rail not drawing the view at all.
+/// back, and a floating sidebar opening on the view.
 #[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     let memory = memory();
@@ -3892,8 +3777,8 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     render(&mut cx, handle);
     assert!(has(&mut cx, handle, "archived-back"));
 
-    // The rail has no view to show: it lists the open sessions as it does.
-    let narrow = open_real_rig(&mut cx, &memory, 1100.);
+    // A view chosen where the sidebar floats opens it, on that view.
+    let narrow = open_real_rig(&mut cx, &memory, 900.);
     cx.update_window(narrow.handle.into(), |_, window, cx| {
         narrow.shell.update(cx, |shell, cx| {
             shell.run(
@@ -3907,8 +3792,8 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     wait_for(&mut cx, narrow.handle, "the archived list", |cx| {
         cx.update(|cx| narrow.shell.read(cx).groups()[0].archived.len() == 1)
     });
-    assert!(has(&mut cx, narrow.handle, "rail-hide"));
-    assert!(!has(&mut cx, narrow.handle, "archived-back"));
+    assert!(cx.update(|cx| narrow.shell.read(cx).float_open()));
+    assert!(has(&mut cx, narrow.handle, "archived-back"));
 
     wait_for(&mut cx, handle, "the archived list", |cx| {
         cx.update(|cx| rig.shell.read(cx).groups()[0].archived.len() == 1)
@@ -4392,7 +4277,7 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 /// Switching to By time and back: from the view menu, from the View menu of
 /// the bar and from the palette's Settings group (each ends on the same view),
 /// the fold of each day group on its own, `⌘1…9` counting the rows as drawn,
-/// and the rail, which has no view to show.
+/// and a floating sidebar opening on the view.
 #[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 /// By time puts every workspace's rows in one list, and the list is a
 /// scrolling column: when it is taller than the window, a row keeps the
@@ -4521,7 +4406,7 @@ pub(crate) fn switching_to_by_time_and_back(mut cx: HeadlessAppContext) {
     click(&mut cx, handle, "archived-back");
     assert_eq!(view(&mut cx), View::Time, "back to what it was grouped by");
 
-    // The rail has no view to show: the open sessions as ever.
+    // A view chosen where the sidebar floats opens it, on that view.
     let narrow = {
         let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
         let narrow = rig_at_width(&mut cx, &lulu, &coco);
@@ -4534,14 +4419,13 @@ pub(crate) fn switching_to_by_time_and_back(mut cx: HeadlessAppContext) {
         render(&mut cx, narrow.handle);
         narrow
     };
-    assert!(has(&mut cx, narrow.handle, "rail-hide"));
-    assert!(!has(&mut cx, narrow.handle, ("age", 0_usize)));
-    assert!(!has(&mut cx, narrow.handle, "search-new"));
+    assert!(cx.update(|cx| narrow.shell.read(cx).float_open()));
+    assert!(has(&mut cx, narrow.handle, "search-new"));
 }
 
-/// A window under 1180 px over two sessions.
+/// A window too narrow for the sidebar beside the session, over two sessions.
 fn rig_at_width(cx: &mut HeadlessAppContext, lulu: &Path, coco: &Path) -> Rig {
-    rig(cx, 1100., 0, true, None, |window, cx| {
+    rig(cx, 900., 0, true, None, |window, cx| {
         vec![
             session(window, cx, lulu, Some("s-run"), None),
             session(window, cx, coco, Some("s-bridge"), None),
@@ -5140,17 +5024,16 @@ pub(crate) fn back_and_forward_walk_the_sessions_that_were_in_front(mut cx: Head
     click(&mut cx, handle, "history-back");
     assert_eq!(hidden.front(&mut cx), 2);
 
-    // Under 1180 px the sidebar is a rail with no room for them: they start
-    // the strip, and nothing shows the sidebar.
-    let rail = rig_of_three(&mut cx, 1100.);
-    let handle = rail.handle;
-    assert!(!has(&mut cx, handle, "show-sidebar"));
+    // Where the sidebar floats they start the strip after the toggle that
+    // opens it, as with the sidebar hidden.
+    let floating = rig_of_three(&mut cx, 900.);
+    let handle = floating.handle;
+    let show = bounds_of(&mut cx, handle, "show-sidebar");
     let back = bounds_of(&mut cx, handle, "history-back");
-    let strip = bounds_of(&mut cx, handle, "strip");
-    assert!(back.left() >= strip.left(), "in the strip, not the rail");
-    assert!(back.left().as_f32() >= 72.);
+    assert!((back.left().as_f32() - shown).abs() < 0.5, "same place");
+    assert!(back.left() >= show.right());
     click(&mut cx, handle, "history-back");
-    assert_eq!(rail.front(&mut cx), 2);
+    assert_eq!(floating.front(&mut cx), 2);
 }
 
 /// The grouping is kept in `app-state.json` and read back at the next launch;

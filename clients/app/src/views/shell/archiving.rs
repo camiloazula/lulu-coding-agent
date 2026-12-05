@@ -66,14 +66,14 @@ pub(super) struct Leaving {
 
 impl Shell {
     /// The Archived view is the one drawn: it is the chosen view, and the
-    /// sidebar is wide enough to draw it (the rail is not).
+    /// sidebar draws it.
     pub(in crate::views) fn archived_shown(&self) -> bool {
-        self.view == View::Archived && !self.compact
+        self.view == View::Archived
     }
 
-    /// The By time view is the one drawn (the rail has no view to show).
+    /// The By time view is the one drawn.
     pub(in crate::views) fn time_shown(&self) -> bool {
-        self.view == View::Time && !self.compact
+        self.view == View::Time
     }
 
     /// Show `view` in the sidebar's column. Every view brings the sidebar back
@@ -100,7 +100,7 @@ impl Shell {
             self.group_by = by;
         }
         self.keep_soon(cx);
-        self.sidebar_hidden = false;
+        self.show_sidebar();
         self.clear_search(window, cx);
         if view == View::Archived {
             self.refresh_groups(cx);

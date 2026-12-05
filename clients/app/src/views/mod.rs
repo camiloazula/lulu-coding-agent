@@ -445,13 +445,13 @@ impl Workspace {
         self.signaller.goes_out_at()
     }
 
-    /// Whether the pane is drawn beside the centre column in a window
-    /// `viewport` wide: open, at least [`pane::REPLACES_BELOW`] wide, and not
-    /// expanded. Otherwise an open pane takes the column's place (expanded,
-    /// the strip's Expand Side Panel, its composer's too, at every width).
+    /// Whether the pane is drawn beside the centre column: open and not
+    /// expanded, at every window width (the narrowest window holds the
+    /// transcript's least and the pane's). Expanded (the strip's Expand Side
+    /// Panel), an open pane takes the column's place, its composer's too.
     #[must_use]
-    pub fn pane_beside(&self, viewport: f32) -> bool {
-        self.pane_open() && viewport >= pane::REPLACES_BELOW && !self.pane_expanded()
+    pub fn pane_beside(&self) -> bool {
+        self.pane_open() && !self.pane_expanded()
     }
 
     /// How wide the centre column is in a window `viewport` wide: what is
@@ -460,7 +460,7 @@ impl Workspace {
     #[must_use]
     pub fn column_width(&self, viewport: f32) -> f32 {
         let content = (viewport - self.sidebar_width()).max(0.);
-        if self.pane_beside(viewport) {
+        if self.pane_beside() {
             (content - self.pane_shown_width(viewport)).max(0.)
         } else {
             content
@@ -813,10 +813,10 @@ impl Render for Workspace {
         transcript::sync_cards(self, window, cx);
         let t = *tokens(cx);
         let expanded = self.pane_expanded();
-        let beside = self.pane_beside(window.viewport_size().width.as_f32());
+        let beside = self.pane_beside();
         let replaces = self.pane_open() && !beside;
-        // The column of every state but the welcome: the pane that replaces
-        // the transcript under 1280 px, or the transcript, over the composer.
+        // The column of every state but the welcome: the pane expanded over
+        // the transcript, or the transcript, over the composer.
         // The empty session is the welcome: one block in the middle of the
         // column holds the setup row, the composer and the chips.
         let empty = empty::applies(self);

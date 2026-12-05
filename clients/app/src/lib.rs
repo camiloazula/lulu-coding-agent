@@ -61,10 +61,11 @@ use crate::window_state::WindowState;
 /// The product's name, in the menu bar.
 pub const APP_NAME: &str = "Lulu";
 
-/// The window's first size, and the least it may be (`app.md` §7: 1100 px
-/// wide at least).
+/// The window's first size, and the least it may be (`app.md` §7: 680 px
+/// wide at least, the transcript's least and the pane's beside it, the
+/// sidebar floating over them).
 pub const WINDOW_SIZE: (f32, f32) = (1280., 820.);
-const MIN_SIZE: (f32, f32) = (1100., 640.);
+const MIN_SIZE: (f32, f32) = (680., 640.);
 
 /// How long starting the agent may take: the OS keyring may ask the person
 /// to unlock it first.

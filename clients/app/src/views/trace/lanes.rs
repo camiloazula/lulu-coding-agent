@@ -133,9 +133,9 @@ pub(super) fn frame(
         .cursor_pointer()
         .on_hover(look.hover(super::Target::Turn(at)))
         .on_mouse_down(MouseButton::Left, look.hold())
-        .on_click(move |event: &ClickEvent, window, cx| {
+        .on_click(move |event: &ClickEvent, _, cx| {
             let clicks = event.click_count();
-            let _ = view.update(cx, |ws, cx| ws.press_frame(at, clicks, window, cx));
+            let _ = view.update(cx, |ws, cx| ws.press_frame(at, clicks, cx));
         })
         .child(
             div()

@@ -57,7 +57,7 @@ pub(in crate::views) use self::caption::card_look;
 use self::geometry::{Anchor, Dir, Metrics, Pan, Plane, Shown, TurnLayout, Zoom};
 pub(super) use self::node::tile;
 use self::zoom::{Gesture, Toward};
-use super::pane::{self, Choosing, Showing, StepKey};
+use super::pane::{Choosing, Showing, StepKey};
 use super::Workspace;
 use crate::conversation::Conversation;
 use crate::keymap;
@@ -1022,16 +1022,15 @@ impl Workspace {
         }
     }
 
-    /// Whether the pane takes the centre column's place in `window`: a
-    /// narrow window, or the pane expanded.
-    fn pane_replaces_plane(&self, window: &Window) -> bool {
-        window.viewport_size().width.as_f32() < pane::REPLACES_BELOW || self.pane_expanded()
+    /// Whether the pane takes the centre column's place: it is expanded.
+    fn pane_replaces_plane(&self) -> bool {
+        self.pane_expanded()
     }
 
     /// A node was clicked (`clicks` times in a row): it is chosen, and the
     /// pane opens on what it opens (its step, or its page), the keyboard
     /// left on the plane. Where the pane would take the centre column's
-    /// place (a narrow window, the pane expanded), a click only chooses (and
+    /// place (the pane expanded), a click only chooses (and
     /// the caption shows), and a double click opens the pane, which then has
     /// the keyboard; beside it, the first click opens and the second of a
     /// double click does nothing (the plane narrowed under it). A press that
@@ -1046,7 +1045,7 @@ impl Workspace {
         if self.trace.is_panning() {
             return;
         }
-        let replaces = self.pane_replaces_plane(window);
+        let replaces = self.pane_replaces_plane();
         if !replaces && clicks >= 2 {
             return;
         }
@@ -1098,13 +1097,7 @@ impl Workspace {
     /// facts in the pane (the turn's end is the stop chosen, when it has
     /// ended); a double click fits it. A press that panned the plane is no
     /// click.
-    pub fn press_frame(
-        &mut self,
-        turn: usize,
-        clicks: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn press_frame(&mut self, turn: usize, clicks: usize, cx: &mut Context<Self>) {
         if self.trace.is_panning() {
             return;
         }
@@ -1112,7 +1105,7 @@ impl Workspace {
             self.fit_trace(Some(turn), cx);
             return;
         }
-        let replaces = self.pane_replaces_plane(window);
+        let replaces = self.pane_replaces_plane();
         if let Some(end) = self.stop_of(&StepKey::Turn(turn)) {
             let choosing = Choosing {
                 pane: if replaces {
@@ -1203,7 +1196,7 @@ impl Workspace {
     /// (where it would take the plane's place, `enter` opens it). With
     /// nothing chosen, the card nearest the view's middle is chosen (at
     /// Far, the turn there).
-    fn trace_move(&mut self, dir: Dir, window: &Window, cx: &mut Context<Self>) {
+    fn trace_move(&mut self, dir: Dir, cx: &mut Context<Self>) {
         let (Some(drawn), Some(view)) = (&self.trace.drawn, self.trace.seen.get()) else {
             return;
         };
@@ -1224,7 +1217,7 @@ impl Workspace {
                 None => drawn.plane.frame_at(middle.y).or(last),
             };
             if let Some(turn) = to {
-                self.choose_turn_by_key(turn, window, cx);
+                self.choose_turn_by_key(turn, cx);
             }
             return;
         }
@@ -1238,7 +1231,7 @@ impl Workspace {
         };
         if let Some(stop) = to.and_then(|id| self.trace.stop_of(id)) {
             let choosing = Choosing {
-                pane: self.beside_or_keep(window),
+                pane: self.beside_or_keep(),
                 caption: true,
                 rail: true,
             };
@@ -1250,8 +1243,8 @@ impl Workspace {
     /// is the stop chosen (shown in the pane beside the plane on its Steps
     /// tab) when it has ended; a turn that runs is chosen alone, its page
     /// shown the same way. Its caption shows.
-    fn choose_turn_by_key(&mut self, turn: usize, window: &Window, cx: &mut Context<Self>) {
-        let pane = self.beside_or_keep(window);
+    fn choose_turn_by_key(&mut self, turn: usize, cx: &mut Context<Self>) {
+        let pane = self.beside_or_keep();
         if let Some(end) = self.stop_of(&StepKey::Turn(turn)) {
             let choosing = Choosing {
                 pane,
@@ -1277,8 +1270,8 @@ impl Workspace {
     /// its Steps tab, and leaves it as it is otherwise (closed, in the
     /// plane's place, or on Changes or Files, where the stop is what Steps
     /// shows when the reader goes back to it).
-    fn beside_or_keep(&self, window: &Window) -> Showing {
-        if self.pane_shows_steps() && !self.pane_replaces_plane(window) {
+    fn beside_or_keep(&self) -> Showing {
+        if self.pane_shows_steps() && !self.pane_replaces_plane() {
             Showing::Show
         } else {
             Showing::Keep
@@ -1353,10 +1346,10 @@ impl Workspace {
             "=" | "+" => self.zoom_trace(Toward::Nearer, None, cx),
             "-" => self.zoom_trace(Toward::Farther, None, cx),
             "0" => self.fit_trace(None, cx),
-            "up" => self.trace_move(Dir::Up, window, cx),
-            "down" => self.trace_move(Dir::Down, window, cx),
-            "left" => self.trace_move(Dir::Left, window, cx),
-            "right" => self.trace_move(Dir::Right, window, cx),
+            "up" => self.trace_move(Dir::Up, cx),
+            "down" => self.trace_move(Dir::Down, cx),
+            "left" => self.trace_move(Dir::Left, cx),
+            "right" => self.trace_move(Dir::Right, cx),
             "enter" if self.trace.zoom == Zoom::Far && self.trace.marked_turn().is_some() => {
                 let turn = self.trace.marked_turn();
                 self.fit_trace(turn, cx);
@@ -1364,7 +1357,7 @@ impl Workspace {
             "enter" => {
                 // Nothing chosen: nothing to open, and the key is still the
                 // plane's.
-                let replaces = self.pane_replaces_plane(window);
+                let replaces = self.pane_replaces_plane();
                 self.open_chosen_stop(replaces, window, cx);
             }
             "/" => self.focus_trace_find(window, cx),
@@ -1384,18 +1377,19 @@ impl Workspace {
             return;
         }
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search nodes"));
-        let events = cx.subscribe_in(
-            &input,
-            window,
-            |ws, input, event: &InputEvent, window, cx| match event {
-                InputEvent::Change => {
-                    let query = input.read(cx).value().to_string();
-                    ws.search_trace(query, window, cx);
-                }
-                InputEvent::PressEnter { .. } => ws.next_hit(window, cx),
-                _ => {}
-            },
-        );
+        let events =
+            cx.subscribe_in(
+                &input,
+                window,
+                |ws, input, event: &InputEvent, _, cx| match event {
+                    InputEvent::Change => {
+                        let query = input.read(cx).value().to_string();
+                        ws.search_trace(query, cx);
+                    }
+                    InputEvent::PressEnter { .. } => ws.next_hit(cx),
+                    _ => {}
+                },
+            );
         self.trace.find = Some(PlaneFind {
             input,
             search: Search::default(),
@@ -1465,32 +1459,32 @@ impl Workspace {
     }
 
     /// The words typed changed: the plane goes to the first hit.
-    fn search_trace(&mut self, query: String, window: &Window, cx: &mut Context<Self>) {
+    fn search_trace(&mut self, query: String, cx: &mut Context<Self>) {
         if let Some(find) = self.trace.find.as_mut() {
             find.search.query = agent::field::Field::new(query);
             find.search.current = 0;
         }
-        self.go_to_trace_hit(window, cx);
+        self.go_to_trace_hit(cx);
     }
 
     /// `enter` in the search field: the next hit, the last round to the
     /// first; for a scripted window too.
-    pub fn next_trace_hit(&mut self, window: &Window, cx: &mut Context<Self>) {
-        self.next_hit(window, cx);
+    pub fn next_trace_hit(&mut self, cx: &mut Context<Self>) {
+        self.next_hit(cx);
     }
 
-    fn next_hit(&mut self, window: &Window, cx: &mut Context<Self>) {
+    fn next_hit(&mut self, cx: &mut Context<Self>) {
         let found = self.trace_hits().len();
         if let Some(find) = self.trace.find.as_mut() {
             find.search.advance(found);
         }
-        self.go_to_trace_hit(window, cx);
+        self.go_to_trace_hit(cx);
     }
 
     /// The hit the search is on is chosen, its caption shows (at Far its
     /// turn's, whose block comes into view) and it comes into view; with the
     /// pane open beside the plane, the pane shows it.
-    fn go_to_trace_hit(&mut self, window: &Window, cx: &mut Context<Self>) {
+    fn go_to_trace_hit(&mut self, cx: &mut Context<Self>) {
         let hits = self.trace_hits();
         let current = self
             .trace
@@ -1503,7 +1497,7 @@ impl Workspace {
             .and_then(|id| self.trace.stop_of(id))
         {
             let choosing = Choosing {
-                pane: self.beside_or_keep(window),
+                pane: self.beside_or_keep(),
                 caption: true,
                 rail: true,
             };
@@ -1542,7 +1536,7 @@ impl Workspace {
                 state.set_value(query.to_string(), window, cx);
             });
         }
-        self.search_trace(query.to_string(), window, cx);
+        self.search_trace(query.to_string(), cx);
     }
 
     /// The wheel on the plane: with `⌘` held, a step of zoom for a throw that
@@ -1589,7 +1583,7 @@ impl Workspace {
     fn plane_guess(&self, window: &Window) -> geometry::View {
         let size = window.viewport_size();
         let width = size.width.as_f32();
-        let pane = if self.pane_open() && width >= pane::REPLACES_BELOW {
+        let pane = if self.pane_beside() {
             self.pane_shown_width(width)
         } else {
             0.
