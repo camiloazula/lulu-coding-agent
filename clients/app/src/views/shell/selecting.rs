@@ -93,9 +93,9 @@ impl Shell {
     /// (`drawn_rows`, or the Archived view's rows): each row by its key, with
     /// the id of its session when it is saved. Needs you's mirror of a session
     /// and its row in the workspace are two entries with one id. Nothing in
-    /// the rail or the search's results.
+    /// the search's results.
     fn selectable(&self, cx: &App) -> Vec<Pickable> {
-        if self.compact || !self.search.query.trim().is_empty() {
+        if !self.search.query.trim().is_empty() {
             return Vec::new();
         }
         if self.archived_shown() {

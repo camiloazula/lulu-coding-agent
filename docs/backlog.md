@@ -938,8 +938,7 @@ badge and its notifications are written against the Metal path.
   section under Needs you (`app.md` §7), the TUI's `/resume` and ACP's lists put it first.
   Left out: a pin command in the terminal and for an editor (`/pin`, `/unpin`
   over `agent::sessions::pin_current`), `Pin N sessions` on a selection's menu,
-  the rail (under 1180 px) drawing Pinned, and arranging pins by hand (they
-  keep the order they were made in).
+  and arranging pins by hand (they keep the order they were made in).
 - **Worktrees: not now** (#538). A worktree whose base is another branch (a
   picker), handing a session over between the folder and a worktree (Codex), a
   pull request from the pane.

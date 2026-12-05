@@ -156,11 +156,11 @@ pub(crate) fn the_column_and_the_composer_share_a_measure(mut cx: HeadlessAppCon
         answers.push(answer.1 - answer.0);
     }
     // The old cap was 880 px; at 1800 the window leaves the column 1508 (the
-    // sidebar is 260 wide there and a rail of 72 at 1100), and the answer is
-    // that less 16 px at its left and the turn rail's 66 px gutter at its
-    // right: 946 px at 1100, 1426 at 1800.
+    // sidebar is 260 wide at both), and the answer is that less 16 px at its
+    // left and the turn rail's 66 px gutter at its right: 758 px at 1100,
+    // 1426 at 1800.
     assert!(
-        answers[0] > 900. && answers[1] > 1400.,
+        answers[0] > 750. && answers[1] > 1400.,
         "the column is as wide as the window leaves it: {answers:?}"
     );
 }

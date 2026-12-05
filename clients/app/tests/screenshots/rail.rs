@@ -591,7 +591,7 @@ pub(crate) fn the_timeline_moves_the_plane(mut cx: HeadlessAppContext) {
 }
 
 /// A pointer resting on the rail when the pane takes the column's place
-/// (a narrow window) and gone when it closes leaves the rail at rest: no
+/// (expanded) and gone when it closes leaves the rail at rest: no
 /// ground, no caption, the window following again.
 pub(crate) fn hover_goes_when_the_rail_is_put_away(mut cx: HeadlessAppContext) {
     let (handle, ws) = session(&mut cx, 1100.);
@@ -602,7 +602,10 @@ pub(crate) fn hover_goes_when_the_rail_is_put_away(mut cx: HeadlessAppContext) {
     render(&mut cx, handle);
     assert!(has(&mut cx, handle, "rail-caption"));
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.open_pane(Tab::Changes, window, cx));
+        ws.update(cx, |ws, cx| {
+            ws.open_pane(Tab::Changes, window, cx);
+            ws.set_pane_expanded(true, window, cx);
+        });
     })
     .unwrap();
     render(&mut cx, handle);
@@ -611,7 +614,7 @@ pub(crate) fn hover_goes_when_the_rail_is_put_away(mut cx: HeadlessAppContext) {
         "the pane has the column"
     );
     cx.update_window(handle.into(), |_, window, cx| {
-        window.hover("composer", cx);
+        window.hover("pane", cx);
     })
     .unwrap();
     cx.update_window(handle.into(), |_, window, cx| {

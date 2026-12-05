@@ -1,7 +1,6 @@
 //! The Trace view's boards (`docs/design/app.md` §11, §16): the plane drawn
 //! from scripted turns on a held clock, dark and light, and its flows: the
-//! switch and its key, a click on a node at full width and in a narrow
-//! window, the ground's click and drag, and what a frame of a long turn
+//! switch and its key, a click on a node, the ground's click and drag, and what a frame of a long turn
 //! costs.
 
 use std::path::Path;
@@ -544,8 +543,8 @@ fn fan_sized(
 }
 
 /// Fan: three calls side by side under their request, the wait on the edge
-/// into the run it held, and the run chosen in a narrow window (where a
-/// click only chooses).
+/// into the run it held, and the run chosen with a click, which opens its
+/// step in the pane beside the plane.
 pub(crate) fn fan_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -604,7 +603,7 @@ pub(crate) fn fan_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     cx.update(|cx| {
         let ws = ws.read(cx);
         assert_eq!(ws.trace_state().chosen(), Some(c));
-        assert!(!ws.pane_open(), "a narrow window: the click only chooses");
+        assert!(ws.pane_open(), "the click opens the pane beside the plane");
     });
     assert_eq!(selected(&mut cx, handle, card(c)), Some(true));
     capture(
@@ -1402,8 +1401,7 @@ pub(crate) fn the_switch_and_its_key_change_the_view(mut cx: HeadlessAppContext)
 }
 
 /// At full width a click on a node chooses it and opens its step in the
-/// pane beside; in a narrow window it only chooses, and a double click
-/// opens. A click on the ground clears the choice, and a drag pans the plane
+/// pane beside, at every width. A click on the ground clears the choice, and a drag pans the plane
 /// and stops it following.
 pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppContext) {
     let (handle, ws) = fan_sized(&mut cx, 1440., 1080.);
@@ -1541,25 +1539,6 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
         frame.bottom() > plane.top() + px(40.),
         "the session stays in view"
     );
-
-    // In a narrow window a click chooses; a double click opens.
-    let mut cx2 = cx;
-    let (narrow, ws2) = fan_sized(&mut cx2, 1100., 1000.);
-    let run = node_of(&mut cx2, &ws2, call("c"));
-    cx2.update_window(narrow.into(), |_, window, cx| window.click(card(run), cx))
-        .unwrap();
-    render(&mut cx2, narrow);
-    cx2.update(|cx| assert!(!ws2.read(cx).pane_open()));
-    cx2.update_window(narrow.into(), |_, window, cx| {
-        window.double_click(card(run), cx);
-    })
-    .unwrap();
-    render(&mut cx2, narrow);
-    cx2.update(|cx| {
-        let ws = ws2.read(cx);
-        assert!(ws.pane_open(), "a double click opens it");
-        assert_eq!(ws.pane_step(), Some(call_key(0, "c")));
-    });
 }
 
 /// A turn of three hundred nodes on the plane: what a frame of it costs as
@@ -1993,8 +1972,7 @@ fn rest_on(
 /// the steps around it; the arrows walk the turn with the caption on the
 /// node; `enter` opens it; `esc` closes the pane, clears the choice, then
 /// goes back to the chat; the search finds nodes and goes from hit to hit,
-/// its field taking every key; the caption shows after a rest and goes;
-/// in a narrow window a click only chooses and shows the caption.
+/// its field taking every key; the caption shows after a rest and goes.
 pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     // As tall as the turn, so every card it presses is in view.
@@ -2141,8 +2119,8 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     ] {
         assert_eq!(value_of(&mut cx, handle, "trace-find-place"), place);
         assert_eq!(chosen(&mut cx, &ws), Some(hit), "{place}");
-        cx.update_window(handle.into(), |_, window, cx| {
-            ws.update(cx, |ws, cx| ws.next_trace_hit(window, cx));
+        cx.update_window(handle.into(), |_, _, cx| {
+            ws.update(cx, Workspace::next_trace_hit);
         })
         .unwrap();
         render(&mut cx, handle);
@@ -2173,32 +2151,6 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     cx.update(|cx| ws.update(cx, |ws, cx| ws.pan_trace(0., 10., cx)));
     render(&mut cx, handle);
     assert_eq!(caption_on(&mut cx, &ws), None, "a pan puts it away");
-
-    // A narrow window: a click chooses and shows the caption; a double
-    // click opens the pane in the plane's place, with the keyboard; its
-    // esc gives the keys back to the plane.
-    let mut cx2 = cx;
-    let (narrow, ws2) = fan_sized(&mut cx2, 1100., 1000.);
-    let run = node_of(&mut cx2, &ws2, call("c"));
-    click(&mut cx2, narrow, card(run));
-    cx2.update(|cx| assert!(!ws2.read(cx).pane_open()));
-    assert_eq!(caption_on(&mut cx2, &ws2), Some(Target::Node(run)));
-    cx2.update_window(narrow.into(), |_, window, cx| {
-        window.double_click(card(run), cx);
-    })
-    .unwrap();
-    render(&mut cx2, narrow);
-    cx2.update(|cx| assert!(ws2.read(cx).pane_open()));
-    press_key(&mut cx2, narrow, "escape");
-    cx2.update(|cx| assert!(!ws2.read(cx).pane_open(), "esc in the pane closed it"));
-    press_key(&mut cx2, narrow, "-");
-    cx2.update(|cx| {
-        assert_eq!(
-            ws2.read(cx).trace_state().zoom(),
-            Zoom::Mid,
-            "the keyboard went back to the plane"
-        );
-    });
 }
 
 /// A call chosen at full width, the pane open beside the plane on its
@@ -2316,7 +2268,7 @@ pub(crate) fn caption_mid_board(mut cx: HeadlessAppContext, out: &Path, dark: bo
 }
 
 /// Asides, the caption's wait, search at Far, a page whose node is gone and
-/// the pane's keys in a narrow window:
+/// the pane's keys:
 /// - a hook aside its row is chosen by a click (its page opens), shows its
 ///   caption, and the arrows go onto it and off it along its row;
 /// - a pointer that leaves a node before the caption's wait is over shows
@@ -2324,7 +2276,6 @@ pub(crate) fn caption_mid_board(mut cx: HeadlessAppContext, out: &Path, dark: bo
 /// - at Far a search hit marks its turn, brings that block into view and
 ///   shows the turn's caption;
 /// - a page whose node is gone says so, with nothing to search or copy;
-/// - in a narrow window a double click gives the pane the keyboard.
 pub(crate) fn asides_far_search_and_gone(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     let (handle, ws) = trace_of(
@@ -2422,23 +2373,6 @@ pub(crate) fn asides_far_search_and_gone(mut cx: HeadlessAppContext) {
     assert!(!has(&mut cx, handle, "pane-find"), "nothing to search");
     press_key(&mut cx, handle, "y");
     assert!(!has(&mut cx, handle, "pane-notice"), "nothing copied");
-
-    // A narrow window: a double click gives the pane the keyboard (`y`
-    // copies the step and says so).
-    let mut cx2 = cx;
-    let (narrow, ws2) = fan_sized(&mut cx2, 1100., 1000.);
-    let run = node_of(&mut cx2, &ws2, call("c"));
-    cx2.update_window(narrow.into(), |_, window, cx| {
-        window.double_click(card(run), cx);
-    })
-    .unwrap();
-    render(&mut cx2, narrow);
-    cx2.update(|cx| assert!(ws2.read(cx).pane_open()));
-    press_key(&mut cx2, narrow, "y");
-    assert!(
-        has(&mut cx2, narrow, "pane-notice"),
-        "the pane has the keys"
-    );
 }
 
 // ── One walk, one selection ───────────────────────────────────────────
@@ -3244,8 +3178,6 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
 }
 
 /// The ways in `one_walk_one_selection` does not take, each leaving the
-/// pane's stop and the plane's choice the same:
-/// - in a narrow window a click only chooses (the pane holds the stop) and
 ///   a double click opens it;
 /// - a row of a page's calls opens its call;
 /// - with the pane beside on Changes, the plane's arrows choose and leave the
@@ -3261,20 +3193,6 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
 /// - `/expand` opens your own `!cmd` when it is the last step.
 pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
-    // A narrow window.
-    let (narrow, ws) = fan_sized(&mut cx, 1100., 1000.);
-    let run = node_of(&mut cx, &ws, call("c"));
-    click(&mut cx, narrow, card(run));
-    cx.update(|cx| assert!(!ws.read(cx).pane_open(), "a click only chooses"));
-    assert_eq!(one_selection(&mut cx, &ws).node, run);
-    cx.update_window(narrow.into(), |_, window, cx| {
-        window.double_click(card(run), cx);
-    })
-    .unwrap();
-    render(&mut cx, narrow);
-    cx.update(|cx| assert!(ws.read(cx).pane_open()));
-    assert_eq!(one_selection(&mut cx, &ws).node, run);
-
     // A page's row, then Changes beside the plane.
     let (handle, ws) = fan_sized(&mut cx, 1440., 1080.);
     let (you, first, b) = (

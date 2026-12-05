@@ -431,8 +431,7 @@ impl Shell {
     /// workspace still has its waiting rows there), then the pinned sessions'
     /// rows unless Pinned is collapsed, then each workspace's
     /// rows, or each day group's in the By time view, but none of a collapsed
-    /// workspace or of what a list's fold hides. The rail lists the open
-    /// sessions alone, whatever is collapsed, and no mirror. The one place
+    /// workspace or of what a list's fold hides. The one place
     /// "the rows drawn" is enumerated: the keyboard's stops, `⌘1…9` and the
     /// selection all derive from it. The Archived view's rows are
     /// [`Shell::archived_view`]'s.
@@ -444,21 +443,6 @@ impl Shell {
             pinned: false,
             entry: entry.clone(),
         };
-        if self.compact && !self.sidebar_hidden {
-            // The rail: each workspace's open sessions, the pinned among them.
-            return sidebar
-                .groups
-                .iter()
-                .flat_map(|(at, listing)| {
-                    listing
-                        .by_activity()
-                        .into_iter()
-                        .filter(|entry| entry.slot.is_some())
-                        .map(|entry| drawn(*at, &entry, None))
-                        .collect::<Vec<_>>()
-                })
-                .collect();
-        }
         let mut rows: Vec<Drawn> = sidebar
             .needs
             .iter()

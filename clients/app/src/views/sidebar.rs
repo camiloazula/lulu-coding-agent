@@ -27,8 +27,11 @@
 //! would say in words, its state or when it was used, its whole branch and what
 //! is changed or ahead, is its tooltip. Drag a workspace by its header to arrange
 //! the workspaces (kept between launches); nothing else is arranged by hand.
-//! Under 1180 px the window shows the open sessions as a rail of state icons
-//! ([`rail`]), Needs you's first; `⌘B` hides it as well.
+//! Where the window is too narrow for it beside the session
+//! (`shell::docks_in`), the sidebar floats: it is closed, and the toggle (or
+//! `⌘B`) draws the same sidebar over the window's left side, with a shadow,
+//! the session under it unmoved, until a session is chosen, `esc`, a press
+//! outside it, or the toggle again ([`floating`]).
 //!
 //! With the sidebar hidden (`⌘B`) the window controls sit at the left of the
 //! strip over the transcript (`views/strip.rs`) with the toggle, Back and
@@ -68,10 +71,6 @@ pub(super) const WIDTH: f32 = 260.;
 /// transcript.
 pub(super) const WIDTH_RANGE: (f32, f32) = (200., 420.);
 
-/// The rail's width under [`super::shell::COMPACT_BELOW`]: the window
-/// controls fit in its top row.
-pub(super) const RAIL_WIDTH: f32 = 72.;
-
 /// What a drag in the sidebar carries: the workspace at this place.
 #[derive(Debug, Clone)]
 struct Drag(usize);
@@ -100,40 +99,78 @@ impl Render for Ghost {
 /// The room `TitleBar` keeps on its left for the window controls.
 const CONTROLS_ROOM: f32 = if cfg!(target_os = "macos") { 80. } else { 12. };
 
-/// The sidebar's top row (the rail's too): `TitleBar`, for the window
-/// controls, holding a row that takes every press on it, the controls' room
-/// included, so `TitleBar`'s own window move never starts; the shell's does,
-/// only while the press is held (`Shell::moves_window`).
-fn top_row(
-    id: &'static str,
-    content: Option<AnyElement>,
-    t: &Tokens,
-    cx: &mut Context<Shell>,
-) -> TitleBar {
+/// The sidebar's top row: `TitleBar`, for the window controls, holding a row
+/// that takes every press on it, the controls' room included, so `TitleBar`'s
+/// own window move never starts; the shell's does, only while the press is
+/// held (`Shell::moves_window`). The row runs from the window's edge to the
+/// sidebar's.
+fn top_row(id: &'static str, content: AnyElement, t: &Tokens, cx: &mut Context<Shell>) -> TitleBar {
     let row = h_flex()
         .id(id)
         .h_full()
         .items_center()
-        .ml(px(-CONTROLS_ROOM));
-    // The sidebar's row runs from the window's edge to its own; the rail's,
-    // narrower than the controls' room, is the rail's width and no wider.
-    let row = match content {
-        Some(_) => row.flex_1().pl(px(CONTROLS_ROOM)),
-        None => row.flex_none().w(px(RAIL_WIDTH)),
-    };
-    TitleBar::new().bg(t.sunk).border_b_0().child(
-        Shell::moves_window(row, cx)
-            .test_support()
-            .children(content),
-    )
+        .ml(px(-CONTROLS_ROOM))
+        .flex_1()
+        .pl(px(CONTROLS_ROOM));
+    TitleBar::new()
+        .bg(t.sunk)
+        .border_b_0()
+        .child(Shell::moves_window(row, cx).test_support().child(content))
 }
 
-/// The sidebar.
+/// The sidebar floating over the window (§7), where the window is too narrow
+/// for it beside the session: the same sidebar, as wide as its edge was
+/// dragged, over a layer that closes it on a press outside it. `esc` closes
+/// it too, unless the search holds words (the field clears them first).
+pub(super) fn floating(
+    shell: &Shell,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let searching = !shell.search.query.trim().is_empty();
+    div()
+        .id("sidebar-float")
+        .test_support()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        // A press outside the sidebar closes it, and goes no further.
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|shell, _: &MouseDownEvent, _, cx| {
+                shell.close_float(cx);
+                cx.stop_propagation();
+            }),
+        )
+        .child(
+            div()
+                .id("sidebar-float-panel")
+                .absolute()
+                .top_0()
+                .left_0()
+                .h_full()
+                .shadow_lg()
+                // Its own presses stay with it.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_key_down(cx.listener(move |shell, event: &KeyDownEvent, _, cx| {
+                    if event.keystroke.key == "escape" && !searching {
+                        shell.close_float(cx);
+                        cx.stop_propagation();
+                    }
+                }))
+                .child(render(shell, window, cx)),
+        )
+}
+
+/// The sidebar, docked beside the session or floating over the window.
 pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let t = *tokens(cx);
-    if shell.compact() {
-        return rail(shell, &t, cx).into_any_element();
-    }
+    let width = if shell.floats() {
+        shell.float_width()
+    } else {
+        shell.sidebar_width()
+    };
     let searching = !shell.search.query.trim().is_empty();
     let body = if searching {
         results(shell, &t, cx)
@@ -150,7 +187,7 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
         // Where `⇧⇥` moves the row focus back, not the permission mode
         // (`keymap::bind`).
         .key_context(keymap::SIDEBAR)
-        .w(px(shell.sidebar_width()))
+        .w(px(width))
         .h_full()
         .flex_none()
         .bg(t.sunk)
@@ -160,7 +197,7 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
         // toggle, Back and Forward after them; the row moves the window.
         .child(top_row(
             "sidebar-top",
-            Some(title_buttons(shell, Some(("sidebar-toggle", false)), &t).into_any_element()),
+            title_buttons(shell, Some(("sidebar-toggle", false)), &t).into_any_element(),
             &t,
             cx,
         ))
@@ -1831,231 +1868,6 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
         .on_click(cx.listener(move |shell, _, window, cx| {
             shell.open_hit(&opened, window, cx);
         }))
-}
-
-/// The sidebar under [`super::shell::COMPACT_BELOW`] (§7): a rail of state
-/// icons. The window controls in its top row, a search that opens the
-/// palette, then each workspace as its initial (with what finished unseen in
-/// it) over its sessions, one icon each, and at the foot the toggle that
-/// hides it. A session with nothing to say is a dot; the current one carries
-/// the `accent` bar and `raised`, as in the full sidebar.
-fn rail(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
-    let sidebar = shell.sidebar(cx);
-    let mut body: Vec<AnyElement> = Vec::new();
-    // Needs you's rows first, then a rule, as the full sidebar has its section.
-    for (number, (_, entry)) in sidebar.needs.iter().enumerate() {
-        body.push(rail_session(number, &MIRROR, entry.clone(), t, cx).into_any_element());
-    }
-    if !sidebar.needs.is_empty() {
-        body.push(
-            div()
-                .id("needs-rule")
-                .test_support()
-                .flex_none()
-                .mx_auto()
-                .mt(px(6.))
-                .w(px(24.))
-                .h(px(1.))
-                .bg(t.line)
-                .into_any_element(),
-        );
-    }
-    let mut number = 0_usize;
-    // The open sessions alone: the saved ones are the sidebar's, and the
-    // palette's Sessions group searches them.
-    for (at, listing) in sidebar.groups {
-        let group = &shell.groups()[at];
-        body.push(rail_group(at, group, t).into_any_element());
-        // A pinned session is listed with its workspace here: the rail has no
-        // Pinned section.
-        for entry in listing
-            .by_activity()
-            .into_iter()
-            .filter(|entry| entry.slot.is_some())
-        {
-            body.push(rail_session(number, &PLAIN, entry, t, cx).into_any_element());
-            number += 1;
-        }
-    }
-    let top = top_row("rail-top", None, t, cx);
-    let (raised, muted, text) = (t.raised, t.muted, t.text);
-    let tool = |id: &'static str, label: &'static str, chrome: Chrome, act: Act| {
-        div()
-            .id(id)
-            .test_support()
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(px(28.))
-            .rounded(px(4.))
-            .cursor_pointer()
-            .text_color(muted)
-            .hover(move |button| button.bg(raised).text_color(text))
-            .aria_label(label)
-            .child(chrome.button_icon())
-            .on_click(cx.listener(move |_, _, window, cx| {
-                window.dispatch_action(Box::new(Do(act)), cx);
-            }))
-    };
-    v_flex()
-        .id("sidebar")
-        .test_support()
-        .w(px(RAIL_WIDTH))
-        .h_full()
-        .flex_none()
-        .items_center()
-        .bg(t.sunk)
-        .border_r_1()
-        .border_color(t.line)
-        .child(top)
-        .child(
-            v_flex()
-                .mt(px(4.))
-                .mb(px(6.))
-                .gap(px(4.))
-                .child(tool(
-                    "rail-search",
-                    "Search sessions",
-                    Chrome::Search,
-                    Act::SearchSessions,
-                ))
-                .child(tool(
-                    "rail-open-workspace",
-                    OPEN_WORKSPACE,
-                    Chrome::OpenWorkspace,
-                    Act::OpenWorkspace,
-                )),
-        )
-        .child(
-            v_flex()
-                .id("sessions")
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .overflow_y_scroll()
-                .px(px(6.))
-                .gap(px(2.))
-                .children(body),
-        )
-        .child(
-            div()
-                .flex_none()
-                .w_full()
-                .py(px(8.))
-                .flex()
-                .justify_center()
-                .border_t_1()
-                .border_color(t.line)
-                .child(tool(
-                    "rail-hide",
-                    "Hide the sidebar",
-                    Chrome::Sidebar,
-                    Act::ToggleSidebar,
-                )),
-        )
-}
-
-/// A workspace in the rail: its initial.
-fn rail_group(at: usize, group: &crate::directory::Group, t: &Tokens) -> impl IntoElement {
-    let name = group.name.clone();
-    let initial: SharedString = name
-        .chars()
-        .next()
-        .map(|first| first.to_uppercase().collect::<String>())
-        .unwrap_or_default()
-        .into();
-    div()
-        .id(("group", at))
-        .test_support()
-        .relative()
-        .flex_none()
-        .mt(px(10.))
-        .mb(px(2.))
-        .mx_auto()
-        .size(px(26.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(6.))
-        .bg(t.raised)
-        .slot(Slot::Meta, t)
-        .strong()
-        .text_color(t.muted)
-        .aria_label(SharedString::from(name))
-        .aria_value(SharedString::from(group.branch.clone().unwrap_or_default()))
-        .child(initial)
-}
-
-/// What the rail's row says for a screen reader: the row's meta, and the
-/// workspace after it for a row of Needs you, which the rail draws without the
-/// label the sidebar gives it.
-fn rail_words(entry: &Entry) -> String {
-    match &entry.workspace {
-        Some(name) => format!("{} · {name}", entry.meta),
-        None => entry.meta.clone(),
-    }
-}
-
-/// A session in the rail: its state's icon, or a dot. `ids` are the names of
-/// the row in its place: a workspace's (`PLAIN`) or Needs you's (`MIRROR`).
-fn rail_session(
-    number: usize,
-    ids: &Ids,
-    entry: Entry,
-    t: &Tokens,
-    cx: &mut Context<Shell>,
-) -> impl IntoElement {
-    let (slot, id) = (entry.slot, entry.id.clone());
-    let raised = t.raised;
-    h_flex()
-        .id((ids.row, number))
-        .test_support()
-        .relative()
-        .aria_label(SharedString::from(entry.title.clone()))
-        .aria_value(SharedString::from(rail_words(&entry)))
-        .aria_selected(entry.current)
-        .h(px(space::row(t.size)))
-        .w_full()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .rounded(px(4.))
-        .cursor_pointer()
-        .when(entry.current, |el| el.bg(t.raised))
-        .hover(move |row| row.bg(raised))
-        .child(
-            div()
-                .absolute()
-                .left_0()
-                .w(px(3.))
-                .h(px(16.))
-                .rounded(px(2.))
-                .bg(if entry.current { t.accent } else { t.clear() }),
-        )
-        .child(
-            div()
-                .id((ids.state, number))
-                .test_support()
-                .w(px(14.))
-                .h(px(14.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(state_icon(entry.state, t).unwrap_or_else(|| {
-                    div()
-                        .size(px(6.))
-                        .rounded(px(3.))
-                        .bg(t.hint)
-                        .into_any_element()
-                })),
-        )
-        .on_click(
-            cx.listener(move |shell, _, window, cx| match (slot, id.clone()) {
-                (Some(at), _) => shell.switch_to(at, window, cx),
-                (None, Some(id)) => shell.open_session(&id, None, window, cx),
-                (None, None) => {}
-            }),
-        )
 }
 
 /// The sidebar's right edge (§7): a 6 px zone over the rule between it and the

@@ -70,8 +70,6 @@ pub const WIDTH: f32 = 480.;
 /// transcript keeps beside it (the sidebar's drag keeps it too).
 pub const WIDTH_RANGE: (f32, f32) = (320., 760.);
 pub const TRANSCRIPT_LEAST: f32 = 360.;
-/// Under this width the pane replaces the transcript (§7).
-pub const REPLACES_BELOW: f32 = 1280.;
 /// A row of content text: the pane's line height, a `Ui` line (the slot its
 /// content is set in).
 fn row(size: TextSize) -> f32 {
@@ -407,7 +405,7 @@ impl Workspace {
     /// in its place.
     fn pane_room(&self, window: &Window) -> f32 {
         let viewport = window.viewport_size().width.as_f32();
-        if self.pane_beside(viewport) {
+        if self.pane_beside() {
             self.pane_shown_width(viewport)
         } else {
             self.column_width(viewport)

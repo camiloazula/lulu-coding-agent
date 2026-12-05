@@ -13,30 +13,86 @@ use super::Shell;
 use crate::views::pane;
 
 impl Shell {
-    /// The window is narrower than [`super::COMPACT_BELOW`]: the sidebar shows
-    /// its state icons only.
+    /// The window is too narrow for the sidebar beside the session
+    /// ([`docks_in`]): the sidebar floats over the window when it is shown.
     #[must_use]
-    pub fn compact(&self) -> bool {
-        self.compact
+    pub fn floats(&self) -> bool {
+        self.floats
+    }
+
+    /// The floating sidebar is shown over the window.
+    #[must_use]
+    pub fn float_open(&self) -> bool {
+        self.floats && self.float_open
+    }
+
+    /// Show the sidebar: beside the session where it docks, floating over the
+    /// window where it does not.
+    pub(in crate::views) fn show_sidebar(&mut self) {
+        if self.floats {
+            self.float_open = true;
+        } else {
+            self.sidebar_hidden = false;
+        }
+    }
+
+    /// `⌘B` and the toggles: the docked sidebar hides or comes back; where it
+    /// floats, the floating one opens or closes.
+    pub(in crate::views) fn toggle_sidebar(&mut self) {
+        if self.floats {
+            self.float_open = !self.float_open;
+        } else {
+            self.sidebar_hidden = !self.sidebar_hidden;
+        }
+    }
+
+    /// Close the floating sidebar, if it is open.
+    pub(in crate::views) fn close_float(&mut self, cx: &mut Context<Self>) {
+        if self.float_open {
+            self.float_open = false;
+            cx.notify();
+        }
+    }
+
+    /// The sidebar is drawn, docked or floating: its rows are on screen.
+    #[must_use]
+    pub fn sidebar_drawn(&self) -> bool {
+        if self.floats {
+            self.float_open
+        } else {
+            !self.sidebar_hidden
+        }
     }
 
     /// The width of what is drawn left of the session in front: the sidebar
-    /// at the width its edge was dragged to, the rail, or nothing when it is
-    /// hidden.
+    /// at the width its edge was dragged to, or nothing when it is hidden or
+    /// floats (a floating sidebar is over the session, not beside it).
     #[must_use]
     pub fn sidebar_width(&self) -> f32 {
-        if self.sidebar_hidden {
+        if self.sidebar_hidden || self.floats {
             0.
-        } else if self.compact {
-            super::sidebar::RAIL_WIDTH
         } else {
             self.sidebar_dragged
         }
     }
 
-    /// Whether the sidebar's edge is drawn: the full sidebar is shown.
+    /// How wide the sidebar is drawn when it floats: the width its edge was
+    /// dragged to.
+    #[must_use]
+    pub(in crate::views) fn float_width(&self) -> f32 {
+        self.sidebar_dragged
+    }
+
+    /// The sidebar is shown beside the session: neither hidden nor floating.
+    #[must_use]
+    pub fn sidebar_docked(&self) -> bool {
+        !self.sidebar_hidden && !self.floats
+    }
+
+    /// Whether the sidebar's edge is drawn: the sidebar is docked. A
+    /// floating sidebar does not drag.
     pub(super) fn sidebar_edge_shown(&self) -> bool {
-        !self.sidebar_hidden && !self.compact
+        self.sidebar_docked()
     }
 
     /// The sidebar's edge was pressed: a move now sets its width.
@@ -64,15 +120,17 @@ impl Shell {
     }
 
     /// The most the sidebar may be in this window: the window less the pane
-    /// beside the transcript (when it is open and beside it) and the
-    /// transcript's least.
+    /// beside the transcript (a pane's least when none is open, so a drag
+    /// never takes the sidebar past where it docks) and the transcript's
+    /// least.
     fn sidebar_room(&self, window: &Window, cx: &Context<Self>) -> f32 {
         let viewport = window.viewport_size().width.as_f32();
         let pane = self
             .front()
             .map(|ws| ws.read(cx))
-            .filter(|ws| ws.pane_open() && viewport >= pane::REPLACES_BELOW)
-            .map_or(0., |ws| ws.pane_shown_width(viewport));
+            .filter(|ws| ws.pane_beside())
+            .map_or(0., |ws| ws.pane_shown_width(viewport))
+            .max(pane::WIDTH_RANGE.0);
         viewport - pane - pane::TRANSCRIPT_LEAST
     }
 
@@ -90,7 +148,7 @@ impl Shell {
     /// The pointer moved while the sidebar's edge is held: the sidebar is as
     /// wide as the pointer is from the window's left edge, leaving the
     /// transcript its room beside the pane. The hold ends when the button is
-    /// up, and when the sidebar is hidden or gives way to the rail.
+    /// up, and when the sidebar is hidden or floats.
     pub(super) fn drag_sidebar_edge(
         &mut self,
         event: &MouseMoveEvent,
@@ -116,10 +174,15 @@ impl Shell {
         }
     }
 
-    /// Say how wide the window is; the sidebar compacts under
-    /// [`super::COMPACT_BELOW`].
+    /// Say how wide the window is: the sidebar floats where it does not dock
+    /// ([`docks_in`]). The floating sidebar is closed whenever the window
+    /// crosses that width, either way.
     pub(super) fn set_width(&mut self, width: f32) {
-        self.compact = width < super::COMPACT_BELOW;
+        let floats = !docks_in(width, self.sidebar_dragged);
+        if floats != self.floats {
+            self.floats = floats;
+            self.float_open = false;
+        }
     }
 
     /// Put the workspace at `from` where the one at `to` is, the ones
@@ -143,5 +206,30 @@ impl Shell {
         }
         self.keep_soon(cx);
         cx.notify();
+    }
+}
+
+/// Whether a sidebar `sidebar` wide docks beside the session in a window
+/// `viewport` wide (`app.md` §7): it leaves the transcript its least and a
+/// pane its least beside it, so opening the pane never moves the sidebar.
+/// Narrower, the sidebar floats over the window when it is shown.
+#[must_use]
+pub(super) fn docks_in(viewport: f32, sidebar: f32) -> bool {
+    viewport >= sidebar + pane::TRANSCRIPT_LEAST + pane::WIDTH_RANGE.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::docks_in;
+
+    #[test]
+    fn the_sidebar_docks_while_the_transcript_and_a_pane_fit_beside_it() {
+        // 260 + 360 + 320.
+        assert!(docks_in(940., 260.));
+        assert!(!docks_in(939., 260.));
+        assert!(!docks_in(680., 260.), "the narrowest window floats it");
+        // A sidebar dragged wider docks from a wider window.
+        assert!(!docks_in(1000., 420.));
+        assert!(docks_in(1100., 420.));
     }
 }

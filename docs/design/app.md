@@ -363,7 +363,7 @@ window, that each icon is 14 px wide and high.
 | `▌` | a 3 px `accent` bar | your message |
 | `◇` | sparkles, `hint` | reasoning |
 | `✓` | check in a circle, `ok` | done |
-| `⠋` | a ring arc turning, `accent` | a running session in the rail, where it stands still because the rail has no text to light (a running session's row in the sidebar has no ring: the light crosses its title, §7) |
+| `⠋` | a ring arc turning, `accent` | a running session (its row in the sidebar has no ring: the light crosses its title, §7) |
 | `⊙` | the same ring, `accent` | a step running |
 | `✗` | x in a circle, `err` | failed |
 | none | an exclamation mark in a circle, `err` | faulty: a thing that is broken now (an MCP server that failed), not a step that ended; not the cross, which in a list reads as remove |
@@ -391,7 +391,7 @@ window, that each icon is 14 px wide and high.
   area (`Running · 17s · 3.1k tokens`, §9.4) the ring's place is taken
   by the mark (§4), 44 px wide, doing a little scene for the phase the turn is
   in; the ring stays everywhere else it is drawn: a step running, the Trace
-  view's nodes, an aside's card and a running session in the rail. The scene's
+  view's nodes and an aside's card. The scene's
   box is 53 × 41 px (the stage, 680 × 520 units round the mark's 560 × 440,
   so the critter never shifts when the phase changes and its props have room
   to reach out), set at the line's left in a column 46 px tall, so the line
@@ -490,9 +490,8 @@ window, that each icon is 14 px wide and high.
   session's title in the sidebar it starts at the first letter with each turn,
   moves a letter at each 80 ms tick and, once it has crossed the title, rests
   forty-one ticks (about three seconds). It shows nowhere else: not on a session
-  that waits, a title being renamed, a held clock, the `⌃⇥` chooser (which, like
-  the rail, has no title to light: a running session has the git icon there, and
-  in the rail its ring, standing still).
+  that waits, a title being renamed, a held clock, the `⌃⇥` chooser (which
+  has no title to light: a running session has the git icon there).
 - **The meter** is `icons::meter`, a ring drawn on a canvas (a `PathBuilder`
   stroke along `icons::ring_arc`): its fill is `accent` and `warn` past the
   mark, and the figure beside it is `warn` past the mark too.
@@ -742,9 +741,10 @@ by default.
   (the name its sidebar row shows; a click opens the session's menu, the row's
   `…` menu hung from the title: Rename, Pin or Unpin, Reveal folder, Copy session id, Archive, Close,
   Delete…; Rename edits the title there, in the strip, since the row may be
-  hidden or a rail) and, muted, the workspace's **folder** (a click reveals it)
+  hidden) and, muted, the workspace's **folder** (a click reveals it)
   and its **branch** with the branch icon in `hint`, mono, from the same live
-  reading as the sidebar's header; at the right, first, the **view switch**
+  reading as the sidebar's header (both are left out when the centre column is
+  under 640 px, `strip::ROOMY`, so the title keeps its words); at the right, first, the **view switch**
   (§16): two icon buttons, Chat and Trace (`Chrome::ViewChat`, `ViewTrace`),
   the size of the corner's, 4 px apart, no words and no box; the one in use on
   `raised` with its icon in `accent`, the other `hint` (`text` under the
@@ -766,7 +766,8 @@ by default.
   pointer, no word, an accessibility label and a tooltip that says what it does
   (`Settings`, `Help`, never its key); a press asks for what
   the key, the menu bar and the palette ask for. They are drawn in every
-  state the strip is, the sidebar shown, hidden or a rail, and they replace
+  state the strip is, the sidebar docked, hidden or closed where it does not
+  dock, and they replace
   the sidebar's foot, which cost every window about 130 px of its list
   (`views/strip.rs`, [app-chrome-proposal.md](app-chrome-proposal.md) §2).
   The pane's toggle is 28 px with a 16 px icon, `hint`, `raised`
@@ -777,7 +778,8 @@ by default.
   transcript and the composer both out of sight, at every width; the button is
   then Show session (`Minimize2`, its name in the tooltip only), which puts the
   session back beside the pane. Hiding the pane leaves the expanded view. With
-  the sidebar hidden (`⌘B`) the strip starts after the window controls with the
+  the sidebar hidden (`⌘B`), or closed where it does not dock (§7), the strip
+  starts after the window controls with the
   sidebar's toggle (`Show sidebar`) and Back and Forward before the title, so
   the folder is never out of sight (built, #458, #517). Apart from its buttons
   the strip is the window's handle: a press and a move drag the window and a
@@ -788,8 +790,8 @@ by default.
   (`Hide sidebar`), **Back** and **Forward** (`Chrome::HistoryBack` and
   `HistoryForward`, chevrons; 28 px with a 16 px icon, `hint`, 4 px apart;
   `sidebar::title_buttons`). They are in the sidebar's top row, and in the strip,
-  in the same place, while the sidebar is hidden (`⌘B` does not move them); in
-  the rail they start the strip. A button with nowhere to go is `line`, with no
+  in the same place, while the sidebar is hidden or closed where it does not dock (`⌘B` does not
+  move them). A button with nowhere to go is `line`, with no
   pointer, no hover and no click, and keeps its tooltip (`Back`, `Forward`,
   never their keys) and its label; a press on it is no drag of the window
   either. The native title bar's drag area may take their clicks on macOS: a
@@ -801,7 +803,7 @@ by default.
   column under the strip, so it is painted after the rule), so nothing moves
   when it comes or goes; it takes no press, and it spans the column from the
   sidebar's edge to the pane's (`Workspace::column_width`); where the pane is
-  the column (under 1280 px, or expanded) it spans the pane, and the sidebar
+  the column (expanded) it spans the pane, and the sidebar
   and a pane beside the column keep their plain rule. It shows under Chat and
   under Trace alike. What it shows is the terminal's progress bar
   ([tui.md](tui.md) §4), state for state, from the same rule
@@ -890,8 +892,8 @@ by default.
   narrower to leave the transcript its 360 px, and keeps its own width for a
   wider window. A double click on the edge puts it back to 260 px (or as near
   as that room allows), and on the pane's edge to 480 px. Hiding the sidebar
-  or the rail taking its place ends a drag. A drag under 200 px stops there and never hides the sidebar: `⌘B`
-  and the toggle do. The rail does not drag. Then a search field over every
+  or the window crossing the docking width ends a drag. A drag under 200 px stops there and never hides the sidebar: `⌘B`
+  and the toggle do. A floating sidebar has no edge to drag. Then a search field over every
   session's title and transcript, with the **view menu**'s button (a sliders
   icon, 28 px with a 16 px icon, `hint`, `accent` while the column is not
   the workspaces') at its right, and after it **Open workspace** (a folder with
@@ -904,7 +906,7 @@ by default.
   **project** ([projects.md](projects.md)): its name is the project's, from
   the user's `projects:` (`agent::project::Project::find` on its folder), and
   the folder's own for a folder no project has, so with no `projects:` entry
-  nothing changes. The rail, Needs you, Pinned and By time name it the same
+  nothing changes. Needs you, Pinned and By time name it the same
   way; the strip keeps the folder and the branch is the primary's. The name is
   read when the workspace is added and each time the lists are read, so a
   saved project renames it. A header's branch gives way, under
@@ -959,8 +961,7 @@ by default.
     the file is kept), and the next launch draws them collapsed. The By time
     view has no headers and nothing to collapse, so the session in front may be
     in a workspace that was collapsed before; coming back to By workspace opens
-    that workspace. The rail (under 1180 px) lists the open
-    sessions whatever is collapsed.
+    that workspace.
   - **Needs you** (`hint`, 12 px, medium, as every heading, with the count in
     an `accent_soft` pill) is a section above the workspace groups that lists,
     across every workspace, the rows whose state is `waiting on you`, `stopped
@@ -1025,8 +1026,7 @@ by default.
     SDK's (`agent::sessions::pin`: `Pinned <title>`, `Unpinned <title>`). A
     session in use is pinned as any other (a pin disturbs no turn). Archiving a
     session takes its pin off, and deleting it takes the pin with it; Restore
-    does not pin it again. The rail (under 1180 px) has no Pinned section: it
-    lists the open sessions under their workspaces, pinned or not. The
+    does not pin it again. The
     keyboard's order and a `⇧` range follow what is drawn: Needs you's
     mirrors, Pinned's heading and its rows (none while it is collapsed), then
     the workspaces; `⌘1…9` counts Pinned's rows and the workspaces', never a
@@ -1067,7 +1067,7 @@ by default.
     drawn with a window of three letters in `glint` (§5) that moves a letter
     at each 80 ms tick from the first letter to past the last, then rests about
     three seconds and comes round again. A session that waits on you, a title
-    being renamed, a held clock and the rail show none, and neither does
+    being renamed and a held clock show none, and neither does
     a session that is not running; its slot holds the git icon like any other
     row's. A row that is away from its workspace's header, one of Needs you or of By
     time, also names its workspace, in `hint` and 12 px between the title and the
@@ -1158,7 +1158,7 @@ by default.
     selected in both rows; a selected row is `accent_soft` (the row in front
     alone is `raised`), and a selection is never more than the rows drawn: a
     session that is archived or deleted, a fold that hides it, a collapsed
-    workspace, a search, another view, and the rail (under 1180 px) take it out. With two or more selected,
+    workspace, a search and another view take it out. With two or more selected,
     the menu of a selected row (`…`, a right click, `⌘.`) is the selection's:
     `Archive 3 sessions`, `Close 2 sessions` (the open ones, only when one is
     open), a separator and `Delete 3 sessions…` in `err`; a right click on a row
@@ -1287,8 +1287,7 @@ by default.
     collapsed, so its row is in sight.
     The row is the workspaces' row (title, workspace, slot or `…`, the same
     menu), so Rename, Archive, Close and Delete… work in it. `⌘1…9` counts the
-    rows as drawn, Needs you's never. The rail (under 1180 px) has no view to
-    show and lists the open sessions as ever. The choice between By workspace
+    rows as drawn, Needs you's never. The choice between By workspace
     and By time is **kept**: `group_by` (`workspace` | `time`) in
     `app-state.json`, read leniently (a value this build does not know is by
     workspace and costs nothing else; the default is not written). Choosing
@@ -1316,7 +1315,7 @@ by default.
     or the way back goes back (it clears a selection first), `⌘.` opens a row's menu
     and `⌘⌫` asks to delete.
     The Archived view is not kept between launches (it is a place to look, not
-    a way of grouping) and the rail (under 1180 px) has no view to show.
+    a way of grouping).
     A workspace's archived sessions are read
     (`agent::sessions::listed`, the one place that tells them apart, so the
     archived do not use up the list's room) only while the Archived view is
@@ -1385,21 +1384,23 @@ by default.
     `gitdir:` line names its own git folder; `capability_workspace_context::
     git_branch` (and `branch_of`, for what is not async) reads it, so the
     header, the TUI's welcome and the request's block name the same branch.
-  - **Under 1180 px: the rail.** The sidebar is 72 px of state icons: the
-    window controls, a search that opens the palette (its Sessions group
-    searches; the rail has no field) and Open workspace under it, Needs you's rows first (their state icons, a
-    short rule under them), then each workspace as its initial, under it one
-    icon per session in its state's token (a dot where it has none), the
-    current one `raised` with the `accent` bar (the open sessions only: the
-    saved ones are the sidebar's, and the palette's Sessions group searches
-    them; `⌘1…9` counts the rows the rail draws under the initials, never Needs
-    you's), and at the foot the toggle that hides it (the window
-    controls fill its top row). A row
-    keeps its title as its label and its words as its value, with its
-    workspace's name after them on a row of Needs you (which the rail draws
-    without the label), so a screen reader reads the rail as it reads the
-    sidebar. `⌘B` hides the rail as it hides the
-    sidebar. The rail does not drag or close; the keys and the menu do.
+  - **Where it does not dock: it floats.** The sidebar docks beside the session
+    while the window holds its width, the transcript's 360 px and the pane's
+    320 px (`shell::docks_in(viewport, sidebar)`: 940 px for the default 260 px
+    sidebar, more for one dragged wider, so opening the pane never moves the
+    sidebar). Narrower, the sidebar is closed and the session has the whole
+    width; the strip's left holds the window controls, the sidebar's toggle
+    (`Show sidebar`), Back and Forward, as when the sidebar is hidden. The
+    toggle or `⌘B` draws the same sidebar, whole (search, views, Needs you,
+    Pinned, the workspaces), over the window's left side with a shadow, at the
+    width its edge was dragged to; the session under it does not move or
+    narrow. It closes when a session is chosen, on `esc` (a search that holds
+    words has the field clear them first), on a press outside it (which
+    reaches nothing under it), on its own toggle, and whenever the window
+    crosses the docking width either way (`Shell::set_width`). Choosing a
+    view (Archived, By time) or `⇧⌘F` where it floats opens it on that view
+    (`Shell::show_sidebar`). `⌘1…9` counts the rows as drawn, as everywhere. A
+    floating sidebar has no edge to drag.
   - **Search finds the archived.** A result for an archived session ends its
     meta with `· archived` (`coco-mcp · 2h ago · archived`), and opening it
     restores it: the agent's `LoadSession` takes the mark off and the window
@@ -1479,14 +1480,20 @@ by default.
   first session of the next launch, with the keyboard still in the
   composer.
 
-Widths: the window is 1100 px wide at least (and 640 high). The sidebar is
-260 px or as its edge was dragged (200 to 420 px), or hidden with `⌘B`; under 1180 px it is the 72 px rail of state icons
-(the window can be as narrow as 1100 px), and `⌘B` hides that too and gives the
-room back. Under 1280 px the pane replaces the
-transcript instead of sitting beside it. The tray drops the profile when the
-centre column is under 760 px and shortens the model to its short name under
+Widths: the window is 680 px wide at least (and 640 high): the transcript's
+360 px (`pane::TRANSCRIPT_LEAST`) and the pane's 320 px (`pane::WIDTH_RANGE.0`).
+The sidebar is 260 px or as its edge was dragged (200 to 420 px), or hidden
+with `⌘B`, and floats where it does not dock (above). The pane is beside the
+session when it is open and not expanded, at every window width
+(`Workspace::pane_beside`), as wide as it was dragged, less what the transcript
+needs for its 360 px, never under 320; only Expand Side Panel puts it in the
+session's place. The tray and the composer measure the centre column, the
+window less the docked sidebar and a pane beside it
+(`Workspace::column_width`): the tray drops the profile when the column is
+under 760 px and shortens the model to its short name under
 620 px (`agent::present::short_model_name`: the last path component of its
-id, cut at its first `-` or `:`, as the TUI's status row does).
+id, cut at its first `-` or `:`, as the TUI's status row does), so a pane
+beside the session can do it in a wide window.
 
 ## 8. Formats and wording
 
@@ -2108,7 +2115,7 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   the pill's bottom right one, and is 240 px wide and 194 px tall: `surface`, a 1 px
   `hint` border, 10 px radius, 12 px padding and the popovers' shadow. Where the
   window has no room under the pill for its height and the 4 px (Foreground, at the
-  smallest window, 1100 × 640), it hangs over the pill instead, its bottom right
+  smallest window, 680 × 640), it hangs over the pill instead, its bottom right
   corner 4 px over the pill's top right one; where there is room in neither, on the
   side with more. The side is chosen from the pill and the window, never by the
   panel flipping at the same corner, so it does not cover the pill. It has two
@@ -2586,13 +2593,13 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 |---|---|---|---|
 | Empty session | `app-empty-dark.png`, `app-empty-light.png` | 1440 × 900 | Two workspaces in the sidebar, one session running and one waiting in the other workspace (Needs you above them lists the waiting one); the welcome: the mark above the setup row (the workspace button, its branch, the Worktree box), the composer with its tray in the middle of the column and a little above its middle, and the chip under it (the files the last session changed), over the neurons held still on the sidebar's colour |
 | Workspace menu | `app-workspace-menu-dark.png`, `app-workspace-menu-light.png` | 1440 × 900 | The welcome with its workspace button pressed: the menu over it listing the two workspaces with their branches in mono on the right, the session's ticked, and `Open folder…` with `⌘O` under a rule |
-| Working | `app-working-dark.png`, `app-working-light.png` | 1100 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line (the critter hammering, its still frame, 44 px wide, then the word and the time) and a queued message with edit and remove |
-| Done | `app-done-dark.png`, `app-done-light.png` | 1100 × 900 | The finished turn, its answer and footer saying `2 files changed`; its message carries a dropped PNG, a thumbnail under the words (§15); its answer has a paragraph that wraps around two inline code spans |
-| Working, unfolded | `app-working-unfolded-dark.png`, `app-working-unfolded-light.png` | 1100 × 900 | The Working board with its first folded turn opened: its message behind the bar with the `▾` that folds it again before the bar, where the `▸` was, so the bar lines up with the folded rows' bars (§15), and its steps |
+| Working | `app-working-dark.png`, `app-working-light.png` | 1288 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line (the critter hammering, its still frame, 44 px wide, then the word and the time) and a queued message with edit and remove |
+| Done | `app-done-dark.png`, `app-done-light.png` | 1288 × 900 | The finished turn, its answer and footer saying `2 files changed`; its message carries a dropped PNG, a thumbnail under the words (§15); its answer has a paragraph that wraps around two inline code spans |
+| Working, unfolded | `app-working-unfolded-dark.png`, `app-working-unfolded-light.png` | 1288 × 900 | The Working board with its first folded turn opened: its message behind the bar with the `▾` that folds it again before the bar, where the `▸` was, so the bar lines up with the folded rows' bars (§15), and its steps |
 | Working, with the pane | `app-working-pane-dark.png`, `app-working-pane-light.png` | 1440 × 900 | The review pane beside the transcript on the running `Run`: the Steps tab, the step row and where it is in the walk (`17 of 17 · turn 3`), the Details section under it (`Running`, when it started, `14s so far`), and the lines the command has printed so far under its command (§14) |
 | Done, with the pane | `app-done-pane-dark.png`, `app-done-pane-light.png` | 1440 × 900 | The footer's `2 files changed` opened on the Changes tab: the toolbar with Revert all… and Commit 2 files…, two files, the first one open on its diff against its base, each with its `…` menu (§14) |
-| Approval | `app-approval-dark.png`, `app-approval-light.png` | 1100 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop |
-| Approval, risky | `app-approval-risky-dark.png`, `app-approval-risky-light.png` | 1100 × 900 | The question card on a command the gate judged risky: a `warn` row under the command for each finding, `<reason> · <target>`, and two choices, Allow once and Deny, since no rule covers it (§9.11) |
+| Approval | `app-approval-dark.png`, `app-approval-light.png` | 1288 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop |
+| Approval, risky | `app-approval-risky-dark.png`, `app-approval-risky-light.png` | 1288 × 900 | The question card on a command the gate judged risky: a `warn` row under the command for each finding, `<reason> · <target>`, and two choices, Allow once and Deny, since no rule covers it (§9.11) |
 | Approval, two workspaces | `app-approval-sessions-dark.png`, `app-approval-sessions-light.png` | 1440 × 900 | The sidebar marking this session and another workspace's as waiting, both in Needs you and in their workspaces, and that session's question as a notification with Allow once / Deny / Open session |
 | Close ask | `app-close-ask-dark.png`, `app-close-ask-light.png` | 1440 × 900 | `⌘W` pressed on a session whose turn runs: the card centred in the window on its scrim asking `Close “Refactor the bridge”?`, with Close session, Keep open and the keys `⌘W` closes and `⏎` or `esc` keeps (§13) |
 | Project dialog | `app-project-dialog-dark.png`, `app-project-dialog-light.png` | 1440 × 900 | Edit project over two workspaces, the first named `LULU` by its project in the sidebar: the name `lulu`, the folders `~/Development/lulu-coding-agent` marked `primary` and `~/Development/milo-guards` with its remove `×`, Add folder…, Cancel and Save (§7, §9.20) |
@@ -2629,15 +2636,15 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 | Sidebar, archived | `app-sidebar-archived-dark.png`, `app-sidebar-archived-light.png` | 1440 × 900 | The Archived view (#536, §7), reached from the view menu at the search field: `← Back to sessions` on top, seven archived sessions of both workspaces by time under Today, Yesterday, Last 7 days and Older, each naming its workspace with an empty slot at the right (its time is the tooltip), Needs you not drawn though a session waits, and a row's menu open (Restore, Reveal folder, Copy session id, Delete…) |
 | Sidebar, by time | `app-sidebar-time-dark.png`, `app-sidebar-time-light.png` | 1440 × 900 | The By time view (#537, §7), reached from the view menu at the search field: Needs you on top with a session that ended and one that waits (a mirror: both are in their day group too), no workspace header, Today with its newest six of eight rows and `▸ 2 more` (a session running, one done and one waiting lead because their agents did something, then the saved ones by time), then Yesterday, Last 7 days and Older, each row naming its workspace (`lulu-coding-agent`, in what the title's 120 px leave, cut to `…`) before its slot, with no time or state in words (they and the branch and counts are the tooltip: `2h ago · lulu/link-files · 2 commits ahead`), the git icon at the right end of every row that does not need you, as on the Sidebar board (`warn` for the first workspace's three changed files, `ahead` for the second's two commits and for a worktree with commits of its own, `hint` for a clean worktree), the running session's title with the light on three letters, the session in front marked, the pointer on a row (its `…` alone in the slot's place, the workspace's name still there), and the `+` at the search row before the view button |
 | Strip | `app-strip-dark.png`, `app-strip-light.png` | 1440 × 900 | The strip with its rule and, in the sidebar's title row, the toggle with Back and Forward (both `line`: one session is open): the session's title with its menu open (Rename, Pin, Reveal folder, Copy session id, Archive, Close, Delete…), the folder and the branch, then `3 files +184 −15`, the corner's Open workspace, Settings and Help, and the pane's toggle (§7) |
-| Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 1100 × 900 | Two workspaces with a session in each state (running, waiting on you, stopped early, two done), under 1180 px: the rail of state icons, Needs you's four rows first with a rule under them, then the workspaces as their initials with their open sessions, a dot for a session with nothing to say (§7) |
+| Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 900 × 900 | The states rig (two workspaces, a session in each state: running, waiting on you, stopped early, two done) in a window too narrow to dock the sidebar, with the floating sidebar opened from the strip's toggle over the welcome: the whole sidebar, Needs you's rows first, then the workspaces with their sessions, over the window's left side with its shadow, the notifications at the right (§7) |
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
 | Markdown | `app-markdown-dark.png`, `app-markdown-light.png` | 1100 × 1000 | One answer with every element once (§9.8): h1, h2 and h3 (and an h4, drawn as h3), a paragraph that wraps around two inline code spans (one a link to a file), fenced code, a list nested three deep and a numbered one, a link, a block quote, a rule and a table |
 | File viewer | `app-file-viewer-dark.png`, `app-file-viewer-light.png` | 1440 × 820 | The answer's `src/bridge.rs:81` clicked (§14): the Files tab (`Files 2`) with the toolbar (search, copy, previous and next file) and its row of sub-tabs, `lib.rs` open before and `bridge.rs` shown (each with its icon and a close button), the path as a breadcrumb (`src / bridge.rs`) with Open in editor at the right, and the code read-only in syntax colours on `surface` with line numbers, wrapped, scrolled so line 81 sits a third of the way down as the current line |
 | File viewer, expanded | `app-file-viewer-expanded-dark.png`, `app-file-viewer-expanded-light.png` | 1440 × 820 | The File viewer board after Expand Side Panel: the pane in the session's place, beside the sidebar, the transcript and the composer out of sight, and Show session (an icon, its name in the tooltip) before the strip's Hide Side Panel |
-| Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
-| Done, large text | `app-done-large-dark.png`, `app-done-large-light.png` | 1100 × 900 | The Done board at 17 px, the largest size: the same finished turn with its thumbnail, steps, answer and footer, the rows grown with the text |
+| Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1288 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
+| Done, large text | `app-done-large-dark.png`, `app-done-large-light.png` | 1288 × 900 | The Done board at 17 px, the largest size: the same finished turn with its thumbnail, steps, answer and footer, the rows grown with the text |
 | Trace, done | `app-trace-done-dark.png`, `app-trace-done-light.png` | 1440 × 1180 | The Trace view (§16) on a session resumed from disk with a turn after it, the board as tall as the session, the timeline over it (a dashed block for the saved turn, then the second turn's block): the quiet row saying its saved turn has no record of its steps (`present::UNRECORDED`), the saved turn's frame of your message and the answer, then `Turn 2 · 2.7s · 9.8k → 142` with You, the conversation's first Prompt node (`Initial system prompt`, its tokens and `5 tools`), the request (its text cut with `…`, its tokens in `muted`, `2.7s` at its right end, after the thought mark: `sparkles` and how long it thought) and Done, joined by edges at their ports, each frame's title inside it at its top left; the switch on Trace in the strip, and `Fit turn` and the zoom control on Near in one row at the top right |
-| Trace, fan | `app-trace-fan-dark.png`, `app-trace-fan-light.png` | 1100 × 900 | A request that wrote no text, `Called 3 tools`, whose reply made three calls side by side, centred on the spine (Read with its path cut from the left, Search, Run, each with its kind's tile), the run's wait of `3.1s` on the edge into it, the next request joining the three, and the run chosen with a click in a narrow window: its border and ports in its kind's colour, the edges touching it brighter, the pane not opened, and its caption beside it (shown at once by a click where the pane would take the plane's place); the plane's `Search nodes` field at its top left, as on every Trace board |
+| Trace, fan | `app-trace-fan-dark.png`, `app-trace-fan-light.png` | 1100 × 900 | A request that wrote no text, `Called 3 tools`, whose reply made three calls side by side, centred on the spine (Read with its path cut from the left, Search, Run, each with its kind's tile), the run's wait of `3.1s` on the edge into it, the next request joining the three, and the run chosen: its border and ports in its kind's colour, the edges touching it brighter, and its caption beside it; the plane's `Search nodes` field at its top left, as on every Trace board |
 | Trace, crowded | `app-trace-crowded-dark.png`, `app-trace-crowded-light.png` | 1440 × 900 | One long turn: six reads folded into `Read · 6 files` on the spine, a slow hook as a quiet chip aside that row, two edits with long paths cut from the left, their file names whole, and a run that failed (the circled cross at its right end, the `err` edge down its left side, `exit 101`), the plane opened on the turn's top with its foot under the composer; one turn, so the timeline over it is a ghost (dimmed, no window) |
 | Trace, running | `app-trace-running-dark.png`, `app-trace-running-light.png` | 1440 × 900 | A turn that runs: `Turn 1 · running`, a read done and a run going on beside it, the ring at the run's right end, the `accent` edge down its left side and the dashed `accent` edge into it; under the plane the live line, as under the transcript |
 | Trace, switch | `app-trace-switch-dark.png`, `app-trace-switch-light.png` | 1440 × 900 | A finished turn on the chat: the strip's switch with Chat in use (on `raised`, its icon in `accent`) and the pointer on Trace, its tooltip `Trace`, the name alone (§7) |
@@ -3015,9 +3022,9 @@ Where several sessions and workspaces differ from the first design, and why:
   only), then each workspace's list (`directory::entries` and `listing`: one
   list by last activity, the newest six unless `Group::show_all`); it has the
   row's menu, rename and delete (§13) and the panel toggles, names a
-  worktree's branch, shows each folder's git state, compacts to a rail under
-  1180 px (`Shell::compact`, read from the window each time it is drawn) and
-  marks a search's words (§7).
+  worktree's branch, shows each folder's git state, floats over the window where it does not
+  dock (`shell::docks_in`, read from the window's width each time it is
+  drawn) and marks a search's words (§7).
   `views/shell/arranging.rs` holds the workspace moves (`move_workspace` moves
   the open sessions' places with it; an agent on its way is named by its folder
   and how many times it was closed, never its place). A session's tick
@@ -3026,7 +3033,7 @@ Where several sessions and workspaces differ from the first design, and why:
   session the head of the light (`Slot::glow`, `None` at rest and while no turn
   runs, a question waits, the clock is held or the title is empty) and draws
   the sidebar only when that changes, and only while the sidebar is drawn (not
-  hidden, not the rail). A sweep over a nineteen-letter title is a draw for each
+  hidden or closed). A sweep over a nineteen-letter title is a draw for each
   of about twenty steps, then none for the forty ticks of rest, so a background
   session's tick draws nothing else outside its own window and nothing at all
   while it rests. `Workspace::light` is the tick the sidebar reads: none on a
@@ -3035,7 +3042,8 @@ Where several sessions and workspaces differ from the first design, and why:
   is drawn from a cache (`Entity::cached`), so that a notice to the shell draws
   the sidebar and not the transcript, the composer and the pane again; the
   shell tells the session when what it hands it changes (the welcome's setup, the width of what sits left of it:
-  `Workspace::sidebar_width`, 260, 72 or 0, which the composer's rows, the
+  `Workspace::sidebar_width`, the docked sidebar's width, 0 where it is
+  hidden or floats, which the composer's rows, the
   tray's compact widths and the pane's drag limit all subtract).
 - **The git state of a row** (`views/shell/git.rs`, `agent::worktree::status`).
   A row shows the state of the folder its session works in: its worktree's, else
@@ -3078,11 +3086,11 @@ Where several sessions and workspaces differ from the first design, and why:
   opens a workspace whose own `.lulu/config.yaml` chooses the model (the
   request names it) and sets what a project may not (the notices);
   `fleet.rs` checks that closing one agent leaves the other running.
-  `tests/screenshots/sidebar.rs` draws the Sidebar boards (full, the rail at
-  1100 px, a search with its words marked, the Archived view, By time), walks
+  `tests/screenshots/sidebar.rs` draws the Sidebar boards (full, the floating
+  sidebar at 900 px, a search with its words marked, the Archived view, By time), walks
   By time (the switch from the view menu, the bar's View menu and the palette's
   Settings group, the fold of each day group, `⌘1…9`, the way back from
-  Archived, the rail, the `+` at the search row in the workspace in front and
+  Archived, the `+` at the search row in the workspace in front and
   as a stop of the keyboard, the choice read back from `app-state.json` after a
   relaunch), walks Back and Forward (`⌘[`, `⌘]`, the buttons and the mouse's,
   the composer and a sheet, a cycle, closing a session), walks `⌃⇥` and `⌃⇧⇥`
@@ -3094,7 +3102,7 @@ Where several sessions and workspaces differ from the first design, and why:
   lands on an empty session whose chips read the newest session that is not archived, a running
   or waiting session stays and refuses, and on fifty-seven sessions it reaches
   every one past the fold and the sidebar's fifty), the Archived view
-  (Restore, Delete…, the keys, the rail) and search finding an archived
+  (Restore, Delete…, the keys) and search finding an archived
   session, marking it and restoring it on opening, walks a workspace collapsing (a click on the header, `⏎`, space, `←` and `→`, the
   `+` and `…` and the `⌘`- and `⇧`-click that do not collapse, a drag of a header that collapses
   nothing, the next header as the keyboard's next stop, Needs you
@@ -3108,8 +3116,13 @@ Where several sessions and workspaces differ from the first design, and why:
   mirrored row selected with its session, the menu on a selected row and on one
   that is not, Archive N, Close N and Delete N… on real memory with a session
   in use left out and counted, the Archived view's Restore N and Delete N…, and
-  the worktrees left as Archive all done leaves them) and walks the rail (rows,
-  a click, `⌘B`, the search that opens the palette), the light on a running title (stepped by the headless
+  the worktrees left as Archive all done leaves them) and walks the float
+  (`the_sidebar_floats_in_a_narrow_window`: closed at first, the toggle, `⌘B`,
+  `esc`, a press outside it, a choice, docking at 1200 px and floating again at
+  900; `the_centre_column_has_the_sidebars_width` checks the column the tray and
+  composer measure, and
+  `arranging::tests::the_sidebar_docks_while_the_transcript_and_a_pane_fit_beside_it`
+  the docking width), the light on a running title (stepped by the headless
   clock in its workspace: a draw of the shell for each step of the sweep and
   none while the light rests or the sidebar is hidden, none of the session in
   front, none at all while idle), the slot (a state that needs you wins it,
@@ -3131,8 +3144,8 @@ Where several sessions and workspaces differ from the first design, and why:
   idle open session is closed before it goes and the window lands on the other
   or on an empty one), Close above Delete…, the fold (`▸ N more`, `▾ Show fewer`,
   and that the next launch folds again), the words of rows from dated
-  transcripts with no day heading, the rail's list and
-  numbers and both toggles, on real memory where a name or a delete must reach
+  transcripts with no day heading, and
+  both toggles, on real memory where a name or a delete must reach
   it. `tests/screenshots/worktrees.rs` walks a session in a worktree: its row,
   strip and the header's menu on scripted sessions (the Sidebar board has one
   such row), and on a real repository `⌥⌘N` (the worktree, its branch and the
@@ -3291,9 +3304,9 @@ Where the pane differs from the first design, and why:
   window as a tree of tab groups that drag, zoom and persist; the centre would
   have to be a panel holding the transcript and the composer, and the window
   has nothing to drag. The pane is a 480 px column on the right (`sunk`, a
-  1 px `line` on its left) that the window lays out beside the transcript, or
-  in its place under 1280 px (`pane::REPLACES_BELOW`); the composer stays
-  under either. Its width is 480 px until its left edge is dragged (320 to 760 px; #458); its width, whether it is open and its tab are kept between launches (#489).
+  1 px `line` on its left) that the window lays out beside the transcript at
+  every window width (`Workspace::pane_beside`), or in its place when it is
+  expanded. Its width is 480 px until its left edge is dragged (320 to 760 px; #458); its width, whether it is open and its tab are kept between launches (#489).
 - **Opening.** `⇧⌘O` toggles it on the tab it was on (Steps the first time),
   a click on a step row, a thought or a rejected draft opens that step (and
   chooses it on the Trace view's plane), the turn footer's `N
@@ -3723,7 +3736,7 @@ only places and draws them (`views/trace/`).
   the live line and the queued messages, and the composer under it,
   so a turn is sent, watched and answered from the plane. An empty session
   shows its welcome on either view; where the pane takes the centre column's
-  place (under 1280 px, or expanded) it does so on either view too.
+  place (expanded) it does so on either view too.
 - **The ground** is `bg` with a dot grid in `line` every 24 px that moves with
   the plane. A drag pans it, begun on empty ground or on a node alike (a fan's
   row is mostly cards): past 4 px the press is a pan, and a press let go
@@ -3926,8 +3939,8 @@ only places and draws them (`views/trace/`).
   Far a click on a turn's block chooses the turn and opens the turn's page,
   and a double click on it, or `enter`, fits it, at every width. The second
   click of a double click on a node does nothing, since the plane narrowed
-  under it. Where the pane would take the centre column's place (under
-  1280 px, or expanded) a click on a node only chooses, and shows its caption
+  under it. Where the pane would take the centre column's place (it
+  is expanded) a click on a node only chooses, and shows its caption
   at once (a click on a block at Far chooses its turn and shows the turn's
   caption); a double click on a node, or `enter`, opens the pane in the
   plane's place, with the keyboard, and closing it gives the keyboard back to
@@ -4217,7 +4230,7 @@ only places and draws them (`views/trace/`).
   the keys, the ladder of `esc` and the search, and show the caption after a
   rest. `one_walk_one_selection` and `every_way_in_keeps_one_selection`
   (`-- walk` runs them alone) check that the pane's stop and the plane's
-  choice stay the same after a press, a double click in a narrow window,
+  choice stay the same after a press, a double click with the pane expanded,
   the pane's previous and next (across turns, onto a wait and past a thought,
   from a step and a page the walk does not hold), the plane's arrows at Near
   and at Far with the pane beside, closed and on Changes, `enter`, a search
