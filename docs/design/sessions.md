@@ -455,12 +455,15 @@ memory's in `capabilities/memory/tests/golden/memory.json`):
   when read back.
 
 Memory never reads a body. A turn's body is the agent's
-(`agent::turn::trace::RECORD_SCHEMA` 2, pinned by a checked-in record,
+(`agent::turn::trace::RECORD_SCHEMA` 1, pinned by a checked-in record,
 `sdk/agent/tests/golden/trace-record.jsonl`: one test fails when a line
 this build writes differs from it, another when it no longer reads back as
 the turns it was written from, so a renamed type cannot turn every saved
 record into an unrecorded one unseen; changing it needs a `RECORD_SCHEMA`
-bump and a migration or an honest fallback): the wall time the turn began (milliseconds since the epoch), how long
+bump and a migration or an honest fallback. An added optional field does not
+change the schema (it reads as absent from an older record, and a second
+checked-in record, `trace-record-before-broken-stream.jsonl`, pins that); a
+rename, a removal or a new meaning does): the wall time the turn began (milliseconds since the epoch), how long
 it took, whether it opened with your message, the turns it refers to, its
 blocks (bounded) and the trace's log, with times in milliseconds from the
 turn's start, and the lines each edit added and removed. The log holds the
@@ -476,21 +479,25 @@ be placed.
 - Your message and the answer of a turn that answered are the transcript's,
   not written again.
 - A text, a thought and a rejected draft keep their first lines (20 lines,
-  2 KB) and their last (the same bounds), with the number of bytes between
-  them; a page of a turn read back shows the two ends with a line saying what
-  lies between. Where a stream broke, the end of what it wrote is what says
-  whether it was whole.
+  2 KB). Those a request whose stream broke during a call wrote keep their
+  last lines too (the same bounds), with the bytes between them: a page of a
+  turn read back shows the two ends with a line saying what lies between,
+  since the end of what a broken stream wrote is what says whether it was
+  whole.
 - A request whose stream broke during a tool call keeps what it held: the
-  server's own error (its code, `invalid_tool_call` for oMLX, and its message),
-  and each call the server delivered first, by name and its arguments' first
-  and last 1 KB (`StreamBreak`, redacted whole before it is cut). The reply
-  the run sends again is never in the conversation, so this is the only place
-  it stays.
+  server's own error (its code, `invalid_tool_call` for oMLX, and its message)
+  and each call the server delivered first, by name and the first 2 KB of its
+  arguments with their size (`StreamBreak`, redacted whole before it is cut,
+  each part bounded). The reply the run sends again is never in the
+  conversation, so this is the only place it stays.
 - A request's tokens are a count only when the server reported them
-  (`usage_reported`, as `cache_reported` says it of the cache): a stream that
-  broke before its closing frame often reports none, and its usage is zero
-  and not known, never a count of zero. A page says `not reported`, and the
-  turn's facts say how many requests its token totals leave out.
+  (`usage_reported`, as `cache_reported` says it of the cache; a record
+  without it reads a request with any count as reported). A stream that broke
+  before its closing frame often reports none, and its usage is zero and not
+  known, never a count of zero: a page says `not reported`, on the side
+  that is zero when the other was reported (Anthropic's `message_start` sends
+  the input and a zero output). The turn's facts say how many requests that
+  streamed leave their totals out.
 - A call's arguments are kept up to 2 KB, else not at all. Its result is kept
   as its envelope with every text cut to its first lines and every list to 20
   items, so its size, status and exit code read the same; an edit's or a

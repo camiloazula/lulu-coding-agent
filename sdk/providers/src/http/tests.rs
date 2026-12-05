@@ -85,7 +85,7 @@ fn sse_error_event_classifies_provider_errors() {
             assert_eq!(kind, StreamErrorKind::Provider);
             assert_eq!(message, "stream exploded");
             assert!(!retryable);
-            assert_eq!(code, None, "the server named none");
+            assert_eq!(code, None);
         }
         other => panic!("expected Stream error, got {other:?}"),
     }

@@ -179,7 +179,7 @@ pub use model::{
     ToolTarget,
 };
 pub use runtime::{
-    first_line, AgentError, AgentResult, BrokenCall, CapabilitySet, Ends, IncompleteReason,
+    first_line, AgentError, AgentResult, BrokenCall, CapabilitySet, IncompleteReason,
     RequestEnding, RunEnd, RunEvent, Runner, RunnerBuildError, ShutdownBoundary, StreamBreak,
     TurnIncomplete,
 };

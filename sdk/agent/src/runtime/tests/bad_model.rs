@@ -1474,36 +1474,19 @@ fn quoted_call_turn(text: &str) -> Vec<StreamEvent> {
     ]
 }
 
-/// A stream that breaks during a call leaves in the trace what it held, so
-/// a reader can say whether the reply was whole (session-errors plan, fix 1):
-/// the end of its text as well as its start, the call the server delivered,
-/// the server's own error code and message, and its tokens as not reported
-/// (never as a count of zero). Driven through the run, the forwarder, the
-/// reducer and the trace record, as a session does.
-#[tokio::test]
-async fn a_broken_stream_leaves_its_tail_its_call_its_error_and_no_usage_in_the_trace() {
-    use crate::turn::trace::{NodeKind, Recorded};
-    use crate::turn::{Block, Transcript, UserMessage};
+/// How a request ended, as the run said it: its ending, usage, whether the
+/// server reported the usage, and what a broken stream held.
+type EndSaid = (RequestEnding, Usage, bool, Option<StreamBreak>);
+
+/// Run `model` for one turn and fold what the run said as a session does:
+/// through the forwarder into the reducer. The turn's requests' ends as the
+/// run said them, and the reducer holding the turn ended.
+async fn run_into_the_trace(model: ScriptedModel) -> (Vec<EndSaid>, crate::turn::Transcript) {
+    use crate::turn::{Transcript, UserMessage};
     use crate::AgentEvent;
 
-    const CODE: &str = "invalid_tool_call";
-    const WORDS: &str = "Model output contains an unrecoverable tool call.";
-    let report: String = (0..80)
-        .map(|n| {
-            [
-                "row ",
-                &n.to_string(),
-                ": what the report said before the break\n",
-            ]
-            .concat()
-        })
-        .collect();
     let (workspace_dir, ctx) = workspace(&[]);
-    let model = ScriptedModel::new(vec![quoted_call_turn(&report), quoted_call_turn(&report)])
-        .truncating(&[0, 1])
-        .truncating_with(CODE, WORDS);
     let (events_tx, mut events_rx) = mpsc::channel(4096);
-
     let result = runner(model, &workspace_dir)
         .run_with_events(ctx, "describe the project", &[], Some(events_tx))
         .await
@@ -1513,13 +1496,11 @@ async fn a_broken_stream_leaves_its_tail_its_call_its_error_and_no_usage_in_the_
         "{:?}",
         result.end
     );
-
-    // What the run said of each request's end.
     let mut run_events = Vec::new();
     while let Ok(event) = events_rx.try_recv() {
         run_events.push(event);
     }
-    let ends: Vec<_> = run_events
+    let ends = run_events
         .iter()
         .filter_map(|event| match event {
             RunEvent::RequestEnd {
@@ -1532,21 +1513,6 @@ async fn a_broken_stream_leaves_its_tail_its_call_its_error_and_no_usage_in_the_
             _ => None,
         })
         .collect();
-    assert_eq!(ends.len(), 2, "the request and its one re-send");
-    for (ending, usage, usage_reported, broke) in &ends {
-        assert_eq!(*ending, RequestEnding::Failed);
-        assert_eq!(usage.input_tokens + usage.output_tokens, 0);
-        assert!(!usage_reported, "the server sent no usage");
-        let broke = broke.as_ref().expect("what the stream held");
-        assert_eq!(broke.code.as_deref(), Some(CODE));
-        assert_eq!(broke.message, WORDS);
-        assert_eq!(broke.calls.len(), 1);
-        assert_eq!(broke.calls[0].name, "NAME");
-        assert_eq!(broke.calls[0].args.head, r#"{"KEY": "VALUE"}"#);
-    }
-
-    // The same events as a frontend's reducer folds them, then as the
-    // session's trace record keeps them and a reopened session reads them.
     let (forward_tx, mut forward_rx) = mpsc::channel(4096);
     let (replay_tx, replay_rx) = mpsc::channel(4096);
     for event in run_events {
@@ -1567,15 +1533,85 @@ async fn a_broken_stream_leaves_its_tail_its_call_its_error_and_no_usage_in_the_
         output_tokens: 0,
     });
     live.apply(&AgentEvent::TurnIdle);
+    (ends, live)
+}
+
+/// The first request of turn 1 of `trace`'s facts, by name.
+fn request_facts_of(
+    trace: &crate::turn::trace::Trace,
+    request: usize,
+) -> Vec<crate::turn::trace::Fact> {
+    let turn = &trace.turns[0];
+    let node = turn
+        .nodes
+        .iter()
+        .filter(|node| matches!(node.kind, crate::turn::trace::NodeKind::Request(_)))
+        .nth(request)
+        .expect("the request");
+    turn.request_facts(node, chrono::FixedOffset::east_opt(0).expect("UTC"))
+}
+
+fn fact_of(facts: &[crate::turn::trace::Fact], name: &str) -> String {
+    facts
+        .iter()
+        .find(|fact| fact.name == name)
+        .unwrap_or_else(|| panic!("a `{name}` fact in {facts:?}"))
+        .value
+        .clone()
+}
+
+/// A stream that breaks during a call leaves in the trace what it held, so
+/// a reader can say whether the reply was whole (session-errors plan, fix 1):
+/// the end of its text as well as its start, the call the server delivered,
+/// the server's own error code and message, and its tokens as not reported
+/// (never as a count of zero). Driven through the run, the forwarder, the
+/// reducer and the trace record, as a session does.
+#[tokio::test]
+async fn a_broken_stream_leaves_its_tail_its_call_its_error_and_no_usage_in_the_trace() {
+    use crate::turn::trace::Recorded;
+    use crate::turn::Block;
+
+    const CODE: &str = "invalid_tool_call";
+    const WORDS: &str = "Model output contains an unrecoverable tool call.";
+    let report: String = (0..80)
+        .map(|n| {
+            [
+                "row ",
+                &n.to_string(),
+                ": what the report said before the break\n",
+            ]
+            .concat()
+        })
+        .collect();
+    let model = ScriptedModel::new(vec![quoted_call_turn(&report), quoted_call_turn(&report)])
+        .truncating(&[0, 1])
+        .truncating_with(CODE, WORDS);
+    let (ends, live) = run_into_the_trace(model).await;
+
+    assert_eq!(ends.len(), 2, "the request and its one re-send");
+    for (ending, usage, usage_reported, broke) in &ends {
+        assert_eq!(*ending, RequestEnding::Failed);
+        assert_eq!(usage.input_tokens + usage.output_tokens, 0);
+        assert!(!usage_reported, "the server sent no usage");
+        let broke = broke.as_ref().expect("what the stream held");
+        assert_eq!(broke.code.as_deref(), Some(CODE));
+        assert_eq!(broke.message, WORDS);
+        assert_eq!(broke.calls.len(), 1);
+        assert_eq!(broke.calls[0].name, "NAME");
+        assert_eq!(broke.calls[0].args, r#"{"KEY": "VALUE"}"#);
+        assert_eq!(broke.calls[0].bytes, 16);
+    }
+
+    // As the session's trace record keeps the turn, and a reopened session
+    // reads it.
     let recorded = Recorded::of(&live, &["r1"]);
-    let mut back = Transcript::new();
+    let mut back = crate::turn::Transcript::new();
     assert!(back.replay_recorded(
         "describe the project".into(),
         String::new(),
         "r1",
         &recorded
     ));
-
     let texts: Vec<String> = back
         .turn_view(0)
         .expect("the turn")
@@ -1602,33 +1638,48 @@ async fn a_broken_stream_leaves_its_tail_its_call_its_error_and_no_usage_in_the_
     }
 
     let trace = back.trace();
-    let turn = &trace.turns[0];
-    let requests: Vec<_> = turn
-        .nodes
-        .iter()
-        .filter(|node| matches!(node.kind, NodeKind::Request(_)))
-        .collect();
-    assert_eq!(requests.len(), 2);
-    let offset = chrono::FixedOffset::east_opt(0).expect("UTC");
-    for node in requests {
-        let facts = turn.request_facts(node, offset);
-        let said = |name: &str| {
-            facts
-                .iter()
-                .find(|fact| fact.name == name)
-                .unwrap_or_else(|| panic!("a `{name}` fact in {facts:?}"))
-                .value
-                .clone()
-        };
-        assert_eq!(said("Error code"), CODE);
-        assert_eq!(said("Error"), WORDS);
+    for request in 0..2 {
+        let facts = request_facts_of(&trace, request);
+        assert_eq!(fact_of(&facts, "Error code"), CODE);
+        assert_eq!(fact_of(&facts, "Error"), WORDS);
         assert_eq!(
-            said("Calls delivered"),
+            fact_of(&facts, "Calls delivered"),
             r#"NAME {"KEY": "VALUE"} · 16 bytes"#
         );
-        assert_eq!(said("Tokens"), "not reported", "never `0`");
+        assert_eq!(fact_of(&facts, "Tokens"), "not reported", "never `0`");
     }
-    assert_eq!(turn.unreported, 2);
+    assert_eq!(trace.turns[0].unreported, 2);
+}
+
+/// What Anthropic sends before a stream breaks: `message_start` reports the
+/// input and a zero output, and no `message_delta` follows. The input is a
+/// count and the output is not: the trace says `not reported` for it, never
+/// `0` as a count.
+#[tokio::test]
+async fn a_stream_that_broke_after_its_input_was_reported_has_no_output_count() {
+    let script = || {
+        let mut frames = vec![StreamEvent::UsageUpdate {
+            input: 900,
+            output: 0,
+        }];
+        frames.extend(quoted_call_turn("The report."));
+        frames
+    };
+    let model = ScriptedModel::new(vec![script(), script()]).truncating(&[0, 1]);
+    let (ends, live) = run_into_the_trace(model).await;
+
+    assert_eq!(ends.len(), 2);
+    for (_, usage, usage_reported, _) in &ends {
+        assert!(usage_reported, "the input was reported");
+        assert_eq!((usage.input_tokens, usage.output_tokens), (900, 0));
+    }
+    let trace = live.trace();
+    for request in 0..2 {
+        let facts = request_facts_of(&trace, request);
+        assert_eq!(fact_of(&facts, "Tokens in"), "900");
+        assert_eq!(fact_of(&facts, "Tokens out"), "not reported", "never `0`");
+    }
+    assert_eq!(trace.turns[0].unreported, 0, "their input was counted");
 }
 
 /// The re-send of a broken stream spends an iteration of the turn's cap, as

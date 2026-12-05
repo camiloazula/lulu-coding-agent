@@ -580,10 +580,16 @@ impl TraceTurn {
                 "Tokens in",
                 present::tokens(u64::from(request.usage.input_tokens)),
             ));
-            facts.push(Fact::new(
-                "Tokens out",
-                present::tokens(u64::from(request.usage.output_tokens)),
-            ));
+            facts.push(if request.output_counted() {
+                Fact::new(
+                    "Tokens out",
+                    present::tokens(u64::from(request.usage.output_tokens)),
+                )
+            } else {
+                // A stream that broke after its first report knows its
+                // input, not its output.
+                named("Tokens out", not_reported())
+            });
         } else {
             facts.push(named("Tokens", not_reported()));
         }
@@ -818,12 +824,14 @@ fn request_tokens(request: &super::RequestFacts) -> Fact {
     if !request.counted() {
         return Fact::new("Tokens", present::NOT_REPORTED).toned(FactTone::Quiet);
     }
+    let input = u64::from(request.usage.input_tokens);
     Fact::new(
         "Tokens",
-        present::tokens_in_out(
-            u64::from(request.usage.input_tokens),
-            u64::from(request.usage.output_tokens),
-        ),
+        if request.output_counted() {
+            present::tokens_in_out(input, u64::from(request.usage.output_tokens))
+        } else {
+            present::tokens_in_only(input)
+        },
     )
 }
 
@@ -836,7 +844,7 @@ fn tokens(input: u32, output: u32) -> Fact {
 
 /// What the stream of a request said when it broke during a tool call: the
 /// server's own error, and each call it delivered first, by name and the
-/// first line of its arguments.
+/// first line with words in it of its arguments.
 fn broke_facts(broke: &crate::StreamBreak) -> Vec<Fact> {
     let mut facts = Vec::new();
     if let Some(code) = &broke.code {
@@ -848,8 +856,12 @@ fn broke_facts(broke: &crate::StreamBreak) -> Vec<Fact> {
             .calls
             .iter()
             .map(|call| {
-                let first = call.args.head.lines().next().unwrap_or_default();
-                present::broken_call(&call.name, first, call.args.bytes)
+                let first = call
+                    .args
+                    .lines()
+                    .find(|line| !line.trim().is_empty())
+                    .unwrap_or_default();
+                present::broken_call(&call.name, first.trim(), call.bytes)
             })
             .collect();
         facts.push(Fact::list("Calls delivered", &items, "call", "calls"));

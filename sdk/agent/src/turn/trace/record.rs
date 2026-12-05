@@ -93,11 +93,14 @@ pub(super) struct RequestLog<T = Instant> {
     pub(super) cache_reported: bool,
     /// The server reported the request's tokens: `usage` is a count. Not so
     /// for a request that ended without one, whose `usage` is zero (or the
-    /// run's estimate).
+    /// run's estimate). A record written before this field reads `false`:
+    /// see [`Self::counted`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) usage_reported: bool,
     pub(super) first_token_ms: Option<u64>,
     pub(super) stop: Option<StopReason>,
     /// What its stream held when it broke during a tool call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) broke: Option<StreamBreak>,
     /// The start of the text it streamed.
     pub(super) head: String,
@@ -105,6 +108,17 @@ pub(super) struct RequestLog<T = Instant> {
     pub(super) drafted: Option<T>,
     /// What it was sent, by version.
     pub(super) sent: Option<SentRefs>,
+}
+
+impl<T> RequestLog<T> {
+    /// Its usage is a count: the server reported it, or it is not zero (the
+    /// run's estimate for a stream it stopped, or a record written before
+    /// `usage_reported` existed, whose answered requests carry real counts
+    /// and whose failed ones carry zeros). The one predicate every reader
+    /// asks.
+    pub(super) fn counted(&self) -> bool {
+        self.usage_reported || self.usage.input_tokens > 0 || self.usage.output_tokens > 0
+    }
 }
 
 /// A Prompt node: a request was sent another system prompt, tool set or
@@ -526,10 +540,11 @@ impl TraceLog {
         })
     }
 
-    /// How many of the turn's requests ended without the server reporting
-    /// their tokens: the turn's tokens leave them out. A request still
-    /// running, or stopped by the run (which counts what it spent), is not
-    /// one.
+    /// How many of the turn's requests streamed, and ended, without the
+    /// server reporting their tokens: the turn's tokens leave them out. A
+    /// request still running, one the run stopped (which counts what it
+    /// spent) and one refused before any stream began (an overflow, an HTTP
+    /// error: it has no first token) are not.
     pub(super) fn unreported(&self) -> usize {
         self.requests
             .iter()
@@ -539,7 +554,8 @@ impl TraceLog {
                     Some(RequestEnding::Answered | RequestEnding::Failed)
                 )
             })
-            .filter(|request| !request.usage_reported)
+            .filter(|request| request.first_token_ms.is_some())
+            .filter(|request| !request.counted())
             .count()
     }
 

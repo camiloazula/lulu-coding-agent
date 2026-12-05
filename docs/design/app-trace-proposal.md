@@ -500,10 +500,10 @@ transcript"):
   blocks and the trace's log, `RECORD_SCHEMA`), so a turn read back is the
   state a live turn ends in and every reader is the live one. What a request
   was sent is kept once per record, by version. Text, thoughts and drafts
-  keep their first lines and their last. A request whose stream broke during
-  a call keeps the calls the server delivered and its own error, and a
-  request whose server reported no tokens says so (`usage_reported`), not a
-  count of zero.
+  keep their first lines, and their last where a request's stream broke
+  during a call. That request keeps the calls the server delivered and its
+  own error, and a request whose server reported no tokens says so
+  (`usage_reported`), not a count of zero.
 - **Payloads by reference, not by value.** Arguments up to 2 KB; a result as
   its envelope with each text cut to its first lines, and the path of its
   spill when it has one. A page says what was not kept where the record did

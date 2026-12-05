@@ -13,9 +13,10 @@
 //!
 //! - your message and the answer of a turn that answered are the
 //!   transcript's, never written twice;
-//! - text, a thought and a rejected draft keep their first lines and their
-//!   last ([`Tail`]): where a stream broke, the end of what it wrote is
-//!   what says whether it was whole;
+//! - text, a thought and a rejected draft keep their first lines; those a
+//!   request whose stream broke during a call wrote keep their last too
+//!   ([`Tail`]), since the end of what it wrote is what says whether it was
+//!   whole;
 //! - a call's arguments are kept up to [`ARGS_BYTES`], its result as its
 //!   envelope with each text cut to its first lines (its size, status and
 //!   exit code read the same) and an edit's file before and after dropped
@@ -32,7 +33,7 @@ use model::ToolLabel;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::record::{AsideLog, ChangeLog, Placed, TraceLog};
+use super::record::{AsideLog, ChangeLog, PartKind, PartLog, Placed, TraceLog};
 use super::sent::Kept;
 use super::{steps_of, CallRef, NodeId, StepRef, Unplaced};
 use crate::sent::Version;
@@ -41,7 +42,7 @@ use crate::{present, TurnIncomplete};
 
 /// The version of a turn's body this build writes and reads: a body of
 /// another is a turn with no record.
-pub const RECORD_SCHEMA: u32 = 2;
+pub const RECORD_SCHEMA: u32 = 1;
 
 /// How much of a text the record keeps at each end: its first lines and its
 /// last, up to these.
@@ -123,17 +124,20 @@ enum BlockRec {
     Text {
         text: String,
         cut: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         tail: Option<Tail>,
     },
     Thinking {
         text: String,
         cut: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         tail: Option<Tail>,
         elapsed_ms: Option<u64>,
     },
     Draft {
         text: String,
         cut: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         tail: Option<Tail>,
         capability: String,
         reason: String,
@@ -334,10 +338,14 @@ fn last_lines(text: &str) -> &str {
     &text[start..]
 }
 
-/// A text as the record keeps it: its first lines, whether it was cut, and,
-/// when it was, its last lines (redacted before the cut, as [`head`] is).
-/// A text the two ends cover whole is kept whole.
-fn ends(text: &str) -> (String, bool, Option<Tail>) {
+/// A text as the record keeps it: its first lines and whether it was cut,
+/// and, where `with_tail` and it was, its last lines (redacted before the
+/// cut, as [`head`] is). A text the two ends cover whole is kept whole.
+fn ends(text: &str, with_tail: bool) -> (String, bool, Option<Tail>) {
+    if !with_tail {
+        let (first, cut) = head(text);
+        return (first, cut, None);
+    }
     let mut whole = text.to_string();
     redaction::scrub_text(&mut whole);
     let (first, cut) = first_lines(&whole);
@@ -358,6 +366,64 @@ fn ends(text: &str) -> (String, bool, Option<Tail>) {
             skipped,
         }),
     )
+}
+
+/// The blocks (by place in `blocks`) that a request whose stream broke
+/// during a call wrote: a text, a thought or a rejected draft the log's
+/// parts of that request pair with, kind by kind, as
+/// [`Transcript::request_text`] pairs them. Where the parts and the blocks
+/// do not count the same, none: a record keeps less, never the wrong block's
+/// tail.
+fn broken_blocks(blocks: &[&Block], log: &TraceLog) -> HashSet<usize> {
+    let broken: HashSet<u32> = log
+        .requests
+        .iter()
+        .filter(|request| request.broke.is_some())
+        .map(|request| request.n)
+        .collect();
+    let mut found = HashSet::new();
+    if broken.is_empty() {
+        return found;
+    }
+    for kind in 0..3 {
+        let of_kind = |part: &PartLog| {
+            matches!(
+                (kind, &part.kind),
+                (0, PartKind::Text) | (1, PartKind::Thinking) | (2, PartKind::Draft { .. })
+            )
+        };
+        let mut groups: Vec<Vec<&PartLog>> = Vec::new();
+        for part in log.parts.iter().filter(|part| of_kind(part)) {
+            match groups.last_mut() {
+                Some(group) if part.continues => group.push(part),
+                _ => groups.push(vec![part]),
+            }
+        }
+        groups.retain(|group| group.iter().any(|part| part.shown));
+        let places: Vec<usize> = blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, block)| match (kind, block) {
+                (0, Block::Text { text })
+                | (1, Block::Thinking { text, .. })
+                | (2, Block::RejectedDraft { text, .. }) => !text.trim().is_empty(),
+                _ => false,
+            })
+            .map(|(at, _)| at)
+            .collect();
+        if groups.len() != places.len() {
+            continue;
+        }
+        for (group, at) in groups.iter().zip(places) {
+            if group
+                .iter()
+                .any(|part| part.request.is_some_and(|n| broken.contains(&n)))
+            {
+                found.insert(at);
+            }
+        }
+    }
+    found
 }
 
 /// The text a record's ends make when read back: the first lines, a line
@@ -584,8 +650,7 @@ impl TurnBody {
                 .filter_map(|request| request.broke.as_mut())
             {
                 for call in &mut broke.calls {
-                    call.args.head.clear();
-                    call.args.tail.clear();
+                    call.args.clear();
                 }
             }
         }
@@ -675,6 +740,7 @@ impl Transcript {
             .filter(|block| matches!(block, Block::Text { .. }))
             .count();
         let by_reference = answered && answer_texts == 1;
+        let tailed = broken_blocks(&view.blocks, &mark.log);
         let blocks = view
             .blocks
             .iter()
@@ -685,11 +751,11 @@ impl Transcript {
                 },
                 Block::Text { .. } if by_reference && at >= last_step => BlockRec::Answer,
                 Block::Text { text } => {
-                    let (text, cut, tail) = ends(text);
+                    let (text, cut, tail) = ends(text, tailed.contains(&at));
                     BlockRec::Text { text, cut, tail }
                 }
                 Block::Thinking { text, elapsed_ms } => {
-                    let (text, cut, tail) = ends(text);
+                    let (text, cut, tail) = ends(text, tailed.contains(&at));
                     BlockRec::Thinking {
                         text,
                         cut,
@@ -703,7 +769,7 @@ impl Transcript {
                     reason,
                     continues,
                 } => {
-                    let (text, cut, tail) = ends(text);
+                    let (text, cut, tail) = ends(text, tailed.contains(&at));
                     BlockRec::Draft {
                         text,
                         cut,
@@ -1391,15 +1457,54 @@ mod tests {
     #[test]
     fn a_text_the_two_ends_cover_is_kept_whole() {
         let text = lines(0..30);
-        assert_eq!(ends(&text), (text, false, None));
+        assert_eq!(ends(&text, true), (text, false, None));
         let short = lines(0..3);
-        assert_eq!(ends(&short), (short, false, None));
+        assert_eq!(ends(&short, true), (short, false, None));
+    }
+
+    #[test]
+    fn an_ordinary_text_keeps_only_its_first_lines() {
+        let text = lines(0..100);
+        let (first, cut, tail) = ends(&text, false);
+        assert_eq!((first, cut, tail), (lines(0..HEAD_LINES), true, None));
+    }
+
+    /// A turn that outgrew its line keeps less, in stages; the last takes
+    /// the arguments of a call a broken stream delivered too, and only the
+    /// bytes it counted are left of them.
+    #[test]
+    fn the_last_stage_of_a_shrink_drops_the_arguments_of_a_broken_call() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/golden/trace-record.jsonl");
+        let golden = std::fs::read_to_string(path).unwrap();
+        let line: TraceLine = golden
+            .lines()
+            .filter_map(|line| serde_json::from_str::<TraceLine>(line).ok())
+            .find(|line| matches!(&line.entry, TraceEntry::Turn { run, .. } if run == "r8"))
+            .expect("the golden record's broken-stream turn");
+        let TraceEntry::Turn { body, .. } = line.entry else {
+            unreachable!("found as a turn");
+        };
+        let mut body: TurnBody = serde_json::from_value(body).unwrap();
+        let broke = |body: &TurnBody| {
+            body.log
+                .requests
+                .iter()
+                .find_map(|request| request.broke.clone())
+                .expect("the request that broke")
+        };
+        assert_eq!(broke(&body).calls[0].args, r#"{"KEY": "VALUE"}"#);
+        body.shrink(2);
+        let after = broke(&body);
+        assert_eq!(after.calls[0].args, "");
+        assert_eq!(after.calls[0].bytes, 16, "what arrived is still counted");
+        assert_eq!(after.code.as_deref(), Some("invalid_tool_call"));
     }
 
     #[test]
     fn a_long_text_keeps_its_first_and_its_last_lines_and_counts_the_rest() {
         let text = lines(0..100);
-        let (first, cut, tail) = ends(&text);
+        let (first, cut, tail) = ends(&text, true);
         assert!(cut);
         assert_eq!(first, lines(0..HEAD_LINES));
         let tail = tail.expect("a tail");
@@ -1417,14 +1522,14 @@ mod tests {
     fn the_last_lines_are_cut_by_bytes_as_the_first_are() {
         let long_line = format!("{}\n", "x".repeat(HEAD_BYTES * 3));
         let text = format!("{}{long_line}", lines(0..30));
-        let (_, cut, tail) = ends(&text);
+        let (_, cut, tail) = ends(&text, true);
         assert!(cut);
         let tail = tail.expect("a tail");
         assert_eq!(tail.text.len(), HEAD_BYTES);
         assert!(tail.text.ends_with("x\n"));
         // And on a character boundary.
         let wide = format!("{}{}\n", lines(0..30), "é".repeat(HEAD_BYTES));
-        let (_, _, tail) = ends(&wide);
+        let (_, _, tail) = ends(&wide, true);
         assert!(tail
             .expect("a tail")
             .text
@@ -1436,7 +1541,7 @@ mod tests {
     fn a_secret_is_scrubbed_before_either_end_is_cut() {
         let key = format!("sk-proj-{}", "A1b2C3d4".repeat(6));
         let text = format!("{}{key}\n", lines(0..100));
-        let (first, _, tail) = ends(&text);
+        let (first, _, tail) = ends(&text, true);
         let tail = tail.expect("a tail");
         assert!(
             !first.contains(&key) && !tail.text.contains("A1b2C3d4"),

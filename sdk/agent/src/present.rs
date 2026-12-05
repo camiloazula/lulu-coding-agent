@@ -244,35 +244,43 @@ pub const NOT_REPORTED: &str = "not reported";
 /// out: `2 requests reported none`.
 #[must_use]
 pub fn reported_none(n: usize) -> String {
-    let (count, verb) = if n == 1 {
-        ("1 request".to_string(), "reported")
-    } else {
-        (format!("{n} requests"), "reported")
-    };
-    format!("{count} {verb} none")
+    format!("{} reported none", count_of(n, "request", "requests"))
+}
+
+/// A request's tokens when only its input is known (a stream that broke
+/// before the server reported its output): `41k in`.
+#[must_use]
+pub fn tokens_in_only(input: u64) -> String {
+    format!("{} in", tokens(input))
 }
 
 /// A call a broken stream delivered, one row of a request's facts:
-/// `NAME {"KEY": "VALUE"} · 16 bytes` (its arguments' first line, cut to a
-/// row).
+/// `NAME {"KEY": "VALUE"} · 16 bytes` (the first line of its arguments, cut
+/// to a row). `args_first_line` is empty when the arguments are not kept
+/// (`bytes` says there were some) or there were none.
 #[must_use]
 pub fn broken_call(name: &str, args_first_line: &str, bytes: usize) -> String {
     const ROW: usize = 80;
-    let first = match args_first_line.char_indices().nth(ROW) {
-        Some((end, _)) => format!("{}…", &args_first_line[..end]),
-        None => args_first_line.to_string(),
-    };
     let size = if bytes == 1 {
         "1 byte".to_string()
     } else {
         format!("{bytes} bytes")
     };
-    if first.is_empty() {
-        format!("{name}{FACT_SEPARATOR}no arguments")
-    } else {
-        format!("{name} {first}{FACT_SEPARATOR}{size}")
+    if bytes == 0 {
+        return format!("{name}{FACT_SEPARATOR}no arguments");
     }
+    if args_first_line.is_empty() {
+        return format!("{name}{FACT_SEPARATOR}{size}{FACT_SEPARATOR}{ARGS_KEPT_NO}");
+    }
+    let first = match args_first_line.char_indices().nth(ROW) {
+        Some((end, _)) => format!("{}…", &args_first_line[..end]),
+        None => args_first_line.to_string(),
+    };
+    format!("{name} {first}{FACT_SEPARATOR}{size}")
 }
+
+/// What a row of a broken call says of arguments the record did not keep.
+const ARGS_KEPT_NO: &str = "arguments not kept";
 
 /// A fact a saved session does not keep (a saved turn's time).
 pub const NOT_KEPT: &str = "not kept";
@@ -1186,9 +1194,10 @@ pub const UNRECORDED: &str =
 
 /// What a step's page says of a turn read back from its record where the
 /// record did not keep the rest of a text: a saved turn keeps the first
-/// lines of a thought, and the first and the last lines of a draft and a text.
+/// lines of a thought, a draft and a text, and the last lines too of what a
+/// stream that broke during a call wrote.
 pub const TEXT_NOT_KEPT: &str =
-    "Not kept: a saved turn keeps the first and the last lines of this, not what is between.";
+    "Not kept: a saved turn keeps the first lines of this, and the last where its stream broke.";
 
 /// Where a saved turn's text was cut between its first and its last lines.
 #[must_use]

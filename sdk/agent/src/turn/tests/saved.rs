@@ -387,7 +387,8 @@ fn broken_end(n: u32) -> AgentEvent {
             message: "Model output contains an unrecoverable tool call.".to_string(),
             calls: vec![crate::BrokenCall {
                 name: "NAME".to_string(),
-                args: crate::Ends::of(r#"{"KEY": "VALUE"}"#),
+                args: r#"{"KEY": "VALUE"}"#.to_string(),
+                bytes: 16,
             }],
         }),
     }
@@ -416,8 +417,9 @@ fn a_recorded_turn_reads_back_as_it_ran() {
     let (now_live, now_back) = (live.at(end), back.at(end));
     let (trace_live, trace_back) = (live.t.trace_at(now_live), back.t.trace_at(now_back));
     assert_eq!(trace_live.turns.len(), turns.len());
-    // The last turn wrote more text than a record keeps: its blocks read
-    // back shorter, and `a_broken_stream_keeps_its_two_ends_…` pins how.
+    // The last turn's stream broke: its text keeps its last lines too, and
+    // reads back with a line for what is between (its own test pins how);
+    // every other turn reads back as it ran.
     let cut = turns.len() - 1;
     for at in 0..turns.len() {
         if at != cut {
@@ -527,6 +529,14 @@ fn what_a_record_does_not_keep_is_said_not_kept() {
         .find(|(_, _, block)| matches!(block, Block::Thinking { .. }))
         .unwrap();
     assert!(back.t.not_kept(&thought.1).is_some_and(|kept| kept.text));
+    // An ordinary turn keeps the first lines of a thought and no more: the
+    // last lines are kept only where a stream broke.
+    let Block::Thinking { text, .. } = thought.2 else {
+        panic!("a thought");
+    };
+    assert!(text.contains("thought line 0"), "{text}");
+    assert!(!text.contains("thought line 49"), "{text}");
+    assert!(!text.contains("bytes not kept"), "{text}");
     // The trace is the same: what it draws is the log, kept whole.
     assert_eq!(
         format!("{:?}", held.t.trace_at(held.at(100)).turns[0]),
@@ -597,28 +607,104 @@ fn a_broken_stream_keeps_its_two_ends_its_call_its_error_and_no_count() {
     );
 }
 
-/// A record of another schema than this build's (the first, before a text
-/// kept its last lines) is a turn with no record: it is shown as saved.
+/// A record written before a request kept whether its server reported its
+/// tokens and what its broken stream held (`trace-record-before-broken-stream
+/// .jsonl`, this build's golden record as it was) is the same schema: it reads
+/// back as its turns, none a turn with no record. Its requests carry no flag:
+/// one that ended with zeros reads `not reported`, one with counts reads as a
+/// count.
 #[test]
-fn a_record_of_the_first_schema_is_a_turn_with_no_record() {
+fn a_record_written_before_the_broken_stream_fields_reads_back_as_its_turns() {
     let mut rec = Rec::default();
-    let (live, turns, _) = conversation(&mut rec);
-    for line in &mut rec.lines {
-        if let capabilities_core::TraceEntry::Turn { body, .. } = &mut line.entry {
-            body["schema"] = serde_json::json!(1);
-        }
-    }
-    let recorded = rec.read();
-    let mut back = Held::new();
-    for (at, (message, run)) in turns.iter().enumerate() {
-        let answer = live.t.turn_view(at).unwrap().answer();
-        assert!(
-            !back
-                .t
-                .replay_recorded((*message).to_string(), answer, run, &recorded),
-            "turn {run}"
+    let (live, turns, end) = conversation(&mut rec);
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden/trace-record-before-broken-stream.jsonl");
+    let text = std::fs::read_to_string(path).unwrap();
+    let mut lines: Vec<TraceLine> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("each line reads"))
+        .collect();
+    let recorded = Recorded::read(&TraceFile {
+        lines: lines.clone(),
+        skipped: 0,
+    });
+    let older = &turns[..turns.len() - 1];
+    let back = replayed(&live, older, &recorded);
+    let (trace_live, trace_back) = (live.t.trace_at(live.at(end)), back.t.trace_at(back.at(end)));
+    for at in 0..older.len() {
+        assert!(!trace_back.turns[at].saved, "turn {at} reads as recorded");
+        assert_eq!(
+            said(&live, at, rec.blocks[at]),
+            said(&back, at, rec.blocks[at]),
+            "turn {at}'s blocks"
+        );
+        assert_eq!(
+            format!("{:?}", trace_live.turns[at]),
+            format!("{:?}", trace_back.turns[at]),
+            "turn {at}'s trace"
         );
     }
+    // The second turn's request, written as a failed one that reported none.
+    for line in &mut lines {
+        if let capabilities_core::TraceEntry::Turn { run, body, .. } = &mut line.entry {
+            if run == "r2" {
+                let request = &mut body["log"]["requests"][0];
+                assert!(request.get("usage_reported").is_none(), "an older record");
+                request["ending"] = serde_json::json!("failed");
+                request["usage"] = serde_json::json!({
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "cache_read_tokens": 0,
+                    "cache_creation_tokens": 0,
+                });
+            }
+        }
+    }
+    let recorded = Recorded::read(&TraceFile { lines, skipped: 0 });
+    let back = replayed(&live, older, &recorded);
+    let trace = back.t.trace_at(back.at(end));
+    let offset = chrono::FixedOffset::east_opt(0).unwrap();
+    let tokens = |turn: usize| {
+        let turn = &trace.turns[turn];
+        let node = turn
+            .nodes
+            .iter()
+            .find(|node| matches!(node.kind, crate::turn::trace::NodeKind::Request(_)))
+            .expect("a request");
+        let facts = turn.request_facts(node, offset);
+        (
+            facts.iter().any(|fact| fact.name == "Tokens in"),
+            facts
+                .iter()
+                .any(|fact| fact.name == "Tokens" && fact.value == "not reported"),
+        )
+    };
+    assert_eq!(tokens(0), (true, false), "counts read as a count");
+    assert_eq!(tokens(1), (false, true), "zeros of a failed request do not");
+    assert_eq!(
+        trace.turns[1].unreported, 1,
+        "it streamed, and no count came"
+    );
+    // The same request refused before any stream began (no first token, as
+    // an overflow, an out-of-memory or an HTTP error is) leaves nothing out.
+    let mut lines: Vec<TraceLine> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    for line in &mut lines {
+        if let capabilities_core::TraceEntry::Turn { run, body, .. } = &mut line.entry {
+            if run == "r2" {
+                let request = &mut body["log"]["requests"][0];
+                request["ending"] = serde_json::json!("failed");
+                request["first_token_ms"] = serde_json::Value::Null;
+                request["usage"]["input_tokens"] = serde_json::json!(0);
+                request["usage"]["output_tokens"] = serde_json::json!(0);
+            }
+        }
+    }
+    let recorded = Recorded::read(&TraceFile { lines, skipped: 0 });
+    let back = replayed(&live, older, &recorded);
+    assert_eq!(back.t.trace_at(back.at(end)).turns[1].unreported, 0);
 }
 
 /// A record that does not read, or holds another schema, or no turn of a

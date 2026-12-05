@@ -208,7 +208,8 @@ pub struct RequestFacts {
     /// server's cache. Zero until it ends, and zero (or the run's estimate)
     /// when the server reported none: see `usage_reported`.
     pub usage: Usage,
-    /// The server reported its tokens, so `usage` is a count.
+    /// `usage` is a count (`RequestLog::counted`: the server reported it, or
+    /// it is not zero), not the zeros of a request that ended with none.
     pub usage_reported: bool,
     /// How much of its input the server read from its cache, in percent;
     /// `None` when its input, or its cache, is not known (the server reported
@@ -235,7 +236,16 @@ impl RequestFacts {
     /// server never sent.
     #[must_use]
     pub fn counted(&self) -> bool {
-        self.usage_reported || self.usage.input_tokens > 0 || self.usage.output_tokens > 0
+        self.usage_reported
+    }
+
+    /// The tokens it wrote are a count. A stream that broke after the
+    /// server's first report (Anthropic's `message_start` sends the input
+    /// and a zero output) knows its input and not its output, and zero is
+    /// not told apart from unsent.
+    #[must_use]
+    pub fn output_counted(&self) -> bool {
+        self.usage.output_tokens > 0
     }
 }
 
@@ -460,10 +470,14 @@ impl TraceTurn {
             ),
             NodeKind::Request(facts) => {
                 let meta = facts.counted().then(|| {
-                    present::tokens_in_out(
-                        u64::from(facts.usage.input_tokens),
-                        u64::from(facts.usage.output_tokens),
-                    )
+                    if facts.output_counted() {
+                        present::tokens_in_out(
+                            u64::from(facts.usage.input_tokens),
+                            u64::from(facts.usage.output_tokens),
+                        )
+                    } else {
+                        present::tokens_in_only(u64::from(facts.usage.input_tokens))
+                    }
                 });
                 // What it said, else what it did: the calls its reply made.
                 let calls = self
@@ -1367,7 +1381,7 @@ fn live(
                 ending: request.ending,
                 model: request.model.clone(),
                 usage: usage.clone(),
-                usage_reported: request.usage_reported,
+                usage_reported: request.counted(),
                 cache_read_percent,
                 first_token_ms: request.first_token_ms,
                 thought_ms,

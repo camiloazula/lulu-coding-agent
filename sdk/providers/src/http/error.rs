@@ -75,8 +75,8 @@ pub(crate) fn classify_sse_error_event(value: &Value) -> ModelError {
             window: crate::engine::generic::overflow_window(&raw),
         };
     }
-    // The server's own code travels with the error, so a record of the turn
-    // says what the server called it.
+    // A broken call's own code travels with the error, so a record of the
+    // turn says what the server called it; no other error's is read.
     let code = value
         .get("error")
         .and_then(|error| error.get("code"))
@@ -94,7 +94,6 @@ pub(crate) fn classify_sse_error_event(value: &Value) -> ModelError {
         provider_error_message(value),
         is_transient_overload(&raw),
     )
-    .with_code(code)
 }
 
 /// Whether an in-stream error says the model's tool call did not parse

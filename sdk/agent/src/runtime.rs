@@ -583,7 +583,7 @@ pub use capability_set::{CapabilitySet, ShutdownBoundary, CAPABILITY_LIFECYCLE_T
 pub use incomplete::{first_line, IncompleteReason, TurnIncomplete};
 pub(crate) use incomplete::{TITLE as INCOMPLETE_TITLE, TITLE_AGAIN as INCOMPLETE_TITLE_AGAIN};
 pub(crate) use run_loop::Recovery;
-pub use stream_break::{BrokenCall, Ends, StreamBreak};
+pub use stream_break::{BrokenCall, StreamBreak};
 
 /// Typed bridge between the generic run loop and production capability deps.
 ///
