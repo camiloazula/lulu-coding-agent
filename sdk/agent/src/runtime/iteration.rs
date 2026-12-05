@@ -143,8 +143,11 @@ where
         // The server took quoted text for a call (`quoted_call`): its text is
         // the answer, the calls it delivered put back in it, and the request
         // ended well, as the rest of this method and the run loop read it.
-        state.call_text_restored = self.took_text_for_a_call(&stream, state);
-        if state.call_text_restored {
+        let salvaged = self.took_text_for_a_call(&stream, state);
+        // Tags in the text are a quote only where the run put a call back: a
+        // reply the server delivered no call for is judged as any other.
+        state.call_text_restored = salvaged && !stream.tc_order.is_empty();
+        if salvaged {
             tracing::warn!(
                 run_id = %state.run_id,
                 step = state.iteration,

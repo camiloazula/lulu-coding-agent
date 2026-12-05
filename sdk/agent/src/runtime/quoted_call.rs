@@ -5,9 +5,12 @@
 //! whole call arrives in the middle of the answer, the answer runs to its end,
 //! and then the server says the call did not parse
 //! ([`model::StreamErrorKind::BrokenCall`]). A call is real only when it names
-//! a tool the request offered, so when no call the server delivered does, the
-//! reply's text is the answer: it is kept, each call put back in the text
-//! where it arrived, and nothing is sent again.
+//! a tool lulu has (one dispatch would run, loaded or not), so when no call
+//! the server delivered does, the reply's text is the answer: it is kept, each
+//! call put back in the text where it arrived, and nothing is sent again.
+//! With no call delivered the text may as well be a real call's preamble (the
+//! server keeps a broken call's text back), so that reply is sent once more
+//! first, and is the answer only when the resend breaks the same way.
 
 use std::fmt::Write as _;
 
@@ -17,14 +20,17 @@ use serde_json::Value;
 
 use super::run_state::RunState;
 use super::stream::StreamOutcome;
-use super::{AgentError, Runner};
+use super::{AgentError, Runner, TRUNCATED_RESEND_LIMIT};
 
-/// A call as the server parsed it from the text, which is how the model
-/// wrote it: `<function=NAME><parameter=KEY>VALUE</parameter></function>`,
-/// one parameter per key of the arguments, in the order they arrived. A
-/// string value is written as it is and any other value as its JSON. Arguments
-/// that are not an object have no keys to name, so they are written as they
-/// arrived, between the tags; none at all leave the tags empty.
+/// lulu's rendering of a call the server parsed, in the form the quote had
+/// (`<function=NAME><parameter=KEY>VALUE</parameter></function>`, not
+/// necessarily the model's own bytes): one parameter per key of the arguments,
+/// in the order they arrived (which relies on `serde_json`'s `preserve_order`,
+/// on through `capabilities-core`). A string value is written as it is and any
+/// other value as its JSON. Arguments that are not an object have no keys to
+/// name, so they are written as they arrived, between the tags; none at all
+/// leave the tags empty. A `<tool_call>` the server took out without
+/// delivering a call leaves nothing to put back.
 fn call_text(name: &str, arguments: &str) -> String {
     let mut text = format!("<function={name}>");
     let arguments = arguments.trim();
@@ -45,9 +51,9 @@ fn call_text(name: &str, arguments: &str) -> String {
 }
 
 impl StreamOutcome {
-    /// Put each delivered call back into the text, where it arrived, as the
-    /// server read it, and read the stream as one that ended well: the calls
-    /// are gone and the reply is text alone. A call that began at the same
+    /// Put each delivered call back into the text, where it arrived, in
+    /// [`call_text`]'s form, and read the stream as one that ended well: the
+    /// calls are gone and the reply is text alone. A call that began at the same
     /// place as another keeps its order.
     pub(super) fn restore_quoted_calls(&mut self) {
         let mut restored = String::with_capacity(self.text_buf.len());
@@ -78,13 +84,20 @@ where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
 {
-    /// Whether `stream` ended in the server's broken-call error after the
-    /// model wrote text, and none of the calls the server delivered names a
-    /// tool the request offered (a name that was not offered, or no call at
-    /// all): the server took text for a call, and the text is the answer. A
-    /// reply with no text is not one, and a call to an offered tool may be
-    /// real: both are sent again.
+    /// Whether `stream` ended in the server's broken-call error (never a
+    /// stream that just ended with a call open) after the model wrote text,
+    /// and none of the calls the server delivered names a tool lulu has: the
+    /// server took text for a call, and the text is the answer. A call to a
+    /// registered tool may be real, even one not loaded yet (a direct call
+    /// still runs it), and a reply with no text has no answer: both are sent
+    /// again. So is a reply with no call delivered, the first time: the server
+    /// keeps a broken real call's text back, and a preamble with nothing after
+    /// it looks the same. Once the resend is spent, the text is the answer.
     pub(super) fn took_text_for_a_call(&self, stream: &StreamOutcome, state: &RunState) -> bool {
+        let real = |name: &str| {
+            let name = self.resolve_tool_name(name);
+            state.valid_tool_names.contains(name) || state.advertised.offers(name)
+        };
         matches!(
             &stream.result,
             Err(AgentError::Model(model::ModelError::Stream {
@@ -92,12 +105,12 @@ where
                 ..
             }))
         ) && !stream.text_buf.trim().is_empty()
-            && stream.tc_order.iter().all(|id| {
-                stream
-                    .tc_starts
-                    .get(id)
-                    .is_none_or(|name| !state.advertised.offers(self.resolve_tool_name(name)))
-            })
+            && stream
+                .tc_order
+                .iter()
+                .all(|id| stream.tc_starts.get(id).is_none_or(|name| !real(name)))
+            && (!stream.tc_order.is_empty()
+                || state.budgets.truncated_resends >= TRUNCATED_RESEND_LIMIT)
     }
 }
 

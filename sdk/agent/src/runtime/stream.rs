@@ -157,11 +157,12 @@ where
             std::collections::HashMap::new(); // id→args
         let mut tc_order: Vec<String> = Vec::new(); // insertion order
         let mut tc_text_at: Vec<usize> = Vec::new(); // where each began in the text
-                                                     // Usage bookkeeping for this iteration. Built-in providers emit a
-                                                     // terminal `Done`; the fallback below covers custom/out-of-tree
-                                                     // streams, and a stream the run stopped for thinking too long,
-                                                     // so the turn total doesn't silently lose this iteration's
-                                                     // tokens (M2).
+
+        // Usage bookkeeping for this iteration. Built-in providers emit a
+        // terminal `Done`; the fallback below covers custom/out-of-tree
+        // streams, and a stream the run stopped for thinking too long,
+        // so the turn total doesn't silently lose this iteration's
+        // tokens (M2).
         let mut saw_done = false;
         let mut usage_reported = false;
         let mut last_stream_usage: Option<(u32, u32)> = None;

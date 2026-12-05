@@ -247,6 +247,42 @@ async fn an_omlx_quoted_call_arrives_between_the_text_and_ends_in_a_broken_call(
     );
 }
 
+/// A server's error that ends a stream does not take with it the end of the
+/// text the inline-thinking splitter was holding (the start of a tag): the run
+/// may keep the reply as its answer, and its last characters are part of it.
+#[tokio::test]
+async fn an_error_in_the_stream_lets_go_of_the_text_the_thinking_splitter_held() {
+    let body = concat!(
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Write a <\"}}]}\n\n",
+        "data: {\"error\": {\"message\": \"Model output contains an unrecoverable tool call.\", \"code\": \"invalid_tool_call\"}}\n\n",
+        "data: [DONE]\n\n",
+    );
+    let base_url = crate::http::serve_sse_once(body).await;
+    let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
+    let mut req = request();
+    req.reasoning = Some(model::Reasoning::Effort("low".into()));
+    let events: Vec<_> = model.stream(req).collect().await;
+
+    let text: String = events
+        .iter()
+        .filter_map(|event| match event {
+            Ok(StreamEvent::TextDelta(text)) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(text, "Write a <", "the held `<` is text");
+    assert!(
+        matches!(
+            events.last(),
+            Some(Err(model::ModelError::Stream {
+                kind: model::StreamErrorKind::BrokenCall,
+                ..
+            }))
+        ),
+        "{events:?}"
+    );
+}
+
 /// oMLX's memory guard aborting a request mid-prefill, recorded as it
 /// streams on this path (HTTP 200, then the error inside the stream): the
 /// run sees a server out of memory, so it learns a limit, never a plain stream end.

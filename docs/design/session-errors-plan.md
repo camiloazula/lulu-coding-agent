@@ -93,41 +93,51 @@ before it, so lulu had no call name: the log shows `promised: ""`. The turn
 ended incomplete, and the conversation saved only "No final answer was
 given".
 
-**Fix.** A call is real only when it names a tool the request offered.
-`tool_recovery.rs` already holds text to that rule.
+**Fix.** A call is real only when it names a tool lulu has: one registered,
+which dispatch would run whether or not this request advertised it (a
+deferred tool not loaded yet, a gathering tool the budget refuses, an MCP
+tool), or the structured-output finish tool. `tool_recovery.rs` already holds
+text to that rule.
 
-- **A broken-call error where no delivered call names an offered tool** (a
-  name that was not offered, or no call at all) means the server took text
-  for a call. The reply's text is the answer: the turn finishes, nothing is
-  resent, and the answer is saved to the conversation. Where a call was
-  delivered, its text goes back where it arrived, rebuilt in the tag form the
-  server parsed (`<function=NAME><parameter=KEY>VALUE</parameter></function>`),
-  so the sentence reads whole.
-- **A delivered call that names an offered tool.** Resend once, as today. If
+- **A broken-call error where no delivered call names a tool lulu has** (a
+  name it does not have) means the server took text for a call. The reply's
+  text is the answer: the turn finishes, nothing is resent, and the answer is
+  saved to the conversation. The delivered call's text goes back where it
+  arrived, as lulu's rendering of the parsed call in the tag form
+  (`<function=NAME><parameter=KEY>VALUE</parameter></function>`), so the
+  sentence reads whole.
+- **No call delivered, with text.** Sent again once first: oMLX keeps a broken
+  real call's text back, so a preamble and then a malformed real call arrives
+  exactly like this. When the resend breaks the same way, the text is the
+  answer. (The session's second attempt is this case.)
+- **A delivered call that names a tool lulu has.** Resend once, as today. If
   it breaks again and there is text, keep the text and end the turn
-  incomplete, as today.
+  incomplete, as today. A reply with no text is the same.
 - **A stream that ends with a call still open** (no error, no
-  `finish_reason: tool_calls`, `openai/stream_decoder.rs:216`) is unchanged.
+  `finish_reason: tool_calls`, `openai/stream_decoder.rs:216`) is unchanged,
+  and never salvaged.
 
-**Where.** The decoder needed no change. The server's error got its own kind
-(`StreamErrorKind::BrokenCall`), so a stream that ended with a call open
-(`Truncated`) is never salvaged. The decision is made in `iteration.rs` once
-the stream is read (`runtime/quoted_call.rs`), so the request ends `Answered`
-and the run loop sees a reply that is text alone; `run_loop.rs` only reads both
-kinds as a broken call. The call's place in the text is the length of the text
-when its start came (`StreamOutcome::tc_text_at`). A reply with no text is not
-salvaged (a call to an unknown name and nothing else is sent again as before),
-and the rebuilt tags skip `tool_recovery` and the malformed-call nudge.
-`docs/design/weak-model-guards.md` ("Code quoted in an answer") and
-`docs/design/engines/omlx.md` say it.
+**Where.** The server's error got its own kind (`StreamErrorKind::BrokenCall`),
+so a stream that ended with a call open (`Truncated`) is never salvaged. The
+decision is made in `iteration.rs` once the stream is read
+(`runtime/quoted_call.rs`), so the request ends `Answered` and the run loop
+sees a reply that is text alone; `run_loop.rs` only reads both kinds as a
+broken call. The call's place in the text is the length of the text when its
+start came (`StreamOutcome::tc_text_at`). Where a call was put back, the
+rebuilt tags skip `tool_recovery` and the malformed-call nudge. The OpenAI
+decoder lets go of the text its thinking splitter holds before it yields the
+server's error. `docs/design/weak-model-guards.md` ("Code quoted in an
+answer") and `docs/design/engines/omlx.md` say it.
 
 **Test.** The recording is the fixture:
 
 - a provider test decodes it: the text, then the call to `NAME`, then the
   broken-call error;
 - bad-model cases: a quoted call to an unknown name gives a finished, saved
-  answer with the quote rebuilt; a broken-call error with no call does the
-  same; a broken call to an offered tool still gets one resend.
+  answer with the quote rebuilt; a broken-call error with no call is sent
+  again once and is the answer when it comes again; a broken call to a tool
+  lulu has (advertised or not) still gets one resend; a plain `Truncated` is
+  never salvaged.
 
 ## 3. A missing file names the file that is there
 

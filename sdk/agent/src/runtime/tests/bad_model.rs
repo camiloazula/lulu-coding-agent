@@ -1569,21 +1569,48 @@ async fn a_quoted_call_to_an_unknown_tool_is_part_of_the_answer() {
     assert_eq!(broke.calls[0].args, r#"{"KEY": "VALUE"}"#);
 }
 
-/// The same error with no call delivered before it (what the resend of the
-/// session got): the text as streamed is the answer.
+/// The server's word that a call did not parse, with no call delivered before
+/// it, may be a real call whose text it kept back (a preamble and nothing
+/// else arrives): the request is sent again once before the text is taken for
+/// the answer.
 #[tokio::test]
-async fn a_broken_call_error_with_no_call_delivered_keeps_the_text_as_the_answer() {
+async fn a_broken_call_error_with_no_call_delivered_is_sent_again_first() {
     let model = ScriptedModel::new(vec![
-        vec![
-            StreamEvent::TextDelta("A call is written with tags. ".into()),
-            StreamEvent::TextDelta("That is the whole answer.".into()),
-        ],
-        text_turn("never requested"),
+        vec![StreamEvent::TextDelta("Checking the notes.".into())],
+        text_turn("notes.md says alpha-marker."),
     ])
     .truncating(&[0])
     .truncating_with(BROKEN_CALL.0, BROKEN_CALL.1);
     let requests = model.requests.clone();
     let (dir, ctx) = workspace(&[]);
+
+    let result = runner(model, &dir)
+        .run(ctx, "what is in notes.md?", &[])
+        .await
+        .expect("the turn finishes");
+
+    assert_eq!(
+        result.end,
+        RunEnd::Output("notes.md says alpha-marker.".into())
+    );
+    assert_eq!(requests.lock().unwrap().len(), 2, "sent again once");
+}
+
+/// The resend that breaks the same way (the session's second attempt: the
+/// error, the text, no call) is the answer: the text as streamed is kept.
+#[tokio::test]
+async fn a_broken_call_error_that_comes_again_with_no_call_keeps_the_text_as_the_answer() {
+    let turn = || {
+        vec![
+            StreamEvent::TextDelta("A call is written with tags. ".into()),
+            StreamEvent::TextDelta("That is the whole answer.".into()),
+        ]
+    };
+    let model = ScriptedModel::new(vec![turn(), turn(), text_turn("never requested")])
+        .truncating(&[0, 1])
+        .truncating_with(BROKEN_CALL.0, BROKEN_CALL.1);
+    let requests = model.requests.clone();
+    let (dir, ctx, layout) = journaled_workspace("20261205-no-call");
 
     let result = runner(model, &dir)
         .run(ctx, "how is a call written?", &[])
@@ -1592,8 +1619,38 @@ async fn a_broken_call_error_with_no_call_delivered_keeps_the_text_as_the_answer
 
     let answer = "A call is written with tags. That is the whole answer.";
     assert_eq!(result.end, RunEnd::Output(answer.into()));
-    assert_eq!(requests.lock().unwrap().len(), 1, "nothing is sent again");
+    assert_eq!(
+        requests.lock().unwrap().len(),
+        2,
+        "sent again once, no more"
+    );
     assert_eq!(result.new_messages.last().unwrap().text_content(), answer);
+    assert_eq!(
+        journaled(&dir, &layout, history::HistoryKind::TurnCompleted),
+        ["turn completed"]
+    );
+}
+
+/// A stream that just ended with a call open (no word from the server) is a
+/// call that was cut off, whatever its name: it is never taken for a quote.
+/// Sent again once, though the name is none the run has.
+#[tokio::test]
+async fn a_stream_that_ended_with_a_call_open_is_never_taken_for_a_quote() {
+    let model = ScriptedModel::new(vec![
+        quoted_call_turn("A call is written as `"),
+        text_turn("never requested"),
+    ])
+    .truncating(&[0]);
+    let requests = model.requests.clone();
+    let (dir, ctx) = workspace(&[]);
+
+    let result = runner(model, &dir)
+        .run(ctx, "how is a call written?", &[])
+        .await
+        .expect("the turn finishes");
+
+    assert_eq!(requests.lock().unwrap().len(), 2, "sent again once");
+    assert_eq!(result.end, RunEnd::Output("never requested".into()));
 }
 
 /// A reply that is nothing but a call to an unknown tool has no answer in it
@@ -1662,13 +1719,12 @@ async fn a_broken_call_to_an_offered_tool_is_sent_again_once() {
     assert_eq!(tool_results(&result.new_messages).len(), 1);
 }
 
-/// A call is real only when it names a tool the request offered, and the
-/// text of one the server took for a call is not recovered into one either:
-/// once the gathering budget is spent `read` is no longer offered, so a quoted
-/// `<function=read>` the server delivered is a quote, though `read` is a tool
-/// the run has.
+/// A call is real when it names a tool the run has, whether or not this
+/// request advertised it: once the gathering budget is spent `read` is no
+/// longer offered, but a call to it is what dispatch would take (and refuse),
+/// so a broken one is sent again, not kept as an answer.
 #[tokio::test]
-async fn a_quoted_call_to_a_tool_the_request_did_not_offer_is_not_recovered_into_a_call() {
+async fn a_broken_call_to_a_tool_the_request_stopped_offering_is_sent_again() {
     let budget = GATHERING_BUDGET as usize;
     let files: Vec<(String, String)> = (0..budget)
         .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
@@ -1681,19 +1737,8 @@ async fn a_quoted_call_to_a_tool_the_request_did_not_offer_is_not_recovered_into
     let mut turns: Vec<_> = (0..budget)
         .map(|i| call_turn(&format!("r{i}"), "read", &read_args(&format!("f{i}.md"))))
         .collect();
-    turns.push(vec![
-        StreamEvent::TextDelta("Write `".into()),
-        StreamEvent::ToolCallStart {
-            id: "q1".into(),
-            name: "read".into(),
-        },
-        StreamEvent::ToolCallArgsDelta {
-            id: "q1".into(),
-            fragment: read_args("f0.md"),
-        },
-        StreamEvent::TextDelta("` to read a file.".into()),
-    ]);
-    turns.push(text_turn("never requested"));
+    turns.push(broken_call_turn("Reading one more.", "q1", "read"));
+    turns.push(text_turn("Here is what I found."));
     let model = ScriptedModel::new(turns)
         .truncating(&[budget as u32])
         .truncating_with(BROKEN_CALL.0, BROKEN_CALL.1);
@@ -1704,15 +1749,111 @@ async fn a_quoted_call_to_a_tool_the_request_did_not_offer_is_not_recovered_into
         .await
         .expect("the run ends");
 
+    assert_eq!(result.end, RunEnd::Output("Here is what I found.".into()));
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), budget + 2, "the broken one went twice");
+    assert!(
+        !requests[budget].tools.iter().any(|t| t.name == "read"),
+        "read was no longer offered"
+    );
+}
+
+/// A tool that is registered but not loaded yet (deferred, hidden by tool
+/// search) is a tool a direct call still runs, so a broken call to it is a
+/// real call: sent again, never kept as the answer.
+#[tokio::test]
+async fn a_broken_call_to_a_tool_not_loaded_yet_is_sent_again() {
+    let hidden = Tool::from_def(
+        ToolDef::new(
+            "web_fetch",
+            "Fetch a URL and return its content",
+            serde_json::json!({"type":"object","properties":{}}),
+        )
+        .deferred(),
+        |_ctx: CapabilityContext, _args: serde_json::Value| async {
+            Ok::<String, String>(r#"{"code":"ok"}"#.to_string())
+        },
+    )
+    .read_only();
+    let model = ScriptedModel::new(vec![
+        broken_call_turn("Fetching the page now.", "f1", "web_fetch"),
+        text_turn("The page says alpha."),
+    ])
+    .truncating(&[0])
+    .truncating_with(BROKEN_CALL.0, BROKEN_CALL.1);
+    let requests = model.requests.clone();
+    let search = capability_tool_search::register();
+    let mut builder = Runner::<CapabilityContext, String>::builder()
+        .model_arc(Arc::new(model))
+        .system_prompt("sys")
+        .tool(hidden);
+    for tool in search.tools() {
+        builder = builder.tool(tool);
+    }
+    let agent = Arc::new(
+        builder
+            .capabilities(vec![search])
+            .build()
+            .expect("test agent has a model"),
+    );
+
+    let result = agent
+        .run(CapabilityContext::detached(), "fetch the page", &[])
+        .await
+        .expect("the run ends");
+
+    assert_eq!(result.end, RunEnd::Output("The page says alpha.".into()));
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 2, "sent again once");
+    assert!(
+        !requests[0].tools.iter().any(|t| t.name == "web_fetch"),
+        "the tool was not advertised"
+    );
+}
+
+/// The tags the run puts back are a quote, whatever else the text holds: a
+/// parseable call to a tool the run has, written in the text beside it, is not
+/// recovered into a call, and the text is not sent back as a malformed call.
+#[tokio::test]
+async fn a_quote_with_a_call_put_back_is_not_recovered_or_nudged() {
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let model = ScriptedModel::new(vec![
+        vec![
+            StreamEvent::TextDelta(
+                "Two forms: `<function=read><parameter=path>notes.md</parameter></function>` and `"
+                    .into(),
+            ),
+            StreamEvent::ToolCallStart {
+                id: "q1".into(),
+                name: "NAME".into(),
+            },
+            StreamEvent::ToolCallArgsDelta {
+                id: "q1".into(),
+                fragment: r#"{"KEY": "VALUE"}"#.into(),
+            },
+            StreamEvent::TextDelta("`.".into()),
+        ],
+        text_turn("never requested"),
+    ])
+    .truncating(&[0])
+    .truncating_with(BROKEN_CALL.0, BROKEN_CALL.1);
+    let requests = model.requests.clone();
+
+    let result = runner(model, &dir)
+        .run(ctx, "how is a call written?", &[])
+        .await
+        .expect("the run ends");
+
     assert_eq!(
         result.end,
         RunEnd::Output(
-            "Write `<function=read><parameter=path>f0.md</parameter></function>` to read a file."
+            "Two forms: `<function=read><parameter=path>notes.md</parameter></function>` and \
+             `<function=NAME><parameter=KEY>VALUE</parameter></function>`."
                 .into()
         )
     );
-    assert_eq!(tool_results(&result.new_messages).len(), budget);
-    assert_eq!(requests.lock().unwrap().len(), budget + 1);
+    assert!(tool_results(&result.new_messages).is_empty(), "nothing ran");
+    assert_eq!(requests.lock().unwrap().len(), 1);
 }
 
 /// A broken call to an offered tool that breaks again ends the turn
