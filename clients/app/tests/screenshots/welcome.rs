@@ -157,6 +157,84 @@ pub(crate) fn the_menus_open_fully_with_the_composer_in_the_middle(mut cx: Headl
     }
 }
 
+/// Where the element `id` is drawn, as (left, right).
+fn across(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: &str) -> (f32, f32) {
+    let id = gpui_kit::SharedString::from(id.to_string());
+    cx.update_window(handle.into(), |_, window, _| {
+        let bounds = window.find(id).bounds();
+        (bounds.left().as_f32(), bounds.right().as_f32())
+    })
+    .unwrap()
+}
+
+/// The pane opened beside the empty session leaves the welcome in the column
+/// left of it, its block in the middle of that column and the neurons under
+/// that column only; expanded, the pane takes the column and the welcome goes;
+/// closed again, the welcome is back.
+pub(crate) fn the_welcome_stays_beside_the_pane(mut cx: HeadlessAppContext) {
+    let (handle, ws, shell) = window_of(&mut cx, 900.);
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.open_pane(lulu_app::views::Tab::Steps, window, cx);
+        });
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert!(has(&mut cx, handle, "pane"), "the pane is open");
+    assert!(
+        has(&mut cx, handle, "welcome-block"),
+        "the welcome stays beside the pane"
+    );
+    let (column_left, column_right) = across(&mut cx, handle, "empty-session");
+    let (pane_left, _) = across(&mut cx, handle, "pane");
+    assert!(
+        column_right <= pane_left + 0.5,
+        "the welcome is left of the pane: {column_right} vs {pane_left}"
+    );
+    let (block_left, block_right) = across(&mut cx, handle, "welcome-block");
+    let middle = f32::midpoint(block_left, block_right);
+    let expected = f32::midpoint(column_left, column_right);
+    assert!(
+        (middle - expected).abs() < 0.5,
+        "the block is in the middle of the column: {middle} vs {expected}"
+    );
+    // The field is built for its size rounded up to 64 px.
+    let field = cx.update(|cx| {
+        shell
+            .read(cx)
+            .neurons()
+            .read(cx)
+            .field()
+            .map(|field| field.width)
+    });
+    let column = column_right - column_left;
+    assert!(
+        field.is_some_and(|width| width >= column && width < column + 64.),
+        "the neurons lie under the column only: {field:?} for {column}"
+    );
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.set_pane_expanded(true, window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert!(
+        !has(&mut cx, handle, "welcome-block"),
+        "the pane expanded takes the column"
+    );
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.set_pane_expanded(false, window, cx);
+            ws.close_pane(window, cx);
+        });
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert!(
+        has(&mut cx, handle, "welcome-block"),
+        "the welcome is back with the pane closed"
+    );
+}
+
 /// The scripted window of the boards: two workspaces in the sidebar (one with
 /// a branch), the empty session in the first.
 fn two_workspaces(cx: &mut HeadlessAppContext, folders: (&Path, &Path)) -> super::sessions::Rig {

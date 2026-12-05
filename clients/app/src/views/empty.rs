@@ -67,12 +67,13 @@ pub(super) fn composer_half(width: f32) -> f32 {
 }
 
 /// Whether the session is drawn as the empty one: it has said nothing, nothing
-/// runs or waits, and nothing else holds the live area or the side.
+/// runs or waits, and nothing else holds the live area. The pane beside does
+/// not end it: the welcome keeps the column left of the pane (the pane
+/// expanded takes the column's place, [`super::neurons::shows`]).
 pub(super) fn applies(ws: &Workspace) -> bool {
     !ws.conversation.has_turns()
         && !ws.conversation.running()
         && ws.conversation.question.is_none()
-        && !ws.pane_open()
         && !ws.transcript.has_cards()
         && ws.queued_messages().is_empty()
 }

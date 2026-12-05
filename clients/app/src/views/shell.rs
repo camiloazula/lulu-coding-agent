@@ -2138,16 +2138,20 @@ impl Render for Shell {
         // side, not one inside the other: a cached view drawn again draws
         // everything inside it again, so the cells, under a light drawn each
         // frame, would never come from their cache.
-        let shows_neurons = front
+        // They lie under the centre column only, not under the pane beside
+        // it, so their quiet middle is where the welcome's block is.
+        let neurons = front
             .as_ref()
-            .is_some_and(|ws| super::neurons::shows(ws.read(cx)));
-        let neurons = shows_neurons.then(|| {
+            .filter(|ws| super::neurons::shows(ws.read(cx)))
+            .map(|ws| ws.read(cx).column_width(viewport));
+        let neurons = neurons.map(|column| {
             let whole = || {
                 StyleRefinement::default()
                     .absolute()
                     .left_0()
                     .top_0()
-                    .size_full()
+                    .h_full()
+                    .w(gpui_kit::px(column))
             };
             let resting = self.neurons.read(cx).resting().clone();
             [
