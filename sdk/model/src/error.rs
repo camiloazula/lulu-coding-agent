@@ -6,7 +6,14 @@ pub enum StreamErrorKind {
     Timeout,
     Provider,
     Malformed,
+    /// The stream ended before a tool call's arguments were whole.
     Truncated,
+    /// The server said, in the stream, that a tool call in the model's output
+    /// did not parse, and kept its text back (oMLX's `invalid_tool_call`).
+    /// Unlike [`Self::Truncated`] the server did not stop mid-call: it judged
+    /// text to be a call, and the calls it delivered before the error, if
+    /// any, may be text the model only quoted.
+    BrokenCall,
     Empty,
 }
 

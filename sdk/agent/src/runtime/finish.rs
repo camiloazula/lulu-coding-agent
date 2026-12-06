@@ -202,7 +202,11 @@ where
         // re-issue a real one — rather than accepting the markup as the
         // answer. The format-agnostic backstop behind `recover_tool_call`;
         // bounded, and forces a tool call on the retry.
+        // Not when the text holds a call the server delivered and the run
+        // put back (`quoted_call`): that is a quote the server took for a
+        // call, which is how the answer reads whole.
         if budgets.malformed_tool_retries < MALFORMED_TOOL_RETRY_LIMIT
+            && !state.call_text_restored
             && looks_like_tool_call(&text)
         {
             budgets.malformed_tool_retries += 1;

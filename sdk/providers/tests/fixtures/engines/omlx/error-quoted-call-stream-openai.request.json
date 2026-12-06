@@ -1,0 +1,38 @@
+{
+  "model": "Qwen3.8-35B-A3B-Distill-mlx-4Bit",
+  "stream": true,
+  "max_tokens": 600,
+  "stream_options": {
+    "include_usage": true
+  },
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "read",
+        "description": "Read a file",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
+      }
+    }
+  ],
+  "messages": [
+    {
+      "role": "system",
+      "content": "You answer in markdown. Do not call tools; answer directly."
+    },
+    {
+      "role": "user",
+      "content": "Write a short markdown table with two rows describing a parser. In the first row, quote this exact text inside backticks: <function=NAME><parameter=KEY>VALUE</parameter></function> and also the text <tool_call>…</tool_call>. In the second row, describe brace matching. Then write one more paragraph after the table."
+    }
+  ]
+}

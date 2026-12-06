@@ -132,7 +132,8 @@ struct ScriptedModel {
     output_cap: Option<usize>,
     /// The calls (0-based) whose stream breaks in the middle of a tool call:
     /// their scripted frames arrive without the closing `Done`, then a
-    /// `Truncated` stream error.
+    /// `Truncated` stream error (a `BrokenCall` one when `truncation` names
+    /// the server's own code).
     truncated_calls: Vec<u32>,
     /// The server's own code and message for the error a broken stream ends
     /// in, when a test gives them (oMLX's `invalid_tool_call`).
@@ -451,7 +452,7 @@ impl Model for ScriptedModel {
         if truncated {
             events.push(Err(match self.truncation {
                 Some((code, message)) => {
-                    model::ModelError::stream(model::StreamErrorKind::Truncated, message, true)
+                    model::ModelError::stream(model::StreamErrorKind::BrokenCall, message, true)
                         .with_code(Some(code))
                 }
                 None => model::ModelError::stream(

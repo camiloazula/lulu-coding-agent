@@ -24,6 +24,11 @@ pub(super) struct StreamOutcome {
     pub(super) tc_starts: std::collections::HashMap<String, String>,
     pub(super) tc_args: std::collections::HashMap<String, String>,
     pub(super) tc_order: Vec<String>,
+    /// How many bytes of `text_buf` had arrived when each call in `tc_order`
+    /// began (the same order): where the call sat in the text. A server that
+    /// took quoted text for a call delivers it in the middle of the answer
+    /// ([`Runner::took_text_for_a_call`]).
+    pub(super) tc_text_at: Vec<usize>,
     /// Whether a terminal `Done` frame arrived; if not, the loop folds
     /// `last_stream_usage` into the turn total instead (M2).
     pub(super) saw_done: bool,
@@ -151,11 +156,13 @@ where
         let mut tc_args: std::collections::HashMap<String, String> =
             std::collections::HashMap::new(); // id→args
         let mut tc_order: Vec<String> = Vec::new(); // insertion order
-                                                    // Usage bookkeeping for this iteration. Built-in providers emit a
-                                                    // terminal `Done`; the fallback below covers custom/out-of-tree
-                                                    // streams, and a stream the run stopped for thinking too long,
-                                                    // so the turn total doesn't silently lose this iteration's
-                                                    // tokens (M2).
+        let mut tc_text_at: Vec<usize> = Vec::new(); // where each began in the text
+
+        // Usage bookkeeping for this iteration. Built-in providers emit a
+        // terminal `Done`; the fallback below covers custom/out-of-tree
+        // streams, and a stream the run stopped for thinking too long,
+        // so the turn total doesn't silently lose this iteration's
+        // tokens (M2).
         let mut saw_done = false;
         let mut usage_reported = false;
         let mut last_stream_usage: Option<(u32, u32)> = None;
@@ -260,6 +267,7 @@ where
                             tc_starts.insert(id.clone(), name);
                             tc_args.insert(id.clone(), String::new());
                             tc_order.push(id);
+                            tc_text_at.push(text_buf.len());
                         }
                     }
                     StreamEvent::ToolCallArgsDelta { id, fragment } => {
@@ -326,6 +334,7 @@ where
             tc_starts,
             tc_args,
             tc_order,
+            tc_text_at,
             saw_done,
             last_stream_usage,
             usage_reported,
