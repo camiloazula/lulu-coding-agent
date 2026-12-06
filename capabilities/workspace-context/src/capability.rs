@@ -112,14 +112,13 @@ impl Capability for WorkspaceContextCapability {
         // (a few file reads, off the runtime) and the line stays as it was for
         // every request of it, so an engine that reuses the start of the last
         // request keeps it.
-        let checkouts = match TurnFrozen::frozen(ctx, STATE_OWNER, CHECKOUTS_KEY) {
-            Some(line) => line,
-            None => {
-                let made = other_checkouts_line(&workspace_dirs)
-                    .await
-                    .unwrap_or_default();
-                TurnFrozen::text(ctx, STATE_OWNER, CHECKOUTS_KEY, || made)
-            }
+        let checkouts = if let Some(line) = TurnFrozen::frozen(ctx, STATE_OWNER, CHECKOUTS_KEY) {
+            line
+        } else {
+            let made = other_checkouts_line(&workspace_dirs)
+                .await
+                .unwrap_or_default();
+            TurnFrozen::text(ctx, STATE_OWNER, CHECKOUTS_KEY, || made)
         };
         let block = render_context(
             &workspace_dirs,

@@ -1435,7 +1435,7 @@ fn nested_worktrees_from_a_subfolder_and_from_a_worktree() {
         nested_worktrees(&main.join("src")),
         vec![main.join("src/copies/one")]
     );
-    assert!(nested_worktrees(&main.join("src/copies")).len() == 1);
+    assert_eq!(nested_worktrees(&main.join("src/copies")).len(), 1);
     // A root inside a worktree is the opt-in: it is not named, and the ones
     // below it are.
     assert_eq!(

@@ -296,7 +296,7 @@ fn a_name_that_cannot_be_quoted_gives_no_note() {
 fn a_zero_result_names_what_was_not_searched() {
     let dir = tempfile::tempdir().unwrap();
     let root = checkout(dir.path(), &THREE);
-    let said = not_searched(&root, &[root.clone()]).unwrap();
+    let said = not_searched(&root, std::slice::from_ref(&root)).unwrap();
     assert_eq!(
         said,
         "3 other checkouts of this repository (git worktrees) under the folder searched were \
@@ -304,16 +304,22 @@ fn a_zero_result_names_what_was_not_searched() {
          To search one, set `path` to it."
     );
     // A search of one of them is the opt-in.
-    assert_eq!(not_searched(&root.join(THREE[0]), &[root.clone()]), None);
+    assert_eq!(
+        not_searched(&root.join(THREE[0]), std::slice::from_ref(&root)),
+        None
+    );
     // A folder above them, one with none below it, and no repository.
-    assert!(not_searched(&root.join(".claude"), &[root.clone()]).is_some());
+    assert!(not_searched(&root.join(".claude"), std::slice::from_ref(&root)).is_some());
     let elsewhere = tempfile::tempdir().unwrap();
-    assert_eq!(not_searched(elsewhere.path(), &[root.clone()]), None);
+    assert_eq!(
+        not_searched(elsewhere.path(), std::slice::from_ref(&root)),
+        None
+    );
     assert_eq!(not_searched(&root, &[]), None);
 
     let one = tempfile::tempdir().unwrap();
     let root = checkout(one.path(), &["copies/one"]);
-    let said = not_searched(&root, &[root.clone()]).unwrap();
+    let said = not_searched(&root, std::slice::from_ref(&root)).unwrap();
     assert!(said.starts_with("1 other checkout of this repository (git worktrees) under the folder searched was not searched: `copies/one`."), "{said}");
 }
 
@@ -364,7 +370,7 @@ mod searches {
     fn text_search_leaves_other_checkouts_out_and_names_them_on_a_zero() {
         let dir = tempfile::tempdir().unwrap();
         let root = checkout(dir.path(), &COPIES);
-        let workspace = [root.clone()];
+        let workspace = [root];
 
         // A match in this checkout: no note, and none of the copies' lines.
         let found = text(&workspace, "fn main", None);
@@ -394,7 +400,7 @@ mod searches {
     fn repo_map_leaves_other_checkouts_out_unless_one_is_named() {
         let dir = tempfile::tempdir().unwrap();
         let root = checkout(dir.path(), &COPIES);
-        let workspace = [root.clone()];
+        let workspace = [root];
 
         let whole = crate::tools::repo_map::run_repo_map(&workspace, None, None, None)
             .data
@@ -418,7 +424,7 @@ mod searches {
     fn ast_search_leaves_other_checkouts_out_unless_one_is_named() {
         let dir = tempfile::tempdir().unwrap();
         let root = checkout(dir.path(), &COPIES);
-        let workspace = [root.clone()];
+        let workspace = [root];
 
         let whole = crate::tools::ast_search::run_ast_search(
             &workspace,
@@ -455,7 +461,7 @@ mod searches {
     fn detect_languages_does_not_count_other_checkouts() {
         let dir = tempfile::tempdir().unwrap();
         let root = checkout(dir.path(), &COPIES);
-        let workspace = [root.clone()];
+        let workspace = [root];
 
         let whole = crate::tools::detect_languages::run_detect_languages(&workspace, None)
             .data

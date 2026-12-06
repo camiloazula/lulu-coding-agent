@@ -1615,7 +1615,9 @@ async fn the_block_names_the_checkouts_inside_the_working_directory() {
             ".claude/worktrees/e",
         ],
     );
-    let line = other_checkouts_line(&[root.clone()]).await.unwrap();
+    let line = other_checkouts_line(std::slice::from_ref(&root))
+        .await
+        .unwrap();
     assert_eq!(
         line,
         "- Other checkouts inside it: .claude/worktrees/a, .claude/worktrees/b, \
@@ -1624,7 +1626,7 @@ async fn the_block_names_the_checkouts_inside_the_working_directory() {
     );
     let project = ProjectContext::default();
     let block = render_context(
-        &[root.clone()],
+        std::slice::from_ref(&root),
         &project,
         unknown_window_bytes(),
         "",
@@ -1639,10 +1641,17 @@ async fn the_block_names_the_checkouts_inside_the_working_directory() {
         "{block}"
     );
     // Without it, or when there is none to name, the block says nothing of them.
-    let bare = render_context(&[root.clone()], &project, unknown_window_bytes(), "", None).await;
+    let bare = render_context(
+        std::slice::from_ref(&root),
+        &project,
+        unknown_window_bytes(),
+        "",
+        None,
+    )
+    .await;
     assert!(!bare.contains("Other checkouts"), "{bare}");
     let empty = render_context(
-        &[root.clone()],
+        std::slice::from_ref(&root),
         &project,
         unknown_window_bytes(),
         "",
@@ -1658,7 +1667,10 @@ async fn a_working_directory_with_no_checkouts_inside_gets_no_line() {
 
     let dir = tempfile::tempdir().unwrap();
     let root = repo_with_checkouts(dir.path(), &[]);
-    assert_eq!(other_checkouts_line(&[root.clone()]).await, None);
+    assert_eq!(
+        other_checkouts_line(std::slice::from_ref(&root)).await,
+        None
+    );
     assert_eq!(other_checkouts_line(&[]).await, None);
     // A session in one of them names the ones below it, not the one it is in.
     let dir = tempfile::tempdir().unwrap();
