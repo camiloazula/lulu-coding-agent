@@ -1112,6 +1112,11 @@ mod tests {
             fn on_event(&self, event: &tracing::Event<'_>, _ctx: Context<'_, S>) {
                 let mut fields = Fields::default();
                 event.record(&mut fields);
+                // Only the lines about a skill folder are kept, so the capture
+                // does not grow with every other event of every test.
+                if fields.skill_dir.is_empty() {
+                    return;
+                }
                 LINES.lock().unwrap_or_else(PoisonError::into_inner).push((
                     *event.metadata().level(),
                     fields.skill_dir,

@@ -308,13 +308,26 @@ impl ServerConfig {
         }
     }
 
-    /// Where the server is reached, for a log line: an HTTP server's URL, a
-    /// stdio server's command. Empty for one that is not used.
-    pub(super) fn address(&self) -> &str {
+    /// Where the server is reached, as a log line may show it: an HTTP
+    /// server's `scheme://host:port/path` (never its user info or query,
+    /// where a token lives), a stdio server's command. Empty for one that is
+    /// not used.
+    pub(super) fn address(&self) -> String {
         match self {
-            Self::Http { url, .. } => url,
-            Self::Stdio { command, .. } => command,
-            Self::Refused { .. } => "",
+            Self::Http { url, .. } => config::plain_address(url),
+            Self::Stdio { command, .. } => command.clone(),
+            Self::Refused { .. } => String::new(),
+        }
+    }
+
+    /// `text` with the server's URL, where it quotes it whole (a connect
+    /// error does), shown as [`Self::address`] shows it.
+    pub(super) fn with_address_shown(&self, text: &str) -> String {
+        match self {
+            Self::Http { url, .. } if !url.is_empty() => {
+                text.replace(url.as_str(), &self.address())
+            }
+            _ => text.to_owned(),
         }
     }
 

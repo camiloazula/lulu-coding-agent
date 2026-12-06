@@ -6,8 +6,11 @@
 //! [`ReportOnce`] wraps the exporter: the first failure, and a failure that
 //! differs from the last, is one `WARN` naming the endpoint and the error;
 //! the same failure again is silent; the first success after a failure is one
-//! `INFO`. Exporting never stops, so a collector that comes up later gets the
-//! spans again.
+//! `INFO`. Exporting never stops: each batch is sent as it comes, so once a
+//! collector takes them again the later spans arrive, and the batches it refused
+//! in between are lost. The endpoint is shown as `scheme://host:port/path`
+//! and the error is scrubbed, so a token in the address or the error stays out
+//! of the log.
 
 use std::fmt;
 use std::sync::{Mutex, PoisonError};
@@ -32,7 +35,7 @@ impl<E> ReportOnce<E> {
     pub(crate) fn new(inner: E, endpoint: &str) -> Self {
         Self {
             inner,
-            endpoint: endpoint.to_string(),
+            endpoint: config::plain_address(endpoint),
             failing: Mutex::new(None),
         }
     }
@@ -47,13 +50,15 @@ impl<E> ReportOnce<E> {
                 }
             }
             Err(error) => {
-                let error = error.to_string();
+                let mut error = error.to_string();
+                redaction::scrub_text(&mut error);
                 if failing.as_deref() != Some(error.as_str()) {
                     tracing::warn!(
                         endpoint = %self.endpoint,
                         error = %error,
                         "telemetry export failed, traces are not being exported; \
-                         this is said once and exporting is retried"
+                         this is said once; spans are sent as they come, and the \
+                         ones refused meanwhile are lost"
                     );
                     *failing = Some(error);
                 }
@@ -148,7 +153,12 @@ mod tests {
         fn on_event(&self, event: &tracing::Event<'_>, _ctx: LayerContext<'_, S>) {
             let mut fields = Fields(event.metadata().level().to_string());
             event.record(&mut fields);
-            let _ = write!(fields.0, " target={}", event.metadata().target());
+            let _ = write!(
+                fields.0,
+                " target={} event={}",
+                event.metadata().target(),
+                event.metadata().name()
+            );
             self.0.lock().unwrap().push(fields.0);
         }
     }
@@ -201,6 +211,29 @@ mod tests {
     }
 
     #[test]
+    fn the_endpoint_is_shown_without_user_info_or_query() {
+        let exporter = ReportOnce::new(
+            Scripted::new(vec![Err(OTelSdkError::InternalFailure(
+                "connection refused".into(),
+            ))]),
+            "https://u:p@collector.test:4318/v1/traces?token=SECRET-TOKEN",
+        );
+        let lines = Lines::default();
+        let subscriber = tracing_subscriber::registry().with(lines.clone());
+        tracing::subscriber::with_default(subscriber, || {
+            let _ = block_on(exporter.export(Vec::new()));
+        });
+        let logged = lines.0.lock().unwrap().join("\n");
+        assert!(
+            logged.contains("https://collector.test:4318/v1/traces"),
+            "{logged}"
+        );
+        for secret in ["SECRET-TOKEN", "u:p@"] {
+            assert!(!logged.contains(secret), "{secret} in {logged}");
+        }
+    }
+
+    #[test]
     fn a_different_failure_is_said_again() {
         let timeout = Err(OTelSdkError::Timeout(Duration::from_secs(5)));
         let (logged, _) = logged_for(vec![refused(), refused(), timeout, refused()]);
@@ -236,12 +269,17 @@ mod tests {
         use std::io::{Read as _, Write as _};
 
         // The process's one subscriber: the SDK's processor logs on its own
-        // thread, which a per-thread default would not see.
+        // thread, which a per-thread default would not see. It keeps warnings
+        // and errors only, so it does not grow with every debug event.
         static LINES: std::sync::OnceLock<Lines> = std::sync::OnceLock::new();
         let lines = LINES.get_or_init(|| {
             let lines = Lines::default();
             tracing::subscriber::set_global_default(
-                tracing_subscriber::registry().with(lines.clone()),
+                tracing_subscriber::registry().with(
+                    lines
+                        .clone()
+                        .with_filter(tracing::level_filters::LevelFilter::WARN),
+                ),
             )
             .expect("no other test installs a global subscriber");
             lines
@@ -281,7 +319,7 @@ mod tests {
         assert!(ours[0].contains("403"), "{ours:?}");
         let sdk_errors: Vec<_> = logged
             .iter()
-            .filter(|l| l.starts_with("ERROR") && l.contains("target=opentelemetry"))
+            .filter(|l| l.contains("event=BatchSpanProcessor.ExportError"))
             .collect();
         assert!(sdk_errors.is_empty(), "{sdk_errors:?}");
     }

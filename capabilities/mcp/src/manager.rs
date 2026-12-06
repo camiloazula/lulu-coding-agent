@@ -603,7 +603,32 @@ impl McpManager {
         if let Some(cached) = self.cached_connection(server, cfg, generation)? {
             return Ok(cached);
         }
+        self.warn_if_dropped(server, cfg);
         self.connect_new(server, cfg, generation).await
+    }
+
+    /// Say it when the cached connection to a server is closed and a new one
+    /// is about to replace it: the server went away mid-session. For an HTTP
+    /// server the transport worker's own `ERROR` is kept out of the log (see
+    /// `telemetry`), so this is the one line that says so; a stdio server's
+    /// drop is said the same way. Called with the server's connect lock held,
+    /// so it is said once per reconnect.
+    fn warn_if_dropped(&self, server: &str, cfg: &ServerConfig) {
+        let dropped = self
+            .clients
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(server)
+            .is_some_and(|entry| entry.config == *cfg && entry.client.is_closed());
+        if dropped {
+            let mut address = cfg.address();
+            redaction::scrub_text(&mut address);
+            tracing::warn!(
+                mcp.server = server,
+                address = address.as_str(),
+                "MCP server {server} ({address}) dropped its connection; connecting again"
+            );
+        }
     }
 
     /// The lock one server's connects take.
@@ -760,6 +785,29 @@ impl McpManager {
             .unwrap_or_else(PoisonError::into_inner)
             .get(server)
             .map(|entry| entry.serial)
+    }
+
+    /// Close the running connection to `server` and keep it cached, as a
+    /// server that went away leaves it: closed, until the next request finds
+    /// it so and connects again.
+    #[cfg(test)]
+    pub(super) async fn close_and_keep(&self, server: &str) {
+        let removed = self
+            .clients
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(server);
+        let Some(mut entry) = removed else {
+            return;
+        };
+        let _ = entry
+            .client
+            .close_with_timeout(Duration::from_secs(2))
+            .await;
+        self.clients
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(server.to_string(), entry);
     }
 
     /// Close the connection to `server` when it is still the one `serial`
@@ -1173,6 +1221,20 @@ pub(super) fn publish_refresh_result(
     }
     match result {
         Ok(inventory) => {
+            // Said here, once the result is known to be current: a discovery
+            // that a newer configuration replaced says nothing of a server
+            // that may be up. A server that is not used (its config is refused)
+            // is the config's own finding, said where it is read.
+            let names = super::names::ServerNames::of(&job.servers);
+            for (id, error) in &inventory.errors {
+                if let Some(cfg) = job.servers.get(id).filter(|cfg| cfg.refusal().is_none()) {
+                    super::transport::warn_unavailable(
+                        names.name_of(id),
+                        &cfg.address(),
+                        &cfg.with_address_shown(error),
+                    );
+                }
+            }
             state.tools = inventory.tools;
             state.aliases = inventory.aliases;
             state.alias_notes = inventory.alias_notes;

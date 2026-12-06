@@ -63,3 +63,4 @@ capability-tool-search = { path = "../../capabilities/tool-search" }
 capability-workspace-context = { path = "../../capabilities/workspace-context" }
 base64 = { workspace = true }
 serde_yaml = { workspace = true }
+tracing-subscriber = { workspace = true }

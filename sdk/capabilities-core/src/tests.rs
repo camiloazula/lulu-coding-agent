@@ -515,6 +515,7 @@ fn tail_context_opens_a_user_message_after_an_assistant_turn() {
 /// subscriber, which a test reads by what the line names.
 mod slot_warnings {
     use std::fmt::Debug;
+    use std::fmt::Write as _;
     use std::sync::{Mutex, OnceLock, PoisonError};
 
     use tracing::field::{Field, Visit};
@@ -529,9 +530,7 @@ mod slot_warnings {
 
     impl Visit for Message {
         fn record_debug(&mut self, field: &Field, value: &dyn Debug) {
-            if field.name() == "message" {
-                self.0 = format!("{value:?}");
-            }
+            let _ = write!(self.0, " {}={value:?}", field.name());
         }
     }
 
@@ -550,6 +549,14 @@ mod slot_warnings {
         }
     }
 
+    fn install() {
+        static ONCE: OnceLock<()> = OnceLock::new();
+        ONCE.get_or_init(|| {
+            tracing::subscriber::set_global_default(tracing_subscriber::registry().with(Capture))
+                .expect("no other test installs a global subscriber");
+        });
+    }
+
     fn warnings_naming(slot: &str) -> Vec<String> {
         WARNINGS
             .lock()
@@ -564,11 +571,7 @@ mod slot_warnings {
     /// exists: web search became plugins, and `web-search-exa` went with it.
     #[test]
     fn a_pick_for_a_slot_no_capability_fills_is_warned_about_once_with_what_to_remove() {
-        static ONCE: OnceLock<()> = OnceLock::new();
-        ONCE.get_or_init(|| {
-            tracing::subscriber::set_global_default(tracing_subscriber::registry().with(Capture))
-                .expect("no other test installs a global subscriber");
-        });
+        install();
         let registry = Registry::new();
         let mut cfg = Config::default();
         cfg.set_capability_slot("stale-slot-test", "stale-capability-test");
@@ -592,5 +595,47 @@ mod slot_warnings {
             line.contains("`capabilities.stale-capability-test`"),
             "{line}"
         );
+
+        // Another registry is another client's: it says it for itself, since
+        // a pick is judged against the capabilities of the registry at hand.
+        capability_statuses(&cfg, &Registry::new());
+        assert_eq!(warnings_naming("stale-slot-test").len(), 2);
+    }
+
+    /// The other three slot findings are said once per registry too.
+    #[test]
+    fn the_other_slot_warnings_are_said_once_per_registry() {
+        struct Candidate(&'static str);
+        impl Capability for Candidate {
+            fn name(&self) -> &'static str {
+                self.0
+            }
+            fn kind(&self) -> CapabilityKind {
+                CapabilityKind::Slot("slot-findings-test")
+            }
+        }
+        install();
+        let registry = Registry::new();
+        register_capability(&registry, |_| Arc::new(Candidate("candidate-a")));
+        let mut cfg = Config::default();
+        let say_three_times = |cfg: &Config| {
+            for _ in 0..3 {
+                capability_statuses(cfg, &registry);
+            }
+            warnings_naming("slot-findings-test")
+        };
+
+        // No pick, every candidate off.
+        cfg.capabilities
+            .entry("candidate-a".into())
+            .or_default()
+            .enabled = false;
+        assert_eq!(say_three_times(&cfg).len(), 1, "all candidates disabled");
+        // A pick that is registered and off.
+        cfg.set_capability_slot("slot-findings-test", "candidate-a");
+        assert_eq!(say_three_times(&cfg).len(), 2, "picked and disabled");
+        // A pick that is not registered.
+        cfg.set_capability_slot("slot-findings-test", "candidate-b");
+        assert_eq!(say_three_times(&cfg).len(), 3, "picked, not registered");
     }
 }
