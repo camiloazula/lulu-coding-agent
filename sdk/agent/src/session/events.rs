@@ -135,21 +135,27 @@ pub enum AgentEvent {
     /// and written to the server's cache when `cache_reported` (only a
     /// stream's closing frame reports them; when the run fell back on a
     /// mid-stream count, or on its estimate of what it sent, they are zero
-    /// and not known). `first_token_ms` is how long the model took to begin
+    /// and not known). `usage_reported` is whether the server reported the
+    /// request's tokens at all: a stream that broke before its closing frame
+    /// often reports none, and its `usage` is then zero (or the run's
+    /// estimate), never a count. `first_token_ms` is how long the model took to begin
     /// answering (`None` when it never did), and `stop` the stop reason the
     /// server reported (`None` when it reported none, or the stream broke or
     /// was stopped by the run). Sent after the stream has ended (the
     /// `gen_ai.call` span is closed), once the request's usage is settled,
     /// after its `ContextUsage`; a cancelled turn sends none for the request
     /// it stopped. The tool calls the reply made start after it and belong to
-    /// it.
+    /// it. `broke` is what a stream that broke during a tool call held: the
+    /// calls the server delivered and its own error.
     RequestEnd {
         n: u32,
         ending: crate::RequestEnding,
         usage: model::Usage,
         cache_reported: bool,
+        usage_reported: bool,
         first_token_ms: Option<u64>,
         stop: Option<model::StopReason>,
+        broke: Option<crate::StreamBreak>,
     },
     /// Mid-stream cumulative usage. Forwarded from the model provider
     /// when it reports incremental usage (Anthropic does this on

@@ -47,6 +47,7 @@ mod run_state;
 mod sent;
 mod shed_report;
 mod stream;
+mod stream_break;
 mod tool_calls;
 mod tool_dispatch;
 mod tool_gate;
@@ -202,8 +203,10 @@ pub enum RunEvent<O> {
         sent: Arc<crate::sent::RequestSent>,
     },
     /// Request `n` is over, `ending` says how: `usage` is its own (the cache
-    /// counts only when `cache_reported`), `first_token_ms` the time to its
-    /// first output, `stop` the reason the server reported. Sent after the
+    /// counts only when `cache_reported`, and is a count only when
+    /// `usage_reported`), `first_token_ms` the time to its first output,
+    /// `stop` the reason the server reported, `broke` what a stream that broke
+    /// during a tool call held. Sent after the
     /// stream ends, once the request's usage is settled, after its
     /// `RequestCounted`; a cancelled run sends none.
     RequestEnd {
@@ -211,8 +214,13 @@ pub enum RunEvent<O> {
         ending: RequestEnding,
         usage: Usage,
         cache_reported: bool,
+        /// The server reported the request's tokens (`false`: `usage` is
+        /// zero, or the run's own estimate, and no count).
+        usage_reported: bool,
         first_token_ms: Option<u64>,
         stop: Option<model::StopReason>,
+        /// What the stream held when it broke during a tool call.
+        broke: Option<StreamBreak>,
     },
     /// Mid-stream usage update — forwarded from the provider so the UI
     /// can display live token counts in the "Working" indicator. Not
@@ -575,6 +583,7 @@ pub use capability_set::{CapabilitySet, ShutdownBoundary, CAPABILITY_LIFECYCLE_T
 pub use incomplete::{first_line, IncompleteReason, TurnIncomplete};
 pub(crate) use incomplete::{TITLE as INCOMPLETE_TITLE, TITLE_AGAIN as INCOMPLETE_TITLE_AGAIN};
 pub(crate) use run_loop::Recovery;
+pub use stream_break::{BrokenCall, StreamBreak};
 
 /// Typed bridge between the generic run loop and production capability deps.
 ///

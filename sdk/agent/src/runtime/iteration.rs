@@ -189,10 +189,17 @@ where
                 // Only a stream's closing frame reports the cache; the
                 // fallback and the estimate know nothing of it.
                 cache_reported: stream.saw_done,
+                usage_reported: stream.usage_reported,
                 first_token_ms: stream
                     .first_token
                     .map(|took| u64::try_from(took.as_millis()).unwrap_or(u64::MAX)),
                 stop: stream.last_stop.clone(),
+                broke: super::StreamBreak::of(
+                    &stream.result,
+                    &stream.tc_order,
+                    &stream.tc_starts,
+                    &stream.tc_args,
+                ),
             })
             .await;
         if let Err(error) = &stream.result {
