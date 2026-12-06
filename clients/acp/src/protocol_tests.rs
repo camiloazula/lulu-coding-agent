@@ -85,6 +85,13 @@ const STEPS_PROMPT: &str = "read, edit, then fail a run";
 /// clamped: its code is `truncated`, as the io tools report it.
 const CLAMPED_RUN_PROMPT: &str = "run a command with a clamped output";
 
+/// A prompt the scripted agent answers with one `read` the run held back (a
+/// guard's refusal): the guard's text for the model, and the held marker on
+/// its end.
+const HELD_CALL_PROMPT: &str = "read the same file again";
+/// The same refusal, whose end reaches ACP with no start before it.
+const HELD_END_ONLY_PROMPT: &str = "a held end with no start";
+
 /// The step [`CLAMPED_RUN_PROMPT`] runs: a command that succeeded, its output
 /// clamped to a head and a tail.
 fn clamped_bash_step() -> (&'static str, serde_json::Value, serde_json::Value) {
@@ -415,6 +422,8 @@ fn scripted_agent(
                     let out_of_memory = text == OUT_OF_MEMORY_PROMPT;
                     let steps = text == STEPS_PROMPT;
                     let clamped_run = text == CLAMPED_RUN_PROMPT;
+                    let held_end_only = text == HELD_END_ONLY_PROMPT;
+                    let held_call = text == HELD_CALL_PROMPT || held_end_only;
                     let dies = text == DYING_PROMPT;
                     let dies_mid_call = text == DYING_MID_CALL_PROMPT;
                     let dies_with_text = text == DYING_WITH_HELD_TEXT_PROMPT;
@@ -601,6 +610,7 @@ fn scripted_agent(
                             AgentEvent::ToolEnd {
                                 call_id: "call_rw".to_string(),
                                 result: "{}".to_string(),
+                                held: None,
                             },
                             AgentEvent::Done {
                                 input_tokens: 1,
@@ -966,6 +976,7 @@ fn scripted_agent(
                             AgentEvent::ToolEnd {
                                 call_id: "call_slow".to_string(),
                                 result: r#"{"summary":"exit=0: hi"}"#.to_string(),
+                                held: None,
                             },
                             AgentEvent::Done {
                                 input_tokens: 1,
@@ -1083,26 +1094,40 @@ fn scripted_agent(
                         }
                         continue;
                     }
-                    if steps || clamped_run {
+                    if steps || clamped_run || held_call {
                         let script: Vec<_> = if clamped_run {
                             vec![clamped_bash_step()]
+                        } else if held_call {
+                            vec![(
+                                "read",
+                                json!({ "path": "a.rs" }),
+                                json!({
+                                    "code": "error",
+                                    "error": "repeated call: you already made this exact `read` \
+                                              call and nothing has changed since, so it was not \
+                                              run again.",
+                                }),
+                            )]
                         } else {
                             scripted_steps().into_iter().collect()
                         };
                         for (at, (tool, args, result)) in script.into_iter().enumerate() {
                             let call_id = format!("step_{at}");
-                            let _ = event_tx
-                                .send(AgentEvent::ToolStart {
-                                    label: agent::capabilities_core::tool_label(tool, &args),
-                                    name: tool.to_string(),
-                                    args,
-                                    call_id: call_id.clone(),
-                                })
-                                .await;
+                            if !held_end_only {
+                                let _ = event_tx
+                                    .send(AgentEvent::ToolStart {
+                                        label: agent::capabilities_core::tool_label(tool, &args),
+                                        name: tool.to_string(),
+                                        args,
+                                        call_id: call_id.clone(),
+                                    })
+                                    .await;
+                            }
                             let _ = event_tx
                                 .send(AgentEvent::ToolEnd {
                                     call_id,
                                     result: result.to_string(),
+                                    held: held_call.then_some(agent::Held::Repeated),
                                 })
                                 .await;
                         }
@@ -1283,6 +1308,7 @@ fn scripted_agent(
                         .send(AgentEvent::ToolEnd {
                             call_id: "call_1".to_string(),
                             result: result.to_string(),
+                            held: None,
                         })
                         .await;
                     // A draft a capability sends back, then the answer.
@@ -2754,6 +2780,115 @@ async fn a_mentioned_file_reaches_the_agent_as_an_at_reference() {
     assert_eq!(seen.chats, ["@/proj/src/lib.rs\n explain"]);
 }
 
+/// The model's own history cannot tell a guard's refusal from a failed call;
+/// the session's trace record can. Reopening a session replays a call the
+/// record names as held as the live turn showed it (completed, `held by
+/// lulu`, lulu's notice), and a call it does not name as the failure it was.
+#[tokio::test]
+async fn a_reopened_session_shows_a_held_call_as_held() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        use agent::turn::trace::RecordWriter;
+        let cwd = harness.dir.0.clone();
+        let refusal = agent::capabilities_core::error_envelope("repeated call: not run again");
+        let call = |id: &str, path: &str| Part::ToolCall {
+            id: id.into(),
+            name: "read".into(),
+            args: json!({ "path": path }),
+        };
+        let result = |id: &str| Part::ToolResult {
+            call_id: id.into(),
+            content: refusal.clone().into(),
+        };
+        let messages = vec![
+            Message::user("read it again"),
+            Message::new(
+                Role::Assistant,
+                vec![call("held", "a.rs"), call("failed", "b.rs")],
+            ),
+            Message::new(Role::User, vec![result("held"), result("failed")]),
+            Message::new(
+                Role::Assistant,
+                vec![Part::Text {
+                    content: "Done.".into(),
+                }],
+            ),
+        ];
+        // The record the run wrote of that turn: the first call held back.
+        let mut turn = agent::turn::Transcript::new();
+        turn.begin(Some(agent::turn::UserMessage {
+            text: "read it again".to_string(),
+            verb_len: None,
+        }));
+        for (id, path, held) in [
+            ("held", "a.rs", Some(agent::Held::Repeated)),
+            ("failed", "b.rs", None),
+        ] {
+            let args = json!({ "path": path });
+            turn.apply(&AgentEvent::ToolStart {
+                label: agent::capabilities_core::tool_label("read", &args),
+                name: "read".to_string(),
+                args,
+                call_id: id.to_string(),
+            });
+            turn.apply(&AgentEvent::ToolEnd {
+                call_id: id.to_string(),
+                result: refusal.clone(),
+                held,
+            });
+        }
+        turn.apply(&AgentEvent::TextDelta {
+            data: "Done.".to_string(),
+        });
+        turn.apply(&AgentEvent::Done {
+            input_tokens: 1,
+            output_tokens: 1,
+        });
+        turn.apply(&AgentEvent::TurnIdle);
+        let lines = RecordWriter::new(None).turn_lines(&turn, 0, "r1");
+        assert!(!lines.is_empty(), "the turn is recorded");
+        let id = harness
+            .store
+            .reserve_session_id(&cwd)
+            .await
+            .map_err(|e| util::internal_error(e.to_string()))?;
+        harness
+            .store
+            .save_transcript(&id, &messages, "openai:alpha", &cwd.to_string_lossy())
+            .await
+            .map_err(|e| util::internal_error(e.to_string()))?;
+        harness
+            .store
+            .append_trace(&id, lines)
+            .await
+            .map_err(|e| util::internal_error(e.to_string()))?;
+        cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+            .block_task()
+            .await?;
+        cx.send_request(LoadSessionRequest::new(id, cwd))
+            .block_task()
+            .await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let ends: HashMap<_, _> = call_ends(&client).into_iter().collect();
+    let held = &ends["held"];
+    assert_eq!(
+        serde_json::to_value(held.status).unwrap(),
+        json!("completed")
+    );
+    assert_eq!(held.title.as_deref(), Some("Read a.rs · held by lulu"));
+    assert_eq!(
+        shown(held),
+        [Shown::Text(agent::Held::Repeated.notice().to_string())]
+    );
+    assert_eq!(
+        serde_json::to_value(ends["failed"].status).unwrap(),
+        json!("failed"),
+        "a call the record does not name stays the failure it was"
+    );
+}
+
 #[tokio::test]
 async fn a_saved_session_is_listed_and_reopens_with_its_transcript() {
     let (listed, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
@@ -4204,6 +4339,71 @@ async fn a_step_ends_with_its_meta_its_diff_or_its_failure() {
     );
     assert_eq!(serde_json::to_value(run.status).unwrap(), json!("failed"));
     assert_eq!(shown(run), [Shown::Text("two\nthree\nfour".to_string())]);
+}
+
+/// A call the run held back (a guard refused to run it) is not a failed tool
+/// in the editor: ACP has no such status, so it ends `completed`, its title
+/// says `held by lulu`, and what it shows is lulu's notice for the user, not
+/// the guard's text for the model.
+#[tokio::test]
+async fn a_held_call_ends_completed_with_lulus_notice() {
+    let (_cwd, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new(HELD_CALL_PROMPT))],
+        ))
+        .block_task()
+        .await?;
+        Ok(harness.dir.0.clone())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let ends = call_ends(&client);
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    let held = &ends[0].1;
+    assert_eq!(
+        serde_json::to_value(held.status).unwrap(),
+        json!("completed")
+    );
+    assert_eq!(held.title.as_deref(), Some("Read a.rs · held by lulu"));
+    assert_eq!(
+        shown(held),
+        [Shown::Text(agent::Held::Repeated.notice().to_string())]
+    );
+    // Nothing ran, so there is no raw output to hand an editor.
+    assert!(held.raw_output.is_none(), "{:?}", held.raw_output);
+}
+
+/// A held call whose end reaches ACP with no start before it is the same: no
+/// failure, lulu's notice, and the guard's text is not handed over as raw
+/// output.
+#[tokio::test]
+async fn a_held_end_with_no_start_has_no_raw_output() {
+    let (_cwd, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new(HELD_END_ONLY_PROMPT))],
+        ))
+        .block_task()
+        .await?;
+        Ok(harness.dir.0.clone())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let ends = call_ends(&client);
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    let held = &ends[0].1;
+    assert_eq!(
+        serde_json::to_value(held.status).unwrap(),
+        json!("completed")
+    );
+    assert_eq!(
+        shown(held),
+        [Shown::Text(agent::Held::Repeated.notice().to_string())]
+    );
+    assert!(held.raw_output.is_none(), "{:?}", held.raw_output);
 }
 
 /// A `bash` step whose output was clamped (`truncated`) ends as a whole one

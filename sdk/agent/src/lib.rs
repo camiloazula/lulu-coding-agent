@@ -116,6 +116,7 @@ mod denial;
 pub mod effort;
 pub mod field;
 pub mod file_picker;
+pub mod held;
 pub mod ladder;
 pub mod mcp_config;
 pub mod model_facts;
@@ -192,6 +193,7 @@ pub use model::{CallDecision, Decision, DeferredCall};
 
 // The conversation data a host holds and sends back on every run, and the
 // model selection a frontend names, so a frontend needs no `model` import.
+pub use held::Held;
 pub use model::{Message, ModelRef, Part, Role, Usage};
 pub use nudge::NudgeKind;
 pub use session::{Agent, AgentErrorSource, AgentEvent, AgentOp, AgentTask, ApprovalAnswer};

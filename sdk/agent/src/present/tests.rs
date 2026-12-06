@@ -8,6 +8,13 @@ use super::{
     tokens, tokens_in_out, waited, with_meta, FileChange, OutputRow, Problem, Step, Way,
 };
 
+/// The outcome's words are one: the trace's status says them as a sentence
+/// and a step's meta slot in lower case, and the two cannot drift apart.
+#[test]
+fn a_held_step_says_the_same_words_in_the_trace_and_in_its_row() {
+    assert_eq!(super::HELD_META, super::STEP_HELD.to_lowercase());
+}
+
 #[test]
 fn durations_read_in_milliseconds_seconds_then_minutes() {
     let cases = [

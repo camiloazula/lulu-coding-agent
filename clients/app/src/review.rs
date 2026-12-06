@@ -173,6 +173,7 @@ pub fn revert_ended(
     AgentEvent::ToolEnd {
         call_id: call_id.to_string(),
         result: result.to_string(),
+        held: None,
     }
 }
 
@@ -200,6 +201,7 @@ pub fn shell_ended(call_id: &str, outcome: Result<String, ShellError>) -> AgentE
     AgentEvent::ToolEnd {
         call_id: call_id.to_string(),
         result,
+        held: None,
     }
 }
 

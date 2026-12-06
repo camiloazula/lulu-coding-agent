@@ -572,6 +572,7 @@ fn each_silent_drop_becomes_a_counted_gap() {
         &AgentEvent::ToolEnd {
             call_id: "ghost".to_string(),
             result: "{}".to_string(),
+            held: None,
         },
     );
     held.on(30, &request_end(1, 10, 1, 0, 1));
@@ -843,6 +844,7 @@ fn two_edits_with_one_id_count_their_own_lines() {
                 }
             })
             .to_string(),
+            held: None,
         }
     };
     let start = |path: &str| AgentEvent::ToolStart {
@@ -911,6 +913,7 @@ fn the_windows_own_runs_between_turns_are_nodes() {
         &AgentEvent::ToolEnd {
             call_id: "revert-1".to_string(),
             result: r#"{"code":"ok","summary":"restored"}"#.to_string(),
+            held: None,
         },
     );
     held.on(200, &start_bash("shell-2"));

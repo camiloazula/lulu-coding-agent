@@ -51,6 +51,8 @@ pub(super) fn render_tool_call_block(
         ToolStatus::Done => Glyph::Done.span(),
         ToolStatus::Running => Glyph::StepRunning.span(),
         ToolStatus::Error => Glyph::Failed.span(),
+        // Held by lulu: the notice glyph, never the cross (§5).
+        ToolStatus::Held(_) => Glyph::Notice.span(),
     };
     let meta = if matches!(status, ToolStatus::Running) {
         elapsed_ms

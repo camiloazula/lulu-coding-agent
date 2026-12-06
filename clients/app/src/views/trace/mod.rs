@@ -2206,6 +2206,7 @@ mod tests {
                 conversation.apply(&AgentEvent::ToolEnd {
                     call_id: id,
                     result: r#"{"code":"ok","data":{"content":"a"}}"#.to_string(),
+                    held: None,
                 });
             }
             if turn < turns {
@@ -2529,6 +2530,7 @@ mod tests {
                 size: String::new(),
                 waited_ms: 0,
                 rewrite: None,
+                held: None,
                 yours: true,
             })
         };

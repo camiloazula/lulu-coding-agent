@@ -268,6 +268,7 @@ mod tests {
                 call_id: "c1".to_string(),
                 result: r#"{"code":"truncated","summary":"exit=0: 1","data":{"exit":0,"output":"1\n…[9000 chars omitted]…\n6000","truncated":true,"total_bytes":25000}}"#
                     .to_string(),
+                held: None,
             },
         )
         .await;
@@ -575,6 +576,7 @@ mod tests {
             AgentEvent::ToolEnd {
                 call_id: "c1".to_string(),
                 result: r#"{"code":"ok","data":{"lines":3}}"#.to_string(),
+                held: None,
             },
         )
         .await;
@@ -640,6 +642,7 @@ mod tests {
                 AgentEvent::ToolEnd {
                     call_id: call_id.to_string(),
                     result: r#"{"code":"ok","summary":"done"}"#.to_string(),
+                    held: None,
                 },
             )
             .await;
@@ -1122,6 +1125,7 @@ mod tests {
                 AgentEvent::ToolEnd {
                     call_id: "c1".to_string(),
                     result: r#"{"code":"error","error":"denied"}"#.to_string(),
+                    held: None,
                 },
             )
             .await;
@@ -1306,6 +1310,7 @@ mod tests {
             AgentEvent::ToolEnd {
                 call_id: "w1".to_string(),
                 result: serde_json::json!({"code": "ok", "data": {}}).to_string(),
+                held: None,
             },
         )
         .await;

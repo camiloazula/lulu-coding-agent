@@ -150,6 +150,7 @@ pub(crate) fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Ent
                             AgentEvent::ToolEnd {
                                 call_id: "c-1".to_string(),
                                 result: "{\"ok\":true}".to_string(),
+                                held: None,
                             },
                             AgentEvent::TextDelta {
                                 data: "The card's keys row now reads `enter save · esc skip`."

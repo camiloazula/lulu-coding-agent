@@ -73,6 +73,7 @@ fn held_turn() -> Held {
         &AgentEvent::ToolEnd {
             call_id: "a".to_string(),
             result: r#"{"code":"ok","data":{"lines":212}}"#.to_string(),
+            held: None,
         },
     );
     held.on(1_500, &end_ok("b"));

@@ -4,7 +4,7 @@
 use model::ToolLabel;
 use serde_json::Value;
 
-use crate::TurnIncomplete;
+use crate::{Held, TurnIncomplete};
 
 /// Where a step stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -17,6 +17,11 @@ pub enum ToolStatus {
     /// Ended with a failure, or was settled without its own end (denied,
     /// stopped, ended without a result): the result says which.
     Error,
+    /// The run itself refused to run the call (a guard, [`Held`]): no tool
+    /// failed and nobody denied it. Not a failure, so a frontend shows a
+    /// neutral notice of the kind ([`Held::notice`]), not the guard's text
+    /// for the model, which stays the result.
+    Held(Held),
 }
 
 /// Why a step settled without its own end. Its words are

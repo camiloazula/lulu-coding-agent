@@ -62,6 +62,7 @@ async fn end(app: &mut App, id: &str) {
     let event = AgentEvent::ToolEnd {
         call_id: id.to_string(),
         result: r#"{"code":"ok","summary":"done"}"#.to_string(),
+        held: None,
     };
     handle_agent_event(app, event).await;
 }
@@ -200,6 +201,7 @@ async fn a_failed_read_is_its_own_row() {
         AgentEvent::ToolEnd {
             call_id: "b".to_string(),
             result: r#"{"code":"error","error":"gone.rs: no such file"}"#.to_string(),
+            held: None,
         },
     )
     .await;

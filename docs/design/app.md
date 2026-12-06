@@ -2218,7 +2218,12 @@ card, and how they differ from the first design:
   goes to the agent as the permission capability's own op
   (`AgentOp::answer_approval`); a deny settles the step through the reducer at
   once (`Prompt::settle`, the one place, which the TUI calls too), so it reads
-  `└ Denied by you` before the call's own end can arrive. The composer is
+  `└ Denied by you` before the call's own end can arrive. (A call lulu itself
+  held back, `agent::Held`, is no failure and no denial: its step row reads
+  `held by lulu` with the notice glyph in `muted`, not the circled cross, and
+  the row under it is lulu's one line for the guard; the Trace card has no
+  edge for it, shows the notice glyph at its right end, and its caption's
+  `Why` fact gives the same line.) The composer is
   disabled with `Answer the question above to continue`, and the grey send
   button does nothing. The meter's card and the pane are open surfaces too: the
   pane is the TUI's detail view, so it gives way when the agent's question

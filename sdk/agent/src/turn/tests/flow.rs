@@ -8,6 +8,7 @@ fn end_ok(call_id: &str) -> AgentEvent {
     AgentEvent::ToolEnd {
         call_id: call_id.to_string(),
         result: r#"{"code":"ok","summary":"done"}"#.to_string(),
+        held: None,
     }
 }
 
@@ -58,6 +59,7 @@ fn a_failed_result_settles_the_step_as_failed() {
     turn.apply(&AgentEvent::ToolEnd {
         call_id: "c1".to_string(),
         result: r#"{"code":"error","error":"boom"}"#.to_string(),
+        held: None,
     });
     assert_eq!(steps(&turn)[0].1, ToolStatus::Error);
 }
@@ -81,6 +83,7 @@ fn a_call_the_gate_refused_ends_as_a_failed_step_that_says_why() {
     turn.apply(&AgentEvent::ToolEnd {
         call_id: "c1".to_string(),
         result: result.to_string(),
+        held: None,
     });
     let steps = steps(&turn);
     assert_eq!(steps.len(), 1, "{steps:?}");
@@ -120,6 +123,7 @@ fn a_denied_call_settles_in_either_order() {
         turn.apply(&AgentEvent::ToolEnd {
             call_id: "c1".to_string(),
             result: r#"{"code":"error","error":"denied"}"#.to_string(),
+            held: None,
         });
         turn.apply(&stopped());
         turn.apply(&AgentEvent::TurnIdle);

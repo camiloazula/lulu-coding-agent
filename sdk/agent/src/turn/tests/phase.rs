@@ -25,6 +25,7 @@ fn end() -> AgentEvent {
     AgentEvent::ToolEnd {
         call_id: "c1".into(),
         result: "{}".into(),
+        held: None,
     }
 }
 

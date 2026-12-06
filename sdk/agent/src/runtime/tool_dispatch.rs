@@ -321,8 +321,12 @@ where
         id: &str,
         name: &str,
         args: serde_json::Value,
-        err_result: String,
+        refusal: Refusal,
     ) {
+        let Refusal {
+            result: err_result,
+            held,
+        } = refusal;
         let _ = tx
             .send(RunEvent::ToolStart {
                 name: name.to_string(),
@@ -335,6 +339,7 @@ where
             .send(RunEvent::ToolEnd {
                 call_id: id.to_string(),
                 result: err_result.clone(),
+                held,
             })
             .await;
         tool_results.push((id.to_string(), err_result));
@@ -391,6 +396,30 @@ pub(super) enum Dispatch {
     /// A gate deferred the call; it did not run. Carries what made the gate
     /// ask, for the deferred list.
     Deferred(Vec<model::RiskFinding>),
+}
+
+/// What a call that never reached dispatch ends with: the result the model
+/// reads and, when one of the run's own guards refused the call, which: the
+/// frontends show that, not the failure the model reads.
+pub(super) struct Refusal {
+    pub(super) result: String,
+    pub(super) held: Option<crate::Held>,
+}
+
+impl Refusal {
+    /// A call that failed before it ran (its arguments could not be read, a
+    /// deferred call's denial): the model's failure, not a guard's.
+    pub(super) const fn failure(result: String) -> Self {
+        Self { result, held: None }
+    }
+
+    /// A call a guard of the run held back.
+    pub(super) const fn held(result: String, held: crate::Held) -> Self {
+        Self {
+            result,
+            held: Some(held),
+        }
+    }
 }
 
 /// The result the model receives in place of one when a call did not run or

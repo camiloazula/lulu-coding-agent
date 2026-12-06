@@ -108,6 +108,8 @@ fn status_edge(status: NodeStatus, t: &Tokens) -> Option<Colour> {
         NodeStatus::Running => Some(t.accent),
         NodeStatus::Waiting => Some(t.warn),
         NodeStatus::Failed | NodeStatus::Denied | NodeStatus::Stopped => Some(t.err),
+        // Held by lulu is a notice, not a failure: no edge.
+        NodeStatus::Held => None,
     }
 }
 
@@ -157,11 +159,23 @@ fn right_end(look: &Look, node: &TraceNode, took: Option<String>) -> Option<AnyE
     if matches!(node.kind, NodeKind::End(_)) {
         return None;
     }
+    // The glyph in a box of its own, so a reader (a test) can find it.
+    let glyph = |icon: AnyElement| {
+        Some(
+            div()
+                .id(("trace-status", key(node.id)))
+                .test_support()
+                .flex_none()
+                .child(icon)
+                .into_any_element(),
+        )
+    };
     match node.status {
-        NodeStatus::Running => Some(icons::ring(t, look.tick)),
-        NodeStatus::Waiting => Some(Glyph::Waiting.element(t)),
-        NodeStatus::Failed | NodeStatus::Denied => Some(Glyph::Failed.element(t)),
-        NodeStatus::Stopped => Some(Glyph::StoppedByYou.element(t)),
+        NodeStatus::Running => glyph(icons::ring(t, look.tick)),
+        NodeStatus::Waiting => glyph(Glyph::Waiting.element(t)),
+        NodeStatus::Failed | NodeStatus::Denied => glyph(Glyph::Failed.element(t)),
+        NodeStatus::Held => glyph(Glyph::Notice.element(t)),
+        NodeStatus::Stopped => glyph(Glyph::StoppedByYou.element(t)),
         NodeStatus::Done => took.map(|took| {
             div()
                 .flex_none()
@@ -546,4 +560,20 @@ pub(super) fn saved_notice(look: &Look, rect: Rect) -> AnyElement {
                 .child(SharedString::from(agent::present::UNRECORDED)),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A call lulu held back is a notice: no edge down its card, where a
+    /// failed or denied one has the `err` edge.
+    #[test]
+    fn a_held_card_has_no_edge_and_a_failed_one_has_the_errors() {
+        for t in [Tokens::dark(), Tokens::light()] {
+            assert_eq!(status_edge(NodeStatus::Held, &t), None);
+            assert_eq!(status_edge(NodeStatus::Failed, &t), Some(t.err));
+            assert_eq!(status_edge(NodeStatus::Denied, &t), Some(t.err));
+        }
+    }
 }

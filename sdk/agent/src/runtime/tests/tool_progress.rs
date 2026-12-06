@@ -65,8 +65,21 @@ async fn redundant_result_is_swapped_for_a_nudge() {
     );
 
     let (mut rx, handle) = agent.run_stream(calls.clone(), "go", vec![]);
-    while rx.recv().await.is_some() {}
+    let mut shown = Vec::new();
+    while let Some(event) = rx.recv().await {
+        if let RunEvent::ToolEnd { result, held, .. } = event {
+            shown.push((result, held));
+        }
+    }
     let _ = handle.await;
+
+    // The call ran: a frontend is shown its genuine result, and the swap
+    // below is no hold (`Held` marks only a call the run refused to run).
+    assert_eq!(shown.len(), 2);
+    for (result, held) in &shown {
+        assert_eq!(*held, None);
+        assert!(result.contains("CONSTANT-RESULT-"), "{result}");
+    }
 
     // Varying args ⇒ the signature guard never fired, so BOTH calls
     // executed — proving the result guard swaps the body, it does NOT block.

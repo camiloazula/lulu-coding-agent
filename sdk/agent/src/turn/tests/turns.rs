@@ -33,6 +33,7 @@ fn edit(path: &str, before: &str, after: &str) -> [AgentEvent; 2] {
                 "data": { "path": path, "before": before, "after": after },
             })
             .to_string(),
+            held: None,
         },
     ]
 }
@@ -86,6 +87,7 @@ fn a_done_turn_summarises_its_answer_steps_and_changes() {
         turn.apply(&AgentEvent::ToolEnd {
             call_id: path.to_string(),
             result: r#"{"code":"ok","data":{"lines":3}}"#.to_string(),
+            held: None,
         });
     }
     turn.apply(&text_delta(
@@ -166,6 +168,7 @@ fn steps_folded_into_a_block_still_count() {
         turn.apply(&AgentEvent::ToolEnd {
             call_id: path.to_string(),
             result: r#"{"code":"ok","data":{"lines":3}}"#.to_string(),
+            held: None,
         });
     }
     // What a consumer that folds takes now.

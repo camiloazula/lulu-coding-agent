@@ -19,6 +19,7 @@ fn the_phase_follows_the_events() {
     turn.apply(&AgentEvent::ToolEnd {
         call_id: "c1".to_string(),
         result: "{}".to_string(),
+        held: None,
     });
     assert_eq!(turn.live.phase, Phase::Reading, "no call runs: the read");
     turn.apply(&done());
@@ -35,6 +36,7 @@ fn a_call_ending_beside_another_leaves_the_turn_running() {
     turn.apply(&AgentEvent::ToolEnd {
         call_id: "c2".to_string(),
         result: "{}".to_string(),
+        held: None,
     });
     assert_eq!(turn.live.phase, Phase::Running);
 }

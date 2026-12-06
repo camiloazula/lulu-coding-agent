@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use agent::capabilities_core::ToolIdentity;
 use agent::present::{self, Step};
 use agent::turn::steps;
-use agent::ToolLabel;
+use agent::{Held, ToolLabel};
 use agent_client_protocol::schema::v1::Diff;
 
 use super::{
@@ -18,18 +18,24 @@ use super::{
 };
 
 /// The update that ends the call to `name`, labelled `label` when it
-/// started, whose `result` is the tool's envelope. `elapsed_ms` is the
-/// call's time (a replay has none); `cwd` is the thread's working
+/// started, whose `result` is the tool's envelope. `held` says the run itself
+/// refused to run the call: ACP has no status for that, and the closest
+/// neutral one is `completed` (the call is over and nothing failed; `failed`
+/// reads red in an editor), with `held by lulu` in the title and the notice
+/// for a person as the content, in place of the guard's text for the model.
+/// `elapsed_ms` is the call's time (a replay has none); `cwd` is the thread's working
 /// directory, against which a diff's relative path is made absolute, as ACP
 /// asks.
 pub(super) fn settled(
     name: &str,
     label: &ToolLabel,
     result: &str,
+    held: Option<Held>,
     elapsed_ms: Option<u64>,
     cwd: Option<&Path>,
 ) -> ToolCallUpdateFields {
-    let failed = agent::capabilities_core::is_error_result(result);
+    // What the run says of the call wins over what its text looks like.
+    let failed = held.is_none() && agent::capabilities_core::is_error_result(result);
     let identity = ToolIdentity::parse(name);
     let step = steps::present_step(name);
     let change = identity.and_then(|tool| present::file_change(tool, result));
@@ -49,12 +55,21 @@ pub(super) fn settled(
         }
         .text(),
     };
-    let title = present::with_meta(&words, &present::meta(step, failed, result, elapsed_ms));
+    let meta = match held {
+        Some(_) => present::HELD_META.to_string(),
+        None => present::meta(step, failed, result, elapsed_ms),
+    };
+    let title = present::with_meta(&words, &meta);
     let content = match change {
         Some(change) => ToolCallContent::Diff(
             Diff::new(absolute(&change.path, cwd), change.after).old_text(change.before),
         ),
-        None => text_content(step, failed, result),
+        None => match held {
+            Some(held) => ToolCallContent::Content(Content::new(ContentBlock::Text(
+                TextContent::new(held.notice()),
+            ))),
+            None => text_content(step, failed, result),
+        },
     };
     ToolCallUpdateFields::new()
         .status(if failed {
@@ -68,8 +83,8 @@ pub(super) fn settled(
 
 /// The update that ends a call ACP never saw start: its status and its
 /// result's summary, with no title to add the meta to.
-pub(super) fn unstarted(result: &str) -> ToolCallUpdateFields {
-    let failed = agent::capabilities_core::is_error_result(result);
+pub(super) fn unstarted(result: &str, held: Option<Held>) -> ToolCallUpdateFields {
+    let failed = held.is_none() && agent::capabilities_core::is_error_result(result);
     ToolCallUpdateFields::new()
         .status(if failed {
             ToolCallStatus::Failed
@@ -77,7 +92,10 @@ pub(super) fn unstarted(result: &str) -> ToolCallUpdateFields {
             ToolCallStatus::Completed
         })
         .content(vec![ToolCallContent::Content(Content::new(
-            ContentBlock::Text(TextContent::new(translate::tool_result_summary(result))),
+            ContentBlock::Text(TextContent::new(match held {
+                Some(held) => held.notice().to_string(),
+                None => translate::tool_result_summary(result),
+            })),
         ))])
 }
 
@@ -147,6 +165,7 @@ mod tests {
             "write",
             &label("write", "b.rs"),
             &created.to_string(),
+            None,
             Some(5),
             Some(Path::new("/work")),
         );
@@ -163,6 +182,7 @@ mod tests {
             "write",
             &label("write", "b.rs"),
             &replaced.to_string(),
+            None,
             Some(5),
             Some(Path::new("/work")),
         );
@@ -190,6 +210,7 @@ mod tests {
             "write",
             &label("write", "b.rs"),
             &unchanged.to_string(),
+            None,
             Some(5),
             Some(Path::new("/work")),
         );
@@ -226,6 +247,7 @@ mod tests {
             "read",
             &label("read", "a.rs"),
             &result.to_string(),
+            None,
             Some(12),
             None,
         );
@@ -246,6 +268,47 @@ mod tests {
         assert_eq!(absolute("a.rs", None), PathBuf::from("a.rs"));
     }
 
+    /// A call the run held back is neither failed nor shown with the guard's
+    /// text for the model: ACP has no status for it, so it is `completed`
+    /// (the call is over; `failed` reads red in an editor), the title says
+    /// `held by lulu` where the size and time would be, and the content is
+    /// the notice for a person.
+    #[test]
+    fn a_held_step_is_completed_with_lulus_notice() {
+        let refusal = agent::capabilities_core::error_envelope(
+            "repeated call: you already made this exact `read` call and nothing has changed \
+             since, so it was not run again. Use its result, or make a different call.",
+        );
+        let held = Some(Held::Repeated);
+        let fields = settled(
+            "read",
+            &label("read", "a.rs"),
+            &refusal,
+            held,
+            Some(2),
+            None,
+        );
+        assert_eq!(fields.status, Some(ToolCallStatus::Completed));
+        assert_eq!(fields.title.as_deref(), Some("Read a.rs · held by lulu"));
+        assert_eq!(text_of(&fields), [Held::Repeated.notice()]);
+        // The same words from a call that failed stay a failure with the
+        // model's own text: the marker decides, not the text.
+        let failed = settled(
+            "read",
+            &label("read", "a.rs"),
+            &refusal,
+            None,
+            Some(2),
+            None,
+        );
+        assert_eq!(failed.status, Some(ToolCallStatus::Failed));
+        assert_ne!(text_of(&failed), text_of(&fields));
+        // A call ACP never saw start is the same.
+        let unstarted = unstarted(&refusal, held);
+        assert_eq!(unstarted.status, Some(ToolCallStatus::Completed));
+        assert_eq!(text_of(&unstarted), [Held::Repeated.notice()]);
+    }
+
     #[test]
     fn a_failed_step_shows_its_error_and_a_replay_has_no_time() {
         let result = json!({ "code": "error", "error": "no such file\nat a.rs" });
@@ -253,6 +316,7 @@ mod tests {
             "read",
             &label("read", "a.rs"),
             &result.to_string(),
+            None,
             None,
             None,
         );

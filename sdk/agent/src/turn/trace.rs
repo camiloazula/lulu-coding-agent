@@ -165,6 +165,9 @@ pub enum NodeStatus {
     Failed,
     /// You denied it.
     Denied,
+    /// The run itself refused to run it (a guard, [`crate::Held`]): neither a
+    /// failure nor your denial.
+    Held,
     /// The turn stopped before it ended.
     Stopped,
 }
@@ -180,6 +183,7 @@ impl NodeStatus {
             Self::Done => "done",
             Self::Failed => "failed",
             Self::Denied => super::Unfinished::Denied.words(),
+            Self::Held => present::STEP_HELD,
             Self::Stopped => super::Unfinished::Stopped.words(),
         }
     }
@@ -266,6 +270,9 @@ pub struct ToolFacts {
     pub waited_ms: u64,
     /// What the model sent, when a hook rewrote it before it ran.
     pub rewrite: Option<Rewrite>,
+    /// Which guard of the run refused to run it, when one did (its status is
+    /// then [`NodeStatus::Held`]).
+    pub held: Option<crate::Held>,
     /// You ran it, not the model: your own `!cmd`, or the window's own run
     /// (a revert, a commit from its Changes tab).
     pub yours: bool,
@@ -550,6 +557,7 @@ impl TraceTurn {
                 let meta = [
                     (NodeStatus::Failed, "failed"),
                     (NodeStatus::Denied, "denied"),
+                    (NodeStatus::Held, "held"),
                 ]
                 .into_iter()
                 .filter_map(|(status, word)| {
@@ -924,6 +932,7 @@ fn fold_status(calls: &[TraceNode]) -> NodeStatus {
         NodeStatus::Running,
         NodeStatus::Failed,
         NodeStatus::Denied,
+        NodeStatus::Held,
         NodeStatus::Stopped,
     ]
     .into_iter()
@@ -1005,6 +1014,7 @@ fn local_node(
             size: local.size.clone(),
             waited_ms: 0,
             rewrite: None,
+            held: None,
             yours: true,
         }),
         label: local.label.text(),
@@ -1173,6 +1183,8 @@ fn call_node(turn: usize, log: &TraceLog, call: &CallLog, clock: Clock) -> Trace
     };
     let status = if waiting {
         NodeStatus::Waiting
+    } else if call.held.is_some() {
+        NodeStatus::Held
     } else {
         call.status.unwrap_or(NodeStatus::Running)
     };
@@ -1190,6 +1202,7 @@ fn call_node(turn: usize, log: &TraceLog, call: &CallLog, clock: Clock) -> Trace
             size: call.size.clone(),
             waited_ms,
             rewrite: call.rewrite.clone(),
+            held: call.held,
             yours: false,
         }),
         label: call.label.text(),

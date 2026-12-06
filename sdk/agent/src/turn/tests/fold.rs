@@ -18,6 +18,7 @@ fn end(turn: &mut Turn, id: &str) {
     turn.apply(&AgentEvent::ToolEnd {
         call_id: id.to_string(),
         result: r#"{"code":"ok","summary":"done"}"#.to_string(),
+        held: None,
     });
 }
 
@@ -134,6 +135,7 @@ fn a_failed_read_is_its_own_block() {
     turn.apply(&AgentEvent::ToolEnd {
         call_id: "b".to_string(),
         result: r#"{"code":"error","error":"gone.rs: no such file"}"#.to_string(),
+        held: None,
     });
     let released = take(&mut turn);
     assert!(

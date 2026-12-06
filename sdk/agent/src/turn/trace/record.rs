@@ -153,6 +153,15 @@ pub(super) struct CallLog<T = Instant> {
     pub(super) size: String,
     /// What the model sent, when a hook rewrote it before it ran.
     pub(super) rewrite: Option<Rewrite>,
+    /// The guard of the run that refused to run it, when one did. Its
+    /// `status` is then `Failed` (what a record without this field reads
+    /// as), and the node says [`NodeStatus::Held`].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::held::lenient"
+    )]
+    pub(super) held: Option<crate::Held>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -311,6 +320,7 @@ impl<T: Copy> TraceLog<T> {
                     status: c.status,
                     size: c.size.clone(),
                     rewrite: c.rewrite.clone(),
+                    held: c.held,
                 })
                 .collect(),
             waits: self
@@ -1050,6 +1060,7 @@ impl Transcript {
                         status: None,
                         size: String::new(),
                         rewrite: None,
+                        held: None,
                     });
                 }
                 if let Some(call) = log.call_mut(call_id).filter(|call| call.ended.is_none()) {
@@ -1249,7 +1260,9 @@ impl Transcript {
                 self.window_runs
                     .insert(call_id.clone(), (name.clone(), label.clone(), now));
             }
-            AgentEvent::ToolEnd { call_id, result } if self.window_runs.contains_key(call_id) => {
+            AgentEvent::ToolEnd {
+                call_id, result, ..
+            } if self.window_runs.contains_key(call_id) => {
                 if let Some((name, label, began)) = self.window_runs.remove(call_id) {
                     let status =
                         if super::super::status_of(result) == super::super::ToolStatus::Done {
@@ -1419,6 +1432,7 @@ impl Transcript {
                 status: None,
                 size: String::new(),
                 rewrite: None,
+                held: None,
             }),
         }
     }
@@ -1456,14 +1470,17 @@ impl Transcript {
         }
     }
 
-    /// A call ended `status`, with `result` when it has one; one the record
-    /// has not heard of is taken from `unstarted` (a call denied before its
-    /// start), timed from `since`.
+    /// A call ended `status`, with `result` when it has one; `held` says
+    /// which guard of the run refused it, when one did (its `status` is then
+    /// [`NodeStatus::Held`], kept in the log as a failure beside the kind).
+    /// One the record has not heard of is taken from `unstarted` (a call
+    /// denied before its start), timed from `since`.
     pub(in crate::turn) fn trace_call_ended(
         &mut self,
         call_id: &str,
         status: NodeStatus,
         result: Option<&str>,
+        held: Option<crate::Held>,
         unstarted: Option<(&str, &ToolLabel, Option<Instant>)>,
     ) {
         let now = self.now();
@@ -1492,11 +1509,19 @@ impl Transcript {
                 status: None,
                 size: String::new(),
                 rewrite: None,
+                held: None,
             });
         }
         if let Some(call) = log.call_mut(call_id).filter(|call| call.ended.is_none()) {
             call.ended = Some(now);
-            call.status = Some(status);
+            // A held call is a failure to a reader that does not know the
+            // kind: the record keeps that, and the kind beside it.
+            call.status = Some(if held.is_some() {
+                NodeStatus::Failed
+            } else {
+                status
+            });
+            call.held = held;
             call.size = present::size(
                 super::super::steps::present_step(&call.name),
                 status != NodeStatus::Done,

@@ -293,6 +293,7 @@ mod tests {
         AgentEvent::ToolEnd {
             call_id: id.to_string(),
             result: "{\"code\":\"ok\",\"data\":{\"lines\":3}}".to_string(),
+            held: None,
         }
     }
 

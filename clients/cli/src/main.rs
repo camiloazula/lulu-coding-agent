@@ -2274,6 +2274,7 @@ mod cli_tests {
             AgentEvent::ToolEnd {
                 call_id: "c1".to_string(),
                 result: r#"{"code":"ok","data":{"lines":1}}"#.to_string(),
+                held: None,
             },
             AgentEvent::TextDelta {
                 data: " draft".to_string(),
@@ -2645,6 +2646,7 @@ mod cli_tests {
                 .send(AgentEvent::ToolEnd {
                     call_id,
                     result: r#"{"code":"ok","summary":"done"}"#.to_string(),
+                    held: None,
                 })
                 .await
                 .unwrap();
@@ -2701,6 +2703,7 @@ mod cli_tests {
                 call_id: "call_0".to_string(),
                 result: r#"{"code":"truncated","summary":"exit=0: 1","data":{"exit":0,"output":"1\n…[9000 chars omitted]…\n6000","truncated":true,"total_bytes":25000}}"#
                     .to_string(),
+                held: None,
             })
             .await
             .unwrap();
@@ -2772,6 +2775,7 @@ mod cli_tests {
             AgentEvent::ToolEnd {
                 call_id: "c1".to_string(),
                 result: "{}".to_string(),
+                held: None,
             },
             AgentEvent::DraftRejected {
                 capability: "grounding".to_string(),

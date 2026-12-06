@@ -73,6 +73,11 @@ pub enum Frame {
     ToolEnd {
         call_id: String,
         result: String,
+        /// Which guard of the run refused to run the call, when one did: the
+        /// result is then the guard's text for the model, no failure of the
+        /// tool.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        held: Option<agent::Held>,
     },
     Usage {
         input: u32,
@@ -193,7 +198,15 @@ impl Frame {
                 args,
                 call_id,
             }),
-            RunEvent::ToolEnd { call_id, result } => Some(Self::ToolEnd { call_id, result }),
+            RunEvent::ToolEnd {
+                call_id,
+                result,
+                held,
+            } => Some(Self::ToolEnd {
+                call_id,
+                result,
+                held,
+            }),
             RunEvent::UsageUpdate { input, output } => Some(Self::Usage { input, output }),
             RunEvent::FinishRejected {
                 capability,

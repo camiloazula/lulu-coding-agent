@@ -43,6 +43,14 @@ pub(super) fn step(
     }
 }
 
+/// `block`, a step, held back by lulu (a guard): settled as a notice.
+fn held(mut block: TurnBlock) -> TurnBlock {
+    if let TurnBlock::ToolCall { status, .. } = &mut block {
+        *status = ToolStatus::Held(agent::Held::NoProgress);
+    }
+    block
+}
+
 /// `block`, a step, settled as a failure.
 fn failed(mut block: TurnBlock) -> TurnBlock {
     if let TurnBlock::ToolCall { status, .. } = &mut block {
@@ -258,6 +266,8 @@ fn the_transcript_matches_the_states_mockup() {
             "",
             "  ✗ Run     cargo test                                                                                           11.4s",
             "    └ Stopped before it finished",
+            &step_row("  → Read    clients/acp/Cargo.toml", "held by lulu"),
+            "    └ lulu held this call: it would return what the model already has",
             "",
             "  ⊘ Stopped by you after 12s",
             "",
@@ -279,6 +289,18 @@ fn the_transcript_matches_the_states_mockup() {
     assert!(title.spans[2].style.add_modifier.contains(Modifier::BOLD));
     let failed = row("The turn failed");
     assert_eq!(failed.spans[2].style.fg, Some(theme().err));
+    // A call lulu held back is a notice: the muted arrow, its output row in
+    // `hint`, and nothing in `err`.
+    let held = row("held by lulu");
+    assert_eq!(held.spans[1].style.fg, Some(theme().muted));
+    assert!(held
+        .spans
+        .iter()
+        .all(|span| span.style.fg != Some(theme().err)));
+    assert_eq!(
+        row("lulu held this call").spans[2].style.fg,
+        Some(theme().hint)
+    );
     assert!(row("Stopped by you")
         .spans
         .iter()
@@ -328,6 +350,18 @@ pub(super) fn states_blocks() -> Vec<TurnBlock> {
                 agent::present::STEP_STOPPED,
             )),
             11_400,
+        )),
+        // A call lulu held back (§9.6): a notice, never a failure, and the
+        // words are lulu's for the person, not the guard's text for the model.
+        held(step(
+            "read",
+            serde_json::json!({ "path": "clients/acp/Cargo.toml" }),
+            Some(&agent::capabilities_core::error_envelope(
+                "you already have this, so it was not run: your last 8 read and search calls \
+                 found nothing new. Read something you have not seen yet, or answer with what \
+                 you have.",
+            )),
+            0,
         )),
         TurnBlock::Cancelled { elapsed_ms: 12_000 },
         TurnBlock::System {

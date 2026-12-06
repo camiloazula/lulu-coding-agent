@@ -90,6 +90,7 @@ pub(crate) fn read_end(id: &str, lines: u64) -> AgentEvent {
     AgentEvent::ToolEnd {
         call_id: id.to_string(),
         result: json!({"code": "ok", "data": {"lines": lines}}).to_string(),
+        held: None,
     }
 }
 
@@ -98,6 +99,7 @@ pub(crate) fn edit_end(id: &str, path: &str, before: &str, after: &str) -> Agent
         call_id: id.to_string(),
         result: json!({"code": "ok", "data": {"path": path, "before": before, "after": after}})
             .to_string(),
+        held: None,
     }
 }
 
@@ -114,6 +116,7 @@ pub(crate) fn run_end(id: &str) -> AgentEvent {
     AgentEvent::ToolEnd {
         call_id: id.to_string(),
         result: json!({"code": "ok", "data": {"exit": 0, "output": "test result: ok"}}).to_string(),
+        held: None,
     }
 }
 

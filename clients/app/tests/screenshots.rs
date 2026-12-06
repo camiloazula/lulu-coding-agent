@@ -218,6 +218,7 @@ mod macos {
             AgentEvent::ToolEnd {
                 call_id: "call-1".to_string(),
                 result: "{\"ok\":true}".to_string(),
+                held: None,
             },
             text("The bridge runs the agent on a **tokio runtime** of its own threads. "),
             text("A call is handed over as a future, and the window awaits a oneshot:\n\n"),

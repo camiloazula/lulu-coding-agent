@@ -50,6 +50,8 @@ pub enum Tone {
     Running,
     /// A call that failed, or that you denied.
     Failed,
+    /// A call the run itself refused to run (a guard): not a failure.
+    Held,
     /// A call the turn stopped before it ended.
     Stopped,
     /// The turn waiting on you.
@@ -145,6 +147,7 @@ impl TraceTurn {
                         NodeStatus::Running => Tone::Running,
                         NodeStatus::Done => Tone::Call,
                         NodeStatus::Failed | NodeStatus::Denied => Tone::Failed,
+                        NodeStatus::Held => Tone::Held,
                         NodeStatus::Stopped => Tone::Stopped,
                     };
                     bars.push(bar(

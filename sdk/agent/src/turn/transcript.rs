@@ -28,7 +28,7 @@ use serde_json::Value;
 
 use super::trace::{NodeId, NodeStatus, TraceLog};
 use super::{Block, Cell, Failure, Phase, Progress, Redo, Stop, ToolStatus, Unfinished};
-use crate::{present, AgentErrorSource, AgentEvent};
+use crate::{present, AgentErrorSource, AgentEvent, Held};
 
 /// A tool call as its `ToolStart` named it (design spec §9.6).
 #[derive(Debug, Clone)]
@@ -632,9 +632,13 @@ impl Transcript {
                     self.progress_step(call_id, chunk, *spent);
                 }
             }
-            AgentEvent::ToolEnd { call_id, result } => {
+            AgentEvent::ToolEnd {
+                call_id,
+                result,
+                held,
+            } => {
                 if !self.live.settled.contains(call_id) {
-                    self.end_step(call_id, result);
+                    self.end_step(call_id, result, *held);
                 }
             }
             AgentEvent::UsageUpdate { output_tokens, .. } => {
@@ -1023,20 +1027,22 @@ impl Transcript {
         }
     }
 
-    fn end_step(&mut self, call_id: &str, result: &str) {
+    fn end_step(&mut self, call_id: &str, result: &str, held: Option<Held>) {
         // What the call's `ToolStart` said, taken before the active block is
         // borrowed mutably below.
         let started = self.live.started.remove(call_id);
         // What it was before a question renamed it is no later call's.
         self.live.models_own.remove(call_id);
         let elapsed_ms = started.as_ref().map(|tool| self.elapsed_ms(tool.at));
-        let status = status_of(result);
-        let traced = if status == ToolStatus::Done {
-            NodeStatus::Done
-        } else {
-            NodeStatus::Failed
+        // What the run says of the call wins over what its text looks like:
+        // a guard's refusal reads as a failure to the model, and is none.
+        let status = held.map_or_else(|| status_of(result), ToolStatus::Held);
+        let traced = match status {
+            ToolStatus::Done => NodeStatus::Done,
+            ToolStatus::Held(_) => NodeStatus::Held,
+            _ => NodeStatus::Failed,
         };
-        self.trace_call_ended(call_id, traced, Some(result), None);
+        self.trace_call_ended(call_id, traced, Some(result), held, None);
         // Most of the time the active block is this call (serial execution).
         if let Some(Block::ToolCall {
             call_id: cid,
@@ -1178,6 +1184,7 @@ impl Transcript {
         self.trace_call_ended(
             call_id,
             NodeStatus::from(why),
+            None,
             None,
             unstarted
                 .as_ref()

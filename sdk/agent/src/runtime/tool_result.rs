@@ -102,6 +102,7 @@ where
             .send(RunEvent::ToolEnd {
                 call_id: call_id.to_string(),
                 result: display_envelope(&result),
+                held: None,
             })
             .await;
 

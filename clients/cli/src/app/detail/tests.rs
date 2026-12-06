@@ -280,6 +280,7 @@ async fn a_running_command_shows_its_lines_before_it_ends() {
             call_id: "c1".to_string(),
             result: r#"{"code":"ok","summary":"exit=0: done","data":{"exit":0,"output":"done"}}"#
                 .to_string(),
+            held: None,
         },
     )
     .await;
@@ -321,6 +322,7 @@ async fn the_view_stays_on_its_call_when_a_parallel_call_settles_ahead_of_it() {
         AgentEvent::ToolEnd {
             call_id: "c2".to_string(),
             result: r#"{"code":"ok","summary":"done"}"#.to_string(),
+            held: None,
         },
     )
     .await;

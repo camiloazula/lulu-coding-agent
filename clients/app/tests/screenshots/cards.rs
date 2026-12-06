@@ -528,6 +528,104 @@ impl Linked {
     }
 }
 
+/// A call lulu held back (lulu's guard, `agent::Held`) is a notice,
+/// not a failure: the block carries the typed outcome, the step row says
+/// `held by lulu` and the row under it is lulu's one honest line.
+fn a_held_call_is_a_notice_not_a_failure(mut cx: HeadlessAppContext) {
+    let lulu = repo();
+    let file = lulu.join(SHELL_RS);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, KEYS_BEFORE).unwrap();
+    let agent = linked(&mut cx, lulu);
+    agent.begin(&mut cx, "read it again");
+    agent.apply(
+        &mut cx,
+        vec![
+            read("h1", SHELL_RS),
+            AgentEvent::ToolEnd {
+                call_id: "h1".to_string(),
+                result: agent::capabilities_core::error_envelope("a refusal the model reads"),
+                held: Some(agent::Held::NoProgress),
+            },
+        ],
+    );
+    let status = agent
+        .blocks(&mut cx)
+        .into_iter()
+        .find_map(|block| match block {
+            Block::ToolCall {
+                call_id, status, ..
+            } if call_id == "h1" => Some(status),
+            _ => None,
+        });
+    assert_eq!(
+        status,
+        Some(agent::turn::ToolStatus::Held(agent::Held::NoProgress)),
+        "a held call is not an error"
+    );
+    let count = cx.update(|cx| agent.ws.read(cx).transcript.row_count());
+    let steps = rows_of(&mut cx, agent.handle, "step", count);
+    let metas: Vec<_> = steps
+        .iter()
+        .map(|ix| value_of(&mut cx, agent.handle, ("step", *ix)))
+        .collect();
+    assert!(
+        metas.iter().any(|meta| meta == agent::present::HELD_META),
+        "the step row says `held by lulu`: {metas:?}"
+    );
+    let outputs = rows_of(&mut cx, agent.handle, "output", count);
+    let lines: Vec<_> = outputs
+        .iter()
+        .map(|ix| value_of(&mut cx, agent.handle, ("output", *ix)))
+        .collect();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line == agent::Held::NoProgress.notice()),
+        "the row under the step is lulu's line: {lines:?}"
+    );
+
+    // Everywhere the call is drawn it is the notice's `muted`, never the
+    // cross's `err`: its step's icon in the transcript, ...
+    super::theme::drawn_in_roles(
+        &mut cx,
+        agent.handle,
+        &[(("step", steps[0]).into(), Ink::Left(22.), Role::Muted)],
+    );
+    // ... the icon in the pane's head, ...
+    click(&mut cx, agent.handle, ("step", steps[0]));
+    assert!(cx.update(|cx| agent.ws.read(cx).pane_open()));
+    super::theme::drawn_in_roles(
+        &mut cx,
+        agent.handle,
+        &[("pane-head".into(), Ink::Corner(32., 40.), Role::Muted)],
+    );
+    press(&mut cx, agent.handle, "escape");
+    // ... and the glyph at the right end of its card on the Trace plane,
+    // where it has no edge (`views/trace/node.rs`) and its bar in the lanes
+    // is `muted` (`views/trace/lanes.rs`; both pinned beside their code).
+    cx.update(|cx| {
+        agent
+            .ws
+            .update(cx, |ws, cx| ws.set_view(lulu_app::views::View::Trace, cx));
+    });
+    render(&mut cx, agent.handle);
+    let held_nodes: Vec<usize> = rows_of(&mut cx, agent.handle, "trace-node", 64)
+        .into_iter()
+        .filter(|ix| value_of(&mut cx, agent.handle, ("trace-node", *ix)) == "Held by lulu")
+        .collect();
+    assert_eq!(held_nodes.len(), 1, "the held call's card: {held_nodes:?}");
+    super::theme::drawn_in_roles(
+        &mut cx,
+        agent.handle,
+        &[(
+            ("trace-status", held_nodes[0]).into(),
+            Ink::Whole,
+            Role::Muted,
+        )],
+    );
+}
+
 /// A question is answered through the permission capability's op, by letter,
 /// by focus and by `esc`; a denied edit settles with `Denied by you` through
 /// the reducer, and the stop follows the deny.
@@ -609,6 +707,7 @@ fn answers_reach_the_agent(mut cx: HeadlessAppContext) {
         vec![AgentEvent::ToolEnd {
             call_id: "e4".to_string(),
             result: json!({"code": "ok", "data": {}}).to_string(),
+            held: None,
         }],
     );
     cx.update(|cx| {
@@ -1376,6 +1475,7 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
                     "error": "exit 101\nassertion `left == right` failed: \"esc leave out\" != \"esc skip\"\ntest result: FAILED. 29 passed; 1 failed"
                 })
                 .to_string(),
+                held: None,
             }]),
             Beat::Events(vec![
                 stalled(false),
@@ -1741,6 +1841,7 @@ fn stop_stops_a_running_command(mut cx: HeadlessAppContext) {
 
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     answers_reach_the_agent(context());
+    a_held_call_is_a_notice_not_a_failure(context());
     the_composers_stop_ends_a_running_turn_in_both_views(context());
     the_trace_plane_hears_esc_and_leaves_the_question_its_keys(context());
     shell_runs_go_with_the_next_message(context());

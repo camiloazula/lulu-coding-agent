@@ -545,7 +545,10 @@ async fn a_call_shed_over_the_soft_budget_runs_again_and_leaves_the_ledger() {
     let (mut rx, handle) = runner(model, &dir).run_stream(ctx, "read the notes", vec![]);
     let mut again = String::new();
     while let Some(event) = rx.recv().await {
-        if let RunEvent::ToolEnd { call_id, result } = event {
+        if let RunEvent::ToolEnd {
+            call_id, result, ..
+        } = event
+        {
             if call_id == "r1" {
                 again = result;
             }

@@ -62,7 +62,10 @@ The response is `text/event-stream`, one JSON object per `data:` line.
 
 - **Progress frames:** `text_delta`, `thinking_delta`, `tool_start` (its
   `title` is the call as a person reads it: `Read src/main.rs`),
-  `tool_end`, `usage`, and `finish_rejected` (`capability`, `reason`): the
+  `tool_end` (`held`, only when a guard of the run refused to run the call:
+  `no_progress`, `gathering_stopped`, `repeated` or `edit_retry`; the
+  `result` is then the guard's text for the model, no failure of the tool),
+  `usage`, and `finish_rejected` (`capability`, `reason`): the
   text streamed since the last tool call was a rejected draft, and the model
   is trying again. It also comes with `capability` = `lulu` when the stream
   broke during a tool call or was stopped while thinking (`thinking_cut` or

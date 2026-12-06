@@ -300,6 +300,29 @@ fn a_tool_start_frame_carries_the_calls_title() {
     );
 }
 
+/// A call a guard of the run held back says so in its `tool_end` frame; any
+/// other call's frame has no `held` key.
+#[test]
+fn a_held_call_says_so_in_its_tool_end_frame() {
+    let end = |held| {
+        let frame = Frame::progress(agent::RunEvent::ToolEnd {
+            call_id: "c1".to_string(),
+            result: "r".to_string(),
+            held,
+        })
+        .expect("a progress frame");
+        serde_json::to_value(frame).expect("frames serialize")
+    };
+    assert_eq!(
+        end(Some(agent::Held::Repeated)),
+        json!({"type": "tool_end", "call_id": "c1", "result": "r", "held": "repeated"})
+    );
+    assert_eq!(
+        end(None),
+        json!({"type": "tool_end", "call_id": "c1", "result": "r"})
+    );
+}
+
 #[test]
 fn an_incomplete_run_ends_in_an_incomplete_frame() {
     let ending = agent::TurnIncomplete {

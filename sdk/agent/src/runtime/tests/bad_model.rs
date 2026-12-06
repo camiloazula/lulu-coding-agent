@@ -2529,6 +2529,7 @@ fn tail_of(request: &CompletionRequest) -> String {
 mod alias_gates;
 mod guard_texts;
 mod guide_guard;
+mod held_calls;
 mod nudges;
 mod poisoned_results;
 mod recovery;
@@ -3406,7 +3407,10 @@ async fn an_edits_diff_copies_reach_the_frontend_and_not_the_model() {
     let (mut rx, handle) = agent.run_stream(ctx, "rename line 7", vec![]);
     let mut shown = None;
     while let Some(event) = rx.recv().await {
-        if let RunEvent::ToolEnd { call_id, result } = event {
+        if let RunEvent::ToolEnd {
+            call_id, result, ..
+        } = event
+        {
             if call_id == "e1" {
                 shown = Some(result);
             }

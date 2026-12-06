@@ -102,7 +102,16 @@ struct CallRec {
     label: ToolLabel,
     /// `None`: not kept (past [`ARGS_BYTES`]).
     args: Option<Value>,
+    /// A call the run held back is written as a failure, the way a record
+    /// without `held` reads it, with the kind beside it.
     status: ToolStatus,
+    /// Which guard of the run refused to run the call, when one did.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::held::lenient"
+    )]
+    held: Option<crate::Held>,
     result: Option<String>,
     /// Some of the result was not kept.
     cut: bool,
@@ -272,6 +281,33 @@ impl Recorded {
             .filter_map(|line| serde_json::from_str(&line).ok())
             .collect();
         Self::read(&TraceFile { lines, skipped: 0 })
+    }
+
+    /// The calls the record says lulu held back (`Held`), by call id: for a
+    /// frontend that replays a session from the model's own history, which
+    /// cannot tell a guard's refusal from a failed call. A turn that does not
+    /// read adds none.
+    #[must_use]
+    pub fn held_calls(&self) -> HashMap<String, crate::Held> {
+        let mut held = HashMap::new();
+        for (_, body) in self.turns.values() {
+            let Ok(body) = serde_json::from_value::<TurnBody>(body.clone()) else {
+                continue;
+            };
+            for block in body.blocks {
+                let calls = match block {
+                    BlockRec::Call(call) => vec![call],
+                    BlockRec::Steps { steps } => steps,
+                    _ => continue,
+                };
+                for call in calls {
+                    if let Some(kind) = call.held {
+                        held.insert(call.call_id, kind);
+                    }
+                }
+            }
+        }
+        held
     }
 
     /// Whether the record holds a turn of `run`.
@@ -533,7 +569,14 @@ fn call_rec(block: &Block, is_spill: &dyn Fn(&str) -> bool) -> Option<CallRec> {
         name: name.clone(),
         label: label.clone(),
         args: (args_bytes <= ARGS_BYTES).then(|| args.clone()),
-        status: *status,
+        status: match status {
+            ToolStatus::Held(_) => ToolStatus::Error,
+            other => *other,
+        },
+        held: match status {
+            ToolStatus::Held(held) => Some(*held),
+            _ => None,
+        },
         result: result_kept,
         cut,
         spill: result
@@ -557,7 +600,7 @@ fn call_block(rec: CallRec) -> (Block, NotKept) {
             name: rec.name,
             label: rec.label,
             args: rec.args.unwrap_or(Value::Null),
-            status: rec.status,
+            status: rec.held.map_or(rec.status, ToolStatus::Held),
             result: rec.result,
             progress: Progress {
                 text: rec.partial.unwrap_or_default(),

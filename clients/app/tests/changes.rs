@@ -304,6 +304,7 @@ fn a_turn_that_ran_bash_is_followed_by_one_cold_read(cx: &mut TestAppContext) {
                 AgentEvent::ToolEnd {
                     call_id: "c1".to_string(),
                     result: "{}".to_string(),
+                    held: None,
                 },
                 AgentEvent::Done {
                     input_tokens: 1,

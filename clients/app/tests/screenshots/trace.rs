@@ -202,6 +202,7 @@ fn search_end(id: &str, count: u64) -> AgentEvent {
     AgentEvent::ToolEnd {
         call_id: id.to_string(),
         result: json!({"code": "ok", "data": {"count": count}}).to_string(),
+        held: None,
     }
 }
 
@@ -228,6 +229,7 @@ pub(crate) fn run_failed(id: &str) -> AgentEvent {
             "error": "exit 101\ntest result: FAILED. 29 passed; 1 failed"
         })
         .to_string(),
+        held: None,
     }
 }
 

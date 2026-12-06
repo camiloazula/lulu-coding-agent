@@ -191,6 +191,9 @@ pub(crate) enum Part {
     Left(f32),
     /// The top strip of this many logical px (a block's title line).
     Top(f32),
+    /// The top left corner, this wide and this high in logical px (a head's
+    /// icon, short of the rule under it).
+    Corner(f32, f32),
 }
 
 /// The colour of the ink in `region`: the most common colour that is not the
@@ -253,6 +256,7 @@ pub(crate) fn drawn_in_roles(
             Part::Whole => (w, h),
             Part::Left(strip) => (strip.min(w), h),
             Part::Top(strip) => (w, strip.min(h)),
+            Part::Corner(wide, high) => (wide.min(w), high.min(h)),
         };
         let region = (
             (x * scale) as u32,

@@ -22,8 +22,14 @@ use super::{
 
 /// The updates that replay `messages`, in order, a diff's path made
 /// absolute against `cwd`. Images are not replayed: the editor keeps its own
-/// copy of what the user attached.
-pub(super) fn history_updates(messages: &[Message], cwd: Option<&Path>) -> Vec<SessionUpdate> {
+/// copy of what the user attached. `held` names the calls lulu held back
+/// (`Recorded::held_calls`): the model's history cannot tell a guard's refusal
+/// from a failed call, so a replay says what the live turn said.
+pub(super) fn history_updates(
+    messages: &[Message],
+    cwd: Option<&Path>,
+    held: &HashMap<String, agent::Held>,
+) -> Vec<SessionUpdate> {
     let mut out = Vec::new();
     // Each call's tool and label, by id, for the update that ends it.
     let mut calls: HashMap<&str, (&str, agent::ToolLabel)> = HashMap::new();
@@ -37,9 +43,10 @@ pub(super) fn history_updates(messages: &[Message], cwd: Option<&Path>) -> Vec<S
                     )));
                 }
                 (Role::User, Part::ToolResult { call_id, content }) => {
+                    let kind = held.get(call_id.as_str()).copied();
                     let fields = match calls.get(call_id.as_str()) {
-                        Some((name, label)) => step::settled(name, label, content, None, cwd),
-                        None => step::unstarted(content),
+                        Some((name, label)) => step::settled(name, label, content, kind, None, cwd),
+                        None => step::unstarted(content, kind),
                     };
                     out.push(SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
                         call_id.clone(),
@@ -86,6 +93,7 @@ impl AcpState {
         sid: &SessionId,
         messages: &[Message],
         saved_cwd: Option<&Path>,
+        held: &HashMap<String, agent::Held>,
     ) -> Result<()> {
         let cwd = saved_cwd
             .map(Path::to_path_buf)
@@ -100,7 +108,7 @@ impl AcpState {
                 SessionUpdate::AgentMessageChunk(text_chunk(present::SAVED_KEEPS.to_string())),
             )?;
         }
-        for update in history_updates(messages, cwd.as_deref()) {
+        for update in history_updates(messages, cwd.as_deref(), held) {
             self.chunk(cx, sid, update)?;
         }
         Ok(())
@@ -145,7 +153,7 @@ mod tests {
                 }],
             ),
         ];
-        let updates = history_updates(&messages, None);
+        let updates = history_updates(&messages, None, &HashMap::new());
         let titles: Vec<&str> = updates
             .iter()
             .filter_map(|update| match update {
@@ -166,5 +174,59 @@ mod tests {
             })
             .collect();
         assert_eq!(kinds, ["user", "thought", "call", "result", "agent"]);
+    }
+
+    /// The model's history cannot tell a guard's refusal from a failed call;
+    /// the record can, and a replay says what the live turn said: completed,
+    /// `held by lulu`, lulu's notice, no raw output.
+    #[test]
+    fn a_held_call_replays_as_the_live_turn_showed_it() {
+        let refusal = agent::capabilities_core::error_envelope("repeated call: not run again");
+        let messages = vec![
+            Message::new(
+                Role::Assistant,
+                vec![
+                    Part::ToolCall {
+                        id: "held".into(),
+                        name: "read".into(),
+                        args: json!({ "path": "a.rs" }),
+                    },
+                    Part::ToolCall {
+                        id: "failed".into(),
+                        name: "read".into(),
+                        args: json!({ "path": "b.rs" }),
+                    },
+                ],
+            ),
+            Message::new(
+                Role::User,
+                vec![
+                    Part::ToolResult {
+                        call_id: "held".into(),
+                        content: refusal.clone().into(),
+                    },
+                    Part::ToolResult {
+                        call_id: "failed".into(),
+                        content: refusal.into(),
+                    },
+                ],
+            ),
+        ];
+        let held = HashMap::from([("held".to_string(), agent::Held::Repeated)]);
+        let ends: HashMap<String, _> = history_updates(&messages, None, &held)
+            .into_iter()
+            .filter_map(|update| match update {
+                SessionUpdate::ToolCallUpdate(update) => {
+                    Some((update.tool_call_id.0.to_string(), update.fields))
+                }
+                _ => None,
+            })
+            .collect();
+        let held_end = &ends["held"];
+        assert_eq!(held_end.status, Some(ToolCallStatus::Completed));
+        assert_eq!(held_end.title.as_deref(), Some("Read a.rs · held by lulu"));
+        assert!(held_end.raw_output.is_none());
+        // The call the record does not name as held stays the failure it was.
+        assert_eq!(ends["failed"].status, Some(ToolCallStatus::Failed));
     }
 }
