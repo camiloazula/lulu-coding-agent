@@ -5,16 +5,20 @@
 //! output. The repeat guard cannot see it (every call differs) and the
 //! gathering guard cannot either (a log that grows is new each time).
 //!
-//! A call counts when a job runs, its command is a read of a path (`tail`,
-//! `cat`, `head`, `less`, `more`, `wc`, `stat`, `ls`, or `grep` with a file)
-//! and that path is the job's: named in the job's command, or a log, output
-//! or scratch file. The [`POLL_LIMIT`]th such call of one path in a job is
-//! held, and so is every one after. A change of the workspace, or a call of
-//! `wait` or `stop`, starts the count over, and so does a new job.
+//! A call counts when a job runs, and it reads a path (`tail`, `cat`, `head`,
+//! `less`, `more`, `wc`, `stat`, `ls`, or `grep` with a file, through `bash`;
+//! or the `read` tool) that is the job's: for the shell, a word of the job's
+//! command (the whole word, or the file name of one), a `.log`, `.out`, `.err`
+//! or `.pid` file or a scratch file; for `read`, which reads source files in
+//! ranges as a matter of course, only a file the job's command writes, a log
+//! or a scratch file. `.`, `..` and `/` are no file of the job's. The
+//! [`POLL_LIMIT`]th such call of one path in a job is held, and so is every
+//! one after. A change of the workspace, or a call of `wait` or `stop`, starts
+//! the count over, and so does a new job.
 
 use std::collections::HashMap;
 
-use capabilities_core::{ShellLine, ToolIdentity};
+use capabilities_core::{shell_line_words, ShellLine, ToolIdentity};
 
 use super::gathering::Call;
 
@@ -26,8 +30,10 @@ const READERS: [&str; 9] = [
     "tail", "head", "cat", "less", "more", "wc", "stat", "ls", "grep",
 ];
 
-/// Extensions that name a file a job writes as it goes.
-const LOG_EXTENSIONS: [&str; 6] = ["log", "out", "err", "txt", "json", "pid"];
+/// Extensions that name a file a job writes as it goes. `txt` and `json` are
+/// not here: they are as often a file a command reads (a list of tests, a
+/// manifest) as one it writes.
+const LOG_EXTENSIONS: [&str; 4] = ["log", "out", "err", "pid"];
 
 /// What the guard knows of the polls of one run.
 #[derive(Debug, Default)]
@@ -60,12 +66,21 @@ impl Polls {
     }
 }
 
-/// The path a `bash` call reads that belongs to the job that runs
+/// The path a `bash` or `read` call reads that belongs to the job that runs
 /// `job_command`, as the call spells it.
 fn polled_path(call: Call<'_>, job_command: &str) -> Option<String> {
-    if call.tool != Some(ToolIdentity::Bash) {
-        return None;
+    match call.tool {
+        Some(ToolIdentity::Bash) => polled_in_shell(call, job_command),
+        Some(ToolIdentity::Read) => {
+            let path = call.args.get("path")?.as_str()?.trim();
+            is_written_by(path, job_command).then(|| path.to_string())
+        }
+        _ => None,
     }
+}
+
+/// The path of a shell line that reads a file of the job's.
+fn polled_in_shell(call: Call<'_>, job_command: &str) -> Option<String> {
     let command = call.args.get("command")?.as_str()?;
     let line = ShellLine::parse(command);
     if line.unmodelled {
@@ -110,22 +125,68 @@ fn read_path<'a>(program: &str, operands: &[&'a str]) -> Option<&'a str> {
     words.last().copied()
 }
 
-/// Whether `path` is a file the job writes: its command names it (whole, or
-/// by its file name), or it looks like a log, an output file or a scratch
-/// file.
-fn is_the_jobs(path: &str, job_command: &str) -> bool {
-    if job_command.contains(path) {
-        return true;
-    }
-    let name = path.rsplit('/').next().unwrap_or(path);
-    if name.len() >= 3 && job_command.contains(name) {
-        return true;
-    }
+/// The last component of `path`.
+fn file_name(path: &str) -> &str {
+    path.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or(path)
+}
+
+/// A file that is no place to look at: the folders a listing starts from.
+fn is_no_file(path: &str) -> bool {
+    matches!(path.trim_end_matches('/'), "" | "." | "..")
+}
+
+/// Whether `path` looks like what a job writes as it goes: a log, an output
+/// or a pid file, or a file in a scratch folder.
+fn looks_like_the_jobs_output(path: &str) -> bool {
     let scratch = path.starts_with("/tmp/") || path.starts_with("/var/tmp/");
-    let logs = name
+    let logs = file_name(path)
         .rsplit_once('.')
         .is_some_and(|(_, extension)| LOG_EXTENSIONS.contains(&extension));
     scratch || logs
+}
+
+/// Whether `word`, a word of a command, is `path` or names the same file: the
+/// whole word (or the value of `--flag=value`), or a word with the same file
+/// name of three letters or more.
+fn is_the_file(word: &str, path: &str) -> bool {
+    let word = match word.split_once('=') {
+        Some((flag, value)) if flag.starts_with('-') => value,
+        _ => word,
+    };
+    if is_no_file(word) {
+        return false;
+    }
+    let name = file_name(path);
+    word == path || (name.len() >= 3 && file_name(word) == name)
+}
+
+/// Whether `path` is a file the job's shell command line is about: a word of
+/// it (whole, never a piece of one), or what looks like a log, an output file
+/// or a scratch file.
+fn is_the_jobs(path: &str, job_command: &str) -> bool {
+    if is_no_file(path) {
+        return false;
+    }
+    shell_line_words(job_command)
+        .iter()
+        .any(|word| is_the_file(word, path))
+        || looks_like_the_jobs_output(path)
+}
+
+/// Whether `path` is a file the job writes: one its command redirects to or
+/// `tee`s, or what looks like a log, an output file or a scratch file.
+fn is_written_by(path: &str, job_command: &str) -> bool {
+    if is_no_file(path) {
+        return false;
+    }
+    ShellLine::parse(job_command)
+        .output_files()
+        .iter()
+        .any(|file| is_the_file(file, path))
+        || looks_like_the_jobs_output(path)
 }
 
 #[cfg(test)]
@@ -204,16 +265,98 @@ mod tests {
                 "{command}"
             );
         }
-        let read = json!({ "path": "/tmp/test.log" });
+        // The `read` of a source file is no poll either, whatever the job's
+        // command names: it is read in ranges as a matter of course.
+        let source = json!({ "path": "src/main.rs", "start_line": 1 });
         let tool = Call {
             tool: Some(ToolIdentity::Read),
-            args: &read,
+            args: &source,
             roots: &roots,
             cwd: None,
         };
         for _ in 0..4 {
-            assert!(polls.note(1, job, tool).is_none());
+            assert!(polls.note(1, "cargo run src/main.rs", tool).is_none());
         }
+    }
+
+    #[test]
+    fn the_read_tool_polling_the_jobs_log_is_counted_like_the_shell() {
+        let roots = [PathBuf::from("/work")];
+        let job = "cargo test > out.dat 2>&1";
+        let read_of = |path: &str| json!({ "path": path });
+        let log = read_of("/tmp/test.log");
+        let output = read_of("out.dat");
+        let mut polls = Polls::default();
+        fn as_read<'a>(args: &'a serde_json::Value, roots: &'a [PathBuf]) -> Call<'a> {
+            Call {
+                tool: Some(ToolIdentity::Read),
+                args,
+                roots,
+                cwd: None,
+            }
+        }
+        // A log, a scratch file and the file the job redirects to are the
+        // job's; two reads in the shell and one through `read` make three.
+        let tail = bash("tail -n 5 /tmp/test.log");
+        assert!(polls.note(1, job, call(&tail, &roots)).is_none());
+        assert!(polls.note(1, job, as_read(&log, &roots)).is_none());
+        assert_eq!(
+            polls.note(1, job, as_read(&log, &roots)).as_deref(),
+            Some("/tmp/test.log"),
+            "the third read of one path, whichever tool made it"
+        );
+        for _ in 0..2 {
+            assert!(polls.note(1, job, as_read(&output, &roots)).is_none());
+        }
+        assert_eq!(
+            polls.note(1, job, as_read(&output, &roots)).as_deref(),
+            Some("out.dat")
+        );
+    }
+
+    #[test]
+    fn a_folder_a_manifest_and_a_piece_of_a_word_are_no_poll() {
+        let roots = [PathBuf::from("/work")];
+        let mut polls = Polls::default();
+        // `.` is a substring of nearly every command; `data.json` and
+        // `notes.txt` are as often read as written; `main` is a piece of
+        // `domain`, not its word.
+        let job = "cargo test --manifest-path Cargo.toml -- domain";
+        for command in [
+            "ls .",
+            "ls .",
+            "ls .",
+            "ls ..",
+            "ls /",
+            "ls /",
+            "ls /",
+            "cat data.json",
+            "cat data.json",
+            "cat data.json",
+            "cat notes.txt",
+            "cat notes.txt",
+            "cat notes.txt",
+            "cat main",
+            "cat main",
+            "cat main",
+        ] {
+            let args = bash(command);
+            assert!(
+                polls.note(1, job, call(&args, &roots)).is_none(),
+                "{command}"
+            );
+        }
+        // A word of the job's command, whole, is the job's.
+        let args = bash("head -3 Cargo.toml");
+        assert!(polls.note(1, job, call(&args, &roots)).is_none());
+        assert!(polls.note(1, job, call(&args, &roots)).is_none());
+        assert!(polls.note(1, job, call(&args, &roots)).is_some());
+        // So is the value of a flag.
+        let job = "make --output-file=build.txt";
+        let args = bash("cat build.txt");
+        assert!(polls.note(2, job, call(&args, &roots)).is_none());
+        assert!(polls.note(2, job, call(&args, &roots)).is_none());
+        assert!(polls.note(2, job, call(&args, &roots)).is_some());
     }
 
     #[test]

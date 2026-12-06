@@ -57,11 +57,14 @@ pub enum NudgeKind {
     /// The model gave its answer while a background job it never waited on
     /// still ran, or ended unreported: the answer is held, once, with a note.
     JobRunning,
+    /// A one-shot run ended with a background job still running: the run
+    /// stopped it, and says so.
+    JobStopped,
 }
 
 impl NudgeKind {
     /// Every kind, in the order a reader meets them.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::StructuredRepair,
         Self::SchemaRepair,
         Self::LengthContinue,
@@ -78,6 +81,7 @@ impl NudgeKind {
         Self::FinalReport,
         Self::JobEnded,
         Self::JobRunning,
+        Self::JobStopped,
     ];
 
     /// The node's word: what lulu did.
@@ -91,6 +95,7 @@ impl NudgeKind {
             Self::FinalReport => "Lulu asked for a report",
             Self::JobEnded => "Lulu said a job ended",
             Self::JobRunning => "Lulu held the answer",
+            Self::JobStopped => "Lulu stopped the job",
             _ => "Lulu asked again",
         }
     }
@@ -115,6 +120,7 @@ impl NudgeKind {
             Self::FinalReport => "Out of steps",
             Self::JobEnded => "A background job ended",
             Self::JobRunning => "Answered with a job still running",
+            Self::JobStopped => "A background job was stopped",
         }
     }
 
@@ -167,6 +173,10 @@ impl NudgeKind {
             Self::JobRunning => {
                 "the model answered while a background job it had not waited on still ran or \
                  had ended unreported, so its answer was held once, with a note"
+            }
+            Self::JobStopped => {
+                "the run ended with its prompt while a background job still ran, so the run \
+                 stopped the job"
             }
         }
     }

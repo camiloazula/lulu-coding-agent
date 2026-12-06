@@ -85,14 +85,21 @@ fn poll_refusal(path: &str, job: u32) -> String {
     )
 }
 
-/// Whether a `bash` result is about a job: it started one, or it is the
-/// status of one. That starts nothing the files could show yet; the job's
-/// end is the change ([`Runner::jobs_ended`]).
+/// Whether a `bash` result is about a job that still runs: it started one, or
+/// it is the status of one (`data.job` set, and no `exit` yet). That starts
+/// nothing the files could show yet; the job's end is the change
+/// ([`Runner::jobs_ended`]). A command that ended and left a process behind
+/// has its `exit` and a `job` too: it ran, and changed what it changed.
 fn is_job_status(result: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(result)
         .ok()
-        .and_then(|envelope| envelope.get("data")?.get("job").cloned())
-        .is_some_and(|job| job.is_u64())
+        .and_then(|envelope| {
+            let data = envelope.get("data")?;
+            let job = data.get("job")?.is_u64();
+            let ended = data.get("exit").is_some_and(|exit| !exit.is_null());
+            Some(job && !ended)
+        })
+        .unwrap_or(false)
 }
 
 /// What the model reads when a gathering call that would only return what it
@@ -323,11 +330,15 @@ where
                 .iter()
                 .find(|tool| tool.def.name == name)
                 .is_none_or(|tool| tool.check_args(&args).is_ok());
-            // `wait` is the call a job asks for again and again, and each
-            // time it may return the same "still running": it is neither a
-            // repeat nor a redundant result.
+            // `wait` is the call a running job asks for again and again, and
+            // each time it may return the same "still running": it is neither
+            // a repeat nor a redundant result. With no job running it blocks
+            // on nothing, and a model that keeps calling it is repeating.
             let awaited = (decodes && edit_streaks.awaits_read(identity, &args))
-                || identity == Some(ToolIdentity::Wait);
+                || (identity == Some(ToolIdentity::Wait)
+                    && self
+                        .job_board(deps, iteration_n, total_usage, run_id)
+                        .is_some_and(|board| board.running().is_some()));
 
             // Gathering that brings nothing: after a streak of calls with
             // nothing new, a call known beforehand to bring nothing (lines
@@ -396,8 +407,9 @@ where
             }
 
             // The poll guard: the same log or status read again and again
-            // while a job runs is sent to `wait`.
-            if identity == Some(ToolIdentity::Bash) {
+            // while a job runs, through the shell or `read`, is sent to
+            // `wait`.
+            if matches!(identity, Some(ToolIdentity::Bash | ToolIdentity::Read)) {
                 let polled = self
                     .job_board(deps, iteration_n, total_usage, run_id)
                     .and_then(|board| board.running())

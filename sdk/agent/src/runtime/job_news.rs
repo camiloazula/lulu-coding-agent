@@ -119,7 +119,7 @@ where
         board.stop().await;
         let _ = tx
             .send(super::RunEvent::Nudged {
-                kind: crate::NudgeKind::JobRunning,
+                kind: crate::NudgeKind::JobStopped,
                 text: Some(text),
                 calls: Vec::new(),
             })
