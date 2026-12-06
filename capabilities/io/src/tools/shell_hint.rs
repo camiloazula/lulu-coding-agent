@@ -1,13 +1,22 @@
 //! When a `bash` result carries the hint to use the structured tools: once a
-//! turn, on the first line known to only read (`ShellLineKind::Reads`) that
-//! redirects to no file, and not when a `read` itself told the model to run
-//! that command.
+//! turn, on the first line that only reads files or lists directories
+//! (`ShellHintKind::Reads`) or searches (`ShellHintKind::Search`), and not
+//! when a `read` itself told the model to run that command.
 //!
 //! The hint was attached to every such result and followed 4.7% of the time
 //! (242 results), so it was noise on all but the first. And a `read` of a
 //! file too large for it ends with a shell line to run (`head -n 400 f | tail
 //! -n 200`); a hint on the result of that very line contradicts the tool that
 //! asked for it.
+//!
+//! Once a turn stays the limit, for the two kinds together. What changed is
+//! which line earns it: a line is read past a `cd` and `echo` banners and
+//! judged by each of its commands (`capabilities_core::shell_hint_kind`), so
+//! the thirty `grep -rn` lines of one session, every one behind an `echo`
+//! banner or a `cd` on its own line, would have earned it on the first. Its
+//! text says what that line did: a search is told that `| head -N` hides the
+//! rest without saying so, and both texts name `text_search`, so a second hint
+//! for the other kind adds nothing the first did not say.
 //!
 //! The slot lives in the session's `SessionState`, beside the other `bash`
 //! state, and is reset when the turn (the run id) changes. A line a `read`
@@ -19,18 +28,28 @@
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use capabilities_core::{is_shell_inspection_command, shell_line_redirects_to_file, ShellScope};
+use capabilities_core::{shell_hint_kind, ShellHintKind};
 
 /// The name of the slot in a session's `SessionState` (the owner is the io
 /// capability's `STATE_OWNER`).
 pub(crate) const SLOT_NAME: &str = "bash-inspection-hint";
 
-/// What the hint says.
-const HINT: &str = "this command only reads files or lists directories, and shell output is \
-                    clamped and unnumbered. Use `read` for a file's full numbered contents or a \
-                    directory listing, `text_search` for every match with file:line, and \
-                    `repo_map` for a project overview. Keep `bash` for builds, tests, and \
-                    scripts.";
+/// What the hint says of a line that only reads or lists.
+const READS_HINT: &str = "this command only reads files or lists directories, and shell output is \
+                          clamped and unnumbered. Use `read` for a file's full numbered contents \
+                          or a directory listing, `text_search` for every match with file:line, \
+                          and `repo_map` for a project overview. Keep `bash` for builds, tests, \
+                          and scripts.";
+
+/// What the hint says of a line that searches.
+const SEARCH_HINT: &str =
+    "this command searches files through the shell. Shell output is clamped, \
+                           a `| head -N` hides the matches past it without saying so, and nothing \
+                           says whether the matches are all of them. Use `text_search` for every \
+                           match with file:line (it says when it stopped at its limit, and skips \
+                           ignored folders such as `target/`), `read` for the lines around a \
+                           match, and `repo_map` for a project overview. Keep `bash` for builds, \
+                           tests, and scripts.";
 
 #[derive(Debug, Default)]
 struct Notes {
@@ -72,12 +91,11 @@ impl ShellHint {
     }
 
     /// The hint for the result of `command` in the turn `run_id`, or `None`.
-    /// It is for a line known to only read (`ShellLineKind::Reads`: not one
-    /// that is `Unknown`, which may change files), the first of the turn, one
-    /// that redirects to no file (a line with a `> out` or a `tee out`,
-    /// scratch folders included, is not said to "only read"), and
-    /// not one that names a file the last `read` of which sent the model to
-    /// the shell (`place` turns a word of the line into the file as a
+    /// It is for a line that only reads (`ShellHintKind::Reads`) or one
+    /// that searches (`ShellHintKind::Search`), the first of the turn; not for a line that redirects to a file (a line with a `> out` or
+    /// a `tee out`, scratch folders included, is not said to "only read"), and
+    /// not for one that names a file the last `read` of which sent the model
+    /// to the shell (`place` turns a word of the line into the file as a
     /// `read` names it). A command that gets none does not use the turn's
     /// one up.
     pub(crate) fn hint_for(
@@ -86,13 +104,9 @@ impl ShellHint {
         command: &str,
         place: impl Fn(&str) -> String,
     ) -> Option<String> {
-        // `Reads` writes no file at all, so where the workspace is does not
-        // decide it.
-        if !is_shell_inspection_command(command, ShellScope::NONE)
-            || shell_line_redirects_to_file(command)
-        {
-            return None;
-        }
+        // Neither kind writes a file or runs the line's other programs on its
+        // own account, so where the workspace is does not decide it.
+        let kind = shell_hint_kind(command)?;
         let mut notes = self.notes(run_id);
         if notes.said {
             return None;
@@ -107,7 +121,13 @@ impl ShellHint {
             return None;
         }
         notes.said = true;
-        Some(HINT.to_string())
+        Some(
+            match kind {
+                ShellHintKind::Reads => READS_HINT,
+                ShellHintKind::Search => SEARCH_HINT,
+            }
+            .to_string(),
+        )
     }
 }
 
@@ -119,9 +139,10 @@ mod tests {
         word.to_string()
     }
 
-    /// The first command that reads gets it, in a turn; the rest do not, and
-    /// a new turn gets it again. A command that does not only read never
-    /// does, and does not use the turn's one up.
+    /// The first command that reads or searches gets it, in a turn; the rest
+    /// do not, and a new turn gets it again. A command that does not only read
+    /// or search never does, and does not use the turn's one up. What it says
+    /// is what the line did.
     #[test]
     fn the_hint_is_said_once_a_turn() {
         let hint = ShellHint::default();
@@ -133,18 +154,37 @@ mod tests {
             "ls > /tmp/x",
             "cat a | tee /tmp/copy",
             "ls && rm x",
-            "find . -name '*.rs' | xargs grep -n TODO",
             "cat f | awk '{print $1}'",
             "ls $(pwd)",
+            "echo \"=== poll ===\"; pgrep -f cargo",
         ] {
             assert_eq!(hint.hint_for("a", line, same), None, "{line}");
         }
-        assert!(hint.hint_for("a", "cat Cargo.toml", same).is_some());
-        assert_eq!(hint.hint_for("a", "ls", same), None);
-        assert_eq!(hint.hint_for("a", "grep -rn x .", same), None);
-        assert!(hint.hint_for("b", "ls", same).is_some());
+        let reads = hint.hint_for("a", "cat Cargo.toml", same).expect("reads");
+        assert!(reads.contains("only reads"), "{reads}");
+        for later in ["ls", "grep -rn x .", "cd /ws\nfind . -name '*.rs'"] {
+            assert_eq!(hint.hint_for("a", later, same), None, "{later}");
+        }
+        // The next turn's first is a search, through a `cd` on its own line and
+        // a banner, which the line's first word used to hide.
+        let search = hint
+            .hint_for(
+                "b",
+                "cd /ws\necho \"=== x ===\"; grep -rn x . | head -30",
+                same,
+            )
+            .expect("a search through a banner");
+        assert!(
+            search.contains("`text_search`") && search.contains("`| head -N`"),
+            "{search}"
+        );
+        assert!(!search.contains("only reads"), "{search}");
         assert_eq!(hint.hint_for("b", "ls", same), None);
-        // Back to the first turn: the notes are the latest turn's alone.
+        // A search that is only part of a line is told too.
+        assert!(hint
+            .hint_for("c", "cargo build && grep -rn TODO src", same)
+            .is_some_and(|said| said.contains("searches files")));
+        // Back to an earlier turn: the notes are the latest turn's alone.
         assert!(hint.hint_for("a", "ls", same).is_some());
     }
 
