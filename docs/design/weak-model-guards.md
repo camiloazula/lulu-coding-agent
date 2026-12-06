@@ -436,6 +436,92 @@ once per call and never more loudly ([sandbox.md](sandbox.md), "A refusal is
 readable"). The guards still deny a `sudo` write in Bypass and ask in the
 other modes.
 
+## Other checkouts of the repository are left out
+
+A folder can hold other checkouts of the repository it is in: linked git
+worktrees, one for each session that works beside this one (`.claude/worktrees`
+and `.lulu/worktrees` are two places tools put them, and nothing here knows
+either name). Each is a second copy of every file, so a model that counted
+Rust files with `find` got 4,220 where the checkout has 1,062: three copies sat
+under `.claude/worktrees`. The rule is that **a tool is aware of the checkout
+it is in and leaves the others out, unless the call names one**, and the way
+to name one is its path: a call rooted inside a worktree walks it, and
+nothing else opts in. No tool has an `include_worktrees` argument
+(`text_search_schema_stays_narrow` pins the arguments), and no folder name is
+written into the code.
+
+What is a checkout is `workspace_fs::nested_worktrees(root)`: the linked
+worktrees of the repository `root` is in that lie strictly below `root`, the
+outermost only, read from the repository's own `worktrees` folder (at most 512
+entries) and each one's back-link, then confirmed by `is_worktree_of`, which
+is what the walker asks. It names what `walk_nofollow` hides, at most 512
+of them (past that the list is a subset, so a count of it is a floor), starts
+no process, and names nothing for another repository, a bare one, a stale or
+forged pointer, or a root that is itself inside a worktree (that worktree is
+the one asked for; the ones below it are named).
+
+- **The in-process tools** (`text_search`, `ast_search`, `repo_map`,
+  `detect_languages`) leave them out through the walker (a one-level listing,
+  `read` of a folder or the `@` list, still names the folder, as it names any). When a search finds nothing (`text_search` and `ast_search`:
+  `count` is 0; `repo_map`: no symbols) and the folder it searched holds
+  checkouts, the result says so, in `worktrees_not_searched` (on the
+  `repo_map` zero reason for that tool): `3 other checkouts of this repository
+  (git worktrees) under the folder searched were not searched: `a`, `b`, `c`.
+  To search one, set `path` to it.` It is computed only for a zero, and the
+  names are the paths the file tools take.
+- **`bash`** cannot be made to leave them out, so a line that went through them
+  says so in `nested_worktrees` of its `data`, each time it does. The programs
+  read are `find`; `grep`, `egrep` and `fgrep` with `-r`, `-R` or
+  `--recursive`; `ls -R`; `tree`; and `du`. `rg` and `fd` are not (they apply
+  the repository's ignore rules, which this does not know). The note names
+  the folder searched, how many checkouts it holds and, up to three, which
+  (`and N more` for the rest, a name never cut, 500 bytes at most), that the
+  output and any count made from it include their copies of the files, and the
+  remedy: for `find` a `-not -path '<root>/<checkout>/*'` for each; for the
+  `grep` family `text_search` or `git grep`; for `ls -R` and `tree`
+  `git ls-files`; for `du` to name the folders to measure. Each ends with how
+  to look at one on purpose: give its folder. The checkout the session itself
+  runs in, and any that holds it, is never named (a session in
+  `<repo>/.lulu/worktrees/<name>` that `cd`s to the main checkout is not told
+  of its own folder), and the same holds for the zero-result hint.
+
+A miss is a missing note, never a false one, so the note is left out when it
+could be wrong: the line holds a construct the shell reader does not model
+(`ShellLine::unmodelled`), moves the shell other than by one leading `cd <dir>
+&&` (or `;`), or names a root that is not plain text (`$HOME`, `*.rs`, `~`).
+The folder of that leading `cd` is where the roots are read from, and the
+shell's own folder when the line began (not where it ended) is where the rest
+start. A checkout is also left out of the note when the line leaves it out:
+`find -maxdepth` or `tree -L` stops above it, `ls` or `tree` without `-a` has a
+hidden folder on the way to it, or another word of the command names a run of
+its folders (after `!`, `./`, `*/`, a trailing `/*` or `/**` and an `option=`
+prefix are taken off, with `*` and `?` read as a glob), which covers `-not
+-path './.claude/*'`, `-prune`, `--exclude-dir=worktrees` and `tree -I
+worktrees`; a `\` is taken out of the word first (`'\.claude'`) and a brace
+list is written out (`--exclude-dir={.git,.claude}`, and one too long to write
+out leaves the note out). A word that only happens to name the same folders (a
+`grep` pattern `worktrees`) leaves the note out too, which is the safe side.
+A later command of the line that takes the search's output may take the
+checkouts out again (`| grep -v worktrees`), so a search followed by anything
+but `wc`, `sort`, `uniq` or `cat` gets no note, and the words of the line's
+other commands are read as exclusions too. A `find` with a test on the path
+this does not model (`-regex`, `-iregex`, `-ipath`, `-iwholename`, `-iname`
+beside a `-prune`, a `-path` that is neither negated nor the test of a
+`-prune`), with no path (an error for BSD's), with `-H`, `-L` or `-P` after
+the path, or with BSD's numeric `-depth <n>`, gets none; nor does `ls -d`. A
+line is read for at most 16 roots, and the repository's list of worktrees is
+read once for all of them (`LinkedWorktrees`).
+
+The workspace block also names them before any command is run
+([system prompt](system-prompt.md)), once a turn.
+
+The pins: `nested_worktrees_*` in `workspace_fs/tests.rs`;
+`tools/worktrees/tests.rs` (each program, each way a line leaves the folders
+out, the note's size and that no name is cut, and what each search tool does
+with a folder of checkouts); `a_search_through_other_checkouts_says_so_each_time`
+in `tools/bash.rs`; the workspace-context tests of the line; and
+`bad_model/nested_worktrees.rs`, which replays the count through the run loop.
+
 ## A shell line has one of three outcomes
 
 A weak model explores and writes through the shell. A test of a line's first

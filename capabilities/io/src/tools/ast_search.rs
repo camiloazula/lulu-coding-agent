@@ -11,6 +11,7 @@ use tool_macro::ToolResult;
 use crate::response::ToolResponse;
 use crate::search::{search, Query, SearchOptions, SearchOutcome};
 use crate::tools::result_paths::ResultPaths;
+use crate::tools::worktrees::not_searched;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -70,6 +71,14 @@ pub struct AstSearchData {
     #[field(description = "Present only when `count == 0` — the structured zero-hit caveat.")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zero_result_reason: Option<AstZeroReason>,
+    #[field(
+        description = "Present only when `count == 0` and the folder searched holds other \
+                       checkouts of this repository (git worktrees), which a search never goes \
+                       into: they were not searched, so the zero says nothing of them. Names \
+                       them; set `path` to one to search it."
+    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktrees_not_searched: Option<String>,
 }
 
 /// Ceiling on the model-chosen `limit`; see `text_search::MAX_HITS`. The
@@ -121,12 +130,16 @@ pub fn run_ast_search(
         ..SearchOptions::default()
     };
     let outcome = search(&query, &root, &opts);
-    format_hits_json(
+    let mut response = format_hits_json(
         &outcome,
         &ResultPaths::new(workspace, &root),
         language_str,
         limit,
-    )
+    );
+    if let Some(data) = response.data.as_mut().filter(|data| data.count == 0) {
+        data.worktrees_not_searched = not_searched(&root, workspace);
+    }
+    response
 }
 
 /// What a search that stopped at `limit` hits says to do next: a larger
@@ -209,6 +222,7 @@ fn format_hits_json(
         language: language.to_string(),
         scanned_root: paths.root().to_string_lossy().into_owned(),
         zero_result_reason,
+        worktrees_not_searched: None,
     };
     if truncated {
         ToolResponse::truncated(summary, data, capped_next(limit))

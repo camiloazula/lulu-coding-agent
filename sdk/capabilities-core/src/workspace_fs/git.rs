@@ -201,6 +201,97 @@ pub(super) fn is_worktree_of(dir: &Path, common: &Path) -> bool {
     )
 }
 
+/// The most of a repository's `worktrees` folder that is read: more entries
+/// than any checkout holds, so a folder of thousands cannot stall a call.
+const MAX_ADMIN_ENTRIES: usize = 512;
+
+/// The linked worktrees a repository lists, read once: the candidates its
+/// `worktrees` folder names (at most [`MAX_ADMIN_ENTRIES`] of them), each as
+/// the folder its back-link gives. A caller that asks about several roots of
+/// one repository (a shell line that names three folders) reads the list once
+/// and filters it for each root ([`Self::below`]); nothing is verified until a
+/// root asks, so a root with none below it costs a prefix test per candidate.
+#[derive(Debug, Clone)]
+pub struct LinkedWorktrees {
+    common: PathBuf,
+    /// Canonical folders, sorted; each still to be checked by
+    /// [`is_worktree_of`].
+    candidates: Vec<PathBuf>,
+}
+
+impl LinkedWorktrees {
+    /// The list of the repository `root` is in, or `None` when a walk there
+    /// hides nothing: no repository, a bare one, or a `worktrees` folder that
+    /// cannot be read.
+    #[must_use]
+    pub fn of(root: &Path) -> Option<Self> {
+        let common = common_git_dir(root)?;
+        let admins = std::fs::read_dir(common.join("worktrees")).ok()?;
+        let mut candidates: Vec<PathBuf> = Vec::new();
+        for admin in admins.take(MAX_ADMIN_ENTRIES).flatten() {
+            let Some(back) = read_regular_nofollow(&admin.path().join("gitdir"), POINTER_BYTES)
+            else {
+                continue;
+            };
+            let Some(back) = back.lines().next().map(str::trim).filter(|b| !b.is_empty()) else {
+                continue;
+            };
+            let Some(dir) = admin.path().join(back).parent().map(fold) else {
+                continue;
+            };
+            if let Ok(dir) = dir.canonicalize() {
+                candidates.push(dir);
+            }
+        }
+        candidates.sort();
+        Some(Self { common, candidates })
+    }
+
+    /// Whether `root` is in the repository this list was read from.
+    #[must_use]
+    pub fn serves(&self, root: &Path) -> bool {
+        common_git_dir(root).is_some_and(|common| common == self.common)
+    }
+
+    /// The linked worktrees strictly below `root` (a canonical folder of this
+    /// repository), the outermost of each, sorted: what a walk rooted there
+    /// hides.
+    #[must_use]
+    pub fn below(&self, root: &Path) -> Vec<PathBuf> {
+        let mut outermost: Vec<PathBuf> = Vec::new();
+        for dir in &self.candidates {
+            if dir != root
+                && dir.starts_with(root)
+                && !outermost.iter().any(|outer| dir.starts_with(outer))
+                && is_worktree_of(dir, &self.common)
+            {
+                outermost.push(dir.clone());
+            }
+        }
+        outermost
+    }
+}
+
+/// The linked worktrees of the repository `root` is in that lie strictly
+/// below `root`, the outermost of each, sorted: the folders a walk rooted at
+/// `root` hides ([`is_worktree_of`]), so a caller that says "this folder holds
+/// other checkouts" names what the walk leaves out. Absolute and canonical.
+///
+/// It reads the repository's `worktrees` folder (at most 512 entries, so with
+/// more than that the answer is a subset of what the walk hides and a count of
+/// it is a floor) and the back-link of each, never the folders below `root`,
+/// and starts no process. A root in a bare repository, in no repository or in
+/// a worktree folder that cannot be read has none; a root inside a worktree
+/// has the worktrees below it, not the folder it is in (the opt-in is by
+/// path).
+#[must_use]
+pub fn nested_worktrees(root: &Path) -> Vec<PathBuf> {
+    let Ok(root) = root.canonicalize() else {
+        return Vec::new();
+    };
+    LinkedWorktrees::of(&root).map_or_else(Vec::new, |list| list.below(&root))
+}
+
 /// What a repository's `config` says in its `[core]` section about having a
 /// working tree.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

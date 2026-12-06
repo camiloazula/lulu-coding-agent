@@ -305,10 +305,57 @@ fn one_line(text: &str) -> String {
     capabilities_core::mark_hostile(text).replace('\n', "\u{FFFD}")
 }
 
+/// The most names the line of other checkouts gives; the rest are counted.
+const CHECKOUTS_NAMED: usize = 3;
+
+/// The most bytes the line of other checkouts takes.
+const CHECKOUTS_LINE_BYTES: usize = 400;
+
+/// The line that tells the model the working directory holds other checkouts
+/// of its repository (linked git worktrees below it), or `None` when it holds
+/// none. They hold a copy of every file of the checkout, and a command that
+/// walks the folder counts them again, so the model is told where they are
+/// (`workspace_fs::nested_worktrees`, what the tools leave out). The names are
+/// written from the working directory and none is ever cut: fewer are named,
+/// down to none, to keep the line within [`CHECKOUTS_LINE_BYTES`].
+pub(crate) async fn other_checkouts_line(workspace_dirs: &[PathBuf]) -> Option<String> {
+    let dir = workspace_dirs.first()?.clone();
+    let found = tokio::task::spawn_blocking(move || {
+        let spelling = capabilities_core::workspace_fs::ToolSpelling::new(&dir);
+        capabilities_core::workspace_fs::nested_worktrees(&dir)
+            .iter()
+            .map(|checkout| one_line(&spelling.of(checkout)))
+            .collect::<Vec<_>>()
+    })
+    .await
+    .ok()?;
+    let total = found.len();
+    let line = |shown: usize| {
+        let more = total - shown;
+        let names = match (shown, more) {
+            (0, _) => format!("{total} folders"),
+            (_, 0) => found[..shown].join(", "),
+            _ => format!("{} and {more} more", found[..shown].join(", ")),
+        };
+        format!(
+            "- Other checkouts inside it: {names} (git worktrees of the same repository, \
+             each a copy of these files)"
+        )
+    };
+    (total > 0).then(|| {
+        (1..=total.min(CHECKOUTS_NAMED))
+            .rev()
+            .map(line)
+            .find(|text| text.len() <= CHECKOUTS_LINE_BYTES)
+            .unwrap_or_else(|| line(0))
+    })
+}
+
 /// Render the context block added to the system prompt: facts about the
 /// workspace (date, the session id when there is one, folder, branch, the main
 /// checkout when the folder is a linked worktree, any other source folder with
-/// its branch, and the name of the project guide), then
+/// its branch, the other checkouts inside the working directory when the caller
+/// gives that line ([`other_checkouts_line`]), and the name of the project guide), then
 /// the project config's `instructions`. The guide's text is never added. The
 /// `instructions` are workspace content, not something the user typed, so they
 /// are framed as such (a cloned repository can say anything, and its say ends
@@ -318,6 +365,7 @@ pub(crate) async fn render_context(
     project: &ProjectContext,
     instructions_bytes: usize,
     session_id: &str,
+    other_checkouts: Option<&str>,
 ) -> String {
     let date = chrono::Local::now().format("%Y-%m-%d").to_string();
     let mut lines = vec![
@@ -362,6 +410,11 @@ pub(crate) async fn render_context(
             "- Git worktree of: {} (a separate checkout of the same repository)",
             one_line(&main.display().to_string())
         ));
+    }
+    // The caller reads this one, since it is fixed for a turn (the checkouts a
+    // command would walk into do not change under a model mid-turn).
+    if let Some(line) = other_checkouts.filter(|line| !line.is_empty()) {
+        lines.push(line.to_string());
     }
     // A project's other sources (`docs/design/projects.md`): the model reaches
     // them by absolute path, so it is told each exists and where it stands.

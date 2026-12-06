@@ -11,6 +11,7 @@ use std::path::Path;
 use crate::response::ToolResponse;
 use crate::search::{text_search, TextSearchOptions, TextSearchOutcome};
 use crate::tools::result_paths::ResultPaths;
+use crate::tools::worktrees::not_searched;
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
 #[schemars(
@@ -101,6 +102,14 @@ pub(crate) struct TextSearchData {
     )]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub literal_pattern_hint: Option<String>,
+    #[field(
+        description = "Present only when `count == 0` and the folder searched holds other \
+                       checkouts of this repository (git worktrees), which a search never goes \
+                       into: they were not searched, so the zero says nothing of them. Names \
+                       them; set `path` to one to search it."
+    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktrees_not_searched: Option<String>,
 }
 
 /// A redirect hint when `pattern`'s first token is a shell command, else `None`.
@@ -205,6 +214,9 @@ pub(crate) fn run_text_search_in(
                 if data.count == 0 && !data.truncated && !opts.regex {
                     data.literal_pattern_hint = literal_pattern_hint(args.pattern);
                 }
+                if data.count == 0 && !data.truncated {
+                    data.worktrees_not_searched = not_searched(&root, workspace);
+                }
             }
             out
         }
@@ -286,6 +298,7 @@ fn format_text_search_hits(
         zero_result_scope,
         shell_command_hint,
         literal_pattern_hint: None,
+        worktrees_not_searched: None,
     };
     if truncated {
         let next = narrow_next(count, total, &outcome.by_file, paths);

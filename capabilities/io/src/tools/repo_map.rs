@@ -13,6 +13,7 @@ use std::path::Path;
 use crate::response::ToolResponse;
 use crate::search::{default_languages, search_all, Language, Query, SearchOptions};
 use crate::tools::result_paths::ResultPaths;
+use crate::tools::worktrees::not_searched;
 
 /// One file's public symbols, as the scan collects them: each name with the
 /// line it is declared on, in line order. `file` is as the engine finds it,
@@ -41,6 +42,14 @@ pub struct RepoMapZeroReason {
         description = "True when the caller supplied at least one authoritative workspace root."
     )]
     pub workspace_roots_supplied: bool,
+    #[field(
+        description = "Present only when the directory scanned holds other checkouts of this \
+                       repository (git worktrees), which a scan never goes into: they were not \
+                       scanned, so the zero says nothing of them. Names them; set `path` to one \
+                       to scan it."
+    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktrees_not_searched: Option<String>,
 }
 
 /// Typed payload for the `repo_map` tool. Replaces the former ad-hoc JSON map
@@ -498,6 +507,7 @@ pub fn run_repo_map(
     let zero_result_reason = (total_symbols == 0).then(|| RepoMapZeroReason {
         scanned_root: root.to_string_lossy().into_owned(),
         workspace_roots_supplied: !workspace.is_empty(),
+        worktrees_not_searched: not_searched(&root, workspace),
     });
 
     // The facts. What to do about a cap is the envelope's `next`; the one case
