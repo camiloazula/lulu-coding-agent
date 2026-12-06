@@ -492,12 +492,12 @@ const NO_PROGRESS_NOTICE_AT: u32 = NO_PROGRESS_LIMIT * 2 / 3;
 /// limit regardless, and this is where it ends.
 const NO_PROGRESS_STOP: u32 = NO_PROGRESS_LIMIT * 2;
 
-/// Whether the call `name(args)` gathers context, for the gathering budget:
+/// Whether the call `name(args)` gathers context, for the no-progress streak:
 /// a read/search-type tool, or a `bash` line that starts with an inspection
 /// program and writes no file outside the scratch folders
 /// ([`capabilities_core::ShellLineKind::gathers`]: `Reads` and `Unknown`) —
 /// the shell route a weak model takes around `read`/`text_search`, which must
-/// count toward the same volume bound. A line that writes a file
+/// count in the same streak. A line that writes a file
 /// (`cat > f << 'EOF'`) gathers nothing. `scope` is where the workspace is:
 /// a file in it is never scratch.
 fn is_gathering_call(

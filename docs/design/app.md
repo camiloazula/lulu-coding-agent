@@ -3917,8 +3917,8 @@ only places and draws them (`views/trace/`).
   `present::UNRECORDED`, as the transcript does (`Plane::notices`). **A nudge**, lulu's own
   message to the model to make it go on (a reply cut at the length limit, a
   call written as text, an action announced and not made, an empty reply,
-  the gathering notice; or the same request sent again after a broken
-  stream), sits on the spine between the request that prompted it and the
+  the gathering notice, the note that earlier reads were left out of a
+  request; or the same request sent again after a broken stream), sits on the spine between the request that prompted it and the
   next, in the SDK's words (`Lulu asked again`, and why: `Announced an
   action, made no call`); its page says why and what lulu sent, as the model
   was sent it. A draft a capability sent back keeps its own node and is not

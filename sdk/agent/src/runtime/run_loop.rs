@@ -570,7 +570,7 @@ where
             }
 
             // Phase 4 — dispatch this turn's tool calls (the two dedup guards,
-            // the work-ledger record, and the gathering budget all live in
+            // the work-ledger record, and the gathering streak all live in
             // [`run_tool_calls`]).
             let batch = self
                 .run_tool_calls(

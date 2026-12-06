@@ -147,11 +147,11 @@ impl ToolIdentity {
     }
 
     /// Whether the call `self(args)` gathers context, for the run loop's
-    /// gathering budget: every [`Self::is_gathering`] tool, plus a `bash`
+    /// no-progress streak: every [`Self::is_gathering`] tool, plus a `bash`
     /// call whose line [`ShellLineKind::gathers`] (it starts with an
     /// inspection program and writes no file outside scratch). A weak model
     /// that explores with `cat`/`grep` instead of `read`/`text_search` must
-    /// meet the same volume bound, or it never meets it at all.
+    /// be counted in the same streak, or its streak never grows.
     #[must_use]
     pub fn is_gathering_call(self, args: &serde_json::Value, scope: ShellScope<'_>) -> bool {
         if self.is_gathering() {
@@ -532,7 +532,7 @@ pub fn tool_label(name: &str, args: &serde_json::Value) -> ToolLabel {
 /// reaching for the shell to *read*, which the structured tools do better:
 /// `read` returns the numbered lines `edit` works from, and `text_search`
 /// every match with `file:line`. One list serves the io capability's
-/// hint and the run loop's gathering budget, so both agree on what "reading
+/// hint and the run loop's gathering streak, so both agree on what "reading
 /// through the shell" means ([`classify_shell_line`]; a line made only of
 /// these and the filters of [`SHELL_FILTER_COMMANDS`] is [`ShellLineKind::Reads`]).
 pub const SHELL_INSPECTION_COMMANDS: &[&str] = &[
@@ -628,7 +628,7 @@ pub enum ShellLineKind {
 }
 
 impl ShellLineKind {
-    /// Whether the line is a gathering call (counts toward the budget).
+    /// Whether the line is a gathering call (counts in the no-progress streak).
     #[must_use]
     pub const fn gathers(self) -> bool {
         matches!(self, Self::Reads | Self::Unknown)

@@ -446,7 +446,7 @@ async fn a_model_that_rereads_a_shed_result_every_time_ends_by_the_refused_strea
 }
 
 /// The same bound for a read-only tool that is no gathering tool, which has no
-/// gathering budget to end it: its re-run too is free once.
+/// no-progress streak to end it: its re-run too is free once.
 #[tokio::test]
 async fn a_read_only_tool_rerun_after_every_shed_is_refused_after_one_free_rerun() {
     use std::sync::atomic::{AtomicU32, Ordering};

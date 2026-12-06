@@ -69,8 +69,8 @@ fn no_progress_notice(made: u32, left: u32) -> String {
 
 /// What the model reads when shedding starts to drop what it read this turn.
 pub(super) const READS_SHED_NOTICE: &str =
-    "What you read earlier no longer fits the context window, so \
-    part of it was left out of this request. Answer with what you have; do not read it all again.";
+    "What you read earlier no longer fits the context window, so part of it was left out of \
+     this request. Answer with what you have, or make your change; do not read it all again.";
 
 /// The value a `tool.call` span records for a payload field
 /// (`tool.arguments` / `tool.result`): `None` unless telemetry payload
@@ -95,8 +95,8 @@ where
     /// `(call_id, result_body)` pairs the loop appends as the tool-results user
     /// message. Owns the two dedup guards (the repeated-call signature guard and
     /// the redundant-result body guard), the work-ledger record, and the
-    /// gathering accounting (the budget). The malformed-args,
-    /// spent-budget, and repeated-call paths emit a synthetic error and skip
+    /// gathering accounting (the no-progress streak). The malformed-args,
+    /// no-progress, and repeated-call paths emit a synthetic error and skip
     /// dispatch; everything else runs through
     /// [`dispatch_tool_call`] under a `tool.call` span parented at `iter_span`.
     ///
@@ -149,11 +149,16 @@ where
         let mut ran = 0usize;
         let mut world_changed = false;
         let mut deferred: Vec<DeferredCall> = Vec::new();
+        // Results shed from a request since the last batch are no longer what
+        // the model has: the turn has not seen what they returned.
+        for signature in memory.take_forgotten() {
+            gathering.forget(&signature);
+        }
 
         for id in tc_order {
             // The guards below key on the tool that runs, not on the name the
             // model borrowed for it: `cat` is a `read`, and must be counted,
-            // repeated and budgeted like one.
+            // repeated and counted in the streak like one.
             let name = self.resolve_tool_name(&tc_starts[id]);
             let args_str = &tc_args[id];
             // Empty/whitespace args are a legitimate no-arg call → `{}`.
@@ -235,7 +240,7 @@ where
             let identity = ToolIdentity::parse(name);
             // The read the retry guard asks for runs whatever the guards
             // below would say of it: the same read as before, a body like
-            // the last, a spent budget. Its lines are what the model lacks.
+            // the last, a stopped gathering. Its lines are what the model lacks.
             // Only a read that can run: one whose arguments do not decode
             // (`read {"path": "a.rs", "start_line": "x"}`) gives the model no
             // lines, and sent every turn it would run to the iteration cap
@@ -250,20 +255,20 @@ where
             // Gathering that brings nothing: after a streak of calls with
             // nothing new, a call known beforehand to bring nothing (lines
             // already returned) is not run, and a streak that reaches the
-            // stop ends gathering until the workspace changes. Not a refusal
-            // for the streak below: the model is not stuck on one call, it
-            // is asking for what it has.
-            let roots =
+            // stop ends gathering until the workspace changes. A call that
+            // goes on past the stop is a refused call for the loop below.
+            let (roots, cwd) =
                 if gathers && matches!(identity, Some(ToolIdentity::Read | ToolIdentity::Bash)) {
-                    self.workspace_roots(deps, iteration_n, total_usage, run_id)
+                    self.workspace_place(deps, iteration_n, total_usage, run_id)
                 } else {
-                    Vec::new()
+                    (Vec::new(), None)
                 };
             if gathers && !awaited && !memory.gate_is_waiting() {
                 let gather = Call {
                     tool: identity,
                     args: &args,
                     roots: &roots,
+                    cwd: cwd.as_deref(),
                 };
                 let made = gathering.streak();
                 let refusal = if gathering.stopped() {
@@ -272,6 +277,13 @@ where
                     gathering.refuses(gather).then(|| no_progress_refusal(made))
                 };
                 if let Some(refusal) = refusal {
+                    // A call past the stop is told gathering is off and
+                    // tools are no longer offered: like a repeat, one the
+                    // model only re-sends ends the turn before the iteration
+                    // cap. A call refused short of the stop is not counted,
+                    // or the third would end the turn before the stop that
+                    // takes the tools away and leaves the model to answer.
+                    refused += usize::from(gathering.stopped());
                     gathering.refused();
                     let err_result = error_result(refusal);
                     self.emit_synthetic_error(
@@ -447,8 +459,9 @@ where
                     tool: identity,
                     args: &args,
                     roots: &roots,
+                    cwd: cwd.as_deref(),
                 };
-                gathering.observe(gather, &result);
+                gathering.observe(&call_sig, gather, &result);
             }
             // What a repeat of this call is told it returned (from the result
             // as the tool gave it, which the guard below may replace).
@@ -566,16 +579,22 @@ where
     }
 
     /// The workspace's roots, which make an absolute path and a relative one
-    /// the same file for the gathering guard.
-    fn workspace_roots(
+    /// the same file for the gathering guard, and the folder the shell's next
+    /// command runs in, where a relative path of a `bash` line starts.
+    fn workspace_place(
         &self,
         deps: &D,
         iteration_n: u32,
         total_usage: &Usage,
         run_id: &str,
-    ) -> Vec<PathBuf> {
+    ) -> (Vec<PathBuf>, Option<PathBuf>) {
         self.hook_ctx(deps, iteration_n, total_usage, run_id)
-            .map(|context| context.workspace_dirs.to_vec())
+            .map(|context| {
+                (
+                    context.workspace_dirs.to_vec(),
+                    capabilities_core::shell_cwd_now(&context),
+                )
+            })
             .unwrap_or_default()
     }
 
@@ -748,6 +767,13 @@ mod tests {
             no_progress_notice(5, 3),
             "Your last 5 read and search calls gave you nothing new; 3 more like them will run. \
              Read something you have not seen yet, or answer with what you have."
+        );
+        // Said to a model that may be mid-change: it is not pushed to answer.
+        assert_eq!(
+            READS_SHED_NOTICE,
+            "What you read earlier no longer fits the context window, so part of it was left \
+             out of this request. Answer with what you have, or make your change; do not read it \
+             all again."
         );
     }
 }

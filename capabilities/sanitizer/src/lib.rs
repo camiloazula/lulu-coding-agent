@@ -121,7 +121,7 @@ fn carries_file_text(name: &str, args: &Value) -> bool {
 
 /// Commands besides [`SHELL_INSPECTION_COMMANDS`] that print file text: a
 /// weak model often reads a range with `sed -n 10,60p f`. Kept here, not in
-/// that list, which also drives the gathering budget.
+/// that list, which also drives the gathering streak.
 ///
 /// [`SHELL_INSPECTION_COMMANDS`]: capabilities_core::SHELL_INSPECTION_COMMANDS
 const FILE_PRINTING_COMMANDS: &[&str] =

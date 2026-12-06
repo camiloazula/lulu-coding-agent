@@ -7,20 +7,26 @@
 //! before. It is keyed by what came back and never by how it was asked, so
 //! varying the arguments of a re-read earns nothing. After
 //! [`NO_PROGRESS_LIMIT`] calls in a row that brought nothing, a call known
-//! beforehand to bring nothing (a `read` of lines already returned) is
-//! refused; at [`NO_PROGRESS_STOP`] the gathering tools are no longer offered.
-//! Progress, and any change of the workspace, start the count over.
+//! beforehand to bring nothing (a `read` of lines already returned, in a file
+//! that has not changed on disk) is refused; at [`NO_PROGRESS_STOP`] the
+//! gathering tools are no longer offered. Progress, and any change of the
+//! workspace, start the count over.
+//!
+//! What the turn has seen is what the model still has: a result shed from a
+//! request is forgotten ([`Gathering::forget`]), so the re-run its stub invites
+//! brings something new.
 //!
 //! What the turn has seen is the run's own, as the repeat guard's counts are.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use capabilities_core::{ShellLine, ToolIdentity};
 use serde_json::Value;
 
-use super::poison::file_path;
+use super::poison::folded;
 use super::{NO_PROGRESS_LIMIT, NO_PROGRESS_NOTICE_AT, NO_PROGRESS_STOP};
 
 /// The fields of a result's `data` that hold what the call found, in the
@@ -38,6 +44,10 @@ const FOUND: [&str; 7] = [
     "results",
 ];
 
+/// A file as the disk had it when a `read` served it: its size and the time
+/// it was last written. A file that has another is not what was read.
+type Stamp = (u64, Option<SystemTime>);
+
 /// A gathering call, as the gathering state reads it.
 #[derive(Clone, Copy)]
 pub(super) struct Call<'a> {
@@ -45,8 +55,79 @@ pub(super) struct Call<'a> {
     pub(super) tool: Option<ToolIdentity>,
     pub(super) args: &'a Value,
     /// The workspace's roots, so an absolute path and a relative one are one
-    /// file.
+    /// file. `read` starts a relative path at the first.
     pub(super) roots: &'a [PathBuf],
+    /// The folder the shell's next command runs in: where a relative path of
+    /// a `bash` line starts. `None` before its first command, when it is the
+    /// first root.
+    pub(super) cwd: Option<&'a Path>,
+}
+
+impl Call<'_> {
+    /// Where a relative path of this call starts: the shell's folder for a
+    /// `bash` line, the first root for a `read`, which resolves against it
+    /// alone.
+    fn base(&self) -> Option<&Path> {
+        let root = self.roots.first().map(PathBuf::as_path);
+        if self.tool == Some(ToolIdentity::Bash) {
+            self.cwd.or(root)
+        } else {
+            root
+        }
+    }
+
+    /// The place the path `spelled` names, `.` and `..` folded.
+    fn place(&self, spelled: &str) -> PathBuf {
+        let path = Path::new(spelled);
+        match self.base() {
+            Some(base) if path.is_relative() => folded(&base.join(path)),
+            _ => folded(path),
+        }
+    }
+
+    /// The key of the file `spelled` names: as the repeat guard keys one
+    /// (`./src/../a.rs` is `a.rs`), a place under the first root is the
+    /// relative path from it, and any other place (the second root's, a
+    /// folder the shell moved to outside it) is its absolute path, so two
+    /// roots' `src/lib.rs` are two files.
+    fn key(&self, spelled: &str) -> String {
+        let place = self.place(spelled);
+        match self
+            .roots
+            .first()
+            .and_then(|root| place.strip_prefix(root).ok())
+        {
+            Some(rest) if rest.as_os_str().is_empty() => ".".to_string(),
+            Some(rest) => rest.to_string_lossy().into_owned(),
+            None => place.to_string_lossy().into_owned(),
+        }
+    }
+
+    /// The file's size and time of writing now, `None` when it has none (a
+    /// missing file, or one this process cannot ask about).
+    fn stamp(&self, spelled: &str) -> Option<Stamp> {
+        let metadata = std::fs::metadata(self.place(spelled)).ok()?;
+        Some((metadata.len(), metadata.modified().ok()))
+    }
+}
+
+/// The `path` a call names, when it names one.
+fn path_arg(args: &Value) -> Option<&str> {
+    let path = args.get("path")?.as_str()?.trim();
+    (!path.is_empty()).then_some(path)
+}
+
+/// What one gathering call took into what the turn has seen, to forget it
+/// when its result is shed.
+#[derive(Debug, Default)]
+struct Taken {
+    /// Some of it was new.
+    new: bool,
+    /// The file a `read` returned lines of, and which lines.
+    file: Option<String>,
+    numbers: Vec<usize>,
+    /// The hashes of the lines of text it returned.
+    hashes: Vec<u64>,
 }
 
 /// Gathering in one run: the streak of calls that brought nothing, and what
@@ -60,6 +141,8 @@ pub(super) struct Gathering {
     /// one notice a streak.
     noticed: bool,
     seen: Seen,
+    /// What each call (by its signature) took into `seen`.
+    taken: HashMap<String, Taken>,
 }
 
 impl Gathering {
@@ -83,13 +166,24 @@ impl Gathering {
     }
 
     /// A gathering call that ran, and what it returned. Progress ends the
-    /// streak.
-    pub(super) fn observe(&mut self, call: Call<'_>, result: &str) {
-        if self.seen.take_in(call, result) {
+    /// streak. `signature` names the call, to forget it by.
+    pub(super) fn observe(&mut self, signature: &str, call: Call<'_>, result: &str) {
+        let taken = self.seen.take_in(call, result);
+        if taken.new {
             self.streak = 0;
             self.noticed = false;
         } else {
             self.streak += 1;
+        }
+        self.taken.insert(signature.to_string(), taken);
+    }
+
+    /// The result of the call `signature` is no longer in the request: the
+    /// model does not have what it returned, so the turn has not seen it, and
+    /// the re-run the stub invites brings something new.
+    pub(super) fn forget(&mut self, signature: &str) {
+        if let Some(taken) = self.taken.remove(signature) {
+            self.seen.forget(&taken);
         }
     }
 
@@ -121,7 +215,8 @@ impl Gathering {
 /// What the turn has had returned.
 #[derive(Debug, Default)]
 struct Seen {
-    /// What each file a `read` returned looked like, by the file's key.
+    /// What each file a `read` returned lines of looked like, by the file's
+    /// key.
     files: HashMap<String, FileSeen>,
     /// A hash of every line of text any gathering call returned (a `read`'s
     /// without its number), so that `cat f` after `read f` has nothing new.
@@ -129,10 +224,12 @@ struct Seen {
 }
 
 /// What `read`s of one file returned: its length and, by line number, a hash
-/// of each line's text.
+/// of each line's text, and how the disk had the file when it was last read.
 #[derive(Debug, Default)]
 struct FileSeen {
     total: usize,
+    bytes: usize,
+    stamp: Option<Stamp>,
     lines: BTreeMap<usize, u64>,
 }
 
@@ -149,24 +246,10 @@ fn hash_of(text: &str) -> u64 {
     hasher.finish()
 }
 
-/// The key of the file a call's `path` names: as the repeat guard keys one
-/// (`./src/../a.rs` is `a.rs`), and an absolute path under a root is the
-/// relative path from it.
-fn file_key(args: &Value, roots: &[PathBuf]) -> Option<String> {
-    let (key, _) = file_path(args)?;
-    let path = Path::new(&key);
-    Some(
-        roots
-            .iter()
-            .find_map(|root| path.strip_prefix(root).ok())
-            .map_or(key.clone(), |rest| rest.to_string_lossy().into_owned()),
-    )
-}
-
-/// The `data` of a `read` result that served lines of a file: not an error, and
-/// not a directory's listing (which has no line numbers: its entries are found
-/// like any text).
-fn file_data(result: &str) -> Option<Value> {
+/// The `data` of a `read` result that served something, and whether that is a
+/// directory's listing (which has no line numbers: its entries are found
+/// like any text). `None` for an error, or what is no envelope.
+fn served(result: &str) -> Option<(Value, bool)> {
     let mut value: Value = serde_json::from_str(result).ok()?;
     let failed = value.get("error").is_some_and(|error| !error.is_null())
         || value.get("code").and_then(Value::as_str) == Some("error");
@@ -174,18 +257,27 @@ fn file_data(result: &str) -> Option<Value> {
         .get("summary")
         .and_then(Value::as_str)
         .is_some_and(|summary| summary.starts_with("DIR "));
-    if failed || is_dir {
+    if failed {
         return None;
     }
-    value.get_mut("data").map(Value::take)
+    value.get_mut("data").map(|data| (data.take(), is_dir))
 }
 
-/// The lines of an excerpt written as `N: text`, by number. A marker in the
-/// excerpt (the elided middle of a large file) is no line.
+/// The lines of an excerpt written as `N: text`, by number. The excerpt of a
+/// range over the size limit keeps its head and tail around a marker
+/// (`…[N chars omitted …]…`): the line before the marker and the one after
+/// it are cut, and what is left of a cut line is no line (the tail of
+/// `107: x` can read `7: x`), so neither is one, nor is the marker.
 fn numbered_lines(excerpt: &str) -> Vec<(usize, &str)> {
-    excerpt
-        .lines()
-        .filter_map(|line| {
+    let lines: Vec<&str> = excerpt.lines().collect();
+    let marker = lines
+        .iter()
+        .position(|line| line.starts_with("…[") && line.contains(" chars omitted"));
+    lines
+        .iter()
+        .enumerate()
+        .filter(|(at, _)| marker.is_none_or(|marker| *at + 1 != marker && *at != marker + 1))
+        .filter_map(|(_, line)| {
             let (number, text) = line.split_once(':')?;
             let number = number.parse::<usize>().ok()?;
             Some((number, text.strip_prefix(' ').unwrap_or(text)))
@@ -255,8 +347,9 @@ fn cat_target(command: &str) -> Option<String> {
 impl Seen {
     /// Whether `call` would return only lines this turn has had returned,
     /// from what its arguments say: a `read` of a range that was returned,
-    /// and `cat` of a file that was returned whole. A call whose result
-    /// cannot be known beforehand is not one.
+    /// and `cat` of a file that was returned whole, in a file the disk still
+    /// has as it was read. A call whose result cannot be known beforehand is
+    /// not one.
     fn would_return_only_seen(&self, call: Call<'_>) -> bool {
         match call.tool {
             Some(ToolIdentity::Read) => self.read_is_seen(call),
@@ -265,21 +358,30 @@ impl Seen {
                 .get("command")
                 .and_then(Value::as_str)
                 .and_then(cat_target)
-                .and_then(|path| file_key(&serde_json::json!({ "path": path }), call.roots))
-                .and_then(|key| self.files.get(&key))
-                .is_some_and(|file| file.has(1, file.total)),
+                .is_some_and(|path| {
+                    self.files.get(&call.key(&path)).is_some_and(|file| {
+                        file.stamp == call.stamp(&path) && file.has(1, file.total)
+                    })
+                }),
             _ => false,
         }
     }
 
     /// Whether every line a `read` would serve was returned: the range
     /// clamped to the file, the whole file without one. A file known to be
-    /// empty, or a range that clamps to nothing, returns nothing.
+    /// empty, or a range that clamps to nothing, returns nothing. A file the
+    /// disk has otherwise than when it was read is not seen: it is read
+    /// again.
     fn read_is_seen(&self, call: Call<'_>) -> bool {
-        let Some(file) = file_key(call.args, call.roots).and_then(|key| self.files.get(&key))
-        else {
+        let Some(path) = path_arg(call.args) else {
             return false;
         };
+        let Some(file) = self.files.get(&call.key(path)) else {
+            return false;
+        };
+        if file.stamp != call.stamp(path) {
+            return false;
+        }
         let line = |name: &str| match call.args.get(name) {
             None | Some(Value::Null) => Some(None),
             Some(value) => value.as_i64().map(Some),
@@ -289,6 +391,7 @@ impl Seen {
             return false;
         };
         let total = file.total;
+        // Only a file that is empty is kept with no lines.
         if total == 0 {
             return true;
         }
@@ -300,50 +403,104 @@ impl Seen {
     }
 
     /// Take what a gathering call returned into what the turn has seen, and
-    /// say whether any of it was new.
-    fn take_in(&mut self, call: Call<'_>, result: &str) -> bool {
+    /// say what of it was new.
+    fn take_in(&mut self, call: Call<'_>, result: &str) -> Taken {
         if call.tool == Some(ToolIdentity::Read) {
-            if let (Some(key), Some(data)) = (file_key(call.args, call.roots), file_data(result)) {
-                return self.take_in_read(key, &data);
+            if let (Some(path), Some((data, is_dir))) = (path_arg(call.args), served(result)) {
+                let key = call.key(path);
+                return if is_dir {
+                    self.take_in_listing(&key, &data)
+                } else {
+                    self.take_in_read(key, call.stamp(path), &data)
+                };
             }
         }
-        let mut new = false;
+        let mut taken = Taken::default();
         for line in found_lines(result) {
-            new |= self.lines.insert(hash_of(&line));
+            let hash = hash_of(&line);
+            taken.new |= self.lines.insert(hash);
+            taken.hashes.push(hash);
         }
-        new
+        taken
     }
 
-    /// What a `read` of the file `key` returned: new when a line it holds was
-    /// not returned before, or no longer says what it did (the file changed,
-    /// and what was seen of it is forgotten).
-    fn take_in_read(&mut self, key: String, data: &Value) -> bool {
+    /// A directory's listing: each entry is a place under the directory, so
+    /// the same layout under another directory (a sibling crate's `src`) is
+    /// new.
+    fn take_in_listing(&mut self, key: &str, data: &Value) -> Taken {
         let excerpt = data.get("excerpt").and_then(Value::as_str).unwrap_or("");
-        let total = data
-            .get("lines")
-            .and_then(Value::as_u64)
-            .and_then(|lines| usize::try_from(lines).ok())
-            .unwrap_or(0);
+        let mut taken = Taken::default();
+        for entry in excerpt.lines().map(str::trim).filter(|e| !e.is_empty()) {
+            let hash = hash_of(&format!("{key}/{entry}"));
+            taken.new |= self.lines.insert(hash);
+            taken.hashes.push(hash);
+        }
+        taken
+    }
+
+    /// What a `read` of the file `key` returned: new when the file was not
+    /// read before or a line it holds was not returned before, or the file
+    /// is no longer what it was (its length, its size on disk, the time it
+    /// was written or the text of a line differ), and what was seen of it is
+    /// forgotten. A read that served no line (a file too large to open at
+    /// all) is kept of nothing, and an empty file is kept as one.
+    fn take_in_read(&mut self, key: String, stamp: Option<Stamp>, data: &Value) -> Taken {
+        let excerpt = data.get("excerpt").and_then(Value::as_str).unwrap_or("");
+        let count = |field: &str| {
+            data.get(field)
+                .and_then(Value::as_u64)
+                .and_then(|n| usize::try_from(n).ok())
+                .unwrap_or(0)
+        };
+        let (total, bytes) = (count("lines"), count("bytes"));
         let returned = numbered_lines(excerpt);
-        let file = self.files.entry(key).or_default();
-        let changed = returned.iter().any(|(number, text)| {
-            file.lines
-                .get(number)
-                .is_some_and(|seen| *seen != hash_of(text))
+        let mut taken = Taken::default();
+        if returned.is_empty() && !(total == 0 && bytes == 0) {
+            return taken;
+        }
+        let Self { files, lines } = self;
+        let prior = files.get(&key);
+        let changed = prior.is_some_and(|file| {
+            file.total != total
+                || file.bytes != bytes
+                || file.stamp != stamp
+                || returned
+                    .iter()
+                    .any(|(n, text)| file.lines.get(n).is_some_and(|seen| *seen != hash_of(text)))
         });
+        taken.new = changed || prior.is_none();
+        let file = files.entry(key.clone()).or_default();
         if changed {
             file.lines.clear();
         }
         file.total = total;
-        let mut new = changed;
+        file.bytes = bytes;
+        file.stamp = stamp;
         for (number, text) in &returned {
-            new |= file.lines.insert(*number, hash_of(text)) != Some(hash_of(text));
+            let hash = hash_of(text);
+            taken.new |= file.lines.insert(*number, hash) != Some(hash);
+            taken.numbers.push(*number);
             let text = text.trim();
             if !text.is_empty() {
-                self.lines.insert(hash_of(text));
+                let hash = hash_of(text);
+                lines.insert(hash);
+                taken.hashes.push(hash);
             }
         }
-        new
+        taken.file = Some(key);
+        taken
+    }
+
+    /// Forget what one call took in.
+    fn forget(&mut self, taken: &Taken) {
+        if let Some(file) = taken.file.as_ref().and_then(|key| self.files.get_mut(key)) {
+            for number in &taken.numbers {
+                file.lines.remove(number);
+            }
+        }
+        for hash in &taken.hashes {
+            self.lines.remove(hash);
+        }
     }
 }
 
@@ -391,11 +548,21 @@ mod tests {
             tool: Some(tool),
             args,
             roots,
+            cwd: None,
         }
     }
 
+    /// The signature the run loop keys a call by.
+    fn signature(args: &Value) -> String {
+        format!("read\0{args}")
+    }
+
     fn observe_read(gathering: &mut Gathering, args: &Value, result: &str) {
-        gathering.observe(call(ToolIdentity::Read, args, &[]), result);
+        gathering.observe(
+            &signature(args),
+            call(ToolIdentity::Read, args, &[]),
+            result,
+        );
     }
 
     fn would_refuse(gathering: &Gathering, args: &Value) -> bool {
@@ -502,8 +669,8 @@ mod tests {
             "data": {"hits": "", "count": 0, "zero_result_scope": "searched `src`"},
         })
         .to_string();
-        gathering.observe(search, &empty);
-        gathering.observe(search, &empty);
+        gathering.observe("search", search, &empty);
+        gathering.observe("search", search, &empty);
         assert_eq!(gathering.streak(), 3);
         gathering.refused();
         assert_eq!(gathering.streak(), 4);
@@ -513,9 +680,9 @@ mod tests {
             "data": {"hits": "src/a.rs:1: zzz", "count": 1},
         })
         .to_string();
-        gathering.observe(search, &found);
+        gathering.observe("search", search, &found);
         assert_eq!(gathering.streak(), 0);
-        gathering.observe(search, &found);
+        gathering.observe("search", search, &found);
         assert_eq!(gathering.streak(), 1, "the same hits again");
     }
 
@@ -532,7 +699,7 @@ mod tests {
         })
         .to_string();
         for _ in 0..NO_PROGRESS_LIMIT {
-            gathering.observe(call(ToolIdentity::Bash, &cat, &[]), &printed);
+            gathering.observe("cat", call(ToolIdentity::Bash, &cat, &[]), &printed);
         }
         assert_eq!(gathering.streak(), NO_PROGRESS_LIMIT);
         let refuses = |command: &str| {
@@ -553,10 +720,18 @@ mod tests {
         let mut gathering = Gathering::default();
         let relative = read("src/a.rs", None, None);
         let result = returned("src/a.rs", (1, 3, 3), &same);
-        gathering.observe(call(ToolIdentity::Read, &relative, &roots), &result);
+        gathering.observe(
+            "relative",
+            call(ToolIdentity::Read, &relative, &roots),
+            &result,
+        );
         let absolute = read("/work/project/src/a.rs", Some(1), Some(3));
         let result = returned("/work/project/src/a.rs", (1, 3, 3), &same);
-        gathering.observe(call(ToolIdentity::Read, &absolute, &roots), &result);
+        gathering.observe(
+            "absolute",
+            call(ToolIdentity::Read, &absolute, &roots),
+            &result,
+        );
         assert_eq!(gathering.streak(), 1);
     }
 
@@ -612,5 +787,326 @@ mod tests {
         gathering.restart();
         assert!(!gathering.stopped());
         assert_eq!(gathering.streak(), 0);
+    }
+
+    /// Like [`returned`], for a file of `bytes` bytes.
+    fn returned_of_size(
+        path: &str,
+        (from, to, total): (usize, usize, usize),
+        bytes: usize,
+    ) -> String {
+        let mut result: Value = serde_json::from_str(&returned(path, (from, to, total), &same))
+            .expect("the fixture is JSON");
+        result["data"]["bytes"] = json!(bytes);
+        result.to_string()
+    }
+
+    fn at_limit(gathering: &mut Gathering) {
+        for _ in 0..NO_PROGRESS_LIMIT {
+            gathering.refused();
+        }
+    }
+
+    /// What a result shed from the request is: forgotten, so the re-run its
+    /// stub invites is progress, and a read of the same lines is no longer
+    /// known to bring nothing. Search lines are forgotten the same way.
+    #[test]
+    fn what_a_shed_result_returned_is_forgotten() {
+        let mut gathering = Gathering::default();
+        let first = read("a.rs", Some(1), Some(10));
+        observe_read(
+            &mut gathering,
+            &first,
+            &returned("a.rs", (1, 10, 10), &same),
+        );
+        let search = json!({"pattern": "zzz"});
+        let search_call = call(ToolIdentity::TextSearch, &search, &[]);
+        let found = json!({
+            "code": "ok", "summary": "1 hit(s)",
+            "data": {"hits": "src/a.rs:1: zzz", "count": 1},
+        })
+        .to_string();
+        gathering.observe("search", search_call, &found);
+        for n in 0..NO_PROGRESS_LIMIT {
+            let again = read("a.rs", None, Some(10 + n));
+            observe_read(
+                &mut gathering,
+                &again,
+                &returned("a.rs", (1, 10, 10), &same),
+            );
+        }
+        assert!(would_refuse(&gathering, &first));
+        gathering.forget(&signature(&first));
+        assert!(!would_refuse(&gathering, &first), "its lines were left out");
+        observe_read(
+            &mut gathering,
+            &first,
+            &returned("a.rs", (1, 10, 10), &same),
+        );
+        assert_eq!(gathering.streak(), 0, "the re-run is new");
+        at_limit(&mut gathering);
+        assert!(would_refuse(&gathering, &first), "and is had again");
+        gathering.restart();
+        gathering.observe("search", search_call, &found);
+        assert_eq!(gathering.streak(), 0);
+
+        gathering.observe("search", search_call, &found);
+        assert_eq!(gathering.streak(), 1, "the same hits");
+        gathering.forget("search");
+        gathering.observe("search", search_call, &found);
+        assert_eq!(gathering.streak(), 0, "the shed hits again");
+        gathering.forget("never-made");
+    }
+
+    /// The excerpt of a range over the size limit keeps its head and tail
+    /// around a marker: the line either side of the marker is cut and is no
+    /// line, and `107: x` cut to `7: x` is not line 7.
+    #[test]
+    fn the_lines_a_cut_excerpt_is_cut_at_are_no_lines() {
+        let excerpt = "1: a\n2: b\n3: half a li\n…[9 chars omitted — hint]…\n7: x\n108: y\n109: z";
+        assert_eq!(
+            numbered_lines(excerpt),
+            vec![(1, "a"), (2, "b"), (108, "y"), (109, "z")]
+        );
+        let whole = "1: a\n2: b\n3: c";
+        assert_eq!(numbered_lines(whole).len(), 3, "no marker, no cut");
+    }
+
+    /// A range that was cut for size and the same file read in part are one
+    /// file: alternating them is a streak, and does not read as the file
+    /// changing at every call.
+    #[test]
+    fn a_range_cut_for_size_and_a_smaller_one_are_the_same_file() {
+        let cut = {
+            let mut lines: Vec<String> = (1..=112).map(|n| format!("{n}: line {n}")).collect();
+            lines.push("113: line".into());
+            lines.push("…[4000 chars omitted — hint]…".into());
+            lines.push("7: line 247".into());
+            lines.extend((248..=250).map(|n| format!("{n}: line {n}")));
+            json!({
+                "code": "ok", "summary": "FILE f.rs (lines 1-250 of 250; excerpt capped)",
+                "data": {
+                    "path": "f.rs", "lines": 250, "bytes": 9000,
+                    "excerpt": lines.join("\n"), "excerpt_range": [1, 250],
+                },
+            })
+            .to_string()
+        };
+        let part = {
+            let mut result: Value =
+                serde_json::from_str(&returned("f.rs", (1, 120, 250), &same)).expect("JSON");
+            result["data"]["bytes"] = json!(9000);
+            result.to_string()
+        };
+        let mut gathering = Gathering::default();
+        let big = read("f.rs", Some(1), Some(250));
+        let small = read("f.rs", Some(1), Some(120));
+        observe_read(&mut gathering, &big, &cut);
+        for _ in 0..NO_PROGRESS_LIMIT {
+            observe_read(&mut gathering, &small, &part);
+            observe_read(&mut gathering, &big, &cut);
+        }
+        assert!(
+            gathering.streak() >= NO_PROGRESS_LIMIT,
+            "{}",
+            gathering.streak()
+        );
+        assert!(would_refuse(&gathering, &small));
+        assert!(
+            !would_refuse(&gathering, &big),
+            "its middle was never returned"
+        );
+    }
+
+    /// A file whose length or size changed is not what was read: what was
+    /// seen of it is forgotten, though no line returned says it changed.
+    #[test]
+    fn a_file_that_grew_is_new_though_no_line_returned_differs() {
+        let mut gathering = Gathering::default();
+        let head = read("a.rs", Some(1), Some(3));
+        observe_read(
+            &mut gathering,
+            &head,
+            &returned_of_size("a.rs", (1, 3, 10), 100),
+        );
+        let tail = read("a.rs", Some(4), Some(5));
+        observe_read(
+            &mut gathering,
+            &tail,
+            &returned_of_size("a.rs", (4, 5, 10), 101),
+        );
+        at_limit(&mut gathering);
+        assert!(!would_refuse(&gathering, &head), "lines 1-3 were forgotten");
+        assert!(would_refuse(&gathering, &tail));
+    }
+
+    /// A read that served no line (a file too large to open without a range)
+    /// is kept of nothing: the ranges that follow are read, not refused. A
+    /// file that is empty is kept as one.
+    #[test]
+    fn a_file_too_large_to_open_is_not_a_file_seen() {
+        let mut gathering = Gathering::default();
+        at_limit(&mut gathering);
+        let unranged = read("big.log", None, None);
+        let too_large = json!({
+            "code": "truncated", "summary": "large file (900000 bytes); pass start_line/end_line",
+            "data": {
+                "path": "big.log", "lines": 0, "bytes": 900_000,
+                "excerpt": "", "excerpt_range": [0, 0],
+            },
+            "next": "Nothing was read.",
+        })
+        .to_string();
+        observe_read(&mut gathering, &unranged, &too_large);
+        at_limit(&mut gathering);
+        assert!(!would_refuse(
+            &gathering,
+            &read("big.log", Some(1), Some(250))
+        ));
+        assert!(!would_refuse(&gathering, &unranged));
+
+        let empty = json!({
+            "code": "ok", "summary": "FILE e.txt (lines 1-0 of 0)",
+            "data": {
+                "path": "e.txt", "lines": 0, "bytes": 0,
+                "excerpt": "", "excerpt_range": [1, 0],
+            },
+        })
+        .to_string();
+        observe_read(&mut gathering, &read("e.txt", None, None), &empty);
+        at_limit(&mut gathering);
+        assert!(would_refuse(&gathering, &read("e.txt", None, None)));
+    }
+
+    /// `read` starts a relative path at the first root alone: the same
+    /// relative path in two roots is two files, and the second's is its
+    /// absolute path.
+    #[test]
+    fn two_roots_files_of_one_relative_path_are_two_files() {
+        let roots = vec![PathBuf::from("/work/a"), PathBuf::from("/work/b")];
+        let mut gathering = Gathering::default();
+        let first = read("src/lib.rs", None, None);
+        let result = returned("src/lib.rs", (1, 3, 3), &same);
+        gathering.observe("first", call(ToolIdentity::Read, &first, &roots), &result);
+        let under_first = read("/work/a/src/lib.rs", None, None);
+        gathering.observe(
+            "again",
+            call(ToolIdentity::Read, &under_first, &roots),
+            &result,
+        );
+        assert_eq!(gathering.streak(), 1, "the first root's, either way");
+        let second = read("/work/b/src/lib.rs", None, None);
+        gathering.observe("second", call(ToolIdentity::Read, &second, &roots), &result);
+        assert_eq!(gathering.streak(), 0, "the second root's is another file");
+    }
+
+    fn listing(path: &str, entries: &[&str]) -> String {
+        json!({
+            "code": "ok",
+            "summary": format!("DIR {path} ({} entries)", entries.len()),
+            "data": {
+                "path": path, "lines": entries.len(), "bytes": 0,
+                "excerpt": entries.join("\n"), "excerpt_range": [1, entries.len()],
+            },
+        })
+        .to_string()
+    }
+
+    /// A directory's listing is its entries under it: sibling directories of
+    /// one layout are each something new, and the same one again is not. A
+    /// listing is no file read (it has no lines to be seen).
+    #[test]
+    fn a_listing_is_new_for_each_directory_it_lists() {
+        let mut gathering = Gathering::default();
+        for n in 0..17 {
+            let path = format!("crates/c{n}");
+            let args = read(&path, None, None);
+            observe_read(
+                &mut gathering,
+                &args,
+                &listing(&path, &["Cargo.toml", "src"]),
+            );
+            assert_eq!(gathering.streak(), 0, "{path}");
+        }
+        let again = read("crates/c3", None, None);
+        observe_read(
+            &mut gathering,
+            &again,
+            &listing("crates/c3", &["Cargo.toml", "src"]),
+        );
+        assert_eq!(gathering.streak(), 1);
+        at_limit(&mut gathering);
+        assert!(
+            !would_refuse(&gathering, &again),
+            "a listing is not known beforehand"
+        );
+    }
+
+    /// A `cat` starts where the shell is: in the folder the shell moved to it
+    /// is another file than the first root's of that name.
+    #[test]
+    fn cat_is_a_file_of_the_folder_the_shell_is_in() {
+        let roots = vec![PathBuf::from("/work")];
+        let mut gathering = Gathering::default();
+        let whole = read("a.rs", None, None);
+        let result = returned("a.rs", (1, 3, 3), &same);
+        gathering.observe("read", call(ToolIdentity::Read, &whole, &roots), &result);
+        at_limit(&mut gathering);
+        let refuses = |command: &str, cwd: Option<&str>| {
+            let args = json!({ "command": command });
+            let cwd = cwd.map(Path::new);
+            gathering.refuses(Call {
+                tool: Some(ToolIdentity::Bash),
+                args: &args,
+                roots: &roots,
+                cwd,
+            })
+        };
+        assert!(refuses("cat a.rs", None), "the shell is in the root");
+        assert!(refuses("cat a.rs", Some("/work")));
+        assert!(!refuses("cat a.rs", Some("/work/sub")), "sub/a.rs");
+        assert!(refuses("cat ../a.rs", Some("/work/sub")), "a.rs again");
+        assert!(refuses("cat /work/a.rs", Some("/work/sub")));
+    }
+
+    /// A file the disk has otherwise than when it was read is read again, not
+    /// refused: its size or its time of writing changed, or it is gone.
+    #[test]
+    fn a_file_changed_on_disk_is_never_refused() {
+        let dir = tempfile::TempDir::new().expect("a temp dir");
+        let roots = vec![dir.path().to_path_buf()];
+        let file = dir.path().join("a.rs");
+        std::fs::write(&file, "line 1\nline 2\nline 3\n").expect("write");
+        let mut gathering = Gathering::default();
+        let whole = read("a.rs", None, None);
+        let result = returned("a.rs", (1, 3, 3), &same);
+        gathering.observe("read", call(ToolIdentity::Read, &whole, &roots), &result);
+        at_limit(&mut gathering);
+        let cat = json!({"command": "cat a.rs"});
+        let refuses = |gathering: &Gathering| {
+            (
+                gathering.refuses(call(ToolIdentity::Read, &whole, &roots)),
+                gathering.refuses(call(ToolIdentity::Bash, &cat, &roots)),
+            )
+        };
+        assert_eq!(refuses(&gathering), (true, true), "as it was read");
+
+        // The same size, written later.
+        let handle = std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .expect("open");
+        handle
+            .set_modified(SystemTime::now() + std::time::Duration::from_secs(60))
+            .expect("set the time");
+        assert_eq!(refuses(&gathering), (false, false), "written since");
+
+        gathering.observe("read", call(ToolIdentity::Read, &whole, &roots), &result);
+        at_limit(&mut gathering);
+        assert_eq!(refuses(&gathering), (true, true), "read as it is now");
+        std::fs::write(&file, "line 1\nline 2\nline 3\nline 4\n").expect("write");
+        assert_eq!(refuses(&gathering), (false, false), "longer");
+        std::fs::remove_file(&file).expect("remove");
+        assert_eq!(refuses(&gathering), (false, false), "gone");
     }
 }

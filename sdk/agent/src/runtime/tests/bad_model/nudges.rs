@@ -173,7 +173,7 @@ async fn a_stream_broken_during_a_call_says_resent_with_the_call() {
 #[tokio::test]
 async fn the_gathering_notice_is_said_once() {
     let (dir, ctx) = seen_workspace(&[]);
-    let mut turns = stuck_turns("read", 3 * NO_PROGRESS_LIMIT as usize);
+    let mut turns = stuck_turns("read", NO_PROGRESS_STOP as usize + 2);
     turns.push(text_turn("Here is what I found."));
     let (tx, rx) = mpsc::channel(4096);
     runner(ScriptedModel::new(turns), &dir)

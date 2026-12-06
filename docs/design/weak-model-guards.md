@@ -439,20 +439,38 @@ the arguments of a re-read earns nothing:
 
 | Call | Progress | No progress |
 |---|---|---|
-| `read` of a file | a line not returned this turn, or one whose text is not what it was (the file changed since: what was seen of it is forgotten) | every line it returned was returned before, whatever `start_line` and `end_line` asked; a file that is not there; an empty file |
-| a search, `repo_map`, a web call, a listing | a line of what it found not seen in this turn's results | every line seen already; no result at all (the scope searched and the counts are no finding); a failure |
+| `read` of a file | the first look at it; a line not returned this turn; or a file that is not what it was (its length, its size on disk, its time of writing or the text of a line differ: what was seen of it is forgotten) | every line it returned was returned before, whatever `start_line` and `end_line` asked; a file that is not there; a file too large to open without a range (no line was served) |
+| `read` of a directory | an entry not listed before *under that directory*: the same layout under a sibling (`crates/a/src`, `crates/b/src`) is new for each | every entry listed already |
+| a search, `repo_map`, a web call | a line of what it found not seen in this turn's results | every line seen already; no result at all (the scope searched and the counts are no finding); a failure |
 | a `bash` line that only reads (`Reads`, `Unknown`) | a line of its output not seen | every line seen (`cat f` after `read f`); no output; a non-zero exit |
 
 A file is keyed by its path as the repeat guard keys one (`./src/../a.rs` is
-`a.rs`) and an absolute path under a workspace root is the relative path from
-it. Each line a `read` returned is kept by its number and a hash of its text
-(the same hasher `CallMemory` uses; the `content_sha256` of the provenance is
-for saved outputs and is not read here), so a read of the head and tail of a
-large file has seen those lines and no others, and a range clamped for size
-has seen the lines it showed. A call a gate denied, and one that could not
-decode, gathered nothing and are no part of a streak. A `write` or `edit` that
-lands, and any other change of the workspace (below), forgets all of it:
-every file is new again.
+`a.rs`), starting a relative path where the tool does: `read` at the *first*
+workspace root alone, a `bash` line at the folder the shell is in (`cat a.rs`
+after a `cd sub` is `sub/a.rs`). A place under the first root is the relative
+path from it; any other place, the second root's file included, is its
+absolute path, so two roots' `src/lib.rs` are two files. Each line a `read`
+returned is kept by its number and a hash of its text (the same hasher
+`CallMemory` uses; the `content_sha256` of the provenance is for saved
+outputs and is not read here), so a read of the head and tail of a large file
+has seen those lines and no others. The excerpt of a range over the size
+limit keeps its head and tail around a `…[N chars omitted …]…` marker: the
+line before the marker and the one after it are cut, and are no line (the
+tail of `107: x` can read `7: x`), so a cut read and a smaller read of the
+same file are one file, and it is the length, size and time of writing the
+read reports, not a half line, that say it changed. A read that served no
+line (too large to open) is kept of nothing: the ranges the model is told to
+ask for next run. An empty file is kept as one, whole.
+
+A result is what the model *has*. When one of the run's own results is shed
+from a request for the first time (`ShedKind::First`, `CallMemory::on_shed`),
+what that call took in is forgotten (`Gathering::forget`: the file's lines it
+served, its search lines), so the re-run the stub invites is progress and is
+not refused. A result shed again is not forgotten, as for the repeat guard.
+
+A call a gate denied, and one that could not decode, gathered nothing and are
+no part of a streak. A `write` or `edit` that lands, and any other change of
+the workspace (below), forgets all of it: every file is new again.
 
 **The limit.** After `NO_PROGRESS_LIMIT` (8) no-progress gathering calls in a
 row, a call known to bring nothing *before it runs* is refused, with `you
@@ -460,11 +478,17 @@ already have this, so it was not run: your last {made} read and search calls
 found nothing new. Read something you have not seen yet, or answer with what
 you have.` Known beforehand is what the arguments say: a `read` of a file
 whose every line the turn has had returned (the file's length comes from the
-earlier read), and a `bash` line that is only `cat PATH` of such a file. A
-call whose result cannot be known (a search, a path never read, a file that
-is not there, an empty search) is not refused: it runs and counts as it
-turns out. The refusal is not a repeat, so it does not count toward the
-refused-call streak.
+earlier read), and a `bash` line that is only `cat PATH` of such a file. Both
+only while the file on disk is what was read: its size and time of writing
+are recorded when the read runs and asked again before a call is refused, so
+a file changed on disk (by a build, an editor, a shell line that is not a
+change here) is never refused, nor one that is gone. A call whose result
+cannot be known (a search, a listing, a path never read, a file that is not
+there, an empty search) is not refused: it runs and counts as it turns out.
+A refusal short of the stop is not a repeat, so it does not count toward the
+refused-call streak (`REFUSED_CALL_STREAK_LIMIT`): the third would end the
+turn before the stop that takes the tools away and leaves the model to
+answer.
 
 Any progress resets the streak, and so does a change of the workspace. A
 refused call is in the streak, so a model that goes on sending them reaches
@@ -480,7 +504,10 @@ reaches `NO_PROGRESS_STOP` (twice the limit, 16) anyway, which misses and empty
 searches can do since they cannot be told beforehand, requests stop offering
 the gathering tools and every gathering call is refused until the workspace
 changes: `read and search calls are off for now: your last {made} found nothing
-new. Answer with what you have, or make a change.`
+new. Answer with what you have, or make a change.` A call that goes on past
+the stop is a refused call for the refused-call streak, so a model that keeps
+sending them ends the run (`RepeatLoop`) at the third, before the iteration
+cap.
 
 A call that runs past the limit while a gate's refusal waits, and the `read`
 the retry guard waits for, run anyway, and count by what they return.
@@ -498,9 +525,12 @@ that. When shedding starts to drop what the model read this turn (the first
 result of one of the run's own gathering calls a request goes without,
 `CallMemory::on_shed`), the model is told once, after the batch that follows:
 `What you read earlier no longer fits the context window, so part of it was
-left out of this request. Answer with what you have; do not read it all
-again.` (`NudgeKind::ReadsShed`.) A change forgets the calls before it, so
-only what was dropped since the last change is known.
+left out of this request. Answer with what you have, or make your change; do
+not read it all again.` (`NudgeKind::ReadsShed`.) "Or make your change" because
+a turn that is implementing must not be pushed into an answer. It is said of
+gathering results only (a shed `write` or `bash` result is no reading), and
+once a run. A change forgets the calls before it, so only what was dropped
+since the last change is known.
 
 ## Lists of tools name what can be called now
 

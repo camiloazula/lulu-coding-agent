@@ -820,7 +820,8 @@ fn offers_read(request: &CompletionRequest) -> bool {
 #[tokio::test]
 async fn rereading_the_same_lines_ends_in_an_answer() {
     let (dir, ctx) = seen_workspace(&[]);
-    let rereads = 3 * NO_PROGRESS_LIMIT as usize;
+    // Two calls past the stop: a third would end the run (below).
+    let rereads = NO_PROGRESS_STOP as usize + 2;
     let mut turns = stuck_turns("read", rereads);
     turns.push(text_turn("Here is what I found."));
     let model = ScriptedModel::new(turns);
@@ -883,6 +884,34 @@ async fn rereading_the_same_lines_ends_in_an_answer() {
             .any(|m| m.text_content().contains("Stop gathering"))),
         "the old nudge at eight calls is gone"
     );
+}
+
+/// A model that goes on reading after the stop, told three times that
+/// reading is off, ends the run there, with the error of a model that
+/// re-sends what was refused, and not at the iteration cap.
+#[tokio::test]
+async fn a_model_that_goes_on_reading_after_the_stop_ends_the_run() {
+    let (dir, ctx) = seen_workspace(&[]);
+    let stop = NO_PROGRESS_STOP as usize;
+    let refused = REFUSED_CALL_STREAK_LIMIT as usize;
+    // Far more than the run takes before it ends.
+    let model = ScriptedModel::new(stuck_turns("read", stop + 3 * refused));
+    let requests = model.requests.clone();
+
+    let Err(error) = runner(model, &dir)
+        .run(ctx, "summarise the file", &[])
+        .await
+    else {
+        panic!("the run ends in an error");
+    };
+
+    assert!(
+        matches!(error, AgentError::RepeatLoop { streak } if streak as usize == refused),
+        "{error:?}"
+    );
+    // The first look, the rereads that ran or were refused short of the stop,
+    // and the calls past the stop up to the last that was counted.
+    assert_eq!(requests.lock().unwrap().len(), 1 + stop + refused);
 }
 
 /// A write starts the streak over: after it every file is new again, so a
@@ -2773,6 +2802,95 @@ async fn the_model_is_told_once_when_shedding_drops_this_turns_reads() {
     assert_eq!(told(&requests[1]), 0, "nothing was shed before the cut");
     assert_eq!(told(&requests[2]), 1, "said with the results of the batch");
     assert_eq!(told(requests.last().expect("a request")), 1, "once");
+}
+
+/// What the model no longer has the turn has not seen: after its reads are
+/// shed from the request, the reads the stubs invite run, where the same
+/// reads were refused when it still had them.
+#[tokio::test]
+async fn reads_shed_from_the_request_are_run_again_past_the_limit() {
+    let limit = NO_PROGRESS_LIMIT as usize;
+    // The first look and `limit` rereads leave the streak at the limit, and
+    // one more reread follows.
+    let script = || {
+        let mut turns = stuck_turns("read", limit + 1);
+        turns.push(text_turn("Here is what I found."));
+        turns
+    };
+    let last_read = |results: &[String]| results[limit + 1].clone();
+
+    // The model has them all the while: the last reread is refused.
+    let (dir, ctx) = seen_workspace(&[]);
+    let result = runner(ScriptedModel::new(script()), &dir)
+        .run(ctx, "summarise the file", &[])
+        .await
+        .expect("the run ends");
+    let kept = last_read(&tool_results(&result.new_messages));
+    assert!(kept.contains(&no_progress_refusal(limit)), "{kept}");
+
+    // The server reads less than was sent just before it, and the results
+    // are shed: the last reread runs.
+    let (dir, ctx) = seen_workspace(&[]);
+    let model = ScriptedModel::new(script()).reporting(&[
+        (0, 1.0),
+        (NO_PROGRESS_LIMIT, 0.3),
+        (NO_PROGRESS_LIMIT + 1, 0.3),
+    ]);
+    let requests = model.requests.clone();
+    let result = runner(model, &dir)
+        .run(ctx, "summarise the file", &[])
+        .await
+        .expect("the run ends");
+    assert!(
+        stubbed(&requests.lock().unwrap()[limit + 1]),
+        "the results were shed"
+    );
+    let shed = last_read(&tool_results(&result.new_messages));
+    assert!(shed.contains("line-"), "it ran: {shed}");
+    assert!(!shed.contains("you already have this"), "{shed}");
+}
+
+/// Directories of one layout are each something new: listing every sibling
+/// crate of a workspace is never refused, nor stopped.
+#[tokio::test]
+async fn listing_sibling_directories_of_one_layout_is_never_refused() {
+    let (dir, ctx) = workspace(&[]);
+    let crates = 2 * NO_PROGRESS_STOP as usize + 1;
+    for n in 0..crates {
+        let krate = dir.path().join(format!("crates/c{n}"));
+        std::fs::create_dir_all(krate.join("src")).expect("make the crate");
+        std::fs::write(krate.join("Cargo.toml"), "[package]\n").expect("write");
+        std::fs::write(krate.join("src/lib.rs"), "\n").expect("write");
+    }
+    let mut turns: Vec<_> = (0..crates)
+        .map(|n| {
+            call_turn(
+                &format!("d{n}"),
+                "read",
+                &read_args(&format!("crates/c{n}")),
+            )
+        })
+        .collect();
+    turns.push(text_turn("They are alike."));
+    let model = ScriptedModel::new(turns);
+    let requests = model.requests.clone();
+
+    let result = runner(model, &dir)
+        .run(ctx, "compare the crates", &[])
+        .await
+        .expect("the run ends");
+
+    assert_eq!(result.end, RunEnd::Output("They are alike.".into()));
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), crates);
+    assert!(
+        results.iter().all(|body| body.contains("Cargo.toml")),
+        "every listing ran: {:?}",
+        results.iter().find(|body| !body.contains("Cargo.toml"))
+    );
+    let requests = requests.lock().unwrap();
+    assert!(requests.iter().all(offers_read));
+    assert!(requests.iter().all(|r| notices_in(r) == 0));
 }
 
 /// A reply that turns into a flood of newlines is stopped as a loop, and the
