@@ -103,6 +103,23 @@ impl ShellLine {
         }
     }
 
+    /// Each command as its program and its arguments, the `NAME=value`
+    /// assignments before the program (`LANG=C sort`) left out. A command that
+    /// is only assignments has no program and is left out.
+    #[must_use]
+    pub fn programs(&self) -> Vec<(&str, Vec<&str>)> {
+        self.commands
+            .iter()
+            .filter_map(|words| {
+                let mut words = words
+                    .iter()
+                    .map(String::as_str)
+                    .skip_while(|word| is_assignment(word));
+                words.next().map(|program| (program, words.collect()))
+            })
+            .collect()
+    }
+
     /// The line sends output to a file that is not a device (scratch folders
     /// included): a redirect, or a `tee` that names one.
     #[must_use]
@@ -272,7 +289,7 @@ const WRAPPERS: [&str; 8] = [
 ];
 
 /// `NAME=value`, which a shell runs the command with and is not the program.
-pub(crate) fn is_assignment(word: &str) -> bool {
+fn is_assignment(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
         !name.is_empty()
             && !name.starts_with(|c: char| c.is_ascii_digit())
@@ -664,6 +681,19 @@ mod tests {
     /// [`super::shell_line_writes_file`] with no workspace known.
     fn shell_line_writes_file(line: &str) -> bool {
         super::shell_line_writes_file(line, ShellScope::NONE)
+    }
+
+    #[test]
+    fn programs_are_the_commands_without_their_assignments() {
+        let line = ShellLine::parse("cd src && LANG=C grep -rn x . | sort; A=1");
+        assert_eq!(
+            line.programs(),
+            vec![
+                ("cd", vec!["src"]),
+                ("grep", vec!["-rn", "x", "."]),
+                ("sort", vec![]),
+            ]
+        );
     }
 
     #[test]

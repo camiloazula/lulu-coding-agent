@@ -9,7 +9,7 @@ use std::borrow::Cow;
 
 use model::{ToolDisplay, ToolLabel, ToolTarget};
 
-use crate::shell_line::{is_assignment, ShellLine, ShellScope};
+use crate::shell_line::{ShellLine, ShellScope};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ToolIdentity {
@@ -660,19 +660,7 @@ pub fn is_shell_inspection_command(command: &str, scope: ShellScope<'_>) -> bool
 /// Whether every command of `line` is an inspection program (the first, after a
 /// leading `cd <dir>`) or a pure filter, with no writing form.
 fn every_command_reads(line: &ShellLine) -> bool {
-    // Each command as its program and arguments, the assignments before the
-    // program (`LANG=C sort`) left out.
-    let parsed: Vec<(&str, Vec<&str>)> = line
-        .commands
-        .iter()
-        .filter_map(|words| {
-            let mut words = words
-                .iter()
-                .map(String::as_str)
-                .skip_while(|word| is_assignment(word));
-            words.next().map(|program| (program, words.collect()))
-        })
-        .collect();
+    let parsed = line.programs();
     // A leading `cd <dir>` aside.
     let rest = match parsed.split_first() {
         Some((("cd", _), rest)) => rest,

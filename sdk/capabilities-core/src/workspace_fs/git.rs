@@ -201,6 +201,61 @@ pub(super) fn is_worktree_of(dir: &Path, common: &Path) -> bool {
     )
 }
 
+/// The most of a repository's `worktrees` folder that is read: more entries
+/// than any checkout holds, so a folder of thousands cannot stall a call.
+const MAX_ADMIN_ENTRIES: usize = 512;
+
+/// The linked worktrees of the repository `root` is in that lie strictly
+/// below `root`, the outermost of each, sorted: exactly the folders a walk
+/// rooted at `root` hides ([`is_worktree_of`]), so a caller that says "this
+/// folder holds other checkouts" names what the walk leaves out. Absolute and
+/// canonical.
+///
+/// It reads the repository's `worktrees` folder (at most 512 entries) and the
+/// back-link of each, never the folders below `root`, and starts no process.
+/// A root in a bare repository, in no repository or in a worktree folder that
+/// cannot be read has none; a root inside a worktree has the worktrees below
+/// it, not the folder it is in (the opt-in is by path).
+#[must_use]
+pub fn nested_worktrees(root: &Path) -> Vec<PathBuf> {
+    let Ok(root) = root.canonicalize() else {
+        return Vec::new();
+    };
+    let Some(common) = common_git_dir(&root) else {
+        return Vec::new();
+    };
+    let Ok(admins) = std::fs::read_dir(common.join("worktrees")) else {
+        return Vec::new();
+    };
+    let mut found: Vec<PathBuf> = Vec::new();
+    for admin in admins.take(MAX_ADMIN_ENTRIES).flatten() {
+        let Some(back) = read_regular_nofollow(&admin.path().join("gitdir"), POINTER_BYTES) else {
+            continue;
+        };
+        let Some(back) = back.lines().next().map(str::trim).filter(|b| !b.is_empty()) else {
+            continue;
+        };
+        let Some(dir) = admin.path().join(back).parent().map(fold) else {
+            continue;
+        };
+        let Ok(dir) = dir.canonicalize() else {
+            continue;
+        };
+        if dir != root && dir.starts_with(&root) && is_worktree_of(&dir, &common) {
+            found.push(dir);
+        }
+    }
+    found.sort();
+    // The outermost only: one inside another is not walked either.
+    let mut outermost: Vec<PathBuf> = Vec::new();
+    for dir in found {
+        if !outermost.iter().any(|outer| dir.starts_with(outer)) {
+            outermost.push(dir);
+        }
+    }
+    outermost
+}
+
 /// What a repository's `config` says in its `[core]` section about having a
 /// working tree.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
