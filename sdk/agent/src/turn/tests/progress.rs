@@ -54,6 +54,7 @@ fn lines_join_the_running_step_until_its_result_replaces_them() {
         call_id: "c1".to_string(),
         result: r#"{"code":"ok","summary":"exit=0","data":{"exit":0,"output":"one\ntwo\nthree"}}"#
             .to_string(),
+        held: None,
     });
     let steps = steps(&turn);
     assert_eq!(steps[0].1, ToolStatus::Done);
@@ -75,6 +76,7 @@ fn lines_for_a_call_that_is_not_running_change_nothing() {
     turn.apply(&AgentEvent::ToolEnd {
         call_id: "c1".to_string(),
         result: r#"{"code":"ok","summary":"done"}"#.to_string(),
+        held: None,
     });
     turn.apply(&progress("c1", "late\n"));
     assert_eq!(printed(settled(&turn, "c1")), "");
@@ -111,6 +113,7 @@ fn a_step_that_settles_without_its_output_keeps_the_lines_as_a_partial_output() 
         call_id: "c3".to_string(),
         result: r#"{"code":"error","summary":"timeout after 30s","error":"command timed out"}"#
             .to_string(),
+        held: None,
     });
     assert_eq!(printed(settled(&turn, "c3")), "building\n");
 
@@ -123,6 +126,7 @@ fn a_step_that_settles_without_its_output_keeps_the_lines_as_a_partial_output() 
         call_id: "c4".to_string(),
         result: r#"{"code":"error","summary":"timeout after 30s","error":"command timed out"}"#
             .to_string(),
+        held: None,
     });
     assert_eq!(printed(settled(&turn, "c4")), "building\n");
 
@@ -134,6 +138,7 @@ fn a_step_that_settles_without_its_output_keeps_the_lines_as_a_partial_output() 
         call_id: "c5".to_string(),
         result: r#"{"code":"error","summary":"exit=1","error":"exit 1","data":{"exit":1,"output":"oops"}}"#
             .to_string(),
+        held: None,
     });
     assert_eq!(printed(settled(&turn, "c5")), "");
 }

@@ -32,7 +32,8 @@ pub fn bar_span(track_w: f32, (from, to): (f32, f32)) -> (f32, f32) {
 
 /// A bar's colour: your message `muted`; a request `ahead`, lighter while
 /// it thinks; a call `tag_path`, `accent` while it runs, `err` once it
-/// failed or was denied, `hint` when it was stopped; a wait `warn`; lulu's
+/// failed or was denied, `muted` when lulu held it back (a guard, not a
+/// failure), `hint` when it was stopped; a wait `warn`; lulu's
 /// own message to the model (a nudge) a mark in `accent`, a change to the
 /// session or a shed a mark in `chip_paste`, the machinery's colour.
 #[must_use]
@@ -47,6 +48,7 @@ pub fn tone(tone: Tone, t: &Tokens) -> Colour {
         Tone::Running => t.accent,
         Tone::Failed => t.err,
         Tone::Stopped => t.hint,
+        Tone::Held => t.muted,
         Tone::Wait => t.warn,
     }
 }

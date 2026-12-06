@@ -554,11 +554,15 @@ impl AcpState {
                     )
                     .await?;
                 }
-                AgentEvent::ToolEnd { call_id, result } => {
+                AgentEvent::ToolEnd {
+                    call_id,
+                    result,
+                    held,
+                } => {
                     // An end with no start: its status and summary.
                     if wire.turn.started(call_id).is_none() && !wire.turn.is_settled(call_id) {
                         let raw = serde_json::from_str::<serde_json::Value>(result).ok();
-                        let fields = step::unstarted(result).raw_output(raw);
+                        let fields = step::unstarted(result, *held).raw_output(raw);
                         self.chunk_or_cancel_turn(
                             cx,
                             sid,
@@ -1198,8 +1202,14 @@ impl Wire {
                     ..
                 } if status != agent::turn::ToolStatus::Running => {
                     let result = result.unwrap_or_default();
-                    let mut fields = step::settled(&name, &label, &result, elapsed_ms, cwd);
-                    if !present::is_unfinished_step(&result) {
+                    let held = match status {
+                        agent::turn::ToolStatus::Held(held) => Some(held),
+                        _ => None,
+                    };
+                    let mut fields = step::settled(&name, &label, &result, held, elapsed_ms, cwd);
+                    // The guard's text is for the model: raw output is what the
+                    // tool returned, and nothing ran.
+                    if held.is_none() && !present::is_unfinished_step(&result) {
                         fields = fields.raw_output(serde_json::from_str(&result).ok());
                     }
                     steps.push(SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(

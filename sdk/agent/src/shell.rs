@@ -79,7 +79,7 @@ pub fn local_tool_block(
 ) -> Block {
     let summary = summary.into();
     let result = match status {
-        ToolStatus::Error => json!({
+        ToolStatus::Error | ToolStatus::Held(_) => json!({
             "code": "error",
             "error": summary,
         }),

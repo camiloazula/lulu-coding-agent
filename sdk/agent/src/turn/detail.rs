@@ -229,6 +229,11 @@ const TEXT_FIELDS: [&str; 5] = ["output", "excerpt", "hits", "map", "directories
 /// (a command's, a read's excerpt, a search's hits, a map, or the result's
 /// data), or its error.
 fn returned(name: &str, status: ToolStatus, result: Option<&str>) -> Vec<Piece> {
+    // What lulu did and why, for the person; the result is the guard's text
+    // for the model.
+    if let ToolStatus::Held(held) = status {
+        return vec![Piece::new(held.notice(), Tone::Muted)];
+    }
     let Some(raw) = result.filter(|_| status != ToolStatus::Running) else {
         return vec![Piece::new("No output yet", Tone::Hint)];
     };

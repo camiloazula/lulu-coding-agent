@@ -196,7 +196,7 @@ pub(super) fn stamp(block: &Block) -> u64 {
             4u8,
             call_id,
             matches!(status, ToolStatus::Running),
-            matches!(status, ToolStatus::Error),
+            matches!(status, ToolStatus::Error | ToolStatus::Held(_)),
             result.as_ref().map(String::len),
             progress.text.len(),
             progress.spent,

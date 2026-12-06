@@ -265,5 +265,6 @@ pub(super) fn end_ok(call_id: &str) -> AgentEvent {
     AgentEvent::ToolEnd {
         call_id: call_id.to_string(),
         result: r#"{"code":"ok","data":{"content":"a\nb\n"}}"#.to_string(),
+        held: None,
     }
 }

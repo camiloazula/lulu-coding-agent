@@ -444,6 +444,7 @@ async fn a_turns_record_costs_little_with_a_real_prompt_and_tool_set() {
                     &AgentEvent::ToolEnd {
                         call_id: id,
                         result,
+                        held: None,
                     },
                     at(ms + 50),
                 );

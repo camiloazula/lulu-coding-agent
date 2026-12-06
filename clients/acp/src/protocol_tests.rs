@@ -85,6 +85,11 @@ const STEPS_PROMPT: &str = "read, edit, then fail a run";
 /// clamped: its code is `truncated`, as the io tools report it.
 const CLAMPED_RUN_PROMPT: &str = "run a command with a clamped output";
 
+/// A prompt the scripted agent answers with one `read` the run held back (a
+/// guard's refusal): the guard's text for the model, and the held marker on
+/// its end.
+const HELD_CALL_PROMPT: &str = "read the same file again";
+
 /// The step [`CLAMPED_RUN_PROMPT`] runs: a command that succeeded, its output
 /// clamped to a head and a tail.
 fn clamped_bash_step() -> (&'static str, serde_json::Value, serde_json::Value) {
@@ -415,6 +420,7 @@ fn scripted_agent(
                     let out_of_memory = text == OUT_OF_MEMORY_PROMPT;
                     let steps = text == STEPS_PROMPT;
                     let clamped_run = text == CLAMPED_RUN_PROMPT;
+                    let held_call = text == HELD_CALL_PROMPT;
                     let dies = text == DYING_PROMPT;
                     let dies_mid_call = text == DYING_MID_CALL_PROMPT;
                     let dies_with_text = text == DYING_WITH_HELD_TEXT_PROMPT;
@@ -601,6 +607,7 @@ fn scripted_agent(
                             AgentEvent::ToolEnd {
                                 call_id: "call_rw".to_string(),
                                 result: "{}".to_string(),
+                                held: None,
                             },
                             AgentEvent::Done {
                                 input_tokens: 1,
@@ -966,6 +973,7 @@ fn scripted_agent(
                             AgentEvent::ToolEnd {
                                 call_id: "call_slow".to_string(),
                                 result: r#"{"summary":"exit=0: hi"}"#.to_string(),
+                                held: None,
                             },
                             AgentEvent::Done {
                                 input_tokens: 1,
@@ -1083,9 +1091,20 @@ fn scripted_agent(
                         }
                         continue;
                     }
-                    if steps || clamped_run {
+                    if steps || clamped_run || held_call {
                         let script: Vec<_> = if clamped_run {
                             vec![clamped_bash_step()]
+                        } else if held_call {
+                            vec![(
+                                "read",
+                                json!({ "path": "a.rs" }),
+                                json!({
+                                    "code": "error",
+                                    "error": "repeated call: you already made this exact `read` \
+                                              call and nothing has changed since, so it was not \
+                                              run again.",
+                                }),
+                            )]
                         } else {
                             scripted_steps().into_iter().collect()
                         };
@@ -1103,6 +1122,7 @@ fn scripted_agent(
                                 .send(AgentEvent::ToolEnd {
                                     call_id,
                                     result: result.to_string(),
+                                    held: held_call.then_some(agent::Held::Repeated),
                                 })
                                 .await;
                         }
@@ -1283,6 +1303,7 @@ fn scripted_agent(
                         .send(AgentEvent::ToolEnd {
                             call_id: "call_1".to_string(),
                             result: result.to_string(),
+                            held: None,
                         })
                         .await;
                     // A draft a capability sends back, then the answer.
@@ -4204,6 +4225,40 @@ async fn a_step_ends_with_its_meta_its_diff_or_its_failure() {
     );
     assert_eq!(serde_json::to_value(run.status).unwrap(), json!("failed"));
     assert_eq!(shown(run), [Shown::Text("two\nthree\nfour".to_string())]);
+}
+
+/// A call the run held back (a guard refused to run it) is not a failed tool
+/// in the editor: ACP has no such status, so it ends `completed`, its title
+/// says `held by lulu`, and what it shows is lulu's notice for the user, not
+/// the guard's text for the model.
+#[tokio::test]
+async fn a_held_call_ends_completed_with_lulus_notice() {
+    let (_cwd, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new(HELD_CALL_PROMPT))],
+        ))
+        .block_task()
+        .await?;
+        Ok(harness.dir.0.clone())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let ends = call_ends(&client);
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    let held = &ends[0].1;
+    assert_eq!(
+        serde_json::to_value(held.status).unwrap(),
+        json!("completed")
+    );
+    assert_eq!(held.title.as_deref(), Some("Read a.rs · held by lulu"));
+    assert_eq!(
+        shown(held),
+        [Shown::Text(agent::Held::Repeated.notice().to_string())]
+    );
+    // Nothing ran, so there is no raw output to hand an editor.
+    assert!(held.raw_output.is_none(), "{:?}", held.raw_output);
 }
 
 /// A `bash` step whose output was clamped (`truncated`) ends as a whole one

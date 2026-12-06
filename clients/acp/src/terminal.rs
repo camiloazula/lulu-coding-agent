@@ -284,7 +284,7 @@ fn settled_fields(block: Block, folder: Option<&Path>) -> ToolCallUpdateFields {
     else {
         return ToolCallUpdateFields::new().status(ToolCallStatus::Failed);
     };
-    step::settled(&name, &label, &result, elapsed_ms, folder)
+    step::settled(&name, &label, &result, None, elapsed_ms, folder)
         .raw_output(serde_json::from_str(&result).ok())
 }
 

@@ -71,6 +71,12 @@ pub enum AgentEvent {
     ToolEnd {
         call_id: String,
         result: String,
+        /// The run itself refused to run the call ([`crate::Held`]): `result`
+        /// is the guard's text for the model, not what a person reads. The
+        /// reducer shows the kind's notice as a neutral outcome beside
+        /// `Denied`, never as a failure. `None` for a call that ran, failed,
+        /// or was denied by a gate.
+        held: Option<crate::Held>,
     },
     /// The answer text streamed since the last tool call (a thought in
     /// between does not end it) was a draft, and the model is taking another

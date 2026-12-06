@@ -812,6 +812,7 @@ async fn forwarder_relays_a_tools_progress_between_its_start_and_end() {
         RunEvent::ToolEnd {
             call_id: "c1".to_string(),
             result: "{}".to_string(),
+            held: None,
         },
     ] {
         run_tx.send(event).await.expect("forwarder input is open");

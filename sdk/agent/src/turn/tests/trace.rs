@@ -479,6 +479,7 @@ fn a_failed_call_is_failed() {
         &AgentEvent::ToolEnd {
             call_id: "c1".to_string(),
             result: r#"{"code":"error","error":"no such file"}"#.to_string(),
+            held: None,
         },
     );
     let trace = held.trace(1_100);
@@ -1226,6 +1227,7 @@ fn a_fold_counts_its_failed_calls_on_its_card() {
                 AgentEvent::ToolEnd {
                     call_id: id.to_string(),
                     result: r#"{"code":"error","error":"not found"}"#.to_string(),
+                    held: None,
                 }
             } else {
                 end_ok(id)

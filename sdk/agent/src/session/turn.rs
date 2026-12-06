@@ -146,8 +146,18 @@ pub(crate) async fn forward_agent_events(
                     })
                     .await;
             }
-            RunEvent::ToolEnd { call_id, result } => {
-                let _ = tx.send(AgentEvent::ToolEnd { call_id, result }).await;
+            RunEvent::ToolEnd {
+                call_id,
+                result,
+                held,
+            } => {
+                let _ = tx
+                    .send(AgentEvent::ToolEnd {
+                        call_id,
+                        result,
+                        held,
+                    })
+                    .await;
             }
             // A request's boundaries, for the trace (`crate::turn`). The
             // filter's held text is left as it is: the stream that follows

@@ -374,6 +374,7 @@ async fn record_tour() -> Vec<Shot> {
             "FILE clients/cli/src/status.rs (lines 1-5 of 5)",
             json!({ "path": WORKSPACE_FILE, "lines": 5, "excerpt": STATUS_BEFORE }),
         ),
+        held: None,
     })
     .await;
     s.agent(AgentEvent::TextDelta {
@@ -430,6 +431,7 @@ async fn record_tour() -> Vec<Shot> {
                 "truncated": false,
             }),
         ),
+        held: None,
     })
     .await;
     s.shoot(5);

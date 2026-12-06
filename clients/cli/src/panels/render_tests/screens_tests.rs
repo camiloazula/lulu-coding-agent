@@ -41,6 +41,9 @@ const NARROW: Size = Size::new(80, 24);
 /// half-row gap of a mockup is a whole row here (§9.12), so their screens
 /// are 8 rows taller for a sheet's 60% to hold what the mockup shows.
 const TALL: Size = Size::new(120, 40);
+/// The states mockup: the problem states and notices, which want two rows
+/// more than the mockups of one screen: a call lulu held back is one of them.
+const STATES: Size = Size::new(120, 34);
 
 /// A screen of the design, named as its mockup was (design spec §11).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,6 +202,7 @@ impl Screen {
     const fn size(self) -> Size {
         match self {
             Screen::Narrow => NARROW,
+            Screen::States => STATES,
             Screen::Model
             | Screen::ModelNoKey
             | Screen::Providers
@@ -519,6 +523,9 @@ impl Screen {
                 ("↻", Fg(Hint)),
                 ("Stopped before finishing", Bold(Warn)),
                 ("The turn failed", Bold(Err)),
+                ("→ Read", Fg(Muted)),
+                ("lulu held this call", Fg(Hint)),
+                ("held by lulu", Fg(Hint)),
                 ("⊘ Stopped by you", Fg(Hint)),
                 ("→ Saved as default", Fg(Muted)),
                 ("Delete session 3fa2c1?", Bold(Warn)),

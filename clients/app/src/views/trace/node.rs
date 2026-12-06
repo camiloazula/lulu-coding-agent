@@ -108,6 +108,8 @@ fn status_edge(status: NodeStatus, t: &Tokens) -> Option<Colour> {
         NodeStatus::Running => Some(t.accent),
         NodeStatus::Waiting => Some(t.warn),
         NodeStatus::Failed | NodeStatus::Denied | NodeStatus::Stopped => Some(t.err),
+        // Held by lulu is a notice, not a failure: no edge.
+        NodeStatus::Held => None,
     }
 }
 
@@ -161,6 +163,7 @@ fn right_end(look: &Look, node: &TraceNode, took: Option<String>) -> Option<AnyE
         NodeStatus::Running => Some(icons::ring(t, look.tick)),
         NodeStatus::Waiting => Some(Glyph::Waiting.element(t)),
         NodeStatus::Failed | NodeStatus::Denied => Some(Glyph::Failed.element(t)),
+        NodeStatus::Held => Some(Glyph::Notice.element(t)),
         NodeStatus::Stopped => Some(Glyph::StoppedByYou.element(t)),
         NodeStatus::Done => took.map(|took| {
             div()

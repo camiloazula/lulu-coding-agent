@@ -535,12 +535,16 @@ fn head(
                 ToolStatus::Running => icons::ring(t, tick),
                 ToolStatus::Done => Glyph::Done.element(t),
                 ToolStatus::Error => Glyph::Failed.element(t),
+                ToolStatus::Held(_) => Glyph::Notice.element(t),
             };
             let meta = running
                 .iter()
                 .find(|(id, _)| id == call_id)
                 .filter(|_| *status == ToolStatus::Running)
                 .map(|(_, ms)| format!("running {}", present::whole_seconds(ms / 1_000)))
+                .or_else(|| {
+                    matches!(status, ToolStatus::Held(_)).then(|| present::HELD_META.to_string())
+                })
                 .unwrap_or_default();
             let target = match &label.target {
                 LabelTarget::None => String::new(),

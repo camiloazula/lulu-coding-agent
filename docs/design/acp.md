@@ -110,6 +110,12 @@ from that arrival, not from the request.
 words and meta joined by ` · ` (`present::meta`: the size, then the time
 since the call started), `Read src/main.rs · 112 lines · 12ms`, `Run cargo
 test · exit 101 · 2.1s`. ACP has no meta field, so the title carries it.
+A call lulu itself held back (`agent::Held`, `weak-model-guards.md`) is none
+of these: ACP has no status for it, and it is no failure, so it ends
+`completed`, titled `Read src/main.rs · held by lulu`, with lulu's one line for
+the guard as its content and no raw output (the model's text is for the
+model). A session replayed from the model's own history cannot know it was held
+and shows what the model read.
 Its one content:
 
 - an edit or a new file: its diff (§9.7);

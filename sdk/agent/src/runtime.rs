@@ -162,6 +162,11 @@ pub enum RunEvent<O> {
     ToolEnd {
         call_id: String,
         result: String,
+        /// The run itself refused to run the call (a guard of the run loop):
+        /// `result` is the guard's text for the model, and a frontend shows
+        /// the notice of this kind instead of a failure. `None` for a call
+        /// that ran, failed, or was denied by a gate.
+        held: Option<crate::Held>,
     },
     FinalOutput(O),
     /// The answer just streamed was a draft, not the final output, and the

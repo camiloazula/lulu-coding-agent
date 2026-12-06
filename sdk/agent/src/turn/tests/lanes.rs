@@ -196,6 +196,7 @@ fn calls_and_waits_are_bars_in_the_tone_of_how_they_ended() {
         &AgentEvent::ToolEnd {
             call_id: "c1".to_string(),
             result: r#"{"code":"error","error":"exit 1"}"#.to_string(),
+            held: None,
         },
     );
     held.on(4_600, &start_read("c2", "src/lib.rs"));

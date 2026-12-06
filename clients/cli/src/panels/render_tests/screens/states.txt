@@ -13,6 +13,8 @@
 
   ✗ Run     cargo test                                                                                           11.4s
     └ Stopped before it finished
+  → Read    clients/acp/Cargo.toml                                                                        held by lulu
+    └ lulu held this call: it would return what the model already has
 
   ⊘ Stopped by you after 12s
 

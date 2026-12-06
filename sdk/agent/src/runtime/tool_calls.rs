@@ -14,9 +14,11 @@ use super::call_memory::{CallMemory, Settling};
 use super::gathering::{Call, Gathering};
 use super::poison::EditStreaks;
 use super::run_state::{Advertised, RunState};
-use super::tool_dispatch::{error_result, CallEnd, Dispatch};
+use super::tool_dispatch::{error_result, CallEnd, Dispatch, Refusal};
 use super::turn_history::TurnHistory;
 use super::work_ledger::canonical_json;
+use crate::Held;
+
 use super::{
     is_gathering_call, AgentError, RunEvent, Runner, REDUNDANT_RESULT_LIMIT,
     REDUNDANT_RESULT_MIN_BYTES, REFUSED_CALL_STREAK_LIMIT, REPEATED_TOOL_CALL_LIMIT,
@@ -186,7 +188,7 @@ where
                         id,
                         name,
                         serde_json::Value::Object(serde_json::Map::new()),
-                        err_result,
+                        Refusal::failure(err_result),
                     )
                     .await;
                     continue;
@@ -211,8 +213,16 @@ where
             if !deferred.is_empty() {
                 if let Some(Decision::Deny { reason }) = decision {
                     let err_result = error_result(format!("denied: {reason}"));
-                    self.emit_synthetic_error(tx, &mut tool_results, id, name, args, err_result)
-                        .await;
+                    // A caller's deny is a permission answer, not a guard.
+                    self.emit_synthetic_error(
+                        tx,
+                        &mut tool_results,
+                        id,
+                        name,
+                        args,
+                        Refusal::failure(err_result),
+                    )
+                    .await;
                 } else {
                     deferred.push(DeferredCall {
                         call_id: id.clone(),
@@ -272,11 +282,13 @@ where
                 };
                 let made = gathering.streak();
                 let refusal = if gathering.stopped() {
-                    Some(gathering_stopped_refusal(made))
+                    Some((Held::GatheringStopped, gathering_stopped_refusal(made)))
                 } else {
-                    gathering.refuses(gather).then(|| no_progress_refusal(made))
+                    gathering
+                        .refuses(gather)
+                        .then(|| (Held::NoProgress, no_progress_refusal(made)))
                 };
-                if let Some(refusal) = refusal {
+                if let Some((held, refusal)) = refusal {
                     // A call past the stop is told gathering is off and
                     // tools are no longer offered: like a repeat, one the
                     // model only re-sends ends the turn before the iteration
@@ -292,7 +304,7 @@ where
                         id,
                         name,
                         args.clone(),
-                        err_result,
+                        Refusal::held(err_result, held),
                     )
                     .await;
                     continue;
@@ -310,7 +322,7 @@ where
                     id,
                     name,
                     args.clone(),
-                    error_result(refusal),
+                    Refusal::held(error_result(refusal), Held::EditRetry),
                 )
                 .await;
                 continue;
@@ -325,7 +337,7 @@ where
                     id,
                     name,
                     args.clone(),
-                    err_result,
+                    Refusal::held(err_result, Held::Repeated),
                 )
                 .await;
                 continue;

@@ -1676,6 +1676,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
         AgentEvent::ToolEnd {
             call_id: "c1".into(),
             result: "{}".into(),
+            held: None,
         },
         AgentEvent::DraftRejected {
             capability: "grounding".into(),

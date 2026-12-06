@@ -31,6 +31,8 @@ fn state_icon(p: &Paint, status: ToolStatus) -> AnyElement {
         ToolStatus::Running => icons::ring(&t, p.tick),
         ToolStatus::Done => Glyph::Done.element(&t),
         ToolStatus::Error => Glyph::Failed.element(&t),
+        // Held by lulu: a notice, in the notice's muted token, never the cross.
+        ToolStatus::Held(_) => Glyph::Notice.element(&t),
     }
 }
 

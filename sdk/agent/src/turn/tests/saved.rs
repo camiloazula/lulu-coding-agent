@@ -491,6 +491,7 @@ fn what_a_record_does_not_keep_is_said_not_kept() {
         &AgentEvent::ToolEnd {
             call_id: "big".to_string(),
             result,
+            held: None,
         },
     );
     held.on(40, &sent(2, "You are lulu.", true));
@@ -799,6 +800,7 @@ fn sized_turn(held: &mut Held, at: u64, requests: u32, calls: usize) {
                         "data": { "lines": 212, "excerpt": "fn main() {}\n".repeat(80) },
                     })
                     .to_string(),
+                    held: None,
                 },
             );
         }
@@ -989,6 +991,7 @@ fn a_huge_turn_keeps_a_bounded_line() {
                 &AgentEvent::ToolEnd {
                     call_id: id,
                     result,
+                    held: None,
                 },
             );
         }
@@ -1015,4 +1018,153 @@ fn a_huge_turn_keeps_a_bounded_line() {
         .unwrap();
     assert!(back.t.not_kept(first).is_some_and(|kept| kept.output));
     assert_eq!(view.steps, 600);
+}
+
+/// A turn with one call the run held back and one that failed with the same
+/// words, recorded.
+fn held_conversation(rec: &mut Rec) -> (Held, Vec<(&'static str, &'static str)>, u64) {
+    let refusal = capabilities_core::error_envelope("repeated call: it was not run again.");
+    let mut live = Held::new();
+    live.begin(0, "read it");
+    live.on(10, &super::support::request_start(1));
+    live.on(500, &request_end(1, 900, 60, 0, 120));
+    live.on(1_000, &start_read("held", "a.rs"));
+    live.on(
+        1_001,
+        &AgentEvent::ToolEnd {
+            call_id: "held".to_string(),
+            result: refusal.clone(),
+            held: Some(crate::Held::Repeated),
+        },
+    );
+    live.on(1_100, &start_read("failed", "b.rs"));
+    live.on(
+        1_101,
+        &AgentEvent::ToolEnd {
+            call_id: "failed".to_string(),
+            result: refusal,
+            held: None,
+        },
+    );
+    live.on(1_200, &text_delta("Done."));
+    live.on(1_300, &done());
+    live.on(1_301, &idle());
+    rec.turn_ended(&live, 0, "r1");
+    (live, vec![("read it", "r1")], 1_400)
+}
+
+/// The record keeps the kind in a field of its own, beside a status that an
+/// older build reads as the failure it was: written only for a call that was
+/// held (so every record written before it, and every call that ran, is
+/// byte for byte what it was), and read back as held.
+#[test]
+fn a_held_call_is_recorded_beside_its_status_and_reads_back_held() {
+    let mut rec = Rec::default();
+    let (live, turns, end) = held_conversation(&mut rec);
+
+    let body = rec
+        .lines
+        .iter()
+        .find_map(|line| match &line.entry {
+            capabilities_core::TraceEntry::Turn { body, .. } => Some(body.clone()),
+            _ => None,
+        })
+        .expect("the turn is recorded");
+    let call = |id: &str| {
+        body["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|block| block["call_id"] == id)
+            .unwrap_or_else(|| panic!("no block for {id}"))
+            .clone()
+    };
+    assert_eq!(call("held")["held"], "repeated");
+    assert_eq!(call("held")["status"], "error");
+    // A call that failed writes no such field, as before.
+    assert!(call("failed").get("held").is_none(), "{}", call("failed"));
+    let logged = |id: &str| {
+        body["log"]["calls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|call| call["call_id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(logged("held")["held"], "repeated");
+    assert!(logged("failed").get("held").is_none());
+    assert_eq!(body["schema"], super::super::trace::RECORD_SCHEMA);
+
+    let back = replayed(&live, &turns, &rec.read());
+    let status = |t: &Held, id: &str| {
+        t.t.turn_view(0)
+            .unwrap()
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::ToolCall {
+                    call_id, status, ..
+                } if call_id == id => Some(*status),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(
+        status(&back, "held"),
+        crate::turn::ToolStatus::Held(crate::Held::Repeated)
+    );
+    assert_eq!(status(&back, "failed"), crate::turn::ToolStatus::Error);
+    let nodes = back.t.trace_at(back.at(end));
+    let node = |id: &str| {
+        nodes.turns[0]
+            .nodes
+            .iter()
+            .find(|node| matches!(&node.kind, crate::turn::trace::NodeKind::Tool(f) if f.call.id == id))
+            .unwrap()
+            .status
+    };
+    assert_eq!(node("held"), crate::turn::trace::NodeStatus::Held);
+    assert_eq!(node("failed"), crate::turn::trace::NodeStatus::Failed);
+}
+
+/// A record written before the field existed loads: the same turn without
+/// it reads its refused call as the failure it was recorded as, and the
+/// schema is still 1.
+#[test]
+fn a_record_without_the_held_field_still_loads() {
+    let mut rec = Rec::default();
+    let (live, turns, end) = held_conversation(&mut rec);
+    for line in &mut rec.lines {
+        if let capabilities_core::TraceEntry::Turn { body, .. } = &mut line.entry {
+            for block in body["blocks"].as_array_mut().unwrap() {
+                block.as_object_mut().unwrap().remove("held");
+            }
+            for call in body["log"]["calls"].as_array_mut().unwrap() {
+                call.as_object_mut().unwrap().remove("held");
+            }
+        }
+    }
+    let back = replayed(&live, &turns, &rec.read());
+    let view = back.t.turn_view(0).unwrap();
+    let held = view
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::ToolCall {
+                call_id, status, ..
+            } if call_id == "held" => Some(*status),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(held, crate::turn::ToolStatus::Error);
+    assert_eq!(
+        back.t.trace_at(back.at(end)).turns[0]
+            .nodes
+            .iter()
+            .filter(|node| node.status == crate::turn::trace::NodeStatus::Failed)
+            .count(),
+        2
+    );
+    assert_eq!(super::super::trace::RECORD_SCHEMA, 1);
 }

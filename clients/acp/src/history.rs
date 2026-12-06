@@ -38,8 +38,8 @@ pub(super) fn history_updates(messages: &[Message], cwd: Option<&Path>) -> Vec<S
                 }
                 (Role::User, Part::ToolResult { call_id, content }) => {
                     let fields = match calls.get(call_id.as_str()) {
-                        Some((name, label)) => step::settled(name, label, content, None, cwd),
-                        None => step::unstarted(content),
+                        Some((name, label)) => step::settled(name, label, content, None, None, cwd),
+                        None => step::unstarted(content, None),
                     };
                     out.push(SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
                         call_id.clone(),

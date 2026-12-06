@@ -70,6 +70,7 @@ fn a_rewrite_renames_the_running_step_and_what_it_settles_as() {
         app.apply(&AgentEvent::ToolEnd {
             call_id: "w1".to_string(),
             result: r#"{"ok":true}"#.to_string(),
+            held: None,
         });
         let settled = step_of(&app, "w1");
         assert_eq!(settled.len(), 1, "pushed out: {pushed_out}");
@@ -107,6 +108,7 @@ fn a_rewrite_of_a_call_that_is_not_live_changes_nothing() {
     app.apply(&AgentEvent::ToolEnd {
         call_id: "w1".to_string(),
         result: r#"{"ok":true}"#.to_string(),
+        held: None,
     });
     let (event, _) = rewritten("w1", "docs/notes.txt");
     app.apply(&event);

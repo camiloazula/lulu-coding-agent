@@ -184,6 +184,7 @@ impl NodeStatus {
             Self::Done => "Done",
             Self::Failed => "Failed",
             Self::Denied => "Denied",
+            Self::Held => "Held by lulu",
             Self::Stopped => "Stopped",
         }
     }
@@ -192,6 +193,7 @@ impl NodeStatus {
         match self {
             Self::Waiting => FactTone::Warn,
             Self::Failed | Self::Denied | Self::Stopped => FactTone::Err,
+            Self::Held => FactTone::Quiet,
             Self::Running | Self::Done => FactTone::Plain,
         }
     }
@@ -363,6 +365,8 @@ impl TraceTurn {
             }
             NodeKind::Tool(call) => {
                 facts.push(status(node.status));
+                // What lulu did and why, for a call it refused to run.
+                facts.extend(call.held.map(|held| Fact::new("Why", held.notice())));
                 facts.push(Fact::new("Took", took(node.elapsed_ms, running)));
                 if !call.size.is_empty() {
                     facts.push(Fact::new("Result", call.size.clone()));

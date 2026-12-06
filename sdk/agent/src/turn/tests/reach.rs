@@ -66,6 +66,7 @@ fn a_whole_rejection_takes_the_text_since_the_last_call() {
             AgentEvent::ToolEnd {
                 call_id: "c1".to_string(),
                 result: r#"{"code":"ok","summary":"done"}"#.to_string(),
+                held: None,
             },
             text_delta(" draft"),
             draft_rejected(),
@@ -91,6 +92,7 @@ fn a_stopped_stream_takes_its_own_end_of_the_text() {
             AgentEvent::ToolEnd {
                 call_id: "c1".to_string(),
                 result: r#"{"code":"ok","summary":"done"}"#.to_string(),
+                held: None,
             },
             text_delta("ld draft"),
             stream_rejected("ld draft"),
@@ -128,6 +130,7 @@ fn the_narration_of_an_unfinished_turn_is_the_text_since_the_last_call() {
             AgentEvent::ToolEnd {
                 call_id: "c1".to_string(),
                 result: r#"{"code":"ok","summary":"done"}"#.to_string(),
+                held: None,
             },
             text_delta("the rest:"),
             incomplete(),

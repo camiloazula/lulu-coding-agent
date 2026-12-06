@@ -102,7 +102,12 @@ struct CallRec {
     label: ToolLabel,
     /// `None`: not kept (past [`ARGS_BYTES`]).
     args: Option<Value>,
+    /// A call the run held back is written as a failure, the way a record
+    /// without `held` reads it, with the kind beside it.
     status: ToolStatus,
+    /// Which guard of the run refused to run the call, when one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    held: Option<crate::Held>,
     result: Option<String>,
     /// Some of the result was not kept.
     cut: bool,
@@ -533,7 +538,14 @@ fn call_rec(block: &Block, is_spill: &dyn Fn(&str) -> bool) -> Option<CallRec> {
         name: name.clone(),
         label: label.clone(),
         args: (args_bytes <= ARGS_BYTES).then(|| args.clone()),
-        status: *status,
+        status: match status {
+            ToolStatus::Held(_) => ToolStatus::Error,
+            other => *other,
+        },
+        held: match status {
+            ToolStatus::Held(held) => Some(*held),
+            _ => None,
+        },
         result: result_kept,
         cut,
         spill: result
@@ -557,7 +569,7 @@ fn call_block(rec: CallRec) -> (Block, NotKept) {
             name: rec.name,
             label: rec.label,
             args: rec.args.unwrap_or(Value::Null),
-            status: rec.status,
+            status: rec.held.map_or(rec.status, ToolStatus::Held),
             result: rec.result,
             progress: Progress {
                 text: rec.partial.unwrap_or_default(),

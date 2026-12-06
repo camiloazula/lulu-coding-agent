@@ -84,6 +84,10 @@ pub fn meta(
     result: Option<&str>,
     elapsed_ms: Option<u64>,
 ) -> String {
+    // Nothing ran: no size, and the time it took lulu to say no is no fact.
+    if matches!(status, ToolStatus::Held(_)) {
+        return present::HELD_META.to_string();
+    }
     present::meta(
         present_step(name),
         status == ToolStatus::Error,
@@ -96,6 +100,11 @@ pub fn meta(
 /// user's own `!cmd` keeps its output. `(text, is_error)` per row.
 #[must_use]
 pub fn output(name: &str, status: ToolStatus, result: Option<&str>) -> Vec<(String, bool)> {
+    // A call lulu held says what lulu did and why, once, in words for the
+    // person: the guard's own text is for the model, and is no failure.
+    if let ToolStatus::Held(held) = status {
+        return vec![(held.notice().to_string(), false)];
+    }
     let (Some(raw), false) = (result, status == ToolStatus::Running) else {
         return Vec::new();
     };

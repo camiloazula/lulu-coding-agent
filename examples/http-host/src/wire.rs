@@ -193,7 +193,9 @@ impl Frame {
                 args,
                 call_id,
             }),
-            RunEvent::ToolEnd { call_id, result } => Some(Self::ToolEnd { call_id, result }),
+            RunEvent::ToolEnd {
+                call_id, result, ..
+            } => Some(Self::ToolEnd { call_id, result }),
             RunEvent::UsageUpdate { input, output } => Some(Self::Usage { input, output }),
             RunEvent::FinishRejected {
                 capability,

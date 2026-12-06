@@ -84,6 +84,11 @@ fn status_glyphs_are_distinct_per_tool_state() {
     assert_eq!(glyph(ToolStatus::Done, Some(40)), "✓ ");
     assert_eq!(glyph(ToolStatus::Running, None), "⊙ ");
     assert_eq!(glyph(ToolStatus::Error, Some(12)), "✗ ");
+    // Held by lulu is a notice, not the cross.
+    assert_eq!(
+        glyph(ToolStatus::Held(agent::Held::Repeated), Some(1)),
+        "→ "
+    );
 }
 
 /// Each state's glyph takes its own token (§5): only a finished step is `ok`.
@@ -101,6 +106,10 @@ fn each_status_glyph_takes_its_token() {
     assert_eq!(icon_color(ToolStatus::Done), Some(theme().ok));
     assert_eq!(icon_color(ToolStatus::Running), Some(theme().accent));
     assert_eq!(icon_color(ToolStatus::Error), Some(theme().err));
+    assert_eq!(
+        icon_color(ToolStatus::Held(agent::Held::Repeated)),
+        Some(theme().muted)
+    );
 }
 
 #[test]

@@ -896,6 +896,7 @@ mod tests {
         conversation.apply(&AgentEvent::ToolEnd {
             call_id: "a".to_string(),
             result: "{\"code\":\"error\",\"error\":\"no such file\"}".to_string(),
+            held: None,
         });
         conversation.apply(&AgentEvent::Error {
             message: "connection refused".to_string(),
@@ -942,6 +943,7 @@ mod tests {
         live.apply(&AgentEvent::ToolEnd {
             call_id: "c".to_string(),
             result: r#"{"code":"ok","data":{"lines":3}}"#.to_string(),
+            held: None,
         });
         live.apply(&text("Two."));
         live.apply(&AgentEvent::TurnIdle);
