@@ -389,12 +389,10 @@ fn fill_event_from_data(
         .and_then(Value::as_i64)
         .or_else(|| data.get("exit").and_then(Value::as_i64))
         .or_else(|| data.get("code").and_then(Value::as_i64));
-    // A command that carried on as the session's job has no exit yet: it did
-    // not pass, and it did not fail.
-    if tool_id == Some(ToolIdentity::Bash)
-        && data.get("job").is_some_and(Value::is_u64)
-        && data.get("exit").is_none_or(Value::is_null)
-    {
+    // A command that carried on as the session's job has not ended, whatever
+    // `exit` the shell that started it has (`cmd &` returns 0): it did not
+    // pass, and it did not fail.
+    if tool_id == Some(ToolIdentity::Bash) && data.get("job").is_some_and(Value::is_u64) {
         event.status = Some(RUNNING_STATUS.to_string());
     }
     // `exit` is the last stage's: a pipeline that hid a failing stage behind

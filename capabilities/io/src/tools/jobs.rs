@@ -177,9 +177,12 @@ pub(crate) async fn run_wait(
         // The result of the job waited on, not the oldest one nobody has been
         // given: another job that ended unwaited keeps its own.
         if matches!(run.finished(cap).await, Phase::Done { .. }) {
-            if let Some(ended) = board.take_result_of(job.id) {
-                return finished(inner, ctx, &ended);
-            }
+            // It ended, so it does not "still run": when its result is gone
+            // (given to a call that raced this one), there is no job to say.
+            return match board.take_result_of(job.id) {
+                Some(ended) => finished(inner, ctx, &ended),
+                None => no_job(&board),
+            };
         }
         let output = board.take_unseen_output();
         let job = board.running().unwrap_or(job);

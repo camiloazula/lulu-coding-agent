@@ -114,17 +114,25 @@ pub(crate) async fn run_bash(
                     job.id
                 ));
             }
-            Left::Untracked => data.notes.push(
-                "The command left a process running that nothing tracks: one job runs at a time."
+            Left::Untracked => data.notes.push(match &beside {
+                Some(job) => format!(
+                    "The command left a process running that nothing tracks: job {} runs, and \
+                     one job runs at a time. `wait` for job {} or `stop` it before starting \
+                     another in the background.",
+                    job.id, job.id
+                ),
+                None => "The command left a process running that nothing tracks: this shell \
+                         runs a command to its end and has no jobs."
                     .to_string(),
-            ),
+            }),
             Left::Helper => data.notes.push(
                 "The command left a process running that nothing tracks: it is not a job, since \
                  the line did not start it with `&`."
                     .to_string(),
             ),
         }
-        if let Some(job) = &beside {
+        // `Untracked` has said it, with the job it was refused for.
+        if let Some(job) = beside.as_ref().filter(|_| !matches!(left, Left::Untracked)) {
             data.notes.push(format!(
                 "Job {} was running, so this command stayed in the foreground. `wait` for job {} \
                  or `stop` it before starting another in the background.",
@@ -250,7 +258,7 @@ pub(crate) fn running(job: &JobInfo, partial: &Partial, soft: Duration) -> ToolR
     data.job = Some(job.id);
     data.notes.push(format!(
         "Still running as job {}: it carries on in the background. `wait` blocks for up to {}s \
-         and returns the rest of its output and its exit code; `stop` ends it.",
+         and returns its output and its exit code when it ends; `stop` ends it.",
         job.id,
         soft.as_secs().max(1)
     ));

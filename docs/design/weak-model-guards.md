@@ -842,9 +842,10 @@ its output. The run loop does four things for that (`runtime/polling.rs`,
   and whatever the frontend, a session that ends (a boundary, the agent's
   shutdown) kills its job with its whole process group.
 - **A job's end is a check, and its start is not.** Grounding does not take a
-  `bash` call that carried on as a job (`data.job` set, no `exit`) for the
-  run of a build or a test: it checked nothing, and it did not fail either
-  (R9 would read the missing exit as a command that never finished). The
+  `bash` call that carried on as a job (`data.job` set, with no `exit` or with
+  the `exit` of the shell that sent it to the background, `cargo test > log
+  2>&1 &` is 0) for the run of a build or a test: it checked nothing, and it
+  did not fail either (R9 would read the missing exit as a command that never finished). The
   `wait` that sees the job end (`data.exit`, and `data.command`, the command
   of the job) is recorded as the `bash` call of that command: its exit and
   diagnostic feed R6a, R6b, R6c and R9 as if the call had run in the

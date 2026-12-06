@@ -486,6 +486,55 @@ async fn a_test_run_that_became_a_job_and_passed_backs_the_answer() {
     end_job(&ctx);
 }
 
+/// A line the model sent to the background itself (`cargo test > log 2>&1 &`)
+/// ends its shell with an exit 0 and leaves the tests running as the job: that
+/// 0 is no pass. "The tests pass" is not backed until a `wait` sees the run
+/// end, and then it is the end of `cargo test` that decides.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_test_run_sent_to_the_background_is_not_a_pass() {
+    let (dir, ctx) = workspace_with_a_slow_cargo(101);
+    set_session_mode(&ctx, Mode::Bypass);
+    let model = ScriptedModel::new(vec![
+        call_turn("r1", "read", &read_args("app.txt")),
+        call_turn("e1", "edit", &edit_args("app.txt", "one", "two")),
+        call_turn(
+            "c1",
+            "bash",
+            &command("PATH=\"$PWD/bin:$PATH\" cargo test > test.log 2>&1 &"),
+        ),
+        text_turn("The tests pass."),
+        text_turn("The tests pass."),
+        text_turn("The tests were started and have not ended."),
+    ]);
+    let requests = model.requests.clone();
+
+    let seen = play(jobs_runner(model, &dir, 1), ctx.clone()).await;
+
+    let started = seen.result("c1");
+    assert!(
+        started.contains("\"exit\":0") && started.contains("\"job\":1"),
+        "the shell that started it ended with 0: {started}"
+    );
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 6, "the second answer was sent back once");
+    let sent_back: Vec<String> = requests
+        .last()
+        .expect("a request")
+        .messages
+        .iter()
+        .filter(|message| message.role == Role::User)
+        .map(Message::text_content)
+        .collect();
+    assert!(
+        sent_back
+            .iter()
+            .any(|text| text.contains("nothing was run after your last change")),
+        "the start of the tests is no run of them: {sent_back:?}"
+    );
+    end_job(&ctx);
+}
+
 /// The same run failed: the exit of the job feeds the check's failure, so
 /// "the tests pass" is sent back with that failure, as it is for a command
 /// that failed in the foreground.

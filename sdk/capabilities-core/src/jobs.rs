@@ -715,13 +715,15 @@ impl JobBoard {
         state.ended
     }
 
-    /// The oldest ended job whose result the model has not been given, and
-    /// the result is now given. The running job, if any, is not touched.
+    /// The newest ended job whose result the model has not been given, and
+    /// the result is now given: the job it asks after, when no job runs, is
+    /// the last one it started, not one from earlier that it was told of. The
+    /// running job, if any, is not touched.
     #[must_use]
     pub fn take_result(&self) -> Option<Finished> {
         let mut state = self.lock();
         Self::retire(&mut state);
-        let job = state.finished.iter_mut().find(|job| !job.taken)?;
+        let job = state.finished.iter_mut().rev().find(|job| !job.taken)?;
         job.taken = true;
         job.told = true;
         Some(job.clone())
@@ -1013,6 +1015,30 @@ mod tests {
         assert!(board.take_result().is_some(), "`wait` still has the result");
         assert!(board.take_result().is_none());
         assert_eq!(board.ended(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_wait_with_no_job_running_gets_the_newest_result() {
+        let board = JobBoard::default();
+        let first = start("echo first");
+        board
+            .register(&first, "echo first", JobOrigin::Explicit)
+            .expect("the first job");
+        first.finished(Duration::from_secs(20)).await;
+        // It ended unwaited and was told with the news.
+        let news = board.take_news();
+        assert_eq!(news.len(), 1);
+        assert_eq!(news[0].id, 1);
+        let second = start("echo second");
+        let info = board
+            .register(&second, "echo second", JobOrigin::Explicit)
+            .expect("the slot is free");
+        assert_eq!(info.id, 2);
+        second.finished(Duration::from_secs(20)).await;
+        let ended = board.take_result().expect("a result");
+        assert_eq!(ended.id, 2, "the job the model last started");
+        assert_eq!(board.take_result().expect("the earlier one").id, 1);
+        assert!(board.take_result().is_none());
     }
 
     #[tokio::test]

@@ -671,6 +671,91 @@ async fn wait_gives_the_result_of_the_job_it_waited_on_not_an_older_one() {
 }
 
 #[tokio::test]
+async fn wait_with_no_job_running_gives_the_last_started_not_an_older_one() {
+    let env = Env::new(300, 150, 20_000);
+    let first = env.bash(&until("go1", "first-result")).await;
+    assert_eq!(data(&first).job, Some(1), "{first:?}");
+    env.go("go1");
+    env.jobs_ended(1).await;
+    // The first ended unwaited, and the next request told so.
+    assert_eq!(env.board().take_news().len(), 1);
+    let second = env.bash(&until("go2", "second-result")).await;
+    assert_eq!(data(&second).job, Some(2), "{second:?}");
+    env.go("go2");
+    env.jobs_ended(2).await;
+    let waited = env.wait().await;
+    assert!(
+        waited.summary.starts_with("job 2 ended"),
+        "the last job it started: {}",
+        waited.summary
+    );
+    assert!(data(&waited).output.contains("second-result"), "{waited:?}");
+    let older = env.wait().await;
+    assert!(
+        older.summary.starts_with("job 1 ended"),
+        "{}",
+        older.summary
+    );
+    assert_eq!(env.wait().await.summary, "no job is running");
+}
+
+#[tokio::test]
+async fn an_ampersand_that_holds_the_pipes_while_a_job_runs_is_let_go_at_once() {
+    let env = Env::new(20_000, 300, 60_000);
+    let first = env.background("echo srv; sleep 300").await;
+    assert_eq!(data(&first).job, Some(1), "{first:?}");
+    let began = Instant::now();
+    let out = env.bash("sleep 300 & echo $! > bg.pid; echo started").await;
+    assert!(
+        began.elapsed() < Duration::from_secs(10),
+        "no job can be it, so nothing is waited for: {:?}",
+        began.elapsed()
+    );
+    assert_eq!(out.code, ToolCode::Ok, "{out:?}");
+    assert_eq!(data(&out).exit, Some(0));
+    assert_eq!(data(&out).job, None, "job 1 still holds the slot");
+    assert!(data(&out).output.contains("started"));
+    let notes = data(&out).notes.join("\n");
+    assert!(
+        notes.contains("nothing tracks") && notes.contains("job 1 runs"),
+        "{notes}"
+    );
+    assert_eq!(env.board().running().expect("job 1").id, 1);
+    let stray = env.pid("bg.pid").await;
+    env.stop().await;
+    assert!(runs(stray), "nothing tracks it, so it was not killed");
+    let _ = std::process::Command::new("kill")
+        .arg(stray.to_string())
+        .status();
+    assert!(gone(stray).await);
+}
+
+#[tokio::test]
+async fn the_user_shell_says_it_has_no_jobs_for_what_it_left_running() {
+    let env = Env::new(20_000, 20_000, 60_000);
+    let out = run_bash(
+        &env.inner,
+        &env.ctx,
+        "(sleep 300) > /dev/null 2>&1 & echo $! > bg.pid; echo started".to_string(),
+        Mode::Shell { timeout_secs: 30 },
+    )
+    .await;
+    assert_eq!(data(&out).job, None, "{out:?}");
+    let notes = data(&out).notes.join("\n");
+    assert!(
+        notes.contains("nothing tracks")
+            && notes.contains("no jobs")
+            && !notes.contains("one job runs at a time"),
+        "{notes}"
+    );
+    let stray = env.pid("bg.pid").await;
+    let _ = std::process::Command::new("kill")
+        .arg(stray.to_string())
+        .status();
+    assert!(gone(stray).await);
+}
+
+#[tokio::test]
 async fn the_user_shell_keeps_its_synchronous_kill_with_partial_output() {
     let env = Env::new(20_000, 20_000, 60_000);
     let began = Instant::now();

@@ -1608,6 +1608,30 @@ fn a_command_still_running_as_a_job_is_neither_passed_nor_failed() {
     assert_eq!(finished.status.as_deref(), Some("ok"));
 }
 
+/// A line sent to the background (`cargo test > log 2>&1 &`) ends its shell
+/// with `exit` 0 and leaves the command running as the session's job: the 0
+/// is the shell's, not a pass of the tests.
+#[test]
+fn a_line_sent_to_the_background_is_not_a_pass() {
+    let adopted = tool_event_from_result(
+        "s1",
+        "r1",
+        1,
+        "bash",
+        &serde_json::json!({ "command": "cargo test > log 2>&1 &" }),
+        r#"{"code":"ok","summary":"exit=0","data":{"exit":0,"job":1,"output":"","truncated":false,"total_bytes":0}}"#,
+    );
+    assert_eq!(adopted.status.as_deref(), Some("running"));
+    let events = [adopted];
+    let state = task_state_in(&events, &layout("s1"), &[]);
+    assert!(state.passed_commands.is_empty(), "{state:?}");
+    assert!(state.failed_commands.is_empty(), "{state:?}");
+    assert_eq!(
+        lookup(&events, LookupQuery::LastSuccessfulTest),
+        "No successful command recorded."
+    );
+}
+
 /// The `wait` that sees a job end is the end of the command the job ran: a
 /// pass or a failure of it, as a `bash` result of that command would have
 /// been. A `wait` that found the job still running, and a `stop`, are not.

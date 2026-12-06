@@ -22,7 +22,8 @@ pub(crate) struct BashData {
     #[field(
         description = "Present only while the command runs on in the background, or when it \
                        left a process running: its job number. The output so far is in \
-                       `output`; `wait` returns the rest and the exit code, `stop` ends it."
+                       `output`; `wait` returns its whole output and the exit code once it \
+                       ends, `stop` ends it."
     )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub job: Option<u32>,

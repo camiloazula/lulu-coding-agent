@@ -586,6 +586,8 @@ impl Inner {
             // (`cmd &`): what a build tool leaves behind on its own (a Gradle
             // or a dotnet build server, `sccache`) is no job of the model's.
             let backgrounded = ShellLine::parse(command).backgrounds;
+            // A job already runs: the one this line started cannot be it.
+            let mut refused = false;
             if limits.job_after.is_some() && backgrounded {
                 match board.register(&run, command, JobOrigin::Adopted) {
                     Ok(job) => {
@@ -600,13 +602,18 @@ impl Inner {
                             beside,
                         });
                     }
-                    Err(busy) => beside = beside.or(Some(busy)),
+                    Err(busy) => {
+                        refused = true;
+                        beside = beside.or(Some(busy));
+                    }
                 }
             }
-            if !pipes_open || !backgrounded {
+            if !pipes_open || !backgrounded || refused {
                 // The result is what was written so far: what the shell left
                 // running is let go, and nothing tracks it (a job already
-                // runs, or the line did not send it to the background).
+                // runs, or the line did not send it to the background). A
+                // process that holds the pipes and that no job can be would
+                // keep the call to the hard limit for nothing.
                 run.detach();
                 run.release();
                 let seen = run.output();
@@ -809,8 +816,9 @@ pub(crate) enum Left {
     Nothing,
     /// It is now the session's job.
     Job(JobInfo),
-    /// It runs, and nothing tracks it: the line sent it to the background and
-    /// a job already runs.
+    /// It runs, and nothing tracks it: the line sent it to the background, and
+    /// either a job already runs (`beside` of the end is that job) or the
+    /// shell is the user's own, which has no jobs.
     Untracked,
     /// It runs, and nothing tracks it: the line did not send it to the
     /// background, so it is something the command started for itself (a

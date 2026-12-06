@@ -33,7 +33,7 @@
               "type": "string"
             },
             "job": {
-              "description": "Present only while the command runs on in the background, or when it left a process running: its job number. The output so far is in `output`; `wait` returns the rest and the exit code, `stop` ends it.",
+              "description": "Present only while the command runs on in the background, or when it left a process running: its job number. The output so far is in `output`; `wait` returns its whole output and the exit code once it ends, `stop` ends it.",
               "minimum": 0,
               "type": "integer"
             },
@@ -392,7 +392,7 @@
               "type": "string"
             },
             "job": {
-              "description": "Present only while the command runs on in the background, or when it left a process running: its job number. The output so far is in `output`; `wait` returns the rest and the exit code, `stop` ends it.",
+              "description": "Present only while the command runs on in the background, or when it left a process running: its job number. The output so far is in `output`; `wait` returns its whole output and the exit code once it ends, `stop` ends it.",
               "minimum": 0,
               "type": "integer"
             },
@@ -674,7 +674,7 @@
               "type": "string"
             },
             "job": {
-              "description": "Present only while the command runs on in the background, or when it left a process running: its job number. The output so far is in `output`; `wait` returns the rest and the exit code, `stop` ends it.",
+              "description": "Present only while the command runs on in the background, or when it left a process running: its job number. The output so far is in `output`; `wait` returns its whole output and the exit code once it ends, `stop` ends it.",
               "minimum": 0,
               "type": "integer"
             },

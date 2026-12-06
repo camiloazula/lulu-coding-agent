@@ -26,15 +26,17 @@ pub(super) fn envelope_ok(result: &str) -> bool {
             .is_none_or(|code| code != "error")
 }
 
-/// Whether a `bash` result is of a command that has not ended: it carried on as
-/// the session's job (`data.job`) and has no `exit` yet. Such a call checked
+/// Whether a `bash` result is of a command that carried on as the session's
+/// job (`data.job`): one still running past its budget, or one the line sent to
+/// the background (`cargo test > log 2>&1 &`), whose `exit` is the shell's
+/// that started it and says nothing of the command. Such a call checked
 /// nothing, and it is neither a pass nor a failure: its end comes with the
 /// `wait` that sees it (`job_end_command`).
 pub(super) fn is_running_job(result: &str) -> bool {
     let Some(data) = parse_tool_response(result).and_then(|envelope| envelope.data) else {
         return false;
     };
-    data.get("job").is_some_and(Value::is_u64) && data.get("exit").is_none_or(Value::is_null)
+    data.get("job").is_some_and(Value::is_u64)
 }
 
 /// The command line a `wait` or `stop` result is the end of: its
@@ -191,9 +193,9 @@ mod tests {
     fn a_command_that_carried_on_as_a_job_has_not_ended() {
         assert!(is_running_job(STARTED));
         assert!(is_running_job(STILL));
-        // A command that ended with an exit of its own, and left a process
-        // behind, ran: it is a check like any other.
-        assert!(!is_running_job(LEFT));
+        // A line sent to the background ends its shell with an exit, and the
+        // command it started runs on: the exit is not its.
+        assert!(is_running_job(LEFT));
         assert!(!is_running_job(ENDED));
         assert!(!is_running_job("not json"));
     }

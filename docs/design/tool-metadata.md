@@ -804,7 +804,7 @@ their limit, never a job.
 | Tool | Arguments | What it does |
 | --- | --- | --- |
 | `bash` | `command`, `background` | Runs the line. Still running after the foreground limit (60 s by default, `bash_foreground_secs`), or after a 2 s grace with `background: true`: returns `still running as job N after Ns`, the output so far, and a note saying `wait` and `stop`. A command that ends before then returns as it always did, with `exit`. |
-| `wait` | none | Blocks for up to the foreground limit. Returns the job's final output and exit code when it ends (summary `job N ended after Ns, exit=C`), or, at the cap, only the output written since the model last saw some, with `still running` and a note; the job is not stopped. It gives the result of the job it waited on, never another job's that ended unwaited (that one is given by the next `wait`, or told in the next request). With no job running, the result of the oldest job that ended and was not given yet; with none: `error`, `no job is running`. |
+| `wait` | none | Blocks for up to the foreground limit. Returns the job's final output and exit code when it ends (summary `job N ended after Ns, exit=C`), or, at the cap, only the output written since the model last saw some, with `still running` and a note; the job is not stopped. It gives the result of the job it waited on, never another job's that ended unwaited (that one is given by the next `wait`, or told in the next request). With no job running, the result of the newest job that ended and was not given yet (the one the model last started, not an older one it was told of; the older is given by the next `wait`); with none: `error`, `no job is running`. |
 | `stop` | none | Kills the job and the processes in its process group, and returns the output it wrote (summary `stopped job N after Ns`). With no job: `error`. A process that left the group (`setsid`, `setpgid`; GNU `timeout` does) is not reached, and the result says so. |
 
 `wait` and `stop` are always advertised (a job is the model's to end, so there
@@ -814,7 +814,9 @@ permission capability (they act on a job a command the model was already
 allowed to run has started) and a call is always run by `ToolIdentity::Wait` /
 `Stop`. The `bash` result has `exit` only when the command ended, and
 `data.job` (the job's number) when the call is about a job (started, adopted,
-re-issued); `exit` is absent from a result that says `still running`. The
+re-issued); `exit` is absent from a result that says `still running`. A line
+the model sent to the background (`cmd &`) has the `exit` of the shell that
+started it and a `job`: that `exit` is not the command's. The
 results of `wait` and `stop` carry `data.command`, the command line of the job
 they are about, so that whoever reads the end of a job (the model, grounding,
 the task state) knows which command it is the end of; `exit` is there when the
@@ -868,7 +870,10 @@ result and a note that a process was left that nothing tracks, and the run is
 let go (nothing waits for the pipes the daemon holds, and they go on being
 read until they close, so the daemon is not killed by a closed pipe). The
 same note, with another reason, is given when a job already runs and the `&`
-line cannot be a second one. How long a left group is watched costs little: it
+line cannot be a second one (it names the job; the call returns at once, also
+when the process holds the pipes, for no job can be it), and, with a third, for
+the user's own `!` shell, which has no jobs. How long a left group is watched
+costs little: it
 is looked at every 100 ms for the first five seconds and every second after,
 through the one process found in it, and a released run is not looked at at
 all.
