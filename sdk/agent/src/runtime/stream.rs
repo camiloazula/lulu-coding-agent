@@ -24,12 +24,22 @@ pub(super) struct StreamOutcome {
     pub(super) tc_starts: std::collections::HashMap<String, String>,
     pub(super) tc_args: std::collections::HashMap<String, String>,
     pub(super) tc_order: Vec<String>,
+    /// How many bytes of `text_buf` had arrived when each call in `tc_order`
+    /// began (the same order): where the call sat in the text. A server that
+    /// took quoted text for a call delivers it in the middle of the answer
+    /// ([`Runner::took_text_for_a_call`]).
+    pub(super) tc_text_at: Vec<usize>,
     /// Whether a terminal `Done` frame arrived; if not, the loop folds
     /// `last_stream_usage` into the turn total instead (M2).
     pub(super) saw_done: bool,
     /// The last cumulative `UsageUpdate` seen (input, output), used as the
     /// usage fallback when no `Done` frame closes the stream.
     pub(super) last_stream_usage: Option<(u32, u32)>,
+    /// The server sent a count of the request's tokens (its closing frame or
+    /// a mid-stream update held some). A closing frame with none, or no
+    /// frame, leaves `usage_delta` as zero, or as the run's own estimate:
+    /// not a count.
+    pub(super) usage_reported: bool,
     /// Why this generation stopped, threaded to `before_finish`.
     pub(super) last_stop: Option<StopReason>,
     /// This iteration's token usage, to be added to the run total by the
@@ -146,12 +156,15 @@ where
         let mut tc_args: std::collections::HashMap<String, String> =
             std::collections::HashMap::new(); // id→args
         let mut tc_order: Vec<String> = Vec::new(); // insertion order
-                                                    // Usage bookkeeping for this iteration. Built-in providers emit a
-                                                    // terminal `Done`; the fallback below covers custom/out-of-tree
-                                                    // streams, and a stream the run stopped for thinking too long,
-                                                    // so the turn total doesn't silently lose this iteration's
-                                                    // tokens (M2).
+        let mut tc_text_at: Vec<usize> = Vec::new(); // where each began in the text
+
+        // Usage bookkeeping for this iteration. Built-in providers emit a
+        // terminal `Done`; the fallback below covers custom/out-of-tree
+        // streams, and a stream the run stopped for thinking too long,
+        // so the turn total doesn't silently lose this iteration's
+        // tokens (M2).
         let mut saw_done = false;
+        let mut usage_reported = false;
         let mut last_stream_usage: Option<(u32, u32)> = None;
         // Why this iteration's generation stopped. The terminal text path
         // continues a MaxTokens reply itself (and ends the turn incomplete
@@ -254,6 +267,7 @@ where
                             tc_starts.insert(id.clone(), name);
                             tc_args.insert(id.clone(), String::new());
                             tc_order.push(id);
+                            tc_text_at.push(text_buf.len());
                         }
                     }
                     StreamEvent::ToolCallArgsDelta { id, fragment } => {
@@ -262,6 +276,7 @@ where
                     StreamEvent::ToolCallEnd { .. } => {}
                     StreamEvent::UsageUpdate { input, output } => {
                         last_stream_usage = Some((input, output));
+                        usage_reported |= input > 0 || output > 0;
                         let _ = tx.send(RunEvent::UsageUpdate { input, output }).await;
                     }
                     StreamEvent::Done { usage, stop } => {
@@ -269,6 +284,7 @@ where
                         usage_delta.output_tokens += usage.output_tokens;
                         usage_delta.cache_read_tokens += usage.cache_read_tokens;
                         usage_delta.cache_creation_tokens += usage.cache_creation_tokens;
+                        usage_reported |= usage.input_tokens > 0 || usage.output_tokens > 0;
                         last_stop = stop;
                         saw_done = true;
                     }
@@ -318,8 +334,10 @@ where
             tc_starts,
             tc_args,
             tc_order,
+            tc_text_at,
             saw_done,
             last_stream_usage,
+            usage_reported,
             last_stop,
             usage_delta,
             thinking_cut,

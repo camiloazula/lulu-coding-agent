@@ -75,12 +75,19 @@ pub(crate) fn classify_sse_error_event(value: &Value) -> ModelError {
             window: crate::engine::generic::overflow_window(&raw),
         };
     }
+    // A broken call's own code travels with the error, so a record of the
+    // turn says what the server called it; no other error's is read.
+    let code = value
+        .get("error")
+        .and_then(|error| error.get("code"))
+        .and_then(Value::as_str);
     if is_broken_call(value) {
         return ModelError::stream(
-            StreamErrorKind::Truncated,
+            StreamErrorKind::BrokenCall,
             provider_error_message(value),
             true,
-        );
+        )
+        .with_code(code);
     }
     ModelError::stream(
         StreamErrorKind::Provider,

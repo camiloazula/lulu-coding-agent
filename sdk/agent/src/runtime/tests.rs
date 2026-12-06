@@ -132,8 +132,12 @@ struct ScriptedModel {
     output_cap: Option<usize>,
     /// The calls (0-based) whose stream breaks in the middle of a tool call:
     /// their scripted frames arrive without the closing `Done`, then a
-    /// `Truncated` stream error.
+    /// `Truncated` stream error (a `BrokenCall` one when `truncation` names
+    /// the server's own code).
     truncated_calls: Vec<u32>,
+    /// The server's own code and message for the error a broken stream ends
+    /// in, when a test gives them (oMLX's `invalid_tool_call`).
+    truncation: Option<(&'static str, &'static str)>,
     /// The calls (0-based) that fail at once with a provider error the run
     /// does not retry.
     failing_calls: Vec<u32>,
@@ -177,6 +181,7 @@ impl ScriptedModel {
             context_window: 128_000,
             output_cap: None,
             truncated_calls: Vec::new(),
+            truncation: None,
             failing_calls: Vec::new(),
             erroring_calls: Vec::new(),
             reporting_calls: Vec::new(),
@@ -232,6 +237,13 @@ impl ScriptedModel {
     /// when it ends before a tool call's arguments are whole.
     fn truncating(mut self, calls: &[u32]) -> Self {
         self.truncated_calls = calls.to_vec();
+        self
+    }
+
+    /// The error a broken stream ends in is the server's own: this `code` and
+    /// `message`, as oMLX sends them in its error event.
+    fn truncating_with(mut self, code: &'static str, message: &'static str) -> Self {
+        self.truncation = Some((code, message));
         self
     }
 
@@ -438,11 +450,17 @@ impl Model for ScriptedModel {
             .map(Ok)
             .collect();
         if truncated {
-            events.push(Err(model::ModelError::stream(
-                model::StreamErrorKind::Truncated,
-                "model stream ended before finishing its tool call(s); arguments truncated",
-                false,
-            )));
+            events.push(Err(match self.truncation {
+                Some((code, message)) => {
+                    model::ModelError::stream(model::StreamErrorKind::BrokenCall, message, true)
+                        .with_code(Some(code))
+                }
+                None => model::ModelError::stream(
+                    model::StreamErrorKind::Truncated,
+                    "model stream ended before finishing its tool call(s); arguments truncated",
+                    false,
+                ),
+            }));
         }
         Box::pin(futures::stream::iter(events))
     }

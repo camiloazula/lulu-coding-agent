@@ -237,6 +237,7 @@ fn a_bar_lies_at_its_share_of_the_clock() {
         elapsed_ms: 2_000,
         tokens_in: 0,
         tokens_out: 0,
+        unreported: 0,
         outcome: crate::turn::trace::Outcome::Done,
         saved: false,
         nodes: Vec::new(),

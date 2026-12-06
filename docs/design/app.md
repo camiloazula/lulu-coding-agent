@@ -4016,8 +4016,10 @@ only places and draws them (`views/trace/`).
   in the tab's place of a step (`StepKey::Node`, `StepKey::Turn`), with its
   word, its title and `turn N` on the rule: a request's page has its facts
   (`TraceTurn::request_facts`: its model, how its stream ended, when it
-  started, how long it took, its tokens in and out, the share its cache read
-  or `not reported`, its first token, its thought, the reason it stopped) and
+  started, how long it took, its tokens in and out or `not reported`, the share
+  its cache read or `not reported`, its first token, its thought, the reason it
+  stopped, and, when its stream broke during a call, the server's error code and
+  message and the calls it delivered) and
   then its reply whole (`Transcript::request_text`), or, when it wrote none,
   `Calls it made`, a row a call that opens its step; when it thought with
   words, a Thinking tab after Reply holds the thought whole

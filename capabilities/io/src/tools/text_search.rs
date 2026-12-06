@@ -1074,4 +1074,30 @@ mod tests {
         let scope = env.data.unwrap().zero_result_scope.unwrap();
         assert!(scope.globs.is_empty() && scope.exclude.is_empty());
     }
+
+    /// An app session's worktree sits at `<repo>/.lulu/worktrees/<name>`,
+    /// under the `.lulu/.gitignore` of `*` lulu writes: a search there still
+    /// finds the worktree's files, whether it is the workspace or a folder in
+    /// it, and its own `.gitignore` still applies.
+    #[test]
+    fn a_worktree_under_the_lulu_folder_is_searched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lulu = tmp.path().join(".lulu");
+        std::fs::create_dir_all(&lulu).unwrap();
+        std::fs::write(lulu.join(".gitignore"), "*\n").unwrap();
+        let worktree = lulu.join("worktrees/x");
+        std::fs::create_dir_all(worktree.join("src")).unwrap();
+        std::fs::write(worktree.join(".git"), "gitdir: /nonexistent/worktrees/x\n").unwrap();
+        std::fs::write(worktree.join(".gitignore"), "*.log\n").unwrap();
+        std::fs::write(worktree.join("src/a.rs"), "needle\n").unwrap();
+        std::fs::write(worktree.join("src/a.log"), "needle\n").unwrap();
+        let workspace = [worktree];
+
+        for path in [None, Some("src")] {
+            let out = run_text_search_in(&workspace, ts_args("needle", false, path));
+            let data = out.data.expect("hits");
+            assert_eq!(data.count, 1, "{path:?}: {}", data.hits);
+            assert!(data.hits.contains("a.rs"), "{path:?}: {}", data.hits);
+        }
+    }
 }

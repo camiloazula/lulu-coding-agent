@@ -1190,3 +1190,25 @@ fn the_short_model_name_is_the_ids_first_word() {
     assert_eq!(short_model_name("o3"), "o3");
     assert_eq!(short_model_name("-odd"), "odd");
 }
+
+/// A call a broken stream delivered is one row: its name, the first line of
+/// its arguments and their size. No arguments is said only when none arrived;
+/// arguments that arrived and were not kept say so, never `no arguments`.
+#[test]
+fn a_delivered_call_says_no_arguments_only_when_none_arrived() {
+    use super::{broken_call, reported_none, tokens_in_only};
+    assert_eq!(
+        broken_call("NAME", r#"{"KEY": "VALUE"}"#, 16),
+        r#"NAME {"KEY": "VALUE"} · 16 bytes"#
+    );
+    assert_eq!(broken_call("NAME", "", 0), "NAME · no arguments");
+    assert_eq!(
+        broken_call("write", "", 5_000),
+        "write · 5000 bytes · arguments not kept"
+    );
+    let long = broken_call("write", &"x".repeat(200), 200);
+    assert!(long.contains('…') && long.len() < 120, "{long}");
+    assert_eq!(reported_none(1), "1 request reported none");
+    assert_eq!(reported_none(2), "2 requests reported none");
+    assert_eq!(tokens_in_only(41_000), "41k in");
+}

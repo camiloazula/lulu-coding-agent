@@ -6,7 +6,14 @@ pub enum StreamErrorKind {
     Timeout,
     Provider,
     Malformed,
+    /// The stream ended before a tool call's arguments were whole.
     Truncated,
+    /// The server said, in the stream, that a tool call in the model's output
+    /// did not parse, and kept its text back (oMLX's `invalid_tool_call`).
+    /// Unlike [`Self::Truncated`] the server did not stop mid-call: it judged
+    /// text to be a call, and the calls it delivered before the error, if
+    /// any, may be text the model only quoted.
+    BrokenCall,
     Empty,
 }
 
@@ -26,6 +33,9 @@ pub enum ModelError {
         kind: StreamErrorKind,
         message: String,
         retryable: bool,
+        /// The server's own code for the error, when its error event named
+        /// one (oMLX's `invalid_tool_call`); never invented here.
+        code: Option<String>,
     },
     /// The request is over the server's window. `window` is the window the
     /// server named in its error, when it named one: a measurement lulu
@@ -61,7 +71,18 @@ impl ModelError {
             kind,
             message: message.into(),
             retryable,
+            code: None,
         }
+    }
+
+    /// A stream error that carries the server's own `code`: a no-op on any
+    /// other error.
+    #[must_use]
+    pub fn with_code(mut self, server_code: Option<&str>) -> ModelError {
+        if let ModelError::Stream { code, .. } = &mut self {
+            *code = server_code.map(str::to_string);
+        }
+        self
     }
 
     pub fn request(message: impl Into<String>) -> ModelError {
