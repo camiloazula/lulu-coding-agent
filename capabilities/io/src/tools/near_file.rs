@@ -10,10 +10,12 @@
 //! 2. Failing that, at most [`MAX_NAMES`] close names in the folder the asked
 //!    path would be in ([`rank`]).
 //!
-//! Only the workspace is looked in, hidden and ignored entries are not named,
-//! no symlink is followed, and a path under `.lulu` is never helped (that is
-//! session data, found through its own markers). All traversal goes through
-//! `workspace_fs`. A name is a hint, not a grant: a read of it is judged by
+//! Only the workspace is looked in and no symlink is followed. The twin is
+//! named whenever it is a regular file inside the workspace; the list of close
+//! names skips hidden and ignored entries. A path with a `.lulu` part below
+//! the workspace root is never helped (that is session data, found through
+//! its own markers); a workspace that itself sits under a `.lulu` folder, as
+//! an app worktree does, is helped. All traversal goes through `workspace_fs`. A name is a hint, not a grant: a read of it is judged by
 //! the permission gate like any other.
 
 use std::path::{Path, PathBuf};
@@ -32,7 +34,7 @@ const MIN_NAME_CHARS: usize = 5;
 /// `None` when there is nothing true and short to add. `workspace` is the
 /// session's roots.
 pub(crate) fn not_found_error(workspace: &[PathBuf], asked: &Path) -> Option<String> {
-    if asked.components().any(|part| part.as_os_str() == ".lulu") {
+    if in_lulu(workspace, asked) {
         return None;
     }
     let spelling = ToolSpelling::new(workspace.first()?);
@@ -57,13 +59,28 @@ pub(crate) fn not_found_error(workspace: &[PathBuf], asked: &Path) -> Option<Str
     })
 }
 
+/// Whether `asked` has a `.lulu` part below the workspace root it is under (in
+/// either spelling of the root). A root that is itself below a `.lulu` folder
+/// (an app worktree is `<repo>/.lulu/worktrees/<name>`) does not count.
+fn in_lulu(workspace: &[PathBuf], asked: &Path) -> bool {
+    let canonical = |root: &PathBuf| root.canonicalize().ok().filter(|real| real != root);
+    workspace
+        .iter()
+        .flat_map(|root| std::iter::once(root.clone()).chain(canonical(root)))
+        .filter_map(|root| asked.strip_prefix(root).ok().map(Path::to_path_buf))
+        .min_by_key(|rest| rest.components().count())
+        .is_some_and(|rest| rest.components().any(|part| part.as_os_str() == ".lulu"))
+}
+
 /// `say` of the most names that fit an error (they are in order of worth), or
 /// `None` when not even the first does: a hint is never written cut.
 fn fit(names: &[String], say: impl Fn(&str) -> String) -> Option<String> {
     (1..=names.len()).rev().find_map(|count| {
         let quoted = names[..count]
             .iter()
-            .map(|name| format!("\"{name}\""))
+            // Debug quoting: an ordinary name reads as it is, and a quote or
+            // a backslash in one is escaped, so the list always parses.
+            .map(|name| format!("{name:?}"))
             .collect::<Vec<_>>()
             .join(", ");
         let text = say(&quoted);
@@ -117,18 +134,25 @@ fn close_names(workspace: &[PathBuf], asked: &Path) -> Option<Vec<(PathBuf, bool
         .filter_map(Result::ok)
         .filter(|entry| !entry.relative.as_os_str().is_empty())
         .filter_map(|entry| {
-            let name = entry.path.file_name()?.to_str()?.to_lowercase();
+            let exact = entry.path.file_name()?.to_str()?.to_string();
+            let name = exact.to_lowercase();
             let how = rank(&wanted, &name)?;
-            Some((how, name, entry))
+            Some((how, name, exact, entry))
         })
         .collect::<Vec<_>>();
-    ranked.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    order(&mut ranked);
     let found = ranked
         .into_iter()
         .take(MAX_NAMES)
-        .map(|(_, _, entry)| (entry.path, entry.kind == WalkEntryKind::Directory))
+        .map(|(_, _, _, entry)| (entry.path, entry.kind == WalkEntryKind::Directory))
         .collect::<Vec<_>>();
     (!found.is_empty()).then_some(found)
+}
+
+/// Candidates (rank, lower-case name, name as written, what it names) by rank,
+/// then by name; the name as written settles `Foo.rs` and `foo.rs`.
+fn order<T>(ranked: &mut [((u8, usize), String, String, T)]) {
+    ranked.sort_by(|a, b| (a.0, &a.1, &a.2).cmp(&(b.0, &b.1, &b.2)));
 }
 
 /// How close `name` is to `wanted` (both lower case), smaller is closer, or
@@ -154,8 +178,13 @@ fn rank(wanted: &str, name: &str) -> Option<(u8, usize)> {
     if length < MIN_NAME_CHARS {
         return None;
     }
+    let limit = (length / 4).clamp(1, 3);
+    // Names whose lengths are further apart than the limit cannot be as close.
+    if name.chars().count().abs_diff(length) > limit {
+        return None;
+    }
     let apart = edit_distance(wanted, name);
-    (apart <= (length / 4).clamp(1, 3)).then_some((2, apart))
+    (apart <= limit).then_some((2, apart))
 }
 
 /// The Levenshtein distance of two names, over characters.
@@ -225,6 +254,51 @@ mod tests {
         );
         assert_eq!(module_twin(Path::new("/w/src/runtime.py")), None);
         assert_eq!(module_twin(Path::new("/w/.rs")), None);
+    }
+
+    #[test]
+    fn a_name_with_a_quote_is_escaped_and_an_ordinary_one_is_not() {
+        let say = |names: &str| format!("Similar: {names}.");
+        let names = vec![
+            "src/plain_name.rs".to_string(),
+            "src/a\"b\\c.rs".to_string(),
+        ];
+        assert_eq!(
+            fit(&names, say),
+            Some("Similar: \"src/plain_name.rs\", \"src/a\\\"b\\\\c.rs\".".to_string())
+        );
+    }
+
+    #[test]
+    fn candidates_of_one_name_in_two_cases_have_a_stable_order() {
+        let mut ranked = vec![
+            ((1, 0), "foo.rs".to_string(), "foo.rs".to_string(), 'b'),
+            ((2, 1), "aoo.rs".to_string(), "aoo.rs".to_string(), 'z'),
+            ((1, 0), "foo.rs".to_string(), "Foo.rs".to_string(), 'a'),
+        ];
+        order(&mut ranked);
+        assert_eq!(ranked.iter().map(|row| row.3).collect::<String>(), "abz");
+        ranked.reverse();
+        order(&mut ranked);
+        assert_eq!(ranked.iter().map(|row| row.3).collect::<String>(), "abz");
+    }
+
+    #[test]
+    fn the_lulu_folder_counts_below_a_root_and_not_above_it() {
+        let root = PathBuf::from("/repo/.lulu/worktrees/x");
+        let roots = [root];
+        // The workspace sits under `.lulu`: its own files are helped.
+        assert!(!in_lulu(
+            &roots,
+            Path::new("/repo/.lulu/worktrees/x/src/a.rs")
+        ));
+        // A `.lulu` folder of the workspace is not.
+        assert!(in_lulu(
+            &roots,
+            Path::new("/repo/.lulu/worktrees/x/.lulu/sessions/s1/a.txt")
+        ));
+        // Outside every root is no `.lulu` of the workspace's (the look fails later).
+        assert!(!in_lulu(&roots, Path::new("/elsewhere/.lulu/a.txt")));
     }
 
     #[test]

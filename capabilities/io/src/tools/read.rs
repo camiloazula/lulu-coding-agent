@@ -1021,6 +1021,34 @@ mod tests {
         );
     }
 
+    /// An app worktree is `<repo>/.lulu/worktrees/<name>`: the `.lulu` above
+    /// the workspace root is not the session data the guard keeps clear of.
+    #[tokio::test]
+    async fn a_workspace_below_a_lulu_folder_is_helped() {
+        let home = TempDir::new();
+        let root = home.0.join(".lulu/worktrees/x");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/runtime.rs"), "x\n").unwrap();
+        let inner = Arc::new(Inner::unsandboxed(vec![root]));
+        assert_eq!(
+            said_of(&inner, "src/runtime/mod.rs").await,
+            "No file at that path, but \"src/runtime.rs\" is there. Read that."
+        );
+        // The close names of that layout are not checked: `walk_nofollow`
+        // applies the `.gitignore` of `.lulu` above the root, which is `*`.
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_name_with_a_quote_in_it_is_escaped() {
+        let (inner, dir) = workspace();
+        touch(&dir, "src/tool\"dispatch.rs");
+        assert_eq!(
+            said_of(&inner, "src/tool_dispatch.rs").await,
+            "No file at that path. Similar names in that folder: \"src/tool\\\"dispatch.rs\"."
+        );
+    }
+
     #[tokio::test]
     async fn a_file_that_is_there_is_read_not_named() {
         let (inner, dir) = workspace();
