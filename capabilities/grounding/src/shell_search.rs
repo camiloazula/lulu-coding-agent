@@ -171,6 +171,44 @@ fn read_counts(command: &str, output: &str, clamped: bool) -> Option<Vec<(String
     )
 }
 
+/// Words too common to take as the subject of a count: a grep for one of them
+/// finds what the sentence about "tests" or "errors" never meant.
+const COMMON_WORDS: [&str; 24] = [
+    "test", "tests", "error", "errors", "fail", "failed", "pass", "passed", "true", "false",
+    "none", "null", "self", "name", "file", "files", "type", "data", "code", "list", "text",
+    "line", "main", "call",
+];
+
+/// Whether `sentence` (lowercase) is about `pattern`, a pattern a `bash` search
+/// line used. A sentence that quotes it as code (backticks or double quotes)
+/// is about it. Otherwise it must hold it as a whole word, not a plural, and
+/// it must be at least four characters and no common word: "All 14 tests
+/// passed" after `grep -rn test src | head -20` is a claim about a test run,
+/// not about that search.
+pub(super) fn names_pattern(sentence: &str, pattern: &str) -> bool {
+    let quoted = |quote: char| {
+        sentence
+            .split(quote)
+            .skip(1)
+            .step_by(2)
+            .any(|inside| inside.contains(pattern))
+    };
+    if quoted('`') || quoted('"') {
+        return true;
+    }
+    if pattern.chars().count() < 4 || COMMON_WORDS.contains(&pattern) {
+        return false;
+    }
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    sentence.match_indices(pattern).any(|(at, found)| {
+        let before = sentence[..at].chars().next_back();
+        let after = sentence[at + found.len()..].chars().next();
+        let starts = !pattern.starts_with(word) || before.is_none_or(|c| !word(c));
+        let ends = !pattern.ends_with(word) || after.is_none_or(|c| !word(c));
+        starts && ends
+    })
+}
+
 fn counted(pattern: &str, count: usize, complete: bool) -> (String, SearchHits) {
     (
         pattern.to_ascii_lowercase(),

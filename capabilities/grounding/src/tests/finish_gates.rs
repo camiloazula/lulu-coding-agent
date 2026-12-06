@@ -1219,6 +1219,34 @@ async fn r10_takes_a_shell_search_cut_by_head_as_a_floor() {
     ));
 }
 
+/// A grep for a common word is no claim about a test run: "All 14 tests
+/// passed" after `grep -rn test src | head -20` is not a count of that grep's
+/// hits. A sentence that quotes the pattern as code is held to it still.
+#[tokio::test]
+async fn r10_does_not_hold_a_test_run_to_a_shell_grep_for_test() {
+    let lines = "src/a.rs:1:fn test_a\nsrc/a.rs:2:fn test_b\nsrc/a.rs:3:fn test_c";
+    let cap = GroundingCapability::new();
+    printed(&cap, "grep -rn test src | head -20", lines, false).await;
+    for answer in [
+        "All 14 tests passed.",
+        "0 tests failed.",
+        "There are 14 test files.",
+    ] {
+        assert!(!is_retry(&verdict(&cap, answer).await), "{answer}");
+    }
+    // Quoted as code, the sentence is about the search.
+    assert!(is_retry(
+        &verdict(&cap, "I found 9 matches for `test`.").await
+    ));
+    // A pattern that is a word of its own is held when the sentence names it.
+    let cap = GroundingCapability::new();
+    printed(&cap, "grep -rn unwrap src", "src/a.rs:4:x.unwrap()", false).await;
+    assert!(is_retry(&verdict(&cap, "I found 5 unwrap matches.").await));
+    assert!(!is_retry(
+        &verdict(&cap, "I found 5 unwraps in total.").await
+    ));
+}
+
 /// A line this does not read (a second search, a filter, a regex pattern) is
 /// never a contradicted one.
 #[tokio::test]

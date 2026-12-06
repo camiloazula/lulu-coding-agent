@@ -664,22 +664,26 @@ impl Ledger {
         self.last_verify.as_ref()
     }
 
-    /// `(pattern, hits)` for every `text_search`/`ast_search` call this run
-    /// that reported a count — what R10 checks a count claim against.
+    /// `(pattern, hits, from_shell)` for every `text_search`/`ast_search` call
+    /// and `bash` search line this run that reported a count — what R10 checks
+    /// a count claim against. `from_shell` marks the lines of a `bash` search,
+    /// whose pattern is a string the model typed into a command, not the
+    /// subject of a tool built to search: R10 holds a sentence to one only
+    /// when the sentence names it ([`super::shell_search::names_pattern`]).
     /// A plain scan (not incrementally maintained like `last_verify`): searches
     /// are rare per turn, so there's no hot-path cost to justify the extra
     /// bookkeeping the bash-exit fields carry.
-    pub(super) fn searches(&self) -> impl Iterator<Item = (&str, SearchHits)> {
+    pub(super) fn searches(&self) -> impl Iterator<Item = (&str, SearchHits, bool)> {
         let structured = self.observations.iter().filter_map(|o| {
             if !ToolIdentity::parse(&o.tool).is_some_and(ToolIdentity::is_search) {
                 return None;
             }
-            Some((o.target.as_deref().unwrap_or(""), o.hits?))
+            Some((o.target.as_deref().unwrap_or(""), o.hits?, false))
         });
         let shell = self.observations.iter().flat_map(|o| {
             o.shell_hits
                 .iter()
-                .map(|(pattern, hits)| (pattern.as_str(), *hits))
+                .map(|(pattern, hits)| (pattern.as_str(), *hits, true))
         });
         structured.chain(shell)
     }

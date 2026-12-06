@@ -21,7 +21,7 @@ use super::result_parse::{
     envelope_ok, parse_bash, parse_bash_output, parse_read_coverage, parse_search_files,
     parse_search_hits,
 };
-use super::shell_search::shell_search_counts;
+use super::shell_search::{names_pattern, shell_search_counts};
 use super::spill_evidence::{read_excerpt_evidence, shell_output_evidence};
 use super::{truncate, GroundingCapability, MAX_LISTED_READS, MAX_TARGET_LEN};
 
@@ -425,22 +425,29 @@ impl Capability for GroundingCapability {
         // different pattern's search. A claim stands if any search for the
         // pattern supports it; a capped search supports any claim at or above
         // its floor.
-        let searches: Vec<(String, SearchHits)> = {
+        let searches: Vec<(String, SearchHits, bool)> = {
             let l = self.lock();
             l.searches()
-                .filter(|(p, _)| !p.is_empty())
-                .map(|(p, h)| (p.to_ascii_lowercase(), h))
+                .filter(|(p, _, _)| !p.is_empty())
+                .map(|(p, h, shell)| (p.to_ascii_lowercase(), h, shell))
                 .collect()
         };
-        let mut patterns: Vec<&String> = searches.iter().map(|(p, _)| p).collect();
+        let mut patterns: Vec<&String> = searches.iter().map(|(p, _, _)| p).collect();
         patterns.sort();
         patterns.dedup();
         for pattern in patterns {
             let found: Vec<SearchHits> = searches
                 .iter()
-                .filter(|(p, _)| p == pattern)
-                .map(|(_, h)| *h)
+                .filter(|(p, _, _)| p == pattern)
+                .map(|(_, h, _)| *h)
                 .collect();
+            // A pattern only a shell line searched for is a string typed into
+            // a command (`grep -rn test src`), often a common word: a
+            // sentence is held to it only when it names the pattern.
+            let shell_only = searches
+                .iter()
+                .filter(|(p, _, _)| p == pattern)
+                .all(|(_, _, shell)| *shell);
             let supports = |n: usize| {
                 found
                     .iter()
@@ -459,6 +466,9 @@ impl Capability for GroundingCapability {
                 .join(" / ");
             for sentence in lower.split(['.', '\n', ';']) {
                 if !sentence.contains(pattern.as_str()) {
+                    continue;
+                }
+                if shell_only && !names_pattern(sentence, pattern) {
                     continue;
                 }
                 let zero_contradicted = claims_zero(sentence) && found.iter().any(|h| h.count > 0);
