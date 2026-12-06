@@ -11,6 +11,7 @@ fn read_obs(path: &str, ok: bool) -> Observation {
         exit: None,
         diagnostic: None,
         hits: None,
+        shell_hits: Vec::new(),
     }
 }
 fn write_obs(path: &str, ok: bool) -> Observation {
@@ -24,6 +25,7 @@ fn write_obs(path: &str, ok: bool) -> Observation {
         exit: None,
         diagnostic: None,
         hits: None,
+        shell_hits: Vec::new(),
     }
 }
 fn unchanged_write_obs(path: &str) -> Observation {
@@ -43,6 +45,7 @@ fn bash_obs(cmd: &str, exit: i32, diag: &str) -> Observation {
         exit: Some(exit),
         diagnostic: Some(diag.into()),
         hits: None,
+        shell_hits: Vec::new(),
     }
 }
 

@@ -180,6 +180,7 @@ fn edit_obs(path: &str, ok: bool) -> Observation {
         exit: None,
         diagnostic: None,
         hits: None,
+        shell_hits: Vec::new(),
     }
 }
 
