@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 
 mod access;
+mod agent;
 mod app;
 mod changed;
 mod key_for_route;
@@ -20,6 +21,7 @@ mod ui;
 mod withheld_key;
 
 pub use access::{DEFAULT_EFFORT, DEFAULT_THINKING};
+pub use agent::AgentSettings;
 pub use app::{AppSettings, AppearanceSettings, ColourSettings, ThemePreset};
 pub use changed::{Address, SessionChanges, Settlement};
 pub use logger::LoggerSettings;
@@ -173,6 +175,10 @@ pub struct Config {
     /// The user's alone; a project config's are dropped by the merge.
     #[serde(default)]
     pub app: AppSettings,
+    /// How a turn is bounded: `agent.max_iterations`. The user's alone; a
+    /// project config's is dropped by the merge.
+    #[serde(default)]
+    pub agent: AgentSettings,
     /// Master kill-switch for all capabilities. `None` = unset (defaults to
     /// active); fold the default at read time via [`Config::capabilities_active`].
     /// `Option` so the merge can tell "explicitly re-asserted" from "omitted".

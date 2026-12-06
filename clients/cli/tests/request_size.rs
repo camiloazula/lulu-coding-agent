@@ -47,7 +47,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// The system message's bytes, with the workspace path as [`WORKSPACE`].
-const SYSTEM_BYTES: usize = 4_225;
+const SYSTEM_BYTES: usize = 4_406;
 /// The tool-search note's bytes, inside the system message: the hidden tools
 /// by name.
 const NOTE_BYTES: usize = 491;

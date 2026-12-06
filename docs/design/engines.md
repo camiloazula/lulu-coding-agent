@@ -1192,7 +1192,9 @@ would skip a pass the retry needs.
   the re-ask after a thinking cut-off. The cap bounds the run loop's
   requests (a transport's own retries, the summary call and the engine's
   exact count are not iterations). Only a request rebuilt before it is sent,
-  the in-turn compaction of a refusal, shares its iteration.
+  the in-turn compaction of a refusal, shares its iteration. At the cap the
+  turn asks for a report instead of failing
+  ([Weak-model guards](weak-model-guards.md#the-turn-that-runs-out-asks-for-a-report)).
 - **Resumed or retried turns:** they carry a view with the unfinished runs
   left out, and keep leaving them out of the compacted conversation.
 - **Saving:** the turn is recorded onto the conversation saved after the

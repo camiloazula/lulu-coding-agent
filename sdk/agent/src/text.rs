@@ -4,6 +4,20 @@
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+/// `text` without its leading and trailing blank lines, which a model writes
+/// before and after its answer. The indentation of the first line that has
+/// text stays: a reply that opens on an indented code block keeps it.
+pub fn trim_blank_lines(text: &str) -> &str {
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        if !line.trim().is_empty() {
+            return text[offset..].trim_end();
+        }
+        offset += line.len();
+    }
+    ""
+}
+
 /// How many terminal cells `text` takes.
 pub fn display_width(text: &str) -> usize {
     UnicodeWidthStr::width(text)
@@ -106,5 +120,17 @@ mod tests {
         assert_eq!(label("top_p"), "Top p");
         assert_eq!(label("Experiment ID"), "Experiment ID");
         assert_eq!(label(""), "");
+    }
+
+    #[test]
+    fn blank_lines_around_an_answer_go_and_its_indentation_stays() {
+        assert_eq!(trim_blank_lines("\n\nHello.\n\n"), "Hello.");
+        assert_eq!(
+            trim_blank_lines("  \n\n    code\nmore  \n \n"),
+            "    code\nmore"
+        );
+        assert_eq!(trim_blank_lines("a\n\nb"), "a\n\nb");
+        assert_eq!(trim_blank_lines("\n \n"), "");
+        assert_eq!(trim_blank_lines(""), "");
     }
 }

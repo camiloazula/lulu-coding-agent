@@ -173,6 +173,26 @@ fn an_empty_builder_reads_no_config_and_keeps_no_storage() {
     assert!(options.config.providers.is_empty());
 }
 
+/// The step limit of a turn comes from the config (`agent.max_iterations`)
+/// the clients pass in, and is the runner's default where it is unset.
+#[test]
+fn the_configs_step_limit_reaches_the_runner() {
+    let default = Agent::builder().build().expect("the agent builds");
+    assert_eq!(
+        default.runner.max_iterations(),
+        crate::runtime::DEFAULT_MAX_ITERATIONS
+    );
+
+    let mut config = config::Config::default();
+    config.agent.max_iterations = Some(37);
+    let set = build_agent(crate::BuildAgentOptions {
+        config: Some(config),
+        ..crate::BuildAgentOptions::default()
+    })
+    .expect("the agent builds");
+    assert_eq!(set.runner.max_iterations(), 37);
+}
+
 #[test]
 fn storage_reaches_every_capability_and_the_bundle() {
     let root = tempfile::tempdir().expect("a storage root");

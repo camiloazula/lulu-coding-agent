@@ -1220,6 +1220,11 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
     {
         builder = builder.thinking(setting);
     }
+    // The turn's step limit is the user's (`agent.max_iterations`); unset is
+    // the runner's own default.
+    if let Some(steps) = cfg.agent.max_iterations() {
+        builder = builder.max_iterations(steps);
+    }
     for t in cap_tools {
         builder = builder.tool(t);
     }

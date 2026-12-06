@@ -220,29 +220,33 @@ async fn unknown_window_does_not_trigger_a_guessed_local_limit() {
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
+/// A turn at its step limit does not end in an error: a model that gives no
+/// report (this one keeps calling a tool) gets one written from what ran, and
+/// the turn is incomplete with the reason `iteration_cap`.
 #[tokio::test]
-async fn iteration_cap_surfaces_typed_error_with_legacy_text() {
+async fn the_iteration_cap_ends_incomplete_with_a_written_report_when_the_model_gives_none() {
     let agent = Arc::new(
         Runner::<(), String>::builder()
-            .model_arc(Arc::new(TinyWindowModel(Arc::new(
-                std::sync::atomic::AtomicBool::new(false),
-            ))))
+            .model_arc(Arc::new(RepeatingToolModel))
             .system_prompt("sys")
             .max_iterations(0)
             .build()
             .expect("test agent has a model"),
     );
 
-    let Err(err) = agent.run((), "go", &[]).await else {
-        panic!("zero iteration budget must stop the run");
+    let result = agent.run((), "go", &[]).await.expect("the run ends");
+    let RunEnd::Incomplete(ending) = &result.end else {
+        panic!("incomplete, not an error: {:?}", result.end);
     };
-    assert!(matches!(
-        &err,
-        AgentError::IterationCap { max_iterations: 0 }
-    ));
-    assert_eq!(
-        err.to_string(),
-        "agent stopped: exceeded 0 iterations without completing"
+    assert_eq!(ending.reason, IncompleteReason::IterationCap);
+    assert_eq!(ending.summary(), "iteration_cap: 0");
+    let last = result.new_messages.last().expect("a last message");
+    assert_eq!(last.role, Role::Assistant);
+    assert!(
+        last.text_content()
+            .contains("used all 0 steps of this turn and gave no report"),
+        "{}",
+        last.text_content()
     );
 }
 
@@ -318,12 +322,9 @@ async fn a_model_stuck_on_a_refused_call_is_stopped_before_the_iteration_cap() {
     let mut refused_results = 0;
     while let Some(event) = rx.recv().await {
         match event {
-            RunEvent::Error(AgentError::RepeatLoop { streak }) => {
-                assert_eq!(streak, REFUSED_CALL_STREAK_LIMIT);
+            RunEvent::TurnIncomplete(ending) => {
+                assert_eq!(ending.reason, IncompleteReason::RepeatLoop);
                 stopped_for_repeat = true;
-            }
-            RunEvent::Error(AgentError::IterationCap { .. }) => {
-                panic!("the refusal streak must stop the run before the iteration cap")
             }
             RunEvent::ToolEnd { result, .. } if result.contains("repeated call:") => {
                 refused_results += 1;
@@ -333,7 +334,10 @@ async fn a_model_stuck_on_a_refused_call_is_stopped_before_the_iteration_cap() {
     }
     let _ = handle.await;
 
-    assert!(stopped_for_repeat, "the run must end with RepeatLoop");
+    assert!(
+        stopped_for_repeat,
+        "the run must end incomplete with RepeatLoop"
+    );
     // One real execution, then exactly the streak's worth of refusals.
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(refused_results, REFUSED_CALL_STREAK_LIMIT);
@@ -533,4 +537,308 @@ async fn near_the_limit_the_exact_count_decides() {
     let (sent, full, counts) = ask_near_the_limit(0.1, 1.1).await;
     assert!(sent && !full);
     assert_eq!(counts, 0, "no count far from a threshold");
+}
+
+/// A tool that returns `body` each time, and counts how often it ran.
+fn fixed_tool(
+    name: &'static str,
+    read_only: bool,
+    body: String,
+    ran: Arc<std::sync::atomic::AtomicU32>,
+) -> Tool<CapabilityContext> {
+    let tool = Tool::from_def(
+        ToolDef::new(name, "test tool", serde_json::json!({"type": "object"})),
+        move |_deps: CapabilityContext, _args| {
+            let (body, ran) = (body.clone(), ran.clone());
+            Box::pin(async move {
+                ran.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(body)
+            })
+        },
+    );
+    if read_only {
+        tool.read_only()
+    } else {
+        tool
+    }
+}
+
+/// An envelope that is over the redundant-result guard's size floor.
+fn big_ok(summary: &str) -> String {
+    serde_json::json!({
+        "code": "ok",
+        "summary": summary,
+        "data": { "output": "line of output\n".repeat(60) },
+    })
+    .to_string()
+}
+
+/// A capability that allows every call, so a writable tool runs.
+struct AllowEverything;
+#[async_trait::async_trait]
+impl Capability for AllowEverything {
+    fn name(&self) -> &'static str {
+        "allow-everything"
+    }
+    async fn before_tool_interactive(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut serde_json::Value,
+    ) -> ToolGate {
+        ToolGate::Allow
+    }
+}
+
+fn tool_results_of(request: &CompletionRequest) -> Vec<String> {
+    request
+        .messages
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            Part::ToolResult { content, .. } => Some(content.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A poll of a running job returns the same output twice with a change of the
+/// workspace between (a `bash` line that is no inspection changes it, and the
+/// guards forgot everything): the second body is replaced with a nudge that
+/// says nothing changed and, for a `bash` call, to wait longer. The call ran,
+/// and a poll whose body differs is delivered whole.
+#[tokio::test]
+async fn the_same_poll_returning_the_same_body_after_a_change_gets_the_nudge() {
+    use std::sync::atomic::AtomicU32;
+    let ran = Arc::new(AtomicU32::new(0));
+    let polled = Arc::new(AtomicU32::new(0));
+    let poll = fixed_tool(
+        "bash",
+        false,
+        big_ok("exit=0: still running"),
+        polled.clone(),
+    );
+    let other = fixed_tool(
+        "build",
+        false,
+        r#"{"code":"ok","summary":"BUILT"}"#.into(),
+        ran,
+    );
+    let poll_call = r#"{"command":"sleep 1; tail -n 5 job.log"}"#;
+    let model = ScriptedModel::new(vec![
+        call_turn("c1", "bash", poll_call),
+        call_turn("c2", "build", "{}"),
+        call_turn("c3", "bash", poll_call),
+        call_turn("c4", "build", "{}"),
+        call_turn("c5", "bash", poll_call),
+        text_turn("done"),
+    ]);
+    let requests = model.requests.clone();
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(poll)
+            .tool(other)
+            .capabilities(vec![Arc::new(AllowEverything) as Arc<dyn Capability>])
+            .max_iterations(20)
+            .build()
+            .expect("test agent has a model"),
+    );
+
+    let result = agent
+        .run(CapabilityContext::detached(), "poll", &[])
+        .await
+        .expect("the run ends");
+    assert_eq!(result.output().map(String::as_str), Some("done"));
+    assert_eq!(
+        polled.load(std::sync::atomic::Ordering::SeqCst),
+        3,
+        "the nudge replaces a result; the call still runs"
+    );
+    let requests = requests.lock().unwrap();
+    let results = tool_results_of(requests.last().expect("a last request"));
+    let polls: Vec<&String> = results
+        .iter()
+        .filter(|body| body.contains("still running") || body.contains("unchanged result"))
+        .collect();
+    assert_eq!(polls.len(), 3, "{results:?}");
+    assert!(polls[0].contains("still running"), "the first is whole");
+    assert!(polls[1].contains("unchanged result"), "{}", polls[1]);
+    assert!(
+        polls[1].contains("wait longer") && !polls[1].contains("job_wait"),
+        "{}",
+        polls[1]
+    );
+    assert!(polls[2].contains("unchanged result"), "{}", polls[2]);
+}
+
+/// A body that differs from the call's last one is delivered whole.
+#[tokio::test]
+async fn a_poll_whose_body_changed_is_delivered_whole() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    let n = Arc::new(AtomicU32::new(0));
+    let counter = n.clone();
+    let poll = Tool::from_def(
+        ToolDef::new("poll", "test tool", serde_json::json!({"type": "object"})),
+        move |_deps: CapabilityContext, _args| {
+            let step = counter.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async move { Ok(big_ok(&format!("progress {step}"))) })
+        },
+    );
+    let build = fixed_tool(
+        "build",
+        false,
+        r#"{"code":"ok","summary":"BUILT"}"#.into(),
+        Arc::default(),
+    );
+    let model = ScriptedModel::new(vec![
+        call_turn("c1", "poll", "{}"),
+        call_turn("c2", "build", "{}"),
+        call_turn("c3", "poll", "{}"),
+        text_turn("done"),
+    ]);
+    let requests = model.requests.clone();
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(poll)
+            .tool(build)
+            .capabilities(vec![Arc::new(AllowEverything) as Arc<dyn Capability>])
+            .build()
+            .expect("test agent has a model"),
+    );
+    agent
+        .run(CapabilityContext::detached(), "poll", &[])
+        .await
+        .expect("the run ends");
+    let requests = requests.lock().unwrap();
+    let results = tool_results_of(requests.last().expect("a last request"));
+    assert!(results.iter().any(|body| body.contains("progress 0")));
+    assert!(results.iter().any(|body| body.contains("progress 1")));
+    assert!(!results.iter().any(|body| body.contains("unchanged result")));
+}
+
+/// A `bash` line that only prints runs after a read: the work ledger still
+/// lists the read on the next request. A line that builds wipes it.
+#[tokio::test]
+async fn a_line_that_only_prints_does_not_wipe_the_work_ledger() {
+    async fn ledger_after(command: &str) -> bool {
+        let read = fixed_tool(
+            "noop",
+            true,
+            r#"{"code":"ok","summary":"noop ran"}"#.into(),
+            Arc::default(),
+        );
+        let bash = fixed_tool(
+            "bash",
+            false,
+            r#"{"code":"ok","summary":"exit=0: ok"}"#.into(),
+            Arc::default(),
+        );
+        let model = ScriptedModel::new(vec![
+            call_turn("c1", "noop", "{}"),
+            call_turn(
+                "c2",
+                "bash",
+                &serde_json::json!({ "command": command }).to_string(),
+            ),
+            text_turn("done"),
+        ]);
+        let requests = model.requests.clone();
+        let agent = Arc::new(
+            Runner::<CapabilityContext, String>::builder()
+                .model_arc(Arc::new(model))
+                .system_prompt("sys")
+                .tool(read)
+                .tool(bash)
+                .capabilities(vec![Arc::new(AllowEverything) as Arc<dyn Capability>])
+                .build()
+                .expect("test agent has a model"),
+        );
+        agent
+            .run(CapabilityContext::detached(), "go", &[])
+            .await
+            .expect("the run ends");
+        let requests = requests.lock().unwrap();
+        let last = requests.last().expect("a last request");
+        last.messages
+            .iter()
+            .map(Message::text_content)
+            .any(|text| text.contains("noop -> noop ran"))
+    }
+    assert!(ledger_after("echo '== poll =='; sleep 5; tail -n 5 job.log").await);
+    assert!(!ledger_after("cargo build").await);
+}
+
+/// At the step limit the model is asked for a report with a message at the
+/// end of the request and keeps its tools. A call it makes anyway is held
+/// (answered, not run), it is asked again, and what it then writes is the
+/// turn's last message.
+#[tokio::test]
+async fn at_the_step_limit_the_model_reports_and_a_call_it_still_makes_is_held() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    let ran = Arc::new(AtomicU32::new(0));
+    let noop = fixed_tool(
+        "noop",
+        true,
+        r#"{"code":"ok","summary":"noop ran"}"#.into(),
+        ran.clone(),
+    );
+    let model = ScriptedModel::new(vec![
+        call_turn("c1", "noop", "{}"),
+        call_turn("c2", "noop", r#"{"again":true}"#),
+        text_turn("\n\nFound: noop ran. Left: nothing.\n\n"),
+    ]);
+    let requests = model.requests.clone();
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(noop)
+            .max_iterations(1)
+            .build()
+            .expect("test agent has a model"),
+    );
+
+    let result = agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("the run ends");
+
+    assert_eq!(ran.load(Ordering::SeqCst), 1, "the held call did not run");
+    let RunEnd::Incomplete(ending) = &result.end else {
+        panic!("incomplete: {:?}", result.end);
+    };
+    assert_eq!(ending.reason, IncompleteReason::IterationCap);
+    assert_eq!(ending.promised, "1");
+    let last = result.new_messages.last().expect("the report");
+    assert_eq!(
+        last.text_content().trim(),
+        "Found: noop ran. Left: nothing."
+    );
+
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(
+        requests[1].tools.iter().any(|tool| tool.name == "noop"),
+        "the schemas stay, so the start of the request does"
+    );
+    let told = requests[1]
+        .messages
+        .last()
+        .map(Message::text_content)
+        .unwrap_or_default();
+    assert!(
+        told.starts_with("You have used all 1 steps of this turn"),
+        "{told}"
+    );
+    assert!(
+        tool_results_of(&requests[2])
+            .iter()
+            .any(|body| body.contains("step limit reached, report now")),
+        "the held call is answered"
+    );
 }

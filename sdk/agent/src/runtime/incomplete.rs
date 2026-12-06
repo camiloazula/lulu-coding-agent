@@ -24,11 +24,24 @@ pub enum IncompleteReason {
     /// The stream broke during a tool call, again after the request was sent
     /// once more.
     Truncated,
+    /// The turn used up its steps (`max_iterations`). The model was asked, with
+    /// its tools withdrawn, for a report of what it found and did, and that
+    /// report is the turn's last message.
+    IterationCap,
+    /// The model kept sending tool calls the guards refused. As at the step
+    /// limit, it was asked for a report with its tools withdrawn.
+    RepeatLoop,
 }
 
 impl IncompleteReason {
     /// Every reason, in declaration order.
-    pub const ALL: [Self; 3] = [Self::Stalled, Self::MaxTokens, Self::Truncated];
+    pub const ALL: [Self; 5] = [
+        Self::Stalled,
+        Self::MaxTokens,
+        Self::Truncated,
+        Self::IterationCap,
+        Self::RepeatLoop,
+    ];
 
     /// The stable spelling the journal and the wire use.
     #[must_use]
@@ -37,7 +50,18 @@ impl IncompleteReason {
             Self::Stalled => "stalled",
             Self::MaxTokens => "max_tokens",
             Self::Truncated => "truncated",
+            Self::IterationCap => "iteration_cap",
+            Self::RepeatLoop => "repeat_loop",
         }
+    }
+
+    /// Whether the turn's last message is a report the model wrote when its
+    /// tools were withdrawn (the step limit, a loop of refused calls): the
+    /// conversation keeps it with the marker, where another reason keeps the
+    /// marker alone.
+    #[must_use]
+    pub fn has_report(self) -> bool {
+        matches!(self, Self::IterationCap | Self::RepeatLoop)
     }
 
     /// The reason spelled `name` ([`Self::as_str`]), if any.
@@ -52,6 +76,12 @@ impl IncompleteReason {
     /// for a broken stream, the tool it was calling); it may be empty.
     #[must_use]
     pub fn notice(self, promised: &str) -> String {
+        if self.has_report() {
+            return format!(
+                "{TITLE}: {}. What it found so far is above; send a message to go on.",
+                self.detail(promised)
+            );
+        }
         format!(
             "{TITLE}: {}. Send a message to try again.",
             self.detail(promised)
@@ -86,6 +116,13 @@ impl IncompleteReason {
             }
             Self::Truncated => {
                 format!("the stream broke twice while it was calling `{promised}`")
+            }
+            Self::IterationCap if promised.is_empty() => {
+                "it used up its steps for one turn".to_string()
+            }
+            Self::IterationCap => format!("it used up its {promised} steps for one turn"),
+            Self::RepeatLoop => {
+                "it kept sending tool calls that were refused as repeats".to_string()
             }
         }
     }
@@ -226,7 +263,16 @@ mod tests {
             .iter()
             .map(|reason| reason.as_str())
             .collect();
-        assert_eq!(spellings, ["stalled", "max_tokens", "truncated"]);
+        assert_eq!(
+            spellings,
+            [
+                "stalled",
+                "max_tokens",
+                "truncated",
+                "iteration_cap",
+                "repeat_loop"
+            ]
+        );
         for reason in IncompleteReason::ALL {
             assert_eq!(
                 serde_json::to_value(reason).expect("reasons serialize"),
@@ -258,6 +304,29 @@ mod tests {
         assert!(IncompleteReason::MaxTokens
             .notice("")
             .contains("cut off at the length limit"));
+    }
+
+    /// A turn that ran out of steps, or of calls the guards would let it make,
+    /// says what happened and that its report is above.
+    #[test]
+    fn a_turn_that_ran_out_says_its_report_is_above() {
+        assert!(IncompleteReason::IterationCap.has_report());
+        assert!(IncompleteReason::RepeatLoop.has_report());
+        assert!(!IncompleteReason::Stalled.has_report());
+        assert_eq!(
+            IncompleteReason::IterationCap.notice("100"),
+            "Stopped before finishing: it used up its 100 steps for one turn. What it found \
+             so far is above; send a message to go on."
+        );
+        assert!(IncompleteReason::RepeatLoop
+            .notice("")
+            .contains("refused as repeats"));
+        let capped = TurnIncomplete {
+            reason: IncompleteReason::IterationCap,
+            promised: "100".into(),
+            recovery_spent: false,
+        };
+        assert_eq!(capped.summary(), "iteration_cap: 100");
     }
 
     #[test]

@@ -129,11 +129,13 @@ impl TurnHistory {
     }
 
     /// After a batch of results is appended: every earlier `read` of a path
-    /// the turn has since changed is superseded, and every failure older
+    /// the turn has since changed is superseded, every result a later result
+    /// of the same call repeats is stubbed, and every failure older
     /// than the newest results is cut to its code and summary
     /// (`poison`). The carried conversation is left as it was saved.
     pub(super) fn settle_results(&mut self, resolve: Resolve<'_>) {
         poison::supersede_reads(&mut self.tail, resolve);
+        poison::supersede_repeats(&mut self.tail);
         poison::cut_failures(&mut self.tail, true);
     }
 

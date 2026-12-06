@@ -679,3 +679,17 @@ fn the_env_key_never_follows_a_legacy_name_onto_the_other_protocol() {
     );
     assert_eq!(cfg.env_key_var(&ProviderName::new("Groq").unwrap()), None);
 }
+
+#[test]
+fn the_step_limit_is_unset_by_default_and_round_trips() {
+    let cfg: Config = serde_yaml::from_str("model: null\n").expect("must parse");
+    assert_eq!(cfg.agent.max_iterations(), None);
+    assert!(!serde_yaml::to_string(&cfg)
+        .unwrap()
+        .contains("max_iterations"));
+
+    let cfg: Config = serde_yaml::from_str("agent:\n  max_iterations: 150\n").expect("must parse");
+    assert_eq!(cfg.agent.max_iterations(), Some(150));
+    let back: Config = serde_yaml::from_str(&serde_yaml::to_string(&cfg).unwrap()).unwrap();
+    assert_eq!(back.agent.max_iterations, Some(150));
+}

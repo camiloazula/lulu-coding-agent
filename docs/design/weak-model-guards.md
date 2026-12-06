@@ -225,7 +225,13 @@ counts toward the refused-call streak and ends the turn like any other loop.
 A change of the workspace, for this guard, the redundant-result guard, the
 gathering streak and the work ledger (all four reset by it), is a call that
 succeeded, whose tool is not read-only, that is not gathering, and that did
-not leave a file as it was.
+not leave a file as it was. A `bash` line that only prints or waits (`echo`,
+`printf`, `sleep`, `pgrep`, `ps`, `date`, `pwd`, `true`, or a read, joined by
+`;`, `&&`, `||` or `|`, with no redirect, `&`, backtick or `$(`;
+`runtime/print_only.rs`) is a change that undoes nothing: it forgets what the
+repeat and redundant-result guards remember, so a poll is not refused as a
+repeat, but the work ledger stands and the gathering streak is not restarted.
+The check is lexical and conservative: a line it cannot read is a change.
 
 - `write`, `edit`, and a `bash` line that writes a file outside scratch
   (`WritesFile`) or whose first program is no inspection program (`cargo
@@ -247,6 +253,33 @@ not leave a file as it was.
   stands). An `edit` whose `old_str` and `new_str` are the same text is an
   error, `old_str and new_str are the same text, so nothing would change`,
   before the file is read.
+
+### A call that returns what it returned is nudged
+
+Forgetting a call on a change lets a poll (`sleep 30; cat log`) through every
+time, and the same body comes back. So `CallMemory` also keeps, per exact call
+(tool and arguments), the hash of the last body it returned and how many
+results in a row had it, and a change of the workspace does not clear it. At
+the second identical body (`REDUNDANT_RESULT_LIMIT`, body over
+`REDUNDANT_RESULT_MIN_BYTES`) the model reads, in place of the body:
+
+```
+unchanged result: this `{name}` call returned exactly what it returned last time, so it is not shown again; nothing it looks at has changed. Use what you have, or take a different step.
+```
+
+For `bash` the sentence "If this checks a job that is still running, wait
+longer (a `sleep`, say) before checking again, or check less often." comes
+before the last one. The call ran, so this is a nudge and not a refusal: it
+does not count toward the refused-call streak. A body that differs starts the
+count again; shedding the result forgets it. Polls under the minimum size are
+not covered.
+
+When the same exact call returned the same body again later (over 160 bytes,
+not an error cut to its code), the older copies are not kept whole: they
+become `[superseded: ...]` stubs (`poison::supersede_repeats`, run after every
+batch with the superseded reads, and first when shedding), so a loop of
+identical checks does not grow the context by a copy each. The carried history
+of earlier turns is left as saved.
 
 A result the request no longer carries is not a result the model has. When the
 run loop sheds a tool result (`[earlier tool output elided to fit the context
@@ -704,10 +737,9 @@ the gathering tools and every gathering call is refused until the workspace
 changes: `read and search calls are off for now: your last {made} found nothing
 new. Answer with what you have, or make a change.` A call that goes on past
 the stop is a refused call for the refused-call streak, so a model that keeps
-sending them ends the run (`RepeatLoop`) at the third, before the iteration
-cap. The error says what happened in either case: `the model kept sending tool
-calls that were refused, {streak} turns in a row` (the refused calls may
-differ: several reads, a `bash cat` after the stop).
+sending them ends the turn (`repeat_loop`) at the third, before the iteration
+cap, [with a report](#the-turn-that-runs-out-asks-for-a-report) (the refused
+calls may differ: several reads, a `bash cat` after the stop).
 
 A call that runs past the limit while a gate's refusal waits, and the `read`
 the retry guard waits for, run anyway, and count by what they return.
@@ -1116,3 +1148,31 @@ instruction, however long the path is.
 `just dogfood` (ignored by default) asks a real model a question about this
 repository and checks the answer. `just promptbench` runs four small coding
 tasks and prints one table. Both are manual and need a model.
+
+## The turn that runs out asks for a report
+
+A turn ends at `agent.max_iterations` (default 100, a user config key; a
+project's `.lulu/config.yaml` may not set it and the notice of ignored project
+keys names it) or when the refused-call streak reaches its limit
+(`REFUSED_CALL_STREAK_LIMIT`). It used to end as an error that threw away
+everything found. Now (`runtime/final_report.rs`):
+
+1. A WARN log line says the cap was reached: run id, reason, iterations, the
+   maximum and the last tool.
+2. The next request keeps the tool schemas, so the start of the request and
+   the engine's cache are unchanged, and ends with a `FinalReport` nudge: the
+   model is told its steps are used up (or its calls were refused) and asked
+   to say what it found and did, what passed or failed, and what is left.
+3. A tool call the model sends anyway is held: it is not run and is answered
+   `step limit reached, report now: this call was not run. ...`.
+4. A model that gives no report within `REPORT_REQUEST_LIMIT` (2) requests
+   gets one written for it from the work ledger (`CallMemory::done`: what ran,
+   what passed or failed), ending "Send a message to go on from here."
+
+The turn is recorded incomplete (`IncompleteReason::IterationCap`, journal
+`reason: iteration_cap`; the refused streak is `repeat_loop`), with the report
+stored as the assistant message before the marker, so the next message resumes
+it like any unfinished turn. `AgentError::IterationCap` and `RepeatLoop` stay
+defined but are no longer emitted. A frontend shows the report as the words of
+an incomplete turn ([Frontends](frontends.md)). If building the report request
+itself fails (the context is full), that error is still the turn's end.
