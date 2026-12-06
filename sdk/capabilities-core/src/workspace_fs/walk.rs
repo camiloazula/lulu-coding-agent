@@ -127,21 +127,25 @@ pub fn walk_nofollow(root: &Path, options: &WalkOptions) -> std::io::Result<Work
         ));
     }
 
-    // Which ignore files above the root count. The ignore crate reads those of
-    // every parent folder up to `/`, and with `require_git(false)` never stops
-    // at a repository: a session's worktree at `<repo>/.lulu/worktrees/<name>`
-    // sits under `.lulu/.gitignore` (`*`), and a workspace under `~` sits under
-    // the dotfiles' `~/.gitignore`, so the walk would find nothing. What
-    // filters a walk is the workspace and, when it is inside a git working
-    // tree, the folders up to that tree's top, where git's own rules stop:
+    // Which ignore files above the root count. The ignore crate applies those
+    // of every parent folder up to `/`, and with `require_git(false)` never
+    // stops at a repository: a session's worktree at
+    // `<repo>/.lulu/worktrees/<name>` sits under `.lulu/.gitignore` (`*`), and
+    // a workspace under `~` sits under the dotfiles' `~/.gitignore`, so the
+    // walk would find nothing. What filters a walk is the workspace and, when
+    // it is inside a git working tree, the folders up to that tree's top,
+    // where git's own rules stop:
     //
-    // - Inside a working tree, below its top: read the parents, and
+    // - Inside a working tree, below its top: apply the parents, and
     //   `require_git(true)` makes the crate stop after the first folder that
     //   holds a `.git`.
     // - Anywhere else (the top itself, a worktree's root, a folder in no
-    //   repository): read no parent. A folder in no repository still honours
+    //   repository): apply no parent. A folder in no repository still honours
     //   its own `.gitignore` files, so `require_git` stays off.
-    let below_top = git::is_below_repository_top(root);
+    //
+    // With the standard filters off no ignore file is read, so nothing is
+    // looked up.
+    let below_top = options.standard_filters && git::is_below_repository_top(root);
 
     let mut builder = WalkBuilder::new(root);
     builder
@@ -151,7 +155,7 @@ pub fn walk_nofollow(root: &Path, options: &WalkOptions) -> std::io::Result<Work
         // `.gitignore` files they contain even when no `.git` directory is
         // present; the ignore crate otherwise silently skips those rules.
         .require_git(below_top)
-        .parents(below_top && options.standard_filters)
+        .parents(below_top)
         .hidden(!options.include_hidden)
         .max_depth(options.max_depth);
 

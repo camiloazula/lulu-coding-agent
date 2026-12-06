@@ -49,6 +49,12 @@ on their own.
   rule, which reads `.git` files. *Done when:* `open_nofollow` opens read-only
   with `O_NONBLOCK` and checks the handle, which closes it for every caller of
   `workspace_fs`, and `read_regular` goes through that helper instead.
+- **A parse error in an ancestor's ignore file aborts a hash of the tree.**
+  Below a repository's top the `ignore` crate still parses every ancestor's
+  ignore files up to `/`, and a bad glob in one comes back as the walk's first
+  `Err`, which `hash_tree` (`sdk/capabilities-core/src/spill/freshness.rs`)
+  turns into a failed hash. *From:* the walk's ignore boundary. *Done when:* a
+  walk error from an ignore file above the root is skipped, not returned.
 
 ### `/model` and the settings sheets
 

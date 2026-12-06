@@ -1273,19 +1273,108 @@ fn the_walk_in_a_subfolder_of_a_worktree_stops_at_the_worktrees_top() {
     assert!(!paths.contains(&wt.join("src/debug.log")), "{paths:?}");
 }
 
+/// A `.git` that links nowhere is no repository to git or to the `ignore`
+/// crate, so the walk must not take it for a top: the crate would then apply
+/// no ignore file at all.
+#[cfg(unix)]
 #[test]
-fn the_walk_with_the_standard_filters_off_reads_no_ignore_file() {
+fn a_dangling_git_link_above_the_root_is_no_top() {
     let workspace = tempfile::tempdir().unwrap();
     let repo = workspace.path().join("repo");
-    repository(&repo, WORKING_TREE);
-    put(&repo, ".gitignore", "*.log\n");
+    std::fs::create_dir_all(&repo).unwrap();
+    symlink(workspace.path().join("missing"), repo.join(".git")).unwrap();
+    put(&repo, "sub/.gitignore", "*.log\n");
+    put(&repo, "sub/a.rs", "fn a() {}\n");
     put(&repo, "sub/a.log", "x\n");
-    let options = WalkOptions {
-        standard_filters: false,
-        ..WalkOptions::default()
-    };
-    for root in [repo.clone(), repo.join("sub")] {
-        let paths = walked(&root, &options);
-        assert!(paths.contains(&repo.join("sub/a.log")), "{paths:?}");
+
+    let root = repo.join("sub");
+    let paths = walked(&root, &WalkOptions::default());
+    assert!(paths.contains(&root.join("a.rs")), "{paths:?}");
+    assert!(!paths.contains(&root.join("a.log")), "{paths:?}");
+}
+
+/// A Jujutsu repository is a top too, as the `ignore` crate counts it.
+#[test]
+fn a_jujutsu_folder_above_the_root_is_a_top() {
+    let workspace = tempfile::tempdir().unwrap();
+    put(workspace.path(), ".gitignore", "*\n");
+    let repo = workspace.path().join("repo");
+    std::fs::create_dir_all(repo.join(".jj")).unwrap();
+    put(&repo, ".gitignore", "*.log\n");
+    put(&repo, "sub/a.rs", "fn a() {}\n");
+    put(&repo, "sub/a.log", "x\n");
+
+    let root = repo.join("sub");
+    let paths = walked(&root, &WalkOptions::default());
+    assert!(paths.contains(&root.join("a.rs")), "{paths:?}");
+    assert!(!paths.contains(&root.join("a.log")), "{paths:?}");
+}
+
+/// Sets an environment variable for a test and puts it back after.
+struct EnvGuard(&'static str, Option<std::ffi::OsString>);
+
+impl EnvGuard {
+    fn set(name: &'static str, value: &Path) -> Self {
+        let before = std::env::var_os(name);
+        std::env::set_var(name, value);
+        Self(name, before)
+    }
+}
+
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        match self.1.take() {
+            Some(value) => std::env::set_var(self.0, value),
+            None => std::env::remove_var(self.0),
+        }
+    }
+}
+
+/// The user's global ignore file (`core.excludesFile`) is not a parent's
+/// ignore file: it still applies at a repository's top, below it, in a
+/// worktree and in a folder with no repository. The config is the test's own
+/// (`GIT_CONFIG_GLOBAL`), never the real home's, and the pattern is one no
+/// other test's file matches.
+#[test]
+fn the_global_ignore_file_still_applies_to_every_kind_of_root() {
+    let workspace = tempfile::tempdir().unwrap();
+    let excludes = workspace.path().join("global-ignore");
+    std::fs::write(&excludes, "*.globalonly\n").unwrap();
+    let config = workspace.path().join("global-config");
+    std::fs::write(
+        &config,
+        format!("[core]\n\texcludesFile = {}\n", excludes.display()),
+    )
+    .unwrap();
+    let _config = EnvGuard::set("GIT_CONFIG_GLOBAL", &config);
+
+    let repo = workspace.path().join("repo");
+    let common = repository(&repo, WORKING_TREE);
+    let wt = lulu_worktrees(&repo);
+    add_worktree(&common, &wt, "x");
+    let plain = workspace.path().join("plain");
+    for dir in [&repo, &wt, &plain] {
+        put(dir, "sub/a.rs", "fn a() {}\n");
+        put(dir, "sub/a.globalonly", "x\n");
+        put(dir, "top.globalonly", "x\n");
+    }
+
+    let roots = [
+        &repo,
+        &repo.join("sub"),
+        &wt,
+        &wt.join("sub"),
+        &plain,
+        &plain.join("sub"),
+    ];
+    for root in roots {
+        let paths = walked(root, &WalkOptions::default());
+        assert!(paths.iter().any(|path| path.ends_with("a.rs")), "{paths:?}");
+        assert!(
+            paths
+                .iter()
+                .all(|path| !path.to_string_lossy().ends_with(".globalonly")),
+            "{root:?}: {paths:?}"
+        );
     }
 }
