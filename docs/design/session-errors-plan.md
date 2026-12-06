@@ -250,11 +250,12 @@ has changed nothing.
 **Test.** Turn reducer tests for the new outcome, and the app/TUI snapshots
 that cover a refused call.
 
-**Done.** `agent::Held` (four kinds) rides on `ToolEnd`; the reducer's
-`ToolStatus::Held` and `NodeStatus::Held` show it in the TUI, ACP (`completed`)
-and the app, and the trace record keeps it additively. The redundant-result
-guard is not held (the call ran). Refusals of the weak-model gates arrive as
-`denied:` results with no typed kind and stay failures. See
+**Done.** `agent::Held` (four kinds, eight since) rides on `ToolEnd`; the
+reducer's `ToolStatus::Held` and `NodeStatus::Held` show it in the TUI, ACP
+(`completed`) and the app, and the trace record keeps it additively. The
+redundant-result guard is not held (the call ran). The weak-model gates'
+refusals (read before edit, the test-file rule, the package check, the guide
+guard) followed as four more kinds through `ToolGate::hold`. See
 `weak-model-guards.md`, "A call lulu held is shown as held".
 
 ## 6. The turn after an unfinished one

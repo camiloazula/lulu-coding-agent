@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use capabilities_core::{is_error_result, CapabilityContext, ToolGate, ToolIdentity};
+use capabilities_core::{is_error_result, CapabilityContext, Held, ToolGate, ToolIdentity};
 use model::Decision;
 use serde_json::Value;
 
@@ -79,10 +79,13 @@ pub(crate) fn gate(
     if !exists {
         return ToolGate::Proceed;
     }
-    ToolGate::deny(format!(
-        "read the project guide `{guide_file}` before your first change; it holds the \
+    ToolGate::hold(
+        Held::GuideFirst,
+        format!(
+            "read the project guide `{guide_file}` before your first change; it holds the \
          architecture and conventions. Call the `read` tool on it first, then retry."
-    ))
+        ),
+    )
 }
 
 /// Note a successful `read` of `guide_file`.

@@ -108,10 +108,14 @@ pub enum ToolGate {
     /// session journal and the `tool.call` span), so a reader of either can
     /// name the rule without running the guard again. One variant for every
     /// refusal, so no code can take a refusal with findings for anything
-    /// but a refusal.
+    /// but a refusal. `held` names the guard of lulu's own that refused
+    /// ([`ToolGate::hold`]), so a frontend shows lulu's notice and not a
+    /// failure; `None` for every other refusal, the permission gate's and a
+    /// plugin's among them. The model reads the same reason either way.
     Deny {
         reason: String,
         risks: Vec<RiskFinding>,
+        held: Option<crate::Held>,
     },
     /// The call needs a decision this run cannot obtain (no interactive
     /// approval channel reached the user). Stops every gate phase like `Deny`,
@@ -129,6 +133,18 @@ impl ToolGate {
         Self::Deny {
             reason: reason.into(),
             risks: Vec::new(),
+            held: None,
+        }
+    }
+
+    /// A refusal by one of lulu's own guards (a weak-model gate), not the
+    /// user's: the model reads `reason`, a person reads `held`'s notice.
+    #[must_use]
+    pub fn hold(held: crate::Held, reason: impl Into<String>) -> Self {
+        Self::Deny {
+            reason: reason.into(),
+            risks: Vec::new(),
+            held: Some(held),
         }
     }
 }

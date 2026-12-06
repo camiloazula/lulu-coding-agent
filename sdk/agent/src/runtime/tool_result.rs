@@ -35,6 +35,7 @@ where
         run_id: &str,
         freshness_basis: capabilities_core::spill::FreshnessBasis,
         found: Vec<model::RiskFinding>,
+        held: Option<crate::Held>,
     ) -> (String, u64) {
         // The call's id rides on the context as the gates had it, so an
         // `after_tool` hook can match a result to the call it came from.
@@ -102,7 +103,7 @@ where
             .send(RunEvent::ToolEnd {
                 call_id: call_id.to_string(),
                 result: display_envelope(&result),
-                held: None,
+                held,
             })
             .await;
 

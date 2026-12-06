@@ -1018,3 +1018,46 @@ async fn a_file_that_cannot_be_examined_is_never_listed() {
     .await;
     assert!(!tail.contains("link.rs"), "{tail}");
 }
+
+/// Each refusal of grounding's is lulu's own, not the user's: it is held with
+/// its kind, so a frontend shows lulu's notice and not a failure. The model's
+/// reason is the one the tests above pin.
+#[tokio::test]
+async fn every_refusal_of_grounding_is_held_with_its_kind() {
+    let held_of = |gate: ToolGate| match gate {
+        ToolGate::Deny { held, .. } => held,
+        other => panic!("refused, not {other:?}"),
+    };
+
+    // An edit of a file there is and the model has not read.
+    let cap = GroundingCapability::new();
+    let (_dir, ctx) = workspace_with(&["src/lib.rs"]);
+    cap.before_turn(&ctx).await.unwrap();
+    let mut args = json!({"path": "src/lib.rs", "old_str": "a", "new_str": "b"});
+    assert_eq!(
+        held_of(cap.before_tool(&ctx, "edit", false, &mut args).await),
+        Some(Held::ReadFirst)
+    );
+
+    // An edit of a test file, read, while a test fails.
+    let (_dir, ctx) = workspace_with(&["src/foo_test.rs"]);
+    cap.before_turn(&ctx).await.unwrap();
+    let mut read = r#"{"code":"ok"}"#.to_string();
+    cap.after_tool(&ctx, "read", &json!({"path": "src/foo_test.rs"}), &mut read)
+        .await;
+    let mut failed = r#"{"code":"ok","data":{"exit":1,"output":"FAILED"}}"#.to_string();
+    cap.after_tool(&ctx, "bash", &json!({"command": "cargo test"}), &mut failed)
+        .await;
+    let mut args = json!({"path": "src/foo_test.rs", "old_str": "a", "new_str": "b"});
+    assert_eq!(
+        held_of(cap.before_tool(&ctx, "edit", false, &mut args).await),
+        Some(Held::TestWhileFailing)
+    );
+
+    // An install of a package the registry does not have.
+    let registry = Registry::new(&["numpyy"]);
+    assert_eq!(
+        held_of(install_gate(&registry, "pip install numpyy").await),
+        Some(Held::UnknownPackage)
+    );
+}

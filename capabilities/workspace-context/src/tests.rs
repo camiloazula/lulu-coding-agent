@@ -1251,9 +1251,11 @@ mod guide_guard {
     async fn the_first_write_or_edit_is_refused_until_the_guide_is_read() {
         let (_dir, cap, ctx) = guarded(true);
         for tool in ["write", "edit"] {
-            let ToolGate::Deny { reason, .. } = gate(&cap, &ctx, tool).await else {
+            let ToolGate::Deny { reason, held, .. } = gate(&cap, &ctx, tool).await else {
                 panic!("{tool} must be refused before the guide is read");
             };
+            // lulu's own refusal, not the user's: shown as held.
+            assert_eq!(held, Some(capabilities_core::Held::GuideFirst));
             assert!(reason.contains(TEST_GUIDE_FILE), "names the file: {reason}");
             assert!(
                 !reason.contains(GUIDE_BODY),

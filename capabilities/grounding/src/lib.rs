@@ -67,7 +67,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use capabilities_core::history::shown_command;
-use capabilities_core::{shell_cwd_now, Capability, CapabilityContext, ToolGate, ToolIdentity};
+use capabilities_core::{
+    shell_cwd_now, Capability, CapabilityContext, Held, ToolGate, ToolIdentity,
+};
 use serde_json::Value;
 
 mod claims;
@@ -192,12 +194,15 @@ impl GroundingCapability {
             if let Some(failure) = ledger.outstanding_failure() {
                 let cmd =
                     shown_command(failure.observation.target.as_deref().unwrap_or("the check"));
-                return ToolGate::deny(format!(
+                return ToolGate::hold(
+                    Held::TestWhileFailing,
+                    format!(
                     "fix the code under test, not the test: `{}` is a test file and `{cmd}` is \
                      still failing. If the test itself is wrong, say so in your answer and leave \
                      the file as it is.",
                     shown_name(path)
-                ));
+                ),
+                );
             }
         }
 
@@ -210,10 +215,13 @@ impl GroundingCapability {
         if ledger.is_read(&normalized) || ledger.wrote_path(&normalized) {
             return ToolGate::Proceed;
         }
-        ToolGate::deny(format!(
-            "read `{path}` before editing it, so your change is grounded in its current \
+        ToolGate::hold(
+            Held::ReadFirst,
+            format!(
+                "read `{path}` before editing it, so your change is grounded in its current \
              contents. Call the `read` tool on it first, then retry the edit."
-        ))
+            ),
+        )
     }
 
     /// R7: deny a `bash` install command that names a package the registry does
@@ -318,12 +326,15 @@ impl GroundingCapability {
         .await;
         for ((eco, name), exists) in packages.iter().zip(results) {
             if exists == Some(false) {
-                return ToolGate::deny(format!(
+                return ToolGate::hold(
+                    Held::UnknownPackage,
+                    format!(
                     "`{}` is not a package on {}: the registry has nothing by that name. Check \
                      the spelling, or take it out of the command, then run the command again.",
                     shown_name(name),
                     eco.registry_name()
-                ));
+                ),
+                );
             }
         }
         ToolGate::Proceed

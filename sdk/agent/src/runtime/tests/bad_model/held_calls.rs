@@ -22,7 +22,18 @@ async fn ends_of(
     dir: &tempfile::TempDir,
     ctx: CapabilityContext,
 ) -> (Vec<Ended>, Vec<Message>) {
-    let (mut rx, handle) = runner(ScriptedModel::new(turns), dir).run_stream(ctx, "go", vec![]);
+    ends_with(turns, dir, ctx, Vec::new()).await
+}
+
+/// [`ends_of`] with `extra` capabilities registered ([`runner_with`]).
+async fn ends_with(
+    turns: Vec<Vec<StreamEvent>>,
+    dir: &tempfile::TempDir,
+    ctx: CapabilityContext,
+    extra: Vec<Arc<dyn Capability>>,
+) -> (Vec<Ended>, Vec<Message>) {
+    let (mut rx, handle) =
+        runner_with(ScriptedModel::new(turns), dir, extra).run_stream(ctx, "go", vec![]);
     let mut ends = Vec::new();
     while let Some(event) = rx.recv().await {
         if let RunEvent::ToolEnd {
@@ -166,4 +177,54 @@ async fn a_failed_tool_and_a_malformed_call_are_not_held() {
         assert_eq!(ended.held, None, "{call}: {}", ended.result);
         assert!(ended.result.contains("\"code\":\"error\""), "{call}");
     }
+}
+
+/// A refusal of a weak-model gate of lulu's own arrives held, with its kind:
+/// grounding's read-before-edit holds an edit of a file the model has not
+/// read. The model reads the gate's `denied:` text, exactly as before.
+#[tokio::test]
+async fn an_edit_of_an_unread_file_is_held_as_read_first() {
+    let (dir, ctx) = workspace(&[("a.txt", "alpha\n")]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let edit = serde_json::json!({ "path": "a.txt", "old_str": "alpha", "new_str": "omega" });
+    let turns = vec![
+        call_turn("e1", "edit", &edit.to_string()),
+        text_turn("done"),
+    ];
+
+    let (ends, messages) = ends_of(turns, &dir, ctx).await;
+
+    let held = end(&ends, "e1");
+    assert_eq!(held.held, Some(Held::ReadFirst));
+    assert_eq!(
+        held.result,
+        model_text(
+            "denied: read `a.txt` before editing it, so your change is grounded in its current \
+             contents. Call the `read` tool on it first, then retry the edit."
+        )
+    );
+    assert!(tool_results(&messages).contains(&held.result));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+        "alpha\n"
+    );
+}
+
+/// A gate's plain refusal (the permission gate's, a plugin's) is no hold: it
+/// stays the `denied:` failure the person reads as theirs.
+#[tokio::test]
+async fn a_gate_refusal_that_is_not_lulus_is_not_held() {
+    let (dir, ctx) = workspace(&[("notes.md", "alpha\n")]);
+    let mut refuses = RecordingCap::new(Arc::new(HookMutex::new(Vec::new())));
+    refuses.deny_tool = Some("read");
+    let turns = vec![
+        call_turn("r1", "read", &read_args("notes.md")),
+        text_turn("done"),
+    ];
+
+    let (ends, _) = ends_with(turns, &dir, ctx, vec![Arc::new(refuses)]).await;
+
+    let denied = end(&ends, "r1");
+    assert_eq!(denied.held, None);
+    assert_eq!(denied.result, model_text("denied: blocked by test"));
 }
