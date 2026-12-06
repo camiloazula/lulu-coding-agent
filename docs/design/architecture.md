@@ -387,6 +387,6 @@ guard release first, then a version bump here.
   off from the outer `.gitignore`. A linked worktree's `<common>/info/exclude`
   applies from a subfolder of the worktree but not at its root.
   `workspace_fs::nested_worktrees(root)` names the folders that walk hides
-  (the repository's own record of its worktrees, below `root`, the outermost
+  (at most 512 of them; the repository's own record of its worktrees, below `root`, the outermost
   only; no process, no folder name), which is what a tool that cannot use the
   walker says instead ([weak-model guards](weak-model-guards.md#other-checkouts-of-the-repository-are-left-out)).

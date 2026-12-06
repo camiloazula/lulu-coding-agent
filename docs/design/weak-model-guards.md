@@ -454,7 +454,8 @@ What is a checkout is `workspace_fs::nested_worktrees(root)`: the linked
 worktrees of the repository `root` is in that lie strictly below `root`, the
 outermost only, read from the repository's own `worktrees` folder (at most 512
 entries) and each one's back-link, then confirmed by `is_worktree_of`, which
-is what the walker asks. It names exactly what `walk_nofollow` hides, starts
+is what the walker asks. It names what `walk_nofollow` hides, at most 512
+of them (past that the list is a subset, so a count of it is a floor), starts
 no process, and names nothing for another repository, a bare one, a stale or
 forged pointer, or a root that is itself inside a worktree (that worktree is
 the one asked for; the ones below it are named).
@@ -479,7 +480,10 @@ the one asked for; the ones below it are named).
   remedy: for `find` a `-not -path '<root>/<checkout>/*'` for each; for the
   `grep` family `text_search` or `git grep`; for `ls -R` and `tree`
   `git ls-files`; for `du` to name the folders to measure. Each ends with how
-  to look at one on purpose: give its folder.
+  to look at one on purpose: give its folder. The checkout the session itself
+  runs in, and any that holds it, is never named (a session in
+  `<repo>/.lulu/worktrees/<name>` that `cd`s to the main checkout is not told
+  of its own folder), and the same holds for the zero-result hint.
 
 A miss is a missing note, never a false one, so the note is left out when it
 could be wrong: the line holds a construct the shell reader does not model
@@ -493,8 +497,20 @@ hidden folder on the way to it, or another word of the command names a run of
 its folders (after `!`, `./`, `*/`, a trailing `/*` or `/**` and an `option=`
 prefix are taken off, with `*` and `?` read as a glob), which covers `-not
 -path './.claude/*'`, `-prune`, `--exclude-dir=worktrees` and `tree -I
-worktrees`. A word that only happens to name the same folders (a `grep`
-pattern `worktrees`) leaves the note out too, which is the safe side.
+worktrees`; a `\` is taken out of the word first (`'\.claude'`) and a brace
+list is written out (`--exclude-dir={.git,.claude}`, and one too long to write
+out leaves the note out). A word that only happens to name the same folders (a
+`grep` pattern `worktrees`) leaves the note out too, which is the safe side.
+A later command of the line that takes the search's output may take the
+checkouts out again (`| grep -v worktrees`), so a search followed by anything
+but `wc`, `sort`, `uniq` or `cat` gets no note, and the words of the line's
+other commands are read as exclusions too. A `find` with a test on the path
+this does not model (`-regex`, `-iregex`, `-ipath`, `-iwholename`, `-iname`
+beside a `-prune`, a `-path` that is neither negated nor the test of a
+`-prune`), with no path (an error for BSD's), with `-H`, `-L` or `-P` after
+the path, or with BSD's numeric `-depth <n>`, gets none; nor does `ls -d`. A
+line is read for at most 16 roots, and the repository's list of worktrees is
+read once for all of them (`LinkedWorktrees`).
 
 The workspace block also names them before any command is run
 ([system prompt](system-prompt.md)), once a turn.

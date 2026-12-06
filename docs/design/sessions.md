@@ -311,7 +311,7 @@ delete and the editor server's `/resume delete` follow (`app.md` §7,
 
 When the main checkout can be named, the workspace block of a session in a
 linked worktree says so on a `Git worktree of` line, and a session whose folder
-holds worktrees (its own `.lulu/worktrees/<name>`, and any other session's)
+holds worktrees (lulu's `.lulu/worktrees/<name>` and any other tool's)
 names them on an `Other checkouts inside it` line; what the walker does with
 a worktree below its root is in [architecture](architecture.md), and what a
 `bash` line that went through them is told in
