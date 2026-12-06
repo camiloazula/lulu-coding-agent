@@ -675,8 +675,9 @@ no streaming output.
   `timeout` argument and the advice with `&` are gone, and a command killed at
   the hard limit keeps its partial output
   ([tool-metadata.md](design/tool-metadata.md#jobs-a-bash-command-that-outlives-its-call)).
-  What is left of it: more than one job at a time (a second stays in the
-  foreground, naming the running one), and a job that ended while no turn ran
+  What is left of it: more than one job at a time (a plain second command
+  stays in the foreground, and a second `background` is refused at once,
+  naming the running one), and a job that ended while no turn ran
   (the next turn is told, but a frontend shows nothing between turns).
 - **An idle-output timeout.** A command that prints nothing for a long time is
   not told from one that is slow: it is a job after the foreground budget

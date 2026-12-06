@@ -586,7 +586,7 @@ window, that each icon is 14 px wide and high.
   | Read | `file-text` | `tag_path` | new |
   | Search (`text_search`, `ast_search`) | `text-search` | `tag_path` | new |
   | Write, edit | `file-pen-line` | `tag_path` | new |
-  | Run (`bash`, your `!cmd`) | `square-terminal` | `tag_path` | new |
+  | Run (`bash`, `wait`, `stop`, your `!cmd`) | `square-terminal` | `tag_path` | new |
   | Web (search and fetch) | `globe` | `tag_path` | Settings › Web search |
   | MCP (no identity) | `plug` | `tag_path` | Settings › MCP servers |
   | Skill | the scroll | `tag_path` | Settings › Skills |

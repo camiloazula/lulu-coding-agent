@@ -220,6 +220,9 @@ mod tests {
         assert!(matches!(tool_kind("web_search"), ToolKind::Fetch));
         assert!(matches!(tool_kind("detect_languages"), ToolKind::Search));
         assert!(matches!(tool_kind("mystery"), ToolKind::Other));
+        // The job's two tools are no command of their own to an editor.
+        assert!(matches!(tool_kind("wait"), ToolKind::Other));
+        assert!(matches!(tool_kind("stop"), ToolKind::Other));
     }
 
     #[test]

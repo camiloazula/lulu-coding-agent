@@ -803,9 +803,9 @@ their limit, never a job.
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `bash` | `command`, `background` | Runs the line. Still running after 60 s (`bash_foreground_secs`), or after a 2 s grace with `background: true`: returns `still running as job N after Ns`, the output so far, and a note saying `wait` and `stop`. A command that ends before then returns as it always did, with `exit`. |
-| `wait` | none | Blocks for up to the foreground budget. Returns the job's final output and exit code when it ends (summary `job N ended after Ns, exit=C`), or, at the cap, only the output written since the model last saw some, with `still running` and a note; the job is not stopped. With no job: `error`, `no job is running`. |
-| `stop` | none | Kills the job and everything it started (the whole process group), and returns the output it wrote (summary `stopped job N after Ns`). With no job: `error`. |
+| `bash` | `command`, `background` | Runs the line. Still running after the foreground limit (60 s by default, `bash_foreground_secs`), or after a 2 s grace with `background: true`: returns `still running as job N after Ns`, the output so far, and a note saying `wait` and `stop`. A command that ends before then returns as it always did, with `exit`. |
+| `wait` | none | Blocks for up to the foreground limit. Returns the job's final output and exit code when it ends (summary `job N ended after Ns, exit=C`), or, at the cap, only the output written since the model last saw some, with `still running` and a note; the job is not stopped. It gives the result of the job it waited on, never another job's that ended unwaited (that one is given by the next `wait`, or told in the next request). With no job running, the result of the oldest job that ended and was not given yet; with none: `error`, `no job is running`. |
+| `stop` | none | Kills the job and the processes in its process group, and returns the output it wrote (summary `stopped job N after Ns`). With no job: `error`. A process that left the group (`setsid`, `setpgid`; GNU `timeout` does) is not reached, and the result says so. |
 
 `wait` and `stop` are always advertised (a job is the model's to end, so there
 is no state in which it must not be able to), have no arguments (`NoArgs`, a
@@ -814,25 +814,37 @@ permission capability (they act on a job a command the model was already
 allowed to run has started) and a call is always run by `ToolIdentity::Wait` /
 `Stop`. The `bash` result has `exit` only when the command ended, and
 `data.job` (the job's number) when the call is about a job (started, adopted,
-re-issued); `exit` is absent from a result that says `still running`.
+re-issued); `exit` is absent from a result that says `still running`. The
+results of `wait` and `stop` carry `data.command`, the command line of the job
+they are about, so that whoever reads the end of a job (the model, grounding,
+the task state) knows which command it is the end of; `exit` is there when the
+job ended by itself, and absent when it was stopped or still runs.
 
 **The limits.** The foreground budget is the setting `bash_foreground_secs`
-(default 60, 1 to 600; one row beside the sandbox settings in the capability's
+(default 60, 1 to 300; one row beside the sandbox settings in the capability's
 page and `config.yaml`, read at `configure`), taken by every session's next
-command. The grace of `background: true` is 2 s: a command that fails to start
-or ends at once comes back whole, and anything slower is the job. `wait` blocks
-for the same budget as the foreground has. A command that cannot become a job
-(one runs already, or it is the user's `!` shell) is killed at the hard limit,
-600 s, and the call returns `code: error`, `killed at the Ns limit`, **with the
-output it wrote before the kill** in `data`; the error says what to do (run it
-with `background` true, then `wait`; or, when a job runs, `wait` for that job or
-`stop` it first, and names it).
+command. The setting stops at half the hard limit, so that no value can leave
+a command unable to become a job. The grace of `background: true` is 2 s: a
+command that fails to start or ends at once comes back whole, and anything
+slower is the job. `wait` blocks for the same budget as the foreground has. A
+command that cannot become a job (one runs already, or it is the user's `!`
+shell) is killed at the hard limit, 600 s, and the call returns `code: error`,
+`killed at the Ns limit`, **with the output it wrote before the kill** in
+`data`; the error says what to do (the model's: run it with `background` true,
+then `wait`; or, when a job runs, `wait` for that job or `stop` it first, and
+names it. The user's `!` shell has no `background`, and is told to narrow the
+command or run it in a terminal).
 
 **One job at a time.** The board (`capabilities_core::jobs::JobBoard`, kept in
 the session's `SessionState`, so one session's job is not another's and it
 survives a rebuild of the agent) holds one running job and the last eight that
-ended. A command that would be a second job stays in the foreground, runs on to
-the hard limit and returns a note naming the running job, `wait` and `stop`.
+ended. A second job is not made: a plain command that outlives its budget while
+a job runs stays in the foreground, runs on to the hard limit (and is killed
+there, with its output, if it does not end) and returns a note naming the
+running job, `wait` and `stop`; a command sent with `background: true` while a
+job runs is **refused at once, before anything starts**, with an error naming
+the job, `wait` and `stop`, so that the model is never held for the hard limit
+by a request that could not be a job.
 
 **The same command again is the job.** A `bash` call whose command, as
 `bash_guard::is_the_jobs` compares it (`2>&1` and trailing filter stages like
@@ -840,14 +852,26 @@ the hard limit and returns a note naming the running job, `wait` and `stop`.
 job's returns that job's status (as `wait` would, without blocking) and starts
 nothing: a model that re-sends the build it started never runs it twice.
 
-**A process left behind is the job.** `cmd > log 2>&1 &` ends its shell at once
-and leaves the command running in the shell's process group. When the shell has
-exited and the group is still alive (`process::group_alive`, which does not
-count a zombie), and no job runs, the group is registered as the job
+**A process the line sent to the background is the job.** `cmd > log 2>&1 &`
+ends its shell at once and leaves the command running in the shell's process
+group. When the shell has exited, the group is still alive
+(`process::GroupWatch`, which does not count a zombie) and the line itself
+sends something to the background (the shell line parser sees an `&`,
+`ShellLine::backgrounds`; `&&`, `&>`, `2>&1` and an `&` in a quote are not
+it), and no job runs, the group is registered as the job
 (`JobOrigin::Adopted`) and the call returns with its own exit code and a note
 saying it is job N; its output stays what the group writes into the pipes while
-they are open. With a job already running, or when the pipes are closed (it
-redirected everything), the result says a process was left that nothing tracks.
+they are open. What a program leaves running for itself, with no `&` in the
+line (a Gradle or a dotnet build server, `sccache`: `./gradlew build` ends and
+the daemon stays), is not a job: the call returns at once with the shell's
+result and a note that a process was left that nothing tracks, and the run is
+let go (nothing waits for the pipes the daemon holds, and they go on being
+read until they close, so the daemon is not killed by a closed pipe). The
+same note, with another reason, is given when a job already runs and the `&`
+line cannot be a second one. How long a left group is watched costs little: it
+is looked at every 100 ms for the first five seconds and every second after,
+through the one process found in it, and a released run is not looked at at
+all.
 
 **Where a job's effects go.**
 
@@ -861,10 +885,15 @@ redirected everything), the result says a process was left that nothing tracks.
   What ends a job is `stop`, the command itself, or the session.
 - Teardown always kills: a session boundary (`NewSession`, `ResetSession`,
   loading another session), the agent's shutdown and `Drop` of the last handle
-  to the run kill the job's whole process group (`SIGKILL` after a bounded
-  grace), so no server outlives lulu. A rebuild of the agent for a model or a
-  config switch keeps the session's state, and so its job. A cancelled call
-  kills the whole process group of a command that is not yet a job, as it did.
+  to the run send `SIGKILL` to the job's process group at once (`stop` then
+  waits up to 2 s for the group to be gone), so no server started under the
+  line outlives lulu. Nothing is signalled for a run that is over, whose group
+  id may be another process's by now. A process that left the group with
+  `setsid` or `setpgid` (GNU `timeout` does, to signal its child) is not in it,
+  and escapes `stop` and these kills; `stop`'s result says so. A rebuild of
+  the agent for a model or a config switch keeps the session's state, and so
+  its job. A cancelled call kills the whole process group of a command that is
+  not yet a job, as it did.
 
 **The model is told, not polled.** The run loop adds what the model must hear
 and a tool call cannot carry: a job that ended unnoticed, an answer given while
@@ -873,17 +902,24 @@ one runs, the poll of its log ([weak-model guards](weak-model-guards.md#polling-
 -1`): a job still running when the turn ends is stopped with a notice.
 
 **The descriptions** are short and local: `bash` says "A command still running
-after 60 s carries on as a background job: then `wait` for it.", and the
+after the foreground limit (60 s by default) carries on as a background job:
+then `wait` for it.", and the
 `background` argument says what it starts and to `wait`; `wait` and `stop` say
 what they return. None advises `&`, `nohup` or a log file to `read`: the job is
-the tool for that, and a command that backgrounds itself is adopted anyway.
+the tool for that, and a command that backgrounds itself with `&` is adopted
+anyway.
 
 Pinned by `capabilities/io/src/tools/jobs/tests.rs` (a fast command with
 `background`, a server that never ends and `stop`, `wait` at its cap and at the
 end, cancel kills the group, a session's teardown, the working directory left
-alone by a late job, a second job refused, the same command again, an adopted
-`&`), `sdk/capabilities-core/src/jobs.rs` (the run, the board), `bash.rs`'s
-tests (the hard limit keeps the partial output), the golden schema
+alone by a late job, a second command at the hard limit, a second
+`background` refused at once, `wait` giving the result of its own job, the
+same command again, an adopted `&`, a helper a program starts for itself left
+untracked), `sdk/capabilities-core/src/jobs.rs` (the run, the board, a result
+taken by its job, a run that is over never signalled, a released run let go),
+`process.rs` (`GroupWatch`), `bash.rs`'s
+tests (the hard limit keeps the partial output, the user's shell is not told
+of `background`), the golden schema
 `tests/golden/io.json` and `golden_schemas.rs` (`background` and no `timeout`),
 and the run-loop side by `runtime/tests/bad_model/jobs.rs`.
 

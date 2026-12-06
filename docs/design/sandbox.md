@@ -295,11 +295,13 @@ Settings sheet) and set by `/sandbox` ([The command](#the-command)):
 
 The io capability's page has one more row beside these, which is no sandbox
 switch and is not read by the sandbox: `bash_foreground_secs` (default 60, from
-1 to 600), the seconds a `bash` command stays in the foreground before it
+1 to 300), the seconds a `bash` command stays in the foreground before it
 carries on as the session's job
 ([tool-metadata.md](tool-metadata.md#jobs-a-bash-command-that-outlives-its-call)).
 A job keeps the sandbox it was started under, whatever the settings say later,
-and every job is killed, with its process group, when its session ends.
+and every job is killed, with its process group, when its session ends (a
+process that left the group with `setsid` or `setpgid`, as GNU `timeout` does,
+is not in it: [tool-metadata.md](tool-metadata.md#jobs-a-bash-command-that-outlives-its-call)).
 
 A value that is no switch (`maybe`, `2`) reads as the restrictive side: the
 sandbox and credential hiding on, the network and signals to other processes
