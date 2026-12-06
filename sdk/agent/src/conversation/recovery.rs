@@ -2,8 +2,11 @@
 //! incomplete, errored or cancelled, the next message resumes it, whatever
 //! its words: the model no longer sees that turn's attempts (a small model
 //! copies its own stalled text), but a short factual note built from the
-//! journal (how it ended, the files it read) with the question restated, and
-//! its first request requires a tool call. A resumed turn that stops
+//! journal (how it ended, the files it read) with the question restated. Its
+//! first request requires a tool call only when the message continues the old
+//! one ([`continues`]: nothing, or one of a few words such as "continue"); an
+//! unrelated message gets the note and a free choice, since forcing a call
+//! for a different question is the wrong start. A resumed turn that stops
 //! incomplete again is the second strike: nothing resumes it on its own after
 //! that. `/retry` runs the last question again from scratch instead.
 //!
@@ -55,6 +58,7 @@ impl AgentBundle {
         session_id: &str,
         history: &[Message],
         retry: bool,
+        message: (&str, &[Part]),
     ) -> TurnPlan {
         let none = TurnPlan {
             view: None,
@@ -85,6 +89,7 @@ impl AgentBundle {
                 question,
                 resumes,
                 images,
+                requires_call: continues(message.0, message.1),
             }),
         }
     }
@@ -103,6 +108,37 @@ impl AgentBundle {
                 .map(split_message),
         }
     }
+}
+
+/// The words that only ask to go on with the unfinished turn, compared after
+/// trimming, lowercasing and dropping trailing punctuation. The first is what
+/// the frontends' resume affordances send ([`crate::ladder::RESUME_MESSAGE`]).
+const CONTINUE_WORDS: [&str; 8] = [
+    crate::ladder::RESUME_MESSAGE,
+    "go on",
+    "keep going",
+    "carry on",
+    "retry",
+    "try again",
+    "resume",
+    "proceed",
+];
+
+/// Whether a message continues the unfinished turn rather than starting
+/// another: it is empty, or it is only one of [`CONTINUE_WORDS`], and carries
+/// no image. Any other message is a new one, whatever it is about.
+fn continues(text: &str, images: &[Part]) -> bool {
+    if !images.is_empty() {
+        return false;
+    }
+    if text.trim().is_empty() {
+        return true;
+    }
+    let words = text
+        .trim()
+        .trim_end_matches(|c: char| c.is_ascii_punctuation() || c.is_whitespace())
+        .to_lowercase();
+    CONTINUE_WORDS.contains(&words.as_str())
 }
 
 /// The last turn's question in full, with its images: the user message its
@@ -218,6 +254,50 @@ mod tests {
             ending,
             inspected_files: files.iter().map(ToString::to_string).collect(),
         }
+    }
+
+    /// A message continues the old turn when it says nothing or only asks to go
+    /// on; anything else, however short, is a new message.
+    #[test]
+    fn only_an_empty_or_going_on_message_continues_the_old_turn() {
+        let image = Part::Image {
+            media_type: "image/png".into(),
+            data: "AAAA".into(),
+        };
+        for words in [
+            "",
+            "   \n",
+            "continue",
+            "Continue.",
+            "  GO ON!  ",
+            "keep going",
+            "carry on",
+            "retry",
+            "Try again?",
+            "resume",
+            crate::ladder::RESUME_MESSAGE,
+        ] {
+            assert!(continues(words, &[]), "{words:?} continues");
+        }
+        for words in [
+            "?",
+            "...",
+            "what is your session id?",
+            "continue with the tests",
+            "and the other file?",
+            "go on, but only in crates/acp",
+            "no",
+        ] {
+            assert!(!continues(words, &[]), "{words:?} is a new message");
+        }
+        assert!(
+            !continues("", std::slice::from_ref(&image)),
+            "an image alone is a new message"
+        );
+        assert!(
+            !continues("continue", &[image]),
+            "a message with an attachment brings something new"
+        );
     }
 
     /// The preamble's tag is one the filters remove from an answer.

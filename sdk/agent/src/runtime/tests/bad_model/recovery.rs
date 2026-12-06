@@ -311,11 +311,18 @@ fn stall_twice() -> Vec<Vec<StreamEvent>> {
 
 /// After a stall, one message of any wording resumes the turn: the model no
 /// longer sees its stalled turn, but a note on it (what it said, the files it
-/// read) and the question restated, and it must call a tool. The saved
-/// conversation keeps the user's own words.
+/// read) and the question restated. It must call a tool when the message only
+/// asks to go on, and chooses freely when it is about something else. The
+/// saved conversation keeps the user's own words.
 #[tokio::test]
 async fn the_next_message_resumes_a_stalled_turn_whatever_its_words() {
-    for words in ["?", "go on", "and the other file?"] {
+    for (words, first_choice) in [
+        ("?", ToolChoice::Auto),
+        ("and the other file?", ToolChoice::Auto),
+        ("what is your session id?", ToolChoice::Auto),
+        ("go on", ToolChoice::Required),
+        ("Continue.", ToolChoice::Required),
+    ] {
         let mut turns = vec![call_turn("r1", "read", &read_args("notes.md"))];
         turns.extend(stall_twice());
         turns.push(call_turn("r2", "read", &read_args("notes.md")));
@@ -332,7 +339,7 @@ async fn the_next_message_resumes_a_stalled_turn_whatever_its_words() {
         let requests = session.requests();
         assert_eq!(requests.len(), 5, "{words}");
         let opening = &requests[3];
-        assert_eq!(opening.tool_choice, ToolChoice::Required, "{words}");
+        assert_eq!(opening.tool_choice, first_choice, "{words}");
         assert_eq!(
             requests[4].tool_choice,
             ToolChoice::Auto,
@@ -488,7 +495,7 @@ async fn an_errored_turn_resumes_the_same_way() {
     assert_eq!(resumed.output(), "notes.md says alpha-marker.");
     let requests = session.requests();
     let opening = &requests[2];
-    assert_eq!(opening.tool_choice, ToolChoice::Required);
+    assert_eq!(opening.tool_choice, ToolChoice::Required, "it continues");
     let message = last_message(opening);
     assert!(
         message.contains("it failed with an error (") && message.contains("went away"),

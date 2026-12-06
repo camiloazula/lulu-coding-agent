@@ -934,8 +934,8 @@ async fn a_denied_and_stopped_turn_resumes_as_unfinished_and_asks_again() {
     );
     assert_eq!(
         resumed.tool_choice,
-        model::ToolChoice::Required,
-        "a resume owes a call"
+        model::ToolChoice::Auto,
+        "the reason is not a \"continue\": the model chooses its first move"
     );
     stop(task).await;
 }
