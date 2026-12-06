@@ -537,4 +537,33 @@ mod tests {
         assert!(!memory.gate_is_waiting());
         assert_eq!(memory.counts.get("write\0a"), None, "forgiven, not counted");
     }
+
+    /// A body counts in a row per exact call, survives a change of the
+    /// workspace, starts again when it differs, and is forgotten when its
+    /// result is shed.
+    #[test]
+    fn the_same_body_counts_per_call_across_a_change() {
+        let mut memory = CallMemory::new("run");
+        assert_eq!(memory.same_body("poll", 1), 1);
+        memory.clear();
+        assert_eq!(memory.same_body("poll", 1), 2, "kept across a change");
+        assert_eq!(memory.same_body("other", 1), 1, "per call");
+        assert_eq!(memory.same_body("poll", 2), 1, "a new body starts again");
+        assert_eq!(memory.same_body("poll", 1), 1);
+    }
+
+    /// What ran is kept across a change of the workspace, newest last, and is
+    /// bounded.
+    #[test]
+    fn the_calls_that_ran_are_kept_across_a_change_and_bounded() {
+        let mut memory = CallMemory::new("run");
+        for i in 0..20 {
+            memory.note_done(format!("call {i}"));
+            memory.clear();
+        }
+        let done = memory.done();
+        assert_eq!(done.len(), DONE_MAX_LINES);
+        assert_eq!(done.last().map(String::as_str), Some("call 19"));
+        assert_eq!(done.first().map(String::as_str), Some("call 5"));
+    }
 }

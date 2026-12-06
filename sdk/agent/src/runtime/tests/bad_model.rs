@@ -2433,10 +2433,18 @@ async fn a_re_sent_request_spends_an_iteration_of_the_cap() {
         result.end
     );
     assert_eq!(
-        result.new_messages.last().map(Message::text_content).as_deref(),
+        result
+            .new_messages
+            .last()
+            .map(Message::text_content)
+            .as_deref(),
         Some("I could not read notes.md.")
     );
-    assert_eq!(requests.lock().unwrap().len(), 2, "the re-send, then the report");
+    assert_eq!(
+        requests.lock().unwrap().len(),
+        2,
+        "the re-send, then the report"
+    );
 }
 
 /// Answers that only look like announcements are accepted as they are.

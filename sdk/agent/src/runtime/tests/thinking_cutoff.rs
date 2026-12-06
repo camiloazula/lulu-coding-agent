@@ -528,5 +528,9 @@ async fn the_re_ask_after_a_cut_spends_an_iteration_of_the_cap() {
         "{:?}",
         result.end
     );
-    assert_eq!(requests.lock().unwrap().len(), 2, "the re-ask is the report");
+    assert_eq!(
+        requests.lock().unwrap().len(),
+        2,
+        "the re-ask is the report"
+    );
 }

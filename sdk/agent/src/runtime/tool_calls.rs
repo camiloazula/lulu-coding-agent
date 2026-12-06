@@ -21,8 +21,8 @@ use super::work_ledger::canonical_json;
 use crate::Held;
 
 use super::{
-    is_gathering_call, RunEvent, Runner, REDUNDANT_RESULT_LIMIT,
-    REDUNDANT_RESULT_MIN_BYTES, REFUSED_CALL_STREAK_LIMIT, REPEATED_TOOL_CALL_LIMIT,
+    is_gathering_call, RunEvent, Runner, REDUNDANT_RESULT_LIMIT, REDUNDANT_RESULT_MIN_BYTES,
+    REFUSED_CALL_STREAK_LIMIT, REPEATED_TOOL_CALL_LIMIT,
 };
 
 /// What the model reads when it repeats a call that has not changed, and
@@ -587,7 +587,11 @@ where
                 } else {
                     format!("{name}({digest})")
                 };
-                memory.note_done(format!("{call}: {outcome}, {how}").trim_end_matches([',', ' ']).to_string());
+                memory.note_done(
+                    format!("{call}: {outcome}, {how}")
+                        .trim_end_matches([',', ' '])
+                        .to_string(),
+                );
             }
 
             // Log this completed action so later iterations can see it was

@@ -60,9 +60,9 @@ impl ReportFor {
     pub(super) fn instruction(self) -> String {
         let why = match self {
             Self::IterationCap { max } => format!("You have used all {max} steps of this turn"),
-            Self::RepeatLoop { streak } => format!(
-                "Your last {streak} steps were tool calls that were refused as repeats"
-            ),
+            Self::RepeatLoop { streak } => {
+                format!("Your last {streak} steps were tool calls that were refused as repeats")
+            }
         };
         format!(
             "{why}, so tool calls are no longer run. Reply now with a short report: what you \
@@ -209,7 +209,11 @@ mod tests {
             })
             .collect();
         assert_eq!(bodies.len(), 2);
-        assert!(bodies[0].contains("step limit reached, report now"), "{}", bodies[0]);
+        assert!(
+            bodies[0].contains("step limit reached, report now"),
+            "{}",
+            bodies[0]
+        );
         assert!(bodies[0].contains("was not run"));
     }
 

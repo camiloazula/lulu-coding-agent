@@ -246,7 +246,8 @@ pub(super) fn supersede_repeats(messages: &mut [Message]) -> bool {
         for (pi, part) in message.parts.iter().enumerate() {
             match part {
                 Part::ToolCall { id, name, args } => {
-                    let signature = format!("{name}\u{0}{}", super::work_ledger::canonical_json(args));
+                    let signature =
+                        format!("{name}\u{0}{}", super::work_ledger::canonical_json(args));
                     calls.insert(id.clone(), (name.clone(), signature));
                 }
                 Part::ToolResult { call_id, content } => {
@@ -477,6 +478,54 @@ mod tests {
         assert!(body(&messages, 1).starts_with(r#"{"code":"error","summary""#));
         assert!(!shed_poisoned(&mut messages, &resolve));
         assert_eq!(body(&messages, 2), ran);
+    }
+
+    fn call_with(id: &str, name: &str, args: serde_json::Value) -> Message {
+        Message::new(
+            Role::Assistant,
+            vec![Part::ToolCall {
+                id: id.into(),
+                name: name.into(),
+                args,
+            }],
+        )
+    }
+
+    /// An older result that a later result of the same exact call repeats
+    /// byte for byte is stubbed and the newest stays whole; another call's
+    /// identical body, a body that differs, a small one and a failure stay.
+    #[test]
+    fn an_older_copy_of_a_repeated_result_is_stubbed() {
+        let big = "x".repeat(300);
+        let other = "y".repeat(300);
+        let args = || serde_json::json!({"command": "tail -n 5 job.log"});
+        let mut messages = vec![
+            call_with("p1", "bash", args()),
+            result("p1", &big),
+            call_with("q1", "bash", serde_json::json!({"command": "ls"})),
+            result("q1", &big),
+            call_with("p2", "bash", args()),
+            result("p2", &other),
+            call_with("p3", "bash", args()),
+            result("p3", &other),
+            call_with("p4", "bash", args()),
+            result("p4", &other),
+            call_with("s1", "bash", serde_json::json!({"command": "pwd"})),
+            result("s1", "/tmp"),
+            call_with("s2", "bash", serde_json::json!({"command": "pwd"})),
+            result("s2", "/tmp"),
+        ];
+        assert!(supersede_repeats(&mut messages));
+        assert_eq!(body(&messages, 1), big, "a different body follows it");
+        assert_eq!(body(&messages, 3), big, "another call");
+        assert!(is_stub(&body(&messages, 5)), "{}", body(&messages, 5));
+        assert!(is_stub(&body(&messages, 7)));
+        assert_eq!(body(&messages, 9), other, "the newest stays whole");
+        assert_eq!(body(&messages, 11), "/tmp", "too small to stub");
+        assert!(!supersede_repeats(&mut messages), "once");
+        assert!(capabilities_core::budget::is_superseded_stub(
+            &repeated_stub("bash")
+        ));
     }
 
     /// Two failed edits of a path refuse the third; a read lifts it, a

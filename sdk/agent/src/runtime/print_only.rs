@@ -56,7 +56,9 @@ mod tests {
     #[test]
     fn a_poll_only_prints_and_anything_else_is_a_change() {
         assert!(prints("echo hi"));
-        assert!(prints("echo '== log =='; sleep 20; tail -n 5 /tmp/build.log"));
+        assert!(prints(
+            "echo '== log =='; sleep 20; tail -n 5 /tmp/build.log"
+        ));
         assert!(prints("echo a && pgrep -f cargo | wc -l"));
         assert!(prints("echo a\nsleep 5\ngrep -c ok build.log"));
         assert!(!prints(""));

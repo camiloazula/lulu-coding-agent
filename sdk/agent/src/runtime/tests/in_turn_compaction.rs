@@ -109,7 +109,7 @@ struct Outcome {
     /// The last error the run ended with, if any.
     error: Option<String>,
     /// Why the run ended incomplete, if it did.
-    incomplete: Option<crate::IncompleteReason>,
+    incomplete: Option<IncompleteReason>,
     /// Each request's number and how it ended.
     endings: Vec<(u32, RequestEnding)>,
     /// The text of every message the last request sent.
@@ -755,7 +755,7 @@ async fn an_overflow_retry_spends_an_iteration_of_the_cap() {
     );
     assert_eq!(
         outcome.incomplete,
-        Some(crate::IncompleteReason::IterationCap),
+        Some(IncompleteReason::IterationCap),
         "the cap ends the turn incomplete, with the model's report"
     );
     assert_eq!(outcome.error, None);
@@ -773,8 +773,5 @@ async fn an_overflow_retry_spends_an_iteration_of_the_cap() {
         outcome.sent, 3,
         "the call, the refused request, and the request for the report"
     );
-    assert_eq!(
-        outcome.incomplete,
-        Some(crate::IncompleteReason::IterationCap)
-    );
+    assert_eq!(outcome.incomplete, Some(IncompleteReason::IterationCap));
 }

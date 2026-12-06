@@ -30,6 +30,7 @@ use tracing::warn;
 use crate::context_report::{build_breakdown_from_request, ContextBreakdown};
 use crate::runtime::{AgentError, RunEnd, RunEvent, TurnIncomplete};
 use crate::stream_filter::StreamFilter;
+use crate::text::trim_blank_lines;
 use crate::{AgentBundle, CapabilityContext};
 
 /// The assistant half of the durable pair a cancelled turn leaves behind, so a
@@ -57,6 +58,18 @@ fn incomplete_turn_marker(incomplete: &TurnIncomplete) -> String {
         incomplete.reason.as_str(),
         incomplete.detail(),
     )
+}
+
+/// The assistant half of the durable pair a turn leaves behind when it ended
+/// incomplete with a report (the step limit, a loop of refused calls): the
+/// report, as the model wrote it, then the marker that says the request is
+/// still open.
+fn incomplete_turn_with_report(report: &str, incomplete: &TurnIncomplete) -> String {
+    let report = trim_blank_lines(report);
+    if report.is_empty() {
+        return incomplete_turn_marker(incomplete);
+    }
+    format!("{report}\n\n{}", incomplete_turn_marker(incomplete))
 }
 
 /// One user turn in a session, as a caller hands it to
@@ -124,6 +137,10 @@ pub struct SettledTurn {
     output: String,
     /// Why the turn stopped before finishing, when it did.
     incomplete: Option<TurnIncomplete>,
+    /// What the model reported when the turn ran out of steps
+    /// ([`crate::IncompleteReason::has_report`]): its last message; empty for
+    /// any other ending.
+    report: String,
     /// The turn resumed an unfinished one: the message the model saw led
     /// with the recovery note, and the durable pair keeps the user's words.
     recovered: bool,
@@ -407,8 +424,9 @@ impl AgentBundle {
                 new_messages: result.new_messages,
                 // The streamed deltas were filtered live; clean the assembled
                 // answer the same way before it is recorded.
-                output: filter_text(&output),
+                output: trim_blank_lines(&filter_text(&output)).to_string(),
                 incomplete: None,
+                report: String::new(),
                 recovered,
                 usage: result.usage,
             }),
@@ -419,6 +437,11 @@ impl AgentBundle {
                 history,
                 text,
                 images,
+                report: if incomplete.reason.has_report() {
+                    last_assistant_text(&result.new_messages)
+                } else {
+                    String::new()
+                },
                 new_messages: result.new_messages,
                 output: String::new(),
                 incomplete: Some(incomplete),
@@ -442,12 +465,16 @@ impl AgentBundle {
             new_messages,
             output,
             incomplete,
+            report,
             recovered,
             usage: _,
         } = settled;
         let durable_response = match incomplete {
-            Some(incomplete) => incomplete_turn_marker(&incomplete),
-            None => self.durable_assistant_response(&session_id, &output).await,
+            Some(incomplete) => incomplete_turn_with_report(&report, &incomplete),
+            None => {
+                self.durable_assistant_response(&session_id, trim_blank_lines(&output))
+                    .await
+            }
         };
         let [mut user, answer] = durable_pair(
             &session_id,
@@ -740,6 +767,17 @@ fn durable_pair(
     let answer = Message::assistant_text(durable_response)
         .stamped(run_id.as_ref(), answer_conversation.as_ref());
     [user, answer]
+}
+
+/// The text of the last assistant message, filtered as an answer is: the
+/// report a turn that ran out of steps ended on.
+fn last_assistant_text(messages: &[Message]) -> String {
+    messages
+        .iter()
+        .rev()
+        .find(|message| message.role == Role::Assistant)
+        .map(|message| filter_text(&message.text_content()))
+        .unwrap_or_default()
 }
 
 /// Run a complete string through [`StreamFilter`] once (push + flush) to strip
