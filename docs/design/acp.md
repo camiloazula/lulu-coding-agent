@@ -114,8 +114,11 @@ A call lulu itself held back (`agent::Held`, `weak-model-guards.md`) is none
 of these: ACP has no status for it, and it is no failure, so it ends
 `completed`, titled `Read src/main.rs · held by lulu`, with lulu's one line for
 the guard as its content and no raw output (the model's text is for the
-model). A session replayed from the model's own history cannot know it was held
-and shows what the model read.
+model). A session replayed (`session/load`) reads the model's own history,
+which cannot tell a guard's refusal from a failed call, so it also reads the
+session's trace record for the calls it names as held
+(`Recorded::held_calls`) and ends each as a live one did; a session with no
+record shows what the model read.
 Its one content:
 
 - an edit or a new file: its diff (§9.7);

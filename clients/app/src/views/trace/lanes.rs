@@ -183,6 +183,16 @@ mod tests {
         assert_eq!(bar_span(200., (0., 1.)), (0., 200.), "the whole track");
     }
 
+    /// A call lulu held back is a notice, not a failure: its bar is `muted`,
+    /// never the failure's `err`, in either theme.
+    #[test]
+    fn a_held_calls_bar_is_muted_and_never_the_failures() {
+        for t in [Tokens::dark(), Tokens::light()] {
+            assert_eq!(tone(Tone::Held, &t), t.muted);
+            assert_ne!(tone(Tone::Held, &t), tone(Tone::Failed, &t));
+        }
+    }
+
     /// A short bar over a long one that starts with it, so both show; of two
     /// as long, the failed one last.
     #[test]

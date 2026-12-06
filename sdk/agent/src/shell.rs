@@ -78,15 +78,17 @@ pub fn local_tool_block(
     elapsed_ms: Option<u64>,
 ) -> Block {
     let summary = summary.into();
-    let result = match status {
-        ToolStatus::Error | ToolStatus::Held(_) => json!({
-            "code": "error",
-            "error": summary,
-        }),
-        ToolStatus::Running | ToolStatus::Done => json!({
+    // A local command runs or fails; only the run's own guards hold a call.
+    let result = if matches!(status, ToolStatus::Running | ToolStatus::Done) {
+        json!({
             "code": "ok",
             "summary": summary,
-        }),
+        })
+    } else {
+        json!({
+            "code": "error",
+            "error": summary,
+        })
     }
     .to_string();
     let command = args

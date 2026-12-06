@@ -528,7 +528,7 @@ impl Linked {
     }
 }
 
-/// A call lulu held back (the model's own guard, `agent::Held`) is a notice,
+/// A call lulu held back (lulu's guard, `agent::Held`) is a notice,
 /// not a failure: the block carries the typed outcome, the step row says
 /// `held by lulu` and the row under it is lulu's one honest line.
 fn a_held_call_is_a_notice_not_a_failure(mut cx: HeadlessAppContext) {
@@ -583,6 +583,46 @@ fn a_held_call_is_a_notice_not_a_failure(mut cx: HeadlessAppContext) {
             .iter()
             .any(|line| line == agent::Held::NoProgress.notice()),
         "the row under the step is lulu's line: {lines:?}"
+    );
+
+    // Everywhere the call is drawn it is the notice's `muted`, never the
+    // cross's `err`: its step's icon in the transcript, ...
+    super::theme::drawn_in_roles(
+        &mut cx,
+        agent.handle,
+        &[(("step", steps[0]).into(), Ink::Left(22.), Role::Muted)],
+    );
+    // ... the icon in the pane's head, ...
+    click(&mut cx, agent.handle, ("step", steps[0]));
+    assert!(cx.update(|cx| agent.ws.read(cx).pane_open()));
+    super::theme::drawn_in_roles(
+        &mut cx,
+        agent.handle,
+        &[("pane-head".into(), Ink::Corner(32., 40.), Role::Muted)],
+    );
+    press(&mut cx, agent.handle, "escape");
+    // ... and the glyph at the right end of its card on the Trace plane,
+    // where it has no edge (`views/trace/node.rs`) and its bar in the lanes
+    // is `muted` (`views/trace/lanes.rs`; both pinned beside their code).
+    cx.update(|cx| {
+        agent
+            .ws
+            .update(cx, |ws, cx| ws.set_view(lulu_app::views::View::Trace, cx));
+    });
+    render(&mut cx, agent.handle);
+    let held_nodes: Vec<usize> = rows_of(&mut cx, agent.handle, "trace-node", 64)
+        .into_iter()
+        .filter(|ix| value_of(&mut cx, agent.handle, ("trace-node", *ix)) == "Held by lulu")
+        .collect();
+    assert_eq!(held_nodes.len(), 1, "the held call's card: {held_nodes:?}");
+    super::theme::drawn_in_roles(
+        &mut cx,
+        agent.handle,
+        &[(
+            ("trace-status", held_nodes[0]).into(),
+            Ink::Whole,
+            Role::Muted,
+        )],
     );
 }
 

@@ -184,7 +184,7 @@ impl NodeStatus {
             Self::Done => "Done",
             Self::Failed => "Failed",
             Self::Denied => "Denied",
-            Self::Held => "Held by lulu",
+            Self::Held => present::STEP_HELD,
             Self::Stopped => "Stopped",
         }
     }

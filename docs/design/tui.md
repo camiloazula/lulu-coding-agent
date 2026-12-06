@@ -595,8 +595,10 @@ run's `exit 101`); running, `running 4s`. Short of room the meta goes.
 - `└` rows only under a failure: a run's last 3 lines, else the error.
 - A call lulu itself held back (`agent::Held`: the run's own guards, see
   `weak-model-guards.md`, "A call lulu held is shown as held") is no failure:
-  the step is `→ Read src/main.rs  held by lulu`, the `→` and the words muted,
-  and one `└` row under it gives lulu's line for that guard
+  the step is `→ Read src/main.rs  held by lulu`, the `→` muted (the notice
+  glyph, not the cross), the verb bold text and the target muted as any
+  step's are, and `held by lulu` in `hint` where the size and time go. One `└`
+  row in `hint` under it gives lulu's line for that guard
   (`└ lulu held this call: it would return what the model already has`). The
   model's own text is not shown.
 - A step settles without its own end when the user denies its call

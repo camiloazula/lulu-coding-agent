@@ -609,7 +609,8 @@ pub const STEP_DENIED: &str = "Denied by you";
 pub const STEP_HELD: &str = "Held by lulu";
 
 /// What the row of a step that was held says where its size and time would
-/// be: nothing ran, so there are none.
+/// be: nothing ran, so there are none. [`STEP_HELD`] in lower case, as a meta
+/// slot reads (a test keeps the two one).
 pub const HELD_META: &str = "held by lulu";
 
 /// Why a step settled without its own end: the turn stopped (Esc, a deny's

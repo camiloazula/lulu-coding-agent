@@ -156,7 +156,11 @@ pub(super) struct CallLog<T = Instant> {
     /// The guard of the run that refused to run it, when one did. Its
     /// `status` is then `Failed` (what a record without this field reads
     /// as), and the node says [`NodeStatus::Held`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::held::lenient"
+    )]
     pub(super) held: Option<crate::Held>,
 }
 

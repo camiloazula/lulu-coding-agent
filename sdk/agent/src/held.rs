@@ -55,7 +55,7 @@ impl Held {
                  turned them off for now"
             }
             Self::Repeated => {
-                "lulu held this call: the model already made it, and nothing has changed since"
+                "lulu held this call: the model already made it, and lulu saw no change since"
             }
             Self::EditRetry => {
                 "lulu held this call: the last two edits of this file failed and the model has \
@@ -65,9 +65,39 @@ impl Held {
     }
 }
 
+/// Reads a recorded [`Held`] leniently, for `deserialize_with`: a kind this
+/// build does not know (a later build's fifth) reads as none, so the call
+/// stays the failure it was recorded as and its turn's other steps still
+/// load, rather than the whole turn failing to read.
+///
+/// # Errors
+///
+/// Never for an unknown kind; only when the input is not well-formed at all.
+pub fn lenient<'de, D>(deserializer: D) -> Result<Option<Held>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = <Option<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+    Ok(value.and_then(|value| serde_json::from_value(value).ok()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unknown_kind_reads_as_none_and_a_known_one_as_itself() {
+        #[derive(serde::Deserialize)]
+        struct Rec {
+            #[serde(default, deserialize_with = "lenient")]
+            held: Option<Held>,
+        }
+        let read = |text: &str| serde_json::from_str::<Rec>(text).unwrap().held;
+        assert_eq!(read(r#"{"held":"repeated"}"#), Some(Held::Repeated));
+        assert_eq!(read(r#"{"held":"a_fifth_kind"}"#), None);
+        assert_eq!(read(r#"{"held":null}"#), None);
+        assert_eq!(read("{}"), None);
+    }
 
     #[test]
     fn every_kind_has_its_own_notice_for_a_person() {

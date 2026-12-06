@@ -1382,3 +1382,25 @@ something seen in the traces and left.
   it moves all of them. *Done when:* the input text is measured on a board at
   12 px or more at the default size, and the boxes still hold a control
   (`space::control`).
+
+## Left by a guard refusal shown as held (session errors plan, fix 5)
+
+*From:* the change that shows a call the run itself refused as `held by lulu`
+instead of a red failure ([weak-model guards](design/weak-model-guards.md),
+"A call lulu held is shown as held").
+
+- **The weak-model gates' refusals still end as red `denied:` failures with
+  the model's text.** Grounding's read-before-edit, its rule against editing a
+  test file while the check it fixes fails (R4), and its package check, and the
+  guide guard of workspace-context, refuse through `ToolGate::Deny`, which
+  carries only text, so the run cannot tell them from a permission denial and
+  the frontends paint them as failures. *Where:*
+  `capabilities/grounding/src/lib.rs` (about lines 195, 213 and 321) and
+  `capabilities/workspace-context/src/guard.rs` (about line 82). *Why left:*
+  `Held` lives in `agent`, which the capabilities cannot depend on, and
+  `ToolGate::Deny` has no kind. *Done when:* `Held` moves to
+  `capabilities-core`, `ToolGate::Deny` gains a kind (or a `ToolGate::hold`
+  is added) that these four guards use, and it is carried through
+  `GateOutcome::Denied` and `finalize_tool_result` to `ToolEnd`, with a
+  `Held` kind and a notice line for each. The shell rules stay denials: the
+  user's policy refused them, no guard of lulu's.

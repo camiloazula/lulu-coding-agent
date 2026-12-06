@@ -214,7 +214,12 @@ pub(crate) async fn serve_on(
                         .map(|meta| PathBuf::from(meta.cwd))
                         .filter(|cwd| cwd.is_absolute());
                     state.activate_session(sid.clone(), cwd, cx.clone());
-                    state.replay_history(&cx, &sid, &messages, saved_cwd.as_deref())?;
+                    // The calls lulu held back are only in the trace record, not in the
+                    // model's history the replay reads.
+                    let held =
+                        agent::turn::trace::Recorded::read(&state.memory.load_trace(&id).await)
+                            .held_calls();
+                    state.replay_history(&cx, &sid, &messages, saved_cwd.as_deref(), &held)?;
                     // An editor reopening the thread of an archived
                     // conversation takes it out of the archive, and is told.
                     if let Some(said) = restored {

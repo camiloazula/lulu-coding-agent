@@ -3,7 +3,7 @@
 //! shows lulu's notice and not a failure. The model's text is the guard's,
 //! word for word: the marker is typed, nothing reads the text, and nothing
 //! about what the model is told changes (`docs/design/weak-model-guards.md`,
-//! "Refused calls are shown as held").
+//! "A call lulu held is shown as held").
 
 use super::*;
 use crate::Held;

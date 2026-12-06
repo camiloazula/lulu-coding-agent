@@ -106,7 +106,11 @@ struct CallRec {
     /// without `held` reads it, with the kind beside it.
     status: ToolStatus,
     /// Which guard of the run refused to run the call, when one did.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::held::lenient"
+    )]
     held: Option<crate::Held>,
     result: Option<String>,
     /// Some of the result was not kept.
@@ -277,6 +281,33 @@ impl Recorded {
             .filter_map(|line| serde_json::from_str(&line).ok())
             .collect();
         Self::read(&TraceFile { lines, skipped: 0 })
+    }
+
+    /// The calls the record says lulu held back (`Held`), by call id: for a
+    /// frontend that replays a session from the model's own history, which
+    /// cannot tell a guard's refusal from a failed call. A turn that does not
+    /// read adds none.
+    #[must_use]
+    pub fn held_calls(&self) -> HashMap<String, crate::Held> {
+        let mut held = HashMap::new();
+        for (_, body) in self.turns.values() {
+            let Ok(body) = serde_json::from_value::<TurnBody>(body.clone()) else {
+                continue;
+            };
+            for block in body.blocks {
+                let calls = match block {
+                    BlockRec::Call(call) => vec![call],
+                    BlockRec::Steps { steps } => steps,
+                    _ => continue,
+                };
+                for call in calls {
+                    if let Some(kind) = call.held {
+                        held.insert(call.call_id, kind);
+                    }
+                }
+            }
+        }
+        held
     }
 
     /// Whether the record holds a turn of `run`.

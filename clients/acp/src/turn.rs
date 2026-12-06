@@ -561,8 +561,13 @@ impl AcpState {
                 } => {
                     // An end with no start: its status and summary.
                     if wire.turn.started(call_id).is_none() && !wire.turn.is_settled(call_id) {
-                        let raw = serde_json::from_str::<serde_json::Value>(result).ok();
-                        let fields = step::unstarted(result, *held).raw_output(raw);
+                        let mut fields = step::unstarted(result, *held);
+                        // The guard's text is for the model: raw output is
+                        // what the tool returned, and nothing ran.
+                        if held.is_none() {
+                            let raw = serde_json::from_str::<serde_json::Value>(result).ok();
+                            fields = fields.raw_output(raw);
+                        }
                         self.chunk_or_cancel_turn(
                             cx,
                             sid,

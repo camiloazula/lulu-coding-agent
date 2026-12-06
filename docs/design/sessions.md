@@ -502,7 +502,9 @@ be placed.
   as its envelope with every text cut to its first lines and every list to 20
   items, so its size, status and exit code read the same; a call lulu held
   back (`agent::Held`) is recorded `error` with a `held` kind beside it, an
-  additive field (schema 1: a build without it reads the failure it was); an edit's or a
+  additive field (schema 1: a build without it reads the failure it was, and
+  a kind a later build adds reads as none here, the failure it was recorded
+  as, rather than dropping the turn's steps); an edit's or a
   write's file before and after is dropped (the line counts are kept, and the
   Changes tab shows what a session wrote), and the path of its spill in the
   tool cache is kept when it has one. Progress lines are dropped, except a

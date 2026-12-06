@@ -1168,3 +1168,67 @@ fn a_record_without_the_held_field_still_loads() {
     );
     assert_eq!(super::super::trace::RECORD_SCHEMA, 1);
 }
+
+/// What a frontend that replays the model's own history asks of the record:
+/// which calls were held, by id.
+#[test]
+fn the_record_names_the_calls_it_held() {
+    let mut rec = Rec::default();
+    let _ = held_conversation(&mut rec);
+    let held = rec.read().held_calls();
+    assert_eq!(
+        held.into_iter().collect::<Vec<_>>(),
+        [("held".to_string(), crate::Held::Repeated)],
+        "the failed call is not in it"
+    );
+    assert!(Recorded::default().held_calls().is_empty());
+}
+
+/// A record a later build wrote, with a kind of guard this build does not
+/// know: the call stays the failure it was recorded as, and the turn's other
+/// steps still load.
+#[test]
+fn a_record_with_a_kind_of_hold_this_build_does_not_know_still_loads() {
+    let mut rec = Rec::default();
+    let (live, turns, end) = held_conversation(&mut rec);
+    for line in &mut rec.lines {
+        if let capabilities_core::TraceEntry::Turn { body, .. } = &mut line.entry {
+            for block in body["blocks"].as_array_mut().unwrap() {
+                if block.get("held").is_some() {
+                    block["held"] = "a_fifth_kind".into();
+                }
+            }
+            for call in body["log"]["calls"].as_array_mut().unwrap() {
+                if call.get("held").is_some() {
+                    call["held"] = "a_fifth_kind".into();
+                }
+            }
+        }
+    }
+    assert!(rec.read().held_calls().is_empty());
+    let back = replayed(&live, &turns, &rec.read());
+    let view = back.t.turn_view(0).expect("the turn is read, not dropped");
+    let statuses: Vec<_> = view
+        .blocks
+        .iter()
+        .filter_map(|block| match block {
+            Block::ToolCall {
+                call_id, status, ..
+            } => Some((call_id.clone(), *status)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        statuses,
+        [
+            ("held".to_string(), crate::turn::ToolStatus::Error),
+            ("failed".to_string(), crate::turn::ToolStatus::Error)
+        ]
+    );
+    let failed = back.t.trace_at(back.at(end)).turns[0]
+        .nodes
+        .iter()
+        .filter(|node| node.status == crate::turn::trace::NodeStatus::Failed)
+        .count();
+    assert_eq!(failed, 2);
+}

@@ -174,7 +174,7 @@ Four kinds are held, and each has one line for the person
 | --- | --- | --- |
 | `NoProgress` | a read or search that would return what the turn has | `lulu held this call: it would return what the model already has` |
 | `GatheringStopped` | the stop after a run of calls with nothing new | `lulu held this call: the last reads and searches found nothing new, so lulu turned them off for now` |
-| `Repeated` | the repeat guard | `lulu held this call: the model already made it, and nothing has changed since` |
+| `Repeated` | the repeat guard | `lulu held this call: the model already made it, and lulu saw no change since` |
 | `EditRetry` | an edit after failed edits, with no read since | `lulu held this call: the last two edits of this file failed and the model has not read it since` |
 
 Not held: a call whose arguments cannot be read or decoded (the model's own
