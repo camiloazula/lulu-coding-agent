@@ -18,15 +18,16 @@
 //!
 //! What the turn has seen is the run's own, as the repeat guard's counts are.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use capabilities_core::guard_paths::tool_home;
+use capabilities_core::workspace_fs::tool_path;
 use capabilities_core::{ShellLine, ToolIdentity};
 use serde_json::Value;
 
-use super::poison::folded;
 use super::{NO_PROGRESS_LIMIT, NO_PROGRESS_NOTICE_AT, NO_PROGRESS_STOP};
 
 /// The fields of a result's `data` that hold what the call found, in the
@@ -76,13 +77,15 @@ impl Call<'_> {
         }
     }
 
-    /// The place the path `spelled` names, `.` and `..` folded.
+    /// The place the path `spelled` names, as the tools place it: `~` is the
+    /// home folder, a relative path starts at [`Self::base`], `.` and `..`
+    /// are folded.
     fn place(&self, spelled: &str) -> PathBuf {
-        let path = Path::new(spelled);
-        match self.base() {
-            Some(base) if path.is_relative() => folded(&base.join(path)),
-            _ => folded(path),
-        }
+        tool_path(
+            self.base().unwrap_or_else(|| Path::new("")),
+            tool_home().as_deref(),
+            Path::new(spelled),
+        )
     }
 
     /// The key of the file `spelled` names: as the repeat guard keys one
@@ -117,18 +120,10 @@ fn path_arg(args: &Value) -> Option<&str> {
     (!path.is_empty()).then_some(path)
 }
 
-/// What one gathering call took into what the turn has seen, to forget it
-/// when its result is shed.
-#[derive(Debug, Default)]
-struct Taken {
-    /// Some of it was new.
-    new: bool,
-    /// The file a `read` returned lines of, and which lines.
-    file: Option<String>,
-    numbers: Vec<usize>,
-    /// The hashes of the lines of text it returned.
-    hashes: Vec<u64>,
-}
+/// The gathering call whose result last returned a line: the count of calls
+/// observed when it was, so that one result is told from another whatever id
+/// or arguments the calls had. A line is forgotten with its owner's result.
+type Owner = u64;
 
 /// Gathering in one run: the streak of calls that brought nothing, and what
 /// the turn has seen.
@@ -141,8 +136,8 @@ pub(super) struct Gathering {
     /// one notice a streak.
     noticed: bool,
     seen: Seen,
-    /// What each call (by its signature) took into `seen`.
-    taken: HashMap<String, Taken>,
+    /// The gathering calls observed.
+    observed: Owner,
 }
 
 impl Gathering {
@@ -166,25 +161,25 @@ impl Gathering {
     }
 
     /// A gathering call that ran, and what it returned. Progress ends the
-    /// streak. `signature` names the call, to forget it by.
-    pub(super) fn observe(&mut self, signature: &str, call: Call<'_>, result: &str) {
-        let taken = self.seen.take_in(call, result);
-        if taken.new {
+    /// streak. The owner returned names the call's result, to forget it by.
+    pub(super) fn observe(&mut self, call: Call<'_>, result: &str) -> Owner {
+        self.observed += 1;
+        if self.seen.take_in(call, result, self.observed) {
             self.streak = 0;
             self.noticed = false;
         } else {
             self.streak += 1;
         }
-        self.taken.insert(signature.to_string(), taken);
+        self.observed
     }
 
-    /// The result of the call `signature` is no longer in the request: the
-    /// model does not have what it returned, so the turn has not seen it, and
-    /// the re-run the stub invites brings something new.
-    pub(super) fn forget(&mut self, signature: &str) {
-        if let Some(taken) = self.taken.remove(signature) {
-            self.seen.forget(&taken);
-        }
+    /// The result of the call `owner` is no longer in the request: the model
+    /// does not have what it returned, so the turn has not seen it, and the
+    /// re-run the stub invites brings something new. Only what that result
+    /// was the last to return goes: a line a later result returned again is
+    /// still in the request, and sheds go oldest first.
+    pub(super) fn forget(&mut self, owner: Owner) {
+        self.seen.forget(owner);
     }
 
     /// A gathering call was refused: it brought nothing, so it is in the
@@ -219,8 +214,9 @@ struct Seen {
     /// key.
     files: HashMap<String, FileSeen>,
     /// A hash of every line of text any gathering call returned (a `read`'s
-    /// without its number), so that `cat f` after `read f` has nothing new.
-    lines: HashSet<u64>,
+    /// without its number), so that `cat f` after `read f` has nothing new,
+    /// and the result that last returned it.
+    lines: HashMap<u64, Owner>,
 }
 
 /// What `read`s of one file returned: its length and, by line number, a hash
@@ -230,7 +226,9 @@ struct FileSeen {
     total: usize,
     bytes: usize,
     stamp: Option<Stamp>,
-    lines: BTreeMap<usize, u64>,
+    /// By number: a hash of the line's text, and the result that last
+    /// returned it.
+    lines: BTreeMap<usize, (u64, Owner)>,
 }
 
 impl FileSeen {
@@ -402,40 +400,39 @@ impl Seen {
         to < from || file.has(from, to)
     }
 
-    /// Take what a gathering call returned into what the turn has seen, and
-    /// say what of it was new.
-    fn take_in(&mut self, call: Call<'_>, result: &str) -> Taken {
+    /// Take what a gathering call returned, as the result `owner`, into what
+    /// the turn has seen, and say whether any of it was new.
+    fn take_in(&mut self, call: Call<'_>, result: &str, owner: Owner) -> bool {
         if call.tool == Some(ToolIdentity::Read) {
             if let (Some(path), Some((data, is_dir))) = (path_arg(call.args), served(result)) {
                 let key = call.key(path);
                 return if is_dir {
-                    self.take_in_listing(&key, &data)
+                    self.take_in_listing(&key, &data, owner)
                 } else {
-                    self.take_in_read(key, call.stamp(path), &data)
+                    self.take_in_read(key, call.stamp(path), &data, owner)
                 };
             }
         }
-        let mut taken = Taken::default();
+        let mut new = false;
         for line in found_lines(result) {
-            let hash = hash_of(&line);
-            taken.new |= self.lines.insert(hash);
-            taken.hashes.push(hash);
+            new |= self.lines.insert(hash_of(&line), owner).is_none();
         }
-        taken
+        new
     }
 
     /// A directory's listing: each entry is a place under the directory, so
     /// the same layout under another directory (a sibling crate's `src`) is
     /// new.
-    fn take_in_listing(&mut self, key: &str, data: &Value) -> Taken {
+    fn take_in_listing(&mut self, key: &str, data: &Value, owner: Owner) -> bool {
         let excerpt = data.get("excerpt").and_then(Value::as_str).unwrap_or("");
-        let mut taken = Taken::default();
+        let mut new = false;
         for entry in excerpt.lines().map(str::trim).filter(|e| !e.is_empty()) {
-            let hash = hash_of(&format!("{key}/{entry}"));
-            taken.new |= self.lines.insert(hash);
-            taken.hashes.push(hash);
+            new |= self
+                .lines
+                .insert(hash_of(&format!("{key}/{entry}")), owner)
+                .is_none();
         }
-        taken
+        new
     }
 
     /// What a `read` of the file `key` returned: new when the file was not
@@ -444,7 +441,13 @@ impl Seen {
     /// was written or the text of a line differ), and what was seen of it is
     /// forgotten. A read that served no line (a file too large to open at
     /// all) is kept of nothing, and an empty file is kept as one.
-    fn take_in_read(&mut self, key: String, stamp: Option<Stamp>, data: &Value) -> Taken {
+    fn take_in_read(
+        &mut self,
+        key: String,
+        stamp: Option<Stamp>,
+        data: &Value,
+        owner: Owner,
+    ) -> bool {
         let excerpt = data.get("excerpt").and_then(Value::as_str).unwrap_or("");
         let count = |field: &str| {
             data.get(field)
@@ -454,9 +457,8 @@ impl Seen {
         };
         let (total, bytes) = (count("lines"), count("bytes"));
         let returned = numbered_lines(excerpt);
-        let mut taken = Taken::default();
         if returned.is_empty() && !(total == 0 && bytes == 0) {
-            return taken;
+            return false;
         }
         let Self { files, lines } = self;
         let prior = files.get(&key);
@@ -464,12 +466,14 @@ impl Seen {
             file.total != total
                 || file.bytes != bytes
                 || file.stamp != stamp
-                || returned
-                    .iter()
-                    .any(|(n, text)| file.lines.get(n).is_some_and(|seen| *seen != hash_of(text)))
+                || returned.iter().any(|(n, text)| {
+                    file.lines
+                        .get(n)
+                        .is_some_and(|(seen, _)| *seen != hash_of(text))
+                })
         });
-        taken.new = changed || prior.is_none();
-        let file = files.entry(key.clone()).or_default();
+        let mut new = changed || prior.is_none();
+        let file = files.entry(key).or_default();
         if changed {
             file.lines.clear();
         }
@@ -478,29 +482,22 @@ impl Seen {
         file.stamp = stamp;
         for (number, text) in &returned {
             let hash = hash_of(text);
-            taken.new |= file.lines.insert(*number, hash) != Some(hash);
-            taken.numbers.push(*number);
+            let before = file.lines.insert(*number, (hash, owner));
+            new |= before.map(|(seen, _)| seen) != Some(hash);
             let text = text.trim();
             if !text.is_empty() {
-                let hash = hash_of(text);
-                lines.insert(hash);
-                taken.hashes.push(hash);
+                lines.insert(hash_of(text), owner);
             }
         }
-        taken.file = Some(key);
-        taken
+        new
     }
 
-    /// Forget what one call took in.
-    fn forget(&mut self, taken: &Taken) {
-        if let Some(file) = taken.file.as_ref().and_then(|key| self.files.get_mut(key)) {
-            for number in &taken.numbers {
-                file.lines.remove(number);
-            }
+    /// Forget what the result `owner` was the last to return.
+    fn forget(&mut self, owner: Owner) {
+        for file in self.files.values_mut() {
+            file.lines.retain(|_, (_, last)| *last != owner);
         }
-        for hash in &taken.hashes {
-            self.lines.remove(hash);
-        }
+        self.lines.retain(|_, last| *last != owner);
     }
 }
 
@@ -552,17 +549,9 @@ mod tests {
         }
     }
 
-    /// The signature the run loop keys a call by.
-    fn signature(args: &Value) -> String {
-        format!("read\0{args}")
-    }
-
-    fn observe_read(gathering: &mut Gathering, args: &Value, result: &str) {
-        gathering.observe(
-            &signature(args),
-            call(ToolIdentity::Read, args, &[]),
-            result,
-        );
+    /// Observe a `read`; the owner of its result.
+    fn observe_read(gathering: &mut Gathering, args: &Value, result: &str) -> Owner {
+        gathering.observe(call(ToolIdentity::Read, args, &[]), result)
     }
 
     fn would_refuse(gathering: &Gathering, args: &Value) -> bool {
@@ -669,8 +658,8 @@ mod tests {
             "data": {"hits": "", "count": 0, "zero_result_scope": "searched `src`"},
         })
         .to_string();
-        gathering.observe("search", search, &empty);
-        gathering.observe("search", search, &empty);
+        gathering.observe(search, &empty);
+        gathering.observe(search, &empty);
         assert_eq!(gathering.streak(), 3);
         gathering.refused();
         assert_eq!(gathering.streak(), 4);
@@ -680,9 +669,9 @@ mod tests {
             "data": {"hits": "src/a.rs:1: zzz", "count": 1},
         })
         .to_string();
-        gathering.observe("search", search, &found);
+        gathering.observe(search, &found);
         assert_eq!(gathering.streak(), 0);
-        gathering.observe("search", search, &found);
+        gathering.observe(search, &found);
         assert_eq!(gathering.streak(), 1, "the same hits again");
     }
 
@@ -699,7 +688,7 @@ mod tests {
         })
         .to_string();
         for _ in 0..NO_PROGRESS_LIMIT {
-            gathering.observe("cat", call(ToolIdentity::Bash, &cat, &[]), &printed);
+            gathering.observe(call(ToolIdentity::Bash, &cat, &[]), &printed);
         }
         assert_eq!(gathering.streak(), NO_PROGRESS_LIMIT);
         let refuses = |command: &str| {
@@ -720,18 +709,10 @@ mod tests {
         let mut gathering = Gathering::default();
         let relative = read("src/a.rs", None, None);
         let result = returned("src/a.rs", (1, 3, 3), &same);
-        gathering.observe(
-            "relative",
-            call(ToolIdentity::Read, &relative, &roots),
-            &result,
-        );
+        gathering.observe(call(ToolIdentity::Read, &relative, &roots), &result);
         let absolute = read("/work/project/src/a.rs", Some(1), Some(3));
         let result = returned("/work/project/src/a.rs", (1, 3, 3), &same);
-        gathering.observe(
-            "absolute",
-            call(ToolIdentity::Read, &absolute, &roots),
-            &result,
-        );
+        gathering.observe(call(ToolIdentity::Read, &absolute, &roots), &result);
         assert_eq!(gathering.streak(), 1);
     }
 
@@ -814,11 +795,18 @@ mod tests {
     fn what_a_shed_result_returned_is_forgotten() {
         let mut gathering = Gathering::default();
         let first = read("a.rs", Some(1), Some(10));
-        observe_read(
-            &mut gathering,
-            &first,
-            &returned("a.rs", (1, 10, 10), &same),
-        );
+        let result = returned("a.rs", (1, 10, 10), &same);
+        let owner = observe_read(&mut gathering, &first, &result);
+        at_limit(&mut gathering);
+        assert!(would_refuse(&gathering, &first));
+        gathering.forget(owner);
+        assert!(!would_refuse(&gathering, &first), "its lines were left out");
+        observe_read(&mut gathering, &first, &result);
+        assert_eq!(gathering.streak(), 0, "the re-run is new");
+        at_limit(&mut gathering);
+        assert!(would_refuse(&gathering, &first), "and is had again");
+
+        gathering.restart();
         let search = json!({"pattern": "zzz"});
         let search_call = call(ToolIdentity::TextSearch, &search, &[]);
         let found = json!({
@@ -826,36 +814,86 @@ mod tests {
             "data": {"hits": "src/a.rs:1: zzz", "count": 1},
         })
         .to_string();
-        gathering.observe("search", search_call, &found);
-        for n in 0..NO_PROGRESS_LIMIT {
-            let again = read("a.rs", None, Some(10 + n));
-            observe_read(
-                &mut gathering,
-                &again,
-                &returned("a.rs", (1, 10, 10), &same),
-            );
-        }
-        assert!(would_refuse(&gathering, &first));
-        gathering.forget(&signature(&first));
-        assert!(!would_refuse(&gathering, &first), "its lines were left out");
-        observe_read(
-            &mut gathering,
-            &first,
-            &returned("a.rs", (1, 10, 10), &same),
-        );
-        assert_eq!(gathering.streak(), 0, "the re-run is new");
-        at_limit(&mut gathering);
-        assert!(would_refuse(&gathering, &first), "and is had again");
-        gathering.restart();
-        gathering.observe("search", search_call, &found);
+        let hits = gathering.observe(search_call, &found);
         assert_eq!(gathering.streak(), 0);
-
-        gathering.observe("search", search_call, &found);
+        gathering.observe(search_call, &found);
         assert_eq!(gathering.streak(), 1, "the same hits");
-        gathering.forget("search");
-        gathering.observe("search", search_call, &found);
-        assert_eq!(gathering.streak(), 0, "the shed hits again");
-        gathering.forget("never-made");
+        gathering.forget(hits);
+        // The second search owns the hits now: the first result's shed leaves
+        // them.
+        gathering.observe(search_call, &found);
+        assert_eq!(gathering.streak(), 2);
+        gathering.forget(99);
+    }
+
+    /// A line is forgotten with the result that last returned it: a result
+    /// shed that a later one served the same lines again leaves them, since
+    /// the later is still in the request. A no-range read of a large file
+    /// returns lines an earlier range did.
+    #[test]
+    fn a_line_a_later_result_returned_again_is_not_forgotten_with_the_earlier() {
+        let mut gathering = Gathering::default();
+        let range = read("a.rs", Some(1), Some(100));
+        let first = observe_read(
+            &mut gathering,
+            &range,
+            &returned("a.rs", (1, 100, 300), &same),
+        );
+        let whole = read("a.rs", None, None);
+        let second = observe_read(
+            &mut gathering,
+            &whole,
+            &returned("a.rs", (1, 150, 300), &same),
+        );
+        at_limit(&mut gathering);
+        assert!(would_refuse(&gathering, &range));
+        gathering.forget(first);
+        assert!(
+            would_refuse(&gathering, &range),
+            "the later result has them"
+        );
+        assert!(!would_refuse(&gathering, &read("a.rs", Some(1), Some(300))));
+        gathering.forget(second);
+        assert!(!would_refuse(&gathering, &range), "no result has them now");
+    }
+
+    /// Two results of one call (the same arguments, run twice) are two
+    /// results: shedding the earlier leaves what the later returned.
+    #[test]
+    fn two_results_of_one_call_are_forgotten_one_at_a_time() {
+        let mut gathering = Gathering::default();
+        let args = read("a.rs", Some(1), Some(10));
+        let result = returned("a.rs", (1, 10, 10), &same);
+        let earlier = observe_read(&mut gathering, &args, &result);
+        let later = observe_read(&mut gathering, &args, &result);
+        assert_ne!(earlier, later);
+        at_limit(&mut gathering);
+        gathering.forget(earlier);
+        assert!(would_refuse(&gathering, &args), "the later is still there");
+        gathering.forget(later);
+        assert!(!would_refuse(&gathering, &args));
+    }
+
+    /// `~` is the home folder, as the io tool places it: a file named from it
+    /// has a stamp, and is the same file as its absolute path.
+    #[test]
+    fn a_home_path_is_placed_under_the_home_folder() {
+        let Some(home) = tool_home() else {
+            return;
+        };
+        let roots = vec![PathBuf::from("/work")];
+        let args = read("~/notes/a.md", None, None);
+        let place = call(ToolIdentity::Read, &args, &roots).place("~/notes/a.md");
+        assert_eq!(place, home.join("notes/a.md"));
+        let cat = json!({"command": "cat ~/a.md"});
+        let place = Call {
+            tool: Some(ToolIdentity::Bash),
+            args: &cat,
+            roots: &roots,
+            cwd: Some(Path::new("/work/sub")),
+        }
+        .place("~/a.md");
+        assert_eq!(place, home.join("a.md"), "not under the shell's folder");
     }
 
     /// The excerpt of a range over the size limit keeps its head and tail
@@ -987,16 +1025,12 @@ mod tests {
         let mut gathering = Gathering::default();
         let first = read("src/lib.rs", None, None);
         let result = returned("src/lib.rs", (1, 3, 3), &same);
-        gathering.observe("first", call(ToolIdentity::Read, &first, &roots), &result);
+        gathering.observe(call(ToolIdentity::Read, &first, &roots), &result);
         let under_first = read("/work/a/src/lib.rs", None, None);
-        gathering.observe(
-            "again",
-            call(ToolIdentity::Read, &under_first, &roots),
-            &result,
-        );
+        gathering.observe(call(ToolIdentity::Read, &under_first, &roots), &result);
         assert_eq!(gathering.streak(), 1, "the first root's, either way");
         let second = read("/work/b/src/lib.rs", None, None);
-        gathering.observe("second", call(ToolIdentity::Read, &second, &roots), &result);
+        gathering.observe(call(ToolIdentity::Read, &second, &roots), &result);
         assert_eq!(gathering.streak(), 0, "the second root's is another file");
     }
 
@@ -1050,7 +1084,7 @@ mod tests {
         let mut gathering = Gathering::default();
         let whole = read("a.rs", None, None);
         let result = returned("a.rs", (1, 3, 3), &same);
-        gathering.observe("read", call(ToolIdentity::Read, &whole, &roots), &result);
+        gathering.observe(call(ToolIdentity::Read, &whole, &roots), &result);
         at_limit(&mut gathering);
         let refuses = |command: &str, cwd: Option<&str>| {
             let args = json!({ "command": command });
@@ -1080,7 +1114,7 @@ mod tests {
         let mut gathering = Gathering::default();
         let whole = read("a.rs", None, None);
         let result = returned("a.rs", (1, 3, 3), &same);
-        gathering.observe("read", call(ToolIdentity::Read, &whole, &roots), &result);
+        gathering.observe(call(ToolIdentity::Read, &whole, &roots), &result);
         at_limit(&mut gathering);
         let cat = json!({"command": "cat a.rs"});
         let refuses = |gathering: &Gathering| {
@@ -1101,7 +1135,7 @@ mod tests {
             .expect("set the time");
         assert_eq!(refuses(&gathering), (false, false), "written since");
 
-        gathering.observe("read", call(ToolIdentity::Read, &whole, &roots), &result);
+        gathering.observe(call(ToolIdentity::Read, &whole, &roots), &result);
         at_limit(&mut gathering);
         assert_eq!(refuses(&gathering), (true, true), "read as it is now");
         std::fs::write(&file, "line 1\nline 2\nline 3\nline 4\n").expect("write");

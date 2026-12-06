@@ -447,7 +447,8 @@ the arguments of a re-read earns nothing:
 A file is keyed by its path as the repeat guard keys one (`./src/../a.rs` is
 `a.rs`), starting a relative path where the tool does: `read` at the *first*
 workspace root alone, a `bash` line at the folder the shell is in (`cat a.rs`
-after a `cd sub` is `sub/a.rs`). A place under the first root is the relative
+after a `cd sub` is `sub/a.rs`), and `~` the home folder, placed with the
+function the io tools use (`workspace_fs::tool_path`). A place under the first root is the relative
 path from it; any other place, the second root's file included, is its
 absolute path, so two roots' `src/lib.rs` are two files. Each line a `read`
 returned is kept by its number and a hash of its text (the same hasher
@@ -464,9 +465,14 @@ ask for next run. An empty file is kept as one, whole.
 
 A result is what the model *has*. When one of the run's own results is shed
 from a request for the first time (`ShedKind::First`, `CallMemory::on_shed`),
-what that call took in is forgotten (`Gathering::forget`: the file's lines it
-served, its search lines), so the re-run the stub invites is progress and is
-not refused. A result shed again is not forgotten, as for the repeat guard.
+what that result was the last to return is forgotten (`Gathering::forget`: the
+file's lines it served, its search lines), so the re-run the stub invites is
+progress and is not refused. Every line is kept with the result that last
+returned it (a count of the gathering calls observed, so two results of one
+call are two), because a result shed is the oldest and a line a later result
+returned again is still in the request: a no-range read that served lines an
+earlier range had keeps them when the range is shed. A result shed again is
+not forgotten, as for the repeat guard.
 
 A call a gate denied, and one that could not decode, gathered nothing and are
 no part of a streak. A `write` or `edit` that lands, and any other change of
@@ -507,7 +513,9 @@ changes: `read and search calls are off for now: your last {made} found nothing
 new. Answer with what you have, or make a change.` A call that goes on past
 the stop is a refused call for the refused-call streak, so a model that keeps
 sending them ends the run (`RepeatLoop`) at the third, before the iteration
-cap.
+cap. The error says what happened in either case: `the model kept sending tool
+calls that were refused, {streak} turns in a row` (the refused calls may
+differ: several reads, a `bash cat` after the stop).
 
 A call that runs past the limit while a gate's refusal waits, and the `read`
 the retry guard waits for, run anyway, and count by what they return.

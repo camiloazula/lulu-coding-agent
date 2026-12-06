@@ -48,6 +48,7 @@ fn instance(call_id: &str, body: &str) -> Instance {
 struct Settled {
     signature: String,
     hash: Option<u64>,
+    gathered: Option<u64>,
     name: String,
     args: String,
 }
@@ -63,6 +64,9 @@ pub(super) struct Settling<'a> {
     /// The hash of the result body the redundant-result guard saw, for a
     /// call that ran.
     pub(super) result_hash: Option<u64>,
+    /// The gathering state's name for the result (`Gathering::observe`), for a
+    /// call that gathered.
+    pub(super) gathered: Option<u64>,
     /// The result body as it entered the history.
     pub(super) body: &'a str,
     /// What the call returned, in one line: what a repeat is told.
@@ -105,9 +109,9 @@ pub(super) struct CallMemory {
     /// The model was told ([`Self::take_reads_shed`]). Kept across changes of
     /// the workspace: once a run.
     reads_shed_said: bool,
-    /// The signatures of the calls whose result was shed for the first time
-    /// since the gathering state was last told ([`Self::take_forgotten`]).
-    forgotten: Vec<String>,
+    /// The gathering results shed for the first time since the gathering
+    /// state was last told ([`Self::take_forgotten`]).
+    forgotten: Vec<u64>,
 }
 
 impl CallMemory {
@@ -129,10 +133,10 @@ impl CallMemory {
         }
     }
 
-    /// The signatures of the calls whose result was shed from a request for
-    /// the first time since this was last asked: what the model no longer
-    /// has, for the gathering state to forget.
-    pub(super) fn take_forgotten(&mut self) -> Vec<String> {
+    /// The gathering results shed from a request for the first time since
+    /// this was last asked: what the model no longer has, for the gathering
+    /// state to forget.
+    pub(super) fn take_forgotten(&mut self) -> Vec<u64> {
         std::mem::take(&mut self.forgotten)
     }
 
@@ -200,6 +204,7 @@ impl CallMemory {
             Settled {
                 signature: call.signature.to_string(),
                 hash: call.result_hash,
+                gathered: call.gathered,
                 name: call.name.to_string(),
                 args: call.args.to_string(),
             },
@@ -255,7 +260,7 @@ impl CallMemory {
         self.reads_shed |= ToolIdentity::parse(&call.name).is_some_and(ToolIdentity::is_gathering);
         let kind = if self.shed_once.insert(call.signature.clone()) {
             self.forget(&call);
-            self.forgotten.push(call.signature.clone());
+            self.forgotten.extend(call.gathered);
             ShedKind::First
         } else {
             ShedKind::Again
@@ -291,6 +296,8 @@ mod tests {
             name: "read",
             args: ARGS,
             result_hash: Some(7),
+            // Result `cN` is the gathering state's `N`.
+            gathered: id.trim_start_matches('c').parse().ok(),
             body,
             summary: CallMemory::summarise(OK),
         });
@@ -429,6 +436,7 @@ mod tests {
                 name,
                 args: ARGS,
                 result_hash: None,
+                gathered: None,
                 body: "body",
                 summary: None,
             });
@@ -450,7 +458,7 @@ mod tests {
         memory.on_shed(&shed("c1", "an-earlier-run", "body a"));
         assert!(memory.take_forgotten().is_empty(), "another run's result");
         memory.on_shed(&shed("c1", "run", "body a"));
-        assert_eq!(memory.take_forgotten(), vec!["read\0a".to_string()]);
+        assert_eq!(memory.take_forgotten(), vec![1]);
         assert!(memory.take_forgotten().is_empty(), "once");
         // The re-run is shed again: not forgotten, so not handed on.
         settled(&mut memory, "c3", "read\0a", "body a 2");

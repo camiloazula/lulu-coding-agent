@@ -96,7 +96,7 @@ pub enum AgentError {
     #[error("agent stopped: exceeded {max_iterations} iterations without completing")]
     IterationCap { max_iterations: u32 },
     #[error(
-        "agent stopped: the model re-issued the same refused tool call {streak} turns in a row"
+        "agent stopped: the model kept sending tool calls that were refused, {streak} turns in a row"
     )]
     RepeatLoop { streak: u32 },
     #[error("{0}")]
@@ -368,8 +368,9 @@ pub const REPEATED_TOOL_CALL_LIMIT: u32 = 2;
 /// stale lines fails the same way, and a read gives the lines back.
 pub const FAILED_EDIT_LIMIT: u32 = 2;
 
-/// How many consecutive iterations may consist solely of tool calls the
-/// repeat guard refused before the run stops with
+/// How many consecutive iterations may consist solely of tool calls a guard
+/// refused (the repeat guard; a gathering call after the stop) before the run
+/// stops with
 /// [`AgentError::RepeatLoop`]. The guard's error result is meant to change
 /// the model's next move; a model decoding greedily gets the same context back
 /// and emits the same call again, forever. Three refused turns in a row is

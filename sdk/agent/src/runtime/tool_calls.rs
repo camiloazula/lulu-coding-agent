@@ -151,8 +151,8 @@ where
         let mut deferred: Vec<DeferredCall> = Vec::new();
         // Results shed from a request since the last batch are no longer what
         // the model has: the turn has not seen what they returned.
-        for signature in memory.take_forgotten() {
-            gathering.forget(&signature);
+        for owner in memory.take_forgotten() {
+            gathering.forget(owner);
         }
 
         for id in tc_order {
@@ -379,6 +379,7 @@ where
                                 name,
                                 args: args_str,
                                 result_hash: None,
+                                gathered: None,
                                 body: &body,
                                 summary: CallMemory::summarise(&body),
                             });
@@ -403,6 +404,7 @@ where
                                 name,
                                 args: args_str,
                                 result_hash: None,
+                                gathered: None,
                                 body: &body,
                                 summary: CallMemory::summarise(&body),
                             });
@@ -454,6 +456,7 @@ where
             // What the call brought, from the result as the tool gave it
             // (the guard below may replace it): a call a gate denied
             // gathered nothing and is no part of a streak.
+            let mut gathered = None;
             if gathers && end == CallEnd::Ran {
                 let gather = Call {
                     tool: identity,
@@ -461,7 +464,7 @@ where
                     roots: &roots,
                     cwd: cwd.as_deref(),
                 };
-                gathering.observe(&call_sig, gather, &result);
+                gathered = Some(gathering.observe(gather, &result));
             }
             // What a repeat of this call is told it returned (from the result
             // as the tool gave it, which the guard below may replace).
@@ -521,6 +524,7 @@ where
                     name,
                     args: args_str,
                     result_hash: Some(result_hash),
+                    gathered,
                     body: &body,
                     summary: ran_summary,
                 });
@@ -668,7 +672,9 @@ where
                 .await;
             state.terminal_history_event = Some((
                 history::HistoryKind::TurnErrored,
-                format!("the model re-issued the same refused tool call {streak} turns in a row"),
+                format!(
+                    "the model kept sending tool calls that were refused, {streak} turns in a row"
+                ),
             ));
             return ControlFlow::Break(());
         }
