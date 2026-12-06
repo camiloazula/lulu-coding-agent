@@ -408,11 +408,14 @@ fn the_declared_defaults_are_the_settings_defaults() {
             super::SECRETS => CapabilitySettingDefault::Boolean(defaults.secrets),
             super::PROCESSES => CapabilitySettingDefault::Boolean(defaults.processes),
             super::WRITABLE => CapabilitySettingDefault::Text(""),
+            super::FOREGROUND_SECS => CapabilitySettingDefault::PositiveInteger(
+                capabilities_core::sandbox::DEFAULT_FOREGROUND_SECS,
+            ),
             other => panic!("an unknown sandbox setting {other}"),
         };
         assert_eq!(setting.default(), expected, "{}", setting.key());
     }
-    assert_eq!(super::SETTINGS.len(), 5);
+    assert_eq!(super::SETTINGS.len(), 6);
 }
 
 #[test]

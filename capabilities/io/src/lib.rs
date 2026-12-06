@@ -120,6 +120,16 @@ impl LocalIo {
         self.inner.set_host_isolated();
         self
     }
+
+    /// The same backend where a command may run `secs` seconds in the
+    /// foreground before it carries on as the session's job, and where
+    /// `wait` blocks at most that long: the `bash_foreground_secs` setting,
+    /// for a host that does not read the configuration (a test).
+    #[must_use]
+    pub fn with_foreground_secs(self, secs: u64) -> Self {
+        self.inner.set_foreground(secs);
+        self
+    }
 }
 
 impl Default for LocalIo {
@@ -166,6 +176,8 @@ impl Capability for LocalIo {
     fn configure(&self, cfg: &config::Config) {
         self.inner.set_secret_env(cfg.secret_env_vars());
         self.inner.set_sandbox(sandbox::Settings::from_config(cfg));
+        self.inner
+            .set_foreground(capabilities_core::sandbox::foreground_secs(cfg));
         capabilities_core::sandbox::record_kernel(sandbox::support(), sandbox::signals_scoped());
     }
 
@@ -225,6 +237,8 @@ impl Capability for LocalIo {
             self.write_tool(),
             self.edit_tool(),
             self.bash_tool(),
+            self.wait_tool(),
+            self.stop_tool(),
             // text_search (ripgrep content search) is stateless (resolves via
             // workspace_dirs) and read_only, so it runs without confirmation.
             self.text_search_tool(),
@@ -352,13 +366,16 @@ struct BashArgs {
     )]
     command: String,
     #[field(
-        description = "Seconds the command may run before it is stopped and its output lost. Give more for builds, test suites and installs.",
-        min = tools::bash::MIN_BASH_TIMEOUT_SECS,
-        max = tools::bash::MAX_BASH_TIMEOUT_SECS,
-        default = tools::bash::DEFAULT_BASH_TIMEOUT_SECS
+        description = "True starts the command in the background and returns after 2 s, or as \
+                       soon as it ends: for test suites, builds and servers. Then `wait`. One \
+                       background job at a time."
     )]
-    timeout: Option<u32>,
+    background: Option<bool>,
 }
+
+/// `wait` and `stop` take nothing: they act on the session's one job.
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
+struct NoArgs {}
 
 /// The model-facing arguments are the few a small model fills in reliably:
 /// the pattern, where to look, case, and regex. Whole-word matching, context
@@ -486,7 +503,9 @@ impl LocalIo {
         description = "Run a command in the workspace, such as a build, test, or script (for example \
                        `cargo test`). Not for reading or searching: use `read` \
                        for a file or directory, `text_search` to find text, and `repo_map` for an \
-                       overview. They return complete results; shell output does not."
+                       overview. They return complete results; shell output does not. A command \
+                       still running after 60 s carries on as a background job: then `wait` for \
+                       it."
     )]
     #[tracing::instrument(name = "tool.bash", skip_all, fields(tool.command = %format::truncate_chars(&args.command, 200)))]
     async fn bash(
@@ -494,7 +513,45 @@ impl LocalIo {
         ctx: CapabilityContext,
         args: BashArgs,
     ) -> Result<ToolResponse<BashData>, String> {
-        Ok(tools::bash::run_bash(&self.inner, &ctx, args.command, args.timeout).await)
+        let mode = tools::bash::Mode::Model {
+            background: args.background.unwrap_or(false),
+        };
+        Ok(tools::bash::run_bash(&self.inner, &ctx, args.command, mode).await)
+    }
+
+    #[tool(
+        name = "wait",
+        canonical,
+        description = "Wait for the background job `bash` left running, up to 60 s. Returns its \
+                       output and exit code when it ends, or its output so far with `still \
+                       running`; it does not stop the job.",
+        read_only
+    )]
+    #[tracing::instrument(name = "tool.wait", skip_all)]
+    async fn wait(
+        &self,
+        ctx: CapabilityContext,
+        args: NoArgs,
+    ) -> Result<ToolResponse<BashData>, String> {
+        let NoArgs {} = args;
+        Ok(tools::jobs::run_wait(&self.inner, &ctx).await)
+    }
+
+    #[tool(
+        name = "stop",
+        canonical,
+        description = "Stop the background job `bash` left running: it and everything it started \
+                       are killed. Returns the output it wrote.",
+        read_only
+    )]
+    #[tracing::instrument(name = "tool.stop", skip_all)]
+    async fn stop(
+        &self,
+        ctx: CapabilityContext,
+        args: NoArgs,
+    ) -> Result<ToolResponse<BashData>, String> {
+        let NoArgs {} = args;
+        Ok(tools::jobs::run_stop(&self.inner, &ctx).await)
     }
 
     #[tool(
@@ -696,9 +753,9 @@ mod cap_metadata_tests {
         assert_eq!(def.parameters["required"], serde_json::json!(["pattern"]));
     }
 
-    /// The words the model reads of `text_search` and of `bash`'s `timeout`.
+    /// The words the model reads of `text_search` and of `bash`'s `background`.
     #[test]
-    fn the_model_facing_text_of_text_search_and_the_bash_timeout() {
+    fn the_model_facing_text_of_text_search_and_the_bash_background() {
         let tools = LocalIo::new().tools();
         let def = |name: &str| {
             &tools
@@ -712,8 +769,14 @@ mod cap_metadata_tests {
             "Find text in the workspace's files. Each match comes back as `file:line: text`. Give a plain string, or set `regex` to true for a regular expression."
         );
         assert_eq!(
-            def("bash").parameters["properties"]["timeout"]["description"],
-            "Seconds the command may run before it is stopped and its output lost. Give more for builds, test suites and installs."
+            def("bash").parameters["properties"]["background"]["description"],
+            "True starts the command in the background and returns after 2 s, or as soon as it ends: for test suites, builds and servers. Then `wait`. One background job at a time."
+        );
+        assert!(
+            def("bash").parameters["properties"]
+                .get("timeout")
+                .is_none(),
+            "how long a call stays on a command is the harness's, not an argument"
         );
     }
 

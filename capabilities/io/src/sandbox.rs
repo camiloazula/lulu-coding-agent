@@ -53,8 +53,8 @@ pub(crate) const FAILURE_SENTINEL: &str = "\u{1e}lulu-sandbox ";
 
 pub(crate) use capabilities_core::sandbox::SETTINGS;
 pub use capabilities_core::sandbox::{
-    parse_writable, Settings, Support, CAPABILITY, NETWORK, PLATFORM_HAS_SANDBOX, PROCESSES,
-    SANDBOX, SECRETS, WRITABLE,
+    parse_writable, Settings, Support, CAPABILITY, FOREGROUND_SECS, NETWORK, PLATFORM_HAS_SANDBOX,
+    PROCESSES, SANDBOX, SECRETS, WRITABLE,
 };
 
 /// Whether the kernel keeps a command's signals in its sandbox when

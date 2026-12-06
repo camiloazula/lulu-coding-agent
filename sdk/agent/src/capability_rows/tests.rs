@@ -408,7 +408,8 @@ fn the_sandbox_settings_of_the_locked_io_capability_are_set_from_the_page() {
             sandbox::NETWORK,
             sandbox::SECRETS,
             sandbox::PROCESSES,
-            sandbox::WRITABLE
+            sandbox::WRITABLE,
+            sandbox::FOREGROUND_SECS
         ]
     );
     assert!(sandbox::Settings::from_config(&cfg).enabled);

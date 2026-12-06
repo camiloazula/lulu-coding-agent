@@ -87,13 +87,55 @@ async fn the_working_directory_persists_per_session_and_is_shared_with_the_tool(
     assert_eq!(at_root["data"]["output"].as_str().unwrap().trim(), "sub");
 }
 
+/// The user's own shell is a synchronous kill at the time it asked for, and the
+/// output the command had written is kept, not thrown away.
 #[tokio::test]
-async fn a_command_that_timed_out_is_refused_the_second_time_as_for_the_tool() {
+async fn a_command_killed_at_its_limit_keeps_what_it_wrote() {
     let session = Session::new();
     let ctx = session.ctx(SessionState::default());
-    let first = session.io.shell().unwrap().run(&ctx, "sleep 5", 1).await;
-    assert_eq!(json(&first)["code"], "error");
-    assert!(first.contains("timeout after 1s"), "{first}");
-    let second = session.io.shell().unwrap().run(&ctx, "sleep 5", 1).await;
-    assert!(second.contains("refused"), "{second}");
+    let answer = session
+        .io
+        .shell()
+        .unwrap()
+        .run(&ctx, "echo partial; sleep 30", 1)
+        .await;
+    let value = json(&answer);
+    assert_eq!(value["code"], "error", "{answer}");
+    assert_eq!(value["summary"], "killed at the 1s limit");
+    assert_eq!(value["data"]["output"].as_str().unwrap().trim(), "partial");
+    assert!(value["data"].get("job").is_none(), "it is never a job");
+    // Not refused when it is sent again: there is no timeout to raise.
+    let again = session
+        .io
+        .shell()
+        .unwrap()
+        .run(&ctx, "echo partial; sleep 30", 1)
+        .await;
+    assert!(again.contains("killed at the 1s limit"), "{again}");
+}
+
+/// The user's shell never becomes a job: a command that leaves a process
+/// behind is not tracked, and one that would run on is killed at its limit.
+#[tokio::test]
+async fn the_users_shell_is_never_a_job() {
+    let session = Session::new();
+    let ctx = session.ctx(SessionState::default());
+    let started = std::time::Instant::now();
+    let answer = session
+        .io
+        .shell()
+        .unwrap()
+        .run(&ctx, "sleep 30 & echo started", 2)
+        .await;
+    let value = json(&answer);
+    // The background child holds the pipes, so the call waits for its limit.
+    assert_eq!(value["code"], "error", "{answer}");
+    assert!(started.elapsed() >= std::time::Duration::from_secs(2));
+    assert!(value["data"]["output"]
+        .as_str()
+        .unwrap()
+        .contains("started"));
+    assert!(capabilities_core::jobs::JobBoard::of(&ctx.session_state)
+        .running()
+        .is_none());
 }

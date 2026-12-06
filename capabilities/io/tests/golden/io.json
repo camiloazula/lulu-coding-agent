@@ -2,16 +2,13 @@
   "bash": {
     "arguments": {
       "properties": {
+        "background": {
+          "description": "True starts the command in the background and returns after 2 s, or as soon as it ends: for test suites, builds and servers. Then `wait`. One background job at a time.",
+          "type": "boolean"
+        },
         "command": {
           "description": "Shell command line, run with bash from the workspace root (/bin/bash, else $SHELL, else /bin/sh; bash 3.2 on macOS: no mapfile or declare -A). A `cd` persists to later calls, not out of the workspace.",
           "type": "string"
-        },
-        "timeout": {
-          "default": 30,
-          "description": "Seconds the command may run before it is stopped and its output lost. Give more for builds, test suites and installs.",
-          "maximum": 600,
-          "minimum": 1,
-          "type": "integer"
         }
       },
       "required": [
@@ -24,19 +21,24 @@
         "BashData": {
           "properties": {
             "exit": {
-              "description": "The command's exit code. 0 is success; any other value means the command failed, and the envelope's `code` is then `error`.",
+              "description": "The command's exit code. 0 is success; any other value means the command failed, and the envelope's `code` is then `error`. Absent while the command still runs (`job` is set), and when it was killed.",
               "type": "integer"
             },
             "inspection_hint": {
               "description": "Present only on the first command of a turn made of nothing but reading files or listing directories (`cat`, `grep`, `ls`, …), and never on a line that redirects output to a file or on a shell line a `read` asked for. Use the structured tool it names next time, which returns the complete numbered result; this result is still valid, and the command still ran.",
               "type": "string"
             },
+            "job": {
+              "description": "Present only while the command runs on in the background, or when it left a process running: its job number. The output so far is in `output`; `wait` returns the rest and the exit code, `stop` ends it.",
+              "minimum": 0,
+              "type": "integer"
+            },
             "nested_worktrees": {
               "description": "Present only when the command went through other checkouts of this repository (git worktrees) below the folder it searched or listed: a `find`, `grep -r`, `ls -R`, `tree` or `du` over a folder that holds them, which no search goes into unless its `path` names one. Their copies of the files are in `output`, so a count or a list made from it is too large: the field names them and how to leave them out. It is said each time, and not when the command already leaves them out.",
               "type": "string"
             },
             "notes": {
-              "description": "Present only when the result needs a caution the exit code and the output do not give: an exit of 0 that hid a failed stage or a failed program, output cut by the line's own `head -N` (counts from it are floors), or a search that listed the ignored `target/` build folder. One sentence each.",
+              "description": "Present only when the result needs a caution the exit code and the output do not give: an exit of 0 that hid a failed stage or a failed program, output cut by the line's own `head -N` (counts from it are floors), a search that listed the ignored `target/` build folder, or a command that runs in the background or was killed. One sentence each.",
               "items": {
                 "type": "string"
               },
@@ -68,7 +70,6 @@
             }
           },
           "required": [
-            "exit",
             "output",
             "truncated",
             "total_bytes"
@@ -366,6 +367,115 @@
       "type": "object"
     }
   },
+  "stop": {
+    "arguments": {
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "BashData": {
+          "properties": {
+            "exit": {
+              "description": "The command's exit code. 0 is success; any other value means the command failed, and the envelope's `code` is then `error`. Absent while the command still runs (`job` is set), and when it was killed.",
+              "type": "integer"
+            },
+            "inspection_hint": {
+              "description": "Present only on the first command of a turn made of nothing but reading files or listing directories (`cat`, `grep`, `ls`, …), and never on a line that redirects output to a file or on a shell line a `read` asked for. Use the structured tool it names next time, which returns the complete numbered result; this result is still valid, and the command still ran.",
+              "type": "string"
+            },
+            "job": {
+              "description": "Present only while the command runs on in the background, or when it left a process running: its job number. The output so far is in `output`; `wait` returns the rest and the exit code, `stop` ends it.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "nested_worktrees": {
+              "description": "Present only when the command went through other checkouts of this repository (git worktrees) below the folder it searched or listed: a `find`, `grep -r`, `ls -R`, `tree` or `du` over a folder that holds them, which no search goes into unless its `path` names one. Their copies of the files are in `output`, so a count or a list made from it is too large: the field names them and how to leave them out. It is said each time, and not when the command already leaves them out.",
+              "type": "string"
+            },
+            "notes": {
+              "description": "Present only when the result needs a caution the exit code and the output do not give: an exit of 0 that hid a failed stage or a failed program, output cut by the line's own `head -N` (counts from it are floors), a search that listed the ignored `target/` build folder, or a command that runs in the background or was killed. One sentence each.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "output": {
+              "description": "Stdout, then a `[stderr]` line and the stderr text when the command wrote any. In a test run, passing tests are replaced by a count line. When `truncated` is true it is a head and a tail with the middle omitted: to see the rest, re-run the command through `head`, `tail` or `grep` for the part you need, or write the output to a file and `read` that.",
+              "type": "string"
+            },
+            "pipe_status": {
+              "description": "Present only when a stage of the command's last pipeline, before the last, exited non-zero (`SIGPIPE`, 141, from `grep … | head`, is not counted): the exit code of each stage in order. `exit` is the last stage's, so a failure here did not change it: `notes` says so when it hid one.",
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "sandbox": {
+              "description": "Present only when the command failed on a permission the OS sandbox it ran in refused: what the sandbox lets a command do. Running the same command again fails the same way. A write elsewhere needs the user's approval: ask for it, naming the path, or change the command to stay inside what is allowed.",
+              "type": "string"
+            },
+            "total_bytes": {
+              "description": "Full size in bytes of the combined output, before the clamp. Compare it with the length of `output`: when it is larger, the difference is what was omitted, and a narrower command shows it.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "truncated": {
+              "description": "`true` when `output` omits a middle section. The command ran, so do not treat `output` as the whole result: narrow the command before concluding anything from what is missing. The envelope's `code` is `truncated` in the same case.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "output",
+            "truncated",
+            "total_bytes"
+          ],
+          "type": "object"
+        },
+        "ToolCode": {
+          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result, and `next` says how to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode",
+          "description": "How the call went: `ok` (whole result), `truncated` (worked, but `data` is capped) or `error` (failed). Act on the code before reading the rest."
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BashData"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The tool's payload. Present for `ok` and `truncated`, and for an `error` that still produced output (such as a command that exited non-zero). Absent when nothing ran."
+        },
+        "error": {
+          "description": "Why the call did not succeed. Present only with `code` `error`. Fix the cause it names (an argument, a path, a permission) before retrying; do not repeat the same call unchanged.",
+          "type": "string"
+        },
+        "next": {
+          "description": "How to get the rest of a capped result: the call to make next, with its arguments, or that there is no rest to get. Present only with `code` `truncated`, and before `data` so that it is read first.",
+          "type": "string"
+        },
+        "summary": {
+          "description": "A one-line reading of the result, for orientation only. It can round off or omit what `data` holds, so use `data` for the facts.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  },
   "text_search": {
     "arguments": {
       "properties": {
@@ -509,6 +619,115 @@
           "anyOf": [
             {
               "$ref": "#/$defs/TextSearchData"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The tool's payload. Present for `ok` and `truncated`, and for an `error` that still produced output (such as a command that exited non-zero). Absent when nothing ran."
+        },
+        "error": {
+          "description": "Why the call did not succeed. Present only with `code` `error`. Fix the cause it names (an argument, a path, a permission) before retrying; do not repeat the same call unchanged.",
+          "type": "string"
+        },
+        "next": {
+          "description": "How to get the rest of a capped result: the call to make next, with its arguments, or that there is no rest to get. Present only with `code` `truncated`, and before `data` so that it is read first.",
+          "type": "string"
+        },
+        "summary": {
+          "description": "A one-line reading of the result, for orientation only. It can round off or omit what `data` holds, so use `data` for the facts.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  },
+  "wait": {
+    "arguments": {
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "BashData": {
+          "properties": {
+            "exit": {
+              "description": "The command's exit code. 0 is success; any other value means the command failed, and the envelope's `code` is then `error`. Absent while the command still runs (`job` is set), and when it was killed.",
+              "type": "integer"
+            },
+            "inspection_hint": {
+              "description": "Present only on the first command of a turn made of nothing but reading files or listing directories (`cat`, `grep`, `ls`, …), and never on a line that redirects output to a file or on a shell line a `read` asked for. Use the structured tool it names next time, which returns the complete numbered result; this result is still valid, and the command still ran.",
+              "type": "string"
+            },
+            "job": {
+              "description": "Present only while the command runs on in the background, or when it left a process running: its job number. The output so far is in `output`; `wait` returns the rest and the exit code, `stop` ends it.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "nested_worktrees": {
+              "description": "Present only when the command went through other checkouts of this repository (git worktrees) below the folder it searched or listed: a `find`, `grep -r`, `ls -R`, `tree` or `du` over a folder that holds them, which no search goes into unless its `path` names one. Their copies of the files are in `output`, so a count or a list made from it is too large: the field names them and how to leave them out. It is said each time, and not when the command already leaves them out.",
+              "type": "string"
+            },
+            "notes": {
+              "description": "Present only when the result needs a caution the exit code and the output do not give: an exit of 0 that hid a failed stage or a failed program, output cut by the line's own `head -N` (counts from it are floors), a search that listed the ignored `target/` build folder, or a command that runs in the background or was killed. One sentence each.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "output": {
+              "description": "Stdout, then a `[stderr]` line and the stderr text when the command wrote any. In a test run, passing tests are replaced by a count line. When `truncated` is true it is a head and a tail with the middle omitted: to see the rest, re-run the command through `head`, `tail` or `grep` for the part you need, or write the output to a file and `read` that.",
+              "type": "string"
+            },
+            "pipe_status": {
+              "description": "Present only when a stage of the command's last pipeline, before the last, exited non-zero (`SIGPIPE`, 141, from `grep … | head`, is not counted): the exit code of each stage in order. `exit` is the last stage's, so a failure here did not change it: `notes` says so when it hid one.",
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "sandbox": {
+              "description": "Present only when the command failed on a permission the OS sandbox it ran in refused: what the sandbox lets a command do. Running the same command again fails the same way. A write elsewhere needs the user's approval: ask for it, naming the path, or change the command to stay inside what is allowed.",
+              "type": "string"
+            },
+            "total_bytes": {
+              "description": "Full size in bytes of the combined output, before the clamp. Compare it with the length of `output`: when it is larger, the difference is what was omitted, and a narrower command shows it.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "truncated": {
+              "description": "`true` when `output` omits a middle section. The command ran, so do not treat `output` as the whole result: narrow the command before concluding anything from what is missing. The envelope's `code` is `truncated` in the same case.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "output",
+            "truncated",
+            "total_bytes"
+          ],
+          "type": "object"
+        },
+        "ToolCode": {
+          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result, and `next` says how to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode",
+          "description": "How the call went: `ok` (whole result), `truncated` (worked, but `data` is capped) or `error` (failed). Act on the code before reading the rest."
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BashData"
             },
             {
               "type": "null"

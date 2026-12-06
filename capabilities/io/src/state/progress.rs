@@ -179,6 +179,36 @@ fn whole_chars(bytes: &[u8]) -> usize {
     }
 }
 
+/// The two streams of a run, reported as lines to the call that holds it.
+pub(super) struct ProgressSink {
+    out: Lines,
+    err: Lines,
+}
+
+impl ProgressSink {
+    pub(super) fn new(progress: ToolProgress) -> Self {
+        let reporting = Reporting::new(progress);
+        Self {
+            out: reporting.lines(),
+            err: reporting.lines(),
+        }
+    }
+}
+
+impl capabilities_core::jobs::Sink for ProgressSink {
+    fn bytes(&mut self, stream: capabilities_core::jobs::Stream, bytes: &[u8]) {
+        match stream {
+            capabilities_core::jobs::Stream::Out => self.out.push(bytes),
+            capabilities_core::jobs::Stream::Err => self.err.push(bytes),
+        }
+    }
+
+    fn finish(&mut self) {
+        self.out.finish();
+        self.err.finish();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
