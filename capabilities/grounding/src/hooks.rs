@@ -71,7 +71,7 @@ impl Capability for GroundingCapability {
         // What the last turn's reads covered stays: a turn that answers a
         // question about them makes no read of its own.
         let previous = std::mem::take(&mut *ledger);
-        ledger.carry_over(previous);
+        ledger.carry_over(previous, &ctx.session_state);
         ledger.workspace = workspace.unwrap_or_default();
         ledger.roots = ctx.workspace_dirs.to_vec();
         ledger.manifest_baseline = baseline;
@@ -548,7 +548,7 @@ impl Capability for GroundingCapability {
         // answer that still claims it has been told.
         let spans = {
             let l = self.lock();
-            (!l.coverage_bounced).then(|| l.read_spans())
+            (!l.coverage_bounced).then(|| l.read_spans(&ctx.session_state))
         };
         if let Some(feedback) = spans.and_then(|spans| r13_feedback(output, &spans)) {
             self.lock().coverage_bounced = true;

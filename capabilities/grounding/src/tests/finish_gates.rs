@@ -117,6 +117,15 @@ async fn verdict(cap: &GroundingCapability, answer: &str) -> OutputVerdict {
         .await
 }
 
+/// [`verdict`] in the session of `ctx`.
+async fn verdict_in(
+    cap: &GroundingCapability,
+    ctx: &CapabilityContext,
+    answer: &str,
+) -> OutputVerdict {
+    cap.before_finish(ctx, answer).await
+}
+
 const R6A: &str = "You said it works, but nothing was run after your last change. Run it (the \
                    test, the build or the program) and say what the result was, or say in your \
                    answer that you did not verify it.";
@@ -1365,13 +1374,13 @@ async fn r13_holds_a_turn_with_no_tool_call_to_the_last_turns_reads() {
     cap.before_turn(&ctx).await.unwrap();
     read_in(&cap, "Cargo.toml", 263, &[(1, 100), (214, 263)]).await;
     assert!(!is_retry(
-        &verdict(&cap, "Cargo.toml lists 12 crates.").await
+        &verdict_in(&cap, &ctx, "Cargo.toml lists 12 crates.").await
     ));
 
     // The next turn reads nothing and says it did.
     cap.before_turn(&ctx).await.unwrap();
     assert!(cap.lock().observations.is_empty());
-    match verdict(&cap, "Yes, I read every file in full, file by file.").await {
+    match verdict_in(&cap, &ctx, "Yes, I read every file in full, file by file.").await {
         OutputVerdict::Retry(msg) => assert!(msg.contains("lines 1-100, 214-263 of 263"), "{msg}"),
         OutputVerdict::Accept => panic!("expected a bounce from the carried reads"),
     }
@@ -1379,17 +1388,40 @@ async fn r13_holds_a_turn_with_no_tool_call_to_the_last_turns_reads() {
     // the rest of the file replaces them.
     cap.before_turn(&ctx).await.unwrap();
     assert!(is_retry(
-        &verdict(&cap, "I looked at all the files in full.").await
+        &verdict_in(&cap, &ctx, "I looked at all the files in full.").await
     ));
     cap.before_turn(&ctx).await.unwrap();
     read_in(&cap, "Cargo.toml", 263, &[(1, 263)]).await;
     assert!(!is_retry(
-        &verdict(&cap, "I read Cargo.toml in full.").await
+        &verdict_in(&cap, &ctx, "I read Cargo.toml in full.").await
     ));
     // A turn that read nothing and never had reads to carry says nothing.
     let fresh = GroundingCapability::new();
-    fresh.before_turn(&ctx).await.unwrap();
+    let fresh_ctx = CapabilityContext::detached();
+    fresh.before_turn(&fresh_ctx).await.unwrap();
     assert!(!is_retry(
-        &verdict(&fresh, "I read every file in full.").await
+        &verdict_in(&fresh, &fresh_ctx, "I read every file in full.").await
+    ));
+}
+
+/// A turn of another session is not held to this session's reads: the
+/// ledger is one for the process, the carried reads are the session's.
+#[tokio::test]
+async fn r13_does_not_carry_one_sessions_reads_into_another() {
+    let cap = GroundingCapability::new();
+    let a = CapabilityContext::detached();
+    let b = CapabilityContext::detached();
+    cap.before_turn(&a).await.unwrap();
+    read_in(&cap, "Cargo.toml", 263, &[(1, 100), (214, 263)]).await;
+
+    // Session B starts a turn that reads nothing and says it read everything.
+    cap.before_turn(&b).await.unwrap();
+    assert!(!is_retry(
+        &verdict_in(&cap, &b, "Yes, I read every file in full, file by file.").await
+    ));
+    // Session A, back again, is still held to what it read.
+    cap.before_turn(&a).await.unwrap();
+    assert!(is_retry(
+        &verdict_in(&cap, &a, "Yes, I read every file in full, file by file.").await
     ));
 }

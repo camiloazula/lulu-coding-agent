@@ -1,7 +1,7 @@
 use super::r11::norm_at;
 use super::r12::Listed;
 use capabilities_core::history::ReadCoverage;
-use capabilities_core::{workspace_fs, ToolIdentity};
+use capabilities_core::{workspace_fs, SessionState, ToolIdentity};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -155,6 +155,25 @@ pub(super) struct SearchHits {
     /// does not show, a zero included. Never set for a structured search,
     /// which says its own limit.
     pub(super) cut_output: bool,
+}
+
+const STATE_OWNER: &str = "grounding";
+const CARRIED_KEY: &str = "carried-read-spans";
+
+type CarriedStore = std::sync::Arc<std::sync::Mutex<Vec<ReadSpan>>>;
+
+fn carried_store(session: &SessionState) -> CarriedStore {
+    session.get_or_insert_with(STATE_OWNER, CARRIED_KEY, Default::default)
+}
+
+/// What the last turn of `session` that read anything returned of each file:
+/// the ledger resets each turn, and a question about the last turn's work
+/// ("did you look file by file?") is a turn with no reads of its own.
+pub(super) fn carried_spans(session: &SessionState) -> Vec<ReadSpan> {
+    carried_store(session)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
 }
 
 /// Which lines of one file the reads returned: what R13 holds a claim of
@@ -311,10 +330,10 @@ pub(super) struct Ledger {
     misses: Vec<Miss>,
     /// Which lines of each file the reads of this turn returned.
     read_spans: Vec<ReadSpan>,
-    /// The same for the last turn that read anything: the ledger resets each
-    /// turn, and a question about the last turn's work ("did you look file by
-    /// file?") is a turn with no reads of its own.
-    carried_spans: Vec<ReadSpan>,
+    /// The session this turn runs in: where the turn's reads are kept for the
+    /// next turn of that session when this one ends ([`Self::carry_over`]).
+    /// `None` before the first turn.
+    carry_to: Option<CarriedStore>,
     /// Whether R13 has bounced an answer this turn.
     pub(super) coverage_bounced: bool,
 }
@@ -402,15 +421,23 @@ impl Ledger {
             .collect()
     }
 
-    /// Start a turn after `previous`: what its reads covered stays, so that a
-    /// turn with no tool calls can be held to it. The newest turn that read
-    /// anything is the one carried.
-    pub(super) fn carry_over(&mut self, previous: Self) {
-        self.carried_spans = if previous.read_spans.is_empty() {
-            previous.carried_spans
-        } else {
-            previous.read_spans
-        };
+    /// Start a turn after `previous`: what its reads covered goes to the
+    /// session that turn ran in, so that a later turn of it with no tool calls
+    /// can be held to it (see [`carried_spans`]). The newest turn that read
+    /// anything is the one kept. The ledger is one for the process, so what it
+    /// kept for a session it is no longer on would be lost, and what it kept
+    /// for another session would be read by this one: the reads live in the
+    /// session's own state.
+    pub(super) fn carry_over(&mut self, previous: Self, session: &SessionState) {
+        if let Some(owner) = previous
+            .carry_to
+            .filter(|_| !previous.read_spans.is_empty())
+        {
+            *owner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = previous.read_spans;
+        }
+        self.carry_to = Some(carried_store(session));
     }
 
     /// Note that a `read` of `shown` returned the lines of `coverage`: added to
@@ -434,8 +461,8 @@ impl Ledger {
     /// What every `read` of this turn and of the last one that read anything
     /// returned of each file, oldest first: a file read in both turns is the
     /// lines of the two together.
-    pub(super) fn read_spans(&self) -> Vec<ReadSpan> {
-        let mut spans = self.carried_spans.clone();
+    pub(super) fn read_spans(&self, session: &SessionState) -> Vec<ReadSpan> {
+        let mut spans = carried_spans(session);
         for span in &self.read_spans {
             match spans.iter_mut().find(|s| s.normalized == span.normalized) {
                 Some(earlier) => {
