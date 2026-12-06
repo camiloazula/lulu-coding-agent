@@ -52,7 +52,7 @@ const SYSTEM_BYTES: usize = 4_406;
 /// by name.
 const NOTE_BYTES: usize = 491;
 /// The `tools` array's bytes, as compact JSON: the advertised schemas.
-const TOOLS_BYTES: usize = 4_464;
+const TOOLS_BYTES: usize = 4_531;
 /// How far a part may move from its constant, either way, before this fails.
 const MARGIN_PERCENT: usize = 1;
 
