@@ -86,6 +86,10 @@
               "description": "`true` when the search stopped at its hit limit, so `count` is a floor and more matches may exist; the envelope's `code` is `truncated` then, and its `next` says whether to raise `limit` or narrow `path`. Always present, because a completeness check (grounding's count claim) needs to know whether `count` is the total.",
               "type": "boolean"
             },
+            "worktrees_not_searched": {
+              "description": "Present only when `count == 0` and the folder searched holds other checkouts of this repository (git worktrees), which a search never goes into: they were not searched, so the zero says nothing of them. Names them; set `path` to one to search it.",
+              "type": "string"
+            },
             "zero_result_reason": {
               "anyOf": [
                 {
@@ -394,6 +398,10 @@
             "workspace_roots_supplied": {
               "description": "True when the caller supplied at least one authoritative workspace root.",
               "type": "boolean"
+            },
+            "worktrees_not_searched": {
+              "description": "Present only when the directory scanned holds other checkouts of this repository (git worktrees), which a scan never goes into: they were not scanned, so the zero says nothing of them. Names them; set `path` to one to scan it.",
+              "type": "string"
             }
           },
           "required": [

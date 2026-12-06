@@ -23,7 +23,7 @@ pub(crate) fn checkout(root: &Path, folders: &[&str]) -> PathBuf {
         .unwrap();
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
-        std::fs::write(dir.join("lib.rs"), "fn lib() {}\n").unwrap();
+        std::fs::write(dir.join("lib.rs"), "pub fn lib() {}\n").unwrap();
     }
     std::fs::write(root.join("main.rs"), "fn main() {}\n").unwrap();
     root
@@ -327,4 +327,154 @@ fn a_glob_matches_whole_names() {
     assert!(!glob_matches("work", "worktrees"));
     assert!(!glob_matches("*.rs", "lib.rss"));
     assert!(!glob_matches("a?", "a"));
+}
+
+/// What each in-process search makes of a folder that holds other checkouts
+/// (`copies/a`, `copies/b`, `copies/c`, every one a copy of `lib.rs`).
+mod searches {
+    use super::*;
+    use crate::tools::text_search::{run_text_search_in, TextSearchArgsRef};
+
+    const COPIES: [&str; 3] = ["copies/a", "copies/b", "copies/c"];
+
+    fn text(
+        workspace: &[PathBuf],
+        pattern: &str,
+        path: Option<&str>,
+    ) -> crate::tools::text_search::TextSearchData {
+        run_text_search_in(
+            workspace,
+            TextSearchArgsRef {
+                pattern,
+                regex: false,
+                case_insensitive: false,
+                whole_word: false,
+                context: None,
+                include_globs: Vec::new(),
+                exclude_globs: Vec::new(),
+                path_arg: path,
+                limit: None,
+            },
+        )
+        .data
+        .expect("a search that ran has data")
+    }
+
+    #[test]
+    fn text_search_leaves_other_checkouts_out_and_names_them_on_a_zero() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = checkout(dir.path(), &COPIES);
+        let workspace = [root.clone()];
+
+        // A match in this checkout: no note, and none of the copies' lines.
+        let found = text(&workspace, "fn main", None);
+        assert_eq!(found.count, 1, "{}", found.hits);
+        assert_eq!(found.worktrees_not_searched, None);
+        // A match only the copies hold: nothing, and the zero names them.
+        let zero = text(&workspace, "pub fn lib", None);
+        assert_eq!(zero.count, 0, "{}", zero.hits);
+        let said = zero
+            .worktrees_not_searched
+            .expect("a zero under the checkouts says so");
+        assert!(said.starts_with("3 other checkouts of this repository (git worktrees) under the folder searched were not searched: `copies/a`, `copies/b`, `copies/c`."), "{said}");
+        assert!(said.ends_with("To search one, set `path` to it."), "{said}");
+        // Naming one is the opt-in: it is searched, and its own zero says nothing.
+        let inside = text(&workspace, "pub fn lib", Some("copies/a"));
+        assert_eq!(inside.count, 1, "{}", inside.hits);
+        assert_eq!(inside.worktrees_not_searched, None);
+        let nothing = text(&workspace, "no such text", Some("copies/a"));
+        assert_eq!(nothing.count, 0);
+        assert_eq!(nothing.worktrees_not_searched, None);
+        // A zero beside no checkouts has none to name.
+        let beside = text(&workspace, "no such text", Some("main.rs"));
+        assert_eq!(beside.worktrees_not_searched, None);
+    }
+
+    #[test]
+    fn repo_map_leaves_other_checkouts_out_unless_one_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = checkout(dir.path(), &COPIES);
+        let workspace = [root.clone()];
+
+        let whole = crate::tools::repo_map::run_repo_map(&workspace, None, None, None)
+            .data
+            .unwrap();
+        assert_eq!(whole.symbol_count, 0, "{}", whole.map);
+        let reason = whole.zero_result_reason.expect("no symbols is a zero");
+        let said = reason.worktrees_not_searched.expect("and names the copies");
+        assert!(
+            said.contains("`copies/a`") && said.contains("were not searched"),
+            "{said}"
+        );
+
+        let one = crate::tools::repo_map::run_repo_map(&workspace, Some("copies/a"), None, None)
+            .data
+            .unwrap();
+        assert_eq!(one.symbol_count, 1, "{}", one.map);
+        assert!(one.zero_result_reason.is_none());
+    }
+
+    #[test]
+    fn ast_search_leaves_other_checkouts_out_unless_one_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = checkout(dir.path(), &COPIES);
+        let workspace = [root.clone()];
+
+        let whole = crate::tools::ast_search::run_ast_search(
+            &workspace,
+            "pub fn $N() {}",
+            "rust",
+            None,
+            None,
+        )
+        .data
+        .unwrap();
+        assert_eq!(whole.count, 0, "{}", whole.hits);
+        let said = whole
+            .worktrees_not_searched
+            .expect("a zero names the copies");
+        assert!(
+            said.contains("3 other checkouts") && said.contains("`copies/c`"),
+            "{said}"
+        );
+
+        let one = crate::tools::ast_search::run_ast_search(
+            &workspace,
+            "pub fn $N() {}",
+            "rust",
+            Some("copies/b"),
+            None,
+        )
+        .data
+        .unwrap();
+        assert_eq!(one.count, 1, "{}", one.hits);
+        assert_eq!(one.worktrees_not_searched, None);
+    }
+
+    #[test]
+    fn detect_languages_does_not_count_other_checkouts() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = checkout(dir.path(), &COPIES);
+        let workspace = [root.clone()];
+
+        let whole = crate::tools::detect_languages::run_detect_languages(&workspace, None)
+            .data
+            .unwrap();
+        let rust = whole
+            .languages
+            .iter()
+            .find(|stat| stat.language == "rust")
+            .expect("rust");
+        // `main.rs` alone: the three copies' `lib.rs` are not counted.
+        assert_eq!(rust.files, 1, "{whole:?}");
+        let one =
+            crate::tools::detect_languages::run_detect_languages(&workspace, Some("copies/a"))
+                .data
+                .unwrap();
+        assert_eq!(
+            one.languages.iter().map(|stat| stat.files).sum::<usize>(),
+            1,
+            "{one:?}"
+        );
+    }
 }

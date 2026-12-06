@@ -395,6 +395,10 @@
               "description": "`true` when more lines matched than `hits` holds; the envelope's `code` is `truncated` then, and its `next` names the directories or files the matches are in, to narrow `path` to. Always present, because a completeness check (grounding's count claim) needs to know whether `count` is every match.",
               "type": "boolean"
             },
+            "worktrees_not_searched": {
+              "description": "Present only when `count == 0` and the folder searched holds other checkouts of this repository (git worktrees), which a search never goes into: they were not searched, so the zero says nothing of them. Names them; set `path` to one to search it.",
+              "type": "string"
+            },
             "zero_result_scope": {
               "anyOf": [
                 {
