@@ -140,6 +140,20 @@ pub(super) fn inspection_of(event: &HistoryEvent) -> Option<Inspection<'_>> {
     Some(Inspection::File(path, event.coverage.as_ref()))
 }
 
+/// Whether `event` is the end of a command: a `bash` call that did not leave
+/// its command running as the session's job, or the `wait` that saw a job end
+/// (its result has the job's `command` and its `exit`; a `stop` has no exit,
+/// and a `wait` that found the job still running has none either).
+fn ends_a_command(event: &HistoryEvent) -> bool {
+    match event.tool.as_deref().and_then(ToolIdentity::parse) {
+        Some(ToolIdentity::Bash) => event.status.as_deref() != Some(super::RUNNING_STATUS),
+        Some(ToolIdentity::Wait | ToolIdentity::Stop) => {
+            event.exit_code.is_some() && event.command.is_some()
+        }
+        _ => false,
+    }
+}
+
 /// [`task_state_from_events`] for a session whose workspace folders are
 /// `roots`: a command is shown without a `cd` into one of them.
 #[must_use]
@@ -198,9 +212,9 @@ pub fn task_state_in(
                         );
                     }
                 }
-                // A command still running as a job has not passed or failed.
-                let running = event.status.as_deref() == Some(super::RUNNING_STATUS);
-                if tool_id == Some(ToolIdentity::Bash) && !running {
+                // A command still running as a job has not passed or failed;
+                // the `wait` that sees it end is its end.
+                if ends_a_command(event) {
                     if let Some(command) = event.command.as_ref().filter(|c| !c.trim().is_empty()) {
                         let did_fail = event.status.as_deref() == Some("error")
                             || event.exit_code.is_some_and(|code| code != 0);
@@ -562,7 +576,7 @@ pub fn lookup_result(events: &[HistoryEvent], query: &LookupQuery) -> Lookup {
                 .iter()
                 .rev()
                 .find(|e| {
-                    e.tool.as_deref().and_then(ToolIdentity::parse) == Some(ToolIdentity::Bash)
+                    ends_a_command(e)
                         && (e.status.as_deref() == Some("error")
                             || e.exit_code.is_some_and(|code| code != 0))
                 })
@@ -574,9 +588,8 @@ pub fn lookup_result(events: &[HistoryEvent], query: &LookupQuery) -> Lookup {
                 .iter()
                 .rev()
                 .find(|e| {
-                    e.tool.as_deref().and_then(ToolIdentity::parse) == Some(ToolIdentity::Bash)
+                    ends_a_command(e)
                         && e.status.as_deref() != Some("error")
-                        && e.status.as_deref() != Some(super::RUNNING_STATUS)
                         && e.exit_code.is_none_or(|code| code == 0)
                 })
                 .and_then(render_event)

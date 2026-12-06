@@ -26,6 +26,29 @@ pub(super) fn envelope_ok(result: &str) -> bool {
             .is_none_or(|code| code != "error")
 }
 
+/// Whether a `bash` result is of a command that has not ended: it carried on as
+/// the session's job (`data.job`) and has no `exit` yet. Such a call checked
+/// nothing, and it is neither a pass nor a failure: its end comes with the
+/// `wait` that sees it (`job_end_command`).
+pub(super) fn is_running_job(result: &str) -> bool {
+    let Some(data) = parse_tool_response(result).and_then(|envelope| envelope.data) else {
+        return false;
+    };
+    data.get("job").is_some_and(Value::is_u64) && data.get("exit").is_none_or(Value::is_null)
+}
+
+/// The command line a `wait` or `stop` result is the end of: its
+/// `data.command`, when the result has an `exit`. A job that was stopped (no
+/// `exit`) or is still running did not end by itself, and gives none.
+pub(super) fn job_end_command(result: &str) -> Option<String> {
+    let data = parse_tool_response(result)?.data?;
+    data.get("exit").and_then(Value::as_i64)?;
+    data.get("command")
+        .and_then(Value::as_str)
+        .filter(|command| !command.trim().is_empty())
+        .map(str::to_string)
+}
+
 /// The `output` of a `bash` result and whether it was `truncated` (a middle
 /// left out). `None` for a result with no output.
 pub(super) fn parse_bash_output(result: &str) -> Option<(String, bool)> {
@@ -152,4 +175,34 @@ fn hit_file(line: &str) -> Option<String> {
 
 pub(super) fn parse_tool_response(result: &str) -> Option<ToolResponse<Value>> {
     serde_json::from_str(result).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STARTED: &str = r#"{"code":"ok","summary":"still running as job 1 after 60s","data":{"job":1,"output":"","truncated":false,"total_bytes":0}}"#;
+    const LEFT: &str = r#"{"code":"ok","summary":"exit=0","data":{"exit":0,"job":2,"output":"","truncated":false,"total_bytes":0}}"#;
+    const ENDED: &str = r#"{"code":"error","summary":"job 1 ended after 90s, exit=101","error":"command exited with code 101","data":{"exit":101,"command":"cargo test","output":"boom","truncated":false,"total_bytes":4}}"#;
+    const STOPPED: &str = r#"{"code":"ok","summary":"stopped job 1 after 3s","data":{"command":"cargo test","output":"","truncated":false,"total_bytes":0}}"#;
+    const STILL: &str = r#"{"code":"ok","summary":"still running as job 1 after 120s","data":{"job":1,"command":"cargo test","output":"","truncated":false,"total_bytes":0}}"#;
+
+    #[test]
+    fn a_command_that_carried_on_as_a_job_has_not_ended() {
+        assert!(is_running_job(STARTED));
+        assert!(is_running_job(STILL));
+        // A command that ended with an exit of its own, and left a process
+        // behind, ran: it is a check like any other.
+        assert!(!is_running_job(LEFT));
+        assert!(!is_running_job(ENDED));
+        assert!(!is_running_job("not json"));
+    }
+
+    #[test]
+    fn only_a_wait_that_saw_a_job_end_gives_the_command_it_ended() {
+        assert_eq!(job_end_command(ENDED).as_deref(), Some("cargo test"));
+        assert_eq!(job_end_command(STOPPED), None, "killed: no exit");
+        assert_eq!(job_end_command(STILL), None, "still running: no exit");
+        assert_eq!(job_end_command(STARTED), None);
+    }
 }

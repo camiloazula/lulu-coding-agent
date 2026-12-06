@@ -1607,3 +1607,62 @@ fn a_command_still_running_as_a_job_is_neither_passed_nor_failed() {
     );
     assert_eq!(finished.status.as_deref(), Some("ok"));
 }
+
+/// The `wait` that sees a job end is the end of the command the job ran: a
+/// pass or a failure of it, as a `bash` result of that command would have
+/// been. A `wait` that found the job still running, and a `stop`, are not.
+#[test]
+fn the_wait_that_sees_a_job_end_is_the_end_of_its_command() {
+    let call = |step: u32, tool: &str, result: &str| {
+        tool_event_from_result(
+            "s1",
+            "r1",
+            step,
+            tool,
+            &serde_json::json!({ "command": "cargo test --workspace" }),
+            result,
+        )
+    };
+    let started = call(
+        1,
+        "bash",
+        r#"{"code":"ok","summary":"still running as job 1 after 60s","data":{"job":1,"output":"","truncated":false,"total_bytes":0}}"#,
+    );
+    let still = call(
+        2,
+        "wait",
+        r#"{"code":"ok","summary":"still running as job 1 after 120s","data":{"job":1,"command":"cargo test --workspace","output":"","truncated":false,"total_bytes":0}}"#,
+    );
+    let failed = call(
+        3,
+        "wait",
+        r#"{"code":"error","summary":"job 1 ended after 130s, exit=101","error":"command exited with code 101","data":{"exit":101,"command":"cargo test --workspace","output":"boom","truncated":false,"total_bytes":4}}"#,
+    );
+    let passed = call(
+        4,
+        "wait",
+        r#"{"code":"ok","summary":"job 2 ended after 10s, exit=0","data":{"exit":0,"command":"cargo test --workspace","output":"ok","truncated":false,"total_bytes":2}}"#,
+    );
+    let stopped = call(
+        5,
+        "stop",
+        r#"{"code":"ok","summary":"stopped job 3 after 3s","data":{"command":"cargo test --workspace","output":"","truncated":false,"total_bytes":0}}"#,
+    );
+    assert_eq!(failed.command.as_deref(), Some("cargo test --workspace"));
+    assert_eq!(failed.exit_code, Some(101));
+    let layout = layout("s1");
+    let state = |events: &[HistoryEvent]| task_state_in(events, &layout, &[]);
+    let nothing = state(&[started.clone(), still.clone(), stopped]);
+    assert!(nothing.passed_commands.is_empty(), "{nothing:?}");
+    assert!(nothing.failed_commands.is_empty(), "{nothing:?}");
+    let failing = state(&[started.clone(), still.clone(), failed.clone()]);
+    assert_eq!(failing.failed_commands, ["cargo test --workspace"]);
+    assert!(failing.passed_commands.is_empty());
+    // A later pass of the same command answers the failure, as it would for
+    // a `bash` call.
+    let both = state(&[started, still, failed.clone(), passed.clone()]);
+    assert_eq!(both.passed_commands, ["cargo test --workspace"]);
+    assert!(both.failed_commands.is_empty(), "{both:?}");
+    assert!(lookup(&[failed], LookupQuery::LastFailedCommand).contains("cargo test --workspace"));
+    assert!(lookup(&[passed], LookupQuery::LastSuccessfulTest).contains("cargo test --workspace"));
+}
