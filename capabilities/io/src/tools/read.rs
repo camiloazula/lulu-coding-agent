@@ -812,7 +812,11 @@ mod tests {
     async fn the_ranges_of_a_clamped_excerpt_are_the_lines_it_holds_whole() {
         let (inner, dir) = workspace();
         let line = "y".repeat(MAX_EXCERPT_CHARS / 5);
-        std::fs::write(dir.0.join("wide_lines.txt"), vec![line.clone(); 10].join("\n")).unwrap();
+        std::fs::write(
+            dir.0.join("wide_lines.txt"),
+            vec![line.clone(); 10].join("\n"),
+        )
+        .unwrap();
         let out = run_read(
             &inner,
             &ChangeRecord::default(),

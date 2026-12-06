@@ -109,7 +109,7 @@ impl ToolIdentity {
             Self::Read => ("Read", ToolTarget::Path("path")),
             Self::Write => ("Create", ToolTarget::Path("path")),
             Self::Edit => ("Edit", ToolTarget::Path("path")),
-            Self::Bash => ("Run", ToolTarget::Text("{command}")),
+            Self::Bash => ("Run", ToolTarget::Command("command")),
             Self::TextSearch | Self::AstSearch => ("Search", ToolTarget::Pattern),
             Self::RepoMap => ("Map", ToolTarget::Folder("path")),
             Self::DetectLanguages => ("Detect", ToolTarget::Text("languages")),

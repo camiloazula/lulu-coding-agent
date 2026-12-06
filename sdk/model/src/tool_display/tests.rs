@@ -89,6 +89,22 @@ fn a_template_fills_its_holes_and_drops_empty_optional_parts() {
         label(&run, &json!({ "command": "cargo test\n--nocapture" })),
         "Run cargo test"
     );
+    // A shell command is known by the first line that does something: not a
+    // `cd` into the project, a comment or an `echo` banner.
+    let shell = ToolDisplay::new("Run", ToolTarget::Command("command"));
+    assert_eq!(
+        label(&shell, &json!({ "command": "cargo test\n--nocapture" })),
+        "Run cargo test"
+    );
+    assert_eq!(
+        label(
+            &shell,
+            &json!({ "command": "cd /Users/me/proj\necho \"=== a ===\" && grep -rn x src" })
+        ),
+        "Run grep -rn x src"
+    );
+    assert_eq!(label(&shell, &json!({})), "Run");
+    assert_eq!(shell.argument_keys(), Ok(vec!["command"]));
     let fixed = ToolDisplay::new("Detect", ToolTarget::Text("languages"));
     assert_eq!(label(&fixed, &json!({})), "Detect languages");
     assert_eq!(

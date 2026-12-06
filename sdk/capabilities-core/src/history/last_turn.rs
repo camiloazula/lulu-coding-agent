@@ -1,9 +1,7 @@
 //! How the session's last turn ended, read back from the journal: whether
 //! the next message resumes it, and what `/retry` runs again.
 
-use crate::ToolIdentity;
-
-use super::state::{push_latest_unique, tail};
+use super::state::{inspection_of, push_latest_unique, tail, Inspection};
 use super::{HistoryEvent, HistoryKind};
 
 /// How the latest run of a turn ended, as the journal recorded it.
@@ -37,7 +35,7 @@ pub struct LastTurn {
     /// How the latest of those runs ended.
     pub ending: TurnEnding,
     /// The files those runs read, most recent last. A read that failed is not
-    /// listed.
+    /// listed, nor is a directory (`mapped`) or a file too large to open.
     pub inspected_files: Vec<String>,
 }
 
@@ -93,15 +91,8 @@ pub fn last_turn(events: &[HistoryEvent]) -> Option<LastTurn> {
         if event.kind != HistoryKind::ToolCompleted || !runs.contains(&event.run_id) {
             continue;
         }
-        // A read that failed inspected nothing; a truncated one did read.
-        let inspection = event.status.as_deref() != Some("error")
-            && event
-                .tool
-                .as_deref()
-                .and_then(ToolIdentity::parse)
-                .is_some_and(ToolIdentity::is_inspection);
-        if let (true, Some(path)) = (inspection, event.path.as_ref()) {
-            push_latest_unique(&mut inspected, path.clone());
+        if let Some(Inspection::File(path, _)) = inspection_of(event) {
+            push_latest_unique(&mut inspected, path.to_string());
         }
     }
     Some(LastTurn {
