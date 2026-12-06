@@ -824,7 +824,10 @@ its output. The run loop does four things for that (`runtime/polling.rs`,
   result of a start ("still running as job N") or of a status (`data.job` set
   and no `exit`) is no change of its own: the files are not what they will be
   when the job ends. A command that ended and left a process behind has its
-  own `exit` as well as a `job`, and is a call like any other. A run starts
+  own `exit` as well as a `job`, and is a call like any other; so is a line
+  that went on after its `&` (`./server & sleep 1 && cargo test`), whose `exit`
+  is its last command's: only a line that ends in `&` (or starts with `nohup`)
+  has an `exit` that is not its command's. A run starts
   counting from the jobs that had ended when it began, so one that ended
   between two turns is no change inside the next.
 - **A job the model never waited on is told to it.** A job that ended while the

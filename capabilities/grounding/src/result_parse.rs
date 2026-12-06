@@ -27,16 +27,20 @@ pub(super) fn envelope_ok(result: &str) -> bool {
 }
 
 /// Whether a `bash` result is of a command that carried on as the session's
-/// job (`data.job`): one still running past its budget, or one the line sent to
-/// the background (`cargo test > log 2>&1 &`), whose `exit` is the shell's
-/// that started it and says nothing of the command. Such a call checked
+/// job (`data.job`): one still running past its budget (no `exit`), or one the
+/// line sent to the background (`cargo test > log 2>&1 &`), whose `exit` is the
+/// shell's that started it and says nothing of the command. Such a call checked
 /// nothing, and it is neither a pass nor a failure: its end comes with the
-/// `wait` that sees it (`job_end_command`).
-pub(super) fn is_running_job(result: &str) -> bool {
+/// `wait` that sees it (`job_end_command`). A line that went on after a `&`
+/// (`./server & sleep 1 && cargo test`) has the real `exit` of its last command
+/// and is a check; `command` is the line the call ran (see
+/// `capabilities_core::history::is_running_job`).
+pub(super) fn is_running_job(result: &str, command: Option<&str>) -> bool {
     let Some(data) = parse_tool_response(result).and_then(|envelope| envelope.data) else {
         return false;
     };
-    data.get("job").is_some_and(Value::is_u64)
+    let exit = data.get("exit").and_then(Value::as_i64);
+    capabilities_core::history::is_running_job(&data, command, exit)
 }
 
 /// The command line a `wait` or `stop` result is the end of: its
@@ -191,13 +195,20 @@ mod tests {
 
     #[test]
     fn a_command_that_carried_on_as_a_job_has_not_ended() {
-        assert!(is_running_job(STARTED));
-        assert!(is_running_job(STILL));
+        assert!(is_running_job(STARTED, Some("cargo test")));
+        assert!(is_running_job(STILL, None));
         // A line sent to the background ends its shell with an exit, and the
         // command it started runs on: the exit is not its.
-        assert!(is_running_job(LEFT));
-        assert!(!is_running_job(ENDED));
-        assert!(!is_running_job("not json"));
+        assert!(is_running_job(LEFT, Some("cargo test > log 2>&1 &")));
+        assert!(!is_running_job(ENDED, Some("cargo test")));
+        // A line that went on after its `&` ended with its last command's
+        // exit, and checked what that command checks.
+        assert!(!is_running_job(
+            LEFT,
+            Some("./server & sleep 1 && cargo test")
+        ));
+        assert!(!is_running_job(LEFT, None), "an exit and no command");
+        assert!(!is_running_job("not json", Some("cargo test")));
     }
 
     #[test]

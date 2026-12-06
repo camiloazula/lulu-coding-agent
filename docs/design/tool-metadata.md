@@ -816,7 +816,12 @@ allowed to run has started) and a call is always run by `ToolIdentity::Wait` /
 `data.job` (the job's number) when the call is about a job (started, adopted,
 re-issued); `exit` is absent from a result that says `still running`. A line
 the model sent to the background (`cmd &`) has the `exit` of the shell that
-started it and a `job`: that `exit` is not the command's. The
+started it and a `job`: that `exit` is not the command's. A line that went on
+after its `&` (`./server & sleep 1 && cargo test`) has a `job` too, but the
+`exit` of its last command, which is a check like any other: whoever reads a
+result (the history, grounding) takes it for a command still running only when
+it has a `job` and no `exit`, or when the line ends in `&` (not `&&`) or starts
+with `nohup` (`capabilities_core::history::is_running_job`). The
 results of `wait` and `stop` carry `data.command`, the command line of the job
 they are about, so that whoever reads the end of a job (the model, grounding,
 the task state) knows which command it is the end of; `exit` is there when the

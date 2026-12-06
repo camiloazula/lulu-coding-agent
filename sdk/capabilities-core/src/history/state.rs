@@ -933,7 +933,7 @@ fn record_command(
     // A line that starts the run in the background ended with 0 whatever the
     // run will do: it says nothing of the failure it re-runs, and a pass it
     // is not.
-    if backgrounded(command)
+    if super::backgrounded(command)
         && failed
             .iter()
             .any(|run| run.command == command || ran.is_some() && run_of(&run.command) == ran)
@@ -955,18 +955,6 @@ fn record_command(
         epoch,
         passes_since: 0,
     });
-}
-
-/// Whether `command` starts what it runs in the background: its last line ends
-/// in `&` (not `&&`), or it starts with `nohup`.
-fn backgrounded(command: &str) -> bool {
-    let command = command.trim();
-    command.starts_with("nohup ")
-        || command
-            .lines()
-            .next_back()
-            .map(str::trim_end)
-            .is_some_and(|last| last.ends_with('&') && !last.ends_with("&&"))
 }
 
 /// `text` on one line: every run of whitespace, a newline among it, is one

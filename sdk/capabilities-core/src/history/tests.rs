@@ -1632,6 +1632,36 @@ fn a_line_sent_to_the_background_is_not_a_pass() {
     );
 }
 
+/// A line that went on after its `&` (`./server & sleep 1 && cargo test`)
+/// has the `job` the `&` adopted, but the `exit` of its last command: a check,
+/// a pass or a failure of it.
+#[test]
+fn a_line_that_went_on_after_its_ampersand_is_a_check() {
+    let line = "./server & sleep 1 && cargo test";
+    let run = |result: &str| {
+        let event = tool_event_from_result(
+            "s1",
+            "r1",
+            1,
+            "bash",
+            &serde_json::json!({ "command": line }),
+            result,
+        );
+        assert_ne!(event.status.as_deref(), Some("running"), "{event:?}");
+        task_state_in(&[event], &layout("s1"), &[])
+    };
+    let passed = run(
+        r#"{"code":"ok","summary":"exit=0","data":{"exit":0,"job":1,"output":"ok","truncated":false,"total_bytes":2}}"#,
+    );
+    assert_eq!(passed.passed_commands, vec![line], "{passed:?}");
+    assert!(passed.failed_commands.is_empty(), "{passed:?}");
+    let failed = run(
+        r#"{"code":"error","summary":"exit=1","error":"command exited with code 1","data":{"exit":1,"job":1,"output":"boom","truncated":false,"total_bytes":4}}"#,
+    );
+    assert!(failed.passed_commands.is_empty(), "{failed:?}");
+    assert_eq!(failed.failed_commands.len(), 1, "{failed:?}");
+}
+
 /// The `wait` that sees a job end is the end of the command the job ran: a
 /// pass or a failure of it, as a `bash` result of that command would have
 /// been. A `wait` that found the job still running, and a `stop`, are not.

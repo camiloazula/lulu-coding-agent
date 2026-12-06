@@ -93,7 +93,8 @@ impl Capability for GroundingCapability {
         // call that started it checked nothing, and the `wait` that sees it
         // end is the end of that command (its exit, its output), recorded as
         // the `bash` call it is the end of.
-        let running = tool == Some(ToolIdentity::Bash) && is_running_job(result);
+        let running = tool == Some(ToolIdentity::Bash)
+            && is_running_job(result, args.get("command").and_then(Value::as_str));
         let ended_job = matches!(tool, Some(ToolIdentity::Wait | ToolIdentity::Stop))
             .then(|| job_end_command(result))
             .flatten();
