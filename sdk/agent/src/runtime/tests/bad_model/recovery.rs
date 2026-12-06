@@ -258,9 +258,9 @@ async fn a_fresh_turn_does_not_repeat_its_question_in_the_tail() {
 /// the block stays small. The journal keeps the command whole.
 #[tokio::test]
 async fn a_failed_multi_line_command_is_one_short_line_in_the_tail() {
-    let mut command = String::from("echo first-line-marker && false\n");
+    let mut command = String::from("ls first-line-marker && false\n");
     while command.len() < 6_000 {
-        command.push_str("echo padding-marker that a model pasted into a script\n");
+        command.push_str("# padding-marker that a model pasted into a script\n");
     }
     // The last line decides the exit status: the command fails.
     command.push_str("false\n");
@@ -285,12 +285,12 @@ async fn a_failed_multi_line_command_is_one_short_line_in_the_tail() {
     assert_eq!(requests.len(), 4);
     let tail = tail_of(&requests[3]);
     assert_eq!(
-        tail.matches("echo first-line-marker && false…").count(),
+        tail.matches("ls first-line-marker && false…").count(),
         1,
         "the first line, once: {tail}"
     );
     assert!(
-        tail.contains("- Failed commands:\n  - echo first-line-marker && false…\n"),
+        tail.contains("- Failed commands:\n  - ls first-line-marker && false…\n"),
         "{tail}"
     );
     assert!(
