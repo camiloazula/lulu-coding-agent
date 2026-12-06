@@ -29,6 +29,7 @@ tracing            = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"
+tracing-subscriber = { workspace = true }
 # Only the async tests use tokio — production code is sync. Keep it out of the
 # real dependency set (unlike serde_json, which the #[tool] macro expansion
 # genuinely needs at build time).

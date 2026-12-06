@@ -191,6 +191,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-opentelemetry",
+ "tracing-subscriber",
  "unicode-width",
  "uuid",
 ]
@@ -1271,6 +1272,7 @@ dependencies = [
  "tokio",
  "tool-macro",
  "tracing",
+ "tracing-subscriber",
  "url",
 ]
 
@@ -1367,6 +1369,7 @@ dependencies = [
  "tokio",
  "tool-macro",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -1482,6 +1485,7 @@ dependencies = [
  "tokio",
  "tool-macro",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -9748,6 +9752,7 @@ dependencies = [
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
+ "redaction",
  "secure-storage",
  "tempfile",
  "tracing",

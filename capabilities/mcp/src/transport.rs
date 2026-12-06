@@ -529,6 +529,36 @@ async fn discover_server_tools(
     })
 }
 
+/// What rmcp's own error says when the transport closed before the server
+/// answered: the reason is in the transport worker's log line, which lulu's
+/// logger leaves out unless asked.
+const CONNECTION_CLOSED: &str = "connection closed:";
+
+/// The one line the log holds for a server discovery could not reach or start,
+/// said when the result is published (a discovery a newer configuration
+/// replaced says nothing). It is lulu's own: rmcp's transport worker logs the
+/// same failure as an `ERROR` with the whole `reqwest` error, which `telemetry`
+/// keeps out of the log. `address` is already the one a log may show
+/// ([`ServerConfig::address`]); what the server answered can quote its key, so
+/// the text is scrubbed as the status row's is.
+pub(super) fn warn_unavailable(name: &str, address: &str, error: &str) {
+    let mut error = error.to_owned();
+    let mut address = address.to_owned();
+    redaction::scrub_text(&mut error);
+    redaction::scrub_text(&mut address);
+    let hint = if error.starts_with(CONNECTION_CLOSED) {
+        "; the transport's own reason shows with `logger.level: info,rmcp=error`"
+    } else {
+        ""
+    };
+    tracing::warn!(
+        mcp.server = name,
+        address = address.as_str(),
+        error = error.as_str(),
+        "MCP server {name} ({address}) is not available; its tools are not offered{hint}"
+    );
+}
+
 /// What a server's listing becomes: the tools that get an `mcp__` wrapper, the
 /// aliases published, and what the server's row says of both.
 pub(super) struct Split {

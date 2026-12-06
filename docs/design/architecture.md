@@ -200,7 +200,18 @@ The seam to understand first is **agent -> capabilities**.
 - `keyed-http` - same-host redirects for keyed clients (the model providers).
 - `tool-macro` - the `#[tool]` proc macro.
 - `telemetry` - private daily logs and opt-in raw model streams, pruned after
-  `logger.retention_days`, and optional OTLP -> MLflow tracing.
+  `logger.retention_days`, and optional OTLP -> MLflow tracing. A collector
+  that refuses an export is one warning naming the endpoint and the error, not
+  one error per export; exporting goes on, so spans sent after the collector
+  takes them again arrive, and the batches it refused meanwhile are lost.
+  Addresses in the log are `scheme://host:port/path` only, never user info or a
+  query. rmcp's transport worker `ERROR` (its whole `reqwest` error) stays out
+  of the log unless `logger.level` names `rmcp`; `capability-mcp` says what it
+  said in its own words: one warning per server whose discovery failed, with the
+  server's name and address (and, for a bare "connection closed", how to see the
+  transport's reason), and one when a cached connection is found closed and a
+  request connects again. What the filter hides: the worker's "join error", and
+  its fatal error for a drop no request has found yet.
 
 ## Gates and the app
 

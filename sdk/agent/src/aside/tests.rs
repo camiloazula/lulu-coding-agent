@@ -122,6 +122,98 @@ async fn an_aside_asks_with_its_own_prompt_no_tools_and_the_history() {
     );
 }
 
+/// The warnings the test process logged, read by what they name: the one
+/// subscriber of the process (a build logs on the thread that builds, but
+/// another test's callsite visit must not decide what this one sees).
+mod warned {
+    use std::fmt::Debug;
+    use std::sync::{Mutex, OnceLock, PoisonError};
+
+    use tracing::field::{Field, Visit};
+    use tracing_subscriber::layer::{Context, SubscriberExt as _};
+    use tracing_subscriber::Layer;
+
+    static LINES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    struct Message(String);
+
+    impl Visit for Message {
+        fn record_debug(&mut self, field: &Field, value: &dyn Debug) {
+            if field.name() == "message" {
+                self.0 = format!("{value:?}");
+            }
+        }
+    }
+
+    struct Capture;
+
+    impl<S: tracing::Subscriber> Layer<S> for Capture {
+        fn on_event(&self, event: &tracing::Event<'_>, _ctx: Context<'_, S>) {
+            // Only warnings are kept, so the capture does not grow with every
+            // debug event of every test.
+            if *event.metadata().level() == tracing::Level::WARN {
+                let mut message = Message(String::new());
+                event.record(&mut message);
+                LINES
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(message.0);
+            }
+        }
+    }
+
+    pub(super) fn install() {
+        static ONCE: OnceLock<()> = OnceLock::new();
+        ONCE.get_or_init(|| {
+            tracing::subscriber::set_global_default(tracing_subscriber::registry().with(Capture))
+                .expect("no other test installs a global subscriber");
+        });
+    }
+
+    pub(super) fn naming(word: &str) -> Vec<String> {
+        LINES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|line| line.contains(word))
+            .cloned()
+            .collect()
+    }
+}
+
+/// The session's slot picks name capabilities the side agent does not have
+/// (it has the sanitizer alone), and a valid pick there is not stale config:
+/// building one says nothing, where the session's own config said "remove it".
+#[test]
+fn a_slot_pick_of_the_session_is_not_warned_about_by_the_side_agent() {
+    warned::install();
+    let mut cfg = Config::default();
+    cfg.set_capability_slot("aside-slot-test", "aside-capability-test");
+    cfg.providers
+        .entry(ProviderName::openai())
+        .or_default()
+        .base_url = Some("http://localhost:11434/v1".to_string());
+    let model: ModelRef = "openai:test-model".parse().unwrap();
+
+    // The same build with the session's config as it is: the finding is real
+    // there, which is what makes the empty line below mean something.
+    Agent::builder()
+        .config(cfg.clone())
+        .capability_arc(capability_sanitizer::register())
+        .model(model.clone())
+        .build()
+        .expect("builds offline");
+    assert_eq!(warned::naming("aside-slot-test").len(), 1);
+
+    side_agent(builder(&cfg, capability_sanitizer::register()), model).expect("builds offline");
+    assert_eq!(
+        warned::naming("aside-slot-test").len(),
+        1,
+        "the aside adds no line: {:?}",
+        warned::naming("aside-slot-test")
+    );
+}
+
 /// The side agent's bundle is what `side_agent` says: the config's
 /// providers with the aside's prompt, one capability, no tools.
 #[test]

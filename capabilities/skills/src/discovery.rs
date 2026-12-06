@@ -392,6 +392,12 @@ fn read_skill(base: &Path, relative: &Path, dir: &Path, root_kind: SkillRoot) ->
     let skill_md = relative.join(name).join("SKILL.md");
     let file = match workspace_fs::open_file_nofollow(base, &skill_md, "skills") {
         Ok(file) => file,
+        // A folder with no `SKILL.md` (a tool's `.system` folder, a folder of
+        // notes) is not a skill, and nothing is wrong with it.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            tracing::debug!(skill_dir = %dir.display(), "not a skill: the folder has no SKILL.md");
+            return None;
+        }
         Err(error) => {
             tracing::warn!(
                 skill_dir = %dir.display(),
@@ -1069,6 +1075,110 @@ mod tests {
 
         let skills = discover(&roots(Some(base.path()), None));
         assert_eq!(skills.len(), MAX_SKILLS);
+    }
+
+    /// What the log held of a skill folder: its level and message, with the
+    /// folder it names. The test process's one subscriber; a test reads the
+    /// lines that name its own folders.
+    mod logged {
+        use std::fmt::Debug;
+        use std::sync::{Mutex, OnceLock, PoisonError};
+
+        use tracing::field::{Field, Visit};
+        use tracing_subscriber::layer::{Context, SubscriberExt as _};
+        use tracing_subscriber::Layer;
+
+        static LINES: Mutex<Vec<(tracing::Level, String, String)>> = Mutex::new(Vec::new());
+
+        #[derive(Default)]
+        struct Fields {
+            skill_dir: String,
+            message: String,
+        }
+
+        impl Visit for Fields {
+            fn record_debug(&mut self, field: &Field, value: &dyn Debug) {
+                match field.name() {
+                    "skill_dir" => self.skill_dir = format!("{value:?}").replace('"', ""),
+                    "message" => self.message = format!("{value:?}"),
+                    _ => {}
+                }
+            }
+        }
+
+        struct Capture;
+
+        impl<S: tracing::Subscriber> Layer<S> for Capture {
+            fn on_event(&self, event: &tracing::Event<'_>, _ctx: Context<'_, S>) {
+                let mut fields = Fields::default();
+                event.record(&mut fields);
+                // Only the lines about a skill folder are kept, so the capture
+                // does not grow with every other event of every test.
+                if fields.skill_dir.is_empty() {
+                    return;
+                }
+                LINES.lock().unwrap_or_else(PoisonError::into_inner).push((
+                    *event.metadata().level(),
+                    fields.skill_dir,
+                    fields.message,
+                ));
+            }
+        }
+
+        pub(super) fn install() {
+            static ONCE: OnceLock<()> = OnceLock::new();
+            ONCE.get_or_init(|| {
+                tracing::subscriber::set_global_default(
+                    tracing_subscriber::registry().with(Capture),
+                )
+                .expect("no other test installs a global subscriber");
+            });
+        }
+
+        /// The lines about a folder under `root`.
+        pub(super) fn under(root: &std::path::Path) -> Vec<(tracing::Level, String, String)> {
+            let root = root.display().to_string();
+            LINES
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter()
+                .filter(|(_, dir, _)| dir.contains(&root))
+                .cloned()
+                .collect()
+        }
+    }
+
+    /// A folder with no `SKILL.md` (`~/.codex/skills/.system` is one) is not a
+    /// skill and is no warning; a `SKILL.md` that is there and cannot be read
+    /// still is.
+    #[test]
+    fn a_folder_without_a_skill_md_is_not_a_warning_but_an_unreadable_one_is() {
+        logged::install();
+        let base = tempfile::tempdir().unwrap();
+        let skills = base.path().join(".lulu/skills");
+        write_at(&skills, "real");
+        std::fs::create_dir_all(skills.join(".system")).unwrap();
+        // A SKILL.md that exists and cannot be read as a file.
+        std::fs::create_dir_all(skills.join("unreadable/SKILL.md")).unwrap();
+
+        let found = discover_root(base.path(), Path::new(".lulu/skills"), SkillRoot::Project);
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "real");
+        let lines = logged::under(base.path());
+        let about = |folder: &str| -> Vec<_> {
+            lines
+                .iter()
+                .filter(|(_, dir, _)| dir.ends_with(folder))
+                .collect()
+        };
+        let system = about(".system");
+        assert_eq!(system.len(), 1, "{lines:?}");
+        assert_eq!(system[0].0, tracing::Level::DEBUG, "{lines:?}");
+        let unreadable = about("unreadable");
+        assert_eq!(unreadable.len(), 1, "{lines:?}");
+        assert_eq!(unreadable[0].0, tracing::Level::WARN, "{lines:?}");
+        assert!(unreadable[0].2.contains("unreadable skill"), "{lines:?}");
     }
 
     #[test]
