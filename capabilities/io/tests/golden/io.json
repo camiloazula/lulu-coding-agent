@@ -20,6 +20,10 @@
       "$defs": {
         "BashData": {
           "properties": {
+            "command": {
+              "description": "Present only in the result of `wait` or `stop`: the command line of the job the result is about. When `exit` is also present, that command has ended and this is its result.",
+              "type": "string"
+            },
             "exit": {
               "description": "The command's exit code. 0 is success; any other value means the command failed, and the envelope's `code` is then `error`. Absent while the command still runs (`job` is set), and when it was killed.",
               "type": "integer"
@@ -375,6 +379,10 @@
       "$defs": {
         "BashData": {
           "properties": {
+            "command": {
+              "description": "Present only in the result of `wait` or `stop`: the command line of the job the result is about. When `exit` is also present, that command has ended and this is its result.",
+              "type": "string"
+            },
             "exit": {
               "description": "The command's exit code. 0 is success; any other value means the command failed, and the envelope's `code` is then `error`. Absent while the command still runs (`job` is set), and when it was killed.",
               "type": "integer"
@@ -653,6 +661,10 @@
       "$defs": {
         "BashData": {
           "properties": {
+            "command": {
+              "description": "Present only in the result of `wait` or `stop`: the command line of the job the result is about. When `exit` is also present, that command has ended and this is its result.",
+              "type": "string"
+            },
             "exit": {
               "description": "The command's exit code. 0 is success; any other value means the command failed, and the envelope's `code` is then `error`. Absent while the command still runs (`job` is set), and when it was killed.",
               "type": "integer"

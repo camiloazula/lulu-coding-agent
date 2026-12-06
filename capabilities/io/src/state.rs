@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use capabilities_core::jobs::{JobBoard, JobInfo, JobOrigin, Output, Phase, Run, Sink};
 use capabilities_core::process::{own_process_group, process_group_id};
-use capabilities_core::{CapabilityContext, ShellFlavor};
+use capabilities_core::{CapabilityContext, ShellFlavor, ShellLine};
 
 pub(crate) use capabilities_core::jobs::{CWD_MARKER, PIPE_MARKER};
 pub(crate) const STATE_OWNER: &str = "io-local";
@@ -582,7 +582,11 @@ impl Inner {
         }
         if let Phase::Left { pipes_open, .. } = phase {
             // The shell has exited and left something running in its group.
-            if limits.job_after.is_some() {
+            // It is the job only when the line sent it to the background
+            // (`cmd &`): what a build tool leaves behind on its own (a Gradle
+            // or a dotnet build server, `sccache`) is no job of the model's.
+            let backgrounded = ShellLine::parse(command).backgrounds;
+            if limits.job_after.is_some() && backgrounded {
                 match board.register(&run, command, JobOrigin::Adopted) {
                     Ok(job) => {
                         run.detach();
@@ -599,17 +603,20 @@ impl Inner {
                     Err(busy) => beside = beside.or(Some(busy)),
                 }
             }
-            if !pipes_open {
-                // Nothing reads the pipes, so the result is whole; what the
-                // shell left running is not tracked: one job at a time.
+            if !pipes_open || !backgrounded {
+                // The result is what was written so far: what the shell left
+                // running is let go, and nothing tracks it (a job already
+                // runs, or the line did not send it to the background).
+                run.detach();
                 run.release();
                 let seen = run.output();
                 let out = self.finish_output(&spawned, &seen, shell_code(run.phase()), true)?;
-                return Ok(BashEnd::Done {
-                    out,
-                    left: Left::Untracked,
-                    beside,
-                });
+                let left = if backgrounded {
+                    Left::Untracked
+                } else {
+                    Left::Helper
+                };
+                return Ok(BashEnd::Done { out, left, beside });
             }
             phase = run
                 .finished(limits.hard.saturating_sub(run.elapsed()))
@@ -802,8 +809,13 @@ pub(crate) enum Left {
     Nothing,
     /// It is now the session's job.
     Job(JobInfo),
-    /// It runs, and nothing tracks it: a job already runs.
+    /// It runs, and nothing tracks it: the line sent it to the background and
+    /// a job already runs.
     Untracked,
+    /// It runs, and nothing tracks it: the line did not send it to the
+    /// background, so it is something the command started for itself (a
+    /// build server, a cache daemon).
+    Helper,
 }
 
 /// What a command that has not ended has written, wrapper lines out.

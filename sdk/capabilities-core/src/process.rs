@@ -51,66 +51,114 @@ pub fn kill_process_group(process_group_id: i32) {
 /// process that has exited and is waiting to be reaped is not running: on Linux
 /// the group's members are read from `/proc`, since a signal sent to the group
 /// reaches a zombie as well. Always `false` where there is no process group.
+///
+/// A caller that asks again and again keeps a [`GroupWatch`] instead.
 #[must_use]
 pub fn group_alive(process_group_id: i32) -> bool {
-    #[cfg(unix)]
-    {
-        let reached =
-            match nix::sys::signal::killpg(nix::unistd::Pid::from_raw(process_group_id), None) {
-                Ok(()) => true,
-                // The group is there, and this process may not signal it.
-                Err(nix::errno::Errno::EPERM) => true,
-                Err(_) => false,
-            };
-        reached && group_has_a_running_member(process_group_id)
+    GroupWatch::new(process_group_id).alive()
+}
+
+/// A look at one process group, asked again and again: it remembers the member
+/// it found, so that the next look reads that one process's `/proc` entry and
+/// scans the whole table only once the member is gone.
+#[derive(Debug)]
+pub struct GroupWatch {
+    group: i32,
+    /// A process found in the group, which may have left or died since.
+    member: Option<i32>,
+}
+
+impl GroupWatch {
+    #[must_use]
+    pub const fn new(group: i32) -> Self {
+        Self {
+            group,
+            member: None,
+        }
     }
-    #[cfg(not(unix))]
-    {
-        let _ = process_group_id;
-        false
+
+    /// Whether any process of the group is still running ([`group_alive`]).
+    #[must_use]
+    pub fn alive(&mut self) -> bool {
+        #[cfg(unix)]
+        {
+            let reached =
+                match nix::sys::signal::killpg(nix::unistd::Pid::from_raw(self.group), None) {
+                    Ok(()) => true,
+                    // The group is there, and this process may not signal it.
+                    Err(nix::errno::Errno::EPERM) => true,
+                    Err(_) => false,
+                };
+            if !reached {
+                self.member = None;
+                return false;
+            }
+            self.has_a_running_member()
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = self.group;
+            false
+        }
+    }
+
+    /// On Linux, whether a member of the group is not a zombie. Elsewhere the
+    /// signal's answer stands (the system reaps what it is left).
+    #[cfg(unix)]
+    fn has_a_running_member(&mut self) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            if let Some(pid) = self.member {
+                if member_state(pid).is_some_and(|(group, zombie)| group == self.group && !zombie) {
+                    return true;
+                }
+                self.member = None;
+            }
+            let Ok(entries) = std::fs::read_dir("/proc") else {
+                return true;
+            };
+            for entry in entries.flatten() {
+                let Some(pid) = entry
+                    .file_name()
+                    .to_str()
+                    .filter(|name| name.bytes().all(|byte| byte.is_ascii_digit()))
+                    .and_then(|name| name.parse::<i32>().ok())
+                else {
+                    continue;
+                };
+                if member_state(pid).is_some_and(|(group, zombie)| group == self.group && !zombie) {
+                    self.member = Some(pid);
+                    return true;
+                }
+            }
+            false
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            true
+        }
+    }
+
+    /// The member the last look found, for a test.
+    #[cfg(all(test, target_os = "linux"))]
+    fn member(&self) -> Option<i32> {
+        self.member
     }
 }
 
-/// On Linux, whether a member of the group is not a zombie. Elsewhere the
-/// signal's answer stands (the system reaps what it is left).
-#[cfg(unix)]
-fn group_has_a_running_member(process_group_id: i32) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        let Ok(entries) = std::fs::read_dir("/proc") else {
-            return true;
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            if !name
-                .to_str()
-                .is_some_and(|name| name.bytes().all(|byte| byte.is_ascii_digit()))
-            {
-                continue;
-            }
-            let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else {
-                continue;
-            };
-            // `pid (comm) state ppid pgrp …`: `comm` may hold spaces and
-            // parentheses, so the fields are read after the last `)`.
-            let Some(rest) = stat.rsplit_once(')').map(|(_, rest)| rest) else {
-                continue;
-            };
-            let mut fields = rest.split_whitespace();
-            let state = fields.next();
-            let _parent = fields.next();
-            let group = fields.next().and_then(|field| field.parse::<i32>().ok());
-            if group == Some(process_group_id) && state != Some("Z") {
-                return true;
-            }
-        }
-        false
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = process_group_id;
-        true
-    }
+/// The process group of process `pid` and whether it is a zombie, from its
+/// `/proc` entry; `None` when it is gone or cannot be read.
+#[cfg(target_os = "linux")]
+fn member_state(pid: i32) -> Option<(i32, bool)> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // `pid (comm) state ppid pgrp …`: `comm` may hold spaces and
+    // parentheses, so the fields are read after the last `)`.
+    let rest = stat.rsplit_once(')')?.1;
+    let mut fields = rest.split_whitespace();
+    let state = fields.next()?;
+    let _parent = fields.next();
+    let group = fields.next()?.parse::<i32>().ok()?;
+    Some((group, state == "Z"))
 }
 
 /// Kill `child`'s whole process group, then the child itself, and reap it.
@@ -319,5 +367,72 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         panic!("the grandchild {pid} outlived the dropped run");
+    }
+
+    /// A group is watched through the one member it was found by, and found
+    /// again by a scan once that member is gone.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_group_watch_follows_one_member_and_rescans_when_it_dies() {
+        let dir = tempfile::tempdir().unwrap();
+        let ready = dir.path().join("ready");
+        let mut command = tokio::process::Command::new("sh");
+        command
+            .arg("-c")
+            .arg(format!(
+                "sleep 30 & sleep 31 & echo up > {}; wait",
+                ready.display()
+            ))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true);
+        own_process_group(&mut command);
+        let mut child = command.spawn().expect("sh starts");
+        let group = process_group_id(&child).expect("a group");
+        // The shell has started both of its children.
+        for _ in 0..200 {
+            if ready.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(ready.exists());
+        let mut watch = GroupWatch::new(group);
+        let mut found = false;
+        for _ in 0..100 {
+            if watch.alive() {
+                found = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(found, "the group runs");
+        let first = watch.member().expect("a member is remembered");
+        assert!(watch.alive());
+        assert_eq!(watch.member(), Some(first), "the same one is looked at");
+        // Its death sends the watch to scan again: the group is still alive.
+        let _ = nix::sys::signal::kill(
+            nix::unistd::Pid::from_raw(first),
+            nix::sys::signal::Signal::SIGKILL,
+        );
+        let mut moved = false;
+        for _ in 0..100 {
+            if watch.alive() && watch.member() != Some(first) {
+                moved = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(moved, "another member of the group was found");
+        kill_process_group(group);
+        let _ = child.wait().await;
+        for _ in 0..100 {
+            if !watch.alive() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the group outlived its kill");
     }
 }

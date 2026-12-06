@@ -504,8 +504,8 @@ impl LocalIo {
                        `cargo test`). Not for reading or searching: use `read` \
                        for a file or directory, `text_search` to find text, and `repo_map` for an \
                        overview. They return complete results; shell output does not. A command \
-                       still running after 60 s carries on as a background job: then `wait` for \
-                       it."
+                       still running after the foreground limit (60 s by default) carries on as \
+                       a background job: then `wait` for it."
     )]
     #[tracing::instrument(name = "tool.bash", skip_all, fields(tool.command = %format::truncate_chars(&args.command, 200)))]
     async fn bash(
@@ -522,9 +522,9 @@ impl LocalIo {
     #[tool(
         name = "wait",
         canonical,
-        description = "Wait for the background job `bash` left running, up to 60 s. Returns its \
-                       output and exit code when it ends, or its output so far with `still \
-                       running`; it does not stop the job.",
+        description = "Wait for the background job `bash` left running, up to the foreground limit \
+                       (60 s by default). Returns its output and exit code when it ends, or \
+                       its output so far with `still running`; it does not stop the job.",
         read_only
     )]
     #[tracing::instrument(name = "tool.wait", skip_all)]

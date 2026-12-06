@@ -97,9 +97,10 @@ pub const FOREGROUND_SECS: &str = "bash_foreground_secs";
 /// The foreground budget a session has until the setting says another.
 pub const DEFAULT_FOREGROUND_SECS: u64 = 60;
 
-/// The longest foreground budget the setting accepts: the hard limit a
-/// command that cannot become a job is killed at (ten minutes).
-pub const MAX_FOREGROUND_SECS: u64 = 600;
+/// The longest foreground budget the setting accepts: five minutes, half the
+/// hard limit a command that cannot become a job is killed at (ten minutes).
+/// A budget at the hard limit would leave no command able to become a job.
+pub const MAX_FOREGROUND_SECS: u64 = 300;
 
 const FOREGROUND_SETTING: crate::CapabilitySetting = crate::CapabilitySetting::positive_integer(
     FOREGROUND_SECS,
@@ -575,10 +576,12 @@ mod grant_tests {
             (serde_json::json!(90), 90),
             (serde_json::json!("30"), 30),
             (serde_json::json!(" 45 "), 45),
-            (serde_json::json!(600), 600),
-            // Out of range, not a number, or no number at all: the default.
+            (serde_json::json!(300), 300),
+            // Out of range (the hard limit is 600: no budget reaches it),
+            // not a number, or no number at all: the default.
             (serde_json::json!(0), DEFAULT_FOREGROUND_SECS),
-            (serde_json::json!(601), DEFAULT_FOREGROUND_SECS),
+            (serde_json::json!(301), DEFAULT_FOREGROUND_SECS),
+            (serde_json::json!(600), DEFAULT_FOREGROUND_SECS),
             (serde_json::json!(-5), DEFAULT_FOREGROUND_SECS),
             (serde_json::json!("soon"), DEFAULT_FOREGROUND_SECS),
             (serde_json::json!(true), DEFAULT_FOREGROUND_SECS),

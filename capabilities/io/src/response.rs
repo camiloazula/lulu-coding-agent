@@ -27,6 +27,13 @@ pub(crate) struct BashData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub job: Option<u32>,
     #[field(
+        description = "Present only in the result of `wait` or `stop`: the command line of the \
+                       job the result is about. When `exit` is also present, that command has \
+                       ended and this is its result."
+    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[field(
         description = "Present only when the command went through other checkouts of this \
                        repository (git worktrees) below the folder it searched or listed: a \
                        `find`, `grep -r`, `ls -R`, `tree` or `du` over a folder that holds \

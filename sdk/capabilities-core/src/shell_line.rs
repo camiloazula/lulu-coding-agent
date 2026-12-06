@@ -50,6 +50,10 @@ pub struct ShellLine {
     /// The line moves the shell (`cd`, `pushd`, `popd`), so a relative target
     /// is not under the directory the shell is in now.
     pub moves: bool,
+    /// The line sends a command to the background with `&`, in a sequence or
+    /// in a subshell. `&&`, `&>` and the `&` of `2>&1` are not it, and nor is
+    /// an `&` in a quote, a comment or a heredoc.
+    pub backgrounds: bool,
     /// The files the line sends output to: the targets of `>`, `>>`, `>|`,
     /// `&>`, `&>>` and `>&file`, and the files a `tee` names (a `<>` is
     /// read and write at once, and [`Self::unmodelled`]); devices
@@ -89,6 +93,7 @@ impl ShellLine {
         for words in &commands {
             file_outputs.extend(tee_files(words));
         }
+        let backgrounds = tokens.contains(&Token::Op("&"));
         let moves = commands.iter().any(|words| {
             matches!(
                 words.first().map(String::as_str),
@@ -99,6 +104,7 @@ impl ShellLine {
             unmodelled,
             commands,
             moves,
+            backgrounds,
             file_outputs,
         }
     }
@@ -118,6 +124,13 @@ impl ShellLine {
                 words.next().map(|program| (program, words.collect()))
             })
             .collect()
+    }
+
+    /// The files the line sends output to, as it spells them: the targets of
+    /// its redirects and the files its `tee`s name, devices left out.
+    #[must_use]
+    pub fn output_files(&self) -> &[String] {
+        &self.file_outputs
     }
 
     /// The line sends output to a file that is not a device (scratch folders
@@ -961,6 +974,32 @@ mod tests {
         // Nor is anything else.
         for line in ["ls -la", "cat 'a $(b)'", "grep \"a\\$(b)\" f", "ls | head"] {
             assert!(!ShellLine::parse(line).unmodelled, "{line}");
+        }
+    }
+
+    #[test]
+    fn an_ampersand_that_backgrounds_is_told_from_the_ones_that_do_not() {
+        let backgrounds = |line: &str| ShellLine::parse(line).backgrounds;
+        for line in [
+            "sleep 30 &",
+            "sleep 30 > run.log 2>&1 &",
+            "(sleep 30 &) ; echo started",
+            "make & echo started",
+            "echo a &\necho b",
+        ] {
+            assert!(backgrounds(line), "{line}");
+        }
+        for line in [
+            "cargo test 2>&1 | tail -n 5",
+            "make && echo done",
+            "make &> out.log",
+            "make > out.log 2>&1",
+            "echo '&' \"a & b\" # &",
+            "cat <<'EOF'\nsleep 30 &\nEOF",
+            "wget \"http://x/?a=1&b=2\"",
+            "echo a\\&b",
+        ] {
+            assert!(!backgrounds(line), "{line}");
         }
     }
 

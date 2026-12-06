@@ -61,11 +61,16 @@ pub(crate) async fn run_bash(
         },
     };
     // The same command sent again while its job runs is that job: its status,
-    // not a second run. The user's own shell is never redirected.
+    // not a second run. The user's own shell is never redirected. A command
+    // asked to run in the background while a job runs is not started: there
+    // is one job, and the model is told which.
     if matches!(mode, Mode::Model { .. }) {
-        if let Some((job, run)) = JobBoard::of(&ctx.session_state).current() {
+        if let Some(job) = JobBoard::of(&ctx.session_state).running() {
             if bash_guard::is_the_jobs(&job.command, &command) {
-                return jobs::status_again(ctx, &job, &run);
+                return jobs::status_again(ctx, &job);
+            }
+            if matches!(mode, Mode::Model { background: true }) {
+                return background_refused(&job);
             }
         }
     }
@@ -79,7 +84,10 @@ pub(crate) async fn run_bash(
             limit,
             partial,
             beside,
-        }) => return timed_out(&command, limit, &partial, beside.as_ref()),
+        }) => {
+            let own_shell = matches!(mode, Mode::Shell { .. });
+            return timed_out(&command, limit, &partial, beside.as_ref(), own_shell);
+        }
         Err(SandboxError::SandboxUnavailable(reason)) => return sandbox_unavailable(&reason),
         Err(e) => return ToolResponse::error("shell error", e.to_string()),
     };
@@ -108,6 +116,11 @@ pub(crate) async fn run_bash(
             }
             Left::Untracked => data.notes.push(
                 "The command left a process running that nothing tracks: one job runs at a time."
+                    .to_string(),
+            ),
+            Left::Helper => data.notes.push(
+                "The command left a process running that nothing tracks: it is not a job, since \
+                 the line did not start it with `&`."
                     .to_string(),
             ),
         }
@@ -208,6 +221,7 @@ pub(crate) fn partial_data(partial: &Partial) -> BashData {
     BashData {
         exit: None,
         job: None,
+        command: None,
         nested_worktrees: None,
         inspection_hint: None,
         pipe_status: Vec::new(),
@@ -248,21 +262,41 @@ pub(crate) fn running(job: &JobInfo, partial: &Partial, soft: Duration) -> ToolR
     ToolResponse::ok(with_first_line(head, &data.output), data)
 }
 
+/// The result of a `bash` call that asked for the background while a job
+/// runs: nothing was started, and the error names the job and the two tools
+/// that end it.
+fn background_refused(job: &JobInfo) -> ToolResponse<BashData> {
+    let shown: String = job.command.chars().take(TIMED_OUT_COMMAND_CHARS).collect();
+    ToolResponse::error(
+        format!("not started: job {} runs", job.id),
+        format!(
+            "Job {} (`{shown}`) is still running, and one job runs at a time, so this was not \
+             started. `wait` for it or `stop` it, then run this with `background` true.",
+            job.id
+        ),
+    )
+}
+
 /// The result of a command killed at the hard limit, which a job could not
 /// take over (one already ran, or the user's own shell asked for the limit):
 /// what it wrote before it was killed is kept, and the error says the one
-/// thing to do next.
+/// thing to do next. `own_shell` is the user's `!` shell, which has no
+/// `background` to be told of.
 pub(crate) fn timed_out(
     command: &str,
     limit: Duration,
     partial: &Partial,
     beside: Option<&JobInfo>,
+    own_shell: bool,
 ) -> ToolResponse<BashData> {
     let secs = limit.as_secs().max(1);
     // The error is kept to 400 characters (`ToolResponse::error`), so the
     // command is clipped short and the remedy stays whole.
     let shown: String = command.chars().take(TIMED_OUT_COMMAND_CHARS).collect();
     let remedy = match beside {
+        _ if own_shell => {
+            "Narrow it (one crate at a time), or run it in a terminal of your own.".to_string()
+        }
         Some(job) => format!(
             "Job {} runs: `wait` for it or `stop` it, then run this with `background` true, \
              then `wait`.",
@@ -328,6 +362,7 @@ pub(crate) fn shape_result(
     let data = BashData {
         exit: Some(exit_code),
         job: None,
+        command: None,
         output: clamped,
         truncated,
         total_bytes: combined.len(),

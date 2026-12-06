@@ -74,6 +74,22 @@ impl Env {
         self.dir.path().join(name)
     }
 
+    /// Let the command waiting for `trigger` go on.
+    fn go(&self, trigger: &str) {
+        std::fs::write(self.path(trigger), "").expect("the trigger file");
+    }
+
+    /// Wait for `count` jobs to have ended, ten seconds at most.
+    async fn jobs_ended(&self, count: u64) {
+        for _ in 0..400 {
+            if self.board().ended() >= count {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("{count} job(s) never ended");
+    }
+
     /// The pid a command wrote to `name`, once it has.
     async fn pid(&self, name: &str) -> i32 {
         for _ in 0..200 {
@@ -113,6 +129,12 @@ async fn gone(pid: i32) -> bool {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     false
+}
+
+/// A command that runs until the file `trigger` exists in the workspace, and
+/// then writes `line`: what ends it is a step of the test, and no clock.
+fn until(trigger: &str, line: &str) -> String {
+    format!("while [ ! -f {trigger} ]; do sleep 0.05; done; echo {line}")
 }
 
 fn data(response: &ToolResponse<BashData>) -> &BashData {
@@ -155,8 +177,10 @@ async fn a_fast_command_and_a_failure_to_start_come_back_in_a_background_call() 
 
 #[tokio::test]
 async fn a_command_past_its_budget_carries_on_as_a_job_and_wait_gives_its_result() {
-    let env = Env::new(300, 150, 20_000);
-    let started = env.bash("echo first; sleep 1; echo last; exit 4").await;
+    let env = Env::new(1_000, 150, 20_000);
+    let started = env
+        .bash(&format!("echo first; {}; exit 4", until("go", "last")))
+        .await;
     assert_eq!(started.code, ToolCode::Ok, "{started:?}");
     let first = data(&started);
     assert_eq!(first.job, Some(1));
@@ -174,6 +198,7 @@ async fn a_command_past_its_budget_carries_on_as_a_job_and_wait_gives_its_result
     let info = env.board().running().expect("the job runs");
     assert_eq!(info.origin, JobOrigin::SoftLimit);
 
+    env.go("go");
     let ended = wait_to_the_end(&env).await;
     assert_eq!(
         ended.code,
@@ -182,6 +207,13 @@ async fn a_command_past_its_budget_carries_on_as_a_job_and_wait_gives_its_result
     );
     let last = data(&ended);
     assert_eq!(last.exit, Some(4));
+    assert!(
+        last.command
+            .as_deref()
+            .is_some_and(|c| c.contains("echo first")),
+        "the result says which command it is the end of: {:?}",
+        last.command
+    );
     assert!(
         last.output.contains("first") && last.output.contains("last"),
         "{}",
@@ -222,14 +254,18 @@ async fn background_returns_after_the_grace_with_the_job() {
 
 #[tokio::test]
 async fn wait_gives_the_new_output_and_does_not_stop_the_job() {
-    let env = Env::new(300, 150, 20_000);
-    let started = env.bash("echo one; sleep 1; echo two; sleep 30").await;
+    let env = Env::new(1_000, 150, 20_000);
+    let started = env
+        .bash(&format!("echo one; {}; sleep 30", until("go", "two")))
+        .await;
     assert!(data(&started).output.contains("one"));
+    env.go("go");
     let mut seen = String::new();
     for _ in 0..30 {
         let waited = env.wait().await;
         assert_eq!(waited.code, ToolCode::Ok, "{waited:?}");
         assert_eq!(data(&waited).job, Some(1), "still running");
+        assert!(data(&waited).command.is_some(), "{waited:?}");
         assert!(
             waited.summary.contains("still running as job 1"),
             "{}",
@@ -263,6 +299,19 @@ async fn stop_kills_a_server_and_everything_it_started() {
         stopped.summary
     );
     assert!(data(&stopped).output.contains("listening"));
+    assert!(
+        data(&stopped)
+            .command
+            .as_deref()
+            .is_some_and(|c| c.contains("listening")),
+        "{stopped:?}"
+    );
+    assert_eq!(data(&stopped).exit, None, "a stopped job has no exit code");
+    assert!(
+        data(&stopped).notes.iter().any(|n| n.contains("setsid")),
+        "what `stop` cannot reach is said: {:?}",
+        data(&stopped).notes
+    );
     assert!(gone(child).await, "the grandchild outlived `stop`");
     assert!(env.board().running().is_none());
     // Nothing is left to stop or to wait for.
@@ -302,7 +351,9 @@ async fn a_session_that_ends_kills_its_job() {
 async fn a_job_that_ends_later_does_not_move_the_working_directory() {
     let env = Env::new(300, 150, 20_000);
     std::fs::create_dir(env.path("sub")).unwrap();
-    let started = env.bash("cd sub; echo moved; sleep 1; echo done").await;
+    let started = env
+        .bash(&format!("cd sub; echo moved; {}", until("../go", "done")))
+        .await;
     assert_eq!(data(&started).job, Some(1), "{started:?}");
     // While the job runs, another command sees the folder the shell was in
     // before it, and after it ends the folder is still that one.
@@ -315,6 +366,7 @@ async fn a_job_that_ends_later_does_not_move_the_working_directory() {
         .to_string_lossy()
         .into_owned();
     assert_eq!(data(&before).output.trim(), root);
+    env.go("go");
     let ended = wait_to_the_end(&env).await;
     assert_eq!(data(&ended).exit, Some(0), "{ended:?}");
     let after = env.bash("basename \"$(pwd)\"").await;
@@ -323,8 +375,7 @@ async fn a_job_that_ends_later_does_not_move_the_working_directory() {
 
 #[tokio::test]
 async fn a_second_command_past_its_budget_stays_in_the_foreground_and_names_the_job() {
-    // The hard limit is short here: the second command is killed at it.
-    let env = Env::new(300, 150, 1_500);
+    let env = Env::new(300, 150, 20_000);
     let first = env.bash("echo one; sleep 30").await;
     assert_eq!(data(&first).job, Some(1), "{first:?}");
     // Past the soft limit, with a job running: it stays foreground, and ends.
@@ -340,16 +391,49 @@ async fn a_second_command_past_its_budget_stays_in_the_foreground_and_names_the_
         "{:?}",
         data(&second).notes
     );
-    // A background one that does not end is killed at the hard limit, with
-    // what it wrote, and the error names the job.
-    let third = env.background("echo partial; sleep 30").await;
-    assert_eq!(third.code, ToolCode::Error, "{third:?}");
-    assert_eq!(third.summary, "killed at the 1s limit");
-    assert!(data(&third).output.contains("partial"));
-    let error = third.error.as_deref().unwrap();
+    assert_eq!(env.board().running().expect("job 1 still runs").id, 1);
+    env.stop().await;
+}
+
+#[tokio::test]
+async fn a_command_that_cannot_become_a_job_is_killed_at_the_hard_limit_with_its_output() {
+    // The hard limit is short here: the second command is killed at it.
+    let env = Env::new(300, 150, 3_000);
+    let first = env.bash("echo one; sleep 30").await;
+    assert_eq!(data(&first).job, Some(1), "{first:?}");
+    let second = env.bash("echo partial; sleep 30").await;
+    assert_eq!(second.code, ToolCode::Error, "{second:?}");
+    assert_eq!(second.summary, "killed at the 3s limit");
+    assert!(data(&second).output.contains("partial"));
+    let error = second.error.as_deref().unwrap();
     assert!(
         error.contains("Job 1") && error.contains("`stop`"),
         "{error}"
+    );
+    assert_eq!(env.board().running().expect("job 1 still runs").id, 1);
+    env.stop().await;
+}
+
+#[tokio::test]
+async fn a_second_background_command_is_refused_at_once_naming_the_job() {
+    let env = Env::new(300, 150, 20_000);
+    let first = env.background("echo one; sleep 30").await;
+    assert_eq!(data(&first).job, Some(1), "{first:?}");
+    let began = Instant::now();
+    let second = env.background("echo second > second.txt; sleep 30").await;
+    assert!(
+        began.elapsed() < Duration::from_secs(1),
+        "refused, not waited for"
+    );
+    assert_eq!(second.code, ToolCode::Error, "{second:?}");
+    let error = second.error.as_deref().expect("an error");
+    assert!(
+        error.contains("Job 1") && error.contains("`wait`") && error.contains("`stop`"),
+        "{error}"
+    );
+    assert!(
+        !env.path("second.txt").exists(),
+        "it was not started, not even for a moment"
     );
     assert_eq!(env.board().running().expect("job 1 still runs").id, 1);
     env.stop().await;
@@ -432,6 +516,50 @@ async fn an_ampersand_that_holds_the_pipes_is_a_job_not_a_hang() {
 }
 
 #[tokio::test]
+async fn a_helper_a_program_starts_for_itself_is_not_adopted() {
+    // `sh -c '… &'` is what a build tool does when it starts its daemon: the
+    // shell of the call exits and leaves a process in its group, and the line
+    // never sent anything to the background itself.
+    let env = Env::new(20_000, 5_000, 60_000);
+    let began = Instant::now();
+    let out = env
+        .bash("sh -c 'sleep 300 > /dev/null 2>&1 & echo $! > helper.pid'; echo built")
+        .await;
+    assert!(
+        began.elapsed() < Duration::from_secs(10),
+        "it returns at once"
+    );
+    assert_eq!(out.code, ToolCode::Ok, "{out:?}");
+    assert_eq!(data(&out).exit, Some(0));
+    assert!(data(&out).output.contains("built"));
+    assert_eq!(data(&out).job, None, "no `&` in the line: no job");
+    assert!(
+        data(&out)
+            .notes
+            .iter()
+            .any(|n| n.contains("nothing tracks")),
+        "{:?}",
+        data(&out).notes
+    );
+    assert!(env.board().running().is_none());
+    // A helper that holds the pipes is let go the same way, at once.
+    let held = env
+        .bash("sh -c 'sleep 300 & echo $! > held.pid'; echo built-too")
+        .await;
+    assert_eq!(data(&held).job, None, "{held:?}");
+    assert!(data(&held).output.contains("built-too"));
+    assert!(env.board().running().is_none());
+    for name in ["helper.pid", "held.pid"] {
+        let pid = env.pid(name).await;
+        assert!(runs(pid), "what it started is left running");
+        let _ = std::process::Command::new("kill")
+            .arg(pid.to_string())
+            .status();
+        assert!(gone(pid).await);
+    }
+}
+
+#[tokio::test]
 async fn a_second_process_left_behind_is_said_to_be_untracked() {
     let env = Env::new(300, 150, 20_000);
     let first = env.bash("echo srv; sleep 300").await;
@@ -493,14 +621,52 @@ async fn wait_and_stop_with_no_job_say_so() {
 #[tokio::test]
 async fn a_job_that_ended_before_wait_gives_its_result_once() {
     let env = Env::new(300, 150, 20_000);
-    let started = env.bash("sleep 1; echo late").await;
+    let started = env.bash(&until("go", "late")).await;
     assert_eq!(data(&started).job, Some(1), "{started:?}");
-    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    env.go("go");
     // It ended with no `wait` in flight: the board has it as news.
-    assert_eq!(env.board().ended(), 1);
+    env.jobs_ended(1).await;
     let result = env.wait().await;
     assert!(data(&result).output.contains("late"), "{result:?}");
     assert_eq!(data(&result).exit, Some(0));
+    assert_eq!(env.wait().await.summary, "no job is running");
+}
+
+#[tokio::test]
+async fn wait_gives_the_result_of_the_job_it_waited_on_not_an_older_one() {
+    let env = Env::new(1_000, 150, 20_000);
+    let first = env.bash(&until("go1", "first-result")).await;
+    assert_eq!(data(&first).job, Some(1), "{first:?}");
+    // The first ends while nobody waits, and the next request tells so.
+    env.go("go1");
+    env.jobs_ended(1).await;
+    let news = env.board().take_news();
+    assert_eq!(news.len(), 1);
+    assert_eq!(news[0].id, 1);
+    // A second job, and a `wait` on it.
+    let second = env.bash(&until("go2", "second-result")).await;
+    assert_eq!(data(&second).job, Some(2), "{second:?}");
+    let trigger = env.path("go2");
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        std::fs::write(trigger, "").unwrap();
+    });
+    let waited = env.wait().await;
+    assert!(
+        waited.summary.starts_with("job 2 ended"),
+        "the job waited on: {}",
+        waited.summary
+    );
+    assert!(data(&waited).output.contains("second-result"), "{waited:?}");
+    assert!(!data(&waited).output.contains("first-result"));
+    // The first job's result was not taken by that wait.
+    let again = env.wait().await;
+    assert!(
+        again.summary.starts_with("job 1 ended"),
+        "{}",
+        again.summary
+    );
+    assert!(data(&again).output.contains("first-result"), "{again:?}");
     assert_eq!(env.wait().await.summary, "no job is running");
 }
 

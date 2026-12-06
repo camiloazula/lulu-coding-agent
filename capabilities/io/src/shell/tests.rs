@@ -104,6 +104,10 @@ async fn a_command_killed_at_its_limit_keeps_what_it_wrote() {
     assert_eq!(value["summary"], "killed at the 1s limit");
     assert_eq!(value["data"]["output"].as_str().unwrap().trim(), "partial");
     assert!(value["data"].get("job").is_none(), "it is never a job");
+    // The user's shell has no `background` to be told of.
+    let error = value["error"].as_str().expect("an error");
+    assert!(!error.contains("background"), "{error}");
+    assert!(!error.contains("`wait`"), "{error}");
     // Not refused when it is sent again: there is no timeout to raise.
     let again = session
         .io

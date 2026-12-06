@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::{watch, Notify};
 
-use crate::process::{group_alive, kill_process_group, MAX_STREAM_BYTES};
+use crate::process::{kill_process_group, GroupWatch, MAX_STREAM_BYTES};
 use crate::SessionState;
 
 /// The line the wrapper around a command prints last but one: where the shell
@@ -40,8 +40,12 @@ const BOARD: &str = "board";
 /// the run counts what is left of them as held by someone else.
 const PIPE_GRACE: Duration = Duration::from_millis(400);
 
-/// How often a run whose shell has exited looks at what it left running.
+/// How often a run whose shell has exited looks at what it left running, for
+/// the first [`FAST_POLL_FOR`] of it, and how often after that: a server
+/// left running for an hour is looked at once a second, not ten times.
 const GROUP_POLL: Duration = Duration::from_millis(100);
+const SLOW_POLL: Duration = Duration::from_secs(1);
+const FAST_POLL_FOR: Duration = Duration::from_secs(5);
 
 /// How long a stopped run is given to be seen as over.
 const STOP_GRACE: Duration = Duration::from_secs(2);
@@ -156,6 +160,9 @@ struct Shared {
     phase: watch::Sender<Phase>,
     kill: Notify,
     killed: AtomicBool,
+    /// [`Run::release`]: the process is let go, and nothing watches it.
+    released: AtomicBool,
+    release: Notify,
     sink: Mutex<Option<Box<dyn Sink>>>,
     group: Option<i32>,
 }
@@ -191,7 +198,12 @@ impl Shared {
         }
     }
 
+    /// Kill the process group. A run that is over kills nothing: its group
+    /// id may be another process's by now.
     fn kill(&self) {
+        if matches!(*self.phase.borrow(), Phase::Done { .. }) {
+            return;
+        }
         self.killed.store(true, Ordering::Relaxed);
         if let Some(group) = self.group {
             kill_process_group(group);
@@ -204,14 +216,13 @@ struct Inner {
     shared: Arc<Shared>,
     phase: watch::Receiver<Phase>,
     started: Instant,
-    /// Whether dropping the last handle kills the process group.
-    armed: AtomicBool,
 }
 
 impl Drop for Inner {
+    /// Dropping the last handle kills the process group, unless the run was
+    /// let go ([`Run::release`]) or is over.
     fn drop(&mut self) {
-        if self.armed.load(Ordering::Relaxed) && !matches!(*self.phase.borrow(), Phase::Done { .. })
-        {
+        if !self.shared.released.load(Ordering::Relaxed) {
             self.shared.kill();
         }
     }
@@ -246,6 +257,8 @@ impl Run {
             phase: phase_tx,
             kill: Notify::new(),
             killed: AtomicBool::new(false),
+            released: AtomicBool::new(false),
+            release: Notify::new(),
             sink: Mutex::new(sink),
             group,
         });
@@ -256,7 +269,6 @@ impl Run {
             shared,
             phase: phase_rx,
             started: Instant::now(),
-            armed: AtomicBool::new(true),
         }))
     }
 
@@ -314,9 +326,12 @@ impl Run {
         self.finished(STOP_GRACE).await
     }
 
-    /// Let the process run on when the last handle is dropped.
+    /// Let the process run on when the last handle is dropped. Nothing
+    /// watches it from here on: the run stops looking at its group, and what
+    /// is shown of its output ends.
     pub fn release(&self) {
-        self.0.armed.store(false, Ordering::Relaxed);
+        self.0.shared.released.store(true, Ordering::Relaxed);
+        self.0.shared.release.notify_one();
     }
 
     /// Stop showing the output to the call that was attached: what is held
@@ -408,23 +423,45 @@ async fn drive(
     // What the shell wrote last is still in the pipes: they are given a
     // moment to drain, and one something else holds open is not waited for.
     let mut drained = tokio::time::timeout(PIPE_GRACE, &mut readers).await.is_ok();
-    let alive = |shared: &Shared| shared.group.is_some_and(group_alive);
-    if alive(&shared) {
+    let mut watch = shared.group.map(GroupWatch::new);
+    let alive = |watch: &mut Option<GroupWatch>| watch.as_mut().is_some_and(GroupWatch::alive);
+    if alive(&mut watch) {
         let _ = shared.phase.send(Phase::Left {
             code,
             pipes_open: !drained,
         });
+        let began = Instant::now();
         loop {
+            if shared.released.load(Ordering::Relaxed) {
+                // Nothing is told of it any more: the run ends here, and
+                // what it left runs on, untracked. A pipe it still holds goes
+                // on being read (and kept, within the capture's bounds) until
+                // it closes: a process that writes to a pipe nobody reads dies
+                // of it.
+                shared.finish_sink();
+                return;
+            }
             drained = drained || readers.is_finished();
-            if drained && !alive(&shared) {
+            let running = alive(&mut watch);
+            if drained && !running {
                 break;
             }
-            if !drained && !alive(&shared) {
+            if !drained && !running {
                 // Nothing runs in the group, and a pipe is still held.
                 drained = tokio::time::timeout(PIPE_GRACE, &mut readers).await.is_ok();
                 break;
             }
-            tokio::time::sleep(GROUP_POLL).await;
+            // A kill is looked at closely; a long-lived server is not.
+            let poll = if shared.killed.load(Ordering::Relaxed) || began.elapsed() < FAST_POLL_FOR {
+                GROUP_POLL
+            } else {
+                SLOW_POLL
+            };
+            tokio::select! {
+                () = tokio::time::sleep(poll) => {}
+                () = shared.kill.notified() => {}
+                () = shared.release.notified() => {}
+            }
         }
     }
     if !drained {
@@ -493,7 +530,6 @@ pub struct Finished {
     /// The model has called `wait` on it.
     pub waited: bool,
     run: Run,
-    cursor: Cursor,
     /// Its result has been given to the model, whole.
     taken: bool,
     /// The next request has said that it ended.
@@ -501,12 +537,6 @@ pub struct Finished {
 }
 
 impl Finished {
-    /// What the job wrote since the model last saw its output.
-    #[must_use]
-    pub fn output_unseen(&self) -> Output {
-        self.run.output_since(&mut self.cursor.clone())
-    }
-
     /// Everything the job kept.
     #[must_use]
     pub fn output(&self) -> Output {
@@ -592,7 +622,6 @@ impl JobBoard {
                 stopped,
                 waited: job.info.waited,
                 run: job.run,
-                cursor: job.cursor,
                 taken: false,
                 told: false,
             });
@@ -698,6 +727,22 @@ impl JobBoard {
         Some(job.clone())
     }
 
+    /// The result of job `id`, which ended and whose result the model has not
+    /// been given, and the result is now given. `None` when that job has not
+    /// ended, or its result was given. No other job's result is touched.
+    #[must_use]
+    pub fn take_result_of(&self, id: u32) -> Option<Finished> {
+        let mut state = self.lock();
+        Self::retire(&mut state);
+        let job = state
+            .finished
+            .iter_mut()
+            .find(|job| job.id == id && !job.taken)?;
+        job.taken = true;
+        job.told = true;
+        Some(job.clone())
+    }
+
     /// The ended jobs the next request has not said so of, and said now. A
     /// job whose result the model took with `wait` is not one.
     #[must_use]
@@ -758,9 +803,12 @@ impl JobBoard {
         Some(job.clone())
     }
 
-    /// Kill the running job without waiting, for a session that is ending.
+    /// Kill the running job without waiting, for a session that is ending. A
+    /// job that is over is retired first, and nothing is signalled for it.
     pub fn kill_now(&self) {
-        if let Some(job) = &self.lock().job {
+        let mut state = self.lock();
+        Self::retire(&mut state);
+        if let Some(job) = &state.job {
             job.run.0.shared.kill();
         }
     }
@@ -769,7 +817,7 @@ impl JobBoard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::process::{own_process_group, process_group_id};
+    use crate::process::{group_alive, own_process_group, process_group_id};
 
     /// `script` run by `sh`, as a run.
     fn start(script: &str) -> Run {
@@ -965,6 +1013,97 @@ mod tests {
         assert!(board.take_result().is_some(), "`wait` still has the result");
         assert!(board.take_result().is_none());
         assert_eq!(board.ended(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_result_is_taken_by_the_job_it_belongs_to() {
+        let board = JobBoard::default();
+        let first = start("echo first");
+        board
+            .register(&first, "echo first", JobOrigin::SoftLimit)
+            .expect("the first job");
+        first.finished(Duration::from_secs(20)).await;
+        // It ended unwaited: the next job takes the slot, and the first's
+        // result is still there.
+        let second = start("echo second");
+        let info = board
+            .register(&second, "echo second", JobOrigin::Explicit)
+            .expect("the slot is free once the first is over");
+        assert_eq!(info.id, 2);
+        second.finished(Duration::from_secs(20)).await;
+        assert!(board.take_result_of(3).is_none(), "no such job");
+        let ended = board.take_result_of(2).expect("the second's own result");
+        assert_eq!(ended.id, 2);
+        assert!(board.take_result_of(2).is_none(), "given once");
+        // The first's is not lost to the second's wait.
+        assert_eq!(board.take_result_of(1).expect("the first's").id, 1);
+        assert!(board.take_result().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_run_that_is_over_is_not_killed_again() {
+        let run = start("true");
+        run.finished(Duration::from_secs(20)).await;
+        run.0.shared.kill();
+        assert!(
+            !run.0.shared.killed.load(Ordering::Relaxed),
+            "its group id may be another process's now"
+        );
+        let board = JobBoard::default();
+        board
+            .register(&run, "true", JobOrigin::Explicit)
+            .expect("a job");
+        board.kill_now();
+        assert_eq!(board.ended(), 1, "retired, not signalled");
+        assert!(!run.0.shared.killed.load(Ordering::Relaxed));
+    }
+
+    /// A sink that says when it was finished.
+    struct Finishing(Arc<AtomicBool>);
+
+    impl Sink for Finishing {
+        fn bytes(&mut self, _: Stream, _: &[u8]) {}
+        fn finish(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_released_run_stops_watching_its_group_and_finishes_its_sink() {
+        let finished = Arc::new(AtomicBool::new(false));
+        let mut command = tokio::process::Command::new("sh");
+        command
+            .arg("-c")
+            .arg("sleep 30 > /dev/null 2>&1 &")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+        own_process_group(&mut command);
+        let child = command.spawn().expect("sh starts");
+        let group = process_group_id(&child).expect("a group");
+        let run = Run::spawn(
+            child,
+            Some(group),
+            Some(Box::new(Finishing(finished.clone()))),
+        );
+        let phase = run.settled(Duration::from_secs(20)).await;
+        assert!(matches!(phase, Phase::Left { .. }), "{phase:?}");
+        assert!(!finished.load(Ordering::Relaxed), "still attached");
+        run.release();
+        for _ in 0..100 {
+            if finished.load(Ordering::Relaxed) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(finished.load(Ordering::Relaxed), "the released run let go");
+        assert!(
+            matches!(run.phase(), Phase::Left { .. }),
+            "it is not followed to its end"
+        );
+        assert!(group_alive(group), "what it left runs on");
+        kill_process_group(group);
     }
 
     #[test]

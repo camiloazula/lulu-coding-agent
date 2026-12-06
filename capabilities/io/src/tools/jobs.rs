@@ -11,7 +11,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use capabilities_core::jobs::{Finished, JobBoard, JobInfo, Output, Phase, Run};
+use capabilities_core::jobs::{Finished, JobBoard, JobInfo, Output, Phase};
 use capabilities_core::{CapabilityContext, MAX_SUMMARY_BYTES};
 
 use crate::response::{BashData, ToolResponse};
@@ -78,11 +78,7 @@ fn still_running(
 
 /// A command sent again while its own job runs: the job's status, and it was
 /// not started a second time.
-pub(crate) fn status_again(
-    ctx: &CapabilityContext,
-    job: &JobInfo,
-    _run: &Run,
-) -> ToolResponse<BashData> {
+pub(crate) fn status_again(ctx: &CapabilityContext, job: &JobInfo) -> ToolResponse<BashData> {
     let board = JobBoard::of(&ctx.session_state);
     let output = board.take_unseen_output();
     still_running(
@@ -112,8 +108,12 @@ fn finished(inner: &Arc<Inner>, ctx: &CapabilityContext, job: &Finished) -> Tool
             stderr,
         };
         let mut data = bash::partial_data(&partial);
-        data.notes
-            .push("Stopped: it and everything it started were killed.".to_string());
+        data.command = Some(job.command.clone());
+        data.notes.push(
+            "Stopped: the job and the processes in its group were killed. One that started a \
+             group of its own (`setsid`, GNU `timeout`) may still run."
+                .to_string(),
+        );
         return ToolResponse::ok(format!("stopped job {} after {secs}s", job.id), data);
     }
     let exit_code = job.code.unwrap_or(-1);
@@ -151,6 +151,9 @@ fn finished(inner: &Arc<Inner>, ctx: &CapabilityContext, job: &Finished) -> Tool
         None,
         &inner.workspace,
     );
+    if let Some(data) = response.data.as_mut() {
+        data.command = Some(job.command.clone());
+    }
     response.summary = fit(format!(
         "job {} ended after {secs}s, {}",
         job.id, response.summary
@@ -171,14 +174,16 @@ pub(crate) async fn run_wait(
     if let Some((job, run)) = board.current() {
         board.note_waited();
         let began = std::time::Instant::now();
+        // The result of the job waited on, not the oldest one nobody has been
+        // given: another job that ended unwaited keeps its own.
         if matches!(run.finished(cap).await, Phase::Done { .. }) {
-            if let Some(ended) = board.take_result() {
+            if let Some(ended) = board.take_result_of(job.id) {
                 return finished(inner, ctx, &ended);
             }
         }
         let output = board.take_unseen_output();
         let job = board.running().unwrap_or(job);
-        return still_running(
+        let mut response = still_running(
             &job,
             &output,
             Some(began.elapsed()),
@@ -188,6 +193,10 @@ pub(crate) async fn run_wait(
                 cap.as_secs().max(1)
             ),
         );
+        if let Some(data) = response.data.as_mut() {
+            data.command = Some(job.command);
+        }
+        return response;
     }
     match board.take_result() {
         Some(ended) => finished(inner, ctx, &ended),
@@ -203,13 +212,18 @@ pub(crate) async fn run_stop(
 ) -> ToolResponse<BashData> {
     let board = JobBoard::of(&ctx.session_state);
     if board.running().is_some() {
-        return match board.stop().await {
-            Some(ended) => finished(inner, ctx, &ended),
-            None => ToolResponse::error(
-                "the job did not stop",
-                "The job is still running after the kill. `wait` for it.",
-            ),
-        };
+        match board.stop().await {
+            Some(ended) => return finished(inner, ctx, &ended),
+            // It ended on its own as it was stopped: its result is the one
+            // to give. Only a job still running after the kill is a failure.
+            None if board.running().is_some() => {
+                return ToolResponse::error(
+                    "the job did not stop",
+                    "The job is still running after the kill. `wait` for it.",
+                );
+            }
+            None => {}
+        }
     }
     match board.take_result() {
         Some(ended) => finished(inner, ctx, &ended),
