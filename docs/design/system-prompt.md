@@ -14,7 +14,14 @@
   directory and its git branch, then, when the working directory is in a linked
   git worktree whose main checkout can be named (the common git directory is
   a folder named `.git` that is neither bare nor has its working tree
-  elsewhere), a `Git worktree of` line naming that checkout, then, for a
+  elsewhere), a `Git worktree of` line naming that checkout, then, when the
+  working directory holds other checkouts of its repository below it (linked
+  worktrees, which every tool leaves out of a search), an `Other checkouts
+  inside it` line with the first three by the path the file tools take and how
+  many more (`a, b, c and N more (git worktrees of the same repository, each a
+  copy of these files)`), looked for once at a turn's first request and fixed
+  for the turn like the skills index (`TurnFrozen`, thawed in `after_turn`), so
+  the start of a request does not move inside a turn, then, for a
   project with more than one
   source ([projects](projects.md)), one `Other source folder` line per other
   source with its branch when it has one. The block names no project: the

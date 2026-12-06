@@ -385,6 +385,14 @@ A search that finds nothing keeps the scope it ran under in
 `zero_result_scope`; its `globs` and `exclude` are left out when empty, which
 they always are, since the tool passes no glob.
 
+A search that finds nothing under a folder that holds other checkouts of the
+repository (linked git worktrees, which no search enters) also says so, in
+`worktrees_not_searched` of `text_search` and `ast_search`, and of the zero
+reason of `repo_map`: how many, the first three by the path the file tools take,
+and that `path` set to one searches it. It is computed only for a zero and left
+out of any other result, and no tool has an argument for it; a call rooted in a
+worktree is how one is asked for ([weak-model guards](weak-model-guards.md#other-checkouts-of-the-repository-are-left-out)).
+
 `next` is the capped result's remedy, so the summary of a capped `repo_map`
 keeps to the facts (the counts, how many directories or files are listed, a
 pattern that stopped at its limit). The one map with no `next` is a map folded
@@ -696,6 +704,18 @@ value is not checked against that schema, so a backend answer of any shape
 reaches the model unchanged. The golden snapshot for those tools records the
 io backend's envelope (the `ToolResponse` of the io types), not `RawEnvelope`'s
 schema.
+
+## A `bash` call that went through other checkouts
+
+A `find`, `grep -r`, `ls -R`, `tree` or `du` over a folder that holds other
+checkouts of the repository (linked git worktrees) counts their copies of the
+files, which the in-process tools never do. Its `data` then has
+`nested_worktrees`, right after `exit`: a note of at most 500 bytes naming the
+folder searched, the checkouts it went into (three, and how many more), what
+that does to the output and how to leave them out. It is absent from every
+result that did not go through them, and said each time one does, since each
+count is made afresh. The rules for when it is left out, and the pins, are in
+[weak-model guards](weak-model-guards.md#other-checkouts-of-the-repository-are-left-out).
 
 ## A `bash` call the sandbox refused
 
