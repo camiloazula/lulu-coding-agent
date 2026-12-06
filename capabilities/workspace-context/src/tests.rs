@@ -24,12 +24,26 @@ const TRUNCATED: &str = "… (truncated)";
 async fn rendered_block(root: &Path, profile: config::Profile, window: usize) -> String {
     let dirs = [root.to_path_buf()];
     let project = discover_project_context(&dirs, profile, None);
-    render_context(&dirs, &project, WindowPlan::new(window).guide_bytes, "").await
+    render_context(
+        &dirs,
+        &project,
+        WindowPlan::new(window).guide_bytes,
+        "",
+        None,
+    )
+    .await
 }
 
 #[tokio::test]
 async fn context_block_has_date_header() {
-    let block = render_context(&[], &ProjectContext::default(), unknown_window_bytes(), "").await;
+    let block = render_context(
+        &[],
+        &ProjectContext::default(),
+        unknown_window_bytes(),
+        "",
+        None,
+    )
+    .await;
     assert!(block.starts_with("# Workspace context"));
     assert!(block.contains("- Today's date: "));
     // The date is YYYY-MM-DD (10 chars after the label).
@@ -40,7 +54,14 @@ async fn context_block_has_date_header() {
 
 #[tokio::test]
 async fn context_block_does_not_contain_static_project_summary() {
-    let block = render_context(&[], &ProjectContext::default(), unknown_window_bytes(), "").await;
+    let block = render_context(
+        &[],
+        &ProjectContext::default(),
+        unknown_window_bytes(),
+        "",
+        None,
+    )
+    .await;
     assert!(
         !block.contains("- Project:"),
         "system prompt should not inject static project summary: {block}"
@@ -80,6 +101,7 @@ async fn configure_refreshes_project_guide_for_new_workspace() {
         &first_project,
         unknown_window_bytes(),
         "",
+        None,
     )
     .await;
     assert!(first.contains("- Project guide: `AGENTS.md`"), "{first}");
@@ -95,6 +117,7 @@ async fn configure_refreshes_project_guide_for_new_workspace() {
         &second_project,
         unknown_window_bytes(),
         "",
+        None,
     )
     .await;
     assert!(
@@ -233,7 +256,7 @@ async fn project_instructions_are_framed_as_workspace_content() {
         instructions: Some(guide.clone()),
         ..ProjectContext::default()
     };
-    let block = render_context(&[], &project, unknown_window_bytes(), "").await;
+    let block = render_context(&[], &project, unknown_window_bytes(), "", None).await;
 
     let framed = frame_guide(&guide);
     assert!(block.contains(&framed), "{block}");
@@ -255,7 +278,7 @@ async fn project_instructions_are_framed_as_workspace_content() {
         }),
         ..ProjectContext::default()
     };
-    let block = render_context(&[], &long, SMALL_CAP, "").await;
+    let block = render_context(&[], &long, SMALL_CAP, "", None).await;
     assert!(
         block.contains("… (truncated)\n--- end AGENTS.md ["),
         "{block}"
@@ -333,7 +356,7 @@ async fn the_instructions_cap_scales_with_the_model_window() {
     };
 
     // An 8k-token window: the instructions are cut.
-    let small = render_context(&[], &project, WindowPlan::new(8_000).guide_bytes, "").await;
+    let small = render_context(&[], &project, WindowPlan::new(8_000).guide_bytes, "", None).await;
     assert!(
         small.contains("… (truncated)\n--- end .lulu/config.yaml ["),
         "{small}"
@@ -342,7 +365,8 @@ async fn the_instructions_cap_scales_with_the_model_window() {
 
     // A 200k-token window and an unknown one have room for all of it.
     for window in [200_000, 0] {
-        let large = render_context(&[], &project, WindowPlan::new(window).guide_bytes, "").await;
+        let large =
+            render_context(&[], &project, WindowPlan::new(window).guide_bytes, "", None).await;
         assert!(!large.contains(TRUNCATED), "window {window}");
         assert!(large.contains(body.trim()), "window {window}");
     }
@@ -747,6 +771,7 @@ async fn the_requests_block_names_a_worktrees_branch() {
         &ProjectContext::default(),
         unknown_window_bytes(),
         "",
+        None,
     )
     .await;
     assert!(block.contains("- Git branch: feat/sidebar"), "{block}");
@@ -759,6 +784,7 @@ async fn block_of(dir: &Path) -> String {
         &ProjectContext::default(),
         unknown_window_bytes(),
         "",
+        None,
     )
     .await
 }
@@ -1020,6 +1046,7 @@ async fn the_other_source_folders_are_not_named_as_worktrees() {
         &ProjectContext::default(),
         unknown_window_bytes(),
         "",
+        None,
     )
     .await;
     assert!(!block.contains("Git worktree of"), "{block}");
@@ -1045,6 +1072,7 @@ async fn the_other_sources_are_named_each_with_its_branch() {
         &ProjectContext::default(),
         unknown_window_bytes(),
         "",
+        None,
     )
     .await;
     let lines: Vec<&str> = block.lines().collect();
@@ -1072,6 +1100,7 @@ async fn the_other_sources_are_named_each_with_its_branch() {
         &ProjectContext::default(),
         unknown_window_bytes(),
         "",
+        None,
     )
     .await;
     assert!(!one.contains("Other source folder"), "{one}");
@@ -1099,6 +1128,7 @@ async fn the_folders_and_branches_are_one_line_of_plain_text_each() {
         &ProjectContext::default(),
         unknown_window_bytes(),
         "",
+        None,
     )
     .await;
     assert!(!block.contains("\n- Project guide"), "{block}");
@@ -1524,6 +1554,7 @@ mod off_profile {
             &project,
             unknown_window_bytes(),
             "",
+            None,
         )
         .await;
         assert!(block.contains("house-rule-marker"), "{block}");
@@ -1538,4 +1569,161 @@ mod off_profile {
             .await;
         assert!(matches!(gate, ToolGate::Deny { .. }), "{gate:?}");
     }
+}
+
+/// A repository at `root` with a linked worktree at each of `folders` below it,
+/// as `git worktree add` lays each out. Returns the canonical root.
+fn repo_with_checkouts(root: &Path, folders: &[&str]) -> PathBuf {
+    let root = root.canonicalize().unwrap();
+    std::fs::create_dir_all(root.join(".git/worktrees")).unwrap();
+    std::fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    for folder in folders {
+        add_checkout(&root, folder);
+    }
+    root
+}
+
+fn add_checkout(root: &Path, folder: &str) {
+    let dir = root.join(folder);
+    let admin = root.join(".git/worktrees").join(folder.replace('/', "-"));
+    std::fs::create_dir_all(&admin).unwrap();
+    std::fs::write(admin.join("commondir"), "../..\n").unwrap();
+    std::fs::write(
+        admin.join("gitdir"),
+        format!("{}\n", dir.join(".git").display()),
+    )
+    .unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
+}
+
+/// The working directory holds other checkouts of its repository (the folders
+/// a session's tools leave out of every search): the block names where, as the
+/// file tools take the paths, three at most.
+#[tokio::test]
+async fn the_block_names_the_checkouts_inside_the_working_directory() {
+    use crate::context::other_checkouts_line;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = repo_with_checkouts(
+        dir.path(),
+        &[
+            ".claude/worktrees/a",
+            ".claude/worktrees/b",
+            ".claude/worktrees/c",
+            ".claude/worktrees/d",
+            ".claude/worktrees/e",
+        ],
+    );
+    let line = other_checkouts_line(&[root.clone()]).await.unwrap();
+    assert_eq!(
+        line,
+        "- Other checkouts inside it: .claude/worktrees/a, .claude/worktrees/b, \
+         .claude/worktrees/c and 2 more (git worktrees of the same repository, each a copy of \
+         these files)"
+    );
+    let project = ProjectContext::default();
+    let block = render_context(
+        &[root.clone()],
+        &project,
+        unknown_window_bytes(),
+        "",
+        Some(&line),
+    )
+    .await;
+    let lines: Vec<&str> = block.lines().collect();
+    let at = lines.iter().position(|l| *l == line).expect(&block);
+    assert!(
+        lines[at - 1].starts_with("- Working directory")
+            || lines[at - 1].starts_with("- Git branch"),
+        "{block}"
+    );
+    // Without it, or when there is none to name, the block says nothing of them.
+    let bare = render_context(&[root.clone()], &project, unknown_window_bytes(), "", None).await;
+    assert!(!bare.contains("Other checkouts"), "{bare}");
+    let empty = render_context(
+        &[root.clone()],
+        &project,
+        unknown_window_bytes(),
+        "",
+        Some(""),
+    )
+    .await;
+    assert_eq!(bare, empty);
+}
+
+#[tokio::test]
+async fn a_working_directory_with_no_checkouts_inside_gets_no_line() {
+    use crate::context::other_checkouts_line;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = repo_with_checkouts(dir.path(), &[]);
+    assert_eq!(other_checkouts_line(&[root.clone()]).await, None);
+    assert_eq!(other_checkouts_line(&[]).await, None);
+    // A session in one of them names the ones below it, not the one it is in.
+    let dir = tempfile::tempdir().unwrap();
+    let root = repo_with_checkouts(dir.path(), &["w/one", "w/one/two"]);
+    assert_eq!(other_checkouts_line(&[root.join("w/one/two")]).await, None);
+    let line = other_checkouts_line(&[root.join("w/one")]).await.unwrap();
+    assert!(
+        line.starts_with("- Other checkouts inside it: two ("),
+        "{line}"
+    );
+    // Names too long for the line are counted, never cut.
+    let long = "n".repeat(150);
+    let dir = tempfile::tempdir().unwrap();
+    let root = repo_with_checkouts(
+        dir.path(),
+        &[
+            &format!("{long}/a"),
+            &format!("{long}/b"),
+            &format!("{long}/c"),
+        ],
+    );
+    let line = other_checkouts_line(&[root]).await.unwrap();
+    assert!(line.len() <= 400, "{}: {line}", line.len());
+    assert!(
+        line.contains(&format!("{long}/a"))
+            || line.starts_with("- Other checkouts inside it: 3 folders ("),
+        "{line}"
+    );
+}
+
+/// The line is looked for once a turn: a checkout made while the turn runs is
+/// named from the next one, so the start of the request does not move inside it.
+#[tokio::test]
+async fn the_line_of_checkouts_does_not_change_within_a_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = repo_with_checkouts(dir.path(), &["copies/one"]);
+    let cap = WorkspaceContextCapability::default();
+    cap.bind_resources(
+        &capabilities_core::CapabilityResources::new(None).with_workspace_dirs(vec![root.clone()]),
+    );
+    let mut ctx = CapabilityContext::detached();
+    ctx.run_id = std::sync::Arc::from("turn-1");
+
+    let first = injected_block(&cap, &ctx).await;
+    assert!(
+        first.contains("- Other checkouts inside it: copies/one ("),
+        "{first}"
+    );
+    add_checkout(&root, "copies/two");
+    assert_eq!(
+        first,
+        injected_block(&cap, &ctx).await,
+        "the same request start"
+    );
+
+    cap.after_turn(&ctx).await;
+    ctx.run_id = std::sync::Arc::from("turn-2");
+    let next = injected_block(&cap, &ctx).await;
+    assert!(
+        next.contains("- Other checkouts inside it: copies/one, copies/two ("),
+        "{next}"
+    );
+    // A turn that ends with none left says nothing of them.
+    std::fs::remove_dir_all(root.join(".git/worktrees")).unwrap();
+    cap.after_turn(&ctx).await;
+    ctx.run_id = std::sync::Arc::from("turn-3");
+    assert!(!injected_block(&cap, &ctx).await.contains("Other checkouts"));
 }

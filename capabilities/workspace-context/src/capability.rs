@@ -2,13 +2,21 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use capabilities_core::budget::WindowPlan;
-use capabilities_core::{Capability, CapabilityContext, Instruction, RequestEdit, ToolGate};
+use capabilities_core::{
+    Capability, CapabilityContext, Instruction, RequestEdit, ToolGate, TurnFrozen,
+};
 use config::Profile;
 use serde_json::Value;
 
-use crate::context::{discover_project_context, render_context};
+use crate::context::{discover_project_context, other_checkouts_line, render_context};
 use crate::guard;
 use crate::state::WorkspaceContextState;
+
+/// The owner of the capability's slots in a session's state, and the slot of
+/// the line naming the other checkouts in the working directory, which is
+/// fixed for a turn ([`TurnFrozen`]).
+const STATE_OWNER: &str = "workspace-context";
+const CHECKOUTS_KEY: &str = "other-checkouts";
 
 /// The workspace-context capability.
 #[derive(Clone, Default)]
@@ -100,7 +108,31 @@ impl Capability for WorkspaceContextCapability {
         let workspace_dirs = self.state.workspace_dirs_for(ctx);
         let project = self.state.project_for(ctx);
         let guide_bytes = WindowPlan::compute(&ctx.limits, &ctx.engine_profile).guide_bytes;
-        let block = render_context(&workspace_dirs, &project, guide_bytes, &ctx.session_id).await;
+        // The checkouts below the working directory are looked for once a turn
+        // (a few file reads, off the runtime) and the line stays as it was for
+        // every request of it, so an engine that reuses the start of the last
+        // request keeps it.
+        let checkouts = match TurnFrozen::frozen(ctx, STATE_OWNER, CHECKOUTS_KEY) {
+            Some(line) => line,
+            None => {
+                let made = other_checkouts_line(&workspace_dirs)
+                    .await
+                    .unwrap_or_default();
+                TurnFrozen::text(ctx, STATE_OWNER, CHECKOUTS_KEY, || made)
+            }
+        };
+        let block = render_context(
+            &workspace_dirs,
+            &project,
+            guide_bytes,
+            &ctx.session_id,
+            Some(&checkouts),
+        )
+        .await;
         edit.append_system_context(&block);
+    }
+
+    async fn after_turn(&self, ctx: &CapabilityContext) {
+        TurnFrozen::thaw(ctx, STATE_OWNER, CHECKOUTS_KEY);
     }
 }

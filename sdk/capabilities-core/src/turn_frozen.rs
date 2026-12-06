@@ -46,6 +46,26 @@ impl TurnFrozen {
         made
     }
 
+    /// The text `owner` froze for `name` in this run, if it has: for a caller
+    /// whose text takes an `await` to build, which [`Self::text`] cannot wait
+    /// for. It builds the text only when this is `None`, then freezes it with
+    /// [`Self::text`]. A preview (`ctx.dry_run`) has none.
+    #[must_use]
+    pub fn frozen(
+        ctx: &CapabilityContext,
+        owner: &'static str,
+        name: &'static str,
+    ) -> Option<String> {
+        if ctx.dry_run {
+            return None;
+        }
+        let frozen = ctx.session_state.get::<TurnFrozen>(owner, name)?;
+        let text = frozen.text.lock().unwrap_or_else(PoisonError::into_inner);
+        text.as_ref()
+            .filter(|(run, _)| *run == ctx.run_id)
+            .map(|(_, text)| text.clone())
+    }
+
     /// The turn is over: the next request builds the text afresh.
     pub fn thaw(ctx: &CapabilityContext, owner: &'static str, name: &'static str) {
         if let Some(frozen) = ctx.session_state.get::<TurnFrozen>(owner, name) {
@@ -69,6 +89,19 @@ mod tests {
         assert_eq!(text(&ctx, "changed"), "first");
         TurnFrozen::thaw(&ctx, "owner", "note");
         assert_eq!(text(&ctx, "changed"), "changed");
+    }
+
+    #[test]
+    fn the_frozen_text_is_there_to_read_once_set_and_not_after_a_thaw() {
+        let ctx = CapabilityContext::detached();
+        assert_eq!(TurnFrozen::frozen(&ctx, "owner", "note"), None);
+        text(&ctx, "first");
+        assert_eq!(
+            TurnFrozen::frozen(&ctx, "owner", "note").as_deref(),
+            Some("first")
+        );
+        TurnFrozen::thaw(&ctx, "owner", "note");
+        assert_eq!(TurnFrozen::frozen(&ctx, "owner", "note"), None);
     }
 
     #[test]
