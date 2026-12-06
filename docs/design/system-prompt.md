@@ -149,7 +149,13 @@ when it is stale, by one rule: the same run later passes (the same text, or
 the same first real program and words once wrappers (`nohup`, `time`, `sudo`,
 `env`, `timeout`…), redirects, pipes and a `cd`/`echo` prelude are set aside:
 `cargo test -p a 2>&1 | tail` and `cargo test -p a` are one run), in the same
-directory; or ten later commands passed that were not only reads. A heredoc
+directory; or ten later commands passed that were not only reads. A line
+that only starts the run in the background (it ends in `&`, or starts with
+`nohup`) is no pass: it ended with 0 whatever the run will do, so it leaves
+the failure standing and is not listed under `Passed commands`. A `bash`
+pipeline that hid a failing early stage behind a passing last one
+(`data.pipe_status`, SIGPIPE aside) is a failed command here, whatever its
+`exit`. A heredoc
 or a line the tokenizer does not model has no run but its own text. Two
 different runs of one program (`pytest tests/a.py` failed, `pytest tests/c.py`
 passed) are both kept. `Recent tool errors` is not aged by this rule. Each command is the line that identifies it, as

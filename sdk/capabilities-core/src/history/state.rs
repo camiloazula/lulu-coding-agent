@@ -888,8 +888,11 @@ fn run_of(command: &str) -> Option<String> {
 ///
 /// - a pass of what the failed command ran (`run_of`: the same program and
 ///   arguments, whatever the wrappers, the redirects and the pipes after it,
-///   so a suite that timed out and runs again in the background with its
-///   output in a file is answered), in the same epoch;
+///   so a suite that timed out and runs again with its output in a file is
+///   answered), in the same epoch; a line that only starts it in the
+///   background (`&` at the end, or `nohup`) is not a pass: it ended with 0
+///   whatever the run will do, so it neither clears the failure nor is listed
+///   as a passed run of it;
 /// - [`STALE_AFTER_PASSES`] passes of commands that did something other than
 ///   read since it.
 fn record_command(
@@ -911,6 +914,16 @@ fn record_command(
     }
     let does_something = classify_shell_line(command, ShellScope::NONE) != ShellLineKind::Reads;
     let ran = run_of(command);
+    // A line that starts the run in the background ended with 0 whatever the
+    // run will do: it says nothing of the failure it re-runs, and a pass it
+    // is not.
+    if backgrounded(command)
+        && failed
+            .iter()
+            .any(|run| run.command == command || ran.is_some() && run_of(&run.command) == ran)
+    {
+        return;
+    }
     failed.retain_mut(|run| {
         if run.epoch == epoch
             && (run.command == command || ran.is_some() && run_of(&run.command) == ran)
@@ -926,6 +939,18 @@ fn record_command(
         epoch,
         passes_since: 0,
     });
+}
+
+/// Whether `command` starts what it runs in the background: its last line ends
+/// in `&` (not `&&`), or it starts with `nohup`.
+fn backgrounded(command: &str) -> bool {
+    let command = command.trim();
+    command.starts_with("nohup ")
+        || command
+            .lines()
+            .next_back()
+            .map(str::trim_end)
+            .is_some_and(|last| last.ends_with('&') && !last.ends_with("&&"))
 }
 
 /// `text` on one line: every run of whitespace, a newline among it, is one

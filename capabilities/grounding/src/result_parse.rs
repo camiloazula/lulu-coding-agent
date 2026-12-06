@@ -47,6 +47,15 @@ pub(super) fn parse_bash(result: &str) -> (Option<i32>, Option<String>) {
         .and_then(|d| d.get("exit"))
         .and_then(Value::as_i64)
         .map(|n| n as i32);
+    // `exit` is the last stage's: a build piped into `tail` that failed in
+    // its first stage ran and failed, and R6 and R9 must read it so.
+    let exit = match (
+        exit,
+        data.and_then(capabilities_core::history::failed_stage),
+    ) {
+        (Some(0), Some(stage)) => Some(i32::try_from(stage).unwrap_or(1)),
+        (exit, _) => exit,
+    };
     let diagnostic = data
         .and_then(|d| d.get("output"))
         .and_then(Value::as_str)

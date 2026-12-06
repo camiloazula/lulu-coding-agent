@@ -389,6 +389,30 @@ fn fill_event_from_data(
         .and_then(Value::as_i64)
         .or_else(|| data.get("exit").and_then(Value::as_i64))
         .or_else(|| data.get("code").and_then(Value::as_i64));
+    // `exit` is the last stage's: a pipeline that hid a failing stage behind
+    // a passing one did fail, and the journal says so, as the task state and
+    // a lookup of the last failed command read it.
+    if tool_id == Some(ToolIdentity::Bash)
+        && failed_stage(data).is_some()
+        && event.status.as_deref() == Some("ok")
+    {
+        event.status = Some("error".to_string());
+    }
+}
+
+/// The exit code of the first stage before the last of a `bash` result's
+/// pipeline (`data.pipe_status`, which the tool sets only when one failed) that
+/// failed, other than by `SIGPIPE` (141: `grep … | head` ends `grep` that way).
+/// `None` for a command that is no pipeline or whose earlier stages passed.
+#[must_use]
+pub fn failed_stage(data: &Value) -> Option<i64> {
+    const SIGPIPE_EXIT: i64 = 141;
+    let stages = data.get("pipe_status")?.as_array()?;
+    let (_, earlier) = stages.split_last()?;
+    earlier
+        .iter()
+        .filter_map(Value::as_i64)
+        .find(|code| *code != 0 && *code != SIGPIPE_EXIT)
 }
 
 /// What a `read` result says it returned: `excerpt_ranges` and `lines`.

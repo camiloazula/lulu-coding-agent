@@ -1481,13 +1481,40 @@ fn a_command_is_shown_by_what_it_ran_not_by_its_banner_or_the_root() {
 /// that did something passed since; reads (`cat`, `grep`) do not age it.
 #[test]
 fn a_stale_failure_leaves_the_failed_list() {
-    // The suite timed out; it is run again in the background, with its
-    // output in a file: the same program and arguments.
+    // The suite timed out; run again in the foreground, with its output
+    // filtered: the same program and arguments, and it passed.
     let state = state_of_commands(&[
         ("cargo test --workspace 2>&1 | grep result | tail -60", true),
-        ("nohup cargo test --workspace > /tmp/t.log 2>&1 &", false),
+        ("cargo test --workspace > /tmp/t.log 2>&1", false),
     ]);
     assert!(shown_commands(&state, "Failed commands").is_empty());
+    // Run again in the background: it only started, whatever it will do, so
+    // the failure stands and the line is no pass of it.
+    for background in [
+        "nohup cargo test --workspace > /tmp/t.log 2>&1 &",
+        "cd /app && cargo test --workspace > /tmp/t.log 2>&1 &",
+        "nohup cargo test --workspace > /tmp/t.log 2>&1",
+    ] {
+        let state = state_of_commands(&[
+            ("cargo test --workspace 2>&1 | grep result | tail -60", true),
+            (background, false),
+        ]);
+        assert_eq!(
+            shown_commands(&state, "Failed commands"),
+            ["cargo test --workspace 2>&1 | grep result | tail -60"],
+            "{background}"
+        );
+        assert!(
+            shown_commands(&state, "Passed commands").is_empty(),
+            "{background}"
+        );
+    }
+    // A background line of another run is an ordinary pass.
+    let state = state_of_commands(&[("cargo test --workspace", true), ("nohup sleep 5 &", false)]);
+    assert_eq!(
+        shown_commands(&state, "Passed commands"),
+        ["nohup sleep 5 &"]
+    );
     // Other arguments are another run.
     let state = state_of_commands(&[
         ("cargo test --workspace", true),
@@ -1517,4 +1544,30 @@ fn a_stale_failure_leaves_the_failed_list() {
     let state = state_of_commands(&commands);
     assert!(shown_commands(&state, "Failed commands").is_empty());
     assert_eq!(state.totals.failed, 0);
+}
+
+/// A pipeline whose early stage failed behind a passing last one is a failed
+/// command in the journal, as the task state and a lookup read it.
+#[test]
+fn a_hidden_pipeline_failure_is_a_failed_command() {
+    let event = tool_event_from_result(
+        "s1",
+        "r1",
+        1,
+        "bash",
+        &serde_json::json!({ "command": "cargo build 2>&1 | tail -5" }),
+        r#"{"code":"ok","summary":"exit=0 (pipe: stage 1 exited 101)","data":{"exit":0,"pipe_status":[101,0],"output":"x"}}"#,
+    );
+    assert_eq!(event.status.as_deref(), Some("error"));
+    assert!(lookup(&[event], LookupQuery::LastFailedCommand).contains("cargo build"));
+    // SIGPIPE from `head` is how that pipeline works.
+    let quiet = tool_event_from_result(
+        "s1",
+        "r1",
+        1,
+        "bash",
+        &serde_json::json!({ "command": "yes | head -3" }),
+        r#"{"code":"ok","summary":"exit=0","data":{"exit":0,"pipe_status":[141,0],"output":"y"}}"#,
+    );
+    assert_eq!(quiet.status.as_deref(), Some("ok"));
 }
