@@ -104,7 +104,11 @@ indentation and line breaks of a pretty envelope are tokens with nothing in
 them. A result over the spill threshold is written to its spill file
 (`capabilities_core::spill_body`) so that `read` can page it by line, and the
 model's view is that file's head and tail. The threshold is measured on the
-compact body.
+compact body. That excerpt is part of the result, so it says so: its `code`
+reads `truncated` where the tool said `ok`, with a `next` that names the spill
+file, and a `data` flag `"truncated": false` reads `true` (the lifted texts are
+the tool's own words and are left as they are). The spill file keeps the
+envelope as the tool made it, whole.
 
 The spill file is the envelope pretty-printed, one key a line, with each text
 value of several lines moved under it as the lines themselves, below a line

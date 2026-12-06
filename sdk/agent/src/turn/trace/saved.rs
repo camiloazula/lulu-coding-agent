@@ -121,6 +121,26 @@ struct CallRec {
     elapsed_ms: Option<u64>,
 }
 
+impl CallRec {
+    /// The call ended in a failure, or never ran: what a turn that outgrew its
+    /// line keeps the output of to the end.
+    fn failed(&self) -> bool {
+        matches!(self.status, ToolStatus::Error)
+            || self
+                .result
+                .as_deref()
+                .is_some_and(capabilities_core::is_error_result)
+    }
+
+    /// Keep only the row of the output, as the page of a step reads it.
+    fn bare(&mut self) {
+        if let Some(result) = &mut self.result {
+            *result = bare_result(result);
+            self.cut = true;
+        }
+    }
+}
+
 /// One block as the record keeps it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "block", rename_all = "snake_case")]
@@ -202,6 +222,23 @@ struct TurnBody {
     blocks: Vec<BlockRec>,
     log: TraceLog<u64>,
     counts: Vec<LineCount>,
+    /// What the turn spent, written for a turn whose blocks have no footer
+    /// of their own (it failed, was cancelled or ended incomplete): the sum
+    /// of its requests' tokens, which the footer would have said. Read back
+    /// it is not drawn: only whoever reads the record sees it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stats: Option<StatsRec>,
+}
+
+/// The tokens and time of a turn that ended without a footer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct StatsRec {
+    in_tok: u32,
+    out_tok: u32,
+    /// Requests that ended without the server reporting their tokens, which
+    /// `in_tok` and `out_tok` leave out.
+    unreported: usize,
+    elapsed_ms: u64,
 }
 
 /// What happened after a turn ended, before the next began.
@@ -662,61 +699,106 @@ fn bare_result(result: &str) -> String {
     Value::Object(bare).to_string()
 }
 
+/// How many of its last calls a turn that outgrew its line keeps the whole
+/// output of at first, and how many when that is still too much. A failed
+/// call keeps its output either way: a failure is the evidence.
+const RECENT_CALLS: [usize; 2] = [40, 10];
+
+/// The stages of [`TurnBody::shrink`]; the last one is the stage that takes
+/// every call's arguments.
+const SHRINK_STAGES: u32 = 7;
+
 impl TurnBody {
+    /// Every call of the turn in the order it ran, a step's calls included.
+    fn calls_mut(&mut self) -> Vec<&mut CallRec> {
+        self.blocks
+            .iter_mut()
+            .flat_map(|block| match block {
+                BlockRec::Call(call) => std::slice::from_mut(call).iter_mut(),
+                BlockRec::Steps { steps } => steps.iter_mut(),
+                _ => [].iter_mut(),
+            })
+            .collect()
+    }
+
     /// Keep less, stage by stage, for a turn whose line is past
-    /// [`TURN_MAX_BYTES`]: 0, every call's result as its bare row and no
-    /// partial output; 1, what each request was sent is not kept (its page
-    /// says so) and each text keeps its first line; 2, no call's arguments.
+    /// [`TURN_MAX_BYTES`], the evidence of what went wrong last:
+    ///
+    /// 0. a result a call already printed once is its bare row (the tenth
+    ///    identical poll says nothing the first did not);
+    /// 1. the output of a call is its bare row, but for the last
+    ///    [`RECENT_CALLS`]`[0]` and every failed call;
+    /// 2. what each request was sent is not kept (its page says so), each
+    ///    text keeps its first line, and no call keeps partial output;
+    /// 3. as 1, for the last [`RECENT_CALLS`]`[1]`;
+    /// 4. every call's output is its bare row, a failed call's too;
+    /// 5. no call's arguments;
+    /// 6. none of the arguments of a request a broken stream delivered.
     fn shrink(&mut self, stage: u32) {
-        let calls = self.blocks.iter_mut().flat_map(|block| match block {
-            BlockRec::Call(call) => std::slice::from_mut(call).iter_mut(),
-            BlockRec::Steps { steps } => steps.iter_mut(),
-            _ => [].iter_mut(),
-        });
-        for call in calls {
-            match stage {
-                0 => {
+        match stage {
+            0 => {
+                let mut seen = HashSet::new();
+                for call in self.calls_mut() {
                     if let Some(result) = &mut call.result {
-                        *result = bare_result(result);
-                        call.cut = true;
+                        if !seen.insert(result.clone()) {
+                            *result = bare_result(result);
+                            call.cut = true;
+                        }
                     }
+                }
+            }
+            1 | 3 => {
+                let keep = RECENT_CALLS[usize::from(stage == 3)];
+                let mut calls = self.calls_mut();
+                let older = calls.len().saturating_sub(keep);
+                for call in calls.drain(..older) {
+                    if !call.failed() {
+                        call.bare();
+                    }
+                }
+            }
+            2 => {
+                for call in self.calls_mut() {
                     call.partial = None;
                 }
-                _ => call.args = None,
-            }
-        }
-        if stage >= 2 {
-            for broke in self
-                .log
-                .requests
-                .iter_mut()
-                .filter_map(|request| request.broke.as_mut())
-            {
-                for call in &mut broke.calls {
-                    call.args.clear();
+                for request in &mut self.log.requests {
+                    request.sent = None;
+                }
+                for prompt in &mut self.log.prompts {
+                    prompt.before = None;
+                }
+                for block in &mut self.blocks {
+                    if let BlockRec::Text { text, cut, tail }
+                    | BlockRec::Thinking {
+                        text, cut, tail, ..
+                    }
+                    | BlockRec::Draft {
+                        text, cut, tail, ..
+                    } = block
+                    {
+                        *cut |= tail.take().is_some();
+                        if let Some(first) = text.lines().next().map(str::to_string) {
+                            *cut |= first.len() < text.len();
+                            *text = first;
+                        }
+                    }
                 }
             }
-        }
-        if stage == 1 {
-            for request in &mut self.log.requests {
-                request.sent = None;
-            }
-            for prompt in &mut self.log.prompts {
-                prompt.before = None;
-            }
-            for block in &mut self.blocks {
-                if let BlockRec::Text { text, cut, tail }
-                | BlockRec::Thinking {
-                    text, cut, tail, ..
+            4 => self.calls_mut().into_iter().for_each(CallRec::bare),
+            5 => {
+                for call in self.calls_mut() {
+                    call.args = None;
                 }
-                | BlockRec::Draft {
-                    text, cut, tail, ..
-                } = block
+            }
+            _ => {
+                for broke in self
+                    .log
+                    .requests
+                    .iter_mut()
+                    .filter_map(|request| request.broke.as_mut())
                 {
-                    *cut |= tail.take().is_some();
-                    if let Some(first) = text.lines().next().map(str::to_string) {
-                        *cut |= first.len() < text.len();
-                        *text = first;
+                    for call in &mut broke.calls {
+                        call.args.clear();
                     }
                 }
             }
@@ -784,7 +866,7 @@ impl Transcript {
             .count();
         let by_reference = answered && answer_texts == 1;
         let tailed = broken_blocks(&view.blocks, &mark.log);
-        let blocks = view
+        let blocks: Vec<BlockRec> = view
             .blocks
             .iter()
             .enumerate()
@@ -913,18 +995,39 @@ impl Transcript {
             })
             .unwrap_or_default();
         counts.sort_by(|a, b| (&a.call, a.nth).cmp(&(&b.call, b.nth)));
+        // A turn that failed, was cancelled or ended incomplete has no `Done`,
+        // so no footer and no totals: its requests' tokens are what it spent,
+        // and the record says so (a failed turn can be the one that spent
+        // millions).
+        let footed = blocks
+            .iter()
+            .any(|block| matches!(block, BlockRec::Stats { .. }));
+        let elapsed_ms = ms(mark.began, ended);
+        let stats = (!footed).then(|| {
+            let (in_tok, out_tok) = mark.log.tokens();
+            StatsRec {
+                in_tok,
+                out_tok,
+                unreported: mark.log.unreported(),
+                elapsed_ms,
+            }
+        });
+        if log.totals.is_none() {
+            log.totals = Some(mark.log.tokens());
+        }
         let mut body = TurnBody {
             schema: RECORD_SCHEMA,
             wall_ms: ms_since_epoch(mark.wall),
-            elapsed_ms: ms(mark.began, ended),
+            elapsed_ms,
             message: mark.message.is_some(),
             runs: table.into_inner(),
             blocks,
             log,
             counts,
+            stats,
         };
         let mut value = serde_json::to_value(&body).ok()?;
-        for stage in 0..3 {
+        for stage in 0..SHRINK_STAGES {
             if value.to_string().len() <= TURN_MAX_BYTES {
                 break;
             }
@@ -1537,7 +1640,7 @@ mod tests {
                 .expect("the request that broke")
         };
         assert_eq!(broke(&body).calls[0].args, r#"{"KEY": "VALUE"}"#);
-        body.shrink(2);
+        body.shrink(SHRINK_STAGES - 1);
         let after = broke(&body);
         assert_eq!(after.calls[0].args, "");
         assert_eq!(after.calls[0].bytes, 16, "what arrived is still counted");

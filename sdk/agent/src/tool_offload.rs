@@ -236,7 +236,7 @@ async fn offload_if_large_to_for_run_with_basis(
     )
     .await;
 
-    build_truncated_view(&body, &display_path, request.threshold)
+    build_partial_view(&body, &display_path, request.threshold)
 }
 
 /// Spill an oversized final answer (a deliverable) to the active session's
@@ -355,6 +355,15 @@ async fn spill_deliverable_to_for_run(
 /// active `threshold` (half / quarter), so a smaller window keeps proportionally
 /// less verbatim.
 fn build_truncated_view(result: &str, display_path: &str, threshold: usize) -> String {
+    let (head, tail, omitted) = excerpt_of(result, threshold);
+    // The marker is the shared `capabilities_core::spill` format — the budget
+    // shedder parses it back out to keep the spill path when stubbing.
+    let marker = spill::offload_marker(omitted, display_path);
+    format!("{head}\n\n{marker}\n\n{tail}")
+}
+
+/// The kept head, the kept tail and the count of chars left out between them.
+fn excerpt_of(result: &str, threshold: usize) -> (String, String, usize) {
     let head_chars = threshold / 2;
     let tail_chars = threshold / 4;
     let total = result.chars().count();
@@ -362,11 +371,72 @@ fn build_truncated_view(result: &str, display_path: &str, threshold: usize) -> S
     let tail_start = total.saturating_sub(tail_chars);
     let tail: String = result.chars().skip(tail_start).collect();
     let omitted = total.saturating_sub(head_chars).saturating_sub(tail_chars);
+    (head, tail, omitted)
+}
 
-    // The marker is the shared `capabilities_core::spill` format — the budget
-    // shedder parses it back out to keep the spill path when stubbing.
+/// What a cut envelope says in `next`, where every `truncated` result names
+/// how to get the rest.
+const PARTIAL_NEXT: &str = "  \"next\": \"only the head and the tail of this result are kept and the middle is cut out (see the note below): `read` the file it names for the rest\",\n";
+
+/// The head + marker + tail view of a tool result's spill body, told as what it
+/// is: part of the result.
+///
+/// The system prompt says `ok` means `data` is the whole result, and a flag
+/// such as `"truncated": false` says the same. A head and a tail of a result
+/// are not that, so the excerpt the model reads says `truncated` (with a
+/// `next` that names the remedy, as every capped result does) and a `data`
+/// flag that says nothing was cut says that something was. The spill file keeps
+/// the result as the tool made it, whole, so only the view changes; the head
+/// is still the file's first characters and the tail its last, which is what
+/// the manifest records as seen. A body that is not an envelope (a plain-text
+/// tool's) says nothing about being whole and is cut as it is.
+fn build_partial_view(body: &str, display_path: &str, threshold: usize) -> String {
+    if !body.starts_with("{\n  \"code\"") {
+        return build_truncated_view(body, display_path, threshold);
+    }
+    let (head, tail, omitted) = excerpt_of(body, threshold);
+    // The lifted texts under their headings are the tool's own words, never
+    // an envelope key, so only the JSON before the first heading is marked.
+    let json_chars = body
+        .find("\n\n--- ")
+        .map_or(body.chars().count(), |at| body[..at].chars().count());
+    let total = body.chars().count();
+    let tail_start = total.saturating_sub(threshold / 4);
+    let head = mark_partial_json(&head, json_chars);
+    let tail = mark_partial_json(&tail, json_chars.saturating_sub(tail_start));
     let marker = spill::offload_marker(omitted, display_path);
     format!("{head}\n\n{marker}\n\n{tail}")
+}
+
+/// `excerpt` with its first `json_chars` characters (the envelope's JSON, not
+/// the texts lifted under headings after it) marked as partial: a top-level
+/// `"code": "ok"` becomes `truncated` with its `next`, and a `"truncated":
+/// false` key becomes `true`. Pretty-printed JSON puts each key on a line of
+/// its own, and a string value cannot hold a bare line break, so a key is
+/// matched by its line.
+fn mark_partial_json(excerpt: &str, json_chars: usize) -> String {
+    let split = excerpt
+        .char_indices()
+        .nth(json_chars)
+        .map_or(excerpt.len(), |(at, _)| at);
+    let (json, rest) = excerpt.split_at(split);
+    let mut out = String::with_capacity(excerpt.len() + PARTIAL_NEXT.len());
+    for line in json.split_inclusive('\n') {
+        let key = line.trim_end_matches('\n');
+        if key == "  \"code\": \"ok\"," {
+            out.push_str("  \"code\": \"truncated\",\n");
+            out.push_str(PARTIAL_NEXT);
+        } else if matches!(
+            key.trim_start(),
+            "\"truncated\": false" | "\"truncated\": false,"
+        ) {
+            out.push_str(&line.replacen("false", "true", 1));
+        } else {
+            out.push_str(line);
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Make a `call_id` safe to use as a filename. Tool-call ids from

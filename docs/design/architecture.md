@@ -212,6 +212,11 @@ The seam to understand first is **agent -> capabilities**.
   transport's reason), and one when a cached connection is found closed and a
   request connects again. What the filter hides: the worker's "join error", and
   its fatal error for a drop no request has found yet.
+  A bare `debug` or `trace` holds the HTTP stack, the file walker and the OTLP
+  exporter (`hyper`, `reqwest`, `ignore`, `globset`, `opentelemetry_sdk` and the
+  like) at `warn`, and a level that names a target is left as written. A slot
+  pick the config holds that no capability fills is warned once a process,
+  however many registries find it.
 
 ## Gates and the app
 

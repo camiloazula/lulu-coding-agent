@@ -522,10 +522,19 @@ be placed.
   The newest turn is always kept: a record is never cut to nothing, and its
   versions go first when it alone is past the bound.
 - One turn's line keeps at most 512 KiB (`TURN_MAX_BYTES`): a turn of
-  hundreds of calls keeps less, in stages (each result as its row reads it,
-  then what each request was sent and each text past its first line, then
-  the calls' arguments, a broken stream's too), and its pages say what was
-  not kept.
+  hundreds of calls keeps less, in stages that lose the least evidence first.
+  A result a call printed once already is its row (what the tenth identical
+  poll says is nothing new); then every call's result is its row but for the
+  last 40 calls' and every failed call's; then what each request was sent and
+  each text past its first line; then the same with the last 10; then every
+  result is its row, a failed call's too; last the calls' arguments, a
+  broken stream's too. Its pages say what was not kept.
+- A turn with no footer of its own (it failed, was cancelled or ended
+  incomplete, so it has no `Done`) still says what it spent: its log's
+  `totals` and a `stats` object (`in_tok`, `out_tok`, `unreported`,
+  `elapsed_ms`) are the sum of its requests' tokens. A turn that answered has
+  its footer, and no `stats`. The field is additive (schema 1) and is not
+  drawn when the record is read back.
 
 **Scrubbed.** Memory redacts every string of every line on its way to disk
 (`redaction::scrub_text`), a tool's description and schema included. A text
