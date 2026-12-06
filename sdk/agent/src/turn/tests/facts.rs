@@ -263,9 +263,11 @@ fn a_requests_facts_say_how_its_stream_went() {
             n: 1,
             ending: crate::RequestEnding::Failed,
             cache_reported: false,
+            usage_reported: false,
             usage: model::Usage::default(),
             first_token_ms: None,
             stop: None,
+            broke: None,
         },
     );
     let trace = held.trace(9_200);

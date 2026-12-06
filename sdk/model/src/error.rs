@@ -26,6 +26,9 @@ pub enum ModelError {
         kind: StreamErrorKind,
         message: String,
         retryable: bool,
+        /// The server's own code for the error, when its error event named
+        /// one (oMLX's `invalid_tool_call`); never invented here.
+        code: Option<String>,
     },
     /// The request is over the server's window. `window` is the window the
     /// server named in its error, when it named one: a measurement lulu
@@ -61,7 +64,18 @@ impl ModelError {
             kind,
             message: message.into(),
             retryable,
+            code: None,
         }
+    }
+
+    /// A stream error that carries the server's own `code`: a no-op on any
+    /// other error.
+    #[must_use]
+    pub fn with_code(mut self, server_code: Option<&str>) -> ModelError {
+        if let ModelError::Stream { code, .. } = &mut self {
+            *code = server_code.map(str::to_string);
+        }
+        self
     }
 
     pub fn request(message: impl Into<String>) -> ModelError {

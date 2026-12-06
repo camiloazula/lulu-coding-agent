@@ -148,8 +148,10 @@ pub(crate) fn answered(
             cache_creation_tokens: 0,
         },
         cache_reported: true,
+        usage_reported: true,
         first_token_ms: Some(first_token_ms),
         stop: Some(agent::model::StopReason::EndTurn),
+        broke: None,
     }
 }
 
@@ -167,6 +169,7 @@ pub(crate) fn called(
             ending,
             usage,
             cache_reported,
+            usage_reported,
             first_token_ms,
             ..
         } => AgentEvent::RequestEnd {
@@ -174,8 +177,10 @@ pub(crate) fn called(
             ending,
             usage,
             cache_reported,
+            usage_reported,
             first_token_ms,
             stop: Some(agent::model::StopReason::ToolUse),
+            broke: None,
         },
         other => other,
     }

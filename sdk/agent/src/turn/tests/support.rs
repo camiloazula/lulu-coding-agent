@@ -237,6 +237,7 @@ pub(super) fn request_end(
         n,
         ending: crate::RequestEnding::Answered,
         cache_reported: true,
+        usage_reported: true,
         usage: model::Usage {
             input_tokens: input,
             output_tokens: output,
@@ -245,6 +246,7 @@ pub(super) fn request_end(
         },
         first_token_ms: Some(first_token_ms),
         stop: Some(model::StopReason::EndTurn),
+        broke: None,
     }
 }
 

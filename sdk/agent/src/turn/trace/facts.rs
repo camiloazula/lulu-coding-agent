@@ -354,10 +354,7 @@ impl TraceTurn {
                 facts.push(Fact::new("Took", took(node.elapsed_ms, running)));
                 // Its tokens and its cache read come with its end.
                 if !running {
-                    facts.push(tokens(
-                        request.usage.input_tokens,
-                        request.usage.output_tokens,
-                    ));
+                    facts.push(request_tokens(request));
                     facts.push(cache_read(request.cache_read_percent));
                 }
                 if request.thought_ms > 0 {
@@ -578,15 +575,21 @@ impl TraceTurn {
             }
             return facts;
         }
-        if request.usage.input_tokens > 0 || request.usage.output_tokens > 0 {
+        if request.counted() {
             facts.push(Fact::new(
                 "Tokens in",
                 present::tokens(u64::from(request.usage.input_tokens)),
             ));
-            facts.push(Fact::new(
-                "Tokens out",
-                present::tokens(u64::from(request.usage.output_tokens)),
-            ));
+            facts.push(if request.output_counted() {
+                Fact::new(
+                    "Tokens out",
+                    present::tokens(u64::from(request.usage.output_tokens)),
+                )
+            } else {
+                // A stream that broke after its first report knows its
+                // input, not its output.
+                named("Tokens out", not_reported())
+            });
         } else {
             facts.push(named("Tokens", not_reported()));
         }
@@ -601,6 +604,9 @@ impl TraceTurn {
         match &request.stop {
             Some(stop) => facts.push(Fact::new("Stopped on", stop_words(stop))),
             None => facts.push(named("Stopped on", not_reported())),
+        }
+        if let Some(broke) = &request.broke {
+            facts.extend(broke_facts(broke));
         }
         facts
     }
@@ -645,6 +651,14 @@ impl TraceTurn {
                 "Tokens out",
                 present::tokens(u64::from(self.tokens_out)),
             ));
+        }
+        // Said beside the totals, which leave these requests out: a total
+        // that looked whole would be read as the turn's.
+        if self.unreported > 0 {
+            facts.push(
+                Fact::new("Tokens left out", present::reported_none(self.unreported))
+                    .toned(FactTone::Quiet),
+            );
         }
         if !self.saved {
             facts.push(Fact::new("Requests", count(requests)));
@@ -804,11 +818,55 @@ fn waiting(ms: u64) -> Fact {
     Fact::new("Waited on you", present::duration(ms)).toned(FactTone::Warn)
 }
 
+/// A request's tokens as a caption says them; `not reported` where the
+/// server sent none, never a count of zero.
+fn request_tokens(request: &super::RequestFacts) -> Fact {
+    if !request.counted() {
+        return Fact::new("Tokens", present::NOT_REPORTED).toned(FactTone::Quiet);
+    }
+    let input = u64::from(request.usage.input_tokens);
+    Fact::new(
+        "Tokens",
+        if request.output_counted() {
+            present::tokens_in_out(input, u64::from(request.usage.output_tokens))
+        } else {
+            present::tokens_in_only(input)
+        },
+    )
+}
+
 fn tokens(input: u32, output: u32) -> Fact {
     Fact::new(
         "Tokens",
         present::tokens_in_out(u64::from(input), u64::from(output)),
     )
+}
+
+/// What the stream of a request said when it broke during a tool call: the
+/// server's own error, and each call it delivered first, by name and the
+/// first line with words in it of its arguments.
+fn broke_facts(broke: &crate::StreamBreak) -> Vec<Fact> {
+    let mut facts = Vec::new();
+    if let Some(code) = &broke.code {
+        facts.push(Fact::new("Error code", code.clone()).toned(FactTone::Err));
+    }
+    facts.push(Fact::new("Error", broke.message.clone()).toned(FactTone::Err));
+    if !broke.calls.is_empty() {
+        let items: Vec<String> = broke
+            .calls
+            .iter()
+            .map(|call| {
+                let first = call
+                    .args
+                    .lines()
+                    .find(|line| !line.trim().is_empty())
+                    .unwrap_or_default();
+                present::broken_call(&call.name, first.trim(), call.bytes)
+            })
+            .collect();
+        facts.push(Fact::list("Calls delivered", &items, "call", "calls"));
+    }
+    facts
 }
 
 fn cache_read(percent: Option<u8>) -> Fact {

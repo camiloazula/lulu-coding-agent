@@ -30,6 +30,11 @@ pub(super) struct StreamOutcome {
     /// The last cumulative `UsageUpdate` seen (input, output), used as the
     /// usage fallback when no `Done` frame closes the stream.
     pub(super) last_stream_usage: Option<(u32, u32)>,
+    /// The server sent a count of the request's tokens (its closing frame or
+    /// a mid-stream update held some). A closing frame with none, or no
+    /// frame, leaves `usage_delta` as zero, or as the run's own estimate:
+    /// not a count.
+    pub(super) usage_reported: bool,
     /// Why this generation stopped, threaded to `before_finish`.
     pub(super) last_stop: Option<StopReason>,
     /// This iteration's token usage, to be added to the run total by the
@@ -152,6 +157,7 @@ where
                                                     // so the turn total doesn't silently lose this iteration's
                                                     // tokens (M2).
         let mut saw_done = false;
+        let mut usage_reported = false;
         let mut last_stream_usage: Option<(u32, u32)> = None;
         // Why this iteration's generation stopped. The terminal text path
         // continues a MaxTokens reply itself (and ends the turn incomplete
@@ -262,6 +268,7 @@ where
                     StreamEvent::ToolCallEnd { .. } => {}
                     StreamEvent::UsageUpdate { input, output } => {
                         last_stream_usage = Some((input, output));
+                        usage_reported |= input > 0 || output > 0;
                         let _ = tx.send(RunEvent::UsageUpdate { input, output }).await;
                     }
                     StreamEvent::Done { usage, stop } => {
@@ -269,6 +276,7 @@ where
                         usage_delta.output_tokens += usage.output_tokens;
                         usage_delta.cache_read_tokens += usage.cache_read_tokens;
                         usage_delta.cache_creation_tokens += usage.cache_creation_tokens;
+                        usage_reported |= usage.input_tokens > 0 || usage.output_tokens > 0;
                         last_stop = stop;
                         saw_done = true;
                     }
@@ -320,6 +328,7 @@ where
             tc_order,
             saw_done,
             last_stream_usage,
+            usage_reported,
             last_stop,
             usage_delta,
             thinking_cut,

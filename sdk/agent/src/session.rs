@@ -35,6 +35,8 @@ mod shell;
 mod slash;
 pub(crate) mod support;
 mod turn;
+#[cfg(test)]
+pub(crate) use turn::forward_agent_events;
 mod turn_flow;
 
 pub use events::{AgentErrorSource, AgentEvent};
