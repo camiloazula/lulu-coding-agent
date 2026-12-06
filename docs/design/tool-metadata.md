@@ -323,6 +323,17 @@ Tools that can cap their payload, and what they return when they do:
 | `ast_search` | hit limit reached | `truncated` |
 | `repo_map` | a pattern reached `limit_per_pattern`; a map too large to list even by directory, cut at a row | `truncated` |
 | `write`, `edit` | nothing the model reads: the before/after copies for the frontend's diff may be cut at `MAX_CAPTURE_CHARS` (`truncated` in `data`, display-only), and the write itself is complete | `ok` |
+
+What a `read` shows is told by `data.excerpt_ranges`, the line ranges the
+excerpt holds, whole lines only: `[[1, 100], [214, 263]]` for the head and tail
+of a 263-line file, with the lines between them not shown. `data.excerpt_range`
+stays as the first line to the last shown, and so spans the gap when there are
+two ranges; read `excerpt_ranges` for what was seen. A line cut by the
+clamp's `…[N chars omitted` marker is not whole and is left out of its range,
+so a file of one very long line has no range (`[]`), as does a directory
+listing. The journal keeps the ranges (`HistoryEvent.coverage`), the task
+state names them (`Cargo.toml (lines 1-100, 214-263 of 263)`), and grounding
+holds a claim of having read the whole to them (R13).
 | `use_skill` | skill body cut at load (`MAX_SKILL_BODY_BYTES`); support file over 64 KiB | `truncated` |
 | `history_lookup` | more journal matches than it lists | `truncated` |
 | `mcp_list_tools` | no `server` named, more than one answered, and their lines together over three quarters of the window's offload budget (3,000 characters at the largest): counts only | `truncated` |
