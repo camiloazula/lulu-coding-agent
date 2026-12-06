@@ -946,20 +946,24 @@ async fn a_model_that_goes_on_reading_after_the_stop_ends_the_run() {
     let model = ScriptedModel::new(stuck_turns("read", stop + 3 * refused));
     let requests = model.requests.clone();
 
-    let Err(error) = runner(model, &dir)
+    let result = runner(model, &dir)
         .run(ctx, "summarise the file", &[])
         .await
-    else {
-        panic!("the run ends in an error");
-    };
+        .expect("the run ends");
 
     assert!(
-        matches!(error, AgentError::RepeatLoop { streak } if streak as usize == refused),
-        "{error:?}"
+        matches!(
+            &result.end,
+            RunEnd::Incomplete(ending) if ending.reason == IncompleteReason::RepeatLoop
+        ),
+        "{:?}",
+        result.end
     );
     // The first look, the rereads that ran or were refused short of the stop,
-    // and the calls past the stop up to the last that was counted.
-    assert_eq!(requests.lock().unwrap().len(), 1 + stop + refused);
+    // the calls past the stop up to the last that was counted, and the two
+    // requests for the report: the model that calls a tool for the second
+    // time is given none of its own.
+    assert_eq!(requests.lock().unwrap().len(), 1 + stop + refused + 2);
 }
 
 /// A write starts the streak over: after it every file is new again, so a
@@ -2397,12 +2401,13 @@ async fn a_stream_that_broke_after_its_input_was_reported_has_no_output_count() 
 
 /// The re-send of a broken stream spends an iteration of the turn's cap, as
 /// the server-overflow retry does (see `in_turn_compaction`): with a cap of
-/// one, the re-send is a second iteration, and the turn ends at the cap.
+/// one, the re-send is a second iteration, which is past the cap: the model is
+/// asked for its report there, and its reply is the report.
 #[tokio::test]
 async fn a_re_sent_request_spends_an_iteration_of_the_cap() {
     let model = ScriptedModel::new(vec![
         broken_call_turn("Let me read notes.md.", "r1", "read"),
-        text_turn("never requested"),
+        text_turn("I could not read notes.md."),
     ])
     .truncating(&[0]);
     let requests = model.requests.clone();
@@ -2414,18 +2419,24 @@ async fn a_re_sent_request_spends_an_iteration_of_the_cap() {
         .build()
         .expect("test agent has a model");
 
-    let Err(error) = Arc::new(agent)
+    let result = Arc::new(agent)
         .run(CapabilityContext::detached(), "what is in notes.md?", &[])
         .await
-    else {
-        panic!("the cap ends the turn");
-    };
+        .expect("the cap ends the turn incomplete, not in an error");
 
     assert!(
-        matches!(error, AgentError::IterationCap { max_iterations: 1 }),
-        "{error}"
+        matches!(
+            &result.end,
+            RunEnd::Incomplete(ending) if ending.reason == IncompleteReason::IterationCap
+        ),
+        "{:?}",
+        result.end
     );
-    assert_eq!(requests.lock().unwrap().len(), 1, "no second request");
+    assert_eq!(
+        result.new_messages.last().map(Message::text_content).as_deref(),
+        Some("I could not read notes.md.")
+    );
+    assert_eq!(requests.lock().unwrap().len(), 2, "the re-send, then the report");
 }
 
 /// Answers that only look like announcements are accepted as they are.

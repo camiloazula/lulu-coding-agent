@@ -497,7 +497,7 @@ async fn a_cut_after_a_nudged_announcement_rejects_only_the_streams_own_text() {
 
 /// The re-ask after a cut spends an iteration of the turn's cap, as every
 /// retry in the run loop does: with a cap of one, the re-ask is a second
-/// iteration and the turn ends at the cap.
+/// iteration, past the cap, so what it answers is the turn's report.
 #[tokio::test]
 async fn the_re_ask_after_a_cut_spends_an_iteration_of_the_cap() {
     let model = ScriptedModel::new(vec![
@@ -515,16 +515,18 @@ async fn the_re_ask_after_a_cut_spends_an_iteration_of_the_cap() {
         .build()
         .expect("test agent has a model");
 
-    let Err(error) = Arc::new(agent)
+    let result = Arc::new(agent)
         .run(CapabilityContext::detached(), "go", &[])
         .await
-    else {
-        panic!("the cap ends the turn");
-    };
+        .expect("the cap ends the turn incomplete");
 
     assert!(
-        matches!(error, AgentError::IterationCap { max_iterations: 1 }),
-        "{error}"
+        matches!(
+            &result.end,
+            RunEnd::Incomplete(ending) if ending.reason == IncompleteReason::IterationCap
+        ),
+        "{:?}",
+        result.end
     );
-    assert_eq!(requests.lock().unwrap().len(), 1, "no second request");
+    assert_eq!(requests.lock().unwrap().len(), 2, "the re-ask is the report");
 }

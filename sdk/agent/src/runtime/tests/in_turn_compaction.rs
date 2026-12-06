@@ -108,6 +108,8 @@ struct Outcome {
     order: Vec<&'static str>,
     /// The last error the run ended with, if any.
     error: Option<String>,
+    /// Why the run ended incomplete, if it did.
+    incomplete: Option<crate::IncompleteReason>,
     /// Each request's number and how it ended.
     endings: Vec<(u32, RequestEnding)>,
     /// The text of every message the last request sent.
@@ -204,6 +206,7 @@ async fn run_turn_with(
     let (mut rx, handle) = agent.run_stream(ctx, &turn.prompt, carried);
     let (mut full, mut compacted, mut order, mut last_error) = (false, None, Vec::new(), None);
     let mut endings = Vec::new();
+    let mut incomplete = None;
     let mut requests_sent = Vec::new();
     while let Some(event) = rx.recv().await {
         match event {
@@ -216,6 +219,7 @@ async fn run_turn_with(
                     order.push("refused");
                 }
             }
+            RunEvent::TurnIncomplete(ending) => incomplete = Some(ending.reason),
             RunEvent::Compacting => order.push("compacting"),
             RunEvent::Compacted {
                 before,
@@ -261,6 +265,7 @@ async fn run_turn_with(
         compacted,
         order,
         error: last_error,
+        incomplete,
         endings,
         passes: maintainer
             .as_ref()
@@ -744,15 +749,16 @@ async fn an_overflow_retry_spends_an_iteration_of_the_cap() {
     )
     .await;
     assert_eq!(outcome.passes, [HistoryMaintenanceTrigger::InTurn]);
-    assert_eq!(outcome.sent, 2, "the refused request and the retry");
-    assert!(
-        outcome
-            .error
-            .as_deref()
-            .is_some_and(|error| error.contains("exceeded 2 iterations")),
-        "the cap ends the turn: {:?}",
-        outcome.error
+    assert_eq!(
+        outcome.sent, 3,
+        "the refused request, the retry, and the request for the report"
     );
+    assert_eq!(
+        outcome.incomplete,
+        Some(crate::IncompleteReason::IterationCap),
+        "the cap ends the turn incomplete, with the model's report"
+    );
+    assert_eq!(outcome.error, None);
 
     // The retry that follows shedding the turn's tool output.
     let model = ScriptedModel::new(vec![
@@ -763,13 +769,12 @@ async fn an_overflow_retry_spends_an_iteration_of_the_cap() {
     .with_context_window(16_384)
     .erroring(1, || model::ModelError::ContextOverflow { window: None });
     let outcome = run_turn_with(model, saved.clone(), &saved, None, 0, turn()).await;
-    assert_eq!(outcome.sent, 2, "the call, then the refused request");
-    assert!(
-        outcome
-            .error
-            .as_deref()
-            .is_some_and(|error| error.contains("exceeded 2 iterations")),
-        "the cap ends the turn: {:?}",
-        outcome.error
+    assert_eq!(
+        outcome.sent, 3,
+        "the call, the refused request, and the request for the report"
+    );
+    assert_eq!(
+        outcome.incomplete,
+        Some(crate::IncompleteReason::IterationCap)
     );
 }

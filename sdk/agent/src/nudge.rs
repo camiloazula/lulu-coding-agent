@@ -48,11 +48,14 @@ pub enum NudgeKind {
     /// The stream broke while the model was writing a call: the same
     /// request went again, with nothing added.
     Resent,
+    /// The turn used up its steps, or kept sending refused calls: the model
+    /// is asked, with its tools withdrawn, for a report of what it did.
+    FinalReport,
 }
 
 impl NudgeKind {
     /// Every kind, in the order a reader meets them.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::StructuredRepair,
         Self::SchemaRepair,
         Self::LengthContinue,
@@ -66,6 +69,7 @@ impl NudgeKind {
         Self::Gathering,
         Self::ReadsShed,
         Self::Resent,
+        Self::FinalReport,
     ];
 
     /// The node's word: what lulu did.
@@ -76,6 +80,7 @@ impl NudgeKind {
             Self::LengthContinue | Self::LengthAnswer => "Lulu asked for the rest",
             Self::Gathering => "Lulu said how many are left",
             Self::ReadsShed => "Lulu said what was left out",
+            Self::FinalReport => "Lulu asked for a report",
             _ => "Lulu asked again",
         }
     }
@@ -97,6 +102,7 @@ impl NudgeKind {
             Self::Gathering => "Reads and searches finding nothing new",
             Self::ReadsShed => "Earlier reads left out",
             Self::Resent => "The stream broke during a call",
+            Self::FinalReport => "Out of steps",
         }
     }
 
@@ -137,6 +143,10 @@ impl NudgeKind {
             Self::Resent => {
                 "the stream broke while the model was writing a tool call, so the call never \
                  arrived whole"
+            }
+            Self::FinalReport => {
+                "the turn used up its steps, or the model kept sending refused calls, so its \
+                 tools were withdrawn and it was asked for a report of what it did"
             }
         }
     }

@@ -220,29 +220,32 @@ async fn unknown_window_does_not_trigger_a_guessed_local_limit() {
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
+/// A turn at its step limit does not end in an error: a model that gives no
+/// report (this one keeps calling a tool) gets one written from what ran, and
+/// the turn is incomplete with the reason `iteration_cap`.
 #[tokio::test]
-async fn iteration_cap_surfaces_typed_error_with_legacy_text() {
+async fn the_iteration_cap_ends_incomplete_with_a_written_report_when_the_model_gives_none() {
     let agent = Arc::new(
         Runner::<(), String>::builder()
-            .model_arc(Arc::new(TinyWindowModel(Arc::new(
-                std::sync::atomic::AtomicBool::new(false),
-            ))))
+            .model_arc(Arc::new(RepeatingToolModel))
             .system_prompt("sys")
             .max_iterations(0)
             .build()
             .expect("test agent has a model"),
     );
 
-    let Err(err) = agent.run((), "go", &[]).await else {
-        panic!("zero iteration budget must stop the run");
+    let result = agent.run((), "go", &[]).await.expect("the run ends");
+    let RunEnd::Incomplete(ending) = &result.end else {
+        panic!("incomplete, not an error: {:?}", result.end);
     };
-    assert!(matches!(
-        &err,
-        AgentError::IterationCap { max_iterations: 0 }
-    ));
-    assert_eq!(
-        err.to_string(),
-        "agent stopped: exceeded 0 iterations without completing"
+    assert_eq!(ending.reason, IncompleteReason::IterationCap);
+    assert_eq!(ending.summary(), "iteration_cap: 0");
+    let last = result.new_messages.last().expect("a last message");
+    assert_eq!(last.role, Role::Assistant);
+    assert!(
+        last.text_content().contains("used all 0 steps of this turn and gave no report"),
+        "{}",
+        last.text_content()
     );
 }
 
@@ -318,12 +321,9 @@ async fn a_model_stuck_on_a_refused_call_is_stopped_before_the_iteration_cap() {
     let mut refused_results = 0;
     while let Some(event) = rx.recv().await {
         match event {
-            RunEvent::Error(AgentError::RepeatLoop { streak }) => {
-                assert_eq!(streak, REFUSED_CALL_STREAK_LIMIT);
+            RunEvent::TurnIncomplete(ending) => {
+                assert_eq!(ending.reason, IncompleteReason::RepeatLoop);
                 stopped_for_repeat = true;
-            }
-            RunEvent::Error(AgentError::IterationCap { .. }) => {
-                panic!("the refusal streak must stop the run before the iteration cap")
             }
             RunEvent::ToolEnd { result, .. } if result.contains("repeated call:") => {
                 refused_results += 1;
@@ -333,7 +333,7 @@ async fn a_model_stuck_on_a_refused_call_is_stopped_before_the_iteration_cap() {
     }
     let _ = handle.await;
 
-    assert!(stopped_for_repeat, "the run must end with RepeatLoop");
+    assert!(stopped_for_repeat, "the run must end incomplete with RepeatLoop");
     // One real execution, then exactly the streak's worth of refusals.
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(refused_results, REFUSED_CALL_STREAK_LIMIT);

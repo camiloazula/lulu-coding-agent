@@ -215,13 +215,82 @@ fn only_why(content: &str) -> Option<String> {
         .then_some(cut)
 }
 
+/// The smallest result worth stubbing for being repeated: under it the stub
+/// is not much smaller than what it replaces.
+const REPEAT_MIN_BYTES: usize = 160;
+
+/// The stub for a result the same exact call returned again, byte for byte,
+/// later in the turn: what it says is in the later result, so this older copy
+/// is not kept whole. It starts as a superseded stub does, so shedding and the
+/// guards take it for one (`is_stub`).
+fn repeated_stub(name: &str) -> String {
+    format!(
+        "[superseded: this `{name}` call returned the same result again later; the later \
+         result of this call is the one to read]"
+    )
+}
+
+/// Stub every result in `messages` that a later result of the same exact call
+/// (name and arguments) repeats byte for byte, with [`repeated_stub`]: a model
+/// that checks on a job eighty-six times does not keep eighty-six copies of
+/// what it saw. The newest copy stays whole, and only the body changes, so
+/// every call keeps its result. Returns whether anything was stubbed.
+pub(super) fn supersede_repeats(messages: &mut [Message]) -> bool {
+    // The latest assistant call of each id before the result that answers it:
+    // a provider may reuse an id in every response.
+    let mut calls: HashMap<String, (String, String)> = HashMap::new();
+    // Per exact call: where its newest result sits, and the body it has.
+    let mut newest: HashMap<String, (usize, usize, Arc<str>)> = HashMap::new();
+    let mut stubs: Vec<(usize, usize, String)> = Vec::new();
+    for (mi, message) in messages.iter().enumerate() {
+        for (pi, part) in message.parts.iter().enumerate() {
+            match part {
+                Part::ToolCall { id, name, args } => {
+                    let signature = format!("{name}\u{0}{}", super::work_ledger::canonical_json(args));
+                    calls.insert(id.clone(), (name.clone(), signature));
+                }
+                Part::ToolResult { call_id, content } => {
+                    let Some((name, signature)) = calls.get(call_id) else {
+                        continue;
+                    };
+                    // A refusal, or a failure with no output, is cut to its
+                    // code and summary as it is answered (`cut_failures`).
+                    let only_why_it_failed =
+                        content.contains("\"error\"") && only_why(content).is_some();
+                    if content.len() < REPEAT_MIN_BYTES || is_stub(content) || only_why_it_failed {
+                        continue;
+                    }
+                    if let Some((om, op, body)) = newest.get(signature) {
+                        if body == content {
+                            stubs.push((*om, *op, repeated_stub(name)));
+                        }
+                    }
+                    newest.insert(signature.clone(), (mi, pi, content.clone()));
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut changed = false;
+    for (mi, pi, stub) in stubs {
+        if let Part::ToolResult { content, .. } = &mut messages[mi].parts[pi] {
+            if !is_stub(content) {
+                *content = stub.into();
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
 /// What shedding takes first, before any body the model can still use:
 /// every failure without output, cut to its code and summary (the newest
 /// included), and
-/// every read a later change superseded. Returns whether anything changed;
+/// every read a later change superseded and every result a later result of
+/// the same call repeats. Returns whether anything changed;
 /// when nothing did, the caller sheds the oldest bodies as before.
 pub(super) fn shed_poisoned(messages: &mut [Message], resolve: Resolve<'_>) -> bool {
-    let superseded = supersede_reads(messages, resolve);
+    let superseded = supersede_reads(messages, resolve) | supersede_repeats(messages);
     cut_failures(messages, false) | superseded
 }
 

@@ -33,6 +33,9 @@ const DENIED_MARK: &str = "\u{1}denied\u{0}";
 /// The most bytes of the earlier result a repeat refusal repeats.
 const SUMMARY_MAX_BYTES: usize = 200;
 
+/// The most calls [`CallMemory::note_done`] keeps: a report is short.
+const DONE_MAX_LINES: usize = 15;
+
 /// A call as its result sits in the history: its id and a hash of that body.
 type Instance = (String, u64);
 
@@ -83,6 +86,12 @@ pub(super) struct CallMemory {
     /// How often each result body (by hash) has been delivered, and for which
     /// tool it was first.
     pub(super) result_seen: HashMap<u64, (String, u32)>,
+    /// The last body each exact call (by signature) returned, by hash, and in
+    /// how many results in a row it was that body. Unlike the rest, it
+    /// survives a change of the workspace: a call that returns byte for byte
+    /// what it returned before shows that nothing it looks at changed, which a
+    /// poll of a running job is (see [`Self::same_body`]).
+    same_call: HashMap<String, (u64, u32)>,
     /// The actions done, as the model sees them in each request.
     pub(super) ledger: WorkLedger,
     /// One line of what each call (by signature) returned.
@@ -112,6 +121,10 @@ pub(super) struct CallMemory {
     /// The gathering results shed for the first time since the gathering
     /// state was last told ([`Self::take_forgotten`]).
     forgotten: Vec<u64>,
+    /// A line for each call that ran, newest last, bounded, and kept across
+    /// every change of the workspace (the ledger is not): what the run writes a
+    /// report from when the model gives none (`final_report`).
+    done: std::collections::VecDeque<String>,
 }
 
 impl CallMemory {
@@ -121,6 +134,7 @@ impl CallMemory {
             run: Arc::from(run_id),
             counts: HashMap::new(),
             result_seen: HashMap::new(),
+            same_call: HashMap::new(),
             ledger: WorkLedger::default(),
             summaries: HashMap::new(),
             settled: HashMap::new(),
@@ -130,7 +144,21 @@ impl CallMemory {
             reads_shed: false,
             reads_shed_said: false,
             forgotten: Vec::new(),
+            done: std::collections::VecDeque::new(),
         }
+    }
+
+    /// Note a call that ran, as one line: the call and how it ended.
+    pub(super) fn note_done(&mut self, line: String) {
+        if self.done.len() == DONE_MAX_LINES {
+            self.done.pop_front();
+        }
+        self.done.push_back(line);
+    }
+
+    /// The calls noted, oldest first.
+    pub(super) fn done(&self) -> Vec<String> {
+        self.done.iter().cloned().collect()
     }
 
     /// The gathering results shed from a request for the first time since
@@ -223,14 +251,41 @@ impl CallMemory {
         self.summaries.get(signature).map(String::as_str)
     }
 
-    /// The world changed: nothing recorded is guaranteed to still hold.
+    /// The world changed: nothing recorded is guaranteed to still hold. What
+    /// each exact call last returned ([`Self::same_body`]) is kept: it is
+    /// compared with the next result, not trusted.
     pub(super) fn clear(&mut self) {
+        self.clear_guards();
+        self.ledger.clear();
+    }
+
+    /// A line whose only effect was to print ran: what the guards count of
+    /// the calls made is stale (a poll of a job that changed is not a repeat),
+    /// but nothing the ledger lists was undone.
+    pub(super) fn clear_guards(&mut self) {
         self.counts.clear();
         self.result_seen.clear();
-        self.ledger.clear();
         self.summaries.clear();
         self.settled.clear();
         self.forgotten.clear();
+    }
+
+    /// The result of the exact call `signature` has the body `hash`: how many
+    /// results of that call in a row have had it, this one included. A call
+    /// that returns the same body twice, whatever ran between, has nothing new
+    /// to tell: the redundant-result guard answers it with a nudge, where it
+    /// would otherwise take each poll of a running job for a fresh result.
+    pub(super) fn same_body(&mut self, signature: &str, hash: u64) -> u32 {
+        let seen = self
+            .same_call
+            .entry(signature.to_string())
+            .or_insert((hash, 0));
+        if seen.0 == hash {
+            seen.1 += 1;
+        } else {
+            *seen = (hash, 1);
+        }
+        seen.1
     }
 
     /// A result is being shed from the request (its body becomes a stub), and
@@ -274,6 +329,8 @@ impl CallMemory {
         self.counts
             .remove(&format!("{DENIED_MARK}{}", call.signature));
         self.summaries.remove(&call.signature);
+        // The model no longer has the body it would be compared with.
+        self.same_call.remove(&call.signature);
         if let Some(hash) = call.hash {
             self.result_seen.remove(&hash);
         }

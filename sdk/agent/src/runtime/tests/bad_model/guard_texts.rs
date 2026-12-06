@@ -361,10 +361,15 @@ async fn a_call_shed_after_a_silent_cut_runs_again() {
     sent_again_runs(&result_of(&result.new_messages, "r1"));
 }
 
+/// The requests a turn that ends by the refused streak makes after it: the one
+/// that asks for the model's report, and the one after the call it made anyway
+/// was held (`final_report`).
+const REPORT_REQUEST: usize = 2;
+
 /// The most requests a model that re-runs a call every time it sees a stub may
-/// cost: its first call, the free re-run, and the three refused repeats the
-/// streak allows.
-const REREAD_REQUESTS: usize = 2 + REFUSED_CALL_STREAK_LIMIT as usize;
+/// cost: its first call, the free re-run, the three refused repeats the streak
+/// allows, and the requests for its report.
+const REREAD_REQUESTS: usize = 2 + REFUSED_CALL_STREAK_LIMIT as usize + REPORT_REQUEST;
 
 /// A model with a window too small for a result re-runs the call every time it
 /// sees a stub. The first shed forgives it once; the second re-run's result is
@@ -393,14 +398,9 @@ async fn a_model_that_rereads_a_shed_result_every_time_ends_by_the_refused_strea
     let _ = handle.await;
 
     assert!(
-        events
-            .iter()
-            .any(|event| matches!(event, RunEvent::Error(AgentError::RepeatLoop { .. }))),
+        ended_by_the_refused_streak(&events),
         "the refused streak ends the run"
     );
-    assert!(!events
-        .iter()
-        .any(|event| matches!(event, RunEvent::Error(AgentError::IterationCap { .. }))));
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), REREAD_REQUESTS, "{}", requests.len());
     // The run: two real reads, then refusals.
@@ -488,8 +488,10 @@ async fn a_read_only_tool_rerun_after_every_shed_is_refused_after_one_free_rerun
     let mut stopped = false;
     while let Some(event) = rx.recv().await {
         match event {
-            RunEvent::Error(AgentError::RepeatLoop { .. }) => stopped = true,
-            RunEvent::Error(AgentError::IterationCap { .. }) => {
+            RunEvent::TurnIncomplete(ending) if ending.reason == IncompleteReason::RepeatLoop => {
+                stopped = true;
+            }
+            RunEvent::TurnIncomplete(ending) if ending.reason == IncompleteReason::IterationCap => {
                 panic!("the refused streak must end it, not the iteration cap")
             }
             _ => {}
@@ -621,19 +623,11 @@ async fn an_undecodable_read_the_retry_guard_waits_for_is_still_a_repeat() {
     }
     let _ = handle.await;
     // The read, two edits, the one decode error and the three refusals.
-    assert_eq!(requests.lock().unwrap().len(), 3 + 1 + 3);
+    assert_eq!(requests.lock().unwrap().len(), 3 + 1 + 3 + REPORT_REQUEST);
 
     assert!(
-        events
-            .iter()
-            .any(|event| matches!(event, RunEvent::Error(AgentError::RepeatLoop { .. }))),
-        "the repeat guard ends the loop"
-    );
-    assert!(
-        !events
-            .iter()
-            .any(|event| matches!(event, RunEvent::Error(AgentError::IterationCap { .. }))),
-        "not the iteration cap"
+        ended_by_the_refused_streak(&events),
+        "the repeat guard ends the loop, not the iteration cap"
     );
     let decode_errors = events
         .iter()
@@ -660,14 +654,20 @@ async fn events_of(
     events
 }
 
-/// The run ended by the refused-call streak, and not by the iteration cap.
+/// The run ended by the refused-call streak, and not by the iteration cap: it
+/// is incomplete, with the report written for the model that gave none.
 fn ended_by_the_refused_streak(events: &[RunEvent<String>]) -> bool {
-    events
-        .iter()
-        .any(|event| matches!(event, RunEvent::Error(AgentError::RepeatLoop { .. })))
-        && !events
-            .iter()
-            .any(|event| matches!(event, RunEvent::Error(AgentError::IterationCap { .. })))
+    events.iter().any(|event| {
+        matches!(
+            event,
+            RunEvent::TurnIncomplete(ending) if ending.reason == IncompleteReason::RepeatLoop
+        )
+    }) && !events.iter().any(|event| {
+        matches!(
+            event,
+            RunEvent::TurnIncomplete(ending) if ending.reason == IncompleteReason::IterationCap
+        )
+    })
 }
 
 /// Two reads alternated: each runs once and every one after is refused, so
@@ -690,7 +690,7 @@ async fn two_calls_alternated_end_by_the_refused_streak() {
     let events = events_of(runner(model, &dir), ctx).await;
 
     assert!(ended_by_the_refused_streak(&events));
-    assert_eq!(requests.lock().unwrap().len(), 2 + 3);
+    assert_eq!(requests.lock().unwrap().len(), 2 + 3 + REPORT_REQUEST);
 }
 
 /// A write of what the file holds and a read of it alternated: the write does
@@ -720,7 +720,7 @@ async fn an_identical_write_and_a_read_alternated_end_by_the_refused_streak() {
     let events = events_of(runner(model, &dir), ctx).await;
 
     assert!(ended_by_the_refused_streak(&events));
-    assert_eq!(requests.lock().unwrap().len(), 2 + 3);
+    assert_eq!(requests.lock().unwrap().len(), 2 + 3 + REPORT_REQUEST);
 }
 
 /// A search written to a scratch file and a read alternated: the redirect to
@@ -749,7 +749,7 @@ async fn a_redirect_to_a_scratch_file_and_a_read_alternated_end_by_the_refused_s
     let _ = std::fs::remove_file(&scratch);
 
     assert!(ended_by_the_refused_streak(&events));
-    assert_eq!(requests.lock().unwrap().len(), 2 + 3);
+    assert_eq!(requests.lock().unwrap().len(), 2 + 3 + REPORT_REQUEST);
 }
 
 /// A line the code cannot say only reads (`ls && rm x`) is `Unknown`: it may
@@ -803,7 +803,11 @@ async fn an_unknown_look_around_line_repeated_every_turn_ends_by_the_refused_str
         let events = events_of(runner(model, &dir), ctx).await;
 
         assert!(ended_by_the_refused_streak(&events), "{line}");
-        assert_eq!(requests.lock().unwrap().len(), 1 + 3, "{line}");
+        assert_eq!(
+            requests.lock().unwrap().len(),
+            1 + 3 + REPORT_REQUEST,
+            "{line}"
+        );
     }
 }
 
