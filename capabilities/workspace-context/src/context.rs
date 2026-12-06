@@ -306,7 +306,7 @@ fn one_line(text: &str) -> String {
 }
 
 /// Render the context block added to the system prompt: facts about the
-/// workspace (date, folder, branch, the main checkout when the folder is a
+/// workspace (date, the session id when there is one, folder, branch, the main checkout when the folder is a
 /// linked worktree, any other source folder with its branch,
 /// and the name of the project guide), then
 /// the project config's `instructions`. The guide's text is never added. The
@@ -317,12 +317,19 @@ pub(crate) async fn render_context(
     workspace_dirs: &[PathBuf],
     project: &ProjectContext,
     instructions_bytes: usize,
+    session_id: &str,
 ) -> String {
     let date = chrono::Local::now().format("%Y-%m-%d").to_string();
     let mut lines = vec![
         "# Workspace context".to_string(),
         format!("- Today's date: {date}"),
     ];
+    // The session's own id: nothing else the model sees names it. It never
+    // changes within a session, so the request's start stays the same; a run
+    // with no session has none to name.
+    if !session_id.is_empty() {
+        lines.push(format!("- Session id: {}", one_line(session_id)));
+    }
     // Every folder's branch is read at once, off the runtime's threads.
     let branches: Vec<_> = workspace_dirs
         .iter()

@@ -100,7 +100,7 @@ impl Capability for WorkspaceContextCapability {
         let workspace_dirs = self.state.workspace_dirs_for(ctx);
         let project = self.state.project_for(ctx);
         let guide_bytes = WindowPlan::compute(&ctx.limits, &ctx.engine_profile).guide_bytes;
-        let block = render_context(&workspace_dirs, &project, guide_bytes).await;
+        let block = render_context(&workspace_dirs, &project, guide_bytes, &ctx.session_id).await;
         edit.append_system_context(&block);
     }
 }

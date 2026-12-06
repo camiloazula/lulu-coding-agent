@@ -13,7 +13,9 @@
 //!
 //! The workspace is a temporary folder whose path differs from run to run, so
 //! the working-directory line is measured with the path written as
-//! [`WORKSPACE`]; the date is always ten bytes.
+//! [`WORKSPACE`]; the date is always ten bytes, and the session's id (it holds
+//! the time and the folder's name) is written as [`SESSION_ID`], one as long as
+//! a one-shot run makes for a folder with a ten-character name.
 //!
 //! Bytes are a proxy. Tokens are what a model pays for, and only an engine can
 //! count them through its chat template, so the same file holds a manual check
@@ -45,7 +47,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// The system message's bytes, with the workspace path as [`WORKSPACE`].
-const SYSTEM_BYTES: usize = 3_995;
+const SYSTEM_BYTES: usize = 4_069;
 /// The tool-search note's bytes, inside the system message: the hidden tools
 /// by name.
 const NOTE_BYTES: usize = 491;
@@ -53,6 +55,12 @@ const NOTE_BYTES: usize = 491;
 const TOOLS_BYTES: usize = 4_444;
 /// How far a part may move from its constant, either way, before this fails.
 const MARGIN_PERCENT: usize = 1;
+
+/// What the session-id line says instead of the run's own id: 59 bytes, the
+/// length of the id a one-shot run makes in a folder with a ten-character name.
+const SESSION_ID: &str = "20261206-003416-workspace1-07a9f4db8dba40a1adf04d35200f7f38";
+/// The session-id line's label, in the workspace block.
+const SESSION_LABEL: &str = "- Session id: ";
 
 /// What the working-directory line says instead of the temporary folder.
 const WORKSPACE: &str = "/workspace";
@@ -70,7 +78,7 @@ const DEFAULT_BASE_URL: &str = "http://localhost:8000/v1";
 struct Floor {
     /// The base system prompt: identity, workflow, tool results, rules.
     prompt: String,
-    /// The workspace block: date, folder, branch, guide.
+    /// The workspace block: date, session id, folder, branch, guide.
     workspace: String,
     /// The tool-search note.
     note: String,
@@ -137,7 +145,7 @@ async fn first_request() -> Floor {
         .as_str()
         .expect("the first message is the system prompt, as text");
     assert_eq!(first["messages"][0]["role"], "system", "{first}");
-    let system = normalise_workspace(system, workspace.path());
+    let system = normalise_session(&normalise_workspace(system, workspace.path()));
     split(&system, first["tools"].as_array().expect("a tools array"))
 }
 
@@ -153,6 +161,17 @@ fn normalise_workspace(system: &str, workspace: &Path) -> String {
         "the working directory is named: {out}"
     );
     out
+}
+
+/// `system` with the session's id written [`SESSION_ID`]: the block names it,
+/// and each run makes its own.
+fn normalise_session(system: &str) -> String {
+    let at = system
+        .find(SESSION_LABEL)
+        .unwrap_or_else(|| panic!("the workspace block names the session: {system}"))
+        + SESSION_LABEL.len();
+    let end = system[at..].find('\n').map_or(system.len(), |n| at + n);
+    format!("{}{SESSION_ID}{}", &system[..at], &system[end..])
 }
 
 /// The system message cut at the workspace block and at the note; each cut's
