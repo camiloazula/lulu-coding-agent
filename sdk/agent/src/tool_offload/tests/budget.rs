@@ -254,6 +254,36 @@ fn an_excerpt_of_an_error_keeps_its_code() {
     assert!(view.contains("\"truncated\": true"), "{view}");
 }
 
+/// Only the envelope's own flag (or its `data`'s) says nothing was cut: a flag
+/// of a nested entry is that entry's, and an envelope that has a `next` of its
+/// own does not get a second one.
+#[test]
+fn only_the_top_level_flag_moves_and_an_own_next_is_kept() {
+    let output = "line of output\n".repeat(600);
+    let body = capabilities_core::spill_body(
+        &serde_json::to_string_pretty(&serde_json::json!({
+            "code": "ok",
+            "summary": "listed",
+            "next": "call again with offset 40",
+            "data": {
+                "truncated": false,
+                "entries": [{ "name": "a", "truncated": false }],
+                "output": output,
+            },
+        }))
+        .unwrap(),
+    );
+    let view = build_partial_view(&body, ".lulu/x.txt", OFFLOAD_THRESHOLD);
+    assert!(view.contains("\"code\": \"truncated\""), "{view}");
+    assert_eq!(view.matches("\"next\":").count(), 1, "{view}");
+    assert!(view.contains("call again with offset 40"), "{view}");
+    assert!(view.contains("    \"truncated\": true"), "{view}");
+    assert!(
+        view.contains("\"truncated\": false"),
+        "the entry's own flag stays: {view}"
+    );
+}
+
 /// A key-looking line inside a text a tool returned is the tool's own words:
 /// the lifted text under its heading is not marked.
 #[test]

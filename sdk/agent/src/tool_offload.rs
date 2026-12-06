@@ -402,19 +402,27 @@ fn build_partial_view(body: &str, display_path: &str, threshold: usize) -> Strin
         .map_or(body.chars().count(), |at| body[..at].chars().count());
     let total = body.chars().count();
     let tail_start = total.saturating_sub(threshold / 4);
-    let head = mark_partial_json(&head, json_chars);
-    let tail = mark_partial_json(&tail, json_chars.saturating_sub(tail_start));
+    // An envelope that has its own `next` keeps it: a second key of the same
+    // name would be read as the last, and the tool's own words lost.
+    let has_next = body
+        .lines()
+        .take_while(|line| !line.starts_with("--- "))
+        .any(|line| line.starts_with("  \"next\":"));
+    let head = mark_partial_json(&head, json_chars, has_next);
+    let tail = mark_partial_json(&tail, json_chars.saturating_sub(tail_start), has_next);
     let marker = spill::offload_marker(omitted, display_path);
     format!("{head}\n\n{marker}\n\n{tail}")
 }
 
 /// `excerpt` with its first `json_chars` characters (the envelope's JSON, not
 /// the texts lifted under headings after it) marked as partial: a top-level
-/// `"code": "ok"` becomes `truncated` with its `next`, and a `"truncated":
-/// false` key becomes `true`. Pretty-printed JSON puts each key on a line of
-/// its own, and a string value cannot hold a bare line break, so a key is
-/// matched by its line.
-fn mark_partial_json(excerpt: &str, json_chars: usize) -> String {
+/// `"code": "ok"` becomes `truncated` with its `next` (unless the envelope
+/// has one: `has_next`), and a `"truncated": false` key of the envelope or of
+/// its `data` becomes `true`. A flag of a nested value (a list's entry, a
+/// child object) is that value's own and stays. Pretty-printed JSON puts each
+/// key on a line of its own, indented by its depth, and a string value cannot
+/// hold a bare line break, so a key is matched by its line and its indent.
+fn mark_partial_json(excerpt: &str, json_chars: usize, has_next: bool) -> String {
     let split = excerpt
         .char_indices()
         .nth(json_chars)
@@ -425,10 +433,15 @@ fn mark_partial_json(excerpt: &str, json_chars: usize) -> String {
         let key = line.trim_end_matches('\n');
         if key == "  \"code\": \"ok\"," {
             out.push_str("  \"code\": \"truncated\",\n");
-            out.push_str(PARTIAL_NEXT);
+            if !has_next {
+                out.push_str(PARTIAL_NEXT);
+            }
         } else if matches!(
-            key.trim_start(),
-            "\"truncated\": false" | "\"truncated\": false,"
+            key,
+            "  \"truncated\": false"
+                | "  \"truncated\": false,"
+                | "    \"truncated\": false"
+                | "    \"truncated\": false,"
         ) {
             out.push_str(&line.replacen("false", "true", 1));
         } else {
