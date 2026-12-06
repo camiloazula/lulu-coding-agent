@@ -14,6 +14,7 @@ use crate::response::{BashData, ToolResponse};
 use crate::state::{Inner, SandboxError, STATE_OWNER};
 use crate::test_output::fold_passing_tests;
 use crate::tools::bash_guard::{self, TimeoutGuard};
+use crate::tools::bash_notes;
 use crate::tools::shell_hint::{self, ShellHint};
 use crate::tools::worktrees;
 
@@ -80,6 +81,13 @@ pub(crate) async fn run_bash(
         format!("{}\n{STDERR_MARKER}\n{}", output.stdout, output.stderr)
     };
     let mut response = shape_result(&command, output.exit_code, &raw, output.sandbox.as_deref());
+    add_notes(
+        &mut response,
+        &command,
+        &output,
+        started_in.as_deref(),
+        &inner.workspace,
+    );
     // The hint is said once a turn, to the first command that only reads, and
     // not for a line a capped `read` asked the model to run.
     if let Some(data) = response.data.as_mut() {
@@ -107,6 +115,53 @@ pub(crate) async fn run_bash(
         }
     }
     response
+}
+
+/// The cautions a result carries beyond its exit code and output
+/// ([`bash_notes`]): a pipeline whose earlier stage failed behind a last stage
+/// that did not, an exit of 0 with a failure in stderr, a `head -N` that ended
+/// the output, and a search that listed the `target/` build folder. They go in
+/// `data.notes`; the pipeline failure is also in the summary, which is what a
+/// model reads first.
+fn add_notes(
+    response: &mut ToolResponse<BashData>,
+    command: &str,
+    output: &crate::state::BashOutput,
+    started_in: Option<&Path>,
+    workspace: &[std::path::PathBuf],
+) {
+    let Some(data) = response.data.as_mut() else {
+        return;
+    };
+    if let Some(failure) = bash_notes::pipe_failure(&output.pipe_status) {
+        data.pipe_status.clone_from(&failure.stages);
+        // Only an exit of 0 hides it: a non-zero exit is already a failure.
+        if output.exit_code == 0 {
+            data.notes.push(failure.note());
+            let first = first_meaningful_line(&data.output).unwrap_or_default();
+            // Within the envelope's summary limit, whatever the line holds.
+            let room = capabilities_core::MAX_SUMMARY_BYTES;
+            let mut summary = format!("exit=0 ({})", failure.short());
+            for ch in format!(": {first}").chars() {
+                if summary.len() + ch.len_utf8() > room {
+                    break;
+                }
+                summary.push(ch);
+            }
+            response.summary = summary;
+        }
+    } else if output.exit_code == 0 {
+        data.notes
+            .extend(bash_notes::failed_with_exit_zero(&output.stderr));
+    }
+    data.notes
+        .extend(bash_notes::head_cap_note(command, &output.stdout));
+    data.notes.extend(bash_notes::target_note(
+        command,
+        &output.stdout,
+        started_in,
+        workspace,
+    ));
 }
 
 /// The result of a command the timeout killed: its output is gone, so the
@@ -188,6 +243,8 @@ pub(crate) fn shape_result(
         inspection_hint: None,
         // A refusal the model would retry as it is: the same field, the same
         // words, each time (a structural guard, not a prompt rule).
+        pipe_status: Vec::new(),
+        notes: Vec::new(),
         sandbox: sandbox
             .filter(|words| {
                 // The words say whether the network was on.
@@ -449,6 +506,114 @@ mod tests {
             None
         );
         assert_eq!(said("echo hi").await, None);
+    }
+
+    /// A `run_bash` of `command` in a fresh workspace, no sandbox.
+    async fn ran(command: &str) -> ToolResponse<BashData> {
+        let dir = tempfile::tempdir().expect("temp workspace");
+        let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
+        let ctx = CapabilityContext::detached();
+        run_bash(&inner, &ctx, command.to_string(), Some(30)).await
+    }
+
+    #[tokio::test]
+    async fn the_command_runs_in_bash_not_the_login_shell() {
+        // `BASH_VERSION` is set in bash and in nothing else; a model's
+        // `${PIPESTATUS[0]}` is bash's, and zsh answered it with nothing.
+        if !Path::new("/bin/bash").is_file() {
+            return;
+        }
+        let out =
+            ran("echo \"v=${BASH_VERSION:+bash}\"; false | true; echo \"p=${PIPESTATUS[0]}\"")
+                .await;
+        let output = out.data.expect("ran").output;
+        assert!(output.contains("v=bash"), "{output}");
+        assert!(output.contains("p=1"), "{output}");
+    }
+
+    #[tokio::test]
+    async fn a_failing_stage_behind_a_passing_one_is_reported() {
+        let out = ran("sh -c 'echo partial; exit 2' | tail -n 5").await;
+        assert_eq!(out.code, ToolCode::Ok, "the exit is the last stage's");
+        assert_eq!(out.summary, "exit=0 (pipe: stage 1 exited 2): partial");
+        let data = out.data.expect("ran");
+        assert_eq!(data.exit, 0);
+        assert_eq!(data.pipe_status, [2, 0]);
+        assert!(data.notes[0].contains("last stage's"), "{:?}", data.notes);
+        // The printed output is the command's, with nothing of the bookkeeping.
+        assert_eq!(data.output.trim(), "partial");
+    }
+
+    #[tokio::test]
+    async fn sigpipe_and_clean_pipelines_get_no_note() {
+        // `yes | head` ends `yes` with SIGPIPE (141): that is how it works.
+        let out = ran("yes | head -n 3").await;
+        let data = out.data.expect("ran");
+        assert_eq!(data.exit, 0);
+        assert!(data.pipe_status.is_empty(), "{data:?}");
+        assert!(
+            !data.notes.iter().any(|n| n.contains("last stage")),
+            "{data:?}"
+        );
+        assert_eq!(out.summary, "exit=0: y");
+        let clean = ran("echo a | cat").await.data.expect("ran");
+        assert!(clean.pipe_status.is_empty() && clean.notes.is_empty());
+        let json = serde_json::to_value(ran("echo a").await).unwrap();
+        assert!(json["data"].get("notes").is_none() && json["data"].get("pipe_status").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_failure_in_stderr_under_exit_zero_is_noted() {
+        let out = ran("nosuchprogram_xyz 2>&1 >/dev/null | cat >&2; true").await;
+        let data = out.data.expect("ran");
+        assert_eq!(data.exit, 0);
+        assert!(
+            data.notes.iter().any(|n| n.contains("command not found")),
+            "{:?}",
+            data.notes
+        );
+        let missing = ran("ls /no/such/folder_xyz; true").await.data.expect("ran");
+        assert!(missing
+            .notes
+            .iter()
+            .any(|n| n.contains("No such file or directory")));
+        // A non-zero exit is already a failure: no second note.
+        let failed = ran("ls /no/such/folder_xyz").await.data.expect("ran");
+        assert!(failed.notes.is_empty(), "{:?}", failed.notes);
+    }
+
+    #[tokio::test]
+    async fn a_head_that_ended_the_output_is_said() {
+        let out = ran("seq 1 100 | head -n 5").await;
+        let data = out.data.expect("ran");
+        assert!(
+            data.notes
+                .iter()
+                .any(|n| n.contains("stopped at `head -5`") && n.contains("floors")),
+            "{:?}",
+            data.notes
+        );
+        let short = ran("seq 1 3 | head -n 5").await.data.expect("ran");
+        assert!(short.notes.is_empty(), "{:?}", short.notes);
+    }
+
+    #[tokio::test]
+    async fn a_search_that_lists_the_ignored_target_folder_is_said() {
+        let dir = tempfile::tempdir().expect("temp workspace");
+        std::fs::create_dir_all(dir.path().join("target/debug")).unwrap();
+        std::fs::write(dir.path().join("target/debug/a.rs"), "fn main() {}\n").unwrap();
+        std::fs::write(dir.path().join(".gitignore"), "/target\n").unwrap();
+        let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
+        let ctx = CapabilityContext::detached();
+        let out = run_bash(&inner, &ctx, "find . -name '*.rs'".to_string(), Some(30)).await;
+        let data = out.data.expect("ran");
+        assert!(
+            data.notes
+                .iter()
+                .any(|n| n.contains("`target/`") && n.contains("`text_search` skips")),
+            "{:?}",
+            data.notes
+        );
     }
 
     /// The refusal names the tools that still work and never a command the

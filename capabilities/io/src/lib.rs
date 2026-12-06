@@ -348,7 +348,7 @@ struct EditArgs {
 #[derive(Debug, Clone, Deserialize, ToolArgs)]
 struct BashArgs {
     #[field(
-        description = "Shell command line, run with $SHELL or /bin/sh from the workspace root. A `cd` persists to later calls, but not out of the workspace."
+        description = "Shell command line, run with bash (/bin/bash; else $SHELL, else /bin/sh) from the workspace root. A `cd` persists to later calls, but not out of the workspace."
     )]
     command: String,
     #[field(

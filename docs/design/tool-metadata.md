@@ -705,6 +705,38 @@ reaches the model unchanged. The golden snapshot for those tools records the
 io backend's envelope (the `ToolResponse` of the io types), not `RawEnvelope`'s
 schema.
 
+## What a `bash` result says the exit code does not
+
+The shell is `/bin/bash` when it exists (else `$SHELL`, else `/bin/sh`), so the
+`${PIPESTATUS[0]}` and `[[ ]]` a model writes work and an unmatched `*.rs` is
+passed on to the program, not refused as zsh does. `exit` is the last command's
+status, and a shell line hides three things the result therefore says in
+`data.notes` (one sentence each, absent when there is nothing to say):
+
+- **A hidden pipeline failure.** The io capability reads the exit code of
+  every stage of the line's last pipeline back (`PIPESTATUS` in bash, `pipestatus`
+  in zsh, none in a plain `sh`) from a line the wrapper script prints after
+  the command's output and strips again, so the printed output is unchanged.
+  When an earlier stage exited non-zero (141, `SIGPIPE`, is how `grep … | head`
+  ends and is not counted) `data.pipe_status` lists every stage's code, and
+  when the last stage still exited 0 the summary starts `exit=0 (pipe: stage 1
+  exited 2): …` and a note says `exit` is the last stage's. An exit of 0 whose
+  stderr says `command not found`, `no matches found` or `No such file or
+  directory` gets a note too: part of the line failed behind the status.
+- **A `head -N` that ended the output.** When the line's last stage is
+  `head -n N`, `head -nN`, `head -N` or `head --lines=N` and stdout has exactly
+  `N` lines, the note says the output stopped there, that counts from it are
+  floors, and to use `text_search` for complete results.
+- **Build output in a search.** When a `find`, `fd`, `rg` or recursive `grep`
+  lists a path under a folder called `target` and that folder is ignored (a
+  `.gitignore` line for it, or the `CACHEDIR.TAG` cargo writes), the note says
+  the result includes build output, which `text_search` skips. A line that
+  names `target` itself (`-not -path '*/target/*'`, `--exclude-dir=target`)
+  is leaving it out or looking in it on purpose, and gets none.
+
+The notes are `capability-io`'s `tools/bash_notes.rs`; each is pinned there and
+in `tools/bash.rs`, and the sandboxed launch path in `tests/sandbox.rs`.
+
 ## A `bash` call that went through other checkouts
 
 A `find`, `grep -r`, `ls -R`, `tree` or `du` over a folder that holds other

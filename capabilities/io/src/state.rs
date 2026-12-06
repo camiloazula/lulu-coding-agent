@@ -12,9 +12,12 @@ use std::time::Duration;
 use capabilities_core::process::{
     own_process_group, process_group_id, read_capped_each, terminate_and_reap, MAX_STREAM_BYTES,
 };
-use capabilities_core::CapabilityContext;
+use capabilities_core::{CapabilityContext, ShellFlavor};
 
 pub(crate) const CWD_MARKER: &str = "__LULU_CWD__:";
+/// The line after the working directory's: the exit code of each stage of the
+/// command's last pipeline, space-separated (`PIPESTATUS`).
+pub(crate) const PIPE_MARKER: &str = "__LULU_PIPE__:";
 pub(crate) const STATE_OWNER: &str = "io-local";
 
 /// Largest file `read` returns whole when no line range is given. Above it
@@ -127,6 +130,10 @@ pub(crate) struct BashOutput {
     pub(crate) exit_code: i32,
     pub(crate) stdout: String,
     pub(crate) stderr: String,
+    /// The exit code of each stage of the command's last pipeline, as the
+    /// shell reported it; empty when it could not (the shell is neither bash
+    /// nor zsh).
+    pub(crate) pipe_status: Vec<i32>,
     /// What the sandbox the command ran in allows, in the words a refusal
     /// shows the model; `None` when it ran outside one.
     pub(crate) sandbox: Option<String>,
@@ -389,12 +396,10 @@ impl Inner {
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
 
-        let wrapped = format!(
-            "{command}\n__rc__=$?\nprintf \"\\n{CWD_MARKER}%s\\n\" \"$(pwd)\"\nexit $__rc__"
-        );
+        let wrapped = wrap_script(command, ShellFlavor::of(&shell));
 
         // With the sandbox on, the child is the launcher (`crate::sandbox`):
-        // it applies the plan, then becomes `$SHELL -c …`, so everything
+        // it applies the plan, then becomes `<shell> -c …`, so everything
         // below (the pipes, the timeout) is the shell's as before. Windows has
         // no sandbox and runs the shell itself, whatever the settings say.
         // A grant is for this run alone: taken before anything else, so one
@@ -552,6 +557,7 @@ impl Inner {
         }
 
         let mut stdout_lines: Vec<&str> = Vec::new();
+        let mut pipe_status = Vec::new();
         for line in stdout_raw.lines() {
             if let Some(new_dir) = line.strip_prefix(CWD_MARKER) {
                 // A `cd` that left the workspace is not remembered: the next
@@ -562,6 +568,11 @@ impl Inner {
                 if self.contains_dir(&new_path) {
                     *bash_cwd.lock().unwrap_or_else(PoisonError::into_inner) = new_path;
                 }
+            } else if let Some(codes) = line.strip_prefix(PIPE_MARKER) {
+                pipe_status = codes
+                    .split_whitespace()
+                    .filter_map(|code| code.parse().ok())
+                    .collect();
             } else {
                 stdout_lines.push(line);
             }
@@ -573,8 +584,36 @@ impl Inner {
             sandbox: sandboxed.then(|| crate::sandbox::allowed_words(&settings)),
             stdout,
             stderr,
+            pipe_status,
         })
     }
+}
+
+/// The shell script that runs `command` and then reports where it ended and,
+/// for a shell that has them, the exit code of each stage of its last
+/// pipeline (`PIPESTATUS` in bash, `pipestatus` in zsh; a plain `sh` has
+/// neither, and a reference to one there is an error). The two lines are
+/// written after the command's own output, apart from it, and are never shown;
+/// the script still exits with the command's own status.
+pub(crate) fn wrap_script(command: &str, flavor: ShellFlavor) -> String {
+    let stages = match flavor {
+        ShellFlavor::Bash => Some("${PIPESTATUS[*]}"),
+        ShellFlavor::Zsh => Some("${pipestatus[*]}"),
+        ShellFlavor::Other => None,
+    };
+    // One simple command, so `$?` and the stage list are both read before
+    // anything else can reset them.
+    let (read, print) = match stages {
+        Some(stages) => (
+            format!("__rc__=$? __ps__=\"{stages}\""),
+            format!("printf \"\\n{CWD_MARKER}%s\\n{PIPE_MARKER}%s\\n\" \"$(pwd)\" \"$__ps__\""),
+        ),
+        None => (
+            "__rc__=$?".to_string(),
+            format!("printf \"\\n{CWD_MARKER}%s\\n\" \"$(pwd)\""),
+        ),
+    };
+    format!("{command}\n{read}\n{print}\nexit $__rc__")
 }
 
 /// Lexical `..` / `.` normalization. Does NOT require the path to

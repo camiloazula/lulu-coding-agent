@@ -17,12 +17,51 @@ use crate::CapabilityContext;
 const STATE_OWNER: &str = "shell";
 const CWD_KEY: &str = "cwd";
 
-/// The program every `bash` command line is run with: `$SHELL`, else
-/// `/bin/sh`. The io capability runs it, and the permission gate reads the
-/// line with the grammar of this same program, so the two cannot disagree.
+/// Where bash lives on the systems that have it in the standard place.
+const BASH_PATH: &str = "/bin/bash";
+
+/// The program every `bash` command line is run with: `/bin/bash` when it
+/// exists, else `$SHELL`, else `/bin/sh`. The tool is called `bash` and the
+/// model writes bash (`${PIPESTATUS[0]}`, `[[ ]]`); running the user's login
+/// shell instead (zsh on a Mac) broke both, and made `*.rs` an error where
+/// bash passes it on. The io capability runs it, and the permission gate
+/// reads the line with the grammar of this same program, so the two cannot
+/// disagree.
 #[must_use]
 pub fn shell_program() -> String {
-    std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())
+    choose_shell(Path::new(BASH_PATH).is_file(), std::env::var("SHELL").ok())
+}
+
+/// [`shell_program`]'s rule on its inputs: whether `/bin/bash` exists, and
+/// `$SHELL`. An unset or empty `$SHELL` is no shell.
+fn choose_shell(bash_exists: bool, login_shell: Option<String>) -> String {
+    if bash_exists {
+        return BASH_PATH.to_string();
+    }
+    login_shell
+        .filter(|shell| !shell.trim().is_empty())
+        .unwrap_or_else(|| "/bin/sh".to_string())
+}
+
+/// The kind of program [`shell_program`] names, by its file name: how the
+/// io capability reads a pipeline's exit codes back (`PIPESTATUS` in bash,
+/// `pipestatus` in zsh, nothing in a shell with neither).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellFlavor {
+    Bash,
+    Zsh,
+    Other,
+}
+
+impl ShellFlavor {
+    #[must_use]
+    pub fn of(program: &str) -> Self {
+        match program.rsplit('/').next().unwrap_or(program) {
+            "bash" => Self::Bash,
+            "zsh" => Self::Zsh,
+            _ => Self::Other,
+        }
+    }
 }
 
 /// The folder the session's next `bash` command runs in. It starts at
@@ -62,4 +101,33 @@ pub trait Shell: Send + Sync + 'static {
     /// `ToolResponse<BashData>`). Does NOT ask the permission gate: the SDK's
     /// `AgentBundle::run_shell` is the one caller, after the gate.
     async fn run(&self, ctx: &CapabilityContext, command: &str, timeout_secs: u32) -> String;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bash_is_the_shell_when_it_exists() {
+        // The login shell is the user's, not the tool's: the model writes bash.
+        assert_eq!(choose_shell(true, Some("/bin/zsh".into())), "/bin/bash");
+        assert_eq!(choose_shell(true, None), "/bin/bash");
+    }
+
+    #[test]
+    fn without_bash_the_login_shell_then_sh() {
+        assert_eq!(choose_shell(false, Some("/bin/zsh".into())), "/bin/zsh");
+        assert_eq!(choose_shell(false, None), "/bin/sh");
+        assert_eq!(choose_shell(false, Some("  ".into())), "/bin/sh");
+        assert_eq!(choose_shell(false, Some(String::new())), "/bin/sh");
+    }
+
+    #[test]
+    fn the_flavor_is_read_from_the_file_name() {
+        assert_eq!(ShellFlavor::of("/bin/bash"), ShellFlavor::Bash);
+        assert_eq!(ShellFlavor::of("bash"), ShellFlavor::Bash);
+        assert_eq!(ShellFlavor::of("/usr/bin/zsh"), ShellFlavor::Zsh);
+        assert_eq!(ShellFlavor::of("/bin/sh"), ShellFlavor::Other);
+        assert_eq!(ShellFlavor::of("/usr/local/bin/fish"), ShellFlavor::Other);
+    }
 }

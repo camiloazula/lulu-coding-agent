@@ -264,6 +264,31 @@ async fn the_child_sees_it_is_sandboxed_and_not_the_plan() {
     assert!(output(&env).contains("LULU_SANDBOXED="), "{env}");
 }
 
+/// The sandboxed launcher starts the same shell the unsandboxed path does:
+/// bash, with the pipeline's stage codes read back and a hidden failure said.
+async fn the_sandboxed_shell_is_bash_and_reports_a_hidden_pipeline_failure() {
+    if !Path::new("/bin/bash").is_file() {
+        return;
+    }
+    let session = Session::new();
+    let out = session
+        .run("echo \"v=${BASH_VERSION:+bash}\"; sh -c 'echo partial; exit 2' | tail -n 5")
+        .await;
+    assert!(output(&out).contains("v=bash"), "{out}");
+    assert_eq!(
+        out["data"]["pipe_status"],
+        serde_json::json!([2, 0]),
+        "{out}"
+    );
+    assert!(
+        out["summary"]
+            .as_str()
+            .unwrap()
+            .contains("stage 1 exited 2"),
+        "{out}"
+    );
+}
+
 async fn the_sandbox_setting_turns_it_off() {
     let session = Session::new().with(sandbox::SANDBOX, serde_json::json!(false));
     let env = session.run("env").await;
@@ -620,6 +645,11 @@ fn main() {
         run(
             "the_child_sees_it_is_sandboxed_and_not_the_plan",
             the_child_sees_it_is_sandboxed_and_not_the_plan(),
+        )
+        .await;
+        run(
+            "the_sandboxed_shell_is_bash_and_reports_a_hidden_pipeline_failure",
+            the_sandboxed_shell_is_bash_and_reports_a_hidden_pipeline_failure(),
         )
         .await;
         run(

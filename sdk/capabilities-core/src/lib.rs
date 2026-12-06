@@ -104,7 +104,7 @@ pub use registry::{
 pub use secret_from_store::{SecretDeclaration, SecretFromStore, ServerSecrets, MAX_SECRET_LABEL};
 pub use session_rule::{SessionRule, OUTSIDE_WRITE_REASON, READ_OUTSIDE_RULE, WRITE_OUTSIDE_RULE};
 pub use session_state::SessionState;
-pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell};
+pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell, ShellFlavor};
 pub use shell_line::{
     shell_line_redirects_to_file, shell_line_words, shell_line_writes_file, ShellLine, ShellScope,
 };
