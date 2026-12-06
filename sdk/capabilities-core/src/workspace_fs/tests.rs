@@ -1458,6 +1458,38 @@ fn nested_worktrees_names_only_the_outermost() {
 }
 
 #[test]
+fn one_list_of_worktrees_answers_for_every_root_of_its_repository() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = canon(workspace.path());
+    let common = repository(&root.join("main"), WORKING_TREE);
+    let main = root.join("main");
+    add_worktree(&common, &main.join("src/copies/one"), "one");
+    add_worktree(&common, &main.join("tests/two"), "two");
+    // A folder that is no worktree in the list is not named.
+    std::fs::create_dir_all(main.join("docs/plain")).unwrap();
+
+    let list = LinkedWorktrees::of(&main).expect("a repository with a list");
+    assert!(list.serves(&main.join("src")));
+    assert_eq!(list.below(&main).len(), 2);
+    assert_eq!(
+        list.below(&main.join("src")),
+        nested_worktrees(&main.join("src"))
+    );
+    assert_eq!(
+        list.below(&main.join("src")),
+        vec![main.join("src/copies/one")]
+    );
+    assert!(list.below(&main.join("docs")).is_empty());
+    // Another repository is not served, and a folder in none has no list.
+    let other = root.join("other");
+    repository(&other, WORKING_TREE);
+    assert!(!list.serves(&other));
+    let elsewhere = tempfile::tempdir().unwrap();
+    assert!(!list.serves(elsewhere.path()));
+    assert!(LinkedWorktrees::of(elsewhere.path()).is_none());
+}
+
+#[test]
 fn nested_worktrees_names_nothing_for_another_repository_or_a_bare_one() {
     let workspace = tempfile::tempdir().unwrap();
     let root = canon(workspace.path());
