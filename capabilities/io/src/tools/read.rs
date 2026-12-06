@@ -115,6 +115,7 @@ async fn read_at(
                     bytes: size as usize,
                     excerpt: String::new(),
                     excerpt_range: (0, 0),
+                    excerpt_ranges: Vec::new(),
                 },
                 next,
             )
@@ -129,6 +130,8 @@ async fn read_at(
                 bytes: excerpt.len(),
                 excerpt,
                 excerpt_range: (1, total.min(DIR_LISTING_CAP)),
+                // Entries, not numbered lines of a file.
+                excerpt_ranges: Vec::new(),
             };
             if total > DIR_LISTING_CAP {
                 ToolResponse::truncated(
@@ -324,6 +327,51 @@ fn through_the_shell(path: &str) -> String {
     )
 }
 
+/// The `read` result's `N: ` prefix of an excerpt line: its line number.
+fn line_number(line: &str) -> Option<usize> {
+    let (digits, _) = line.split_once(": ")?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+/// The ranges of file lines `excerpt` holds, read from its `N: ` prefixes:
+/// consecutive numbers make one range, so a head and a tail are two. This is
+/// what the model was really shown, after the character clamp too: the
+/// clamp keeps the start and the end of the text and cuts through a line at
+/// each side of the gap, and a line that was cut is not counted as shown (a
+/// tail that starts mid-line may even start with digits and a colon).
+fn shown_ranges(excerpt: &str) -> Vec<(usize, usize)> {
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    let mut numbers: Vec<usize> = Vec::new();
+    // The numbers of the lines before a gap, less the last: it may be cut.
+    let mut keep = |numbers: &mut Vec<usize>, cut_last: bool| {
+        let to = numbers.len().saturating_sub(usize::from(cut_last));
+        for &n in numbers.get(..to).unwrap_or(&[]) {
+            match ranges.last_mut() {
+                Some((_, end)) if *end + 1 == n => *end = n,
+                _ => ranges.push((n, n)),
+            }
+        }
+        numbers.clear();
+    };
+    // The line right after a gap starts mid-line, whatever it looks like.
+    let mut after_gap = false;
+    for line in excerpt.lines() {
+        if line.starts_with("…[") && line.contains("chars omitted") {
+            keep(&mut numbers, true);
+            after_gap = true;
+        } else if std::mem::take(&mut after_gap) {
+            continue;
+        } else if let Some(n) = line_number(line) {
+            numbers.push(n);
+        }
+    }
+    keep(&mut numbers, false);
+    ranges
+}
+
 fn format_file(
     path: String,
     on_disk: &str,
@@ -363,8 +411,12 @@ fn format_file(
                 path,
                 lines: total,
                 bytes: size,
-                excerpt,
+                // The span from the first line shown to the last; the lines
+                // between the head and the tail are not in it, and
+                // `excerpt_ranges` says which are.
                 excerpt_range: (1, total),
+                excerpt_ranges: shown_ranges(&excerpt),
+                excerpt,
             },
             // "At most": the excerpt is clamped by characters as well, so
             // long lines leave it with less than the 150.
@@ -406,6 +458,7 @@ fn format_file(
         path,
         lines: total,
         bytes: size,
+        excerpt_ranges: shown_ranges(&body),
         excerpt: body,
         excerpt_range: (s, e),
     };
@@ -498,6 +551,7 @@ mod tests {
         let data = out.data.unwrap();
         assert_eq!(data.lines, 3);
         assert_eq!(data.excerpt_range, (1, 3));
+        assert_eq!(data.excerpt_ranges, [(1, 3)]);
         assert_eq!(data.excerpt, "1: alpha\n2: beta\n3: gamma");
     }
 
@@ -544,6 +598,7 @@ mod tests {
         .await;
         let data = out.data.unwrap();
         assert_eq!(data.excerpt_range, (3, 4));
+        assert_eq!(data.excerpt_ranges, [(3, 4)]);
         assert_eq!(data.excerpt, "3: line 3\n4: line 4");
         // Past the end, below one, and inverted all clamp to something sane.
         let past = run_read(
@@ -606,6 +661,12 @@ mod tests {
         assert!(next.contains(&format!("the file's {n} lines")), "{next}");
         let data = out.data.unwrap();
         assert_eq!(data.lines, n);
+        // What was shown is the head and the tail, said as two ranges: the
+        // span `excerpt_range` alone would read as the whole file.
+        assert_eq!(
+            data.excerpt_ranges,
+            [(1, LARGE_FILE_HEAD), (n - LARGE_FILE_TAIL + 1, n)]
+        );
         assert!(data
             .excerpt
             .starts_with(&format!("--- first {LARGE_FILE_HEAD} lines ---")));
@@ -740,6 +801,49 @@ mod tests {
         let data = out.data.unwrap();
         assert!(data.excerpt.contains("chars omitted"));
         assert_eq!(data.excerpt_range, (1, 1));
+        // Both ends of the one line are cut through: no line was shown whole.
+        assert!(data.excerpt_ranges.is_empty(), "{:?}", data.excerpt_ranges);
+    }
+
+    /// The ranges are read from what the excerpt holds after the size clamp:
+    /// the lines at each side of the gap were cut through, so they are not
+    /// counted, and every line of a range is in the excerpt whole.
+    #[tokio::test]
+    async fn the_ranges_of_a_clamped_excerpt_are_the_lines_it_holds_whole() {
+        let (inner, dir) = workspace();
+        let line = "y".repeat(MAX_EXCERPT_CHARS / 5);
+        std::fs::write(dir.0.join("wide_lines.txt"), vec![line.clone(); 10].join("\n")).unwrap();
+        let out = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "wide_lines.txt".into(),
+            Some(1),
+            Some(10),
+        )
+        .await;
+        let data = out.data.unwrap();
+        let [head, tail] = data.excerpt_ranges[..] else {
+            panic!("a head and a tail: {:?}", data.excerpt_ranges);
+        };
+        assert_eq!(head.0, 1);
+        assert_eq!(tail.1, 10);
+        assert!(head.1 < tail.0 - 1, "a gap lies between: {head:?} {tail:?}");
+        for n in (head.0..=head.1).chain(tail.0..=tail.1) {
+            assert!(data.excerpt.contains(&format!("{n}: {line}")), "line {n}");
+        }
+    }
+
+    #[test]
+    fn shown_ranges_ignore_what_is_not_a_numbered_line() {
+        assert_eq!(shown_ranges(""), []);
+        assert_eq!(shown_ranges("1: a\n2: b\n4: d"), [(1, 2), (4, 4)]);
+        // A line whose text looks numbered is read by its own prefix; headers
+        // and the marker of a gap are not lines.
+        let text = "--- first 2 lines ---\n1: 7: x\n2: \n--- (3 lines elided) ---\n6: z";
+        assert_eq!(shown_ranges(text), [(1, 2), (6, 6)]);
+        // A tail cut mid-line (`247: ` cut to `7: `) is not a line.
+        let cut = "1: a\n2: b\n…[40 chars omitted — hint]…\n7: line 247\n248: l";
+        assert_eq!(shown_ranges(cut), [(1, 1), (248, 248)]);
     }
 
     /// A path goes into a shell line as one word, whatever is in it.
@@ -823,6 +927,7 @@ mod tests {
         assert_eq!(out.code, ToolCode::Ok);
         assert_eq!(out.summary, "DIR sub (2 entries)");
         let data = out.data.unwrap();
+        assert!(data.excerpt_ranges.is_empty(), "entries are not file lines");
         assert!(data.excerpt.contains("one.rs") && data.excerpt.contains("two.rs"));
     }
 
