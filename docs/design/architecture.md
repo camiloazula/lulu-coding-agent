@@ -360,4 +360,15 @@ guard release first, then a version bump here.
   case) is walked until `git worktree repair` rewrites the pointer. A walk
   outside a working tree (no repository, or a bare one, whether `.git` is the
   bare folder or a file naming one) hides nothing. A one-level listing sets
-  `enter_worktrees` to name the folder anyway.
+  `enter_worktrees` to name the folder anyway. The ignore files that filter a
+  walk (`.gitignore`, `.ignore`, `.git/info/exclude`) are the root's own and
+  those below it, plus, when the root is a folder inside a git working tree,
+  the folders between it and the top of that tree (the nearest `.git`, a
+  folder or the file of a linked worktree), where git's own rules stop. None
+  above the top applies, and with no repository none above the root does, so a
+  session's worktree at `<repo>/.lulu/worktrees/<name>` is not emptied by
+  `.lulu/.gitignore` (`*`), nor a workspace under `~` by a dotfiles
+  `~/.gitignore`. A folder in no repository still honours its own `.gitignore`.
+  The user's global ignore file applies as the `ignore` crate reads it. In a
+  subfolder of a working tree the crate also reads `.ignore` files above the
+  top, and a nested repository there is cut off from the outer `.gitignore`.

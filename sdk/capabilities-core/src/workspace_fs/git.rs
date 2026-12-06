@@ -114,6 +114,25 @@ pub(super) fn common_git_dir(root: &Path) -> Option<PathBuf> {
     None
 }
 
+/// Whether a walk rooted at `root` lies below the top of a git working tree,
+/// so that the ignore files between the two belong to it: `root` is a folder
+/// with a `.git` (a folder, or the file of a linked worktree or a submodule)
+/// above it. The nearest `.git` from `root` upwards decides, as for
+/// [`common_git_dir`], and a bare repository counts like any other, since all
+/// that matters is where git's own rules stop. A `root` that has a `.git`
+/// itself, a file, or a folder with no `.git` above it is not below one.
+pub(super) fn is_below_repository_top(root: &Path) -> bool {
+    let Ok(root) = root.canonicalize() else {
+        return false;
+    };
+    if !root.is_dir() {
+        return false;
+    }
+    root.ancestors()
+        .find(|holder| std::fs::symlink_metadata(holder.join(".git")).is_ok())
+        .is_some_and(|top| top != root)
+}
+
 /// Whether `dir` is a linked worktree of the repository whose (canonical)
 /// common git directory is `common`, as `git worktree` itself would find it.
 /// The checks run from the cheapest and safest:

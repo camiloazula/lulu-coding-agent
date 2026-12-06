@@ -1117,3 +1117,175 @@ fn the_anywhere_resolvers_reach_outside_and_refuse_a_last_link() {
         resolve_workspace_candidate(&roots, Path::new("src/new.rs")).unwrap()
     );
 }
+
+/// A file at `dir/<relative>` holding `text`, its folders made.
+fn put(dir: &Path, relative: &str, text: &str) {
+    let path = dir.join(relative);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// The folder lulu keeps its worktrees in, as `ensure_lulu_gitignore` writes
+/// it: `<repo>/.lulu/.gitignore` holds `*`.
+fn lulu_worktrees(repo: &Path) -> PathBuf {
+    put(repo, ".lulu/.gitignore", "*\n");
+    repo.join(".lulu/worktrees/x")
+}
+
+#[test]
+fn the_walk_in_a_worktree_is_not_filtered_by_the_lulu_folder_above_it() {
+    let workspace = tempfile::tempdir().unwrap();
+    let repo = workspace.path().join("repo");
+    let common = repository(&repo, WORKING_TREE);
+    let wt = lulu_worktrees(&repo);
+    add_worktree(&common, &wt, "x");
+    put(&wt, "src/lib.rs", "fn lib() {}\n");
+    put(&wt, ".gitignore", "*.log\n");
+    put(&wt, "src/debug.log", "x\n");
+
+    // A walk of the worktree, one below it, and a one-level listing.
+    let paths = walked(&wt, &WalkOptions::default());
+    assert!(paths.contains(&wt.join("marker.rs")), "{paths:?}");
+    assert!(paths.contains(&wt.join("src/lib.rs")), "{paths:?}");
+    // Its own `.gitignore` still filters.
+    assert!(!paths.contains(&wt.join("src/debug.log")), "{paths:?}");
+    let below = walked(&wt.join("src"), &WalkOptions::default());
+    assert!(below.contains(&wt.join("src/lib.rs")), "{below:?}");
+    assert!(!below.contains(&wt.join("src/debug.log")), "{below:?}");
+    let listing = walked(
+        &wt.join("src"),
+        &WalkOptions {
+            max_depth: Some(1),
+            ..WalkOptions::default()
+        },
+    );
+    assert!(listing.contains(&wt.join("src/lib.rs")), "{listing:?}");
+}
+
+#[test]
+fn the_walk_under_a_lulu_folder_without_a_git_file_is_not_filtered_by_it() {
+    // Neither the worktree nor anything above it is a repository.
+    let workspace = tempfile::tempdir().unwrap();
+    let wt = lulu_worktrees(workspace.path());
+    put(&wt, "src/lib.rs", "fn lib() {}\n");
+    put(&wt, ".gitignore", "*.log\n");
+    put(&wt, "src/debug.log", "x\n");
+
+    let paths = walked(&wt, &WalkOptions::default());
+    assert!(paths.contains(&wt.join("src/lib.rs")), "{paths:?}");
+    assert!(!paths.contains(&wt.join("src/debug.log")), "{paths:?}");
+}
+
+#[test]
+fn the_walk_of_a_folder_in_no_repository_ignores_the_parents_ignore_files() {
+    let workspace = tempfile::tempdir().unwrap();
+    // A dotfiles `~/.gitignore` and an `.ignore` of `*`.
+    put(workspace.path(), ".gitignore", "*\n");
+    put(workspace.path(), ".ignore", "*\n");
+    let root = workspace.path().join("project");
+    put(&root, "main.rs", "fn main() {}\n");
+    put(&root, ".gitignore", "secret.rs\n");
+    put(&root, "secret.rs", "x\n");
+
+    let paths = walked(&root, &WalkOptions::default());
+    assert!(paths.contains(&root.join("main.rs")), "{paths:?}");
+    // The folder's own `.gitignore` still applies without a repository.
+    assert!(!paths.contains(&root.join("secret.rs")), "{paths:?}");
+}
+
+#[test]
+fn the_walk_of_a_repository_root_keeps_its_ignore_files_and_drops_the_ones_above() {
+    let workspace = tempfile::tempdir().unwrap();
+    put(workspace.path(), ".gitignore", "*\n");
+    let root = workspace.path().join("repo");
+    repository(&root, WORKING_TREE);
+    put(&root, ".gitignore", "*.log\nbuild/\n");
+    put(&root, "main.rs", "fn main() {}\n");
+    put(&root, "top.log", "x\n");
+    put(&root, "build/out.rs", "x\n");
+    put(&root, "src/.gitignore", "gen.rs\n");
+    put(&root, "src/lib.rs", "fn lib() {}\n");
+    put(&root, "src/gen.rs", "x\n");
+    put(&root, "src/deep/trace.log", "x\n");
+    put(&root, ".git/info/exclude", "excluded.rs\n");
+    put(&root, "excluded.rs", "x\n");
+
+    let paths = walked(&root, &WalkOptions::default());
+    assert!(paths.contains(&root.join("main.rs")), "{paths:?}");
+    assert!(paths.contains(&root.join("src/lib.rs")), "{paths:?}");
+    for hidden in [
+        "top.log",
+        "build/out.rs",
+        "src/gen.rs",
+        "src/deep/trace.log",
+        "excluded.rs",
+    ] {
+        assert!(!paths.contains(&root.join(hidden)), "{hidden}: {paths:?}");
+    }
+}
+
+#[test]
+fn the_walk_of_a_subfolder_of_a_repository_honours_the_repository_up_to_its_top() {
+    let workspace = tempfile::tempdir().unwrap();
+    // Above the repository: not git's business, not the walk's.
+    put(workspace.path(), ".gitignore", "*\n");
+    let repo = workspace.path().join("repo");
+    repository(&repo, WORKING_TREE);
+    put(&repo, ".gitignore", "*.log\n/sub/build/\n");
+    put(&repo, "sub/.gitignore", "gen.rs\n");
+    put(&repo, "sub/main.rs", "fn main() {}\n");
+    put(&repo, "sub/top.log", "x\n");
+    put(&repo, "sub/gen.rs", "x\n");
+    put(&repo, "sub/build/out.rs", "x\n");
+    put(&repo, "sub/pkg/lib.rs", "fn lib() {}\n");
+    put(&repo, "sub/pkg/deep.log", "x\n");
+    put(&repo, "other.rs", "fn other() {}\n");
+
+    let root = repo.join("sub");
+    let paths = walked(&root, &WalkOptions::default());
+    assert!(paths.contains(&root.join("main.rs")), "{paths:?}");
+    assert!(paths.contains(&root.join("pkg/lib.rs")), "{paths:?}");
+    for hidden in ["top.log", "gen.rs", "build/out.rs", "pkg/deep.log"] {
+        assert!(!paths.contains(&root.join(hidden)), "{hidden}: {paths:?}");
+    }
+    // The walk stays in its root.
+    assert!(!paths.contains(&repo.join("other.rs")), "{paths:?}");
+    // A deeper root reads the same files.
+    let deeper = walked(&root.join("pkg"), &WalkOptions::default());
+    assert!(deeper.contains(&root.join("pkg/lib.rs")), "{deeper:?}");
+    assert!(!deeper.contains(&root.join("pkg/deep.log")), "{deeper:?}");
+}
+
+#[test]
+fn the_walk_in_a_subfolder_of_a_worktree_stops_at_the_worktrees_top() {
+    let workspace = tempfile::tempdir().unwrap();
+    let repo = workspace.path().join("repo");
+    let common = repository(&repo, WORKING_TREE);
+    let wt = lulu_worktrees(&repo);
+    add_worktree(&common, &wt, "x");
+    put(&wt, ".gitignore", "*.log\n");
+    put(&wt, "src/lib.rs", "fn lib() {}\n");
+    put(&wt, "src/debug.log", "x\n");
+
+    let paths = walked(&wt.join("src"), &WalkOptions::default());
+    assert!(paths.contains(&wt.join("src/lib.rs")), "{paths:?}");
+    // The worktree's own `.gitignore` is below its top and still counts.
+    assert!(!paths.contains(&wt.join("src/debug.log")), "{paths:?}");
+}
+
+#[test]
+fn the_walk_with_the_standard_filters_off_reads_no_ignore_file() {
+    let workspace = tempfile::tempdir().unwrap();
+    let repo = workspace.path().join("repo");
+    repository(&repo, WORKING_TREE);
+    put(&repo, ".gitignore", "*.log\n");
+    put(&repo, "sub/a.log", "x\n");
+    let options = WalkOptions {
+        standard_filters: false,
+        ..WalkOptions::default()
+    };
+    for root in [repo.clone(), repo.join("sub")] {
+        let paths = walked(&root, &options);
+        assert!(paths.contains(&repo.join("sub/a.log")), "{paths:?}");
+    }
+}
