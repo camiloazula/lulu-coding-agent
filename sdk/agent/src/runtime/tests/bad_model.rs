@@ -2542,6 +2542,7 @@ mod guard_texts;
 mod guide_guard;
 mod held_calls;
 mod missing_file_answers;
+mod nested_worktrees;
 mod nudges;
 mod poisoned_results;
 mod recovery;
