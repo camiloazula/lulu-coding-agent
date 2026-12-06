@@ -15,6 +15,7 @@ use crate::state::{Inner, SandboxError, STATE_OWNER};
 use crate::test_output::fold_passing_tests;
 use crate::tools::bash_guard::{self, TimeoutGuard};
 use crate::tools::shell_hint::{self, ShellHint};
+use crate::tools::worktrees;
 
 /// Timeout applied when the model passes none.
 pub(crate) const DEFAULT_BASH_TIMEOUT_SECS: u32 = 30;
@@ -55,6 +56,9 @@ pub(crate) async fn run_bash(
     if let Some(message) = bash_guard::refusal(guard.last().as_ref(), &command, secs) {
         return ToolResponse::error("refused: the same command timed out", message);
     }
+    // Where the line starts: the shell may end the command somewhere else.
+    let started_in =
+        capabilities_core::shell_cwd_now(ctx).or_else(|| inner.workspace.first().cloned());
     let output = match inner
         .bash(ctx, &command, effective_timeout(timeout_secs))
         .await
@@ -85,6 +89,16 @@ pub(crate) async fn run_bash(
             .hint_for(&ctx.run_id, &command, |word| {
                 inner.resolve(Path::new(word)).display().to_string()
             });
+    }
+    // Other checkouts of the repository the line went through: said each time
+    // it is so (`worktrees`). The look is a few file reads, off the runtime.
+    if let (Some(data), Some(cwd)) = (response.data.as_mut(), started_in) {
+        let line = command.clone();
+        data.nested_worktrees =
+            tokio::task::spawn_blocking(move || worktrees::shell_note(&line, &cwd))
+                .await
+                .ok()
+                .flatten();
     }
     response
 }
@@ -162,6 +176,8 @@ pub(crate) fn shape_result(
         output: clamped,
         truncated,
         total_bytes: combined.len(),
+        // Set by the call, which knows where the line started (`worktrees`).
+        nested_worktrees: None,
         // Set by the call, which knows the turn (`shell_hint`).
         inspection_hint: None,
         // A refusal the model would retry as it is: the same field, the same
@@ -390,6 +406,43 @@ mod tests {
         let mut other = CapabilityContext::detached();
         other.run_id = Arc::from("turn-2");
         assert!(hint_of(&inner, &other, "ls").await.is_some());
+    }
+
+    /// A `find` or a `grep -r` over a folder that holds other checkouts of the
+    /// repository counts their copies, and the result says so each time it
+    /// does; a line that leaves them out, or does not search, gets no field.
+    #[tokio::test]
+    async fn a_search_through_other_checkouts_says_so_each_time() {
+        use crate::tools::worktrees::tests::{checkout, THREE};
+
+        let dir = tempfile::tempdir().expect("temp workspace");
+        let root = checkout(dir.path(), &THREE);
+        let inner = Arc::new(Inner::unsandboxed(vec![root.clone()]));
+        let ctx = CapabilityContext::detached();
+        let said = |command: &'static str| {
+            let (inner, ctx) = (inner.clone(), ctx.clone());
+            async move {
+                let out = run_bash(&inner, &ctx, command.to_string(), Some(30)).await;
+                out.data
+                    .expect("a command that ran has data")
+                    .nested_worktrees
+            }
+        };
+        for _ in 0..2 {
+            let note = said("find . -name '*.rs' | wc -l").await.expect("a note");
+            assert!(note.contains("`.` holds 3 other checkouts"), "{note}");
+            assert!(note.contains(".claude/worktrees/a"), "{note}");
+        }
+        assert!(said("grep -rn fn .").await.is_some());
+        // The shell's folder is where the line starts, not where it ended.
+        assert_eq!(said("cd .claude/worktrees/a").await, None);
+        assert_eq!(said("find . -name '*.rs'").await, None);
+        assert!(said("cd ../../.. && find . -name '*.rs'").await.is_some());
+        assert_eq!(
+            said("find . -name '*.rs' -not -path './.claude/*'").await,
+            None
+        );
+        assert_eq!(said("echo hi").await, None);
     }
 
     /// The refusal names the tools that still work and never a command the

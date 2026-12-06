@@ -31,6 +31,10 @@
               "description": "Present only on the first command of a turn made of nothing but reading files or listing directories (`cat`, `grep`, `ls`, …), and never on a line that redirects output to a file or on a shell line a `read` asked for. Use the structured tool it names next time, which returns the complete numbered result; this result is still valid, and the command still ran.",
               "type": "string"
             },
+            "nested_worktrees": {
+              "description": "Present only when the command went through other checkouts of this repository (git worktrees) below the folder it searched or listed: a `find`, `grep -r`, `ls -R`, `tree` or `du` over a folder that holds them, which no `text_search` or `read` goes into. Their copies of the files are in `output`, so a count or a list made from it is too large: the field names them and how to leave them out. It is said each time, and not when the command already leaves them out.",
+              "type": "string"
+            },
             "output": {
               "description": "Stdout, then a `[stderr]` line and the stderr text when the command wrote any. In a test run, passing tests are replaced by a count line. When `truncated` is true it is a head and a tail with the middle omitted: to see the rest, re-run the command through `head`, `tail` or `grep` for the part you need, or write the output to a file and `read` that.",
               "type": "string"
