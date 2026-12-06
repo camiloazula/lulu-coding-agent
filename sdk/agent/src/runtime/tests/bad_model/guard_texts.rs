@@ -92,29 +92,22 @@ async fn a_program_rewritten_with_a_heredoc_runs_again_by_the_same_line() {
     );
 }
 
-/// A heredoc write gathers nothing and restarts the budget: 23 reads, a write
-/// by `cat >`, and 23 more reads all run. Counted as a read it was the 24th
-/// of the run, and the budget never restarted.
+/// A heredoc write gathers nothing and restarts the streak: a streak at the
+/// limit, a write by `cat >`, and the same reads again all run, where without
+/// the restart the first of them is refused. Counted as a read it would have
+/// brought nothing and the streak would never have restarted.
 #[tokio::test]
-async fn a_heredoc_write_restarts_the_gathering_budget_and_spends_none() {
-    let budget = GATHERING_BUDGET as usize;
-    let files: Vec<(String, String)> = (0..2 * (budget - 1))
-        .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
-        .collect();
-    let refs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(name, body)| (name.as_str(), body.as_str()))
-        .collect();
-    let (dir, ctx) = workspace(&refs);
+async fn a_heredoc_write_restarts_the_no_progress_streak_and_adds_none() {
+    let (dir, ctx) = seen_workspace(&[]);
     set_session_mode(&ctx, Mode::Bypass);
-    let read = |i: usize| call_turn(&format!("r{i}"), "read", &read_args(&format!("f{i}.md")));
-    let mut turns: Vec<_> = (0..budget - 1).map(read).collect();
+    let limit = NO_PROGRESS_LIMIT as usize;
+    let mut turns = stuck_turns("read", limit);
     turns.push(call_turn(
         "w",
         "bash",
         &bash_args("cat > out.txt << 'EOF'\nso far\nEOF"),
     ));
-    turns.extend((budget - 1..2 * (budget - 1)).map(read));
+    turns.extend((limit..2 * limit).map(|i| reread("read", i)));
     turns.push(text_turn("done"));
 
     let result = runner(ScriptedModel::new(turns), &dir)
@@ -123,9 +116,11 @@ async fn a_heredoc_write_restarts_the_gathering_budget_and_spends_none() {
         .expect("the run ends");
 
     let results = tool_results(&result.new_messages);
-    assert_eq!(results.len(), 2 * (budget - 1) + 1);
+    assert_eq!(results.len(), 2 * limit + 2);
     assert!(
-        results.iter().all(|body| !body.contains("used up for now")),
+        results
+            .iter()
+            .all(|body| !body.contains("found nothing new")),
         "no read was refused: {results:?}"
     );
     assert_eq!(
@@ -251,29 +246,16 @@ async fn an_identical_write_is_unchanged_and_the_same_write_again_is_a_repeat() 
     );
 }
 
-/// An unchanged write is no change for the gathering budget either: it does
-/// not give the model a fresh budget.
+/// An unchanged write is no change for the streak either: it does not start
+/// it over, and a read of what the model had read is still refused.
 #[tokio::test]
-async fn an_identical_write_does_not_restore_the_gathering_budget() {
-    let budget = GATHERING_BUDGET as usize;
-    let files: Vec<(String, String)> = (0..=budget)
-        .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
-        .collect();
-    let refs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(name, body)| (name.as_str(), body.as_str()))
-        .collect();
-    let (dir, ctx) = workspace(&refs);
+async fn an_identical_write_does_not_restart_the_no_progress_streak() {
+    let (dir, ctx) = seen_workspace(&[]);
     set_session_mode(&ctx, Mode::Bypass);
-    let mut turns: Vec<_> = (0..budget)
-        .map(|i| call_turn(&format!("r{i}"), "read", &read_args(&format!("f{i}.md"))))
-        .collect();
-    turns.push(call_turn("w", "write", &write_args("f0.md", "content-0\n")));
-    turns.push(call_turn(
-        "r-last",
-        "read",
-        &read_args(&format!("f{budget}.md")),
-    ));
+    let limit = NO_PROGRESS_LIMIT as usize;
+    let mut turns = stuck_turns("read", limit);
+    turns.push(call_turn("w", "write", &write_args(SEEN, &seen_body())));
+    turns.push(reread("read", limit));
     turns.push(text_turn("done"));
 
     let result = runner(ScriptedModel::new(turns), &dir)
@@ -283,29 +265,23 @@ async fn an_identical_write_does_not_restore_the_gathering_budget() {
 
     assert!(result_of(&result.new_messages, "w").contains("UNCHANGED"));
     assert!(
-        result_of(&result.new_messages, "r-last").contains("are used up for now"),
-        "the unchanged write did not restart the budget"
+        result_of(&result.new_messages, &format!("rr{limit}")).contains("you already have this"),
+        "the unchanged write did not restart the streak"
     );
 }
 
-/// The budget's notice is given once a budget, and a change starts the next
-/// one: 16 reads, a real write, 16 reads is two notices, one in each.
+/// The notice is given once a streak, and a change starts the next one: five
+/// rereads, a real write, a new look and five rereads is two notices, one in
+/// each streak.
 #[tokio::test]
-async fn the_notice_comes_again_in_the_budget_a_change_starts() {
-    let at = GATHERING_NOTICE_AT as usize;
-    let files: Vec<(String, String)> = (0..2 * at)
-        .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
-        .collect();
-    let refs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(name, body)| (name.as_str(), body.as_str()))
-        .collect();
-    let (dir, ctx) = workspace(&refs);
+async fn the_notice_comes_again_in_the_streak_a_change_starts() {
+    let (dir, ctx) = seen_workspace(&[]);
     set_session_mode(&ctx, Mode::Bypass);
-    let read = |i: usize| call_turn(&format!("r{i}"), "read", &read_args(&format!("f{i}.md")));
-    let mut turns: Vec<_> = (0..at).map(read).collect();
+    let at = NO_PROGRESS_NOTICE_AT as usize;
+    let mut turns = stuck_turns("read", at);
     turns.push(call_turn("w", "write", &write_args("new.md", "new\n")));
-    turns.extend((at..2 * at).map(read));
+    turns.push(call_turn("look2", "read", &read_args(SEEN)));
+    turns.extend((at..2 * at).map(|i| reread("read", i)));
     turns.push(text_turn("done"));
     let model = ScriptedModel::new(turns);
     let requests = model.requests.clone();
@@ -315,13 +291,13 @@ async fn the_notice_comes_again_in_the_budget_a_change_starts() {
         .await
         .expect("the run ends");
 
-    // The request that follows the 16th read carries the first notice (the
-    // history keeps it), and the one that follows the 16th read after the
-    // write carries a second.
+    // The request that follows the fifth call with nothing new carries the
+    // first notice (the history keeps it), and the one that follows the fifth
+    // after the write carries a second.
     let requests = requests.lock().unwrap();
     let held: Vec<usize> = requests.iter().map(notices_in).collect();
-    let mut expected = vec![0; at];
-    expected.extend(vec![1; at + 1]);
+    let mut expected = vec![0; at + 1];
+    expected.extend(vec![1; at + 2]);
     expected.push(2);
     assert_eq!(held, expected);
 }
@@ -1143,23 +1119,14 @@ async fn an_empty_reply_is_nudged_to_call_or_answer_and_the_retry_may_answer() {
 // ── E: lists of tools name what can be called now ────────────────────────
 
 /// A call to a tool that does not exist is answered with the tools of the
-/// request it answered: after the gathering budget is spent they do not
-/// include the ones the request no longer offers.
+/// request it answered: once reading has stopped they do not include the
+/// ones the request no longer offers.
 #[tokio::test]
 async fn an_unknown_tool_lists_the_tools_the_request_advertised() {
-    let budget = GATHERING_BUDGET as usize;
-    let files: Vec<(String, String)> = (0..budget)
-        .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
-        .collect();
-    let refs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(name, body)| (name.as_str(), body.as_str()))
-        .collect();
-    let (dir, ctx) = workspace(&refs);
+    let (dir, ctx) = seen_workspace(&[]);
     set_session_mode(&ctx, Mode::Bypass);
-    let mut turns: Vec<_> = (0..budget)
-        .map(|i| call_turn(&format!("r{i}"), "read", &read_args(&format!("f{i}.md"))))
-        .collect();
+    let stop = NO_PROGRESS_STOP as usize;
+    let mut turns = stuck_turns("read", stop);
     turns.push(call_turn("u1", "frobnicate", "{}"));
     turns.push(text_turn("done"));
     let model = ScriptedModel::new(turns);
@@ -1171,7 +1138,7 @@ async fn an_unknown_tool_lists_the_tools_the_request_advertised() {
         .expect("the run ends");
 
     let requests = requests.lock().unwrap().clone();
-    let listed = advertised(&requests[budget]);
+    let listed = advertised(&requests[stop + 1]);
     assert!(!listed.split(", ").any(|name| name == "read"), "{listed}");
     assert!(listed.contains("bash"), "{listed}");
     assert_eq!(
@@ -1251,4 +1218,58 @@ async fn the_work_ledger_says_a_repeat_returns_the_same_result() {
         "{ledger}"
     );
     assert!(!ledger.contains("do NOT repeat"), "{ledger}");
+}
+
+/// A miss and an empty search are calls with nothing new, though only the
+/// run can tell: a streak of them at the limit refuses a read of lines
+/// already returned.
+#[tokio::test]
+async fn misses_and_empty_searches_count_toward_the_limit() {
+    let (dir, ctx) = seen_workspace(&[]);
+    let mut turns = vec![first_look("read")];
+    turns.extend(
+        (0..5).map(|i| call_turn(&format!("x{i}"), "read", &read_args(&format!("gone{i}.rs")))),
+    );
+    turns.extend((0..3).map(|i| {
+        let args = serde_json::json!({ "pattern": format!("no-such-text-{i}") });
+        call_turn(&format!("s{i}"), "text_search", &args.to_string())
+    }));
+    turns.push(reread("read", 0));
+    turns.push(text_turn("done"));
+
+    let result = runner(ScriptedModel::new(turns), &dir)
+        .run(ctx, "find the thing", &[])
+        .await
+        .expect("the run ends");
+
+    assert!(result_of(&result.new_messages, "x0").contains("not found"));
+    let refused = result_of(&result.new_messages, "rr0");
+    assert!(refused.contains(&no_progress_refusal(8)), "{refused}");
+}
+
+/// A new file ends the streak: the same eight calls with nothing new, a read
+/// of a file not read before, and the reread runs.
+#[tokio::test]
+async fn a_new_file_ends_the_no_progress_streak() {
+    let (dir, ctx) = seen_workspace(&[("other.md", "something new\n")]);
+    let mut turns = vec![first_look("read")];
+    turns.extend(
+        (0..5).map(|i| call_turn(&format!("x{i}"), "read", &read_args(&format!("gone{i}.rs")))),
+    );
+    turns.extend((0..3).map(|i| {
+        let args = serde_json::json!({ "pattern": format!("no-such-text-{i}") });
+        call_turn(&format!("s{i}"), "text_search", &args.to_string())
+    }));
+    turns.push(call_turn("new", "read", &read_args("other.md")));
+    turns.push(reread("read", 0));
+    turns.push(text_turn("done"));
+
+    let result = runner(ScriptedModel::new(turns), &dir)
+        .run(ctx, "find the thing", &[])
+        .await
+        .expect("the run ends");
+
+    assert!(result_of(&result.new_messages, "new").contains("something new"));
+    let again = result_of(&result.new_messages, "rr0");
+    assert!(again.contains("line-15"), "{again}");
 }

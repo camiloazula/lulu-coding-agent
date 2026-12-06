@@ -71,7 +71,7 @@ then sends its broken-call error (`StreamErrorKind::BrokenCall`, code
 loses a complete answer, so the run reads the stream by what it delivered. A
 call is real only when it names a tool lulu has: one dispatch would run,
 loaded or not (a deferred tool a direct call still runs, a gathering tool
-the budget refuses, an MCP tool), or the structured-output finish tool.
+no longer offered, an MCP tool), or the structured-output finish tool.
 `tool_recovery` holds text to the same rule.
 
 - **No delivered call names a tool lulu has, and the model wrote text**: the
@@ -138,13 +138,14 @@ A call a gate refused is counted toward the repeated-call limit like any other,
 but once another call has run since (even one that failed), it is forgiven: what
 the gate wanted (a read, say) may have happened, so sending the same call again
 is not a repeat. With nothing run in between, the same refused call is still
-stopped. A call that never ran (refused as a repeat, malformed, or over the
-gathering budget) forgives nothing.
+stopped. A call that never ran (refused as a repeat, malformed, or refused as
+bringing nothing new) forgives nothing.
 
-While a refusal waits, gathering is open even if its budget is spent, and the
-next request still offers the read tools. The refusal may be asking for a read
-(the guide), and the budget tells the model to make its change. The call that
-runs closes the budget again.
+While a refusal waits, gathering is open even if a streak of calls with nothing
+new stopped it ([Gathering calls](#gathering-calls)), and the next request still
+offers the read tools. The refusal may be asking for a read (the guide), and
+the stop tells the model to answer or change something. The call that runs
+ends the wait, and what it returned decides whether gathering is stopped again.
 
 ## A repeat is told what it returned
 
@@ -168,7 +169,7 @@ two live and go together. A repeat that is only the same call sent again
 counts toward the refused-call streak and ends the turn like any other loop.
 
 A change of the workspace, for this guard, the redundant-result guard, the
-gathering budget and the work ledger (all four reset by it), is a call that
+gathering streak and the work ledger (all four reset by it), is a call that
 succeeded, whose tool is not read-only, that is not gathering, and that did
 not leave a file as it was.
 
@@ -307,7 +308,7 @@ the bad-model suite pins each one (`tests/bad_model/poisoned_results.rs`).
   read gives them back. A `read` of the path lifts the refusal, whatever it
   found (a missing file is news too); a change that lands resets the count;
   a call the person denied is no failure of the model's. The read it asks
-  for runs even where the repeat, redundant-result or gathering-budget
+  for runs even where the repeat, redundant-result or gathering
   guards would refuse it: they reason that the file has not changed, and
   its lines are what the model has lost. A refusal the model only re-sends
   counts toward the refused-call streak and ends the turn like a repeat
@@ -426,33 +427,87 @@ the call memory and the work ledger share).
 
 A gathering call (`ToolIdentity::is_gathering_call`, including a `bash` line
 that is `Reads` or `Unknown`, such as `cat f`) is not a change and never resets
-the run's guards.
-It counts toward a budget of `GATHERING_BUDGET` (24) calls since the last
-change of the workspace; a change starts the count over. A call that runs past
-a spent budget (the `read` the retry guard waits for, a read while a gate's
-refusal waits) is exempt and not counted, so the count is never more than the
-budget and the numbers below are what the budget does.
+the run's guards. It is counted for whether it brought something new, and not
+for its number. How much a turn reads is not limited: a review that reads a
+hundred files, each once, is honest work, and the context window (shedding,
+compaction) is what bounds it. What is limited is a run of calls that brought
+nothing, which is how a weak model loops (`runtime/gathering.rs`).
 
-- At two thirds of the budget (`GATHERING_NOTICE_AT`, 16), once a budget, the
-  model is told: `You have made {made} read and search calls since your last
-  change; {left} more will run. Use them for what you still need, then make
-  your change or answer.` `{made}` is the count and `{left}` the budget less
-  it: the calls that will run. The opening look at a project is not remarked
-  on.
-- When the budget is spent, a further gathering call is refused: `read and
-  search calls are used up for now: 24 have run since your last change, and no
-  more of those will run until you change something. Other tools still work:
-  make the change you were preparing, or answer with what you have.` It does
-  not point at a command, since only a line that is no inspection restarts the
-  budget. Requests stop offering the gathering tools until a change. A refusal
-  is not a repeat: it does not count toward the refused-call streak.
+**Progress and no progress.** The turn remembers what its gathering returned,
+and a call is judged by what came back, never by how it was asked, so varying
+the arguments of a re-read earns nothing:
+
+| Call | Progress | No progress |
+|---|---|---|
+| `read` of a file | a line not returned this turn, or one whose text is not what it was (the file changed since: what was seen of it is forgotten) | every line it returned was returned before, whatever `start_line` and `end_line` asked; a file that is not there; an empty file |
+| a search, `repo_map`, a web call, a listing | a line of what it found not seen in this turn's results | every line seen already; no result at all (the scope searched and the counts are no finding); a failure |
+| a `bash` line that only reads (`Reads`, `Unknown`) | a line of its output not seen | every line seen (`cat f` after `read f`); no output; a non-zero exit |
+
+A file is keyed by its path as the repeat guard keys one (`./src/../a.rs` is
+`a.rs`) and an absolute path under a workspace root is the relative path from
+it. Each line a `read` returned is kept by its number and a hash of its text
+(the same hasher `CallMemory` uses; the `content_sha256` of the provenance is
+for saved outputs and is not read here), so a read of the head and tail of a
+large file has seen those lines and no others, and a range clamped for size
+has seen the lines it showed. A call a gate denied, and one that could not
+decode, gathered nothing and are no part of a streak. A `write` or `edit` that
+lands, and any other change of the workspace (below), forgets all of it:
+every file is new again.
+
+**The limit.** After `NO_PROGRESS_LIMIT` (8) no-progress gathering calls in a
+row, a call known to bring nothing *before it runs* is refused, with `you
+already have this, so it was not run: your last {made} read and search calls
+found nothing new. Read something you have not seen yet, or answer with what
+you have.` Known beforehand is what the arguments say: a `read` of a file
+whose every line the turn has had returned (the file's length comes from the
+earlier read), and a `bash` line that is only `cat PATH` of such a file. A
+call whose result cannot be known (a search, a path never read, a file that
+is not there, an empty search) is not refused: it runs and counts as it
+turns out. The refusal is not a repeat, so it does not count toward the
+refused-call streak.
+
+Any progress resets the streak, and so does a change of the workspace. A
+refused call is in the streak, so a model that goes on sending them reaches
+the stop below. The 8 is the number of misses a model makes finding its way
+before it is plainly looping: the session this rule came from never had more
+than three in a row, and an exact repeat is stopped at its second call
+(`REPEATED_TOOL_CALL_LIMIT`). It is one constant, and the number to tune with
+the bench.
+
+**The tools stay offered at the limit**, so the request keeps its tool list
+and the prompt cache, and a call for something new still runs. When the streak
+reaches `NO_PROGRESS_STOP` (twice the limit, 16) anyway, which misses and empty
+searches can do since they cannot be told beforehand, requests stop offering
+the gathering tools and every gathering call is refused until the workspace
+changes: `read and search calls are off for now: your last {made} found nothing
+new. Answer with what you have, or make a change.`
+
+A call that runs past the limit while a gate's refusal waits, and the `read`
+the retry guard waits for, run anyway, and count by what they return.
+
+**The notice.** At two thirds of the limit (`NO_PROGRESS_NOTICE_AT`, 5), once a
+streak, the model is told: `Your last {made} read and search calls gave you
+nothing new; {left} more like them will run. Read something you have not seen
+yet, or answer with what you have.` `{left}` is the limit less `{made}`. A
+streak that progress broke gets a notice of its own. The opening look at a
+project is not remarked on: it is all progress.
+
+**No backstop on volume** (decided 2026-12-05). A model can wander through
+new, irrelevant files without ever looping, and the window is the limit on
+that. When shedding starts to drop what the model read this turn (the first
+result of one of the run's own gathering calls a request goes without,
+`CallMemory::on_shed`), the model is told once, after the batch that follows:
+`What you read earlier no longer fits the context window, so part of it was
+left out of this request. Answer with what you have; do not read it all
+again.` (`NudgeKind::ReadsShed`.) A change forgets the calls before it, so
+only what was dropped since the last change is known.
 
 ## Lists of tools name what can be called now
 
 A message to the model that lists tools lists the tools of the request it is
 answering, not every tool the run registered: the gathering tools are gone
-once their budget is spent, and a deferred tool is not advertised until it is
-loaded.
+once a streak of calls with nothing new has stopped gathering, and a
+deferred tool is not advertised until it is loaded.
 
 - A call to a tool that does not exist: `unknown tool: {name}. Call a tool by
   its exact name, or answer if you already have enough. The tools you can call

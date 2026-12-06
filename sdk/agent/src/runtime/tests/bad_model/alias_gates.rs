@@ -190,37 +190,28 @@ async fn a_repeated_aliased_read_is_refused_like_a_repeated_read() {
     }
 }
 
-/// Reads under a borrowed name spend the gathering budget, so a model cannot
+/// Reads under a borrowed name are held to the same streak, so a model cannot
 /// read on past it by calling `read` something else.
 #[tokio::test]
-async fn aliased_reads_count_against_the_gathering_budget() {
-    let budget = GATHERING_BUDGET as usize;
-    let files: Vec<(String, String)> = (0..budget + 2)
-        .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
-        .collect();
-    let refs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(name, body)| (name.as_str(), body.as_str()))
-        .collect();
-    let (dir, ctx) = workspace(&refs);
-    let mut turns: Vec<_> = (0..budget + 2)
-        .map(|i| call_turn(&format!("r{i}"), "cat", &read_args(&format!("f{i}.md"))))
-        .collect();
+async fn aliased_rereads_count_against_the_no_progress_streak() {
+    let (dir, ctx) = seen_workspace(&[]);
+    let limit = NO_PROGRESS_LIMIT as usize;
+    let mut turns = stuck_turns("cat", limit + 2);
     turns.push(text_turn("Here is what I found."));
 
     let result = runner(ScriptedModel::new(turns), &dir)
-        .run(ctx, "summarise every file", &[])
+        .run(ctx, "summarise the file", &[])
         .await
         .expect("the run ends");
 
     let results = tool_results(&result.new_messages);
-    assert_eq!(results.len(), budget + 2);
+    assert_eq!(results.len(), limit + 3);
     for (i, body) in results.iter().enumerate() {
-        if i < budget {
-            assert!(body.contains(&format!("content-{i}")), "call {i}: {body}");
+        if i <= limit {
+            assert!(body.contains("line-"), "call {i}: {body}");
         } else {
             assert!(
-                body.contains("read and search calls are used up for now"),
+                body.contains("you already have this, so it was not run"),
                 "call {i}: {body}"
             );
         }

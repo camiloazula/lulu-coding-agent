@@ -176,13 +176,13 @@ async fn small_identical_result_is_not_deduped() {
 }
 
 #[tokio::test]
-async fn the_gathering_notice_is_given_once_at_two_thirds_of_the_budget() {
+async fn the_gathering_notice_is_given_once_at_two_thirds_of_the_limit() {
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    // GATHERING_NOTICE_AT distinct `read` turns (distinct paths, so the
-    // signature repeat guard never trips and the read tool returns distinct
-    // content per path so the result guard doesn't swap). Isolates the
-    // gathering counter, which keys on gathering VOLUME.
+    // `read` of one file, each time asked another way (a different range, so
+    // the signature repeat guard never trips) and answered with the same
+    // text: every call after the first brings nothing new. Isolates the
+    // gathering streak, which keys on what came back.
     fn read_turn(call_id: &str, args: &str) -> Vec<StreamEvent> {
         vec![
             StreamEvent::ToolCallStart {
@@ -201,8 +201,13 @@ async fn the_gathering_notice_is_given_once_at_two_thirds_of_the_budget() {
         ]
     }
 
-    let turns: Vec<Vec<StreamEvent>> = (0..GATHERING_NOTICE_AT + 3)
-        .map(|i| read_turn(&format!("call-{i}"), &format!("{{\"path\":\"f{i}.rs\"}}")))
+    let turns: Vec<Vec<StreamEvent>> = (0..NO_PROGRESS_NOTICE_AT + 4)
+        .map(|i| {
+            read_turn(
+                &format!("call-{i}"),
+                &format!("{{\"path\":\"same.rs\",\"start_line\":{}}}", i + 1),
+            )
+        })
         .collect();
     let model = ScriptedModel::new(turns);
     let requests = model.requests.clone();
@@ -221,7 +226,10 @@ async fn the_gathering_notice_is_given_once_at_two_thirds_of_the_budget() {
                 Ok(format!("contents of {path}"))
             })
         },
-    );
+    )
+    // Read-only, so the fail-safe approval gate (no capability context in
+    // this test) lets it run: a call a gate denied gathered nothing.
+    .read_only();
 
     let agent = Arc::new(
         Runner::<Arc<AtomicU32>, String>::builder()
@@ -252,27 +260,103 @@ async fn the_gathering_notice_is_given_once_at_two_thirds_of_the_budget() {
             .filter(|text| text.contains(NOTICE_MARK))
             .collect()
     });
-    let (made, left) = (GATHERING_NOTICE_AT, GATHERING_BUDGET - GATHERING_NOTICE_AT);
+    let (made, left) = (
+        NO_PROGRESS_NOTICE_AT,
+        NO_PROGRESS_LIMIT - NO_PROGRESS_NOTICE_AT,
+    );
     assert_eq!(
         notices,
         [format!(
-            "You have made {made} read and search calls since your last change; {left} more \
-             will run. Use them for what you still need, then make your change or answer."
+            "Your last {made} read and search calls gave you nothing new; {left} more like \
+             them will run. Read something you have not seen yet, or answer with what you have."
         )],
-        "the notice is given exactly once, at {GATHERING_NOTICE_AT} calls"
+        "the notice is given exactly once, at {NO_PROGRESS_NOTICE_AT} calls"
     );
     // Not before: the first request that carries it is the one after the
-    // call that made the count.
+    // call that made the count (the first call brought something new).
     let first = reqs.iter().position(|r| {
         r.messages
             .iter()
             .any(|m| matches!(m.role, Role::User) && m.text_content().contains(NOTICE_MARK))
     });
-    assert_eq!(first, Some(GATHERING_NOTICE_AT as usize));
+    assert_eq!(first, Some(NO_PROGRESS_NOTICE_AT as usize + 1));
+}
+
+/// A call a gate denied gathered nothing and is not the model looping: the
+/// same denial again and again is no streak of calls with nothing new (the
+/// repeat guard and the refused-call streak are what stop a loop of those).
+#[tokio::test]
+async fn calls_a_gate_denied_are_no_streak_of_calls_with_nothing_new() {
+    use std::sync::atomic::AtomicU32;
+
+    let mut turns: Vec<Vec<StreamEvent>> = (0..NO_PROGRESS_NOTICE_AT + 2)
+        .map(|i| {
+            let args = format!("{{\"path\":\"same.rs\",\"start_line\":{}}}", i + 1);
+            vec![
+                StreamEvent::ToolCallStart {
+                    id: format!("call-{i}"),
+                    name: "read".into(),
+                },
+                StreamEvent::ToolCallArgsDelta {
+                    id: format!("call-{i}"),
+                    fragment: args,
+                },
+                StreamEvent::ToolCallEnd {
+                    id: format!("call-{i}"),
+                },
+                StreamEvent::Done {
+                    usage: Usage::default(),
+                    stop: Some(StopReason::ToolUse),
+                },
+            ]
+        })
+        .collect();
+    // The script must end in an answer: an exhausted script never closes.
+    turns.push(text_turn("done"));
+    let model = ScriptedModel::new(turns);
+    let requests = model.requests.clone();
+    // Not read-only: with no capability context the fail-safe gate denies it.
+    let read = Tool::from_def(
+        ToolDef::new("read", "test read", serde_json::json!({"type": "object"})),
+        |_deps: Arc<AtomicU32>, _args| Box::pin(async move { Ok("never runs".to_string()) }),
+    );
+    let agent = Arc::new(
+        Runner::<Arc<AtomicU32>, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(read)
+            .max_iterations(50)
+            .build()
+            .expect("test agent has a model"),
+    );
+    let (mut rx, handle) = agent.run_stream(Arc::new(AtomicU32::new(0)), "go", vec![]);
+    while rx.recv().await.is_some() {}
+    let _ = handle.await;
+
+    let reqs = requests
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let denied = reqs
+        .last()
+        .into_iter()
+        .flat_map(|r| &r.messages)
+        .flat_map(|m| &m.parts)
+        .filter(
+            |part| matches!(part, Part::ToolResult { content, .. } if content.contains("denied")),
+        )
+        .count();
+    assert_eq!(
+        denied,
+        NO_PROGRESS_NOTICE_AT as usize + 2,
+        "every call was denied"
+    );
+    // `nudges_in_last_request` locks the requests again.
+    drop(reqs);
+    assert_eq!(nudges_in_last_request(&requests), 0);
 }
 
 /// What every gathering notice contains.
-const NOTICE_MARK: &str = "read and search calls since your last change";
+const NOTICE_MARK: &str = "read and search calls gave you nothing new";
 
 /// A `bash` turn, scripted the way a weak model explores: `cat` after `cat`
 /// with a fresh path each time, so neither dedup guard trips.
@@ -334,9 +418,16 @@ async fn reading_through_bash_counts_toward_the_gathering_notice() {
 
     // The observed failure: ~30 `cat`/`grep`/`ls` calls through `bash` and
     // the notice never came, because only read/search TOOLS were counted.
-    // Inspection commands through the shell must count the same.
-    let turns: Vec<Vec<StreamEvent>> = (0..GATHERING_NOTICE_AT)
-        .map(|i| bash_turn(&format!("call-{i}"), &format!("cat f{i}.rs")))
+    // Inspection commands through the shell count the same: here `cat` of
+    // the same file, written a little differently each time (a trailing
+    // space), prints the same lines.
+    let turns: Vec<Vec<StreamEvent>> = (0..=NO_PROGRESS_NOTICE_AT)
+        .map(|i| {
+            bash_turn(
+                &format!("call-{i}"),
+                &format!("cat f.rs{}", " ".repeat(i as usize)),
+            )
+        })
         .collect();
     let model = ScriptedModel::new(turns);
     let requests = model.requests.clone();
@@ -357,13 +448,41 @@ async fn reading_through_bash_counts_toward_the_gathering_notice() {
     assert_eq!(nudges_in_last_request(&requests), 1);
 }
 
+/// The contrast: `cat` of a file each time, a new file each time, is all
+/// progress, and the notice never comes.
+#[tokio::test]
+async fn reading_new_files_through_bash_is_no_streak() {
+    use std::sync::atomic::AtomicU32;
+
+    let turns: Vec<Vec<StreamEvent>> = (0..2 * NO_PROGRESS_LIMIT)
+        .map(|i| bash_turn(&format!("call-{i}"), &format!("cat f{i}.rs")))
+        .collect();
+    let model = ScriptedModel::new(turns);
+    let requests = model.requests.clone();
+
+    let agent = Arc::new(
+        Runner::<Arc<AtomicU32>, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(echo_bash_tool())
+            .max_iterations(50)
+            .build()
+            .expect("test agent has a model"),
+    );
+    let (mut rx, handle) = agent.run_stream(Arc::new(AtomicU32::new(0)), "go", vec![]);
+    while rx.recv().await.is_some() {}
+    let _ = handle.await;
+
+    assert_eq!(nudges_in_last_request(&requests), 0);
+}
+
 #[tokio::test]
 async fn running_things_through_bash_does_not_count_as_gathering() {
     use std::sync::atomic::AtomicU32;
 
     // The same volume of `cargo test`-style calls is real work, not
     // re-gathering: no notice.
-    let turns: Vec<Vec<StreamEvent>> = (0..GATHERING_NOTICE_AT)
+    let turns: Vec<Vec<StreamEvent>> = (0..NO_PROGRESS_NOTICE_AT)
         .map(|i| bash_turn(&format!("call-{i}"), &format!("cargo test -p crate{i}")))
         .collect();
     let model = ScriptedModel::new(turns);

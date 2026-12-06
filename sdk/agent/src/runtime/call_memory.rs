@@ -23,6 +23,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use capabilities_core::budget::{Shed, ShedKind};
+use capabilities_core::ToolIdentity;
 
 use super::work_ledger::WorkLedger;
 
@@ -97,6 +98,13 @@ pub(super) struct CallMemory {
     /// them again, and that is no news. Kept across changes of the
     /// workspace.
     pub(super) shed_said: super::shed_report::ShedSaid,
+    /// A request went without the result of a gathering call of this run: the
+    /// window is what ends the turn's reading, and the model is told once
+    /// ([`Self::take_reads_shed`]).
+    reads_shed: bool,
+    /// The model was told ([`Self::take_reads_shed`]). Kept across changes of
+    /// the workspace: once a run.
+    reads_shed_said: bool,
 }
 
 impl CallMemory {
@@ -112,7 +120,17 @@ impl CallMemory {
             shed_once: HashSet::new(),
             shed_results: HashMap::new(),
             shed_said: super::shed_report::ShedSaid::new(),
+            reads_shed: false,
+            reads_shed_said: false,
         }
+    }
+
+    /// Whether the model is to be told, now and not again this run, that
+    /// shedding began to drop what it read this turn.
+    pub(super) fn take_reads_shed(&mut self) -> bool {
+        let tell = self.reads_shed && !self.reads_shed_said;
+        self.reads_shed_said |= tell;
+        tell
     }
 
     /// Whether a gate refused a call and no other call has run since. Gathering
@@ -222,6 +240,7 @@ impl CallMemory {
         let Some(call) = self.settled.remove(&key) else {
             return ShedKind::First;
         };
+        self.reads_shed |= ToolIdentity::parse(&call.name).is_some_and(ToolIdentity::is_gathering);
         let kind = if self.shed_once.insert(call.signature.clone()) {
             self.forget(&call);
             ShedKind::First
@@ -366,6 +385,23 @@ mod tests {
             ShedKind::First
         );
         assert_eq!(memory.counts.get("read\0a"), None);
+    }
+
+    /// The first result of a gathering call of this run that is shed is told
+    /// once; a result of another run's, or one the memory forgot with a
+    /// change, is not this turn's reading.
+    #[test]
+    fn shedding_this_runs_own_reads_is_told_once() {
+        let mut memory = CallMemory::new("run");
+        settled(&mut memory, "c1", "read\0a", "body a");
+        settled(&mut memory, "c2", "read\0b", "body b");
+        assert!(!memory.take_reads_shed());
+        memory.on_shed(&shed("c1", "an-earlier-run", "body a"));
+        assert!(!memory.take_reads_shed(), "an earlier turn's result");
+        memory.on_shed(&shed("c1", "run", "body a"));
+        assert!(memory.take_reads_shed());
+        memory.on_shed(&shed("c2", "run", "body b"));
+        assert!(!memory.take_reads_shed(), "once a run");
     }
 
     #[test]

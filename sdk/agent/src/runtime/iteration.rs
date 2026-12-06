@@ -57,7 +57,7 @@ where
         // A request too large to send may first compact the saved
         // conversation, once a turn, and be built again.
         let (request, parts) = loop {
-            let gathering_spent = state.gathering.budget_spent() && !state.memory.gate_is_waiting();
+            let gathering_stopped = state.gathering.stopped() && !state.memory.gate_is_waiting();
             match self
                 .build_iteration_request(
                     deps,
@@ -70,7 +70,7 @@ where
                     &mut state.memory,
                     &mut state.next_tool_choice,
                     answer_without_reasoning,
-                    gathering_spent,
+                    gathering_stopped,
                     &state.request_count,
                     state.in_turn_pass,
                     tx,

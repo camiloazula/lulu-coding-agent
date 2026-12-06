@@ -325,10 +325,10 @@ denial:
 - **It forgives no denial.** A call that ran forgives a denied call (what the
   gate wanted may have happened since); one that did not run cannot. It leaves
   a waiting denial's mark as it was, so a read the denial asked for is still let
-  through when the gathering budget is spent.
+  through when a streak of calls with nothing new has stopped gathering.
 - **It is no failed edit and lifts no edit guard.** The retry guard counts only
   edits that ran and failed, and only a `read` that ran lifts its refusal.
-- **It gathers nothing**, so it spends none of the gathering budget; it adds
+- **It gathers nothing**, so it is in no streak of calls with nothing new; it adds
   nothing to the work ledger and is not compared by the redundant-result guard
   (the guard compares the body of any result of 512 bytes or more, a
   failure's included; a call that could not run never reaches it).

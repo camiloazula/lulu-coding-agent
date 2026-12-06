@@ -722,22 +722,80 @@ async fn a_claimed_count_that_contradicts_the_search_is_sent_back() {
     assert!(retry.contains("found 3 hit(s)"), "{retry}");
 }
 
-/// The refusal when the gathering budget is spent, whole.
-fn budget_refusal() -> String {
+/// The file the no-progress tests read again and again: thirty lines.
+const SEEN: &str = "seen.md";
+
+/// `count` numbered lines, each starting with `prefix`.
+fn numbered_lines(prefix: &str, count: usize) -> String {
+    let mut out = String::new();
+    for n in 1..=count {
+        let _ = writeln!(out, "{prefix}line-{n}");
+    }
+    out
+}
+
+fn seen_body() -> String {
+    numbered_lines("", 30)
+}
+
+/// A workspace holding [`SEEN`] and `others`.
+fn seen_workspace(others: &[(&str, &str)]) -> (tempfile::TempDir, CapabilityContext) {
+    let body = seen_body();
+    let mut files = vec![(SEEN, body.as_str())];
+    files.extend_from_slice(others);
+    workspace(&files)
+}
+
+/// The first look at [`SEEN`] through `tool` (`read`, or a borrowed name for
+/// it): every line of it is new.
+fn first_look(tool: &str) -> Vec<StreamEvent> {
+    call_turn("look", tool, &read_args(SEEN))
+}
+
+/// The `i`th read of lines of [`SEEN`] that the first look returned, asked a
+/// different way each time (a range of lines inside the file, never the same
+/// call twice): no progress.
+fn reread(tool: &str, i: usize) -> Vec<StreamEvent> {
+    let args = serde_json::json!({
+        "path": SEEN,
+        "start_line": 1 + i / 15,
+        "end_line": 15 + i % 15,
+    });
+    call_turn(&format!("rr{i}"), tool, &args.to_string())
+}
+
+/// A model that looks at [`SEEN`] and then reads the same lines `rereads`
+/// times, each time asked another way.
+fn stuck_turns(tool: &str, rereads: usize) -> Vec<Vec<StreamEvent>> {
+    std::iter::once(first_look(tool))
+        .chain((0..rereads).map(|i| reread(tool, i)))
+        .collect()
+}
+
+/// The refusal of a read of lines already returned, after `made` calls in a
+/// row that found nothing new, whole.
+fn no_progress_refusal(made: usize) -> String {
     format!(
-        "read and search calls are used up for now: {GATHERING_BUDGET} have run since your last \
-         change, and no more of those will run until you change something. Other tools still \
-         work: make the change you were preparing, or answer with what you have."
+        "you already have this, so it was not run: your last {made} read and search calls \
+         found nothing new. Read something you have not seen yet, or answer with what you have."
     )
 }
 
-/// The one notice at two thirds of the budget, whole.
-fn budget_notice_text() -> String {
-    let made = GATHERING_NOTICE_AT;
-    let left = GATHERING_BUDGET - made;
+/// The refusal of every read and search once the streak reached the stop.
+fn gathering_stopped_refusal(made: usize) -> String {
     format!(
-        "You have made {made} read and search calls since your last change; {left} more will \
-         run. Use them for what you still need, then make your change or answer."
+        "read and search calls are off for now: your last {made} found nothing new. Answer \
+         with what you have, or make a change."
+    )
+}
+
+/// The one notice at two thirds of the limit, whole.
+fn budget_notice_text() -> String {
+    let made = NO_PROGRESS_NOTICE_AT;
+    let left = NO_PROGRESS_LIMIT - made;
+    format!(
+        "Your last {made} read and search calls gave you nothing new; {left} more like them \
+         will run. Read something you have not seen yet, or answer with what you have."
     )
 }
 
@@ -750,71 +808,74 @@ fn notices_in(request: &CompletionRequest) -> usize {
         .count()
 }
 
-/// Thirty distinct reads, then an answer: the model the notice does not stop.
-/// The opening look at a project (eight calls and more) is not remarked on;
-/// the notice comes once, at two thirds of the budget, and the budget's end
-/// says what is used up and what still runs.
+/// Whether `request` offers the `read` tool.
+fn offers_read(request: &CompletionRequest) -> bool {
+    request.tools.iter().any(|t| t.name == "read")
+}
+
+/// A model that reads on and on, each call asked another way for the same
+/// lines, then answers: the rereads run until the limit, then are refused
+/// before they run, the tools stay offered up to the stop and go there, and
+/// the notice comes once at two thirds of the limit.
 #[tokio::test]
-async fn thirty_gathering_calls_end_in_an_answer() {
-    let files: Vec<(String, String)> = (0..30)
-        .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
-        .collect();
-    let refs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(name, body)| (name.as_str(), body.as_str()))
-        .collect();
-    let (dir, ctx) = workspace(&refs);
-    let mut turns: Vec<_> = (0..30)
-        .map(|i| call_turn(&format!("r{i}"), "read", &read_args(&format!("f{i}.md"))))
-        .collect();
+async fn rereading_the_same_lines_ends_in_an_answer() {
+    let (dir, ctx) = seen_workspace(&[]);
+    let rereads = 3 * NO_PROGRESS_LIMIT as usize;
+    let mut turns = stuck_turns("read", rereads);
     turns.push(text_turn("Here is what I found."));
     let model = ScriptedModel::new(turns);
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "summarise every file", &[])
+        .run(ctx, "summarise the file", &[])
         .await
         .expect("the run ends");
 
     assert_eq!(result.end, RunEnd::Output("Here is what I found.".into()));
-    let budget = GATHERING_BUDGET as usize;
+    let limit = NO_PROGRESS_LIMIT as usize;
+    let stop = NO_PROGRESS_STOP as usize;
     let results = tool_results(&result.new_messages);
-    assert_eq!(results.len(), 30);
-    for (i, body) in results.iter().enumerate() {
-        if i < budget {
-            assert!(body.contains(&format!("content-{i}")), "call {i}: {body}");
-        } else if i + 1 == results.len() {
-            // The newest result is read whole.
-            assert!(body.contains(&budget_refusal()), "call {i}: {body}");
+    assert_eq!(results.len(), rereads + 1);
+    assert!(
+        results[0].contains("line-30"),
+        "the first look: {}",
+        results[0]
+    );
+    // Reread `i` follows `i` calls with nothing new: it runs while that is
+    // short of the limit, is refused before it runs from there, and is
+    // refused whole once the streak reached the stop.
+    for (i, body) in results[1..].iter().enumerate() {
+        let said = if i < limit {
+            None
+        } else if i < stop {
+            Some(no_progress_refusal(i))
         } else {
+            Some(gathering_stopped_refusal(i))
+        };
+        match said {
+            None => assert!(body.contains("line-"), "call {i}: {body}"),
             // A failure the model has answered is cut to its first 199
-            // bytes, which hold what is used up and what is not.
-            let said = format!(
-                "read and search calls are used up for now: {GATHERING_BUDGET} have run since \
-                 your last change, and no more of those will run until you change something. \
-                 Other tools still work"
-            );
-            assert!(body.contains(&said), "call {i}: {body}");
+            // bytes, which hold the whole of both texts.
+            Some(said) => assert!(body.contains(&said), "call {i}: {body}"),
         }
     }
 
     let requests = requests.lock().unwrap();
-    assert_eq!(requests.len(), 31);
-    let offers_read = |request: &CompletionRequest| request.tools.iter().any(|t| t.name == "read");
-    // Request `i` precedes call `i`: the budget is spent once `budget` reads
-    // have run, and from then on no request offers a gathering tool.
-    assert!(requests[..budget].iter().all(offers_read));
-    assert!(!requests[budget..].iter().any(offers_read));
-    assert!(requests[budget..]
+    assert_eq!(requests.len(), rereads + 2);
+    // Request `k` precedes call `k - 1` of the rereads: it follows `k - 1`
+    // calls with nothing new. The tools stay offered at the limit, so the
+    // tool list and the prompt cache are kept, and go at the stop.
+    assert!(requests[..=stop].iter().all(offers_read));
+    assert!(!requests[stop + 1..].iter().any(offers_read));
+    assert!(requests[stop + 1..]
         .iter()
         .all(|r| r.tools.iter().any(|t| t.name == "edit")));
-    // The notice: in no request before the one that follows the sixteenth
-    // read (the normal look at a project is not remarked on), and once in
-    // every request after it, never twice.
-    let notice_at = GATHERING_NOTICE_AT as usize;
-    assert_eq!(notice_at, 16, "two thirds of the budget of 24");
-    assert!(requests[..notice_at].iter().all(|r| notices_in(r) == 0));
-    assert!(requests[notice_at..].iter().all(|r| notices_in(r) == 1));
+    // The notice: in no request before the one that follows the fifth call
+    // with nothing new, and once in every request after it, never twice.
+    let notice_at = NO_PROGRESS_NOTICE_AT as usize;
+    assert_eq!(notice_at, 5, "two thirds of the limit of 8");
+    assert!(requests[..=notice_at].iter().all(|r| notices_in(r) == 0));
+    assert!(requests[notice_at + 1..].iter().all(|r| notices_in(r) == 1));
     assert!(
         !requests.iter().any(|r| r
             .messages
@@ -824,50 +885,174 @@ async fn thirty_gathering_calls_end_in_an_answer() {
     );
 }
 
-/// A write starts the budget over: a multi-file change reads before each
-/// edit, and must not run out of reads.
+/// A write starts the streak over: after it every file is new again, so a
+/// read of what the model had read runs, where it would have been refused.
 #[tokio::test]
-async fn a_write_restores_the_gathering_budget() {
-    let budget = GATHERING_BUDGET as usize;
-    let files: Vec<(String, String)> = (0..=budget)
-        .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
+async fn a_write_restarts_the_no_progress_streak() {
+    let (dir, ctx) = seen_workspace(&[]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let limit = NO_PROGRESS_LIMIT as usize;
+    let mut turns = stuck_turns("read", limit);
+    turns.push(call_turn(
+        "w1",
+        "write",
+        r#"{"path":"summary.md","content":"so far\n"}"#,
+    ));
+    turns.push(reread("read", limit));
+    turns.push(text_turn("done"));
+
+    let result = runner(ScriptedModel::new(turns), &dir)
+        .run(ctx, "summarise the file", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), limit + 3);
+    assert!(
+        dir.path().join("summary.md").exists(),
+        "the write ran: {}",
+        results[limit + 1]
+    );
+    let last = results.last().expect("the read after the write");
+    assert!(last.contains("line-15"), "{last}");
+    assert_eq!(result.end, RunEnd::Output("done".into()));
+}
+
+/// A review that pages through many files and many pages of each is never
+/// refused, however long it is: every call brings something new.
+#[tokio::test]
+async fn a_read_only_review_of_new_files_and_pages_is_never_refused() {
+    let files: Vec<(String, String)> = (0..12)
+        .map(|i| {
+            let lines = numbered_lines(&format!("file-{i} "), 300);
+            (format!("f{i}.md"), lines)
+        })
         .collect();
     let refs: Vec<(&str, &str)> = files
         .iter()
         .map(|(name, body)| (name.as_str(), body.as_str()))
         .collect();
     let (dir, ctx) = workspace(&refs);
-    set_session_mode(&ctx, Mode::Bypass);
-    let mut turns: Vec<_> = (0..budget)
-        .map(|i| call_turn(&format!("r{i}"), "read", &read_args(&format!("f{i}.md"))))
+    let ranged = |i: usize, from: usize, to: usize| {
+        let args = serde_json::json!({
+            "path": format!("f{i}.md"), "start_line": from, "end_line": to
+        });
+        call_turn(&format!("p{i}-{from}"), "read", &args.to_string())
+    };
+    // Three pages of every file, and a search for each: 48 calls, twice what
+    // a budget of 24 allowed.
+    let mut turns: Vec<_> = Vec::new();
+    for i in 0..12 {
+        turns.extend([
+            ranged(i, 1, 100),
+            ranged(i, 101, 200),
+            ranged(i, 201, 300),
+            call_turn(
+                &format!("s{i}"),
+                "text_search",
+                &serde_json::json!({ "pattern": format!("file-{i} line-7$") }).to_string(),
+            ),
+        ]);
+    }
+    let calls = turns.len();
+    turns.push(text_turn("Here is the review."));
+    let model = ScriptedModel::new(turns);
+    let requests = model.requests.clone();
+
+    let result = runner(model, &dir)
+        .run(ctx, "review every file", &[])
+        .await
+        .expect("the run ends");
+
+    assert_eq!(result.end, RunEnd::Output("Here is the review.".into()));
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), calls);
+    assert!(
+        results
+            .iter()
+            .all(|body| !body.contains("found nothing new")),
+        "nothing was refused: {:?}",
+        results.iter().find(|body| body.contains("nothing new"))
+    );
+    let requests = requests.lock().unwrap();
+    assert!(requests.iter().all(offers_read));
+    assert!(requests.iter().all(|r| notices_in(r) == 0));
+}
+
+/// The sequence of the session this rule came from: six reads of maps and
+/// the guide, three misses, three `find` lines, twelve reads of ten files
+/// with two second pages, then a read of lines 101 to 237 of one more. Every
+/// call runs, and the longest streak is the three misses.
+#[tokio::test]
+async fn the_session_that_was_refused_runs_every_call() {
+    let body = |name: &str| numbered_lines(&format!("{name} "), 300);
+    let names: Vec<String> = (0..11).map(|i| format!("mod{i}.rs")).collect();
+    let mut files: Vec<(String, String)> = names
+        .iter()
+        .map(|name| (name.clone(), body(name)))
         .collect();
-    turns.push(call_turn(
-        "w1",
-        "write",
-        r#"{"path":"summary.md","content":"so far\n"}"#,
+    files.extend((0..6).map(|i| (format!("map{i}.md"), body(&format!("map{i}")))));
+    let refs: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, body)| (name.as_str(), body.as_str()))
+        .collect();
+    let (dir, ctx) = workspace(&refs);
+    set_session_mode(&ctx, Mode::Bypass);
+    let read = |id: &str, args: serde_json::Value| call_turn(id, "read", &args.to_string());
+    let mut turns = Vec::new();
+    // The guide and five maps.
+    for i in 0..6 {
+        turns.push(read(
+            &format!("m{i}"),
+            serde_json::json!({"path": format!("map{i}.md")}),
+        ));
+    }
+    // Three files that are not there, and three `find` lines to find out.
+    for i in 0..3 {
+        turns.push(read(
+            &format!("x{i}"),
+            serde_json::json!({"path": format!("guess{i}.rs")}),
+        ));
+    }
+    for i in 0..3 {
+        turns.push(call_turn(
+            &format!("f{i}"),
+            "bash",
+            &bash_args(&format!("find . -name 'mod{i}*'"), 30),
+        ));
+    }
+    // Twelve reads of ten files, two of them a second page.
+    for (i, name) in names[..10].iter().enumerate() {
+        turns.push(read(&format!("a{i}"), serde_json::json!({"path": name})));
+        if i < 2 {
+            turns.push(read(
+                &format!("b{i}"),
+                serde_json::json!({"path": name, "start_line": 101, "end_line": 250}),
+            ));
+        }
+    }
+    // The twenty-fifth read of the session.
+    turns.push(read(
+        "last",
+        serde_json::json!({"path": names[10], "start_line": 101, "end_line": 237}),
     ));
-    turns.push(call_turn(
-        "r-last",
-        "read",
-        &read_args(&format!("f{budget}.md")),
-    ));
-    turns.push(text_turn("done"));
+    let calls = turns.len();
+    assert_eq!(calls, 6 + 3 + 3 + 12 + 1);
+    turns.push(text_turn("Here is the review."));
 
     let result = runner(ScriptedModel::new(turns), &dir)
-        .run(ctx, "summarise every file", &[])
+        .run(ctx, "review the project", &[])
         .await
         .expect("the run ends");
 
     let results = tool_results(&result.new_messages);
-    assert_eq!(results.len(), budget + 2);
+    assert_eq!(results.len(), calls);
     assert!(
-        dir.path().join("summary.md").exists(),
-        "the write ran: {}",
-        results[budget]
+        results.iter().all(|body| !body.contains("nothing new")),
+        "nothing was refused"
     );
-    let last = results.last().expect("the read after the write");
-    assert!(last.contains(&format!("content-{budget}")), "{last}");
-    assert_eq!(result.end, RunEnd::Output("done".into()));
+    let last = results.last().expect("the last read");
+    assert!(last.contains("mod10.rs line-237"), "{last}");
 }
 
 /// A reply of `text` that ends with `stop` and carries no tool call.
@@ -1720,40 +1905,31 @@ async fn a_broken_call_to_an_offered_tool_is_sent_again_once() {
 }
 
 /// A call is real when it names a tool the run has, whether or not this
-/// request advertised it: once the gathering budget is spent `read` is no
-/// longer offered, but a call to it is what dispatch would take (and refuse),
-/// so a broken one is sent again, not kept as an answer.
+/// request advertised it: once reading has stopped `read` is no longer
+/// offered, but a call to it is what dispatch would take (and refuse), so a
+/// broken one is sent again, not kept as an answer.
 #[tokio::test]
 async fn a_broken_call_to_a_tool_the_request_stopped_offering_is_sent_again() {
-    let budget = GATHERING_BUDGET as usize;
-    let files: Vec<(String, String)> = (0..budget)
-        .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
-        .collect();
-    let refs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(name, body)| (name.as_str(), body.as_str()))
-        .collect();
-    let (dir, ctx) = workspace(&refs);
-    let mut turns: Vec<_> = (0..budget)
-        .map(|i| call_turn(&format!("r{i}"), "read", &read_args(&format!("f{i}.md"))))
-        .collect();
+    let (dir, ctx) = seen_workspace(&[]);
+    let stop = NO_PROGRESS_STOP as usize;
+    let mut turns = stuck_turns("read", stop);
     turns.push(broken_call_turn("Reading one more.", "q1", "read"));
     turns.push(text_turn("Here is what I found."));
     let model = ScriptedModel::new(turns)
-        .truncating(&[budget as u32])
+        .truncating(&[stop as u32 + 1])
         .truncating_with(BROKEN_CALL.0, BROKEN_CALL.1);
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "summarise every file", &[])
+        .run(ctx, "summarise the file", &[])
         .await
         .expect("the run ends");
 
     assert_eq!(result.end, RunEnd::Output("Here is what I found.".into()));
     let requests = requests.lock().unwrap();
-    assert_eq!(requests.len(), budget + 2, "the broken one went twice");
+    assert_eq!(requests.len(), stop + 3, "the broken one went twice");
     assert!(
-        !requests[budget].tools.iter().any(|t| t.name == "read"),
+        !requests[stop + 1].tools.iter().any(|t| t.name == "read"),
         "read was no longer offered"
     );
 }
@@ -2538,6 +2714,65 @@ async fn a_silent_cut_is_named_once_and_old_tool_output_shed() {
     let requests = requests.lock().unwrap();
     assert!(!stubbed(&requests[1]), "before the cut nothing is shed");
     assert!(stubbed(&requests[2]), "after it the old tool output is");
+}
+
+/// There is no limit on how much a review reads, so what ends it is the
+/// window: when shedding starts to drop what the model read this turn it is
+/// told once to answer with what it has, and not when nothing was dropped.
+#[tokio::test]
+async fn the_model_is_told_once_when_shedding_drops_this_turns_reads() {
+    let said = |events: &mut mpsc::Receiver<RunEvent<String>>| {
+        let mut said = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            if let RunEvent::Nudged {
+                kind: crate::NudgeKind::ReadsShed,
+                text,
+                ..
+            } = event
+            {
+                said.push(text.unwrap_or_default());
+            }
+        }
+        said
+    };
+    let told = |request: &CompletionRequest| {
+        request
+            .messages
+            .iter()
+            .filter(|m| {
+                m.role == Role::User && m.text_content().contains(tool_calls::READS_SHED_NOTICE)
+            })
+            .count()
+    };
+
+    // Nothing is dropped: nothing is said.
+    let (files, turns) = four_reads();
+    let (dir, ctx) = workspace_of(&files);
+    let (events_tx, mut events) = mpsc::channel(256);
+    runner(ScriptedModel::new(turns.clone()), &dir)
+        .run_with_events(ctx, "read the notes", &[], Some(events_tx))
+        .await
+        .expect("the run ends");
+    assert_eq!(said(&mut events), Vec::<String>::new());
+
+    // The server reads less than was sent, and the old results are shed.
+    let (dir, ctx) = workspace_of(&files);
+    let model = ScriptedModel::new(turns).reporting(&[(0, 1.0), (1, 0.3), (2, 0.3)]);
+    let requests = model.requests.clone();
+    let (events_tx, mut events) = mpsc::channel(256);
+    runner(model, &dir)
+        .run_with_events(ctx, "read the notes", &[], Some(events_tx))
+        .await
+        .expect("the run ends");
+    assert_eq!(
+        said(&mut events),
+        [tool_calls::READS_SHED_NOTICE.to_string()]
+    );
+    let requests = requests.lock().unwrap();
+    assert!(stubbed(&requests[2]), "the results were shed");
+    assert_eq!(told(&requests[1]), 0, "nothing was shed before the cut");
+    assert_eq!(told(&requests[2]), 1, "said with the results of the batch");
+    assert_eq!(told(requests.last().expect("a request")), 1, "once");
 }
 
 /// A reply that turns into a flood of newlines is stopped as a loop, and the

@@ -7,15 +7,15 @@ use capabilities_core::history;
 use model::{ToolChoice, ToolDef, Usage};
 
 use super::call_memory::CallMemory;
+use super::gathering::Gathering;
 use super::poison::EditStreaks;
-use super::{GATHERING_BUDGET, GATHERING_NOTICE_AT};
 
 /// The meta-tool that loads the tools a request does not advertise.
 const TOOL_SEARCH: &str = "search_tools";
 
 /// The tools the model can call now: the ones the request it is answering
 /// advertised, which is not every tool the run has registered (the gathering
-/// tools leave once their budget is spent, a deferred tool is not advertised
+/// tools leave once a streak of calls with nothing new ends gathering, a deferred tool is not advertised
 /// until it is loaded). What a list of tools in a message to the model names.
 #[derive(Debug, Default)]
 pub(super) struct Advertised {
@@ -253,54 +253,6 @@ impl RetryBudgets {
     }
 }
 
-/// Gathering volume in one run: what the gathering budget counts. A
-/// gathering call is a read/search-type tool or a `bash` line that starts as a
-/// read (see [`super::is_gathering_call`]).
-#[derive(Debug, Default)]
-pub(super) struct Gathering {
-    /// Gathering calls dispatched since the last change of the workspace; the
-    /// budget ([`GATHERING_BUDGET`]) caps it, and a change starts it over.
-    pub(super) since_write: u32,
-    /// The notice at [`GATHERING_NOTICE_AT`] has been given since the last
-    /// change: one notice per budget.
-    noticed: bool,
-}
-
-impl Gathering {
-    /// Record one dispatched gathering call. A call that runs past a spent
-    /// budget (a read the edit guard waits for, a read while a gate's refusal
-    /// waits) is exempt from it and not counted, so the count is never more
-    /// than the budget, and what the notice and the refusal say of it is
-    /// what the budget does: `made` calls have run, `left` more will.
-    pub(super) fn record(&mut self) {
-        if !self.budget_spent() {
-            self.since_write += 1;
-        }
-    }
-
-    /// The workspace changed: the budget starts over, and so does its notice.
-    pub(super) fn restart(&mut self) {
-        *self = Self::default();
-    }
-
-    /// Whether the budget is spent: no further gathering call runs, and the
-    /// requests stop offering gathering tools, until the workspace changes.
-    pub(super) fn budget_spent(&self) -> bool {
-        self.since_write >= GATHERING_BUDGET
-    }
-
-    /// The notice to give now, once per budget: the calls made so far and the
-    /// calls left, when the count has reached [`GATHERING_NOTICE_AT`] and some
-    /// are left. Giving it uses it up until the budget starts over.
-    pub(super) fn notice(&mut self) -> Option<(u32, u32)> {
-        if self.noticed || self.since_write < GATHERING_NOTICE_AT || self.budget_spent() {
-            return None;
-        }
-        self.noticed = true;
-        Some((self.since_write, GATHERING_BUDGET - self.since_write))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -376,67 +328,5 @@ mod tests {
             .find("The tools you can call now: ")
             .expect("the list");
         assert!(instruction < list, "{error}");
-    }
-
-    /// One notice a budget: not before two thirds, once, not when the budget
-    /// is already spent, and a change starts the next budget.
-    #[test]
-    fn the_gathering_notice_comes_once_a_budget() {
-        let mut gathering = Gathering::default();
-        for _ in 0..GATHERING_NOTICE_AT - 1 {
-            gathering.record();
-            assert_eq!(gathering.notice(), None);
-        }
-        gathering.record();
-        assert_eq!(
-            gathering.notice(),
-            Some((GATHERING_NOTICE_AT, GATHERING_BUDGET - GATHERING_NOTICE_AT))
-        );
-        gathering.record();
-        assert_eq!(gathering.notice(), None, "once");
-        gathering.restart();
-        assert!(!gathering.budget_spent());
-        for _ in 0..GATHERING_NOTICE_AT {
-            gathering.record();
-        }
-        assert!(gathering.notice().is_some(), "the next budget has its own");
-
-        // A batch that jumps past two thirds is told what is left; one that
-        // spends the budget is not told of a budget with nothing left.
-        let mut jumped = Gathering::default();
-        for _ in 0..GATHERING_NOTICE_AT + 3 {
-            jumped.record();
-        }
-        assert_eq!(
-            jumped.notice(),
-            Some((
-                GATHERING_NOTICE_AT + 3,
-                GATHERING_BUDGET - GATHERING_NOTICE_AT - 3
-            ))
-        );
-        let mut spent = Gathering::default();
-        for _ in 0..GATHERING_BUDGET {
-            spent.record();
-        }
-        assert!(spent.budget_spent());
-        assert_eq!(spent.notice(), None);
-        // A call that runs past the spent budget (a read the edit guard waits
-        // for, a read while a gate's refusal waits) is exempt and not counted:
-        // the count never passes the budget, so "{budget} have run" and the
-        // notice's `made` and `left` say what the budget did.
-        for _ in 0..5 {
-            spent.record();
-        }
-        assert_eq!(spent.since_write, GATHERING_BUDGET);
-        // An exempt call under the budget is an ordinary one: it is counted,
-        // and `left` is what will run.
-        let mut near = Gathering::default();
-        for _ in 0..GATHERING_NOTICE_AT {
-            near.record();
-        }
-        assert_eq!(
-            near.notice(),
-            Some((GATHERING_NOTICE_AT, GATHERING_BUDGET - GATHERING_NOTICE_AT))
-        );
     }
 }

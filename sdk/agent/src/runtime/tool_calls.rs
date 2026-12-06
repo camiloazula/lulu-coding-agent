@@ -11,13 +11,14 @@ use capabilities_core::{history, ShellScope, ToolIdentity};
 use model::{Decision, DeferredCall, Message, Part, Role, Usage};
 
 use super::call_memory::{CallMemory, Settling};
+use super::gathering::{Call, Gathering};
 use super::poison::EditStreaks;
-use super::run_state::{Advertised, Gathering, RunState};
+use super::run_state::{Advertised, RunState};
 use super::tool_dispatch::{error_result, CallEnd, Dispatch};
 use super::turn_history::TurnHistory;
 use super::work_ledger::canonical_json;
 use super::{
-    is_gathering_call, AgentError, RunEvent, Runner, GATHERING_BUDGET, REDUNDANT_RESULT_LIMIT,
+    is_gathering_call, AgentError, RunEvent, Runner, REDUNDANT_RESULT_LIMIT,
     REDUNDANT_RESULT_MIN_BYTES, REFUSED_CALL_STREAK_LIMIT, REPEATED_TOOL_CALL_LIMIT,
 };
 
@@ -37,23 +38,39 @@ fn repeat_refusal(name: &str, summary: Option<&str>) -> String {
     }
 }
 
-/// What the model reads when the gathering budget is spent.
-fn budget_spent_refusal() -> String {
+/// What the model reads when a gathering call that would only return what it
+/// has comes after `made` calls in a row that found nothing new. The call was
+/// not run.
+fn no_progress_refusal(made: u32) -> String {
     format!(
-        "read and search calls are used up for now: {GATHERING_BUDGET} have run since your \
-         last change, and no more of those will run until you change something. Other tools \
-         still work: make the change you were preparing, or answer with what you have."
+        "you already have this, so it was not run: your last {made} read and search calls \
+         found nothing new. Read something you have not seen yet, or answer with what you have."
     )
 }
 
-/// What the model reads at [`super::GATHERING_NOTICE_AT`] gathering calls:
-/// `made` of them since its last change, `left` still to run.
-fn budget_notice(made: u32, left: u32) -> String {
+/// What the model reads when `made` calls in a row found nothing new and
+/// gathering is over for now (the tools are no longer offered).
+fn gathering_stopped_refusal(made: u32) -> String {
     format!(
-        "You have made {made} read and search calls since your last change; {left} more will \
-         run. Use them for what you still need, then make your change or answer."
+        "read and search calls are off for now: your last {made} found nothing new. Answer \
+         with what you have, or make a change."
     )
 }
+
+/// What the model reads at [`super::NO_PROGRESS_NOTICE_AT`] calls in a row
+/// that found nothing new: `made` of them, and `left` more like them that
+/// will run.
+fn no_progress_notice(made: u32, left: u32) -> String {
+    format!(
+        "Your last {made} read and search calls gave you nothing new; {left} more like them \
+         will run. Read something you have not seen yet, or answer with what you have."
+    )
+}
+
+/// What the model reads when shedding starts to drop what it read this turn.
+pub(super) const READS_SHED_NOTICE: &str =
+    "What you read earlier no longer fits the context window, so \
+    part of it was left out of this request. Answer with what you have; do not read it all again.";
 
 /// The value a `tool.call` span records for a payload field
 /// (`tool.arguments` / `tool.result`): `None` unless telemetry payload
@@ -230,21 +247,44 @@ where
                 .is_none_or(|tool| tool.check_args(&args).is_ok());
             let awaited = decodes && edit_streaks.awaits_read(identity, &args);
 
-            // Gathering budget: past it, no more reading until the workspace
-            // changes. Not a refusal for the streak below: the model is not
-            // stuck on one call, it has simply run out of room to gather.
-            if gathers && !awaited && gathering.budget_spent() && !memory.gate_is_waiting() {
-                let err_result = error_result(budget_spent_refusal());
-                self.emit_synthetic_error(
-                    tx,
-                    &mut tool_results,
-                    id,
-                    name,
-                    args.clone(),
-                    err_result,
-                )
-                .await;
-                continue;
+            // Gathering that brings nothing: after a streak of calls with
+            // nothing new, a call known beforehand to bring nothing (lines
+            // already returned) is not run, and a streak that reaches the
+            // stop ends gathering until the workspace changes. Not a refusal
+            // for the streak below: the model is not stuck on one call, it
+            // is asking for what it has.
+            let roots =
+                if gathers && matches!(identity, Some(ToolIdentity::Read | ToolIdentity::Bash)) {
+                    self.workspace_roots(deps, iteration_n, total_usage, run_id)
+                } else {
+                    Vec::new()
+                };
+            if gathers && !awaited && !memory.gate_is_waiting() {
+                let gather = Call {
+                    tool: identity,
+                    args: &args,
+                    roots: &roots,
+                };
+                let made = gathering.streak();
+                let refusal = if gathering.stopped() {
+                    Some(gathering_stopped_refusal(made))
+                } else {
+                    gathering.refuses(gather).then(|| no_progress_refusal(made))
+                };
+                if let Some(refusal) = refusal {
+                    gathering.refused();
+                    let err_result = error_result(refusal);
+                    self.emit_synthetic_error(
+                        tx,
+                        &mut tool_results,
+                        id,
+                        name,
+                        args.clone(),
+                        err_result,
+                    )
+                    .await;
+                    continue;
+                }
             }
 
             // The retry guard: an edit of a path whose last edits failed,
@@ -399,6 +439,17 @@ where
             {
                 world_changed = true;
             }
+            // What the call brought, from the result as the tool gave it
+            // (the guard below may replace it): a call a gate denied
+            // gathered nothing and is no part of a streak.
+            if gathers && end == CallEnd::Ran {
+                let gather = Call {
+                    tool: identity,
+                    args: &args,
+                    roots: &roots,
+                };
+                gathering.observe(gather, &result);
+            }
             // What a repeat of this call is told it returned (from the result
             // as the tool gave it, which the guard below may replace).
             let ran_summary = (end == CallEnd::Ran)
@@ -463,14 +514,6 @@ where
             }
 
             tool_results.push((id.clone(), body));
-
-            // Count gathering work for the gathering budget. Only reached for
-            // a call that was actually dispatched (the malformed-args, budget,
-            // and repeated-call short-circuits `continue` before here), so
-            // this reflects real read/search volume.
-            if gathers {
-                gathering.record();
-            }
         }
 
         if world_changed {
@@ -520,6 +563,20 @@ where
                 cwd: cwd.as_deref(),
             },
         )
+    }
+
+    /// The workspace's roots, which make an absolute path and a relative one
+    /// the same file for the gathering guard.
+    fn workspace_roots(
+        &self,
+        deps: &D,
+        iteration_n: u32,
+        total_usage: &Usage,
+        run_id: &str,
+    ) -> Vec<PathBuf> {
+        self.hook_ctx(deps, iteration_n, total_usage, run_id)
+            .map(|context| context.workspace_dirs.to_vec())
+            .unwrap_or_default()
     }
 
     /// Record a dispatched batch and decide whether the run goes on: append
@@ -600,27 +657,40 @@ where
         // Calls ran: the stall guard counts them (see `STALL_PROGRESS_CALLS`).
         state.budgets.ran_since_stall_nudge += u32::try_from(batch_ran).unwrap_or(u32::MAX);
 
-        // GATHERING NOTICE (once per budget). A weak local model can loop on
-        // redundant gathering — re-reading the same files / re-running the
-        // same search under cosmetically varied args, which the
-        // signature-keyed repeat guard never dedupes. The budget ends that,
-        // and the model is told how much of it is gone and how much is left
-        // once it is two thirds spent: not before, since the opening look at
-        // a project is most of that and nothing to remark on. Injected here,
+        // GATHERING NOTICE (once per streak). A weak local model can loop on
+        // redundant gathering: re-reading the same files, re-running the
+        // same search under cosmetically varied arguments, which the
+        // signature-keyed repeat guard never dedupes. What ends that is that
+        // a call known to bring nothing is refused once a streak of such
+        // calls reaches the limit, and the model is told how long its streak
+        // is and how many more like it will run once it is two thirds of the
+        // way: not before, since a few misses while finding a file are
+        // nothing to remark on. Injected here,
         // after this iteration's tool-results user message is pushed, so
         // every ToolCall is already paired with a ToolResult. It lands as a
         // trailing user message; providers that disallow two consecutive
         // user turns merge it into the tool-results turn, which is fine —
         // the text still reaches the model. The wording is
-        // output-mechanism-neutral ("make your change or answer") so the
-        // agent that must finish via `_return_output` isn't pushed into a
-        // prose-only turn.
+        // output-mechanism-neutral ("answer") so the agent that must finish
+        // via `_return_output` isn't pushed into a prose-only turn.
         if let Some((made, left)) = state.gathering.notice() {
             super::finish::nudge(
                 tx,
                 history,
                 crate::NudgeKind::Gathering,
-                budget_notice(made, left),
+                no_progress_notice(made, left),
+            )
+            .await;
+        }
+        // No limit on how much is read, so what ends a review of new files
+        // is the window: the model is told once, when shedding starts to
+        // drop what it read this turn, to answer with what it has.
+        if state.memory.take_reads_shed() {
+            super::finish::nudge(
+                tx,
+                history,
+                crate::NudgeKind::ReadsShed,
+                READS_SHED_NOTICE.to_string(),
             )
             .await;
         }
@@ -663,17 +733,21 @@ mod tests {
     }
 
     #[test]
-    fn the_budget_texts_count_from_the_constants() {
+    fn the_gathering_texts_count_what_was_made() {
         assert_eq!(
-            budget_spent_refusal(),
-            "read and search calls are used up for now: 24 have run since your last change, \
-             and no more of those will run until you change something. Other tools still \
-             work: make the change you were preparing, or answer with what you have."
+            no_progress_refusal(8),
+            "you already have this, so it was not run: your last 8 read and search calls found \
+             nothing new. Read something you have not seen yet, or answer with what you have."
         );
         assert_eq!(
-            budget_notice(16, 8),
-            "You have made 16 read and search calls since your last change; 8 more will run. \
-             Use them for what you still need, then make your change or answer."
+            gathering_stopped_refusal(16),
+            "read and search calls are off for now: your last 16 found nothing new. Answer with \
+             what you have, or make a change."
+        );
+        assert_eq!(
+            no_progress_notice(5, 3),
+            "Your last 5 read and search calls gave you nothing new; 3 more like them will run. \
+             Read something you have not seen yet, or answer with what you have."
         );
     }
 }

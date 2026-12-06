@@ -84,7 +84,7 @@ where
         memory: &mut CallMemory,
         next_tool_choice: &mut ToolChoice,
         answer_without_reasoning: bool,
-        gathering_spent: bool,
+        gathering_stopped: bool,
         request_count: &capabilities_core::budget::RequestCount,
         in_turn_pass: InTurnPass,
         tx: &mpsc::Sender<RunEvent<O>>,
@@ -269,12 +269,13 @@ where
         if !system_suffix.is_empty() {
             fold_system_suffix(&mut req_messages, &system_suffix);
         }
-        // A spent gathering budget takes the read/search tools off the
-        // request: a weak model is not offered what it may no longer use.
+        // A streak of gathering calls with nothing new, once it reaches the
+        // stop, takes the read/search tools off the request: a weak model is
+        // not offered what it may no longer use.
         // Applied after the capabilities' edits, so none can restore them.
         // `bash` stays: it also runs builds and tests, and its inspection
         // calls are refused at dispatch.
-        if gathering_spent {
+        if gathering_stopped {
             req_tools.retain(|tool| {
                 !ToolIdentity::parse(tool.name.as_str()).is_some_and(ToolIdentity::is_gathering)
             });
@@ -438,10 +439,10 @@ where
             max_tokens: Some(max_tokens),
             // `Required` for one request after an empty terminal turn, else
             // `Auto`. `take` resets to `Auto` so the force never persists.
-            // Never forced once the gathering budget is spent: the tools
+            // Never forced once gathering is stopped: the tools
             // left are writes, and the answer is the step the model owes.
             tool_choice: match std::mem::take(next_tool_choice) {
-                ToolChoice::Required if gathering_spent => ToolChoice::Auto,
+                ToolChoice::Required if gathering_stopped => ToolChoice::Auto,
                 choice => choice,
             },
         };
