@@ -20,13 +20,22 @@ pub(super) type Resolve<'a> = &'a dyn Fn(&str) -> Option<ToolIdentity>;
 
 /// The path a `read`, `write` or `edit` call names: the key it is compared
 /// by (`./src/../a.rs` is `a.rs`) and the spelling the model used.
-fn file_path(args: &serde_json::Value) -> Option<(String, String)> {
+pub(super) fn file_path(args: &serde_json::Value) -> Option<(String, String)> {
     let shown = args.get("path")?.as_str()?.trim();
     if shown.is_empty() {
         return None;
     }
+    Some((
+        folded(Path::new(shown)).to_string_lossy().into_owned(),
+        shown.to_string(),
+    ))
+}
+
+/// `path` with its `.` and `..` folded away, as far as it can be said without
+/// the file system: `./src/../a.rs` is `a.rs`.
+pub(super) fn folded(path: &Path) -> PathBuf {
     let mut key = PathBuf::new();
-    for component in Path::new(shown).components() {
+    for component in path.components() {
         match component {
             Component::CurDir => {}
             Component::ParentDir => {
@@ -37,7 +46,7 @@ fn file_path(args: &serde_json::Value) -> Option<(String, String)> {
             other => key.push(other),
         }
     }
-    Some((key.to_string_lossy().into_owned(), shown.to_string()))
+    key
 }
 
 /// Whether `tool` is one the rules here look at: a read, or a change.

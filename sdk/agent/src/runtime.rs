@@ -32,6 +32,7 @@ mod capability_set;
 mod context;
 pub(crate) mod exact_count;
 mod finish;
+mod gathering;
 mod in_turn_compaction;
 mod incomplete;
 mod iteration;
@@ -95,7 +96,7 @@ pub enum AgentError {
     #[error("agent stopped: exceeded {max_iterations} iterations without completing")]
     IterationCap { max_iterations: u32 },
     #[error(
-        "agent stopped: the model re-issued the same refused tool call {streak} turns in a row"
+        "agent stopped: the model kept sending tool calls that were refused, {streak} turns in a row"
     )]
     RepeatLoop { streak: u32 },
     #[error("{0}")]
@@ -367,8 +368,9 @@ pub const REPEATED_TOOL_CALL_LIMIT: u32 = 2;
 /// stale lines fails the same way, and a read gives the lines back.
 pub const FAILED_EDIT_LIMIT: u32 = 2;
 
-/// How many consecutive iterations may consist solely of tool calls the
-/// repeat guard refused before the run stops with
+/// How many consecutive iterations may consist solely of tool calls a guard
+/// refused (the repeat guard; a gathering call after the stop) before the run
+/// stops with
 /// [`AgentError::RepeatLoop`]. The guard's error result is meant to change
 /// the model's next move; a model decoding greedily gets the same context back
 /// and emits the same call again, forever. Three refused turns in a row is
@@ -463,32 +465,40 @@ pub const RUN_LOOP_NAME: &str = "lulu";
 /// the model retains its latest grounding. See [`capabilities_core::budget`].
 const PROACTIVE_KEEP_RECENT: usize = 3;
 
-/// How many gathering (read/search-type) calls may run between two changes of
-/// the workspace before gathering stops: a later gathering call gets a "used
-/// up" error instead of running, and requests stop offering the gathering
-/// tools, so the way forward is a change, a command or an answer. Unlike
-/// [`REPEATED_TOOL_CALL_LIMIT`], which keys on the exact (name, args)
-/// signature and is trivially evaded by varying args, this counts gathering
-/// VOLUME regardless of signature, so a model that re-reads the same files
-/// under cosmetically different args still meets it. Above a focused
-/// investigation's needs (the opening look at a project is eight calls or
-/// so), below the runaway-loop volume observed on a slow local model. A
-/// change starts the count over, since a multi-file change legitimately reads
-/// before each edit.
-const GATHERING_BUDGET: u32 = 24;
+/// How many gathering (read/search-type) calls may bring nothing new in a row
+/// before a call that is known beforehand to bring nothing is refused (see
+/// `gathering.rs`). A re-read of lines the turn has returned already is that
+/// call, however its arguments are varied. It is not the volume of a turn that
+/// is limited (a read-only review may read a hundred files, each once, and the
+/// context window bounds that), only a run of calls that got nothing, which
+/// is how a weak model loops. Eight: the session this rule came from never had
+/// more than three in a row (three missing files), and a model that is only
+/// finding its way out of a wrong guess gets that and then some, while the
+/// exact repeat is stopped at the second by [`REPEATED_TOOL_CALL_LIMIT`]. The
+/// number to tune with the bench; the notice and the stop are fractions of it.
+const NO_PROGRESS_LIMIT: u32 = 8;
 
-/// The count at which the model is told how many gathering calls it has made
-/// and how many more will run: two thirds of [`GATHERING_BUDGET`], once per
-/// budget. A model that heeds it meets the budget's end knowingly; a count
-/// below it is the ordinary look at a project and is not remarked on.
-const GATHERING_NOTICE_AT: u32 = GATHERING_BUDGET * 2 / 3;
+/// The streak at which the model is told how many calls it has made with
+/// nothing new and how many more like them will run: two thirds of
+/// [`NO_PROGRESS_LIMIT`], once per streak. A model that heeds it meets the
+/// limit knowingly; a shorter streak is the ordinary groping for a file and
+/// is not remarked on.
+const NO_PROGRESS_NOTICE_AT: u32 = NO_PROGRESS_LIMIT * 2 / 3;
 
-/// Whether the call `name(args)` gathers context, for the gathering budget:
+/// The streak at which requests stop offering the gathering tools and every
+/// gathering call is refused until progress or a change: twice
+/// [`NO_PROGRESS_LIMIT`]. The tools stay offered up to the limit and beyond
+/// it, so the tool list and the prompt cache are kept; a miss or an empty
+/// search cannot be known to be one before it runs, so a streak can pass the
+/// limit regardless, and this is where it ends.
+const NO_PROGRESS_STOP: u32 = NO_PROGRESS_LIMIT * 2;
+
+/// Whether the call `name(args)` gathers context, for the no-progress streak:
 /// a read/search-type tool, or a `bash` line that starts with an inspection
 /// program and writes no file outside the scratch folders
 /// ([`capabilities_core::ShellLineKind::gathers`]: `Reads` and `Unknown`) —
 /// the shell route a weak model takes around `read`/`text_search`, which must
-/// count toward the same volume bound. A line that writes a file
+/// count in the same streak. A line that writes a file
 /// (`cat > f << 'EOF'`) gathers nothing. `scope` is where the workspace is:
 /// a file in it is never scratch.
 fn is_gathering_call(

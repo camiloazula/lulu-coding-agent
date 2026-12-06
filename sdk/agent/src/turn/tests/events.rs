@@ -79,7 +79,7 @@ fn each_nudge_lands_between_its_two_requests_with_its_text() {
         held.on(10, &request_start(1));
         held.on(20, &text_delta("Let me read the files:"));
         held.on(30, &request_end(1, 100, 5, 0, 5));
-        if kind == NudgeKind::Gathering {
+        if matches!(kind, NudgeKind::Gathering | NudgeKind::ReadsShed) {
             held.on(40, &start_read("c1", "a.rs"));
             held.on(50, &end_ok("c1"));
         }

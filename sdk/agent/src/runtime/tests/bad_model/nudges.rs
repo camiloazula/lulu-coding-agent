@@ -169,24 +169,15 @@ async fn a_stream_broken_during_a_call_says_resent_with_the_call() {
 }
 
 /// The gathering notice is said once, after the calls of the request that
-/// spent two thirds of the budget.
+/// made two thirds of the limit of calls with nothing new.
 #[tokio::test]
 async fn the_gathering_notice_is_said_once() {
-    let files: Vec<(String, String)> = (0..30)
-        .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
-        .collect();
-    let refs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(name, body)| (name.as_str(), body.as_str()))
-        .collect();
-    let (dir, ctx) = workspace(&refs);
-    let mut turns: Vec<_> = (0..30)
-        .map(|i| call_turn(&format!("r{i}"), "read", &read_args(&format!("f{i}.md"))))
-        .collect();
+    let (dir, ctx) = seen_workspace(&[]);
+    let mut turns = stuck_turns("read", NO_PROGRESS_STOP as usize + 2);
     turns.push(text_turn("Here is what I found."));
     let (tx, rx) = mpsc::channel(4096);
     runner(ScriptedModel::new(turns), &dir)
-        .run_with_events(ctx, "summarise every file", &[], Some(tx))
+        .run_with_events(ctx, "summarise the file", &[], Some(tx))
         .await
         .expect("the run ends");
     let nudges: Vec<String> = said(rx)

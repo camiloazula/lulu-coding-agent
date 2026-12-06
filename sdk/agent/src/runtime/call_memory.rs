@@ -23,6 +23,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use capabilities_core::budget::{Shed, ShedKind};
+use capabilities_core::ToolIdentity;
 
 use super::work_ledger::WorkLedger;
 
@@ -47,6 +48,7 @@ fn instance(call_id: &str, body: &str) -> Instance {
 struct Settled {
     signature: String,
     hash: Option<u64>,
+    gathered: Option<u64>,
     name: String,
     args: String,
 }
@@ -62,6 +64,9 @@ pub(super) struct Settling<'a> {
     /// The hash of the result body the redundant-result guard saw, for a
     /// call that ran.
     pub(super) result_hash: Option<u64>,
+    /// The gathering state's name for the result (`Gathering::observe`), for a
+    /// call that gathered.
+    pub(super) gathered: Option<u64>,
     /// The result body as it entered the history.
     pub(super) body: &'a str,
     /// What the call returned, in one line: what a repeat is told.
@@ -97,6 +102,16 @@ pub(super) struct CallMemory {
     /// them again, and that is no news. Kept across changes of the
     /// workspace.
     pub(super) shed_said: super::shed_report::ShedSaid,
+    /// A request went without the result of a gathering call of this run: the
+    /// window is what ends the turn's reading, and the model is told once
+    /// ([`Self::take_reads_shed`]).
+    reads_shed: bool,
+    /// The model was told ([`Self::take_reads_shed`]). Kept across changes of
+    /// the workspace: once a run.
+    reads_shed_said: bool,
+    /// The gathering results shed for the first time since the gathering
+    /// state was last told ([`Self::take_forgotten`]).
+    forgotten: Vec<u64>,
 }
 
 impl CallMemory {
@@ -112,14 +127,32 @@ impl CallMemory {
             shed_once: HashSet::new(),
             shed_results: HashMap::new(),
             shed_said: super::shed_report::ShedSaid::new(),
+            reads_shed: false,
+            reads_shed_said: false,
+            forgotten: Vec::new(),
         }
     }
 
+    /// The gathering results shed from a request for the first time since
+    /// this was last asked: what the model no longer has, for the gathering
+    /// state to forget.
+    pub(super) fn take_forgotten(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.forgotten)
+    }
+
+    /// Whether the model is to be told, now and not again this run, that
+    /// shedding began to drop what it read this turn.
+    pub(super) fn take_reads_shed(&mut self) -> bool {
+        let tell = self.reads_shed && !self.reads_shed_said;
+        self.reads_shed_said |= tell;
+        tell
+    }
+
     /// Whether a gate refused a call and no other call has run since. Gathering
-    /// is then open even when its budget is spent: the refusal may be asking
-    /// for a read (the project guide), and the model cannot make the change the
-    /// budget tells it to make without it. The next call that runs forgives the
-    /// refusal and closes the budget again.
+    /// is then open even when its streak is at the limit: the refusal may be asking
+    /// for a read (the project guide), and the model cannot make the change it
+    /// is told to make without it. The next call that runs forgives the
+    /// refusal and the limit holds again.
     pub(super) fn gate_is_waiting(&self) -> bool {
         self.counts.keys().any(|key| key.starts_with(DENIED_MARK))
     }
@@ -171,6 +204,7 @@ impl CallMemory {
             Settled {
                 signature: call.signature.to_string(),
                 hash: call.result_hash,
+                gathered: call.gathered,
                 name: call.name.to_string(),
                 args: call.args.to_string(),
             },
@@ -196,6 +230,7 @@ impl CallMemory {
         self.ledger.clear();
         self.summaries.clear();
         self.settled.clear();
+        self.forgotten.clear();
     }
 
     /// A result is being shed from the request (its body becomes a stub), and
@@ -222,8 +257,10 @@ impl CallMemory {
         let Some(call) = self.settled.remove(&key) else {
             return ShedKind::First;
         };
+        self.reads_shed |= ToolIdentity::parse(&call.name).is_some_and(ToolIdentity::is_gathering);
         let kind = if self.shed_once.insert(call.signature.clone()) {
             self.forget(&call);
+            self.forgotten.extend(call.gathered);
             ShedKind::First
         } else {
             ShedKind::Again
@@ -259,6 +296,8 @@ mod tests {
             name: "read",
             args: ARGS,
             result_hash: Some(7),
+            // Result `cN` is the gathering state's `N`.
+            gathered: id.trim_start_matches('c').parse().ok(),
             body,
             summary: CallMemory::summarise(OK),
         });
@@ -366,6 +405,68 @@ mod tests {
             ShedKind::First
         );
         assert_eq!(memory.counts.get("read\0a"), None);
+    }
+
+    /// The first result of a gathering call of this run that is shed is told
+    /// once; a result of another run's, or one the memory forgot with a
+    /// change, is not this turn's reading.
+    #[test]
+    fn shedding_this_runs_own_reads_is_told_once() {
+        let mut memory = CallMemory::new("run");
+        settled(&mut memory, "c1", "read\0a", "body a");
+        settled(&mut memory, "c2", "read\0b", "body b");
+        assert!(!memory.take_reads_shed());
+        memory.on_shed(&shed("c1", "an-earlier-run", "body a"));
+        assert!(!memory.take_reads_shed(), "an earlier turn's result");
+        memory.on_shed(&shed("c1", "run", "body a"));
+        assert!(memory.take_reads_shed());
+        memory.on_shed(&shed("c2", "run", "body b"));
+        assert!(!memory.take_reads_shed(), "once a run");
+    }
+
+    /// The model is told of reading that was left out, not of a change that
+    /// was: a shed `write` or `bash` result is no gathering.
+    #[test]
+    fn shedding_a_result_that_is_no_gathering_is_not_told() {
+        let mut memory = CallMemory::new("run");
+        for (id, name) in [("w1", "write"), ("b1", "bash"), ("e1", "edit")] {
+            memory.settle(&Settling {
+                id,
+                signature: &format!("{name}\0a"),
+                name,
+                args: ARGS,
+                result_hash: None,
+                gathered: None,
+                body: "body",
+                summary: None,
+            });
+            memory.on_shed(&shed(id, "run", "body"));
+        }
+        assert!(!memory.take_reads_shed());
+    }
+
+    /// The first shed of a call's result is handed on, once, to the gathering
+    /// state to forget; the same call shed again is not (it was not
+    /// forgotten), and a change of the workspace drops what was not handed
+    /// on.
+    #[test]
+    fn the_first_shed_of_a_call_is_handed_on_once() {
+        let mut memory = CallMemory::new("run");
+        settled(&mut memory, "c1", "read\0a", "body a");
+        settled(&mut memory, "c2", "read\0b", "body b");
+        assert!(memory.take_forgotten().is_empty());
+        memory.on_shed(&shed("c1", "an-earlier-run", "body a"));
+        assert!(memory.take_forgotten().is_empty(), "another run's result");
+        memory.on_shed(&shed("c1", "run", "body a"));
+        assert_eq!(memory.take_forgotten(), vec![1]);
+        assert!(memory.take_forgotten().is_empty(), "once");
+        // The re-run is shed again: not forgotten, so not handed on.
+        settled(&mut memory, "c3", "read\0a", "body a 2");
+        memory.on_shed(&shed("c3", "run", "body a 2"));
+        assert!(memory.take_forgotten().is_empty());
+        memory.on_shed(&shed("c2", "run", "body b"));
+        memory.clear();
+        assert!(memory.take_forgotten().is_empty());
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Lulu's own messages to the model: each time the run adds a message of its
 //! own to make the model go on (a reply cut off at the length limit, a call
 //! written as text, an action announced and never made, an empty reply, the
-//! gathering notice), or sends the same request again, it says so
+//! gathering notice, the note that reads were left out), or sends the same request again, it says so
 //! ([`crate::RunEvent::Nudged`], [`crate::AgentEvent::Nudged`]), and the
 //! trace draws it between the request that prompted it and the next one.
 //!
@@ -40,8 +40,11 @@ pub enum NudgeKind {
     ToolUseWithoutCall,
     /// The reply was empty: no text, no call.
     EmptyReply,
-    /// Most of the read and search calls allowed before a change are spent.
+    /// Two thirds of the run of read and search calls that brought nothing
+    /// new, which ends in a refusal, are made.
     Gathering,
+    /// The context window began to go without what the model read this turn.
+    ReadsShed,
     /// The stream broke while the model was writing a call: the same
     /// request went again, with nothing added.
     Resent,
@@ -49,7 +52,7 @@ pub enum NudgeKind {
 
 impl NudgeKind {
     /// Every kind, in the order a reader meets them.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::StructuredRepair,
         Self::SchemaRepair,
         Self::LengthContinue,
@@ -61,6 +64,7 @@ impl NudgeKind {
         Self::ToolUseWithoutCall,
         Self::EmptyReply,
         Self::Gathering,
+        Self::ReadsShed,
         Self::Resent,
     ];
 
@@ -71,6 +75,7 @@ impl NudgeKind {
             Self::Resent => "Lulu sent it again",
             Self::LengthContinue | Self::LengthAnswer => "Lulu asked for the rest",
             Self::Gathering => "Lulu said how many are left",
+            Self::ReadsShed => "Lulu said what was left out",
             _ => "Lulu asked again",
         }
     }
@@ -89,7 +94,8 @@ impl NudgeKind {
             Self::BlankRun => "Trailed off into blank lines",
             Self::ToolUseWithoutCall => "Stopped to call a tool, no call came",
             Self::EmptyReply => "Empty reply",
-            Self::Gathering => "Reads and searches running out",
+            Self::Gathering => "Reads and searches finding nothing new",
+            Self::ReadsShed => "Earlier reads left out",
             Self::Resent => "The stream broke during a call",
         }
     }
@@ -121,7 +127,12 @@ impl NudgeKind {
             }
             Self::EmptyReply => "the reply was empty: no text and no tool call",
             Self::Gathering => {
-                "two thirds of the read and search calls allowed before a change were spent"
+                "two thirds of the read and search calls in a row that may bring nothing new \
+                 were made"
+            }
+            Self::ReadsShed => {
+                "the request went without some of what the model read this turn, to fit the \
+                 context window"
             }
             Self::Resent => {
                 "the stream broke while the model was writing a tool call, so the call never \

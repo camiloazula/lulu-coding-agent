@@ -218,24 +218,13 @@ async fn a_write_under_a_borrowed_name_is_refused_like_a_write() {
     assert!(!dir.path().join("out.txt").exists());
 }
 
-/// A model that has used up its gathering budget on other files is told to
-/// make its change, and the guard asks it to read the guide first: that one
-/// read must still be possible, offered and run.
+/// A model whose reading has been stopped (a streak of calls that found
+/// nothing new) is told to make its change, and the guard asks it to read the
+/// guide first: that one read must still be possible, offered and run.
 #[tokio::test]
-async fn a_spent_gathering_budget_still_lets_the_guide_be_read() {
-    let budget = GATHERING_BUDGET as usize;
-    let files: Vec<(String, String)> = (0..budget)
-        .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
-        .chain([(
-            "CLAUDE.md".into(),
-            format!("{GUIDE_MARKER}: gates first.\n"),
-        )])
-        .collect();
-    let refs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(n, b)| (n.as_str(), b.as_str()))
-        .collect();
-    let (dir, ctx) = workspace(&refs);
+async fn a_stopped_gathering_still_lets_the_guide_be_read() {
+    let guide = format!("{GUIDE_MARKER}: gates first.\n");
+    let (dir, ctx) = seen_workspace(&[("CLAUDE.md", &guide)]);
     set_session_mode(&ctx, Mode::Bypass);
     let cap = capability_workspace_context::register();
     cap.bind_resources(
@@ -245,9 +234,8 @@ async fn a_spent_gathering_budget_still_lets_the_guide_be_read() {
     let mut cfg = config::Config::default();
     cfg.set_profile(config::Profile::Claude);
     cap.configure(&cfg);
-    let mut turns: Vec<_> = (0..budget)
-        .map(|i| call_turn(&format!("r{i}"), "read", &read_args(&format!("f{i}.md"))))
-        .collect();
+    let stop = NO_PROGRESS_STOP as usize;
+    let mut turns = stuck_turns("read", stop);
     turns.push(call_turn("w1", "write", &write_args()));
     turns.push(call_turn("g1", "read", &read_args("CLAUDE.md")));
     turns.push(call_turn("w2", "write", &write_args()));
@@ -261,30 +249,24 @@ async fn a_spent_gathering_budget_still_lets_the_guide_be_read() {
         .expect("the run ends");
 
     let results = tool_results(&result.new_messages);
-    assert_eq!(results.len(), budget + 3, "{results:?}");
+    assert_eq!(results.len(), stop + 4, "{results:?}");
     assert!(
-        results[budget].contains("denied: read the project guide"),
+        results[stop + 1].contains("denied: read the project guide"),
         "{}",
-        results[budget]
+        results[stop + 1]
     );
     assert!(
-        results[budget + 1].contains(GUIDE_MARKER),
-        "the guide was read although the budget was spent: {}",
-        results[budget + 1]
+        results[stop + 2].contains(GUIDE_MARKER),
+        "the guide was read although gathering was stopped: {}",
+        results[stop + 2]
     );
     assert!(dir.path().join("out.txt").exists(), "{results:?}");
-    // The request after the refusal still offers `read`; the one after the
-    // read, with the budget closed again, does not.
+    // The request after the refusal still offers `read`, the one before it
+    // did not; the guide was something new, so the one after it offers it too.
     let sent = requests.lock().expect("requests").clone();
-    let offers_read = |request: &CompletionRequest| {
-        request
-            .tools
-            .iter()
-            .any(|tool| tool.name.as_str() == "read")
-    };
-    assert!(!offers_read(&sent[budget]), "the budget closed gathering");
-    assert!(offers_read(&sent[budget + 1]), "a refusal reopens it");
-    assert!(!offers_read(&sent[budget + 2]), "the read closed it again");
+    assert!(!offers_read(&sent[stop + 1]), "the streak closed gathering");
+    assert!(offers_read(&sent[stop + 2]), "a refusal reopens it");
+    assert!(offers_read(&sent[stop + 3]), "the guide was new");
 }
 
 /// The `off` profile: a workspace with a guide gets no guide in its prompt and

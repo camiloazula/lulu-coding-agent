@@ -125,7 +125,7 @@ async fn a_decodable_risky_call_is_still_asked_about() {
 //   happened), and it leaves the denial's mark as it was;
 // - the edit retry guard: it is no failed edit, and an undecodable `read`
 //   lifts nothing (no read happened);
-// - the gathering count: not counted (nothing was gathered);
+// - the gathering streak: not counted (nothing was gathered);
 // - the refused-call streak: not a refusal, as before;
 // - the work ledger and the redundant-result guard: nothing to record or to
 //   compare, as before (a failure is skipped by both);
@@ -151,31 +151,20 @@ fn edit_args(path: &str, old: &str, new: &str) -> String {
     serde_json::json!({ "path": path, "old_str": old, "new_str": new }).to_string()
 }
 
-/// A gate refused a call while the gathering budget was spent, which leaves
-/// reading open so the refusal can be answered (`gate_is_waiting`). A call
-/// that could not run in between (`bash {}`) is not a call that ran: the
-/// refusal still waits, and the read it asked for is let through.
+/// A gate refused a call while gathering was stopped, which leaves reading
+/// open so the refusal can be answered (`gate_is_waiting`). A call that could
+/// not run in between (`bash {}`) is not a call that ran: the refusal still
+/// waits, and the read it asked for is let through.
 #[tokio::test]
 async fn an_undecodable_call_does_not_forgive_a_waiting_denial() {
-    let budget = GATHERING_BUDGET as usize;
-    let mut files: Vec<(String, String)> = (0..budget)
-        .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
-        .collect();
-    files.push(("notes.md".to_string(), "the notes\n".to_string()));
-    let refs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(name, body)| (name.as_str(), body.as_str()))
-        .collect();
-    let (dir, ctx) = workspace(&refs);
+    let (dir, ctx) = seen_workspace(&[("notes.md", "the notes\n")]);
     set_session_mode(&ctx, Mode::Bypass);
-    let mut turns: Vec<_> = (0..budget)
-        .map(|i| call_turn(&format!("r{i}"), "read", &read_args(&format!("f{i}.md"))))
-        .collect();
+    let mut turns = stuck_turns("read", NO_PROGRESS_STOP as usize);
     turns.extend([
         // Grounding refuses the edit of a file not read yet.
         call_turn("e1", "edit", &edit_args("notes.md", "the", "a")),
         call_turn("b1", "bash", "{}"),
-        // The read the refusal asked for, with the budget spent.
+        // The read the refusal asked for, with gathering stopped.
         call_turn("r-notes", "read", &read_args("notes.md")),
         text_turn("done"),
     ]);
@@ -194,7 +183,7 @@ async fn an_undecodable_call_does_not_forgive_a_waiting_denial() {
     );
     let read = result_of(&result.new_messages, "r-notes");
     assert!(
-        read.contains("the notes") && !read.contains("are used up for now"),
+        read.contains("the notes") && !read.contains("are off for now"),
         "the refusal still waits for its read: {read}"
     );
     assert_eq!(result.end, RunEnd::Output("done".into()));
@@ -204,20 +193,9 @@ async fn an_undecodable_call_does_not_forgive_a_waiting_denial() {
 /// that shows the test above is about the undecodable call and nothing else.
 #[tokio::test]
 async fn a_call_that_ran_still_forgives_a_waiting_denial() {
-    let budget = GATHERING_BUDGET as usize;
-    let mut files: Vec<(String, String)> = (0..budget)
-        .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
-        .collect();
-    files.push(("notes.md".to_string(), "the notes\n".to_string()));
-    let refs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(name, body)| (name.as_str(), body.as_str()))
-        .collect();
-    let (dir, ctx) = workspace(&refs);
+    let (dir, ctx) = seen_workspace(&[("notes.md", "the notes\n")]);
     set_session_mode(&ctx, Mode::Bypass);
-    let mut turns: Vec<_> = (0..budget)
-        .map(|i| call_turn(&format!("r{i}"), "read", &read_args(&format!("f{i}.md"))))
-        .collect();
+    let mut turns = stuck_turns("read", NO_PROGRESS_STOP as usize);
     turns.extend([
         call_turn("e1", "edit", &edit_args("notes.md", "the", "a")),
         // A call that runs (a write elsewhere), then the read.
@@ -235,7 +213,7 @@ async fn a_call_that_ran_still_forgives_a_waiting_denial() {
     let read = result_of(&result.new_messages, "r-notes");
     assert!(
         read.contains("the notes"),
-        "a write restores the budget: {read}"
+        "a write restarts the streak: {read}"
     );
 }
 
@@ -311,27 +289,18 @@ async fn an_undecodable_read_does_not_lift_the_retry_guard() {
     assert!(result_of(&result.new_messages, "e4").contains("EDITED a.txt"));
 }
 
-/// An undecodable gathering call gathers nothing, so it spends none of the
-/// budget: with one less valid read than the budget plus one that could not
-/// run, the budget's last read still runs.
+/// An undecodable gathering call gathers nothing, so it is in no streak: with
+/// one less reread than the limit and one call that could not run, the
+/// limit's last reread still runs.
 #[tokio::test]
-async fn an_undecodable_read_spends_none_of_the_gathering_budget() {
-    let budget = GATHERING_BUDGET as usize;
-    let files: Vec<(String, String)> = (0..budget)
-        .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
-        .collect();
-    let refs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(name, body)| (name.as_str(), body.as_str()))
-        .collect();
-    let (dir, ctx) = workspace(&refs);
+async fn an_undecodable_read_is_in_no_no_progress_streak() {
+    let (dir, ctx) = seen_workspace(&[]);
     set_session_mode(&ctx, Mode::Bypass);
-    let mut turns: Vec<_> = (0..budget - 1)
-        .map(|i| call_turn(&format!("r{i}"), "read", &read_args(&format!("f{i}.md"))))
-        .collect();
+    let limit = NO_PROGRESS_LIMIT as usize;
+    let mut turns = stuck_turns("read", limit - 1);
     turns.extend([
-        call_turn("bad", "read", r#"{"path":"f0.md","start_line":"x"}"#),
-        call_turn("last", "read", &read_args(&format!("f{}.md", budget - 1))),
+        call_turn("bad", "read", r#"{"path":"seen.md","start_line":"x"}"#),
+        reread("read", limit),
         text_turn("done"),
     ]);
 
@@ -340,8 +309,8 @@ async fn an_undecodable_read_spends_none_of_the_gathering_budget() {
         .await
         .expect("the run ends");
 
-    let last = result_of(&result.new_messages, "last");
-    assert!(last.contains(&format!("content-{}", budget - 1)), "{last}");
+    let last = result_of(&result.new_messages, &format!("rr{limit}"));
+    assert!(last.contains("line-15"), "{last}");
 }
 
 /// A run of different calls that cannot decode is not a stuck loop: they are
