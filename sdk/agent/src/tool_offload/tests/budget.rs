@@ -161,3 +161,123 @@ async fn threshold_counts_characters_not_bytes() {
     .await;
     assert_ne!(out, over);
 }
+
+/// A pretty envelope of a command whose output is `lines` lines long, as a
+/// tool hands it to `spill_body`.
+fn bash_envelope(code: &str, lines: usize) -> String {
+    let output: String = (0..lines).map(|n| format!("line number {n}\n")).collect();
+    serde_json::to_string_pretty(&serde_json::json!({
+        "code": code,
+        "summary": "ran it",
+        "data": { "exit": 0, "output": output, "truncated": false },
+    }))
+    .unwrap()
+}
+
+/// The system prompt says `ok` means `data` is the whole result. A result cut
+/// to its head and tail is not, so the view says `truncated`, says what to do
+/// next, and no longer says that nothing was cut; the spill file keeps the
+/// result as the tool made it.
+#[tokio::test]
+async fn a_spilled_envelope_says_it_is_partial_and_the_file_stays_whole() {
+    let dir = TempDir::new().unwrap();
+    let envelope = bash_envelope("ok", 600);
+    let view = offload_if_large_to(
+        dir.path(),
+        "call-5",
+        "bash",
+        envelope.clone(),
+        OFFLOAD_THRESHOLD,
+    )
+    .await;
+
+    assert!(view.contains("\"code\": \"truncated\""), "{view}");
+    assert!(!view.contains("\"code\": \"ok\""), "{view}");
+    assert!(
+        view.contains("\"next\": \"only the head and the tail"),
+        "{view}"
+    );
+    assert!(view.contains("\"truncated\": true"), "{view}");
+    assert!(!view.contains("\"truncated\": false"), "{view}");
+    // The elided size and the spill path are still in the marker.
+    assert!(view.contains("chars truncated. Full output: .lulu/sessions/test-session/tool-cache/test-run-call-5.txt"), "{view}");
+
+    let spill = dir
+        .path()
+        .join(test_layout("test-session").tool_cache)
+        .join(spill_filename("test-run", "call-5"));
+    let file = std::fs::read_to_string(spill).unwrap();
+    assert!(
+        file.contains("\"code\": \"ok\""),
+        "the file is the whole result"
+    );
+    assert!(file.contains("\"truncated\": false"));
+}
+
+/// The first characters of the view are the file's own (what the manifest
+/// records as seen), apart from the words the marking changes.
+#[tokio::test]
+async fn the_marked_view_keeps_the_files_head_and_tail() {
+    let dir = TempDir::new().unwrap();
+    let envelope = bash_envelope("ok", 600);
+    let view = offload_if_large_to(
+        dir.path(),
+        "call-6",
+        "bash",
+        envelope.clone(),
+        OFFLOAD_THRESHOLD,
+    )
+    .await;
+    let body = capabilities_core::spill_body(&envelope);
+    let tail: String = body
+        .chars()
+        .skip(body.chars().count() - TAIL_CHARS)
+        .collect();
+    assert!(
+        view.ends_with(&tail),
+        "the tail is the file's last characters"
+    );
+    assert!(view.contains("line number 0\n"), "{view}");
+}
+
+/// An error keeps its code; only the flag that claims nothing was cut moves.
+#[test]
+fn an_excerpt_of_an_error_keeps_its_code() {
+    let body = capabilities_core::spill_body(&bash_envelope("error", 600));
+    let view = build_partial_view(&body, ".lulu/x.txt", OFFLOAD_THRESHOLD);
+    assert!(view.contains("\"code\": \"error\""), "{view}");
+    assert!(!view.contains("\"next\""), "{view}");
+    assert!(view.contains("\"truncated\": true"), "{view}");
+}
+
+/// A key-looking line inside a text a tool returned is the tool's own words:
+/// the lifted text under its heading is not marked.
+#[test]
+fn a_text_the_tool_returned_is_never_marked() {
+    let output = format!(
+        "  \"code\": \"ok\",\n    \"truncated\": false\n{}",
+        "x\n".repeat(3000)
+    );
+    let envelope = serde_json::json!({
+        "code": "ok",
+        "data": { "output": output },
+    })
+    .to_string();
+    let body = capabilities_core::spill_body(&envelope);
+    let view = build_partial_view(&body, ".lulu/x.txt", OFFLOAD_THRESHOLD);
+    assert!(view.contains("\"code\": \"truncated\""), "{view}");
+    assert!(
+        view.contains("  \"code\": \"ok\",\n    \"truncated\": false\n"),
+        "{view}"
+    );
+}
+
+/// A body that is not an envelope is cut as it is.
+#[test]
+fn a_plain_text_body_is_cut_without_marking() {
+    let body = format!("  \"code\": \"ok\",\n{}", "y\n".repeat(5000));
+    assert_eq!(
+        build_partial_view(&body, ".lulu/x.txt", OFFLOAD_THRESHOLD),
+        build_truncated_view(&body, ".lulu/x.txt", OFFLOAD_THRESHOLD)
+    );
+}
