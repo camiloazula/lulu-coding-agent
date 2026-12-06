@@ -127,6 +127,7 @@ mod tests {
         for rule in [
             "`bash` runs builds, tests and scripts",
             "`text_search` finds text",
+            "Do not guess a path from another language's habits",
             "before you edit it",
             "I did not find X",
             "tool result from this turn",
@@ -152,6 +153,8 @@ mod tests {
         assert!(step("1. Inspect:").contains("\n   - `read` shows a file"));
         assert!(step("1. Inspect:").contains("; `text_search` finds text across the workspace.\n"));
         assert!(step("1. Inspect:").contains("\n   - Look at a file with `read`, not with `cat`"));
+        assert!(step("1. Inspect:")
+            .contains("\n   - `read` only a path the user gave or a tool result showed"));
         assert!(step("2. Modify:").contains("\n   - `edit` changes part of an existing file"));
         assert!(step("2. Modify:").contains("before you edit it"));
         assert!(step("3. Test:").contains("\n   - `bash` runs builds"));

@@ -15,7 +15,8 @@ use crate::response::{ReadData, ToolResponse};
 use crate::state::{
     err_summary, Inner, ReadOutput, SandboxError, MAX_FILE_BYTES, MAX_UNRANGED_READ_BYTES,
 };
-use crate::tools::near_file;
+use crate::tools::near_file::{self, Near};
+use capabilities_core::{ToolCode, MAX_SUMMARY_BYTES};
 
 /// Entries a directory listing shows; a bigger directory is `truncated`.
 const DIR_LISTING_CAP: usize = 200;
@@ -26,6 +27,19 @@ pub(crate) async fn run_read(
     path: String,
     start_line: Option<i64>,
     end_line: Option<i64>,
+) -> ToolResponse<ReadData> {
+    read_at(inner, record, path, start_line, end_line, true).await
+}
+
+/// [`run_read`], reading a missing module's twin in its place when
+/// `follow_twin` (and never the twin's own twin: that is the path asked).
+async fn read_at(
+    inner: &Arc<Inner>,
+    record: &ChangeRecord,
+    path: String,
+    start_line: Option<i64>,
+    end_line: Option<i64>,
+    follow_twin: bool,
 ) -> ToolResponse<ReadData> {
     let p = Path::new(&path);
     // The file as a shell line names it: `bash` keeps the directory of an
@@ -44,10 +58,16 @@ pub(crate) async fn run_read(
     let result = match inner.read(p, max_bytes).await {
         Ok(r) => r,
         Err(SandboxError::NotFound) => {
-            return ToolResponse::error(
-                err_summary(&SandboxError::NotFound),
-                not_found_text(inner, p).await,
-            )
+            let summary = err_summary(&SandboxError::NotFound);
+            return match near(inner, p).await {
+                Some(Near::Twin(twin)) if follow_twin => {
+                    read_twin(inner, record, &twin, start_line, end_line).await
+                }
+                Some(Near::Twin(_)) | None => {
+                    ToolResponse::error(summary, SandboxError::NotFound.to_string())
+                }
+                Some(Near::Said(said)) => ToolResponse::error(summary, said),
+            };
         }
         Err(e) => return ToolResponse::error(err_summary(&e), e.to_string()),
     };
@@ -133,19 +153,94 @@ pub(crate) async fn run_read(
     }
 }
 
-/// The error of a `read` of a path nothing is at: the plain `not found`, or
-/// the file or the names that are there ([`near_file`]). The look at the disk
-/// is blocking, so it runs off the async threads; if it cannot run, the plain
-/// error is what is said.
-async fn not_found_text(inner: &Arc<Inner>, path: &Path) -> String {
-    let plain = SandboxError::NotFound.to_string();
+/// What [`near_file`] makes of a `read` of a path nothing is at, or `None`
+/// for the plain `not found`. The look at the disk is blocking, so it runs
+/// off the async threads; if it cannot run, there is nothing to add.
+async fn near(inner: &Arc<Inner>, path: &Path) -> Option<Near> {
     let workspace = inner.workspace.clone();
     let asked = inner.resolve(path);
-    tokio::task::spawn_blocking(move || near_file::not_found_error(&workspace, &asked))
+    tokio::task::spawn_blocking(move || near_file::near(&workspace, &asked))
         .await
         .ok()
         .flatten()
-        .unwrap_or(plain)
+}
+
+/// The read of `twin` (absolute), a missing module's other spelling, in the
+/// asked path's place: its result as a read of it gives it, with a summary
+/// that opens with the one line that says so. `data.path` is the twin, as
+/// the file tools take it. A twin that cannot be read after all (gone since,
+/// too large) is the error that names it.
+async fn read_twin(
+    inner: &Arc<Inner>,
+    record: &ChangeRecord,
+    twin: &Path,
+    start_line: Option<i64>,
+    end_line: Option<i64>,
+) -> ToolResponse<ReadData> {
+    let Some(spelled) = inner
+        .workspace
+        .first()
+        .map(|root| capabilities_core::workspace_fs::ToolSpelling::new(root).of(twin))
+    else {
+        return ToolResponse::error(
+            err_summary(&SandboxError::NotFound),
+            SandboxError::NotFound.to_string(),
+        );
+    };
+    let read = Box::pin(read_at(
+        inner,
+        record,
+        spelled.clone(),
+        start_line,
+        end_line,
+        false,
+    ))
+    .await;
+    let ToolResponse {
+        code,
+        summary,
+        next,
+        data: Some(data),
+        error: None,
+    } = read
+    else {
+        // The twin's own error, which is the one the model can act on (too
+        // large, not text), after a short note that it was the twin read.
+        return twin_failed(&spelled, read);
+    };
+    // The note comes first, so a cut summary loses the end of the read's own
+    // words and never the note; a path too long to leave room for the read's
+    // words is left out of it (`data.path` has it).
+    let named = format!("No file at that path; {spelled:?} is that module, read in its place. ");
+    let note = if named.len() <= MAX_SUMMARY_BYTES / 2 {
+        named
+    } else {
+        "No file at that path; the other file of that module is read in its place. ".to_string()
+    };
+    // Rebuilt through the constructors, which cut the longer summary.
+    let summary = format!("{note}{summary}");
+    match (code, next) {
+        (ToolCode::Truncated, Some(next)) => ToolResponse::truncated(summary, data, next),
+        _ => ToolResponse::ok(summary, data),
+    }
+}
+
+/// The error of a `read` whose twin `spelled` was read in its place and
+/// failed: the twin's own error, after a note that names the twin. The note is
+/// dropped when the two together would not fit an error (`MAX_ERROR_BYTES`),
+/// so no path is ever cut.
+fn twin_failed(spelled: &str, read: ToolResponse<ReadData>) -> ToolResponse<ReadData> {
+    let summary = read.summary;
+    let error = read
+        .error
+        .unwrap_or_else(|| SandboxError::NotFound.to_string());
+    let note = format!("No file at that path; {spelled:?} is that module, and reading it failed: ");
+    let said = if note.len() + error.len() <= capabilities_core::MAX_ERROR_BYTES {
+        format!("{note}{error}")
+    } else {
+        error
+    };
+    ToolResponse::error(summary, said)
 }
 
 /// The answer to a `read` of one of this session's saved outputs asked for in
@@ -844,25 +939,36 @@ mod tests {
         std::fs::write(at, "x\n").unwrap();
     }
 
-    #[tokio::test]
-    async fn a_module_asked_as_mod_rs_names_the_file_that_is_there() {
-        let (inner, dir) = workspace();
-        touch(&dir, "src/runtime.rs");
-        touch(&dir, "src/runtime/turn.rs");
-        assert_eq!(
-            said_of(&inner, "src/runtime/mod.rs").await,
-            "No file at that path, but \"src/runtime.rs\" is there. Read that."
+    /// The read of `path`, a missing module whose twin is there: the twin's
+    /// content, with `data.path` the twin and a summary that says so.
+    async fn read_in_place_of(inner: &Arc<Inner>, path: &str, twin: &str) {
+        let out = run_read(inner, &ChangeRecord::default(), path.into(), None, None).await;
+        assert_eq!(out.code, ToolCode::Ok, "{:?}", out.error);
+        assert!(
+            out.summary.starts_with(&format!(
+                "No file at that path; \"{twin}\" is that module, read in its place. FILE {twin} "
+            )),
+            "{}",
+            out.summary
         );
+        let data = out.data.expect("the twin's content");
+        assert_eq!(data.path, twin);
+        assert!(data.excerpt.contains("1: x"), "{}", data.excerpt);
     }
 
     #[tokio::test]
-    async fn a_module_asked_as_a_file_names_its_mod_rs() {
+    async fn a_module_asked_as_mod_rs_reads_the_file_that_is_there() {
+        let (inner, dir) = workspace();
+        touch(&dir, "src/runtime.rs");
+        touch(&dir, "src/runtime/turn.rs");
+        read_in_place_of(&inner, "src/runtime/mod.rs", "src/runtime.rs").await;
+    }
+
+    #[tokio::test]
+    async fn a_module_asked_as_a_file_reads_its_mod_rs() {
         let (inner, dir) = workspace();
         touch(&dir, "src/turn/mod.rs");
-        assert_eq!(
-            said_of(&inner, "src/turn.rs").await,
-            "No file at that path, but \"src/turn/mod.rs\" is there. Read that."
-        );
+        read_in_place_of(&inner, "src/turn.rs", "src/turn/mod.rs").await;
     }
 
     #[tokio::test]
@@ -871,10 +977,27 @@ mod tests {
         touch(&dir, "src/runtime.rs");
         let absolute = dir.0.join("src/runtime/mod.rs").display().to_string();
         // Relative to the workspace, however the path was asked.
-        assert_eq!(
-            said_of(&inner, &absolute).await,
-            "No file at that path, but \"src/runtime.rs\" is there. Read that."
-        );
+        read_in_place_of(&inner, &absolute, "src/runtime.rs").await;
+    }
+
+    /// A range asked of the missing module is the range of its twin.
+    #[tokio::test]
+    async fn a_range_of_a_missing_module_is_the_range_of_its_twin() {
+        let (inner, dir) = workspace();
+        std::fs::create_dir_all(dir.0.join("src")).unwrap();
+        std::fs::write(dir.0.join("src/views.rs"), lines(10)).unwrap();
+        let out = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "src/views/mod.rs".into(),
+            Some(3),
+            Some(4),
+        )
+        .await;
+        assert_eq!(out.code, ToolCode::Ok, "{:?}", out.error);
+        let data = out.data.expect("the twin's lines");
+        assert_eq!(data.path, "src/views.rs");
+        assert_eq!(data.excerpt, "3: line 3\n4: line 4");
     }
 
     #[tokio::test]
@@ -922,15 +1045,64 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn nothing_close_is_the_plain_error() {
+    async fn nothing_close_lists_the_folder() {
         let (inner, dir) = workspace();
         touch(&dir, "src/alpha.rs");
         touch(&dir, "src/omega.rs");
-        assert_eq!(said_of(&inner, "src/tool_dispatch.rs").await, "not found");
-        // A name too short to compare by edits, and a folder that is not there.
+        touch(&dir, "src/views/mod.rs");
+        assert_eq!(
+            said_of(&inner, "src/tool_dispatch.rs").await,
+            "No file at that path, and no close name. \"src\" holds: \"alpha.rs\", \
+             \"omega.rs\", \"views/\"."
+        );
+        // A name too short to compare by edits lists the folder as well.
         touch(&dir, "src/lib.rs");
-        assert_eq!(said_of(&inner, "src/abc.rs").await, "not found");
-        assert_eq!(said_of(&inner, "nowhere/lib.rs").await, "not found");
+        assert_eq!(
+            said_of(&inner, "src/abc.rs").await,
+            "No file at that path, and no close name. \"src\" holds: \"alpha.rs\", \
+             \"lib.rs\", \"omega.rs\", \"views/\"."
+        );
+    }
+
+    /// A folder that is not there lists the nearest one above it.
+    #[tokio::test]
+    async fn a_missing_folder_lists_the_nearest_folder_above_it() {
+        let (inner, dir) = workspace();
+        touch(&dir, "src/lib.rs");
+        touch(&dir, "src/agent/turn.rs");
+        assert_eq!(
+            said_of(&inner, "src/agent/runtime/loop.rs").await,
+            "No file at that path, and no folder \"src/agent/runtime\". The nearest folder \
+             there, \"src/agent\", holds: \"turn.rs\"."
+        );
+        assert_eq!(
+            said_of(&inner, "nowhere/deeper/lib.rs").await,
+            "No file at that path, and no folder \"nowhere/deeper\". The nearest folder there, \
+             \".\", holds: \"src/\"."
+        );
+    }
+
+    /// A folder of more names than fit an error lists the first ones and
+    /// says how many more there are.
+    #[tokio::test]
+    async fn a_long_listing_is_cut_to_the_error_and_counts_the_rest() {
+        let (inner, dir) = workspace();
+        for n in 0..100 {
+            touch(&dir, &format!("src/file_{n:03}.txt"));
+        }
+        let said = said_of(&inner, "src/zz.rs").await;
+        assert!(said.len() <= capabilities_core::MAX_ERROR_BYTES, "{said}");
+        assert!(
+            said.starts_with(
+                "No file at that path, and no close name. \"src\" holds: \"file_000.txt\", "
+            ),
+            "{said}"
+        );
+        let shown = said.matches("file_").count();
+        assert!(
+            said.ends_with(&format!(" and {} more.", 100 - shown)),
+            "{said}"
+        );
     }
 
     #[tokio::test]
@@ -1000,10 +1172,164 @@ mod tests {
             "not found"
         );
         assert_eq!(said_of(&inner, "linked/runtime/mod.rs").await, "not found");
-        // A link to a file is not a file to name either.
+        // A link to a file is not a file to name either: it is not read as
+        // the module's twin, and the listing of the folder it is in does not
+        // list it (the folder holds `real/` and the links).
         touch(&dir, "real/runtime.rs");
         std::os::unix::fs::symlink(dir.0.join("real/runtime.rs"), dir.0.join("agent.rs")).unwrap();
-        assert_eq!(said_of(&inner, "agent/mod.rs").await, "not found");
+        assert_eq!(
+            said_of(&inner, "agent/mod.rs").await,
+            "No file at that path, and no folder \"agent\". The nearest folder there, \".\", \
+             holds: \"real/\"."
+        );
+    }
+
+    /// A link ends the look: the folder it is in is not listed in its place,
+    /// and what it leads to is not climbed past to the folder above.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_linked_folder_inside_the_workspace_is_not_listed() {
+        let (inner, dir) = workspace();
+        touch(&dir, "real/secret.rs");
+        touch(&dir, "top.rs");
+        std::os::unix::fs::symlink(dir.0.join("real"), dir.0.join("alias")).unwrap();
+        assert_eq!(said_of(&inner, "alias/gone/x.rs").await, "not found");
+    }
+
+    /// A twin that is under the workspace's `.lulu` is not read in the place of
+    /// a path that does not name it.
+    #[tokio::test]
+    async fn a_twin_in_the_lulu_folder_is_not_read() {
+        let (inner, dir) = workspace();
+        touch(&dir, ".lulu/mod.rs");
+        assert_eq!(said_of(&inner, ".lulu.rs").await, "not found");
+    }
+
+    /// A twin with a hidden part below the workspace root is not read in the
+    /// place of the path asked (the gate judged that path, not this one): it is
+    /// named, for a `read` of its own.
+    #[tokio::test]
+    async fn a_hidden_twin_is_named_and_not_read() {
+        let (inner, dir) = workspace();
+        touch(&dir, ".hidden/views.rs");
+        touch(&dir, "src/.turn/mod.rs");
+        touch(&dir, "src/.quiet.rs");
+        assert_eq!(
+            said_of(&inner, ".hidden/views/mod.rs").await,
+            "No file at that path, but \".hidden/views.rs\" is there. Read that."
+        );
+        assert_eq!(
+            said_of(&inner, "src/.turn.rs").await,
+            "No file at that path, but \"src/.turn/mod.rs\" is there. Read that."
+        );
+        assert_eq!(
+            said_of(&inner, "src/.quiet/mod.rs").await,
+            "No file at that path, but \"src/.quiet.rs\" is there. Read that."
+        );
+        // The name it gives is one a `read` of reads.
+        let out = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            ".hidden/views.rs".into(),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(out.code, ToolCode::Ok);
+    }
+
+    /// A twin that cannot be read in its place says why, in its own words,
+    /// after a note that names it.
+    #[tokio::test]
+    async fn a_twin_that_cannot_be_read_gives_its_own_error() {
+        let (inner, dir) = workspace();
+        std::fs::create_dir_all(dir.0.join("src")).unwrap();
+        std::fs::write(dir.0.join("src/views.rs"), [0xff, 0xfe, 0x00, 0x80]).unwrap();
+        let own = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "src/views.rs".into(),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(own.code, ToolCode::Error, "{own:?}");
+        let own_error = own.error.clone().expect("its own error");
+        let out = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "src/views/mod.rs".into(),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(out.code, ToolCode::Error);
+        assert_eq!(out.summary, own.summary);
+        assert_eq!(
+            out.error.expect("an error says why"),
+            format!(
+                "No file at that path; \"src/views.rs\" is that module, and reading it \
+                 failed: {own_error}"
+            )
+        );
+    }
+
+    /// When the note and the twin's error do not fit an error together, the
+    /// note is dropped and the twin's error is whole.
+    #[tokio::test]
+    async fn the_note_is_dropped_before_the_twins_error_is_cut() {
+        let (inner, dir) = workspace();
+        let folder = ["d".repeat(150), "e".repeat(150)].join("/");
+        std::fs::create_dir_all(dir.0.join(&folder)).unwrap();
+        std::fs::write(dir.0.join(format!("{folder}/views.rs")), [0xff, 0xfe]).unwrap();
+        let own = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            format!("{folder}/views.rs"),
+            None,
+            None,
+        )
+        .await;
+        let own_error = own.error.expect("its own error");
+        let out = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            format!("{folder}/views/mod.rs"),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(out.code, ToolCode::Error);
+        assert_eq!(out.error.expect("an error says why"), own_error);
+    }
+
+    /// A path too long to leave room for the read's own words is left out of
+    /// the note: the note is whole, and `data.path` names the file.
+    #[tokio::test]
+    async fn a_long_twin_path_keeps_the_note_whole() {
+        let (inner, dir) = workspace();
+        let folder = "d".repeat(150);
+        touch(&dir, &format!("{folder}/views.rs"));
+        let out = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            format!("{folder}/views/mod.rs"),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(out.code, ToolCode::Ok, "{:?}", out.error);
+        assert!(
+            out.summary.starts_with(
+                "No file at that path; the other file of that module is read in its place. FILE "
+            ),
+            "{}",
+            out.summary
+        );
+        assert_eq!(
+            out.data.expect("the twin").path,
+            format!("{folder}/views.rs")
+        );
     }
 
     #[tokio::test]
@@ -1030,10 +1356,7 @@ mod tests {
         std::fs::create_dir_all(root.join("src")).unwrap();
         std::fs::write(root.join("src/runtime.rs"), "x\n").unwrap();
         let inner = Arc::new(Inner::unsandboxed(vec![root]));
-        assert_eq!(
-            said_of(&inner, "src/runtime/mod.rs").await,
-            "No file at that path, but \"src/runtime.rs\" is there. Read that."
-        );
+        read_in_place_of(&inner, "src/runtime/mod.rs", "src/runtime.rs").await;
         // The close names of that layout are not checked: `walk_nofollow`
         // applies the `.gitignore` of `.lulu` above the root, which is `*`.
     }

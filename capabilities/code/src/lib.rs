@@ -152,7 +152,7 @@ impl CodeCapability {
     #[tool(
         name = "repo_map",
         canonical,
-        description = "List the workspace's public symbols (functions, classes, types) by file, each with its line. A large workspace comes back as directories with counts: call again with `path` set to one directory.",
+        description = "List the workspace's public symbols (functions, classes, types) by file, each with its line. A large workspace comes back as directories with counts and some file names: call again with `path` set to one directory.",
         read_only
     )]
     #[tracing::instrument(name = "tool.repo_map", skip_all)]
@@ -435,7 +435,7 @@ mod tests {
         );
         assert_eq!(
             description("repo_map"),
-            "List the workspace's public symbols (functions, classes, types) by file, each with its line. A large workspace comes back as directories with counts: call again with `path` set to one directory."
+            "List the workspace's public symbols (functions, classes, types) by file, each with its line. A large workspace comes back as directories with counts and some file names: call again with `path` set to one directory."
         );
         let map = arguments_of("repo_map");
         assert_eq!(

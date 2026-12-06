@@ -8,14 +8,24 @@
 
 use crate::messages::{Message, Part, Role};
 
-// Per-part character caps. Generous: large enough to keep real content, small
+// Per-part byte caps. Generous: large enough to keep real content, small
 // enough that a runaway tool dump can't bloat the persisted transcript.
 const MAX_USER_PROMPT_CHARS: usize = 20_000;
 const MAX_SYSTEM_PROMPT_CHARS: usize = 8_000;
-const MAX_TEXT_PART_CHARS: usize = 4_000;
+/// Bytes of one assistant text part kept when a saved conversation is loaded.
+/// An answer the agent keeps whole is at most the deliverable offload budget
+/// (8,000 characters at the largest window) and a longer one is saved as head,
+/// offload marker and tail, which is shorter; a character takes up to four
+/// bytes, so the cap is four bytes per budgeted character and then some. A
+/// reply that long is never cut on load; only a part from another source is.
+/// The agent crate pins that this holds the largest such view.
+pub const MAX_ASSISTANT_TEXT_BYTES: usize = 40_000;
 const MAX_TOOL_CALL_ARG_CHARS: usize = 4_000;
 const MAX_TOOL_RETURN_CHARS: usize = 2_200;
 
+/// Cut `s` to at most `n` bytes, on a character boundary. A cut text ends
+/// with a note that says it and how much was kept (`…[cut: 3998 of 6871 bytes
+/// kept]`), so a reader knows the rest is gone and not merely hidden.
 fn truncate(s: &str, n: usize) -> String {
     if n == 0 {
         return String::new();
@@ -23,14 +33,20 @@ fn truncate(s: &str, n: usize) -> String {
     if s.len() <= n {
         return s.to_string();
     }
-    // Find the largest byte boundary <= n.saturating_sub(1) so we never
-    // slice through the middle of a multi-byte UTF-8 character (em dashes,
-    // emoji, accented letters, …).
-    let mut cut = n.saturating_sub(1);
+    // The note counts toward `n`: size it for the longest it can be.
+    let room = n.saturating_sub(cut_note(n, s.len()).len());
+    // Find the largest byte boundary <= room so we never slice through the
+    // middle of a multi-byte UTF-8 character (em dashes, emoji, accented
+    // letters, …).
+    let mut cut = room;
     while cut > 0 && !s.is_char_boundary(cut) {
         cut -= 1;
     }
-    format!("{}…", &s[..cut])
+    format!("{}{}", &s[..cut], cut_note(cut, s.len()))
+}
+
+fn cut_note(kept: usize, total: usize) -> String {
+    format!("…[cut: {kept} of {total} bytes kept]")
 }
 
 fn normalize_part(part: Part, role: &Role) -> Option<Part> {
@@ -39,7 +55,7 @@ fn normalize_part(part: Part, role: &Role) -> Option<Part> {
             let cap = match role {
                 Role::System => MAX_SYSTEM_PROMPT_CHARS,
                 Role::User => MAX_USER_PROMPT_CHARS,
-                _ => MAX_TEXT_PART_CHARS,
+                Role::Assistant => MAX_ASSISTANT_TEXT_BYTES,
             };
             let truncated = truncate(&content, cap);
             if truncated.is_empty() {
@@ -127,5 +143,74 @@ mod tests {
         assert_eq!(normalized.len(), 1);
         assert_eq!(normalized[0].run_id.as_deref(), Some("run-1"));
         assert_eq!(normalized[0].conversation_id.as_deref(), Some("session-1"));
+    }
+
+    fn text_of(message: &Message) -> &str {
+        match &message.parts[0] {
+            Part::Text { content } => content,
+            other => panic!("not text: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_assistant_answer_under_its_cap_loads_whole() {
+        // 6,871 bytes: the answer that used to come back as 4,002.
+        let answer = "a".repeat(6_871);
+        let loaded = normalize_messages_default(vec![Message::assistant_text(answer.clone())]);
+        assert_eq!(text_of(&loaded[0]), answer);
+
+        let widest = "\u{1F600}".repeat(MAX_ASSISTANT_TEXT_BYTES / 4);
+        let loaded = normalize_messages_default(vec![Message::assistant_text(widest.clone())]);
+        assert_eq!(text_of(&loaded[0]), widest, "the cap counts bytes");
+    }
+
+    #[test]
+    fn an_assistant_answer_over_its_cap_says_what_was_cut() {
+        let answer = "b".repeat(MAX_ASSISTANT_TEXT_BYTES + 500);
+        let loaded = normalize_messages_default(vec![Message::assistant_text(answer.clone())]);
+        let text = text_of(&loaded[0]);
+        assert!(text.len() <= MAX_ASSISTANT_TEXT_BYTES, "{}", text.len());
+        let note_at = text.find('…').expect("a cut note");
+        let kept = note_at;
+        assert_eq!(
+            &text[note_at..],
+            format!("…[cut: {kept} of {} bytes kept]", answer.len())
+        );
+        assert!(answer.starts_with(&text[..note_at]));
+    }
+
+    #[test]
+    fn a_cut_never_splits_a_character() {
+        let answer = "é".repeat(MAX_ASSISTANT_TEXT_BYTES);
+        let loaded = normalize_messages_default(vec![Message::assistant_text(answer)]);
+        let text = text_of(&loaded[0]);
+        assert!(text.len() <= MAX_ASSISTANT_TEXT_BYTES);
+        assert!(text.contains("bytes kept]"), "{text}");
+    }
+
+    #[test]
+    fn a_tool_result_keeps_its_own_smaller_cap_and_says_so() {
+        let call = Message::new(
+            Role::User,
+            vec![Part::ToolResult {
+                call_id: "c1".into(),
+                content: "r".repeat(MAX_TOOL_RETURN_CHARS + 100).into(),
+            }],
+        );
+        let loaded = normalize_messages_default(vec![call]);
+        let Part::ToolResult { content, .. } = &loaded[0].parts[0] else {
+            panic!("a tool result: {:?}", loaded[0]);
+        };
+        assert!(content.len() <= MAX_TOOL_RETURN_CHARS, "{}", content.len());
+        assert!(
+            content.ends_with(&format!("of {} bytes kept]", MAX_TOOL_RETURN_CHARS + 100)),
+            "{content}"
+        );
+    }
+
+    #[test]
+    fn text_within_its_cap_is_unchanged() {
+        assert_eq!(truncate("short", 100), "short");
+        assert_eq!(truncate("anything", 0), "");
     }
 }

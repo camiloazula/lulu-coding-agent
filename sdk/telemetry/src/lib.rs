@@ -54,15 +54,19 @@
 //!
 //! ```text
 //! mlflow server --backend-store-uri sqlite:///mlflow.db \
-//!               --host 127.0.0.1 --port 5000
-//! # in lulu /telemetry:  endpoint      = http://127.0.0.1:5000/v1/traces
+//!               --host 127.0.0.1 --port 5001
+//! # in lulu /telemetry:  endpoint      = http://127.0.0.1:5001/v1/traces
 //! #                      experiment id = 0
 //! ```
 //!
-//! Use `127.0.0.1`, NOT `localhost`: on macOS the `AirPlay` Receiver binds
-//! `localhost:5000` (IPv6 `::1`) and answers OTLP requests with 403, which
-//! looks exactly like an `MLflow` rejection. `127.0.0.1` forces IPv4 and
-//! reaches the real server.
+//! Do not use port 5000 (`MLflow`'s own default) or 7000 on macOS: the
+//! `AirPlay` Receiver (`ControlCenter`) listens on both, on IPv4 and IPv6,
+//! and answers OTLP requests with 403, which looks exactly like an `MLflow`
+//! rejection. Pick a free port such as 5001, or turn the receiver off in
+//! System Settings › General › `AirDrop & Handoff`.
+//!
+//! Use `127.0.0.1`, not `localhost`: `localhost` may resolve to `::1`
+//! first, and a server bound to `127.0.0.1` does not answer there.
 
 mod report;
 

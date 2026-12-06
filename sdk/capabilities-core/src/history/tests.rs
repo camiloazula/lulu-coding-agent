@@ -350,6 +350,18 @@ fn read_event(run: &str, path: &str) -> HistoryEvent {
     )
 }
 
+/// A `read` of `path` that failed with `message` (no such file, say).
+fn failed_read_event(run: &str, path: &str, message: &str) -> HistoryEvent {
+    tool_event_from_result(
+        "s1",
+        run,
+        1,
+        "read",
+        &serde_json::json!({ "path": path }),
+        &format!(r#"{{"code":"error","error":"{message}"}}"#),
+    )
+}
+
 fn recovered(run: &str, question: &str, resumes: &str) -> HistoryEvent {
     let mut event = event(run, HistoryKind::TurnRecovered, question);
     event.target = Some(resumes.to_string());
@@ -1020,6 +1032,88 @@ fn errors_are_the_newest_four_each_on_one_cut_line() {
         rendered_line(&state, "Recent tool errors"),
         "failure 3, failure 4, failure 5, failure 6"
     );
+}
+
+#[test]
+fn a_failed_read_is_not_an_inspected_file() {
+    let events = [
+        read_event("r1", "src/a.rs"),
+        failed_read_event("r1", "src/views.rs", "file not found"),
+    ];
+    let state = task_state_from_events(&events, &layout("s1"));
+    assert_eq!(state.inspected_files, ["src/a.rs"]);
+    let last = last_turn(&[
+        events[0].clone(),
+        events[1].clone(),
+        event("r1", HistoryKind::TurnCompleted, ""),
+    ])
+    .expect("a run ended");
+    assert_eq!(last.inspected_files, ["src/a.rs"]);
+}
+
+#[test]
+fn a_read_that_succeeds_after_a_failed_one_is_inspected() {
+    let events = [
+        failed_read_event("r1", "src/views.rs", "file not found"),
+        read_event("r1", "src/views.rs"),
+    ];
+    let state = task_state_from_events(&events, &layout("s1"));
+    assert_eq!(state.inspected_files, ["src/views.rs"]);
+    let mut ended = events.to_vec();
+    ended.push(event("r1", HistoryKind::TurnCompleted, ""));
+    let last = last_turn(&ended).expect("a run ended");
+    assert_eq!(last.inspected_files, ["src/views.rs"]);
+}
+
+#[test]
+fn a_truncated_read_is_still_an_inspected_file() {
+    let mut truncated = read_event("r1", "big.log");
+    truncated.status = Some("truncated".to_string());
+    let state = task_state_from_events(&[truncated], &layout("s1"));
+    assert_eq!(state.inspected_files, ["big.log"]);
+}
+
+#[test]
+fn a_tool_error_names_the_path_of_the_call_that_failed() {
+    let events = [failed_read_event("r1", "src/views.rs", "file not found")];
+    let state = task_state_from_events(&events, &layout("s1"));
+    assert_eq!(
+        rendered_line(&state, "Recent tool errors"),
+        "read src/views.rs: file not found"
+    );
+    // A call with no path keeps the plain form.
+    let state = task_state_from_events(
+        &[tool_event_from_result(
+            "s1",
+            "r1",
+            1,
+            "bash",
+            &serde_json::json!({ "command": "false" }),
+            r#"{"code":"error","summary":"exit=1","data":{"exit":1}}"#,
+        )],
+        &layout("s1"),
+    );
+    assert_eq!(rendered_line(&state, "Recent tool errors"), "bash: exit=1");
+    // A line break in the path stays out of the line.
+    let state = task_state_from_events(
+        &[failed_read_event("r1", "a\nb.rs", "file not found")],
+        &layout("s1"),
+    );
+    assert_eq!(
+        rendered_line(&state, "Recent tool errors"),
+        "read a\u{FFFD}b.rs: file not found"
+    );
+}
+
+#[test]
+fn a_long_error_is_cut_after_the_path_not_before_it() {
+    let message = "m".repeat(300);
+    let events = [failed_read_event("r1", "src/views.rs", &message)];
+    let state = task_state_from_events(&events, &layout("s1"));
+    let line = rendered_line(&state, "Recent tool errors");
+    assert!(line.starts_with("read src/views.rs: mmm"), "{line}");
+    assert!(line.ends_with('…'), "{line}");
+    assert_eq!(line.chars().count(), 121, "120 characters and the mark");
 }
 
 #[test]

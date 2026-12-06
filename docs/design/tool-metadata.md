@@ -154,6 +154,7 @@ per item:
 | --- | --- | --- |
 | `repo_map` | `map` | `file: name:line, name:line, …`, one row per file |
 | `repo_map` | `directories` | `directory: N files, M symbols`, when the map is folded |
+| `repo_map` | `files` | the paths of a folded map's files as `read` takes them, one row per directory, `, ` between them, largest directory first, in at most `FILE_NAMES_CHARS` (3,000 chars, about 750 tokens) and what the digest leaves of the budget |
 | `text_search` | `hits` | `file:line: text`, unindented (the engine can also give `file-line- text` context around a hit, `--` between groups; the tool asks for none) |
 | `ast_search` | `hits` | `file:line: code`, or `file:line-end: code` for a match over several lines, its whitespace run together |
 | `mcp_list_tools` | `tools` and `via_mcp_call_tool`, for each server | `<name>: <what it does>`, then ` [read-only]` for a tool that only reads; a tool that serves a canonical name is listed as that name ([below](#the-mcp-management-tools)) |
@@ -164,7 +165,7 @@ workspace root when it lies under that root (`.` for the root itself), and
 absolute otherwise (a second source folder of a project, or a path outside the
 workspace). This holds for every path the model reads out of a result of
 `text_search` (hits and their context lines, and the places `next` names),
-`ast_search`, `repo_map` (the rows of `map` and `directories`, and the example
+`ast_search`, `repo_map` (the rows of `map`, `directories` and `files`, and the example
 `next` and the summary write out) and `detect_languages` (`location`), whatever
 `path` the call searched. `ResultPaths` (`capabilities/io/src/tools/result_paths.rs`)
 is the one place that applies it, through `workspace_fs::ToolSpelling`, the

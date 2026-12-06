@@ -60,6 +60,20 @@
 //!   names a workspace path is a name, not a quote, and is never checked: a
 //!   repo map lists every file, so its middle holds paths the model may know
 //!   from a listing or a read.
+//! - **R12 — a file that was not there, answered as if it had been.** A `read`
+//!   that fails as not found is a fact this turn. [`Capability::before_finish`]
+//!   bounces an answer (a) once, when nothing since looked into it (a
+//!   successful `read` or `repo_map` of the asked path, a path the error
+//!   suggested, the asked path's folder or the folder the error listed) and
+//!   the answer does not say the file is not there; the feedback names the
+//!   one thing to read and offers saying so as the way out; and (b) that names
+//!   the missing path, as written or by a relative or absolute spelling that
+//!   lands on it, in a sentence that does not say it is missing, while no
+//!   later `read` or `write` of it has succeeded and no file is there now. A
+//!   `read` that succeeds in its place (a Rust module's twin) is no miss, and
+//!   the ledger records the path it returns (`data.path`) as the one read.
+//!   Only a recorded failed `read` counts, never a path the answer merely
+//!   fails to account for.
 //!
 //! `Open` capability (default-on, toggle at runtime via `/capabilities`).
 
@@ -78,6 +92,7 @@ mod install;
 mod ledger;
 mod private_registry;
 mod r11;
+mod r12;
 mod registry;
 mod result_parse;
 mod spill_evidence;

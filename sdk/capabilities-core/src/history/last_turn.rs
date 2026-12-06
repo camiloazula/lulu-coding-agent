@@ -36,7 +36,8 @@ pub struct LastTurn {
     pub question: Option<String>,
     /// How the latest of those runs ended.
     pub ending: TurnEnding,
-    /// The files those runs read, most recent last.
+    /// The files those runs read, most recent last. A read that failed is not
+    /// listed.
     pub inspected_files: Vec<String>,
 }
 
@@ -92,11 +93,13 @@ pub fn last_turn(events: &[HistoryEvent]) -> Option<LastTurn> {
         if event.kind != HistoryKind::ToolCompleted || !runs.contains(&event.run_id) {
             continue;
         }
-        let inspection = event
-            .tool
-            .as_deref()
-            .and_then(ToolIdentity::parse)
-            .is_some_and(ToolIdentity::is_inspection);
+        // A read that failed inspected nothing; a truncated one did read.
+        let inspection = event.status.as_deref() != Some("error")
+            && event
+                .tool
+                .as_deref()
+                .and_then(ToolIdentity::parse)
+                .is_some_and(ToolIdentity::is_inspection);
         if let (true, Some(path)) = (inspection, event.path.as_ref()) {
             push_latest_unique(&mut inspected, path.clone());
         }

@@ -249,7 +249,7 @@ async fn names_workspace_path(
 }
 
 /// `path:12` and `path:12:5` → `path`; anything else is returned unchanged.
-fn strip_line_suffix(span: &str) -> &str {
+pub(super) fn strip_line_suffix(span: &str) -> &str {
     let mut rest = span;
     for _ in 0..2 {
         match rest.rsplit_once(':') {

@@ -88,7 +88,12 @@ pub fn task_state_from_events(events: &[HistoryEvent], layout: &SessionLayout) -
             HistoryKind::ToolCompleted => {
                 let tool = event.tool.as_deref().unwrap_or("");
                 let tool_id = ToolIdentity::parse(tool);
-                if tool_id.is_some_and(ToolIdentity::is_inspection) {
+                // A read that failed (no such file) inspected nothing: listing
+                // its path would tell the model it saw a file that is not
+                // there. A truncated read did read the file.
+                if tool_id.is_some_and(ToolIdentity::is_inspection)
+                    && event.status.as_deref() != Some("error")
+                {
                     if let Some(path) = event.path.as_ref() {
                         push_latest_unique(&mut inspected, path.clone());
                     }
@@ -121,11 +126,7 @@ pub fn task_state_from_events(events: &[HistoryEvent], layout: &SessionLayout) -
                 }
                 if event.status.as_deref() == Some("error") {
                     if let Some(summary) = &event.summary {
-                        errors.push(format!(
-                            "{}: {}",
-                            event.tool.as_deref().unwrap_or("tool"),
-                            summary
-                        ));
+                        errors.push(tool_error_line(event, summary));
                     }
                 }
             }
@@ -161,6 +162,24 @@ pub fn task_state_from_events(events: &[HistoryEvent], layout: &SessionLayout) -
     state
 }
 
+/// The line a failed tool call adds to the recent errors: `tool path: summary`
+/// (`read src/views.rs: file not found`), or `tool: summary` when the event
+/// has no path. The path comes before the summary because the whole line is
+/// cut at [`ERROR_SHOWN_CHARS`] characters, and a long summary is the part
+/// that can spare its end: the model needs the path to tell which guess
+/// failed. The path is shown as in the path lists, a line break or another
+/// control character in it as U+FFFD, so it stays on the line.
+fn tool_error_line(event: &HistoryEvent, summary: &str) -> String {
+    let tool = event.tool.as_deref().unwrap_or("tool");
+    match &event.path {
+        Some(path) => format!(
+            "{tool} {}: {summary}",
+            mark_hostile(path).replace('\n', "\u{FFFD}")
+        ),
+        None => format!("{tool}: {summary}"),
+    }
+}
+
 /// The block the model reads, every item bounded: a command is one line that
 /// identifies it, an error is one line cut short, and the request is one line
 /// cut short. A path is shown whole, on one line. The events file on disk keeps
@@ -168,7 +187,9 @@ pub fn task_state_from_events(events: &[HistoryEvent], layout: &SessionLayout) -
 /// that each event records (`target`). Everything but the paths is at most
 /// 1,800 characters whatever the session did (the request, two lists of five
 /// commands, four errors and the headings: the number of lists is fixed and
-/// none of them grows with the session). The four path lists hold eight paths
+/// none of them grows with the session). An error line names the tool and the
+/// path of the call that failed, and the whole line is cut at 120 characters,
+/// so a path in it adds nothing to that bound. The four path lists hold eight paths
 /// each, so the paths add at most 32 times (a path's length plus the 2 of its
 /// separator): a path is as long as the file system allows, so they are
 /// bounded by their number alone. With paths of 139 characters (a spill path)

@@ -17,7 +17,8 @@ use super::ledger::{
     Fingerprint, Ledger, Observation, ReadCandidate, SearchHits, ShellEffect, ShellView,
 };
 use super::r11::{manifest_entry_keys, norm_at, r11_feedback, TurnEvidence};
-use super::result_parse::{envelope_ok, parse_bash, parse_search_hits};
+use super::r12::{listed_folders, parse_not_found, r12_feedback, read_path};
+use super::result_parse::{envelope_ok, parse_bash, parse_search_files, parse_search_hits};
 use super::spill_evidence::{read_excerpt_evidence, shell_output_evidence};
 use super::{truncate, GroundingCapability, MAX_LISTED_READS, MAX_TARGET_LEN};
 
@@ -66,6 +67,7 @@ impl Capability for GroundingCapability {
         let mut ledger = self.lock();
         *ledger = Ledger::default();
         ledger.workspace = workspace.unwrap_or_default();
+        ledger.roots = ctx.workspace_dirs.to_vec();
         ledger.manifest_baseline = baseline;
         ledger.session_layout = session_layout;
         ledger.run_id = ctx.run_id.to_string();
@@ -104,10 +106,29 @@ impl Capability for GroundingCapability {
             }
             _ => (ShellEffect::Nothing, Vec::new()),
         };
+        let ok = envelope_ok(result);
+        let workspace = ctx.workspace_dirs.first().cloned().unwrap_or_default();
+        let asked = extract_target(tool, args);
+        // A read that landed on another file (a missing module's twin) read
+        // that file, not the one asked.
+        let target = match (tool, ok, read_path(result)) {
+            (Some(ToolIdentity::Read), true, Some(read))
+                if asked.as_deref().is_none_or(|asked| {
+                    norm_at(asked, &workspace) != norm_at(&read, &workspace)
+                }) =>
+            {
+                Some(read)
+            }
+            _ => asked.clone(),
+        };
+        let missed = (tool == Some(ToolIdentity::Read) && !ok)
+            .then(|| parse_not_found(result))
+            .flatten()
+            .zip(asked);
         let obs = Observation {
             tool: name.to_string(),
-            target: extract_target(tool, args),
-            ok: envelope_ok(result),
+            target,
+            ok,
             unchanged: tool == Some(ToolIdentity::Write)
                 && capabilities_core::is_unchanged_result(result),
             effect,
@@ -121,10 +142,9 @@ impl Capability for GroundingCapability {
             .flatten()
             .filter(|excerpts| !excerpts.is_empty())
             .and_then(|excerpts| {
-                obs.target.as_deref().map(|path| {
-                    let workspace = ctx.workspace_dirs.first().cloned().unwrap_or_default();
-                    (norm_at(path, &workspace), excerpts)
-                })
+                obs.target
+                    .as_deref()
+                    .map(|path| (norm_at(path, &workspace), excerpts))
             });
         let shell_view = (tool == Some(ToolIdentity::Bash))
             .then(|| {
@@ -139,9 +159,29 @@ impl Capability for GroundingCapability {
         let read_path = (tool == Some(ToolIdentity::Read) && obs.ok)
             .then(|| obs.target.clone())
             .flatten();
+        let searched = (obs.ok && tool.is_some_and(ToolIdentity::is_search))
+            .then(|| args.get("path").and_then(Value::as_str).map(str::to_string));
+        let listed = (obs.ok && obs.exit == Some(0) && tool == Some(ToolIdentity::Bash))
+            .then(|| args.get("command").and_then(Value::as_str))
+            .flatten()
+            .map(str::to_string);
         let read_key = {
             let mut ledger = self.lock();
             ledger.record(obs);
+            // What the model looked at after a miss: a search of the folder
+            // or one that hit in it, a listing of it.
+            if ledger.has_unlooked_misses() {
+                if let Some(path) = &searched {
+                    ledger.note_search(path.as_deref(), &parse_search_files(result));
+                }
+                if let Some(command) = &listed {
+                    let cwd = shell_cwd_now(ctx).unwrap_or_else(|| ledger.workspace.clone());
+                    ledger.note_listing(&listed_folders(command, &cwd));
+                }
+            }
+            if let Some((not_found, asked)) = &missed {
+                ledger.note_miss(asked, &not_found.suggested, not_found.folder.as_deref());
+            }
             if let Some(view) = shell_view {
                 ledger.shell_views.push(view);
             }
@@ -446,6 +486,19 @@ impl Capability for GroundingCapability {
             }
         }
 
+        // R12 — the answer leans on a file a `read` this turn did not find.
+        let (misses, workspace) = {
+            let l = self.lock();
+            (l.misses().to_vec(), l.workspace.clone())
+        };
+        if !misses.is_empty() {
+            if let Some(bounce) = r12_feedback(output, &misses, &workspace).await {
+                let (path, part) = &bounce.bounced;
+                self.lock().mark_bounced(path, *part);
+                return OutputVerdict::Retry(bounce.feedback);
+            }
+        }
+
         OutputVerdict::Accept
     }
 }
@@ -505,7 +558,7 @@ pub(super) fn shell_effect(kind: ShellLineKind, command: &str, exit: Option<i32>
 
 /// The program of a command's `words` and the words after it: the first word
 /// that is no assignment and no `sudo` or `env`, by its base name.
-fn program_of(words: &[String]) -> Option<(&str, &[String])> {
+pub(super) fn program_of(words: &[String]) -> Option<(&str, &[String])> {
     let at = words
         .iter()
         .position(|word| !word.contains('=') && !matches!(word.as_str(), "sudo" | "env"))?;

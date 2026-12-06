@@ -654,6 +654,12 @@ mod cap_metadata_tests {
             "looking at files is an inspect rule, said where the model looks: {inspect}"
         );
         assert!(
+            inspect.contains("`read` only a path the user gave or a tool result showed")
+                && inspect.contains("`read` its folder first")
+                && inspect.contains("Do not guess a path from another language's habits"),
+            "the model reads only paths it has seen: {inspect}"
+        );
+        assert!(
             !inspect.contains("sandbox"),
             "where the commands run is said under test: {inspect}"
         );

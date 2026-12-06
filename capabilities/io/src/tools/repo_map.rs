@@ -77,6 +77,16 @@ pub struct RepoMapData {
     )]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub directories: Option<String>,
+    #[field(
+        description = "Present with `directories` when file names fit beside them: one row per \
+                       directory, the paths of its files as `read` takes them, separated by \
+                       `, `, without symbols. The list is partial: it starts with the directory \
+                       that has the most symbols, then the next, and stops where the budget \
+                       ends, so the last row may hold only some of its directory's files and \
+                       later directories have none. A file not named here may still exist."
+    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<String>,
     #[field(description = "Present only when `symbol_count == 0` — the structured caveat.")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zero_result_reason: Option<RepoMapZeroReason>,
@@ -148,11 +158,20 @@ fn language_patterns(lang: Language) -> &'static [(&'static str, &'static str)] 
 /// one crate wanted. A map over the budget folds into its directories instead.
 const MAP_BUDGET_CHARS: usize = crate::format::MAX_EXCERPT_CHARS;
 
+/// The most chars of file names a folded map adds beside its digest. The
+/// names are a hint to read a real path, not the map, and a folded map is
+/// what a model asks for again at each step of a large workspace: a quarter
+/// of [`MAP_BUDGET_CHARS`] (about 750 tokens) keeps every such call cheap,
+/// where the whole room beside a small digest would be most of the budget.
+const FILE_NAMES_CHARS: usize = MAP_BUDGET_CHARS / 4;
+
 /// What the model is shown of a scan: the file rows, or the directory rows
-/// they fold into, and whether either was cut at the budget.
+/// they fold into (with the names of the files that fit beside them), and
+/// whether either was cut at the budget.
 struct FittedMap {
     map: String,
     directories: Option<String>,
+    files: Option<String>,
     cut: bool,
 }
 
@@ -161,20 +180,25 @@ struct FittedMap {
 /// many rows. The digest fits whole, and the next call narrows with `path`. A
 /// digest of a single row is no map, so the files are kept in that case. What
 /// still does not fit is cut at a row boundary, and the call is `truncated`.
+/// A digest that fits whole leaves room in the budget, which [`file_names`]
+/// fills with file names, so the model does not have to guess a path.
 fn fit_to_budget(files: &[FileSymbols], paths: &ResultPaths) -> FittedMap {
     let rows = file_rows(files, paths);
     if rows.chars().count() <= MAP_BUDGET_CHARS {
         return FittedMap {
             map: rows,
             directories: None,
+            files: None,
             cut: false,
         };
     }
     for depth in [2, 1] {
         let digest = directory_rows(files, paths, depth);
         if digest.lines().count() >= 2 && digest.chars().count() <= MAP_BUDGET_CHARS {
+            let room = (MAP_BUDGET_CHARS - digest.chars().count()).min(FILE_NAMES_CHARS);
             return FittedMap {
                 map: String::new(),
+                files: file_names(files, paths, depth, room),
                 directories: Some(digest),
                 cut: false,
             };
@@ -186,12 +210,14 @@ fn fit_to_budget(files: &[FileSymbols], paths: &ResultPaths) -> FittedMap {
         return FittedMap {
             map: String::new(),
             directories: Some(clamp_rows(&digest)),
+            files: None,
             cut: true,
         };
     }
     FittedMap {
         map: clamp_rows(&rows),
         directories: None,
+        files: None,
         cut: true,
     }
 }
@@ -229,25 +255,31 @@ fn clamp_rows(text: &str) -> String {
     kept
 }
 
+/// The row a file counts under in the digest at `depth`: at most `depth` path
+/// components of its parent under the scanned directory, written as the path to
+/// send as `path`; a file directly in the scanned directory counts under the
+/// directory itself.
+fn digest_key(file: &FileSymbols, paths: &ResultPaths, depth: usize) -> String {
+    let parent: Vec<String> = Path::new(&file.file)
+        .parent()
+        .map(|parent| {
+            parent
+                .components()
+                .take(depth)
+                .map(|component| component.as_os_str().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    paths.name(&parent.join("/"))
+}
+
 /// Fold files into their directories, keeping at most `depth` path components
-/// of each file's parent under the scanned directory; a file directly in it
-/// counts under the directory itself. One row per directory, written as the
-/// path to send as `path`: `directory: N files, M symbols`.
+/// of each file's parent under the scanned directory. One row per directory,
+/// written as the path to send as `path`: `directory: N files, M symbols`.
 fn directory_rows(files: &[FileSymbols], paths: &ResultPaths, depth: usize) -> String {
     let mut rows: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     for file in files {
-        let parent: Vec<String> = Path::new(&file.file)
-            .parent()
-            .map(|parent| {
-                parent
-                    .components()
-                    .take(depth)
-                    .map(|component| component.as_os_str().to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let key = paths.name(&parent.join("/"));
-        let row = rows.entry(key).or_default();
+        let row = rows.entry(digest_key(file, paths, depth)).or_default();
         row.0 += 1;
         row.1 += file.symbols.len();
     }
@@ -257,6 +289,60 @@ fn directory_rows(files: &[FileSymbols], paths: &ResultPaths, depth: usize) -> S
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// The names of the files the folded map can still show, within `room` chars
+/// beside the digest (the budget left, and at most [`FILE_NAMES_CHARS`]): one row per directory of the digest at `depth`, the
+/// directory with the most symbols first (the largest crate), then the next;
+/// a row is the paths of its files as `read` takes them, in path order and
+/// without symbols. Only whole names are written, and the list stops at the
+/// first name that does not fit, so a directory never has files while one
+/// before it has files missing. `None` when not even one name fits.
+fn file_names(
+    files: &[FileSymbols],
+    paths: &ResultPaths,
+    depth: usize,
+    room: usize,
+) -> Option<String> {
+    let mut groups: BTreeMap<String, (usize, Vec<&FileSymbols>)> = BTreeMap::new();
+    for file in files {
+        let group = groups.entry(digest_key(file, paths, depth)).or_default();
+        group.0 += file.symbols.len();
+        group.1.push(file);
+    }
+    let mut groups: Vec<_> = groups.into_values().collect();
+    // Stable, so directories with as many symbols stay in path order.
+    groups.sort_by_key(|(symbols, _)| std::cmp::Reverse(*symbols));
+
+    let mut rows: Vec<String> = Vec::new();
+    let mut used = 0;
+    'groups: for (_, members) in groups {
+        let mut row = String::new();
+        for file in members {
+            let name = paths.name(&file.file);
+            // A name costs its length, the `, ` before it when it is not
+            // the first of its row, and the newline that opens a new row.
+            let extra = name.chars().count()
+                + match (row.is_empty(), rows.is_empty()) {
+                    (false, _) => 2,
+                    (true, false) => 1,
+                    (true, true) => 0,
+                };
+            if used + extra > room {
+                if !row.is_empty() {
+                    rows.push(row);
+                }
+                break 'groups;
+            }
+            used += extra;
+            if !row.is_empty() {
+                row.push_str(", ");
+            }
+            row.push_str(&name);
+        }
+        rows.push(row);
+    }
+    (!rows.is_empty()).then(|| rows.join("\n"))
 }
 
 /// The hits one language pattern may add when the call names no limit.
@@ -448,6 +534,7 @@ pub fn run_repo_map(
         symbol_count: total_symbols,
         map: fitted.map,
         directories: fitted.directories,
+        files: fitted.files,
         zero_result_reason,
     };
     if capped || fitted.cut {
@@ -988,6 +1075,134 @@ mod tests {
             let only_root = narrow_to(Some(rows), root);
             assert!(only_root.ends_with(said), "{only_root}");
         }
+    }
+
+    /// The files `names` of one directory, each with `symbols` symbols.
+    fn dir_scan(dir: &str, names: &[&str], symbols: usize) -> Vec<FileSymbols> {
+        names
+            .iter()
+            .map(|name| FileSymbols {
+                file: format!("{dir}/{name}"),
+                symbols: (0..symbols)
+                    .map(|s| (format!("symbol_{s}"), s + 1))
+                    .collect(),
+            })
+            .collect()
+    }
+
+    /// A folded map still names files, the largest directory first, so the
+    /// model does not guess a path: the rows are whole paths as `read` takes
+    /// them, and the folded text stays within the budget.
+    #[test]
+    fn a_folded_map_names_the_files_of_the_largest_directory_first() {
+        // `small` sorts before `big` and holds fewer symbols; `big` is the
+        // largest. The row text is sized to overflow the file map.
+        // The scan lists files in path order, as the engine's map does.
+        let mut scan = dir_scan("big/src", &["lib.rs"], 900);
+        scan.extend(dir_scan("big/src/views", &["list.rs", "mod.rs"], 300));
+        scan.extend(dir_scan("small/src", &["a.rs", "b.rs"], 300));
+        let fitted = fit_to_budget(&scan, &at_root());
+        assert!(!fitted.cut);
+        assert!(fitted.map.is_empty());
+        let files = fitted.files.expect("file names");
+        let rows: Vec<&str> = files.lines().collect();
+        // Two levels: `big/src` (its own file and `views`) and `small/src`.
+        assert_eq!(
+            rows,
+            [
+                "big/src/lib.rs, big/src/views/list.rs, big/src/views/mod.rs",
+                "small/src/a.rs, small/src/b.rs"
+            ]
+        );
+        let digest = fitted.directories.expect("a digest");
+        assert!(
+            digest.chars().count() + files.chars().count() <= MAP_BUDGET_CHARS,
+            "{} + {}",
+            digest.chars().count(),
+            files.chars().count()
+        );
+    }
+
+    /// The names stop at the budget, never inside a name, and start with the
+    /// largest directory: the row of a directory that does not fit holds the
+    /// whole names that did, and no later directory has any.
+    #[test]
+    fn the_file_names_stop_at_the_budget_with_whole_names() {
+        // 300 files of 90-char paths in each of two directories overflow the
+        // budget on their own.
+        let name = |i: usize| format!("{}_{i:03}.rs", "n".repeat(70));
+        let names: Vec<String> = (0..300).map(name).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut scan = dir_scan("aaa/src", &refs, 1);
+        scan.extend(dir_scan("zzz/src", &refs, 2));
+        let fitted = fit_to_budget(&scan, &at_root());
+        assert!(!fitted.cut);
+        let digest = fitted.directories.expect("a digest");
+        assert_eq!(digest.lines().count(), 2, "{digest}");
+        let files = fitted.files.expect("file names");
+        assert!(
+            digest.chars().count() + files.chars().count() <= MAP_BUDGET_CHARS,
+            "{} + {}",
+            digest.chars().count(),
+            files.chars().count()
+        );
+        // `zzz` has the most symbols, so it is first and, with its 300
+        // names too many for the room, the only row.
+        let rows: Vec<&str> = files.lines().collect();
+        assert_eq!(rows.len(), 1, "{files}");
+        let listed: Vec<&str> = rows[0].split(", ").collect();
+        assert!(listed.len() > 1 && listed.len() < 300, "{}", listed.len());
+        for (i, listed) in listed.iter().enumerate() {
+            assert_eq!(*listed, format!("zzz/src/{}", name(i)), "name {i} is cut");
+        }
+        // Nothing of the directory with fewer symbols appears, and the names
+        // keep to their own room and not the whole budget beside the digest.
+        assert!(!files.contains("aaa/"), "{files}");
+        assert!(files.chars().count() <= FILE_NAMES_CHARS, "{files}");
+        assert!(
+            files.chars().count() + 100 > FILE_NAMES_CHARS,
+            "the room is used up to a name: {}",
+            files.chars().count()
+        );
+    }
+
+    /// The names of a folded map are those `read` takes, and the field is
+    /// serialized only when there are names; a map that fits has none.
+    #[test]
+    fn a_folded_map_carries_its_file_names_in_the_result() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_rust_files(
+            tmp.path(),
+            &[
+                "a/x/one.rs",
+                "a/x/two.rs",
+                "a/y/three.rs",
+                "b/z/four.rs",
+                "top.rs",
+            ],
+            250,
+        );
+        let out = map_of(tmp.path(), None);
+        let data = out.data.expect("data");
+        assert!(
+            data.directories.is_some() && data.map.is_empty(),
+            "{data:?}"
+        );
+        // `a/x` is the largest directory (two files), then the others in
+        // path order, the scanned directory's own file under `.`.
+        assert_eq!(
+            data.files.as_deref(),
+            Some("a/x/one.rs, a/x/two.rs\ntop.rs\na/y/three.rs\nb/z/four.rs")
+        );
+
+        let fitting = tempfile::tempdir().unwrap();
+        write_rust_files(fitting.path(), &["a/x/one.rs", "b/two.rs"], 2);
+        let raw: Value = serde_json::from_str(
+            &run_repo_map(&[fitting.path().to_path_buf()], None, None, None).to_json(),
+        )
+        .unwrap();
+        assert!(raw["data"].get("files").is_none(), "{raw}");
+        assert!(raw["data"].get("directories").is_none(), "{raw}");
     }
 
     /// A digest too wide even at one level is cut at a row as well.

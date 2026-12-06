@@ -69,6 +69,37 @@ pub(super) fn parse_search_hits(result: &str) -> Option<SearchHits> {
     Some(SearchHits { count, complete })
 }
 
-fn parse_tool_response(result: &str) -> Option<ToolResponse<Value>> {
+/// The files a `text_search`/`ast_search` result lists: the file of each
+/// `file:line: text` line of its `data.hits`, as the result spells it
+/// (relative to the primary workspace root, or absolute). Context lines
+/// (`file-line- text`) name no hit and are left out.
+pub(super) fn parse_search_files(result: &str) -> Vec<String> {
+    let Some(data) = parse_tool_response(result).and_then(|envelope| envelope.data) else {
+        return Vec::new();
+    };
+    let hits = data.get("hits").and_then(Value::as_str).unwrap_or_default();
+    hits.lines().filter_map(hit_file).collect()
+}
+
+/// The file of a hit line: what comes before the first `:` that is followed by
+/// a line number and then `:`, `-`, a space or the end of the line.
+fn hit_file(line: &str) -> Option<String> {
+    let bytes = line.as_bytes();
+    (1..bytes.len())
+        .filter(|&at| bytes[at] == b':')
+        .find(|&at| {
+            let digits = bytes[at + 1..]
+                .iter()
+                .take_while(|byte| byte.is_ascii_digit())
+                .count();
+            digits > 0
+                && bytes
+                    .get(at + 1 + digits)
+                    .is_none_or(|byte| matches!(byte, b':' | b'-' | b' '))
+        })
+        .map(|at| line[..at].to_string())
+}
+
+pub(super) fn parse_tool_response(result: &str) -> Option<ToolResponse<Value>> {
     serde_json::from_str(result).ok()
 }

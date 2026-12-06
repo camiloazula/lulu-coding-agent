@@ -1,4 +1,5 @@
 use super::r11::norm_at;
+use super::r12::Listed;
 use capabilities_core::{workspace_fs, ToolIdentity};
 use std::path::Path;
 use std::time::SystemTime;
@@ -145,6 +146,59 @@ pub(super) struct SearchHits {
     pub(super) complete: bool,
 }
 
+/// A `read` this turn that failed as not found, and what the turn did about
+/// it since: what R12 holds the answer to.
+#[derive(Clone, Debug)]
+pub(super) struct Miss {
+    /// The path as the model asked it.
+    pub(super) asked: String,
+    /// The asked path as the ledger keys it.
+    pub(super) normalized: String,
+    /// The paths the error suggested, as the ledger keys them.
+    suggested: Vec<String>,
+    /// The folders a look at which counts: the asked path's folder, and the
+    /// one the error listed. As the ledger keys them.
+    folders: Vec<String>,
+    /// What to read instead, as the error spelled it: its first suggestion,
+    /// else the folder.
+    pub(super) look_at: String,
+    /// Whether the turn looked into it since: a successful `read` of the asked
+    /// path, a suggestion, or any file under a folder of the miss; a
+    /// `repo_map` covering a folder; a search of such a folder or one that hit
+    /// in it; a `bash` listing of it (`ls`, `find`, `tree`, `fd`).
+    pub(super) looked: bool,
+    /// Whether the asked path has since been read or written.
+    pub(super) found: bool,
+    /// Whether the asked path is under a workspace root. A folder outside
+    /// every root is not one R12 sends the model to read.
+    pub(super) inside: bool,
+    /// Whether R12 (a) has bounced an answer for this miss already.
+    pub(super) bounced: bool,
+    /// Whether R12 (b) has bounced an answer for this miss already.
+    pub(super) cited_bounced: bool,
+}
+
+/// The part of R12 that bounced an answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MissPart {
+    /// (a): nothing looked into the miss.
+    Unlooked,
+    /// (b): the answer cites the missing file as there.
+    Cited,
+}
+
+/// What a tool call did about the misses: how it touched a path.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Touch {
+    /// A successful `read`: of the path itself, or of any file under a folder
+    /// of the miss.
+    Read,
+    /// A successful `write` or `edit`: of the path itself only.
+    Write,
+    /// A `repo_map`, which covers the folders below the path it maps.
+    Map,
+}
+
 /// Per-run accumulation of observed facts. Written in `after_tool` (via
 /// [`Ledger::record`]), read in `before_request`/`before_finish`, reset in
 /// `before_turn`. Run-scoped == turn-scoped in lulu (one agent turn == one
@@ -163,6 +217,8 @@ pub(super) struct ShellView {
 pub(super) struct Ledger {
     /// Primary workspace for this run, injected from `CapabilityContext`.
     pub(super) workspace: std::path::PathBuf,
+    /// Every workspace root of this run.
+    pub(super) roots: Vec<std::path::PathBuf>,
     pub(super) observations: Vec<Observation>,
     /// Distinct successfully-read paths, first-seen order — maintained
     /// incrementally by `record` instead of rescanned (with an O(n)
@@ -229,6 +285,8 @@ pub(super) struct Ledger {
     pub(super) session_layout: Option<capabilities_core::SessionLayout>,
     /// Explicit owner of spills created by this agent run.
     pub(super) run_id: String,
+    /// The `read`s this turn that failed as not found ([`Miss`]), oldest first.
+    misses: Vec<Miss>,
 }
 
 impl Ledger {
@@ -246,13 +304,20 @@ impl Ledger {
                 }
                 self.changed_since_read.remove(&normalized);
                 self.fingerprints.remove(&normalized);
+                self.touch_misses(&normalized, Touch::Read);
                 self.read_norm.insert(normalized);
             }
+        }
+        if obs.ok && tool == Some(ToolIdentity::RepoMap) {
+            // A map without a path is the map of the workspace.
+            let mapped = norm_at(obs.target.as_deref().unwrap_or(""), &self.workspace);
+            self.touch_misses(&mapped, Touch::Map);
         }
         if obs.ok && !obs.unchanged && tool.is_some_and(ToolIdentity::writes_file) {
             if let Some(p) = obs.target.as_deref() {
                 let normalized = norm_at(p, &self.workspace);
                 self.changed_since_read.insert(normalized.clone());
+                self.touch_misses(&normalized, Touch::Write);
                 if tool == Some(ToolIdentity::Write) && self.pending_new.remove(&normalized) {
                     self.created_norm.insert(normalized.clone());
                 }
@@ -305,6 +370,128 @@ impl Ledger {
             .into_iter()
             .map(|candidate| candidate.shown)
             .collect()
+    }
+
+    /// Note a `read` of `asked` that failed as not found, with the paths its
+    /// error suggested and the folder it listed, as it spelled them. A miss
+    /// of the same path before is replaced: what was looked at since then
+    /// was looked at before this one.
+    pub(super) fn note_miss(&mut self, asked: &str, suggested: &[String], folder: Option<&str>) {
+        let normalized = self.normalize(asked);
+        let parent = Path::new(asked)
+            .parent()
+            .and_then(Path::to_str)
+            .filter(|parent| !parent.is_empty())
+            .unwrap_or(".");
+        let look_at = suggested
+            .first()
+            .map(String::as_str)
+            .or(folder)
+            .unwrap_or(parent)
+            .to_string();
+        let mut folders = vec![self.normalize(parent)];
+        folders.extend(folder.map(|folder| self.normalize(folder)));
+        let miss = Miss {
+            asked: asked.to_string(),
+            suggested: suggested.iter().map(|name| self.normalize(name)).collect(),
+            folders,
+            look_at,
+            looked: false,
+            found: false,
+            inside: self.in_workspace(&normalized),
+            bounced: false,
+            cited_bounced: false,
+            normalized: normalized.clone(),
+        };
+        self.misses
+            .retain(|earlier| earlier.normalized != normalized);
+        self.misses.push(miss);
+    }
+
+    /// Whether the (normalized) `path` is under a workspace root; a run
+    /// without roots has nothing to be outside of.
+    fn in_workspace(&self, path: &str) -> bool {
+        self.roots.is_empty()
+            || self
+                .roots
+                .iter()
+                .any(|root| Path::new(path).starts_with(self.normalize(&root.to_string_lossy())))
+    }
+
+    /// Note that `normalized` was read, written or mapped: every miss it
+    /// answers is looked into, and found if it is the asked path. A read of
+    /// any file under a folder of the miss looks into it; a map of a folder
+    /// covers the folders below it.
+    fn touch_misses(&mut self, normalized: &str, touch: Touch) {
+        for miss in &mut self.misses {
+            if miss.normalized == normalized {
+                miss.found = true;
+                miss.looked = true;
+            } else if miss.suggested.iter().any(|name| name == normalized)
+                || miss.folders.iter().any(|folder| match touch {
+                    Touch::Write => folder == normalized,
+                    Touch::Read => Path::new(normalized).starts_with(folder),
+                    Touch::Map => Path::new(folder).starts_with(normalized),
+                })
+            {
+                miss.looked = true;
+            }
+        }
+    }
+
+    /// Whether some miss has not been looked into yet: the only ones a search
+    /// or a listing can still change.
+    pub(super) fn has_unlooked_misses(&self) -> bool {
+        self.misses.iter().any(|miss| !miss.looked)
+    }
+
+    /// Note a successful search: with `path` as its folder (`None` for the
+    /// workspace) and listing `hit_files`. It looked into every miss whose
+    /// folder holds the searched folder or one of the files it hit.
+    pub(super) fn note_search(&mut self, path: Option<&str>, hit_files: &[String]) {
+        let searched = path.map(|path| self.normalize(path));
+        let hit: Vec<String> = hit_files.iter().map(|file| self.normalize(file)).collect();
+        for miss in &mut self.misses {
+            let under = |path: &str| miss.folders.iter().any(|f| Path::new(path).starts_with(f));
+            if searched.as_deref().is_some_and(under) || hit.iter().any(|file| under(file)) {
+                miss.looked = true;
+            }
+        }
+    }
+
+    /// Note a successful shell listing of `listed` folders: it looked into
+    /// every miss with a folder it lists, or one below a folder it lists
+    /// recursively.
+    pub(super) fn note_listing(&mut self, listed: &[Listed]) {
+        for miss in &mut self.misses {
+            let covered = listed.iter().any(|list| {
+                miss.folders.iter().any(|folder| {
+                    folder == &list.folder
+                        || (list.recursive && Path::new(folder).starts_with(&list.folder))
+                })
+            });
+            if covered {
+                miss.looked = true;
+            }
+        }
+    }
+
+    /// The reads this turn that failed as not found.
+    pub(super) fn misses(&self) -> &[Miss] {
+        &self.misses
+    }
+
+    /// Note that R12 bounced an answer for the miss at `normalized`, for
+    /// `part`.
+    pub(super) fn mark_bounced(&mut self, normalized: &str, part: MissPart) {
+        for miss in &mut self.misses {
+            if miss.normalized == normalized {
+                match part {
+                    MissPart::Unlooked => miss.bounced = true,
+                    MissPart::Cited => miss.cited_bounced = true,
+                }
+            }
+        }
     }
 
     /// `path` as the model spelled it, the way the ledger keys it.
