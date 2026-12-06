@@ -23,6 +23,7 @@ pub(crate) mod bash;
 pub(crate) mod bash_guard;
 pub(crate) mod detect_languages;
 pub(crate) mod edit;
+pub(crate) mod near_file;
 pub(crate) mod read;
 pub(crate) mod repo_map;
 pub(crate) mod result_paths;

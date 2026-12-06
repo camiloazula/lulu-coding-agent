@@ -37,7 +37,8 @@ fn is_truncated(result: &Result<(), AgentError>) -> bool {
 /// conversation layer builds it from the journal; the run puts `preamble`
 /// ahead of the user's message, journals
 /// [`history::HistoryKind::TurnRecovered`], requires a tool call on its first
-/// request, and marks an incomplete ending as the second strike.
+/// request when `requires_call` says the message continues the old one, and
+/// marks an incomplete ending as the second strike.
 #[derive(Debug, Clone)]
 pub(crate) struct Recovery {
     /// What the model reads before the user's message: a note on how the
@@ -49,6 +50,9 @@ pub(crate) struct Recovery {
     pub(crate) resumes: String,
     /// The question's images, sent again with it.
     pub(crate) images: Vec<Part>,
+    /// The new message continues the old one, so the first request requires
+    /// a tool call; any other message leaves the choice to the model.
+    pub(crate) requires_call: bool,
 }
 
 /// What a run is asked to do.
@@ -119,16 +123,18 @@ where
         );
         state.request_count = self.request_count_for(&deps);
         state.last_sent = self.last_sent_for(&deps);
-        // A resumed turn owes an action: its first request requires a call.
-        if matches!(
-            &input,
-            RunInput::Prompt {
-                recovery: Some(_),
-                ..
-            }
-        ) {
+        // A resumed turn is the second strike if it stops again. When the
+        // message continues the old turn, it owes an action too: its first
+        // request requires a call.
+        if let RunInput::Prompt {
+            recovery: Some(recovery),
+            ..
+        } = &input
+        {
             state.recovering = true;
-            state.next_tool_choice = model::ToolChoice::Required;
+            if recovery.requires_call {
+                state.next_tool_choice = model::ToolChoice::Required;
+            }
         }
         let (mut history, mut after_turn_guard) = match self
             .start_turn(&deps, opening, history, &state.run_id, &tx)

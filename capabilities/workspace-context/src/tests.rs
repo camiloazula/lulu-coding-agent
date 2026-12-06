@@ -24,12 +24,12 @@ const TRUNCATED: &str = "… (truncated)";
 async fn rendered_block(root: &Path, profile: config::Profile, window: usize) -> String {
     let dirs = [root.to_path_buf()];
     let project = discover_project_context(&dirs, profile, None);
-    render_context(&dirs, &project, WindowPlan::new(window).guide_bytes).await
+    render_context(&dirs, &project, WindowPlan::new(window).guide_bytes, "").await
 }
 
 #[tokio::test]
 async fn context_block_has_date_header() {
-    let block = render_context(&[], &ProjectContext::default(), unknown_window_bytes()).await;
+    let block = render_context(&[], &ProjectContext::default(), unknown_window_bytes(), "").await;
     assert!(block.starts_with("# Workspace context"));
     assert!(block.contains("- Today's date: "));
     // The date is YYYY-MM-DD (10 chars after the label).
@@ -40,7 +40,7 @@ async fn context_block_has_date_header() {
 
 #[tokio::test]
 async fn context_block_does_not_contain_static_project_summary() {
-    let block = render_context(&[], &ProjectContext::default(), unknown_window_bytes()).await;
+    let block = render_context(&[], &ProjectContext::default(), unknown_window_bytes(), "").await;
     assert!(
         !block.contains("- Project:"),
         "system prompt should not inject static project summary: {block}"
@@ -79,6 +79,7 @@ async fn configure_refreshes_project_guide_for_new_workspace() {
         &[one.path().to_path_buf()],
         &first_project,
         unknown_window_bytes(),
+        "",
     )
     .await;
     assert!(first.contains("- Project guide: `AGENTS.md`"), "{first}");
@@ -93,6 +94,7 @@ async fn configure_refreshes_project_guide_for_new_workspace() {
         &[two.path().to_path_buf()],
         &second_project,
         unknown_window_bytes(),
+        "",
     )
     .await;
     assert!(
@@ -115,6 +117,31 @@ async fn injected_block(cap: &WorkspaceContextCapability, ctx: &CapabilityContex
     cap.before_request(ctx, &mut edit).await;
     assert!(messages.is_empty(), "nothing is added to the conversation");
     suffix
+}
+
+/// The block names the session it is sent to, so a question about the
+/// session's id has an answer to read; a run with no session names none.
+/// The same session gets the same block on every request (the date aside),
+/// so the request's start stays stable.
+#[tokio::test]
+async fn the_block_carries_the_sessions_id_and_none_without_a_session() {
+    let cap = WorkspaceContextCapability::default();
+    let mut ctx = CapabilityContext::detached();
+    ctx.session_id = std::sync::Arc::from("20261206-abc123");
+    let block = injected_block(&cap, &ctx).await;
+    assert!(block.contains("- Session id: 20261206-abc123"), "{block}");
+    assert_eq!(block, injected_block(&cap, &ctx).await, "stable");
+    let mut other = ctx.clone();
+    other.session_id = std::sync::Arc::from("20261206-def456");
+    assert!(injected_block(&cap, &other)
+        .await
+        .contains("- Session id: 20261206-def456"));
+
+    let detached = CapabilityContext::detached();
+    assert!(detached.session_id.is_empty());
+    let none = injected_block(&cap, &detached).await;
+    assert!(none.starts_with("# Workspace context"), "{none}");
+    assert!(!none.contains("Session id"), "{none}");
 }
 
 /// Two sessions with different profiles each get their own instruction file,
@@ -206,7 +233,7 @@ async fn project_instructions_are_framed_as_workspace_content() {
         instructions: Some(guide.clone()),
         ..ProjectContext::default()
     };
-    let block = render_context(&[], &project, unknown_window_bytes()).await;
+    let block = render_context(&[], &project, unknown_window_bytes(), "").await;
 
     let framed = frame_guide(&guide);
     assert!(block.contains(&framed), "{block}");
@@ -228,7 +255,7 @@ async fn project_instructions_are_framed_as_workspace_content() {
         }),
         ..ProjectContext::default()
     };
-    let block = render_context(&[], &long, SMALL_CAP).await;
+    let block = render_context(&[], &long, SMALL_CAP, "").await;
     assert!(
         block.contains("… (truncated)\n--- end AGENTS.md ["),
         "{block}"
@@ -306,7 +333,7 @@ async fn the_instructions_cap_scales_with_the_model_window() {
     };
 
     // An 8k-token window: the instructions are cut.
-    let small = render_context(&[], &project, WindowPlan::new(8_000).guide_bytes).await;
+    let small = render_context(&[], &project, WindowPlan::new(8_000).guide_bytes, "").await;
     assert!(
         small.contains("… (truncated)\n--- end .lulu/config.yaml ["),
         "{small}"
@@ -315,7 +342,7 @@ async fn the_instructions_cap_scales_with_the_model_window() {
 
     // A 200k-token window and an unknown one have room for all of it.
     for window in [200_000, 0] {
-        let large = render_context(&[], &project, WindowPlan::new(window).guide_bytes).await;
+        let large = render_context(&[], &project, WindowPlan::new(window).guide_bytes, "").await;
         assert!(!large.contains(TRUNCATED), "window {window}");
         assert!(large.contains(body.trim()), "window {window}");
     }
@@ -719,6 +746,7 @@ async fn the_requests_block_names_a_worktrees_branch() {
         &[worktree.path().to_path_buf()],
         &ProjectContext::default(),
         unknown_window_bytes(),
+        "",
     )
     .await;
     assert!(block.contains("- Git branch: feat/sidebar"), "{block}");
@@ -730,6 +758,7 @@ async fn block_of(dir: &Path) -> String {
         &[dir.to_path_buf()],
         &ProjectContext::default(),
         unknown_window_bytes(),
+        "",
     )
     .await
 }
@@ -986,7 +1015,13 @@ async fn the_other_source_folders_are_not_named_as_worktrees() {
         "gitdir: {admin}\n",
     );
     let dirs = [repo.path().to_path_buf(), worktree.path().to_path_buf()];
-    let block = render_context(&dirs, &ProjectContext::default(), unknown_window_bytes()).await;
+    let block = render_context(
+        &dirs,
+        &ProjectContext::default(),
+        unknown_window_bytes(),
+        "",
+    )
+    .await;
     assert!(!block.contains("Git worktree of"), "{block}");
     assert!(block.contains("- Other source folder: "), "{block}");
 }
@@ -1005,7 +1040,13 @@ async fn the_other_sources_are_named_each_with_its_branch() {
         library.path().to_path_buf(),
         notes.path().to_path_buf(),
     ];
-    let block = render_context(&dirs, &ProjectContext::default(), unknown_window_bytes()).await;
+    let block = render_context(
+        &dirs,
+        &ProjectContext::default(),
+        unknown_window_bytes(),
+        "",
+    )
+    .await;
     let lines: Vec<&str> = block.lines().collect();
     let at = lines
         .iter()
@@ -1030,6 +1071,7 @@ async fn the_other_sources_are_named_each_with_its_branch() {
         &dirs[..1],
         &ProjectContext::default(),
         unknown_window_bytes(),
+        "",
     )
     .await;
     assert!(!one.contains("Other source folder"), "{one}");
@@ -1052,7 +1094,13 @@ async fn the_folders_and_branches_are_one_line_of_plain_text_each() {
     .unwrap();
     let library = repo_on("ref: refs/heads/feat\u{202E}lmth.exe\n");
     let dirs = [primary.clone(), library.path().to_path_buf()];
-    let block = render_context(&dirs, &ProjectContext::default(), unknown_window_bytes()).await;
+    let block = render_context(
+        &dirs,
+        &ProjectContext::default(),
+        unknown_window_bytes(),
+        "",
+    )
+    .await;
     assert!(!block.contains("\n- Project guide"), "{block}");
     assert!(
         !block.chars().any(capabilities_core::is_hostile),
@@ -1473,6 +1521,7 @@ mod off_profile {
             &[dir.path().to_path_buf()],
             &project,
             unknown_window_bytes(),
+            "",
         )
         .await;
         assert!(block.contains("house-rule-marker"), "{block}");

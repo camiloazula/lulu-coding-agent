@@ -96,7 +96,19 @@ impl Session {
     /// Run one turn and save it, as the session layer does: a settled turn
     /// is recorded, a failed run is recorded with its marker.
     async fn turn(&self, text: &str, retry: bool) -> Option<Ended> {
-        let request = self.request(text, retry);
+        self.run(self.request(text, retry)).await
+    }
+
+    /// [`Self::turn`] for a message that carries images.
+    async fn turn_with_images(&self, text: &str, images: Vec<Part>) -> Option<Ended> {
+        let mut request = self.request(text, false);
+        request.images = images;
+        self.run(request).await
+    }
+
+    async fn run(&self, request: TurnRequest) -> Option<Ended> {
+        let text = request.text.clone();
+        let text = text.as_str();
         let run_id = request.run_id.clone();
         match self.bundle.run_turn(request, None).await {
             Ok(TurnEnd::Settled(settled)) => {
@@ -311,11 +323,18 @@ fn stall_twice() -> Vec<Vec<StreamEvent>> {
 
 /// After a stall, one message of any wording resumes the turn: the model no
 /// longer sees its stalled turn, but a note on it (what it said, the files it
-/// read) and the question restated, and it must call a tool. The saved
-/// conversation keeps the user's own words.
+/// read) and the question restated. It must call a tool when the message only
+/// asks to go on, and chooses freely when it is about something else. The
+/// saved conversation keeps the user's own words.
 #[tokio::test]
 async fn the_next_message_resumes_a_stalled_turn_whatever_its_words() {
-    for words in ["?", "go on", "and the other file?"] {
+    for (words, first_choice) in [
+        ("?", ToolChoice::Auto),
+        ("and the other file?", ToolChoice::Auto),
+        ("what is your session id?", ToolChoice::Auto),
+        ("go on", ToolChoice::Required),
+        ("Continue.", ToolChoice::Required),
+    ] {
         let mut turns = vec![call_turn("r1", "read", &read_args("notes.md"))];
         turns.extend(stall_twice());
         turns.push(call_turn("r2", "read", &read_args("notes.md")));
@@ -332,7 +351,7 @@ async fn the_next_message_resumes_a_stalled_turn_whatever_its_words() {
         let requests = session.requests();
         assert_eq!(requests.len(), 5, "{words}");
         let opening = &requests[3];
-        assert_eq!(opening.tool_choice, ToolChoice::Required, "{words}");
+        assert_eq!(opening.tool_choice, first_choice, "{words}");
         assert_eq!(
             requests[4].tool_choice,
             ToolChoice::Auto,
@@ -340,6 +359,21 @@ async fn the_next_message_resumes_a_stalled_turn_whatever_its_words() {
         );
         let message = last_message(opening);
         assert!(message.starts_with("<unfinished_turn>"), "{message}");
+        // The note's call-order sentence follows the choice.
+        let (said, unsaid) = if first_choice == ToolChoice::Required {
+            (
+                "Do not announce your next step: make the tool call now, then answer.",
+                "is new: answer it",
+            )
+        } else {
+            (
+                "The user's message below is new: answer it, and make a tool call only if it \
+                 needs one.",
+                "make the tool call now",
+            )
+        };
+        assert!(message.contains(said), "{words}: {message}");
+        assert!(!message.contains(unsaid), "{words}: {message}");
         assert!(
             message.contains("it said \"I'll read the key crates next.\" but made no tool call"),
             "{message}"
@@ -488,7 +522,7 @@ async fn an_errored_turn_resumes_the_same_way() {
     assert_eq!(resumed.output(), "notes.md says alpha-marker.");
     let requests = session.requests();
     let opening = &requests[2];
-    assert_eq!(opening.tool_choice, ToolChoice::Required);
+    assert_eq!(opening.tool_choice, ToolChoice::Required, "it continues");
     let message = last_message(opening);
     assert!(
         message.contains("it failed with an error (") && message.contains("went away"),
@@ -571,4 +605,63 @@ async fn retry_runs_the_last_question_from_scratch() {
         1,
         "only the message after the stall resumed; the retry did not"
     );
+}
+
+/// A resume that does not require a call is still the first strike: stalling
+/// again gives up, and the message after that is an ordinary turn.
+#[tokio::test]
+async fn a_second_stall_after_a_free_resume_still_gives_up() {
+    let mut turns = stall_twice();
+    turns.extend(stall_twice());
+    turns.push(text_turn("Here is what I know."));
+    let session = Session::new(ScriptedModel::new(turns), "20261206-free-resume-strikes");
+
+    let first = session.turn(QUESTION, false).await.expect("it settles");
+    assert!(!first.incomplete().expect("incomplete").recovery_spent);
+
+    let again = session
+        .turn("and the other file?", false)
+        .await
+        .expect("it settles");
+    let ending = again.incomplete().expect("the resumed turn stalls too");
+    assert!(ending.recovery_spent, "the second strike");
+    let requests = session.requests();
+    assert_eq!(requests[2].tool_choice, ToolChoice::Auto, "a free resume");
+    assert!(last_message(&requests[2]).starts_with("<unfinished_turn>"));
+
+    let after = session
+        .turn("and the third file?", false)
+        .await
+        .expect("it settles");
+    assert_eq!(after.output(), "Here is what I know.");
+    let requests = session.requests();
+    assert!(
+        !mentions(&requests[4], "<unfinished_turn>"),
+        "nothing resumes the turn after the second strike"
+    );
+}
+
+/// "continue" with an image is a new message (it brings something), so the
+/// turn resumes with the note and a free choice, and the image rides with it.
+#[tokio::test]
+async fn continue_with_an_image_does_not_require_a_call() {
+    let mut turns = stall_twice();
+    turns.push(call_turn("r2", "read", &read_args("notes.md")));
+    turns.push(text_turn("notes.md says alpha-marker."));
+    let session = Session::new(ScriptedModel::new(turns), "20261206-continue-image");
+    session.turn(QUESTION, false).await.expect("it settles");
+
+    let image = Part::Image {
+        media_type: "image/png".into(),
+        data: "AAAA".into(),
+    };
+    let resumed = session
+        .turn_with_images("continue", vec![image])
+        .await
+        .expect("it settles");
+    assert_eq!(resumed.output(), "notes.md says alpha-marker.");
+    let requests = session.requests();
+    let opening = &requests[2];
+    assert!(last_message(opening).starts_with("<unfinished_turn>"));
+    assert_eq!(opening.tool_choice, ToolChoice::Auto, "an image is new");
 }

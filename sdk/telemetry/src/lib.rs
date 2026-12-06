@@ -64,6 +64,8 @@
 //! looks exactly like an `MLflow` rejection. `127.0.0.1` forces IPv4 and
 //! reaches the real server.
 
+mod report;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -491,8 +493,22 @@ fn logger_filter(settings: &LoggerSettings) -> EnvFilter {
     if !settings.enabled() {
         return EnvFilter::new("off");
     }
-    EnvFilter::try_new(settings.level()).unwrap_or_else(|_| EnvFilter::new("info"))
+    let level = settings.level();
+    // rmcp's transport worker logs a server it cannot reach as an `ERROR` with
+    // the whole `reqwest` error, at every start; `capability-mcp` says the same
+    // thing once, with the server's name and address. A level that names rmcp
+    // is the user asking for it, and is left alone.
+    let level = if level.contains("rmcp") {
+        level.to_string()
+    } else {
+        format!("{level},{RMCP_WORKER_TARGET}=off")
+    };
+    EnvFilter::try_new(&level)
+        .unwrap_or_else(|_| EnvFilter::new(format!("info,{RMCP_WORKER_TARGET}=off")))
 }
+
+/// The rmcp target [`logger_filter`] keeps out of the log unless asked for.
+const RMCP_WORKER_TARGET: &str = "rmcp::transport::worker";
 
 /// Build the OTLP layer for the given settings. Returns a no-op
 /// [`Identity`] layer and `None` provider when telemetry is disabled OR no
@@ -544,7 +560,8 @@ fn build_tracer_provider(endpoint: &str, experiment_id: &str) -> Result<SdkTrace
         .build();
 
     Ok(SdkTracerProvider::builder()
-        .with_batch_exporter(exporter)
+        // Said once in the log, not once per export (see `report`).
+        .with_batch_exporter(report::ReportOnce::new(exporter, endpoint))
         .with_sampler(Sampler::AlwaysOn)
         .with_resource(resource)
         .build())
@@ -808,6 +825,64 @@ mod tests {
         };
         // An invalid directive must fall back rather than panic.
         let _filter = logger_filter(&settings);
+    }
+
+    /// How many events `settings`' filter lets through of one rmcp worker
+    /// `ERROR` and one other `ERROR`.
+    fn lines_logged_under(settings: &LoggerSettings) -> (usize, usize) {
+        #[derive(Clone, Default)]
+        struct Count(Arc<Mutex<Vec<String>>>);
+        impl<S: tracing::Subscriber> Layer<S> for Count {
+            fn on_event(
+                &self,
+                event: &tracing::Event<'_>,
+                _: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push(event.metadata().target().to_string());
+            }
+        }
+        let count = Count::default();
+        let subscriber =
+            Registry::default().with(count.clone().with_filter(logger_filter(settings)));
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::error!(target: "rmcp::transport::worker", "worker quit with fatal");
+            tracing::error!(target: "lulu::elsewhere", "another error");
+        });
+        let seen = count.0.lock().unwrap();
+        (
+            seen.iter()
+                .filter(|t| *t == "rmcp::transport::worker")
+                .count(),
+            seen.iter().filter(|t| *t == "lulu::elsewhere").count(),
+        )
+    }
+
+    fn logger_at(level: &str) -> LoggerSettings {
+        LoggerSettings {
+            enabled: Some(true),
+            level: Some(level.into()),
+            ..Default::default()
+        }
+    }
+
+    /// rmcp's own `ERROR` for a server nothing listens on stays out of the
+    /// log at every level, while the rest of the log is unchanged; `capability-mcp`
+    /// says it once. A level that names rmcp asks for it back.
+    #[test]
+    fn the_rmcp_worker_error_is_kept_out_of_the_log_unless_asked_for() {
+        for level in ["info", "trace", "debug,hyper=off"] {
+            assert_eq!(lines_logged_under(&logger_at(level)), (0, 1), "{level}");
+        }
+        // A level that does not parse falls back, still without the worker.
+        assert_eq!(lines_logged_under(&logger_at("!!!")), (0, 1));
+        assert_eq!(
+            lines_logged_under(&logger_at("info,rmcp=error")),
+            (1, 1),
+            "named by the user"
+        );
     }
 
     #[test]

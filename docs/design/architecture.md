@@ -200,7 +200,18 @@ The seam to understand first is **agent -> capabilities**.
 - `keyed-http` - same-host redirects for keyed clients (the model providers).
 - `tool-macro` - the `#[tool]` proc macro.
 - `telemetry` - private daily logs and opt-in raw model streams, pruned after
-  `logger.retention_days`, and optional OTLP -> MLflow tracing.
+  `logger.retention_days`, and optional OTLP -> MLflow tracing. A collector
+  that refuses an export is one warning naming the endpoint and the error, not
+  one error per export; exporting goes on, so spans sent after the collector
+  takes them again arrive, and the batches it refused meanwhile are lost.
+  Addresses in the log are `scheme://host:port/path` only, never user info or a
+  query. rmcp's transport worker `ERROR` (its whole `reqwest` error) stays out
+  of the log unless `logger.level` names `rmcp`; `capability-mcp` says what it
+  said in its own words: one warning per server whose discovery failed, with the
+  server's name and address (and, for a bare "connection closed", how to see the
+  transport's reason), and one when a cached connection is found closed and a
+  request connects again. What the filter hides: the worker's "join error", and
+  its fatal error for a drop no request has found yet.
 
 ## Gates and the app
 
@@ -360,4 +371,18 @@ guard release first, then a version bump here.
   case) is walked until `git worktree repair` rewrites the pointer. A walk
   outside a working tree (no repository, or a bare one, whether `.git` is the
   bare folder or a file naming one) hides nothing. A one-level listing sets
-  `enter_worktrees` to name the folder anyway.
+  `enter_worktrees` to name the folder anyway. The ignore files that filter a
+  walk (`.gitignore`, `.ignore`, `.git/info/exclude`) are the root's own and
+  those below it, plus, when the root is a folder inside a git working tree,
+  the folders between it and the top of that tree (the nearest `.git`, a
+  folder or the file of a linked worktree), where git's own rules stop. None
+  above the top applies, and with no repository none above the root does, so a
+  session's worktree at `<repo>/.lulu/worktrees/<name>` is not emptied by
+  `.lulu/.gitignore` (`*`), nor a workspace under `~` by a dotfiles
+  `~/.gitignore` (unless `~` is itself a working tree, with a `~/.git`: then
+  git's own rules apply, and hide what git would). A folder in no repository
+  still honours its own `.gitignore`. The user's global ignore file applies as
+  the `ignore` crate reads it. In a subfolder of a working tree the crate also
+  applies `.ignore` files above the top, and a nested repository there is cut
+  off from the outer `.gitignore`. A linked worktree's `<common>/info/exclude`
+  applies from a subfolder of the worktree but not at its root.

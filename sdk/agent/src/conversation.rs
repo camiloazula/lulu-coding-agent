@@ -337,7 +337,9 @@ impl AgentBundle {
             .load_history(&session_id)
             .await
             .map_err(TurnError::Load)?;
-        let plan = self.turn_plan(&session_id, &history, retry).await;
+        let plan = self
+            .turn_plan(&session_id, &history, retry, (&text, &images))
+            .await;
         let recovered = plan.recovery.is_some();
         let mut ctx = self.session_context(&session_id);
         ctx.run_id = Arc::from(run_id);
