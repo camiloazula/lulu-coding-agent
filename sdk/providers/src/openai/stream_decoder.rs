@@ -82,6 +82,19 @@ pub(super) fn decode(
                 }
             };
             if value.get("error").is_some() {
+                // What the splitter holds back (the start of a tag the text
+                // may or may not have been opening) is text the model wrote
+                // before the error: a reply the run keeps as its answer
+                // needs it, so it is let go first.
+                if let Some(splitter) = &mut thinking_split {
+                    let (text, thinking) = splitter.finish();
+                    if !text.is_empty() {
+                        yield StreamEvent::TextDelta(text);
+                    }
+                    if !thinking.is_empty() {
+                        yield StreamEvent::ThinkingDelta(thinking);
+                    }
+                }
                 Err(crate::http::classify_sse_error_event(&value))?;
             }
 

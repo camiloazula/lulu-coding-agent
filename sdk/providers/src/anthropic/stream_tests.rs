@@ -149,11 +149,10 @@ async fn content_carried_in_a_block_start_is_kept() {
 
 /// oMLX's answer to a tool call the model wrote and it could not parse,
 /// recorded live: the call's text is kept back and only an error with
-/// `incomplete_tool_call` arrives. The run reads it as a stream that broke
-/// during a tool call, which it sends again once, never as a turn-ending
-/// provider error.
+/// `incomplete_tool_call` arrives. The run reads it as a broken call, never
+/// as a turn-ending provider error.
 #[tokio::test]
-async fn an_omlx_broken_tool_call_is_a_truncated_stream() {
+async fn an_omlx_broken_tool_call_is_a_broken_call_stream() {
     let body = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/engines/omlx/error-broken-call-stream-anthropic.sse"),
@@ -166,7 +165,7 @@ async fn an_omlx_broken_tool_call_is_a_truncated_stream() {
         events.iter().any(|event| matches!(
             event,
             Err(model::ModelError::Stream {
-                kind: model::StreamErrorKind::Truncated,
+                kind: model::StreamErrorKind::BrokenCall,
                 ..
             })
         )),

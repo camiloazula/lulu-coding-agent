@@ -128,9 +128,35 @@ where
                 sent: std::sync::Arc::new(what_sent),
             })
             .await;
-        let stream = self
+        let mut stream = self
             .consume_stream(request, think_limit, &state.continued_text, &span, tx)
             .await;
+        // What a broken stream held is read before anything is restored: the
+        // trace keeps the evidence of a stream the run goes on to read as an
+        // answer.
+        let broke = super::StreamBreak::of(
+            &stream.result,
+            &stream.tc_order,
+            &stream.tc_starts,
+            &stream.tc_args,
+        );
+        // The server took quoted text for a call (`quoted_call`): its text is
+        // the answer, the calls it delivered put back in it, and the request
+        // ended well, as the rest of this method and the run loop read it.
+        let salvaged = self.took_text_for_a_call(&stream, state);
+        // Tags in the text are a quote only where the run put a call back: a
+        // reply the server delivered no call for is judged as any other.
+        state.call_text_restored = salvaged && !stream.tc_order.is_empty();
+        if salvaged {
+            tracing::warn!(
+                run_id = %state.run_id,
+                step = state.iteration,
+                calls = stream.tc_order.len(),
+                code = broke.as_ref().and_then(|held| held.code.as_deref()),
+                "the server took quoted text for a tool call; keeping the reply as the answer"
+            );
+            stream.restore_quoted_calls();
+        }
         state.record_usage(&stream.usage_delta);
         // The model answered the request: what it carried of a revert has been
         // told. A stream that failed, was cancelled or was cut to ask again
@@ -194,12 +220,7 @@ where
                     .first_token
                     .map(|took| u64::try_from(took.as_millis()).unwrap_or(u64::MAX)),
                 stop: stream.last_stop.clone(),
-                broke: super::StreamBreak::of(
-                    &stream.result,
-                    &stream.tc_order,
-                    &stream.tc_starts,
-                    &stream.tc_args,
-                ),
+                broke,
             })
             .await;
         if let Err(error) = &stream.result {

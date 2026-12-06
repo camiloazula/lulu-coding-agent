@@ -76,7 +76,9 @@ pub(crate) const NATIVE_PROBES: [&str; 5] = [
 /// (`invalid_tool_call`), over both of its protocols
 /// (`docs/design/engines/omlx.md`, "Error bodies"). The server keeps the
 /// call's text back, so nothing reaches lulu to repair; the stream is read
-/// as one that broke during a tool call, which the run loop sends again once.
+/// as [`model::StreamErrorKind::BrokenCall`]. The run loop sends the request
+/// again once when a call it offered was delivered, and otherwise keeps the
+/// reply's text as the answer: the server took quoted text for a call.
 pub(crate) const BROKEN_CALL_CODES: [&str; 2] = ["incomplete_tool_call", "invalid_tool_call"];
 
 /// Error codes that mean the request is over the window (`OpenAI`'s, and the
