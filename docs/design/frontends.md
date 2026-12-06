@@ -41,6 +41,10 @@ a rule it wants changed is changed there (below).
   (`take_narration`) finds them, the problem block stands in their place, the
   reply is empty, and `enter` resumes the turn unless that was the second
   strike.
+  A turn that ran out of steps or kept sending refused calls is incomplete
+  too (`iteration_cap`, `repeat_loop`): the model's report of what it found
+  is the turn's last text and is stored before the marker, so it is shown as
+  narration and the next message resumes the turn.
 - A step that never gets its own end is settled once, in start order, with the
   words for it: denied by you, stopped before it finished, ended without a
   result. A call announced by its permission request counts from the request

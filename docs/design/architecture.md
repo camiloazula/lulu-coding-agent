@@ -195,6 +195,7 @@ The seam to understand first is **agent -> capabilities**.
   per capability (local ones by default).
 - `config` - the config schema, `StorageDirs`, and the loader merging the
   home's `config.yaml` with a project's `.lulu/config.yaml`.
+  `agent.max_iterations` (user config only) sets the turn's step limit.
 - `secure-storage` - owner-only private files (atomic writes and appends).
 - `credential-store` - OS keyring secrets, never a file.
 - `keyed-http` - same-host redirects for keyed clients (the model providers).

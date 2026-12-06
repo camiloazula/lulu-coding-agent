@@ -5,6 +5,11 @@
 - `sdk/agent/src/prompts/SYSTEM_PROMPT.md` is the identity.
 - `SYSTEM_INSTRUCTIONS.md` is the Workflow (Inspect, Modify, Test, Report) and
   the Rules, and names no tool.
+  Two lines are about evidence and cost: the Test step prefers the narrowest
+  run (`cargo test -p <crate>`) to the whole workspace, and a rule says to
+  state when only part of a file or a capped search was seen, since finding
+  nothing there is not proof of absence. `clients/cli/tests/request_size.rs`
+  pins the system message's bytes.
 - A capability's `Capability::instructions()` returns text for the
   `WorkflowStep` where its tools are used, so a capability that is off leaves
   nothing behind. Each capability's guidance sits in its own `prompts/` folder.
