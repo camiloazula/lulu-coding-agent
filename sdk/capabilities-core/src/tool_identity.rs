@@ -826,6 +826,15 @@ fn every_command_reads(line: &ShellLine) -> bool {
 /// `cd` that takes the rest of the lines for its arguments.
 #[must_use]
 pub fn strip_leading_cd(command: &str) -> Option<&str> {
+    strip_cd(command, true)
+}
+
+/// [`strip_leading_cd`], with or without the line break ending the `cd`. The
+/// run loop's classification ([`first_shell_command`]) does not take it: it
+/// reads a `cd` on its own line as it always did, so that `cd /proj` and
+/// `tail -n 20 /tmp/x.log` on the next line stays no read, and a poll of a
+/// running job is never a refused repeat.
+fn strip_cd(command: &str, newline_ends: bool) -> Option<&str> {
     let command = command.trim_start();
     let mut offset = 0;
     let mut first = true;
@@ -838,7 +847,7 @@ pub fn strip_leading_cd(command: &str) -> Option<&str> {
         }
         let start = command.len() - rest.len();
         // A break between the last word and this one ends the `cd`.
-        if !first && command[offset..start].contains('\n') {
+        if newline_ends && !first && command[offset..start].contains('\n') {
             return Some(&command[offset..]);
         }
         let end = start + rest.find(char::is_whitespace).unwrap_or(rest.len());
@@ -858,10 +867,11 @@ pub fn strip_leading_cd(command: &str) -> Option<&str> {
 /// The words of `command`'s first command: its program and arguments, up to
 /// the first `|`, `&&`, `||` or `;`. A leading `cd <dir> &&` (or `cd <dir>;`)
 /// is skipped, so `cd src && nl -ba f | head` gives `["nl", "-ba", "f"]`.
-/// Empty for an empty command or a bare `cd`.
+/// Empty for an empty command or a bare `cd`. A `cd` on a line of its own is
+/// not skipped here (see [`strip_cd`]): `cd src\nls` gives nothing.
 #[must_use]
 pub fn first_shell_command(command: &str) -> Vec<&str> {
-    let Some(rest) = strip_leading_cd(command) else {
+    let Some(rest) = strip_cd(command, false) else {
         return Vec::new();
     };
     let mut words = Vec::new();
@@ -1517,16 +1527,28 @@ mod tests {
         assert_eq!(tool_name_part(&"a".repeat(80)).len(), MAX_TOOL_NAME_PART);
     }
 
-    /// A `cd` on a line of its own does not hide the line after it: the
-    /// guards and the hint see `grep` where the model put it. A banner in
-    /// front of a command is not read as the command, for the run loop: a
-    /// status poll stays what it was.
+    /// A `cd` on a line of its own is a prelude for the hint and the labels
+    /// (`strip_leading_cd`), which see the command after it. The run loop's
+    /// classification reads it as it always did: a poll that starts with a
+    /// `cd` line is no read, so the repeat guard can never end a turn that is
+    /// waiting for a job. A banner in front of a command is not read as the
+    /// command either.
     #[test]
     fn a_cd_on_its_own_line_is_a_prelude() {
-        assert_eq!(kind("cd /app\ngrep -rn x ."), ShellLineKind::Reads);
-        assert_eq!(kind("cd /app\n\nls -la"), ShellLineKind::Reads);
-        assert_eq!(kind("cd /app\ncargo test"), ShellLineKind::NotInspection);
-        assert!(runs_inspection_program("cd /app\ncat Cargo.toml"));
+        assert_eq!(
+            strip_leading_cd("cd /app\ngrep -rn x ."),
+            Some("\ngrep -rn x .")
+        );
+        for line in [
+            "cd /app\ngrep -rn x .",
+            "cd /app\n\nls -la",
+            "cd /proj\ntail -n 20 /tmp/x.log",
+            "cd /app\ncargo test",
+        ] {
+            assert_eq!(kind(line), ShellLineKind::NotInspection, "{line}");
+        }
+        assert!(!runs_inspection_program("cd /app\ncat Cargo.toml"));
+        assert!(runs_inspection_program("cd /app && cat Cargo.toml"));
         // The run loop's classification still does not see through a banner,
         // so a poll is no read, and never a refused repeat.
         for poll in [
