@@ -14,11 +14,15 @@
 //! folder name is known here (`.claude/worktrees` is one tool's choice, not
 //! git's): what is named is what `workspace_fs::nested_worktrees` finds in the
 //! repository's own record of its worktrees. A search rooted inside a
-//! worktree names nothing, since a path is how one is asked for.
+//! worktree names nothing, since a path is how one is asked for, and the
+//! session's own checkout is never named, whichever folder the search is in.
+//! A later command that takes the search's output (anything but `wc`, `sort`,
+//! `uniq` and `cat`) may filter the checkouts out, so a line that pipes one
+//! gets no note.
 
 use std::path::{Path, PathBuf};
 
-use capabilities_core::workspace_fs::{nested_worktrees, ToolSpelling};
+use capabilities_core::workspace_fs::{nested_worktrees, LinkedWorktrees, ToolSpelling};
 use capabilities_core::{strip_leading_cd, ShellLine};
 
 /// The most bytes a note takes: it is one field of a result, not the result.
@@ -195,19 +199,71 @@ fn find<'a>(args: &[&'a str]) -> Option<Search<'a>> {
     {
         return None;
     }
+    let expression = &args[end..];
+    // No path is an error for BSD's `find` (macOS), and `-H`, `-L` and `-P`
+    // after one are an error for both: a line that errors says nothing.
+    if end == at
+        || expression
+            .iter()
+            .any(|word| matches!(*word, "-H" | "-L" | "-P"))
+        || filters_by_path(expression)
+    {
+        return None;
+    }
     let mut depth = None;
-    for (index, word) in args[end..].iter().enumerate() {
+    for (index, word) in expression.iter().enumerate() {
         if *word == "-maxdepth" {
-            depth = Some(level(args[end..].get(index + 1).copied())?);
+            depth = Some(level(expression.get(index + 1).copied())?);
         }
     }
     Some(Search {
         program: Program::Find,
         roots: roots(&args[at..end]),
-        others: args[end..].to_vec(),
+        others: expression.to_vec(),
         depth,
         hidden: true,
     })
+}
+
+/// Whether a `find` expression has a test this module does not model that may
+/// leave a folder out, or keep only some: a regular expression on the path, a
+/// case-insensitive path or name next to a `-prune`, a `-path` that is not
+/// negated and not the test of a `-prune` (a filter that keeps only what it
+/// matches), or BSD's `-depth <n>` (a depth, where GNU's takes none). Such a
+/// line gets no note: a miss is a missing note and never a false one.
+fn filters_by_path(expression: &[&str]) -> bool {
+    let negation = |word: &str| matches!(word, "!" | "\\!" | "-not");
+    let pruned = expression.contains(&"-prune");
+    for (at, word) in expression.iter().enumerate() {
+        match *word {
+            "-regex" | "-iregex" | "-ipath" | "-iwholename" => return true,
+            "-iname" if pruned => return true,
+            "-depth"
+                if expression.get(at + 1).is_some_and(|next| {
+                    let digits = next.trim_start_matches(['+', '-']);
+                    !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
+                }) =>
+            {
+                return true;
+            }
+            "-path" | "-wholename" => {
+                let nots = expression[..at]
+                    .iter()
+                    .rev()
+                    .take_while(|word| negation(word))
+                    .count();
+                let before_prune = expression[(at + 2).min(expression.len())..]
+                    .iter()
+                    .find(|word| !matches!(**word, "-a" | "-and" | ")" | "\\)"))
+                    .is_some_and(|word| *word == "-prune");
+                if nots % 2 == 0 && !before_prune {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The roots a command was given, or `.` when it was given none.
@@ -282,6 +338,10 @@ fn ls<'a>(args: &[&'a str]) -> Option<Search<'a>> {
     if separate || has_short(&flags, "IwT") {
         return None;
     }
+    // `-d` lists a folder and not what is in it: `ls -Rd .` goes nowhere.
+    if has_short(&flags, "d") || has_long(&flags, &["directory"]) {
+        return None;
+    }
     if !(has_short(&flags, "R") || has_long(&flags, &["recursive"])) {
         return None;
     }
@@ -318,7 +378,7 @@ fn tree<'a>(args: &[&'a str]) -> Option<Search<'a>> {
 fn du<'a>(args: &[&'a str]) -> Option<Search<'a>> {
     let (flags, operands) = options(
         args,
-        "dBtX",
+        "dBtXI",
         &[
             "max-depth",
             "exclude",
@@ -343,8 +403,7 @@ fn du<'a>(args: &[&'a str]) -> Option<Search<'a>> {
 /// Where the shell is when the line's commands run: `cwd`, or the folder of
 /// one leading `cd <dir> &&` (or `;`). `None` when the line moves the shell
 /// any other way, or to a folder this cannot name.
-fn start_of(command: &str, cwd: &Path) -> Option<(PathBuf, usize)> {
-    let line = ShellLine::parse(command);
+fn start_of(line: &ShellLine, command: &str, cwd: &Path) -> Option<(PathBuf, usize)> {
     let programs = line.programs();
     let moves = |program: &str| matches!(program, "cd" | "pushd" | "popd");
     let (first, args) = programs.first()?;
@@ -375,28 +434,94 @@ fn unplaced(word: &str) -> bool {
     word.is_empty() || word.contains(['$', '`', '*', '?', '[', '{', '\\']) || word.starts_with('~')
 }
 
+/// The most roots one line is looked into: each is a few file reads, and a
+/// line that names more than this is not worth reading to the end.
+const MAX_ROOTS: usize = 16;
+
+/// The programs that only count, order or repeat what they are given, so what
+/// a search's output holds of the other checkouts is still there after them.
+/// Any other later command may filter them out (`grep -v`), and a line that
+/// has one gets no note.
+fn passes_through(program: &str) -> bool {
+    matches!(
+        program.rsplit('/').next(),
+        Some("wc" | "sort" | "uniq" | "cat")
+    )
+}
+
+/// Whether `line` has a command this module models: the cheap look that says
+/// whether [`shell_note`] has anything to do.
+pub(crate) fn models(line: &ShellLine) -> bool {
+    line.programs()
+        .iter()
+        .any(|(program, _)| Program::of(program).is_some())
+}
+
 /// What to tell the model about a `bash` line that went through other
 /// checkouts of the repository, or `None`: the line is not read whole, is not
-/// a search this module models, left them out, or there are none. `cwd` is
-/// where the shell was when the line began.
-pub(crate) fn shell_note(command: &str, cwd: &Path) -> Option<String> {
-    let line = ShellLine::parse(command);
+/// a search this module models, left them out, or there are none. `line` is
+/// `command` parsed; `cwd` is where the shell was when the line began, and
+/// `workspace` the session's folders, whose own checkout is never named.
+pub(crate) fn shell_note(
+    line: &ShellLine,
+    command: &str,
+    cwd: &Path,
+    workspace: &[PathBuf],
+) -> Option<String> {
     if line.unmodelled {
         return None;
     }
-    let (here, moved) = start_of(command, cwd)?;
-    for (program, args) in line.programs().into_iter().skip(moved) {
+    let (here, moved) = start_of(line, command, cwd)?;
+    let programs = line.programs();
+    let session: Vec<PathBuf> = workspace
+        .iter()
+        .filter_map(|dir| dir.canonicalize().ok())
+        .collect();
+    // The worktrees of each repository the line looks into, read once.
+    let mut lists: Vec<LinkedWorktrees> = Vec::new();
+    let mut examined = 0;
+    for (at, (program, args)) in programs.iter().enumerate().skip(moved) {
         let Some(program) = Program::of(program) else {
             continue;
         };
-        let Some(search) = search(program, &args) else {
+        // A command after it may take the output and leave the checkouts out.
+        if !programs[at + 1..]
+            .iter()
+            .all(|(later, _)| passes_through(later))
+        {
+            continue;
+        }
+        let Some(mut search) = search(program, args) else {
             continue;
         };
+        // The words of the line's other commands may leave them out too.
+        for (other, (name, rest)) in programs.iter().enumerate().skip(moved) {
+            if other != at {
+                search.others.push(name);
+                search.others.extend(rest);
+            }
+        }
         for root in &search.roots {
             if unplaced(root) {
                 continue;
             }
-            let found = reached(&search, root, &here.join(root));
+            examined += 1;
+            if examined > MAX_ROOTS {
+                return None;
+            }
+            let Ok(place) = here.join(root).canonicalize() else {
+                continue;
+            };
+            let index = if let Some(index) = lists.iter().position(|list| list.serves(&place)) {
+                index
+            } else {
+                let Some(list) = LinkedWorktrees::of(&place) else {
+                    continue;
+                };
+                lists.push(list);
+                lists.len() - 1
+            };
+            let found = reached(&search, root, &place, &lists[index], &session);
             if !found.is_empty() {
                 return note(&search, root, &found);
             }
@@ -405,17 +530,23 @@ pub(crate) fn shell_note(command: &str, cwd: &Path) -> Option<String> {
     None
 }
 
-/// The checkouts below `place` (the root `word` of `search`, placed) that the
-/// command goes into: how each is written from the root, as a command says it.
-fn reached(search: &Search<'_>, word: &str, place: &Path) -> Vec<String> {
-    let Ok(root) = place.canonicalize() else {
-        return Vec::new();
-    };
+/// The checkouts below `root` (the canonical place of the word `word` of
+/// `search`) that the command goes into, from `list`: how each is written from
+/// the root, as a command says it. The checkout a session runs in (or one that
+/// holds it) is never among them.
+fn reached(
+    search: &Search<'_>,
+    word: &str,
+    root: &Path,
+    list: &LinkedWorktrees,
+    session: &[PathBuf],
+) -> Vec<String> {
     let written = word.trim_end_matches('/');
-    nested_worktrees(&root)
+    list.below(root)
         .into_iter()
+        .filter(|checkout| !session.iter().any(|own| own.starts_with(checkout)))
         .filter_map(|checkout| {
-            let below = checkout.strip_prefix(&root).ok()?;
+            let below = checkout.strip_prefix(root).ok()?;
             let parts: Vec<String> = below
                 .components()
                 .map(|part| part.as_os_str().to_string_lossy().into_owned())
@@ -436,46 +567,127 @@ fn reached(search: &Search<'_>, word: &str, place: &Path) -> Vec<String> {
         .collect()
 }
 
+/// The most words one word is expanded to ([`expand_braces`]).
+const MAX_ALTERNATIVES: usize = 64;
+
+/// `word` with its first brace list written out: the text before it, one of
+/// its alternatives, and the text after. `None` when it has none (`{}` and
+/// `{x}` are no list).
+fn first_braces(word: &str) -> Option<(&str, Vec<&str>, &str)> {
+    let mut from = 0;
+    while let Some(open) = word[from..].find('{').map(|at| at + from) {
+        let mut depth = 0usize;
+        let mut cuts = vec![open];
+        for (at, letter) in word[open..].char_indices().map(|(at, l)| (at + open, l)) {
+            match letter {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        cuts.push(at);
+                        if cuts.len() > 2 {
+                            let alternatives = cuts
+                                .windows(2)
+                                .map(|pair| &word[pair[0] + 1..pair[1]])
+                                .collect();
+                            return Some((&word[..open], alternatives, &word[at + 1..]));
+                        }
+                        break;
+                    }
+                }
+                ',' if depth == 1 => cuts.push(at),
+                _ => {}
+            }
+        }
+        from = open + 1;
+    }
+    None
+}
+
+/// The words a shell makes of `word` by brace expansion (`{a,b}` is `a` and
+/// `b`, lists nest and sit anywhere in the word), or `None` when that is more
+/// than [`MAX_ALTERNATIVES`].
+fn expand_braces(word: &str) -> Option<Vec<String>> {
+    let mut words = vec![word.to_string()];
+    loop {
+        let mut next = Vec::new();
+        let mut changed = false;
+        for item in &words {
+            match first_braces(item) {
+                Some((before, alternatives, after)) => {
+                    changed = true;
+                    next.extend(
+                        alternatives
+                            .into_iter()
+                            .map(|alternative| format!("{before}{alternative}{after}")),
+                    );
+                }
+                None => next.push(item.clone()),
+            }
+        }
+        if next.len() > MAX_ALTERNATIVES {
+            return None;
+        }
+        words = next;
+        if !changed {
+            return Some(words);
+        }
+    }
+}
+
 /// Whether one of `words` names `path`, or a folder above it, the way an
 /// exclusion does: a run of its folders, written plain or with a glob, after
 /// `!`, `./`, `*/`, a trailing `/*` or `/**` and an `option=` prefix are taken
-/// off. A word that is not an exclusion but names the same folders (`grep -r
-/// worktrees .`) counts too: it leaves a note out, which is the safe side.
+/// off, a `\` taken out (`'\.claude'` in a regular expression) and a brace
+/// list (`--exclude-dir={.git,.claude}`) written out. A word that is not an
+/// exclusion but names the same folders (`grep -r worktrees .`) counts too: it
+/// leaves a note out, which is the safe side, as does a brace list too long to
+/// write out.
 fn left_out(words: &[&str], path: &str) -> bool {
     let parts: Vec<&str> = path
         .split('/')
         .filter(|part| !part.is_empty() && *part != ".")
         .collect();
     words.iter().any(|word| {
-        let word = match word.split_once('=') {
-            Some((option, value)) if option.starts_with('-') => value,
-            _ => word,
+        let Some(alternatives) = expand_braces(&word.replace('\\', "")) else {
+            return true;
         };
-        let mut word = word.trim_start_matches('!');
-        loop {
-            let trimmed = word
-                .strip_prefix("./")
-                .or_else(|| word.strip_prefix("*/"))
-                .or_else(|| word.strip_prefix("**/"))
-                .or_else(|| word.strip_suffix("/**"))
-                .or_else(|| word.strip_suffix("/*"))
-                .or_else(|| word.strip_suffix('/'));
-            match trimmed {
-                Some(shorter) => word = shorter,
-                None => break,
-            }
-        }
-        let named: Vec<&str> = word
-            .split('/')
-            .filter(|part| !part.is_empty() && *part != ".")
-            .collect();
-        !named.is_empty()
-            && parts.windows(named.len()).any(|run| {
-                run.iter()
-                    .zip(&named)
-                    .all(|(part, pattern)| glob_matches(pattern, part))
-            })
+        alternatives
+            .iter()
+            .any(|alternative| names_part_of(alternative, &parts))
     })
+}
+
+/// Whether the one `word` names a run of `parts` ([`left_out`]).
+fn names_part_of(word: &str, parts: &[&str]) -> bool {
+    let word = match word.split_once('=') {
+        Some((option, value)) if option.starts_with('-') => value,
+        _ => word,
+    };
+    let mut word = word.trim_start_matches('!');
+    loop {
+        let trimmed = word
+            .strip_prefix("./")
+            .or_else(|| word.strip_prefix("*/"))
+            .or_else(|| word.strip_prefix("**/"))
+            .or_else(|| word.strip_suffix("/**"))
+            .or_else(|| word.strip_suffix("/*"))
+            .or_else(|| word.strip_suffix('/'));
+        match trimmed {
+            Some(shorter) => word = shorter,
+            None => break,
+        }
+    }
+    let named: Vec<&str> = word
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect();
+    !named.is_empty()
+        && parts.windows(named.len()).any(|run| {
+            run.iter()
+                .zip(&named)
+                .all(|(part, pattern)| glob_matches(pattern, part))
+        })
 }
 
 /// Whether `text` is `pattern`, where `*` stands for any run of characters and
@@ -593,11 +805,19 @@ fn note(search: &Search<'_>, root: &str, found: &[String]) -> Option<String> {
 /// goes into: they were not searched, so the zero says nothing of them.
 /// `searched` is the absolute folder (or file) the search ran on; `workspace`
 /// the session's roots, whose first is what a `path` is written relative to.
-/// `None` when there are none.
+/// The session's own checkout is never named. `None` when there are none.
 pub(crate) fn not_searched(searched: &Path, workspace: &[PathBuf]) -> Option<String> {
+    let session: Vec<PathBuf> = workspace
+        .iter()
+        .filter_map(|dir| dir.canonicalize().ok())
+        .collect();
     let found = nested_worktrees(searched);
     let spelling = ToolSpelling::new(workspace.first()?);
-    let names: Vec<String> = found.iter().map(|dir| spelling.of(dir)).collect();
+    let names: Vec<String> = found
+        .iter()
+        .filter(|dir| !session.iter().any(|own| own.starts_with(dir)))
+        .map(|dir| spelling.of(dir))
+        .collect();
     if names.is_empty() || !names.iter().all(|name| quotable(name)) {
         return None;
     }

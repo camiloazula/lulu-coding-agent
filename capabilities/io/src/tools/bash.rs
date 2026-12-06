@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use capabilities_core::CapabilityContext;
+use capabilities_core::{CapabilityContext, ShellLine};
 
 use crate::format::{clamp_chars_with_hint, MAX_EXCERPT_CHARS};
 use crate::response::{BashData, ToolResponse};
@@ -91,14 +91,20 @@ pub(crate) async fn run_bash(
             });
     }
     // Other checkouts of the repository the line went through: said each time
-    // it is so (`worktrees`). The look is a few file reads, off the runtime.
+    // it is so (`worktrees`). A line with none of the programs it reads is
+    // left alone; the look otherwise is a few file reads, off the runtime.
     if let (Some(data), Some(cwd)) = (response.data.as_mut(), started_in) {
-        let line = command.clone();
-        data.nested_worktrees =
-            tokio::task::spawn_blocking(move || worktrees::shell_note(&line, &cwd))
-                .await
-                .ok()
-                .flatten();
+        let line = ShellLine::parse(&command);
+        if worktrees::models(&line) {
+            let command = command.clone();
+            let workspace = inner.workspace.clone();
+            data.nested_worktrees = tokio::task::spawn_blocking(move || {
+                worktrees::shell_note(&line, &command, &cwd, &workspace)
+            })
+            .await
+            .ok()
+            .flatten();
+        }
     }
     response
 }

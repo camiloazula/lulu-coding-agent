@@ -136,6 +136,49 @@ async fn the_note_is_said_each_time_a_line_goes_through_the_checkouts() {
         .is_some_and(|note| note.contains("`text_search`")));
 }
 
+/// A later stage of the pipeline that takes the checkouts out again makes the
+/// count right, so there is nothing to say: a note there would be false.
+#[tokio::test]
+async fn a_pipeline_that_filters_the_checkouts_out_is_not_told_it_counted_them() {
+    let (dir, ctx) = repository_with_copies();
+    set_session_mode(&ctx, Mode::Bypass);
+    let filtered = r#"{"command":"find . -name '*.rs' | grep -v copies | wc -l"}"#;
+    let counted = r#"{"command":"find . -name '*.rs' | sort | wc -l"}"#;
+    let model = ScriptedModel::new(vec![
+        call_turn("b1", "bash", filtered),
+        call_turn("b2", "bash", counted),
+        text_turn("done"),
+    ]);
+    let requests = model.requests.clone();
+
+    runner(model, &dir)
+        .run(ctx, "how many Rust files are there?", &[])
+        .await
+        .expect("the run ends");
+
+    let results = bash_results(&requests.lock().unwrap());
+    assert_eq!(results.len(), 2, "{results:?}");
+    // The filtered count is this checkout's one file, and says nothing.
+    assert!(
+        results[0]["data"]["output"]
+            .as_str()
+            .is_some_and(|out| out.trim() == "1"),
+        "{}",
+        results[0]
+    );
+    assert!(
+        results[0]["data"].get("nested_worktrees").is_none(),
+        "{}",
+        results[0]
+    );
+    // One that only sorts the list still counted all four.
+    assert!(
+        results[1]["data"]["nested_worktrees"].is_string(),
+        "{}",
+        results[1]
+    );
+}
+
 /// An in-process search leaves a nested checkout out and, when that is why it
 /// found nothing, names it; a search rooted inside the checkout finds the copy.
 #[tokio::test]

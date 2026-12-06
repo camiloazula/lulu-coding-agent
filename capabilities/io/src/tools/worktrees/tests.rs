@@ -36,7 +36,12 @@ pub(crate) const THREE: [&str; 3] = [
 ];
 
 fn note_of(command: &str, cwd: &Path) -> Option<String> {
-    shell_note(command, cwd)
+    note_in(command, cwd, &[])
+}
+
+/// The note of a session whose folders are `workspace`.
+fn note_in(command: &str, cwd: &Path, workspace: &[PathBuf]) -> Option<String> {
+    shell_note(&ShellLine::parse(command), command, cwd, workspace)
 }
 
 #[test]
@@ -64,8 +69,8 @@ fn each_program_that_goes_into_folders_is_told_what_it_counted() {
         ("du -a", "`du`", "name the folders"),
         ("LANG=C find . -name x", "`find`", "-not -path"),
         ("cd . && find . -name x", "`find`", "-not -path"),
-        ("find -name x", "`find`", "-not -path"),
-        ("find . -L -name x", "`find`", "-not -path"),
+        ("find -L . -name x", "`find`", "-not -path"),
+        ("find -H . -name x", "`find`", "-not -path"),
         ("/usr/bin/find . -name x", "`find`", "-not -path"),
     ] {
         let note = note_of(command, &root).unwrap_or_else(|| panic!("no note for `{command}`"));
@@ -103,6 +108,9 @@ fn a_line_that_does_not_search_or_does_not_recurse_gets_no_note() {
         "find $HOME -name x",
         "find ~ -name x",
         "find *.rs",
+        // A line that errors on one platform says nothing.
+        "find -name x",
+        "find . -L -name x",
         "",
     ] {
         assert_eq!(note_of(command, &root), None, "{command}");
@@ -137,6 +145,40 @@ fn a_line_that_leaves_the_folders_out_gets_no_note() {
         "ls -lR",
         "du -sh --exclude=worktrees .",
         "du -sh --exclude=.claude .",
+        // A later command of the pipeline that takes the checkouts out again.
+        "find . -name '*.rs' | grep -v .claude/worktrees | wc -l",
+        "find . -name '*.rs' | grep -v '/copies/' | wc -l",
+        "find . -name '*.rs' | grep -v '\\.claude' | wc -l",
+        "find . -name '*.rs' | grep -v \\.claude | wc -l",
+        "grep -rn main . | grep -v copies",
+        "grep -rn main . | grep -v worktrees | head -5",
+        "find . -name '*.rs' | sed '/worktrees/d' | wc -l",
+        "find . -name '*.rs' | xargs wc -l",
+        "find . -name '*.rs' > files.txt; grep -v worktrees files.txt",
+        "find . -name '*.rs' | head -20",
+        // A brace list that holds a folder of the checkouts.
+        "grep -rn main . --exclude-dir={.git,.claude}",
+        "grep -rn main . --exclude-dir={target,worktrees}",
+        "grep -rn main --exclude-dir={a,{b,.claude}} .",
+        "tree -I {target,worktrees}",
+        "find . -name '*.rs' -not -path './{src,.claude}/*'",
+        // A test on the path this module does not model.
+        "find . -name '*.rs' -not -regex '.*/worktrees/.*'",
+        "find . -name '*.rs' -not -ipath '*/WORKTREES/*'",
+        "find . -iregex '.*\\.rs' -not -iregex '.*/worktrees/.*'",
+        "find . -ipath '*/src/*' -name '*.rs'",
+        "find . -iwholename './src/*' -name '*.rs'",
+        "find . -iname .CLAUDE -prune -o -name '*.rs' -print",
+        "find . -path './src/*' -name '*.rs'",
+        "find . -name '*.rs' -wholename './src/*'",
+        "find . -path './src/*' -o -path './tests/*'",
+        // BSD shapes: a numeric `-depth`, and `ls -d`.
+        "find . -depth 1 -name '*.rs'",
+        "find . -depth -2 -name '*.rs'",
+        "ls -Rd .",
+        "ls -R --directory",
+        "du -sh -I worktrees .",
+        "du -sh -Iworktrees .",
     ] {
         assert_eq!(note_of(command, &root), None, "{command}");
     }
@@ -151,6 +193,22 @@ fn a_line_that_leaves_the_folders_out_gets_no_note() {
     // A depth that gets there still counts.
     assert!(note_of("find . -maxdepth 4 -name '*.rs'", &root).is_some());
     assert!(note_of("tree -a -L 4", &root).is_some());
+    // A `-path` that is a `-prune`'s test, or is negated, still reads; so does
+    // a depth, a name and a command after the search that only counts.
+    for command in [
+        "find . -path './src' -prune -o -name '*.rs' -print",
+        "find . ! -path './src/*' -name '*.rs'",
+        "find . -name '*.rs' | sort | uniq -c",
+        "find . -name '*.rs' | cat -n | wc -l",
+        "find . -name '*.rs' -depth",
+        "find . -iname '*.RS'",
+        "find . -type f -newer main.rs -print | wc -l",
+        "grep -rn main . | wc -l",
+        "grep -rn main . --exclude-dir={target,src}",
+        "du -sh -I src .",
+    ] {
+        assert!(note_of(command, &root).is_some(), "{command}");
+    }
     // And so does `ls -R` where a hidden folder is not hidden by the root.
     assert!(note_of("ls -R .claude", &root).is_some());
 }
@@ -216,6 +274,71 @@ fn a_line_that_moves_the_shell_or_is_not_read_whole_gets_no_note() {
     let note = note_of("cd src && find .. -name x", &root);
     assert!(note.is_some_and(|note| note.contains("`..` holds 3")));
     assert!(note_of("cd src; find .. -name x", &root).is_some());
+}
+
+#[test]
+fn the_sessions_own_checkout_is_never_named() {
+    let dir = tempfile::tempdir().unwrap();
+    // A session in `.lulu/worktrees/s`, as lulu makes one, beside another tool's.
+    let root = checkout(dir.path(), &[".lulu/worktrees/s", ".claude/worktrees/a"]);
+    let own = root.join(".lulu/worktrees/s");
+    let session = [own.clone()];
+
+    // From the session's folder, a `cd` up to the main checkout lists what is
+    // there but not the folder the session is in.
+    let note = note_in("cd ../../.. && find . -name '*.rs' | wc -l", &own, &session).unwrap();
+    assert!(
+        note.contains("`.` holds 1 other checkout of this"),
+        "{note}"
+    );
+    assert!(note.contains("`.claude/worktrees/a`"), "{note}");
+    assert!(!note.contains(".lulu"), "{note}");
+    // A root that is the main checkout itself, and from it a plain walk.
+    let note = note_in(&format!("grep -rn main {}", root.display()), &own, &session).unwrap();
+    assert!(!note.contains(".lulu"), "{note}");
+    // Nothing else below: nothing to say.
+    let alone = tempfile::tempdir().unwrap();
+    let root = checkout(alone.path(), &[".lulu/worktrees/s"]);
+    let own = root.join(".lulu/worktrees/s");
+    assert_eq!(
+        note_in(
+            "cd ../../.. && find . -name x",
+            &own,
+            std::slice::from_ref(&own)
+        ),
+        None
+    );
+    // The same line from a session that is not in it is told.
+    assert!(note_in("find . -name x", &root, std::slice::from_ref(&root)).is_some());
+
+    // The zero-result hint drops it the same way.
+    let dir = tempfile::tempdir().unwrap();
+    let root = checkout(dir.path(), &[".lulu/worktrees/s", ".claude/worktrees/a"]);
+    let own = root.join(".lulu/worktrees/s");
+    let said = not_searched(&root, std::slice::from_ref(&own)).unwrap();
+    assert!(said.starts_with("1 other checkout of this"), "{said}");
+    assert!(!said.contains(".lulu"), "{said}");
+    let alone = tempfile::tempdir().unwrap();
+    let root = checkout(alone.path(), &[".lulu/worktrees/s"]);
+    assert_eq!(not_searched(&root, &[root.join(".lulu/worktrees/s")]), None);
+}
+
+#[test]
+fn a_line_is_read_for_a_bounded_number_of_roots() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = checkout(dir.path(), &["copies/one"]);
+    // Sixteen roots that hold nothing are read; the checkout is in the next.
+    let nothing: Vec<String> = (0..MAX_ROOTS).map(|i| format!("empty{i}")).collect();
+    for name in &nothing {
+        std::fs::create_dir_all(root.join(name)).unwrap();
+    }
+    let line = format!("find {} copies -name x", nothing.join(" "));
+    assert_eq!(note_of(&line, &root), None, "{line}");
+    let line = format!(
+        "find {} -name x",
+        nothing[..MAX_ROOTS - 1].join(" ") + " copies"
+    );
+    assert!(note_of(&line, &root).is_some(), "{line}");
 }
 
 #[test]

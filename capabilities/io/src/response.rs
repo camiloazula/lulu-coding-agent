@@ -21,10 +21,10 @@ pub(crate) struct BashData {
         description = "Present only when the command went through other checkouts of this \
                        repository (git worktrees) below the folder it searched or listed: a \
                        `find`, `grep -r`, `ls -R`, `tree` or `du` over a folder that holds \
-                       them, which no `text_search` or `read` goes into. Their copies of the \
-                       files are in `output`, so a count or a list made from it is too large: \
-                       the field names them and how to leave them out. It is said each time, \
-                       and not when the command already leaves them out."
+                       them, which no search goes into unless its `path` names one. Their \
+                       copies of the files are in `output`, so a count or a list made from \
+                       it is too large: the field names them and how to leave them out. It \
+                       is said each time, and not when the command already leaves them out."
     )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nested_worktrees: Option<String>,
