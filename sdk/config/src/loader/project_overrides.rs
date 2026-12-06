@@ -371,6 +371,7 @@ fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
     keys.extend(ignored_slot_keys(doc));
     keys.extend(ignored_tool_keys(doc, global));
     keys.extend(ignored_logger_keys(doc));
+    keys.extend(ignored_agent_keys(doc));
     keys.extend(ignored_provider_keys(doc));
     keys
 }
@@ -467,6 +468,20 @@ fn ignored_logger_keys(doc: &serde_yaml::Value) -> Vec<String> {
         .filter(|(_, value)| !value.is_null())
         .filter_map(|(key, _)| key.as_str())
         .map(|key| format!("logger.{key}"))
+        .collect();
+    set.into_iter().collect()
+}
+
+/// The agent settings `doc` (a project file) sets, as `agent.<key>`, by key:
+/// what a turn may cost is the user's.
+fn ignored_agent_keys(doc: &serde_yaml::Value) -> Vec<String> {
+    let agent = doc.get("agent").and_then(serde_yaml::Value::as_mapping);
+    let set: BTreeSet<String> = agent
+        .into_iter()
+        .flatten()
+        .filter(|(_, value)| !value.is_null())
+        .filter_map(|(key, _)| key.as_str())
+        .map(|key| format!("agent.{key}"))
         .collect();
     set.into_iter().collect()
 }

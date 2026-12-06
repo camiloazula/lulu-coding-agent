@@ -28,6 +28,12 @@ where
         &self.system_prompt
     }
 
+    /// How many steps one turn may take before it is asked to report
+    /// ([`RunnerBuilder::max_iterations`]).
+    pub fn max_iterations(&self) -> u32 {
+        self.max_iterations
+    }
+
     /// The reasoning-effort setting requests carry, when one was given
     /// ([`RunnerBuilder::effort`]).
     pub fn effort(&self) -> Option<&capabilities_core::LiveSetting> {
