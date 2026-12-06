@@ -1,0 +1,94 @@
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507823,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507823,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"role":"assistant"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507823,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":"\nThe"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507824,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":" user wants me to create a short markdown table"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507824,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":" with two rows describing a parser. Let me break"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507824,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":" down the requirements:\n\n1. First row"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507824,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":": Quote `"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507824,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":"` inside"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507824,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":" backticks AND also the text `"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507824,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":"` (which appears to be an XML"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507824,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":"/Markdown artifact from a tool call).\n\n"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507824,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":"2. Second row: Describe brace matching."}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507825,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":"\n\n3. Then write one more paragraph after"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507825,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":" the table.\n\nLet me construct this carefully"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507825,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":". The text `` is"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507825,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":" literally what the user wants quoted - it"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507825,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":"'s the closing tag of an XML element"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507825,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":" that's often left behind in tool call"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507825,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":" artifacts. I'll quote it as requested"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507825,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"reasoning_content":".\n"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507825,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":"\n\n## Parser Description\n\n"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507826,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":"| Feature | Description |\n|---------"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507826,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":"|-------------|\n| Function Call Syntax"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507826,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":" | The parser recognizes the exact pattern `` `"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507826,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_de56834e","type":"function","function":{"name":"NAME","arguments":"{\"KEY\": \"VALUE\"}"}}]}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507826,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":"` `` as"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507826,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":" well as the XML artifact `` `"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507826,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":"` `` (a residual"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507826,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":" closing tag from tool invocations). |"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507827,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":"\n| Brace Matching | The parser tracks"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507827,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":" opening `{` and closing `}` characters"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507827,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":", ensuring every brace has a corresponding partner"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507827,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":" and reporting errors when braces are unbalanced"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507827,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":". |\n\nThe parser processes input by"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507827,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":" first scanning for recognizable syntactic constructs, whether"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507827,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":" they appear as well-formed XML-like function"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507827,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":" calls or as malformed tool artifacts. Once"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507828,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":" the structural elements are identified, it verifies"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507828,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":" that nested brace pairs are properly matched,"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507828,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":" rejecting any input where the count of opening braces"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507828,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":" does not equal the count of closing braces at"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507828,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":" any point in the traversal. This dual approach"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507828,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":" allows the parser to handle both legitimate markup and"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507828,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":" the messy residuals that often appear in real-world"}}]}
+
+data: {"id":"chatcmpl-05cda83e","object":"chat.completion.chunk","created":1796507828,"model":"Qwen3.8-35B-A3B-Distill-mlx-4Bit","choices":[{"index":0,"delta":{"content":" tool usage."}}]}
+
+data: {"error": {"message": "Model output contains an unrecoverable tool call. Previously delivered tool calls must not be executed again on retry.", "type": "server_error", "param": null, "code": "invalid_tool_call"}}
+
+data: [DONE]
+

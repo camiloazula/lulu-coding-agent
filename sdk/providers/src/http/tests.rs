@@ -137,11 +137,11 @@ fn sse_error_event_classifies_provider_errors() {
                 code: named,
                 ..
             } => {
-                assert_eq!(kind, StreamErrorKind::Truncated, "{code}");
+                assert_eq!(kind, StreamErrorKind::BrokenCall, "{code}");
                 assert!(retryable, "{code}");
                 assert_eq!(named.as_deref(), Some(code), "the server's own code");
             }
-            other => panic!("{code}: expected a truncated Stream error, got {other:?}"),
+            other => panic!("{code}: expected a broken-call Stream error, got {other:?}"),
         }
     }
 }

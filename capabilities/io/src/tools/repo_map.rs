@@ -1037,4 +1037,28 @@ mod tests {
             "no prose note; out={out}"
         );
     }
+
+    /// An app session's worktree sits at `<repo>/.lulu/worktrees/<name>`,
+    /// under the `.lulu/.gitignore` of `*` lulu writes: the map still sees the
+    /// worktree's files, whether it is the workspace or a folder in it.
+    #[test]
+    fn a_worktree_under_the_lulu_folder_is_mapped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lulu = tmp.path().join(".lulu");
+        std::fs::create_dir_all(&lulu).unwrap();
+        std::fs::write(lulu.join(".gitignore"), "*\n").unwrap();
+        let worktree = lulu.join("worktrees/x");
+        std::fs::create_dir_all(worktree.join("src")).unwrap();
+        std::fs::write(worktree.join(".git"), "gitdir: /nonexistent/worktrees/x\n").unwrap();
+        std::fs::write(worktree.join("src/a.rs"), "pub fn one() {}\n").unwrap();
+        let workspace = vec![worktree];
+
+        for path in [None, Some("src")] {
+            let data = run_repo_map(&workspace, path, None, None)
+                .data
+                .expect("data");
+            assert!(data.map.contains("a.rs"), "{path:?}: {}", data.map);
+            assert_eq!(data.symbol_count, 1, "{path:?}");
+        }
+    }
 }

@@ -47,6 +47,11 @@ impl Advertised {
         Self::of_request(&advertised, all)
     }
 
+    /// Whether the request offered a tool called `name`.
+    pub(super) fn offers(&self, name: &str) -> bool {
+        self.names.iter().any(|offered| offered == name)
+    }
+
     /// The names, comma separated.
     pub(super) fn list(&self) -> String {
         self.names.join(", ")
@@ -139,6 +144,10 @@ pub(super) struct RunState {
     pub(super) recovering: bool,
     pub(super) recovered_calls: u32,
     pub(super) valid_tool_names: HashSet<String>,
+    /// The reply being judged is a stream whose delivered calls were put back
+    /// into its text (`quoted_call`): tags in it are quotes the server took
+    /// for a call, not an attempt at one.
+    pub(super) call_text_restored: bool,
     pub(super) budgets: RetryBudgets,
     pub(super) gathering: Gathering,
     /// Consecutive iterations in which every tool call was refused by the
@@ -181,6 +190,7 @@ impl RunState {
             recovering: false,
             recovered_calls: 0,
             valid_tool_names,
+            call_text_restored: false,
             budgets: RetryBudgets::new(if use_structured {
                 max_repair_attempts
             } else {

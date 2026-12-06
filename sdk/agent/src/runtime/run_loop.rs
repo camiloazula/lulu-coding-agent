@@ -20,12 +20,14 @@ use super::{
     AgentError, RunEvent, Runner, RECOVERED_CALL_LIMIT, RUN_LOOP_NAME, TRUNCATED_RESEND_LIMIT,
 };
 
-/// Whether a stream ended because it broke in the middle of a tool call.
+/// Whether a stream ended because it broke in the middle of a tool call: it
+/// stopped before the call's arguments were whole, or the server said the
+/// call did not parse.
 fn is_truncated(result: &Result<(), AgentError>) -> bool {
     matches!(
         result,
         Err(AgentError::Model(model::ModelError::Stream {
-            kind: model::StreamErrorKind::Truncated,
+            kind: model::StreamErrorKind::Truncated | model::StreamErrorKind::BrokenCall,
             ..
         }))
     )
@@ -225,6 +227,7 @@ where
                 mut tc_starts,
                 mut tc_args,
                 mut tc_order,
+                tc_text_at: _tc_text_at,
                 saw_done: _saw_done,
                 last_stream_usage: _last_stream_usage,
                 usage_reported: _usage_reported,
@@ -430,7 +433,13 @@ where
             // stream state so `build_assistant_message` records a proper ToolCall
             // part (kept paired with its result) and the normal dispatch path
             // runs. Bounded by RECOVERED_CALL_LIMIT.
-            if tc_order.is_empty() && state.recovered_calls < RECOVERED_CALL_LIMIT {
+            // Not for text with a quoted call put back in it (`quoted_call`):
+            // the server took that for a call and it was not one, so it is
+            // not recovered into one either.
+            if tc_order.is_empty()
+                && !state.call_text_restored
+                && state.recovered_calls < RECOVERED_CALL_LIMIT
+            {
                 if let Some((name, args)) = recover_tool_call(&text_buf, &state.valid_tool_names) {
                     state.recovered_calls += 1;
                     let id = format!("recovered-{}", state.recovered_calls);
