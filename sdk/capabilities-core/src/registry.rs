@@ -17,30 +17,21 @@ type CapabilityFactory = Box<dyn Fn(&Config) -> Arc<dyn Capability> + Send + Syn
 
 pub struct Registry {
     factories: RwLock<Vec<CapabilityFactory>>,
-    /// The slot findings this registry has already said in the log. Its
-    /// statuses are worked out again for every session built and every list
-    /// shown, and one finding is one line, not one per call.
-    reported: Mutex<HashSet<SlotFinding>>,
 }
+
+/// The slot findings this process has already said in the log. Statuses are
+/// worked out again for every session built and every list shown, and a
+/// client builds a registry for each agent it starts (the app, for each
+/// project it opens), so a per-registry memory said a stale config pick once
+/// for each of them (twice at one start-up). A finding is a fact about the
+/// config, so it is one line a process, whichever registry finds it.
+static REPORTED: Mutex<Option<HashSet<SlotFinding>>> = Mutex::new(None);
 
 impl Registry {
     #[must_use]
     pub fn new() -> Self {
         Self {
             factories: RwLock::new(Vec::new()),
-            reported: Mutex::new(HashSet::new()),
-        }
-    }
-
-    /// Say each of `findings` in the log, unless this registry has said it.
-    fn say(&self, findings: Vec<SlotFinding>) {
-        let mut reported = self.reported.lock().unwrap_or_else(PoisonError::into_inner);
-        for finding in findings {
-            if reported.contains(&finding) {
-                continue;
-            }
-            finding.log();
-            reported.insert(finding);
         }
     }
 
@@ -62,6 +53,19 @@ impl Registry {
             .iter()
             .map(|factory| factory(cfg))
             .collect()
+    }
+}
+
+/// Say each of `findings` in the log, unless this process has said it.
+fn say(findings: Vec<SlotFinding>) {
+    let mut reported = REPORTED.lock().unwrap_or_else(PoisonError::into_inner);
+    let reported = reported.get_or_insert_with(HashSet::new);
+    for finding in findings {
+        if reported.contains(&finding) {
+            continue;
+        }
+        finding.log();
+        reported.insert(finding);
     }
 }
 
@@ -162,7 +166,7 @@ pub fn discover_external(cfg: &Config, registry: &Registry) -> Vec<Arc<dyn Capab
 pub fn capability_statuses(cfg: &Config, registry: &Registry) -> Vec<CapabilityStatus> {
     let caps = instantiate_all(cfg, registry);
     let (statuses, findings) = resolve(cfg, &caps);
-    registry.say(findings);
+    say(findings);
     statuses
 }
 

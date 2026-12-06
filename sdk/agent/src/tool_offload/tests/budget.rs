@@ -1,4 +1,5 @@
 use super::*;
+use std::fmt::Write as _;
 use tempfile::TempDir;
 
 #[test]
@@ -165,7 +166,10 @@ async fn threshold_counts_characters_not_bytes() {
 /// A pretty envelope of a command whose output is `lines` lines long, as a
 /// tool hands it to `spill_body`.
 fn bash_envelope(code: &str, lines: usize) -> String {
-    let output: String = (0..lines).map(|n| format!("line number {n}\n")).collect();
+    let output: String = (0..lines).fold(String::new(), |mut out, n| {
+        let _ = writeln!(out, "line number {n}");
+        out
+    });
     serde_json::to_string_pretty(&serde_json::json!({
         "code": code,
         "summary": "ran it",

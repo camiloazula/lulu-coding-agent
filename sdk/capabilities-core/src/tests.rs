@@ -596,15 +596,16 @@ mod slot_warnings {
             "{line}"
         );
 
-        // Another registry is another client's: it says it for itself, since
-        // a pick is judged against the capabilities of the registry at hand.
+        // A client builds a registry for each agent it starts (the app, for
+        // each project it opens): the same stale pick found through another
+        // is the same line, and the log says it once for the process.
         capability_statuses(&cfg, &Registry::new());
-        assert_eq!(warnings_naming("stale-slot-test").len(), 2);
+        assert_eq!(warnings_naming("stale-slot-test").len(), 1);
     }
 
-    /// The other three slot findings are said once per registry too.
+    /// The other three slot findings are said once per process too.
     #[test]
-    fn the_other_slot_warnings_are_said_once_per_registry() {
+    fn the_other_slot_warnings_are_said_once_per_process() {
         struct Candidate(&'static str);
         impl Capability for Candidate {
             fn name(&self) -> &'static str {
