@@ -665,23 +665,24 @@ refinement, and none lets a repository or a stale process send a key anywhere.
 
 ## Left by the bash timeout ticket (#397)
 
-*From:* #397 (tool metadata, ticket 6). The timeout message gives the background
-advice with `&` and a file that `read` reads, because `bash` has no job tool and
-no streaming output. Both are wanted only if a model still gets stuck on a slow
-command once the larger `timeout` and the advice are in front of it.
+*From:* #397 (tool metadata, ticket 6). The timeout message gave the background
+advice with `&` and a file that `read` reads, because `bash` had no job tool and
+no streaming output.
 
-- **Background jobs as a `bash` feature.** A command that keeps running after
-  its call returns, and a way to poll its status and output and to stop it,
-  both as tool results. Today the shell can only be left to run with `&` and a
-  file. *Where:* `capabilities/io/src/tools/bash.rs`, `state.rs` (`Inner::bash`
-  waits for the child). *Done when:* a job starts, reports its state and its
-  output so far, and is stopped by a call, with a test for each, and the
-  timeout message names the job tool instead of `&`.
-- **An idle-output timeout.** `bash` reads its output only at the end, so it
-  cannot tell a stuck command from a slow one; a command that prints nothing for
-  a long time is killed only when its whole timeout passes. *Where:* the same
-  wait in `Inner::bash`. *Done when:* output is streamed as it arrives, and a
-  command silent for a set time is killed with the output it printed so far.
+- **Background jobs as a `bash` feature.** Done by #877: a command still
+  running after its foreground budget, or started with `background: true`,
+  carries on as the session's one job; `wait` and `stop` are tools; the
+  `timeout` argument and the advice with `&` are gone, and a command killed at
+  the hard limit keeps its partial output
+  ([tool-metadata.md](design/tool-metadata.md#jobs-a-bash-command-that-outlives-its-call)).
+  What is left of it: more than one job at a time (a second stays in the
+  foreground, naming the running one), and a job that ended while no turn ran
+  (the next turn is told, but a frontend shows nothing between turns).
+- **An idle-output timeout.** A command that prints nothing for a long time is
+  not told from one that is slow: it is a job after the foreground budget
+  either way, and the model polls it with `wait`. *Where:* the same wait in
+  `Inner::bash_with`. *Done when:* a job silent for a set time says so in the
+  result of `wait`.
 
 ## Left by the SGLang live check (#224)
 

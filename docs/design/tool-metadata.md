@@ -785,67 +785,107 @@ call returns `code: error` whose summary is `denied: the sandbox could not be
 applied` and whose error names the reason and that turning the sandbox off is
 the user's choice ([sandbox.md](sandbox.md)). It has no `data`: nothing ran.
 
-## A timed-out `bash` call
+## Jobs: a `bash` command that outlives its call
 
-A call the timeout kills returns `code: error`, and its output is gone. Its
-error names the seconds it ran, says the output was discarded, and gives the
-remedy: below the maximum (600 s), a larger `timeout`; at the maximum, run the
-command in the background with its output in a file and `read` that file.
-Only `read` is promised for that file, because `bash` has no job tool (see
-`docs/backlog.md`).
+A command is not killed because it is slow. A `bash` call that is still running
+after its foreground budget, or that the model started with `background: true`,
+carries on as the session's job; the call returns what the command has written
+and says so, and the model reads the rest with `wait`. This replaces the old
+`timeout` argument, the kill that threw the output away, and the guard that
+redirected a retry through `| tail`: a slow `cargo test | tail -n 20` loses
+nothing now, since it is not killed, and `tail` prints at the end, when `wait`
+returns it.
 
-The redirect is a guard in the io capability (`capabilities/io/src/tools/bash_guard.rs`),
-not in the agent's run loop:
+`bash`'s arguments are `command` and `background` (optional boolean). `timeout`
+is gone from the model's schema; `Shell::run`'s `timeout_secs` stays for the
+user's own `!` shell and the app's commit, which are synchronous and killed at
+their limit, never a job.
 
-- The run loop sees argument text and result text. Knowing that a `bash`
-  call's `timeout` is its budget, and that `| tail` is a filter, is `bash`'s
-  own knowledge, and `sdk/agent` must not depend on the io capability.
-- io already keeps `bash`'s working directory in the session's
-  `SessionState`, so the guard's slot sits there too (no process static).
-- The slot holds the last `bash` call, and only if that call was killed. It
-  is per session: a second session's `bash` calls never see the first's slot.
+| Tool | Arguments | What it does |
+| --- | --- | --- |
+| `bash` | `command`, `background` | Runs the line. Still running after 60 s (`bash_foreground_secs`), or after a 2 s grace with `background: true`: returns `still running as job N after Ns`, the output so far, and a note saying `wait` and `stop`. A command that ends before then returns as it always did, with `exit`. |
+| `wait` | none | Blocks for up to the foreground budget. Returns the job's final output and exit code when it ends (summary `job N ended after Ns, exit=C`), or, at the cap, only the output written since the model last saw some, with `still running` and a note; the job is not stopped. With no job: `error`, `no job is running`. |
+| `stop` | none | Kills the job and everything it started (the whole process group), and returns the output it wrote (summary `stopped job N after Ns`). With no job: `error`. |
 
-A call is refused only when all three hold: its command, with `2>&1` and
-trailing pipe stages dropped, equals the killed command's; its effective
-`timeout` is not larger than the killed one's; and the killed timeout is below
-the maximum. The refusal is `code: error` and names the timeout to pass. At the
-maximum nothing is refused, because no larger timeout exists. A command that
-finished in time is never refused.
+`wait` and `stop` are always advertised (a job is the model's to end, so there
+is no state in which it must not be able to), have no arguments (`NoArgs`, a
+`{}` schema) and are `read_only` and canonical: they are never gated by the
+permission capability (they act on a job a command the model was already
+allowed to run has started) and a call is always run by `ToolIdentity::Wait` /
+`Stop`. The `bash` result has `exit` only when the command ended, and
+`data.job` (the job's number) when the call is about a job (started, adopted,
+re-issued); `exit` is absent from a result that says `still running`.
 
-The filter rule is deliberately broad. Any trailing pipe stage with no `;`,
-`&`, `|` or newline in it is a filter, not only the usual `tail`, `head`,
-`grep`. So `make | tee build.log` and `producer | xargs rm` count as the same
-command as `make` and `producer`: a retry through them at the same timeout is
-refused, the same as a retry through `| tail`. A stage holding a separator
-(`make | grep x && make test`) is part of the command and is not dropped.
+**The limits.** The foreground budget is the setting `bash_foreground_secs`
+(default 60, 1 to 600; one row beside the sandbox settings in the capability's
+page and `config.yaml`, read at `configure`), taken by every session's next
+command. The grace of `background: true` is 2 s: a command that fails to start
+or ends at once comes back whole, and anything slower is the job. `wait` blocks
+for the same budget as the foreground has. A command that cannot become a job
+(one runs already, or it is the user's `!` shell) is killed at the hard limit,
+600 s, and the call returns `code: error`, `killed at the Ns limit`, **with the
+output it wrote before the kill** in `data`; the error says what to do (run it
+with `background` true, then `wait`; or, when a job runs, `wait` for that job or
+`stop` it first, and names it).
 
-How the slot changes:
+**One job at a time.** The board (`capabilities_core::jobs::JobBoard`, kept in
+the session's `SessionState`, so one session's job is not another's and it
+survives a rebuild of the agent) holds one running job and the last eight that
+ended. A command that would be a second job stays in the foreground, runs on to
+the hard limit and returns a note naming the running job, `wait` and `stop`.
 
-- **A completed call clears it.** Any `bash` call that ran to its end clears
-  the slot, whatever its exit code: a non-zero exit is a completed call.
-- **A timeout replaces it.** The killed call becomes the slot's command and
-  timeout, whatever was there before.
-- **A refused call changes nothing.** It did not run, so the slot keeps the
-  command it refused, and the same retry is refused again until a larger
-  `timeout` runs or a call completes.
-- **A shell error neither records nor clears it.** A `bash` call whose shell
-  cannot be spawned or waited on fails with `shell error`. That is neither a
-  timeout nor a completion, so the slot stays as it was.
-- **A non-bash call changes nothing.** Reads, searches, edits and writes do not
-  touch the slot. An edit between two identical runs does not lift the refusal:
-  after `bash` timed out at 30 s, an `edit`, then the same command at 30 s
-  through a pipe is still refused. The model's way past it is a larger
-  `timeout`, which always runs, so it is never left without a way to run the
-  command.
+**The same command again is the job.** A `bash` call whose command, as
+`bash_guard::is_the_jobs` compares it (`2>&1` and trailing filter stages like
+`| tail -n 20` taken off, as the old retry guard compared), is the running
+job's returns that job's status (as `wait` would, without blocking) and starts
+nothing: a model that re-sends the build it started never runs it twice.
 
-Pinned by `bash_guard`'s unit tests (comparison, the filter rule, timeout
-comparison, state), by `tools/bash.rs` (the message at and below the maximum; a
-background command outlives its call; through `run_bash`: a completed command
-clears the slot, a later timeout replaces it, and the slot is per session), and
-by `runtime/tests/bad_model.rs` (redirected at the same timeout, run at a larger
-one, not refused at the maximum, never refused when it finishes, run again after
-a completed command between two timeouts, still redirected after a write between
-two timeouts).
+**A process left behind is the job.** `cmd > log 2>&1 &` ends its shell at once
+and leaves the command running in the shell's process group. When the shell has
+exited and the group is still alive (`process::group_alive`, which does not
+count a zombie), and no job runs, the group is registered as the job
+(`JobOrigin::Adopted`) and the call returns with its own exit code and a note
+saying it is job N; its output stays what the group writes into the pipes while
+they are open. With a job already running, or when the pipes are closed (it
+redirected everything), the result says a process was left that nothing tracks.
+
+**Where a job's effects go.**
+
+- The shell's working directory is moved only by a command that ends in its
+  call. A job that ends later does not move `bash_cwd` (`finish_output`'s
+  `moves_cwd`), whatever it `cd`'d to.
+- The sandbox and the permission decision are taken when the command starts,
+  and the job keeps them for its life; what the sandbox allows is said in the
+  result of the `wait` that sees it end.
+- There is no cap on a job's lifetime: a dev server may run for the session.
+  What ends a job is `stop`, the command itself, or the session.
+- Teardown always kills: a session boundary (`NewSession`, `ResetSession`,
+  loading another session), the agent's shutdown and `Drop` of the last handle
+  to the run kill the job's whole process group (`SIGKILL` after a bounded
+  grace), so no server outlives lulu. A rebuild of the agent for a model or a
+  config switch keeps the session's state, and so its job. A cancelled call
+  kills the whole process group of a command that is not yet a job, as it did.
+
+**The model is told, not polled.** The run loop adds what the model must hear
+and a tool call cannot carry: a job that ended unnoticed, an answer given while
+one runs, the poll of its log ([weak-model guards](weak-model-guards.md#polling-a-job)).
+`AgentOp::OneShot` marks a session whose process ends with its prompt (`lulu
+-1`): a job still running when the turn ends is stopped with a notice.
+
+**The descriptions** are short and local: `bash` says "A command still running
+after 60 s carries on as a background job: then `wait` for it.", and the
+`background` argument says what it starts and to `wait`; `wait` and `stop` say
+what they return. None advises `&`, `nohup` or a log file to `read`: the job is
+the tool for that, and a command that backgrounds itself is adopted anyway.
+
+Pinned by `capabilities/io/src/tools/jobs/tests.rs` (a fast command with
+`background`, a server that never ends and `stop`, `wait` at its cap and at the
+end, cancel kills the group, a session's teardown, the working directory left
+alone by a late job, a second job refused, the same command again, an adopted
+`&`), `sdk/capabilities-core/src/jobs.rs` (the run, the board), `bash.rs`'s
+tests (the hard limit keeps the partial output), the golden schema
+`tests/golden/io.json` and `golden_schemas.rs` (`background` and no `timeout`),
+and the run-loop side by `runtime/tests/bad_model/jobs.rs`.
 
 ## What `bash` reports while it runs
 
