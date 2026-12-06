@@ -170,8 +170,9 @@ pub(super) struct RunState {
     /// is being asked for a report with its tools withdrawn
     /// ([`super::final_report`]).
     pub(super) reporting: Option<super::final_report::ReportFor>,
-    /// Requests spent on that report: bounded, so a report that keeps failing
-    /// ends the turn in the error it replaced.
+    /// Requests spent on that report: bounded, so a model that keeps calling
+    /// tools instead of reporting ends the turn on the summary the run writes
+    /// from the calls it made (`final_report::fallback_report`).
     pub(super) report_requests: u32,
 }
 

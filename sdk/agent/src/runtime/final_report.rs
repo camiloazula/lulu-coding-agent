@@ -71,18 +71,29 @@ impl ReportFor {
     }
 }
 
-/// What a call made after the step limit is answered: it did not run.
-const HELD_RESULT: &str = "step limit reached, report now: this call was not run. Reply with \
-     what you found and did so far, and what is left.";
+/// What a call made after the report was asked for is answered: it did not
+/// run. The first words say why the turn is out of calls, so they are true of
+/// a turn that ended on the step limit and of one that ended on refused
+/// repeats.
+fn held_result(why: ReportFor) -> String {
+    let cause = match why {
+        ReportFor::IterationCap { .. } => "step limit reached",
+        ReportFor::RepeatLoop { .. } => "your calls kept being refused as repeats",
+    };
+    format!(
+        "{cause}, report now: this call was not run. Reply with what you found and did so far, \
+         and what is left."
+    )
+}
 
 /// The results of the calls a model made after it was asked for its report:
 /// each held, none run.
-pub(super) fn held_results(calls: &[String]) -> Message {
+pub(super) fn held_results(calls: &[String], why: ReportFor) -> Message {
     let parts = calls
         .iter()
         .map(|id| Part::ToolResult {
             call_id: id.clone(),
-            content: super::tool_dispatch::error_result(HELD_RESULT.to_string()).into(),
+            content: super::tool_dispatch::error_result(held_result(why)).into(),
         })
         .collect();
     Message::new(Role::User, parts)
@@ -199,7 +210,10 @@ mod tests {
     /// call and runs nothing.
     #[test]
     fn a_held_call_is_answered_not_run() {
-        let message = held_results(&["a".to_string(), "b".to_string()]);
+        let message = held_results(
+            &["a".to_string(), "b".to_string()],
+            ReportFor::IterationCap { max: 3 },
+        );
         let bodies: Vec<String> = message
             .parts
             .iter()
@@ -215,6 +229,14 @@ mod tests {
             bodies[0]
         );
         assert!(bodies[0].contains("was not run"));
+        // The words fit a turn that ran out of refused repeats, not of steps.
+        let repeat = held_results(&["a".to_string()], ReportFor::RepeatLoop { streak: 3 });
+        let Part::ToolResult { content, .. } = &repeat.parts[0] else {
+            panic!("a result");
+        };
+        let body = content.to_string();
+        assert!(!body.contains("step limit"), "{body}");
+        assert!(body.contains("refused as repeats"), "{body}");
     }
 
     /// The summary the run writes lists the calls in the order they ran, and

@@ -1220,15 +1220,27 @@ everything found. Now (`runtime/final_report.rs`):
    model is told its steps are used up (or its calls were refused) and asked
    to say what it found and did, what passed or failed, and what is left.
 3. A tool call the model sends anyway is held: it is not run and is answered
-   `step limit reached, report now: this call was not run. ...`.
-4. A model that gives no report within `REPORT_REQUEST_LIMIT` (2) requests
-   gets one written for it from the work ledger (`CallMemory::done`: what ran,
-   what passed or failed), ending "Send a message to go on from here."
+   `step limit reached, report now: this call was not run. ...` (for a turn that
+   ended on refused repeats, `your calls kept being refused as repeats, report
+   now: ...`).
+4. A model that gives no report gets one written for it from the work ledger
+   (`CallMemory::done`: what ran, what passed or failed), ending "Send a
+   message to go on from here.". That is a reply with no text and no call, or
+   a request that failed (the turn ends after that one request), or a model
+   that keeps calling: each such call is held and the model is asked once
+   more, up to `REPORT_REQUEST_LIMIT` (2) requests in all. The ledger keeps
+   the newest line of each call, and when it is full drops the calls that only
+   looked before the failures and changes, so a long run of polls cannot push
+   out the build, the lint and the tests.
 
 The turn is recorded incomplete (`IncompleteReason::IterationCap`, journal
 `reason: iteration_cap`; the refused streak is `repeat_loop`), with the report
-stored as the assistant message before the marker, so the next message resumes
-it like any unfinished turn. `AgentError::IterationCap` and `RepeatLoop` stay
+stored as the assistant message before the marker (a marker that says the
+report above is what it found and that a call made after the report was asked
+for was held, not that no answer was given), so the next message resumes it
+like any unfinished turn. The next turn's view leaves the turn's own messages
+out, so its note carries the report, and the message is not forced to start
+with a tool call: it answers from the report and calls only if it needs to. `AgentError::IterationCap` and `RepeatLoop` stay
 defined but are no longer emitted. A frontend shows the report as the words of
 an incomplete turn ([Frontends](frontends.md)). If building the report request
 itself fails (the context is full), that error is still the turn's end.

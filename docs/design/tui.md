@@ -761,7 +761,7 @@ Each a block of its own (`turn/render/problem.rs`):
 
 | State | Shape |
 |---|---|
-| Incomplete turn | `▲ Stopped before finishing` (warn, bold) · cause · `enter resume · /retry start over · /model try another model` (a second stall: `Stopped again…`, no `enter resume`) |
+| Incomplete turn | `▲ Stopped before finishing` (warn, bold) · cause (for a turn that ended on a report, the step limit or refused repeats, the cause is followed by `What it found so far is above; send a message to go on.`, the report being the turn's last text) · `enter resume · /retry start over · /model try another model` (a second stall: `Stopped again…`, no `enter resume`) |
 | Error | `✗ The turn failed` (err, bold; `Lulu could not run the turn` from the session layer) · cause · `enter try again · /model change provider` |
 | Server out of memory | `✗ The server ran out of memory` (err, bold) · the server's own words · `enter try again · /compact shrink the conversation · /model cap the context window`. A memory or capacity rejection (oMLX's prefill guard, an HTTP 507) is never read as a context overflow, never shed and resent |
 | Stopped by you | `⊘ Stopped by you after 12s` (hint) |

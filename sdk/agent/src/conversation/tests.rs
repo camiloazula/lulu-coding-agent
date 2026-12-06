@@ -403,6 +403,14 @@ async fn a_turn_that_ran_out_of_steps_is_saved_as_its_report_and_the_marker() {
         answer.contains("it used up its 100 steps for one turn"),
         "{answer}"
     );
+    // The report is the answer: the marker does not say none was given, nor
+    // that every call ran.
+    assert!(!answer.contains("No final answer was given"), "{answer}");
+    assert!(
+        !answer.contains("any tool calls from that turn did run"),
+        "{answer}"
+    );
+    assert!(answer.contains("was held and did not run"), "{answer}");
 }
 
 /// The answer is stored without the blank lines the model wrote before and

@@ -69,7 +69,17 @@ fn incomplete_turn_with_report(report: &str, incomplete: &TurnIncomplete) -> Str
     if report.is_empty() {
         return incomplete_turn_marker(incomplete);
     }
-    format!("{report}\n\n{}", incomplete_turn_marker(incomplete))
+    // The marker after a report does not say no answer was given: the report
+    // is above it. And calls the model made after it was asked for the report
+    // were held, so "every call did run" would be false of this turn.
+    format!(
+        "{report}\n\n<turn_incomplete reason=\"{}\">\nThe previous assistant turn stopped before \
+         finishing: {}. The report above is what it found and did; the user's request above is \
+         still open. The calls it made before the stop ran; a call it made after it was asked \
+         for the report was held and did not run.\n</turn_incomplete>",
+        incomplete.reason.as_str(),
+        incomplete.detail(),
+    )
 }
 
 /// One user turn in a session, as a caller hands it to

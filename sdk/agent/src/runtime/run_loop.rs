@@ -369,7 +369,7 @@ where
                         &tc_starts,
                         &tc_args,
                     ));
-                    history.push(held_results(&tc_order));
+                    history.push(held_results(&tc_order, why));
                     if state.report_requests < REPORT_REQUEST_LIMIT {
                         continue;
                     }
