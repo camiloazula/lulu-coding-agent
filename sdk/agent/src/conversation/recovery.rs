@@ -2,11 +2,13 @@
 //! incomplete, errored or cancelled, the next message resumes it, whatever
 //! its words: the model no longer sees that turn's attempts (a small model
 //! copies its own stalled text), but a short factual note built from the
-//! journal (how it ended, the files it read) with the question restated. Its
-//! first request requires a tool call only when the message continues the old
-//! one ([`continues`]: nothing, or one of a few words such as "continue"); an
-//! unrelated message gets the note and a free choice, since forcing a call
-//! for a different question is the wrong start. A resumed turn that stops
+//! journal (how it ended, the files it read) with the question restated. The
+//! note tells a continuing message to make the call now and any other to be
+//! answered, with a call only if it needs one. The first request requires a
+//! tool call only when the message continues the old one ([`continues`]:
+//! nothing, or one of a few words such as "continue", and no image); an
+//! unrelated message gets the note and a free choice, since forcing a call for
+//! a different question is the wrong start. A resumed turn that stops
 //! incomplete again is the second strike: nothing resumes it on its own after
 //! that. `/retry` runs the last question again from scratch instead.
 //!
@@ -82,14 +84,15 @@ impl AgentBundle {
         let Some(resumes) = turn.runs.last().cloned() else {
             return none;
         };
+        let requires_call = continues(message.0, message.1);
         TurnPlan {
             view: Some(without_runs(history, &turn.runs)),
             recovery: Some(Recovery {
-                preamble: recovery_preamble(&turn, &question),
+                preamble: recovery_preamble(&turn, &question, requires_call),
                 question,
                 resumes,
                 images,
-                requires_call: continues(message.0, message.1),
+                requires_call,
             }),
         }
     }
@@ -178,8 +181,11 @@ fn without_runs(history: &[Message], runs: &[String]) -> Vec<Message> {
 }
 
 /// What the model reads ahead of the user's message when a turn resumes the
-/// unfinished one: how it ended, what it read, and the question.
-fn recovery_preamble(turn: &LastTurn, question: &str) -> String {
+/// unfinished one: how it ended, what it read, and the question. A message
+/// that continues the old turn (`requires_call`) is told to make the call now;
+/// any other is told to answer the new message, with a call only if it needs
+/// one, so the note does not push the model back into the old question.
+fn recovery_preamble(turn: &LastTurn, question: &str, requires_call: bool) -> String {
     let read = if turn.inspected_files.is_empty() {
         "You had not read any files for it yet.".to_string()
     } else {
@@ -192,14 +198,26 @@ fn recovery_preamble(turn: &LastTurn, question: &str) -> String {
                 .join(", ")
         )
     };
+    let next = if requires_call {
+        NEXT_WHEN_CONTINUING
+    } else {
+        NEXT_WHEN_NEW
+    };
     format!(
         "<unfinished_turn>\nYour last turn stopped before you finished it: {}. {read} \
-         Do not announce your next step: make the tool call now, then answer.\n\
+         {next}\n\
          </unfinished_turn>\n\nThe question you were answering: {question}\n\nThe user now \
          says:",
         how_it_ended(&turn.ending)
     )
 }
+
+/// What the note tells the model to do next when the message continues the old
+/// turn, and when it is a new message.
+const NEXT_WHEN_CONTINUING: &str =
+    "Do not announce your next step: make the tool call now, then answer.";
+const NEXT_WHEN_NEW: &str =
+    "The user's message below is new: answer it, and make a tool call only if it needs one.";
 
 /// How an unfinished turn ended, as a clause.
 fn how_it_ended(ending: &TurnEnding) -> String {
@@ -303,7 +321,7 @@ mod tests {
     /// The preamble's tag is one the filters remove from an answer.
     #[test]
     fn the_preamble_uses_a_listed_tag() {
-        let note = recovery_preamble(&turn(&["r1"], TurnEnding::Cancelled, &[]), "q");
+        let note = recovery_preamble(&turn(&["r1"], TurnEnding::Cancelled, &[]), "q", true);
         let tag = note
             .strip_prefix('<')
             .and_then(|rest| rest.split('>').next())
@@ -325,7 +343,7 @@ mod tests {
             &["crates/acp/Cargo.toml", "crates/acp/src/lib.rs"],
         );
         assert_eq!(
-            recovery_preamble(&stalled, "what if the acp needs to search the web?"),
+            recovery_preamble(&stalled, "what if the acp needs to search the web?", true),
             "<unfinished_turn>\nYour last turn stopped before you finished it: it said \
              \"Let me read the remaining crates:\" but made no tool call. Files you already \
              read for it: `crates/acp/Cargo.toml`, `crates/acp/src/lib.rs`. Do not announce \
@@ -340,14 +358,14 @@ mod tests {
             },
             &[],
         );
-        let note = recovery_preamble(&errored, "q");
+        let note = recovery_preamble(&errored, "q", true);
         assert!(
             note.contains("it failed with an error (model server went away)"),
             "{note}"
         );
         assert!(note.contains("You had not read any files for it yet."));
         let cancelled = turn(&["r1"], TurnEnding::Cancelled, &[]);
-        assert!(recovery_preamble(&cancelled, "q").contains("the user cancelled it"));
+        assert!(recovery_preamble(&cancelled, "q", true).contains("the user cancelled it"));
         let unknown = turn(
             &["r1"],
             TurnEnding::Incomplete {
@@ -355,7 +373,37 @@ mod tests {
             },
             &[],
         );
-        assert!(recovery_preamble(&unknown, "q").contains("it ended incomplete (future_reason)"));
+        assert!(
+            recovery_preamble(&unknown, "q", true).contains("it ended incomplete (future_reason)")
+        );
+    }
+
+    /// The note's call-order sentence follows the flag, and nothing else in
+    /// the note changes.
+    #[test]
+    fn the_note_tells_a_new_message_to_be_answered_and_a_continue_to_call() {
+        let stalled = turn(&["r1"], TurnEnding::Cancelled, &["a.rs"]);
+        let going_on = recovery_preamble(&stalled, "q", true);
+        let new = recovery_preamble(&stalled, "q", false);
+        assert!(
+            going_on
+                .contains("Do not announce your next step: make the tool call now, then answer."),
+            "{going_on}"
+        );
+        assert!(!going_on.contains("is new"), "{going_on}");
+        assert!(
+            new.contains(
+                "The user's message below is new: answer it, and make a tool call only if it \
+                 needs one."
+            ),
+            "{new}"
+        );
+        assert!(!new.contains("make the tool call now"), "{new}");
+        assert_eq!(
+            going_on.replace(NEXT_WHEN_CONTINUING, NEXT_WHEN_NEW),
+            new,
+            "only that sentence differs"
+        );
     }
 
     #[test]

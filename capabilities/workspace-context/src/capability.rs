@@ -23,7 +23,7 @@ impl Capability for WorkspaceContextCapability {
     }
 
     fn description(&self) -> &'static str {
-        "Date, folder, branch and guides in each request"
+        "Date, session, folder, branch, guides per request"
     }
 
     fn display_name(&self) -> &'static str {

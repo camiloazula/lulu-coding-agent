@@ -306,9 +306,9 @@ fn one_line(text: &str) -> String {
 }
 
 /// Render the context block added to the system prompt: facts about the
-/// workspace (date, the session id when there is one, folder, branch, the main checkout when the folder is a
-/// linked worktree, any other source folder with its branch,
-/// and the name of the project guide), then
+/// workspace (date, the session id when there is one, folder, branch, the main
+/// checkout when the folder is a linked worktree, any other source folder with
+/// its branch, and the name of the project guide), then
 /// the project config's `instructions`. The guide's text is never added. The
 /// `instructions` are workspace content, not something the user typed, so they
 /// are framed as such (a cloned repository can say anything, and its say ends
