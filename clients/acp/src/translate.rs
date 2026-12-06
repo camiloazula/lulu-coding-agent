@@ -115,7 +115,9 @@ pub(crate) fn tool_kind(name: &str) -> ToolKind {
         ) => ToolKind::Search,
         Some(ToolIdentity::WebSearch | ToolIdentity::WebFetch) => ToolKind::Fetch,
         None if name == "describe_image" => ToolKind::Read,
-        Some(ToolIdentity::UseSkill) | None => ToolKind::Other,
+        Some(ToolIdentity::UseSkill | ToolIdentity::Wait | ToolIdentity::Stop) | None => {
+            ToolKind::Other
+        }
     }
 }
 

@@ -37,7 +37,7 @@ pub fn process_group_id(child: &tokio::process::Child) -> Option<i32> {
 }
 
 /// Send `SIGKILL` to every process of the group `process_group_id`.
-fn kill_process_group(process_group_id: i32) {
+pub fn kill_process_group(process_group_id: i32) {
     #[cfg(unix)]
     let _ = nix::sys::signal::killpg(
         nix::unistd::Pid::from_raw(process_group_id),
@@ -45,6 +45,72 @@ fn kill_process_group(process_group_id: i32) {
     );
     #[cfg(not(unix))]
     let _ = process_group_id;
+}
+
+/// Whether any process of the group `process_group_id` is still running. A
+/// process that has exited and is waiting to be reaped is not running: on Linux
+/// the group's members are read from `/proc`, since a signal sent to the group
+/// reaches a zombie as well. Always `false` where there is no process group.
+#[must_use]
+pub fn group_alive(process_group_id: i32) -> bool {
+    #[cfg(unix)]
+    {
+        let reached =
+            match nix::sys::signal::killpg(nix::unistd::Pid::from_raw(process_group_id), None) {
+                Ok(()) => true,
+                // The group is there, and this process may not signal it.
+                Err(nix::errno::Errno::EPERM) => true,
+                Err(_) => false,
+            };
+        reached && group_has_a_running_member(process_group_id)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = process_group_id;
+        false
+    }
+}
+
+/// On Linux, whether a member of the group is not a zombie. Elsewhere the
+/// signal's answer stands (the system reaps what it is left).
+#[cfg(unix)]
+fn group_has_a_running_member(process_group_id: i32) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let Ok(entries) = std::fs::read_dir("/proc") else {
+            return true;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if !name
+                .to_str()
+                .is_some_and(|name| name.bytes().all(|byte| byte.is_ascii_digit()))
+            {
+                continue;
+            }
+            let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else {
+                continue;
+            };
+            // `pid (comm) state ppid pgrp …`: `comm` may hold spaces and
+            // parentheses, so the fields are read after the last `)`.
+            let Some(rest) = stat.rsplit_once(')').map(|(_, rest)| rest) else {
+                continue;
+            };
+            let mut fields = rest.split_whitespace();
+            let state = fields.next();
+            let _parent = fields.next();
+            let group = fields.next().and_then(|field| field.parse::<i32>().ok());
+            if group == Some(process_group_id) && state != Some("Z") {
+                return true;
+            }
+        }
+        false
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = process_group_id;
+        true
+    }
 }
 
 /// Kill `child`'s whole process group, then the child itself, and reap it.

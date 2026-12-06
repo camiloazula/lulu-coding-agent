@@ -19,6 +19,7 @@ pub mod held;
 pub mod history;
 mod history_maintenance;
 mod hooks;
+pub mod jobs;
 mod live_setting;
 mod mcp_server_status;
 mod mcp_user_server;

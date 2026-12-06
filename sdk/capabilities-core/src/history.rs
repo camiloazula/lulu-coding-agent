@@ -389,6 +389,14 @@ fn fill_event_from_data(
         .and_then(Value::as_i64)
         .or_else(|| data.get("exit").and_then(Value::as_i64))
         .or_else(|| data.get("code").and_then(Value::as_i64));
+    // A command that carried on as the session's job has no exit yet: it did
+    // not pass, and it did not fail.
+    if tool_id == Some(ToolIdentity::Bash)
+        && data.get("job").is_some_and(Value::is_u64)
+        && data.get("exit").is_none_or(Value::is_null)
+    {
+        event.status = Some(RUNNING_STATUS.to_string());
+    }
     // `exit` is the last stage's: a pipeline that hid a failing stage behind
     // a passing one did fail, and the journal says so, as the task state and
     // a lookup of the last failed command read it.
@@ -399,6 +407,10 @@ fn fill_event_from_data(
         event.status = Some("error".to_string());
     }
 }
+
+/// The status of a `bash` event whose command is still running as the
+/// session's job: neither a pass nor a failure of the command it ran.
+pub const RUNNING_STATUS: &str = "running";
 
 /// The exit code of the first stage before the last of a `bash` result's
 /// pipeline (`data.pipe_status`, which the tool sets only when one failed) that

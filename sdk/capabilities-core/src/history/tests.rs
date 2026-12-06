@@ -1571,3 +1571,39 @@ fn a_hidden_pipeline_failure_is_a_failed_command() {
     );
     assert_eq!(quiet.status.as_deref(), Some("ok"));
 }
+
+/// A command that carried on as the session's job has no exit yet: it is
+/// neither a passed nor a failed command, and no lookup offers it as a
+/// successful run.
+#[test]
+fn a_command_still_running_as_a_job_is_neither_passed_nor_failed() {
+    let started = tool_event_from_result(
+        "s1",
+        "r1",
+        1,
+        "bash",
+        &serde_json::json!({ "command": "cargo test --workspace", "background": true }),
+        r#"{"code":"ok","summary":"still running as job 1 after 2s","data":{"job":1,"output":"","truncated":false,"total_bytes":0}}"#,
+    );
+    assert_eq!(started.status.as_deref(), Some("running"));
+    assert_eq!(started.exit_code, None);
+    let events = [started];
+    assert_eq!(
+        lookup(&events, LookupQuery::LastSuccessfulTest),
+        "No successful command recorded."
+    );
+    assert_eq!(
+        lookup(&events, LookupQuery::LastFailedCommand),
+        "No failed command recorded."
+    );
+    // The same call that finished at once is a command like any other.
+    let finished = tool_event_from_result(
+        "s1",
+        "r1",
+        2,
+        "bash",
+        &serde_json::json!({ "command": "echo hi", "background": true }),
+        r#"{"code":"ok","summary":"exit=0","data":{"exit":0,"output":"hi\n"}}"#,
+    );
+    assert_eq!(finished.status.as_deref(), Some("ok"));
+}

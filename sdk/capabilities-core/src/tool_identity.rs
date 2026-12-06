@@ -25,6 +25,10 @@ pub enum ToolIdentity {
     WebFetch,
     /// The skills capability's `use_skill`: loads a skill's guide.
     UseSkill,
+    /// The io capability's `wait`: blocks on the session's background job.
+    Wait,
+    /// The io capability's `stop`: ends the session's background job.
+    Stop,
 }
 
 impl ToolIdentity {
@@ -40,6 +44,8 @@ impl ToolIdentity {
         Self::WebSearch,
         Self::WebFetch,
         Self::UseSkill,
+        Self::Wait,
+        Self::Stop,
     ];
 
     pub const IO_CODE_ALL: &'static [Self] = &[
@@ -51,6 +57,8 @@ impl ToolIdentity {
         Self::RepoMap,
         Self::AstSearch,
         Self::DetectLanguages,
+        Self::Wait,
+        Self::Stop,
     ];
 
     pub const WEB_ALL: &'static [Self] = &[Self::WebSearch, Self::WebFetch];
@@ -78,6 +86,8 @@ impl ToolIdentity {
             Self::WebSearch => "web_search",
             Self::WebFetch => "web_fetch",
             Self::UseSkill => "use_skill",
+            Self::Wait => "wait",
+            Self::Stop => "stop",
         }
     }
 
@@ -95,6 +105,8 @@ impl ToolIdentity {
             "web_search" => Some(Self::WebSearch),
             "web_fetch" => Some(Self::WebFetch),
             "use_skill" => Some(Self::UseSkill),
+            "wait" => Some(Self::Wait),
+            "stop" => Some(Self::Stop),
             _ => None,
         }
     }
@@ -116,6 +128,8 @@ impl ToolIdentity {
             Self::WebSearch => ("Search", ToolTarget::Text("web: {query}")),
             Self::WebFetch => ("Fetch", ToolTarget::Text("{url}")),
             Self::UseSkill => ("Use", ToolTarget::Text("{name} skill")),
+            Self::Wait => ("Wait", ToolTarget::Text("for the background job")),
+            Self::Stop => ("Stop", ToolTarget::Text("the background job")),
         };
         ToolDisplay {
             verb: Cow::Borrowed(verb),

@@ -198,7 +198,9 @@ pub fn task_state_in(
                         );
                     }
                 }
-                if tool_id == Some(ToolIdentity::Bash) {
+                // A command still running as a job has not passed or failed.
+                let running = event.status.as_deref() == Some(super::RUNNING_STATUS);
+                if tool_id == Some(ToolIdentity::Bash) && !running {
                     if let Some(command) = event.command.as_ref().filter(|c| !c.trim().is_empty()) {
                         let did_fail = event.status.as_deref() == Some("error")
                             || event.exit_code.is_some_and(|code| code != 0);
@@ -574,6 +576,7 @@ pub fn lookup_result(events: &[HistoryEvent], query: &LookupQuery) -> Lookup {
                 .find(|e| {
                     e.tool.as_deref().and_then(ToolIdentity::parse) == Some(ToolIdentity::Bash)
                         && e.status.as_deref() != Some("error")
+                        && e.status.as_deref() != Some(super::RUNNING_STATUS)
                         && e.exit_code.is_none_or(|code| code == 0)
                 })
                 .and_then(render_event)
