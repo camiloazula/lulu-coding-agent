@@ -603,15 +603,14 @@ fn tool_results_of(request: &CompletionRequest) -> Vec<String> {
         .collect()
 }
 
-/// A poll of a running job returns the same output twice with a change of the
-/// workspace between (a `bash` line that is no inspection changes it, and the
-/// guards forgot everything): the second body is replaced with a nudge that
-/// says nothing changed and, for a `bash` call, to wait longer. The call ran,
-/// and a poll whose body differs is delivered whole.
+/// A poll of a running job returns the same output twice with nothing changed
+/// between (a `bash` line that only prints is no change): the second body is
+/// replaced with a nudge that says nothing changed and, for a `bash` call, to
+/// wait longer. The call ran, and a poll whose body differs is delivered
+/// whole.
 #[tokio::test]
-async fn the_same_poll_returning_the_same_body_after_a_change_gets_the_nudge() {
+async fn the_same_poll_returning_the_same_body_with_no_change_gets_the_nudge() {
     use std::sync::atomic::AtomicU32;
-    let ran = Arc::new(AtomicU32::new(0));
     let polled = Arc::new(AtomicU32::new(0));
     let poll = fixed_tool(
         "bash",
@@ -619,19 +618,10 @@ async fn the_same_poll_returning_the_same_body_after_a_change_gets_the_nudge() {
         big_ok("exit=0: still running"),
         polled.clone(),
     );
-    let other = fixed_tool(
-        "build",
-        false,
-        r#"{"code":"ok","summary":"BUILT"}"#.into(),
-        ran,
-    );
     let poll_call = r#"{"command":"sleep 1; tail -n 5 job.log"}"#;
     let model = ScriptedModel::new(vec![
         call_turn("c1", "bash", poll_call),
-        call_turn("c2", "build", "{}"),
-        call_turn("c3", "bash", poll_call),
-        call_turn("c4", "build", "{}"),
-        call_turn("c5", "bash", poll_call),
+        call_turn("c2", "bash", poll_call),
         text_turn("done"),
     ]);
     let requests = model.requests.clone();
@@ -640,7 +630,6 @@ async fn the_same_poll_returning_the_same_body_after_a_change_gets_the_nudge() {
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(poll)
-            .tool(other)
             .capabilities(vec![Arc::new(AllowEverything) as Arc<dyn Capability>])
             .max_iterations(20)
             .build()
@@ -654,7 +643,7 @@ async fn the_same_poll_returning_the_same_body_after_a_change_gets_the_nudge() {
     assert_eq!(result.output().map(String::as_str), Some("done"));
     assert_eq!(
         polled.load(std::sync::atomic::Ordering::SeqCst),
-        3,
+        2,
         "the nudge replaces a result; the call still runs"
     );
     let requests = requests.lock().unwrap();
@@ -663,7 +652,7 @@ async fn the_same_poll_returning_the_same_body_after_a_change_gets_the_nudge() {
         .iter()
         .filter(|body| body.contains("still running") || body.contains("unchanged result"))
         .collect();
-    assert_eq!(polls.len(), 3, "{results:?}");
+    assert_eq!(polls.len(), 2, "{results:?}");
     assert!(polls[0].contains("still running"), "the first is whole");
     assert!(polls[1].contains("unchanged result"), "{}", polls[1]);
     assert!(
@@ -671,7 +660,72 @@ async fn the_same_poll_returning_the_same_body_after_a_change_gets_the_nudge() {
         "{}",
         polls[1]
     );
-    assert!(polls[2].contains("unchanged result"), "{}", polls[2]);
+}
+
+/// The same body after a change of the workspace is not "nothing changed": a
+/// check that fails the same way after an edit keeps its result, its code
+/// included, and says it is the same output as before the change.
+#[tokio::test]
+async fn the_same_failing_result_after_a_change_keeps_its_code_and_gets_a_note() {
+    use std::sync::atomic::AtomicU32;
+    let failing = serde_json::json!({
+        "code": "error",
+        "summary": "exit=101: test failed",
+        "error": "exit 101",
+        "data": { "exit": 101, "output": "test result: FAILED\n".repeat(60) },
+    })
+    .to_string();
+    let check = fixed_tool("bash", false, failing, Arc::default());
+    let edit = fixed_tool(
+        "build",
+        false,
+        r#"{"code":"ok","summary":"BUILT"}"#.into(),
+        Arc::new(AtomicU32::new(0)),
+    );
+    let check_call = r#"{"command":"cargo test"}"#;
+    let model = ScriptedModel::new(vec![
+        call_turn("c1", "bash", check_call),
+        call_turn("c2", "build", "{}"),
+        call_turn("c3", "bash", check_call),
+        call_turn("c4", "build", "{}"),
+        call_turn("c5", "bash", check_call),
+        text_turn("done"),
+    ]);
+    let requests = model.requests.clone();
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(check)
+            .tool(edit)
+            .capabilities(vec![Arc::new(AllowEverything) as Arc<dyn Capability>])
+            .max_iterations(20)
+            .build()
+            .expect("test agent has a model"),
+    );
+    agent
+        .run(CapabilityContext::detached(), "fix it", &[])
+        .await
+        .expect("the run ends");
+    let requests = requests.lock().unwrap();
+    // The request after each check: its result is the last the model reads.
+    for (request, first) in [(1, true), (3, false), (5, false)] {
+        let results = tool_results_of(&requests[request]);
+        let last = results
+            .iter()
+            .rev()
+            .find(|body| body.contains("test result: FAILED"))
+            .unwrap_or_else(|| panic!("the failure is whole in request {request}: {results:?}"));
+        assert!(!results.iter().any(|body| body.contains("unchanged result")));
+        let envelope: serde_json::Value = serde_json::from_str(last).expect("an envelope");
+        assert_eq!(envelope["code"], "error", "{last}");
+        assert_eq!(envelope["data"]["exit"], 101, "{last}");
+        if first {
+            assert!(envelope.get("note").is_none(), "{last}");
+        } else {
+            assert_eq!(envelope["note"], "same output as before your last change");
+        }
+    }
 }
 
 /// A body that differs from the call's last one is delivered whole.
@@ -771,6 +825,70 @@ async fn a_line_that_only_prints_does_not_wipe_the_work_ledger() {
     }
     assert!(ledger_after("echo '== poll =='; sleep 5; tail -n 5 job.log").await);
     assert!(!ledger_after("cargo build").await);
+}
+
+/// The report the run writes when the model gives none lists the gates a long
+/// audit ran, though thirty polls came after them: what only looked goes out of
+/// the record before what ran.
+#[tokio::test]
+async fn the_written_report_keeps_the_gates_when_many_polls_follow() {
+    let bash = fixed_tool(
+        "bash",
+        false,
+        r#"{"code":"ok","summary":"exit=0: ok"}"#.into(),
+        Arc::default(),
+    );
+    let mut turns = Vec::new();
+    for gate in ["cargo clippy", "cargo deny check", "cargo test"] {
+        turns.push(call_turn(
+            &format!("g{}", turns.len()),
+            "bash",
+            &serde_json::json!({ "command": gate }).to_string(),
+        ));
+    }
+    for poll in 0..30 {
+        turns.push(call_turn(
+            &format!("p{poll}"),
+            "bash",
+            &serde_json::json!({ "command": format!("sleep 1; tail -n {} job.log", poll + 1) })
+                .to_string(),
+        ));
+    }
+    // After the cap the model still calls instead of reporting.
+    for held in 0..3 {
+        turns.push(call_turn(
+            &format!("h{held}"),
+            "bash",
+            r#"{"command":"ls"}"#,
+        ));
+    }
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(ScriptedModel::new(turns)))
+            .system_prompt("sys")
+            .tool(bash)
+            .capabilities(vec![Arc::new(AllowEverything) as Arc<dyn Capability>])
+            .max_iterations(33)
+            .build()
+            .expect("test agent has a model"),
+    );
+    let result = agent
+        .run(CapabilityContext::detached(), "audit", &[])
+        .await
+        .expect("the run ends");
+    let RunEnd::Incomplete(ending) = &result.end else {
+        panic!("incomplete: {:?}", result.end);
+    };
+    assert_eq!(ending.reason, IncompleteReason::IterationCap);
+    let report = result
+        .new_messages
+        .last()
+        .map(Message::text_content)
+        .unwrap_or_default();
+    for gate in ["cargo clippy", "cargo deny check", "cargo test"] {
+        assert!(report.contains(gate), "{gate} is in the report: {report}");
+    }
+    assert!(report.contains("tail -n 30"), "the newest poll: {report}");
 }
 
 /// At the step limit the model is asked for a report with a message at the

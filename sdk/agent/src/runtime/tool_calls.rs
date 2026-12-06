@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use capabilities_core::{history, ShellScope, ToolIdentity};
 use model::{Decision, DeferredCall, Message, Part, Role, Usage};
 
-use super::call_memory::{CallMemory, Settling};
+use super::call_memory::{CallMemory, SameBody, Settling};
 use super::final_report::ReportFor;
 use super::gathering::{Call, Gathering};
 use super::poison::EditStreaks;
@@ -57,6 +57,23 @@ fn unchanged_result(name: &str, identity: Option<ToolIdentity>) -> String {
          it is not shown again; nothing it looks at has changed.{wait} Use what you have, or \
          take a different step."
     )
+}
+
+/// What a result that came back byte for byte the same after the workspace
+/// changed says of itself.
+const SAME_AFTER_CHANGE: &str = "same output as before your last change";
+
+/// `result` with `note` added as a top-level `note`, the rest as it was: the
+/// code, the data and the error stay what the tool said. A result that is not
+/// an envelope gets the note on a line after it.
+fn with_note(result: String, note: &str) -> String {
+    match serde_json::from_str::<serde_json::Value>(&result) {
+        Ok(serde_json::Value::Object(mut envelope)) => {
+            envelope.insert("note".to_string(), note.into());
+            serde_json::Value::Object(envelope).to_string()
+        }
+        _ => format!("{result}\n({note})"),
+    }
 }
 
 /// What the model reads when a gathering call that would only return what it
@@ -479,6 +496,8 @@ where
                 .is_some_and(|t| t.read_only);
             let unchanged = identity == Some(ToolIdentity::Write)
                 && capabilities_core::is_unchanged_result(&result);
+            // This call changed the workspace, for the report's record.
+            let mut changed_here = false;
             if !read_only
                 && !gathers
                 && !unchanged
@@ -506,6 +525,7 @@ where
                     printed = true;
                 } else {
                     world_changed = true;
+                    changed_here = true;
                 }
             }
             // What the call brought, from the result as the tool gave it
@@ -526,6 +546,10 @@ where
             let ran_summary = (end == CallEnd::Ran)
                 .then(|| CallMemory::summarise(&result))
                 .flatten();
+            // How the call ended, from the result as the tool gave it: the
+            // guard below may replace the body, and the report says what the
+            // call did, not what the model was told in its place.
+            let failed = capabilities_core::is_error_result(&result);
 
             // Result-equality guard (Fix A). The signature guard above keys
             // on (name, args); a weak model can vary args while the body is
@@ -548,7 +572,10 @@ where
             let same_body = if end == CallEnd::Ran {
                 memory.same_body(&call_sig, result_hash)
             } else {
-                0
+                SameBody {
+                    count: 0,
+                    after_change: false,
+                }
             };
             let body = if result.len() >= REDUNDANT_RESULT_MIN_BYTES && !awaited {
                 let entry = memory
@@ -556,7 +583,7 @@ where
                     .entry(result_hash)
                     .or_insert_with(|| (name.to_string(), 0));
                 entry.1 += 1;
-                if same_body >= REDUNDANT_RESULT_LIMIT {
+                if same_body.count >= REDUNDANT_RESULT_LIMIT && !same_body.after_change {
                     error_result(unchanged_result(name, identity))
                 } else if entry.1 >= REDUNDANT_RESULT_LIMIT {
                     let first = entry.0.clone();
@@ -565,6 +592,11 @@ where
                          earlier `{first}` result — you already have this information. \
                          Stop re-gathering it; use what you have or take a different step."
                     ))
+                } else if same_body.count >= REDUNDANT_RESULT_LIMIT {
+                    // The same output after a change: the result stands, with
+                    // its code, and says so. Replacing it would tell the
+                    // model nothing changed after it changed something.
+                    with_note(result, SAME_AFTER_CHANGE)
                 } else {
                     result
                 }
@@ -575,12 +607,8 @@ where
             // What the turn did, kept whatever changes, for the report the run
             // writes if the model gives none (`final_report`).
             if end == CallEnd::Ran {
-                let how = CallMemory::summarise(&body).unwrap_or_default();
-                let outcome = if capabilities_core::is_error_result(&body) {
-                    "failed"
-                } else {
-                    "ok"
-                };
+                let how = ran_summary.clone().unwrap_or_default();
+                let outcome = if failed { "failed" } else { "ok" };
                 let digest = super::work_ledger::normalize_arg_digest(args_str);
                 let call = if digest.is_empty() {
                     name.to_string()
@@ -588,9 +616,11 @@ where
                     format!("{name}({digest})")
                 };
                 memory.note_done(
+                    &call_sig,
                     format!("{call}: {outcome}, {how}")
                         .trim_end_matches([',', ' '])
                         .to_string(),
+                    failed || changed_here,
                 );
             }
 

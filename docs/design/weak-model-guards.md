@@ -260,8 +260,9 @@ Forgetting a call on a change lets a poll (`sleep 30; cat log`) through every
 time, and the same body comes back. So `CallMemory` also keeps, per exact call
 (tool and arguments), the hash of the last body it returned and how many
 results in a row had it, and a change of the workspace does not clear it. At
-the second identical body (`REDUNDANT_RESULT_LIMIT`, body over
-`REDUNDANT_RESULT_MIN_BYTES`) the model reads, in place of the body:
+the second identical body with nothing changed between the two
+(`REDUNDANT_RESULT_LIMIT`, body over `REDUNDANT_RESULT_MIN_BYTES`) the model
+reads, in place of the body:
 
 ```
 unchanged result: this `{name}` call returned exactly what it returned last time, so it is not shown again; nothing it looks at has changed. Use what you have, or take a different step.
@@ -273,6 +274,13 @@ before the last one. The call ran, so this is a nudge and not a refusal: it
 does not count toward the refused-call streak. A body that differs starts the
 count again; shedding the result forgets it. Polls under the minimum size are
 not covered.
+
+When the workspace changed between the two results, the second is not
+replaced: a test that fails the same way after an edit is a result the model
+needs whole, and "nothing has changed" would be false. It keeps its envelope,
+its code included, with the top-level `note` "same output as before your last
+change". The replacement comes back at the next identical body with nothing
+changed since.
 
 When the same exact call returned the same body again later (over 160 bytes,
 not an error cut to its code), the older copies are not kept whole: they
