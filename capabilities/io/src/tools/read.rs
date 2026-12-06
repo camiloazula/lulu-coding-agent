@@ -12,7 +12,10 @@ use crate::format::{
     MAX_FILE_PREVIEW_LINES,
 };
 use crate::response::{ReadData, ToolResponse};
-use crate::state::{err_summary, Inner, ReadOutput, MAX_FILE_BYTES, MAX_UNRANGED_READ_BYTES};
+use crate::state::{
+    err_summary, Inner, ReadOutput, SandboxError, MAX_FILE_BYTES, MAX_UNRANGED_READ_BYTES,
+};
+use crate::tools::near_file;
 
 /// Entries a directory listing shows; a bigger directory is `truncated`.
 const DIR_LISTING_CAP: usize = 200;
@@ -40,6 +43,12 @@ pub(crate) async fn run_read(
     };
     let result = match inner.read(p, max_bytes).await {
         Ok(r) => r,
+        Err(SandboxError::NotFound) => {
+            return ToolResponse::error(
+                err_summary(&SandboxError::NotFound),
+                not_found_text(inner, p).await,
+            )
+        }
         Err(e) => return ToolResponse::error(err_summary(&e), e.to_string()),
     };
     match result {
@@ -122,6 +131,21 @@ pub(crate) async fn run_read(
             format_file(path, &on_disk, bytes, start_line, end_line)
         }
     }
+}
+
+/// The error of a `read` of a path nothing is at: the plain `not found`, or
+/// the file or the names that are there ([`near_file`]). The look at the disk
+/// is blocking, so it runs off the async threads; if it cannot run, the plain
+/// error is what is said.
+async fn not_found_text(inner: &Arc<Inner>, path: &Path) -> String {
+    let plain = SandboxError::NotFound.to_string();
+    let workspace = inner.workspace.clone();
+    let asked = inner.resolve(path);
+    tokio::task::spawn_blocking(move || near_file::not_found_error(&workspace, &asked))
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(plain)
 }
 
 /// The answer to a `read` of one of this session's saved outputs asked for in
@@ -803,5 +827,241 @@ mod tests {
             .is_none());
         // Without a session there is no layout, and no answer of this kind.
         assert!(misplaced_spill(&inner, None, &gone).await.is_none());
+    }
+
+    /// What a `read` of `path` says when nothing is there (the plain error is
+    /// `not found`).
+    async fn said_of(inner: &Arc<Inner>, path: &str) -> String {
+        let out = run_read(inner, &ChangeRecord::default(), path.into(), None, None).await;
+        assert_eq!(out.code, ToolCode::Error);
+        assert_eq!(out.summary, "file not found");
+        out.error.expect("an error says why")
+    }
+
+    fn touch(dir: &TempDir, path: &str) {
+        let at = dir.0.join(path);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, "x\n").unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_module_asked_as_mod_rs_names_the_file_that_is_there() {
+        let (inner, dir) = workspace();
+        touch(&dir, "src/runtime.rs");
+        touch(&dir, "src/runtime/turn.rs");
+        assert_eq!(
+            said_of(&inner, "src/runtime/mod.rs").await,
+            "No file at that path, but \"src/runtime.rs\" is there. Read that."
+        );
+    }
+
+    #[tokio::test]
+    async fn a_module_asked_as_a_file_names_its_mod_rs() {
+        let (inner, dir) = workspace();
+        touch(&dir, "src/turn/mod.rs");
+        assert_eq!(
+            said_of(&inner, "src/turn.rs").await,
+            "No file at that path, but \"src/turn/mod.rs\" is there. Read that."
+        );
+    }
+
+    #[tokio::test]
+    async fn the_twin_is_named_as_the_file_tools_take_the_path() {
+        let (inner, dir) = workspace();
+        touch(&dir, "src/runtime.rs");
+        let absolute = dir.0.join("src/runtime/mod.rs").display().to_string();
+        // Relative to the workspace, however the path was asked.
+        assert_eq!(
+            said_of(&inner, &absolute).await,
+            "No file at that path, but \"src/runtime.rs\" is there. Read that."
+        );
+    }
+
+    #[tokio::test]
+    async fn a_near_miss_names_the_sibling() {
+        let (inner, dir) = workspace();
+        touch(&dir, "src/tool_dispatch.rs");
+        touch(&dir, "src/unrelated.rs");
+        assert_eq!(
+            said_of(&inner, "src/tool_dispatches.rs").await,
+            "No file at that path. Similar names in that folder: \"src/tool_dispatch.rs\"."
+        );
+        // The same stem with another extension is near as well.
+        touch(&dir, "docs/guide.md");
+        assert_eq!(
+            said_of(&inner, "docs/guide.txt").await,
+            "No file at that path. Similar names in that folder: \"docs/guide.md\"."
+        );
+    }
+
+    #[tokio::test]
+    async fn two_close_names_come_best_first_and_in_a_stable_order() {
+        let (inner, dir) = workspace();
+        // Asked: `turn_loop.rs`. The same stem ranks above one edit, and two
+        // names of one rank go by name.
+        touch(&dir, "src/turn_loops.rs");
+        touch(&dir, "src/turn_loop.py");
+        touch(&dir, "src/turn_loop.md");
+        let said = said_of(&inner, "src/turn_loop.rs").await;
+        assert_eq!(
+            said,
+            "No file at that path. Similar names in that folder: \"src/turn_loop.md\", \
+             \"src/turn_loop.py\"."
+        );
+        assert_eq!(said_of(&inner, "src/turn_loop.rs").await, said);
+    }
+
+    #[tokio::test]
+    async fn a_folder_close_in_name_is_named_with_a_slash() {
+        let (inner, dir) = workspace();
+        touch(&dir, "src/runtime/turn.rs");
+        assert_eq!(
+            said_of(&inner, "src/runtime.rs").await,
+            "No file at that path. Similar names in that folder: \"src/runtime/\"."
+        );
+    }
+
+    #[tokio::test]
+    async fn nothing_close_is_the_plain_error() {
+        let (inner, dir) = workspace();
+        touch(&dir, "src/alpha.rs");
+        touch(&dir, "src/omega.rs");
+        assert_eq!(said_of(&inner, "src/tool_dispatch.rs").await, "not found");
+        // A name too short to compare by edits, and a folder that is not there.
+        touch(&dir, "src/lib.rs");
+        assert_eq!(said_of(&inner, "src/abc.rs").await, "not found");
+        assert_eq!(said_of(&inner, "nowhere/lib.rs").await, "not found");
+    }
+
+    #[tokio::test]
+    async fn hidden_and_ignored_names_are_not_offered() {
+        let (inner, dir) = workspace();
+        touch(&dir, "src/.tool_dispatch.rs");
+        touch(&dir, "src/tool_dispatch.rs");
+        std::fs::write(dir.0.join("src/.gitignore"), "tool_dispatch.rs\n").unwrap();
+        assert_eq!(said_of(&inner, "src/tool_dispatches.rs").await, "not found");
+    }
+
+    /// The hint is kept to the error size: a name is dropped from the end
+    /// until it fits, and one that cannot fit is not written cut.
+    #[tokio::test]
+    async fn the_hint_is_never_longer_than_an_error_may_be() {
+        let (inner, dir) = workspace();
+        // Two names of 150 characters in a folder of 100 do not fit one
+        // error together; the first does.
+        let folder = "d".repeat(100);
+        let first = format!("{}a.rs", "n".repeat(150));
+        let second = format!("{}b.rs", "n".repeat(150));
+        touch(&dir, &format!("{folder}/{first}"));
+        touch(&dir, &format!("{folder}/{second}"));
+        let said = said_of(&inner, &format!("{folder}/{}c.rs", "n".repeat(150))).await;
+        assert!(said.len() <= capabilities_core::MAX_ERROR_BYTES, "{said}");
+        assert_eq!(
+            said,
+            format!("No file at that path. Similar names in that folder: \"{folder}/{first}\".")
+        );
+        // Not even one name fits: the plain error.
+        let folder = "e".repeat(200);
+        let long = format!("{}a.rs", "n".repeat(250));
+        touch(&dir, &format!("{folder}/{long}"));
+        assert_eq!(
+            said_of(&inner, &format!("{folder}/{}b.rs", "n".repeat(250))).await,
+            "not found"
+        );
+    }
+
+    #[tokio::test]
+    async fn nothing_outside_the_workspace_is_named() {
+        let (inner, _dir) = workspace();
+        let beside = TempDir::new();
+        touch(&beside, "src/runtime.rs");
+        touch(&beside, "src/tool_dispatch.rs");
+        let asked = |path: &str| beside.0.join(path).display().to_string();
+        assert_eq!(
+            said_of(&inner, &asked("src/runtime/mod.rs")).await,
+            "not found"
+        );
+        assert_eq!(
+            said_of(&inner, &asked("src/tool_dispatches.rs")).await,
+            "not found"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_symlinked_folder_or_file_is_not_named() {
+        let (inner, dir) = workspace();
+        let beside = TempDir::new();
+        touch(&beside, "tool_dispatch.rs");
+        touch(&beside, "runtime.rs");
+        std::os::unix::fs::symlink(&beside.0, dir.0.join("linked")).unwrap();
+        assert_eq!(
+            said_of(&inner, "linked/tool_dispatches.rs").await,
+            "not found"
+        );
+        assert_eq!(said_of(&inner, "linked/runtime/mod.rs").await, "not found");
+        // A link to a file is not a file to name either.
+        touch(&dir, "real/runtime.rs");
+        std::os::unix::fs::symlink(dir.0.join("real/runtime.rs"), dir.0.join("agent.rs")).unwrap();
+        assert_eq!(said_of(&inner, "agent/mod.rs").await, "not found");
+    }
+
+    #[tokio::test]
+    async fn a_saved_output_path_is_never_helped() {
+        let (inner, dir) = workspace();
+        touch(&dir, ".lulu/sessions/s1/tool-cache/run-1-call_1.txt");
+        touch(&dir, ".lulu/sessions/s1/transcript.rs");
+        assert_eq!(
+            said_of(&inner, ".lulu/sessions/s1/tool-cache/run-1-call_2.txt").await,
+            "not found"
+        );
+        assert_eq!(
+            said_of(&inner, ".lulu/sessions/s1/transcripts.rs").await,
+            "not found"
+        );
+    }
+
+    /// An app worktree is `<repo>/.lulu/worktrees/<name>`: the `.lulu` above
+    /// the workspace root is not the session data the guard keeps clear of.
+    #[tokio::test]
+    async fn a_workspace_below_a_lulu_folder_is_helped() {
+        let home = TempDir::new();
+        let root = home.0.join(".lulu/worktrees/x");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/runtime.rs"), "x\n").unwrap();
+        let inner = Arc::new(Inner::unsandboxed(vec![root]));
+        assert_eq!(
+            said_of(&inner, "src/runtime/mod.rs").await,
+            "No file at that path, but \"src/runtime.rs\" is there. Read that."
+        );
+        // The close names of that layout are not checked: `walk_nofollow`
+        // applies the `.gitignore` of `.lulu` above the root, which is `*`.
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_name_with_a_quote_in_it_is_escaped() {
+        let (inner, dir) = workspace();
+        touch(&dir, "src/tool\"dispatch.rs");
+        assert_eq!(
+            said_of(&inner, "src/tool_dispatch.rs").await,
+            "No file at that path. Similar names in that folder: \"src/tool\\\"dispatch.rs\"."
+        );
+    }
+
+    #[tokio::test]
+    async fn a_file_that_is_there_is_read_not_named() {
+        let (inner, dir) = workspace();
+        touch(&dir, "src/runtime.rs");
+        touch(&dir, "src/runtime/mod.rs");
+        let out = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "src/runtime/mod.rs".into(),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(out.code, ToolCode::Ok);
     }
 }
