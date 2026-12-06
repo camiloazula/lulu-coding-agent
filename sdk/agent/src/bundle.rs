@@ -384,6 +384,7 @@ impl AgentBundle {
     /// every capability's `reset_session` runs, concurrent and bounded (see
     /// [`CapabilitySet::reset_session`]).
     pub async fn reset_session(&self) {
+        self.session_states.end_jobs();
         self.session_states.clear();
         self.runner
             .capability_set()
@@ -397,8 +398,15 @@ impl AgentBundle {
     /// runs, as in [`Self::reset_session`], told `source`: `Resume` when the
     /// boundary loads a saved session, `New` for every other.
     pub async fn reset_session_of(&self, session_id: &str, source: SessionSource) {
+        self.session_states.end_jobs_of(session_id);
         self.session_states.remove(session_id);
         self.runner.capability_set().reset_session(source).await;
+    }
+
+    /// Say that `session_id` runs one prompt and the process ends with it:
+    /// see [`crate::AgentOp::OneShot`].
+    pub fn mark_one_shot(&self, session_id: &str) {
+        capabilities_core::jobs::JobBoard::of(&self.session_states.get(session_id)).set_one_shot();
     }
 
     /// The per-session state registry, handed to a rebuild

@@ -662,13 +662,17 @@ where
             }
 
             if self
-                .settle_batch(&mut state, &mut history, batch, &tx)
+                .settle_batch(&deps, &mut state, &mut history, batch, &tx)
                 .await
                 .is_break()
             {
                 break;
             }
         }
+
+        // A one-shot run ends the process with the turn: a job the model did
+        // not end is stopped, with a notice.
+        self.end_one_shot_job(&deps, &state, &tx).await;
 
         // Normal end of turn (every `break` above falls through to here): run
         // teardown before returning so it completes deterministically.

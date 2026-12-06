@@ -43,12 +43,12 @@ fn repeat_refusal(name: &str, summary: Option<&str>) -> String {
 
 /// What the model reads in place of a result that is byte for byte the one
 /// the same call returned last time (the call ran). For a `bash` line it says
-/// what to do about a job that is still running: wait longer before looking
-/// again, instead of looking in a loop.
+/// what to do about a job that is still running: `wait` for it, instead of
+/// looking in a loop.
 fn unchanged_result(name: &str, identity: Option<ToolIdentity>) -> String {
     let wait = if identity == Some(ToolIdentity::Bash) {
-        " If this checks a job that is still running, wait longer (a `sleep`, say) before \
-         checking again, or check less often."
+        " If this checks a job that is still running, call `wait` for it instead of checking \
+         again."
     } else {
         ""
     };
@@ -74,6 +74,25 @@ fn with_note(result: String, note: &str) -> String {
         }
         _ => format!("{result}\n({note})"),
     }
+}
+
+/// What the model reads when it reads the same file of a running job again:
+/// the call was not run.
+fn poll_refusal(path: &str, job: u32) -> String {
+    format!(
+        "you keep reading `{path}` while job {job} runs, so this was not run. Call `wait`: it \
+         returns when the job ends, with its output. Or `stop` the job."
+    )
+}
+
+/// Whether a `bash` result is about a job: it started one, or it is the
+/// status of one. That starts nothing the files could show yet; the job's
+/// end is the change ([`Runner::jobs_ended`]).
+fn is_job_status(result: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(result)
+        .ok()
+        .and_then(|envelope| envelope.get("data")?.get("job").cloned())
+        .is_some_and(|job| job.is_u64())
 }
 
 /// What the model reads when a gathering call that would only return what it
@@ -194,6 +213,12 @@ where
         for owner in memory.take_forgotten() {
             gathering.forget(owner);
         }
+        // A job that ended since the last batch is a change in the world:
+        // what a call looked at while it ran may have changed.
+        if self.jobs_ended(deps, iteration_n, total_usage, run_id, memory) {
+            gathering.restart();
+            memory.clear();
+        }
 
         for id in tc_order {
             // The guards below key on the tool that runs, not on the name the
@@ -298,7 +323,11 @@ where
                 .iter()
                 .find(|tool| tool.def.name == name)
                 .is_none_or(|tool| tool.check_args(&args).is_ok());
-            let awaited = decodes && edit_streaks.awaits_read(identity, &args);
+            // `wait` is the call a job asks for again and again, and each
+            // time it may return the same "still running": it is neither a
+            // repeat nor a redundant result.
+            let awaited = (decodes && edit_streaks.awaits_read(identity, &args))
+                || identity == Some(ToolIdentity::Wait);
 
             // Gathering that brings nothing: after a streak of calls with
             // nothing new, a call known beforehand to bring nothing (lines
@@ -364,6 +393,40 @@ where
                 )
                 .await;
                 continue;
+            }
+
+            // The poll guard: the same log or status read again and again
+            // while a job runs is sent to `wait`.
+            if identity == Some(ToolIdentity::Bash) {
+                let polled = self
+                    .job_board(deps, iteration_n, total_usage, run_id)
+                    .and_then(|board| board.running())
+                    .and_then(|job| {
+                        let call = Call {
+                            tool: identity,
+                            args: &args,
+                            roots: &roots,
+                            cwd: cwd.as_deref(),
+                        };
+                        memory
+                            .polls
+                            .note(job.id, &job.command, call)
+                            .map(|path| (job, path))
+                    });
+                if let Some((job, path)) = polled {
+                    refused += 1;
+                    let err_result = error_result(poll_refusal(&path, job.id));
+                    self.emit_synthetic_error(
+                        tx,
+                        &mut tool_results,
+                        id,
+                        name,
+                        args.clone(),
+                        Refusal::held(err_result, Held::PollingJob),
+                    )
+                    .await;
+                    continue;
+                }
             }
 
             if memory.count(&call_sig) >= REPEATED_TOOL_CALL_LIMIT && !awaited {
@@ -521,12 +584,15 @@ where
                             )
                         })
                 };
-                if only_prints {
+                if only_prints || (identity == Some(ToolIdentity::Bash) && is_job_status(&result)) {
                     printed = true;
                 } else {
                     world_changed = true;
                     changed_here = true;
                 }
+            }
+            if matches!(identity, Some(ToolIdentity::Wait | ToolIdentity::Stop)) {
+                memory.polls.clear();
             }
             // What the call brought, from the result as the tool gave it
             // (the guard below may replace it): a call a gate denied
@@ -649,6 +715,9 @@ where
             tool_results.push((id.clone(), body));
         }
 
+        // A job that ended in this batch (a `wait` that saw it end) changed
+        // the world as much as a command that wrote a file.
+        world_changed |= self.jobs_ended(deps, iteration_n, total_usage, run_id, memory);
         if world_changed {
             gathering.restart();
             memory.clear();
@@ -729,6 +798,7 @@ where
     /// the normal end of turn, which journals `state.terminal_history_event`.
     pub(super) async fn settle_batch(
         &self,
+        deps: &D,
         state: &mut RunState,
         history: &mut TurnHistory,
         batch: ToolBatch,
@@ -833,6 +903,22 @@ where
                 READS_SHED_NOTICE.to_string(),
             )
             .await;
+        }
+        // A job ended that the model never waited on: what it wrote goes in
+        // the next request, since nothing else will bring it.
+        if let Some(board) =
+            self.job_board(deps, state.iteration, &state.total_usage, &state.run_id)
+        {
+            let news = board.take_news();
+            if !news.is_empty() {
+                super::finish::nudge(
+                    tx,
+                    history,
+                    crate::NudgeKind::JobEnded,
+                    super::job_news::ended_text(&news),
+                )
+                .await;
+            }
         }
         ControlFlow::Continue(())
     }

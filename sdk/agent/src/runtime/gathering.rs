@@ -93,7 +93,7 @@ impl Call<'_> {
     /// relative path from it, and any other place (the second root's, a
     /// folder the shell moved to outside it) is its absolute path, so two
     /// roots' `src/lib.rs` are two files.
-    fn key(&self, spelled: &str) -> String {
+    pub(super) fn key(&self, spelled: &str) -> String {
         let place = self.place(spelled);
         match self
             .roots

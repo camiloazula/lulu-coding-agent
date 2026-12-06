@@ -742,6 +742,14 @@ async fn main() -> Result<std::process::ExitCode> {
         let outcome = run_headless_until_termination(
             async {
                 let session_id = one_shot_session(loaded_session, &op_tx, &workspace_dirs).await;
+                // The process ends with this prompt: a background job the
+                // model leaves running is stopped with the turn.
+                op_tx
+                    .send(AgentOp::OneShot {
+                        session_id: session_id.clone(),
+                    })
+                    .await
+                    .map_err(|_| anyhow!("the agent stopped before the prompt was sent"))?;
                 if let Some(mode) = permission_mode {
                     set_one_shot_permission_mode(&op_tx, &session_id, mode).await?;
                 }

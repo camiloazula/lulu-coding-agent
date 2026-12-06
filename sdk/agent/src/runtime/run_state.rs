@@ -166,6 +166,9 @@ pub(super) struct RunState {
     pub(super) last_sent: Arc<std::sync::Mutex<super::sent::LastSent>>,
     /// The last tool the model called, for the log line at the step limit.
     pub(super) last_tool: String,
+    /// The model's answer was held once for a job it never waited on
+    /// ([`super::job_news`]).
+    pub(super) job_answer_held: bool,
     /// The turn ran out of steps (or of calls the guards allow) and the model
     /// is being asked for a report with its tools withdrawn
     /// ([`super::final_report`]).
@@ -213,6 +216,7 @@ impl RunState {
             prompt_cut_named: false,
             last_sent: Arc::default(),
             last_tool: String::new(),
+            job_answer_held: false,
             reporting: None,
             report_requests: 0,
         }

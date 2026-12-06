@@ -544,6 +544,9 @@ impl Agent {
         self.settle_cancelled_turn().await;
         self.retire_cancelled_build().await;
         self.stop_model_metadata_preload().await;
+        // The harness is going away: a background job its model never ended
+        // goes with it, with everything it started.
+        self.bundle.session_states().end_jobs();
         self.bundle.shutdown(ShutdownBoundary::AgentShutdown).await;
     }
 
@@ -810,6 +813,10 @@ impl Agent {
 
                 AgentOp::WatchChanges { session_id } => {
                     self.watch_changes(&session_id, &event_tx).await;
+                }
+
+                AgentOp::OneShot { session_id } => {
+                    self.bundle.mark_one_shot(&session_id);
                 }
 
                 AgentOp::RevertChange {

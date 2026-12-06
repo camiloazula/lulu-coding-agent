@@ -167,7 +167,7 @@ where
                 &plan.decisions,
             )
             .await;
-        self.settle_batch(state, history, batch, tx).await
+        self.settle_batch(deps, state, history, batch, tx).await
     }
 }
 

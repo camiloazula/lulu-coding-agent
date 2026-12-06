@@ -51,11 +51,17 @@ pub enum NudgeKind {
     /// The turn used up its steps, or kept sending refused calls: the model
     /// is asked, with its tools withdrawn, for a report of what it did.
     FinalReport,
+    /// A background job ended that the model had not waited on: its result
+    /// goes in the next request.
+    JobEnded,
+    /// The model gave its answer while a background job it never waited on
+    /// still ran, or ended unreported: the answer is held, once, with a note.
+    JobRunning,
 }
 
 impl NudgeKind {
     /// Every kind, in the order a reader meets them.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 16] = [
         Self::StructuredRepair,
         Self::SchemaRepair,
         Self::LengthContinue,
@@ -70,6 +76,8 @@ impl NudgeKind {
         Self::ReadsShed,
         Self::Resent,
         Self::FinalReport,
+        Self::JobEnded,
+        Self::JobRunning,
     ];
 
     /// The node's word: what lulu did.
@@ -81,6 +89,8 @@ impl NudgeKind {
             Self::Gathering => "Lulu said how many are left",
             Self::ReadsShed => "Lulu said what was left out",
             Self::FinalReport => "Lulu asked for a report",
+            Self::JobEnded => "Lulu said a job ended",
+            Self::JobRunning => "Lulu held the answer",
             _ => "Lulu asked again",
         }
     }
@@ -103,6 +113,8 @@ impl NudgeKind {
             Self::ReadsShed => "Earlier reads left out",
             Self::Resent => "The stream broke during a call",
             Self::FinalReport => "Out of steps",
+            Self::JobEnded => "A background job ended",
+            Self::JobRunning => "Answered with a job still running",
         }
     }
 
@@ -147,6 +159,14 @@ impl NudgeKind {
             Self::FinalReport => {
                 "the turn used up its steps, or the model kept sending refused calls, so its \
                  tools were withdrawn and it was asked for a report of what it did"
+            }
+            Self::JobEnded => {
+                "a background job ended while the model was working, and it had not waited on \
+                 it, so its result was added to the request"
+            }
+            Self::JobRunning => {
+                "the model answered while a background job it had not waited on still ran or \
+                 had ended unreported, so its answer was held once, with a note"
             }
         }
     }

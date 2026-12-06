@@ -30,6 +30,34 @@ impl SessionStates {
             .clone()
     }
 
+    /// Kill every session's background job, with everything it started: a
+    /// session that ends takes its job with it. No wait: each is killed as
+    /// the call returns, and a process that outlives the kill is the
+    /// system's to reap.
+    pub fn end_jobs(&self) {
+        for state in self
+            .inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+        {
+            end_jobs_of(state);
+        }
+    }
+
+    /// Kill `session_id`'s background job, if it has one.
+    pub fn end_jobs_of(&self, session_id: &str) {
+        let state = self
+            .inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(session_id)
+            .cloned();
+        if let Some(state) = state {
+            end_jobs_of(&state);
+        }
+    }
+
     /// Drop every session's state, so absent state means default again.
     pub fn clear(&self) {
         self.inner
@@ -104,6 +132,12 @@ impl SessionStates {
     }
 }
 
+fn end_jobs_of(state: &SessionState) {
+    if let Some(board) = capabilities_core::jobs::JobBoard::existing(state) {
+        board.kill_now();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,5 +168,54 @@ mod tests {
         states.remove("a");
         assert!(states.get("a").get::<u32>("cap", "key").is_none());
         assert_eq!(*states.get("b").get::<u32>("cap", "key").unwrap(), 2);
+    }
+
+    /// A session that ends takes its background job, and what the job
+    /// started, with it; another session's job runs on.
+    #[tokio::test]
+    async fn ending_a_sessions_jobs_kills_its_whole_process_group() {
+        use capabilities_core::jobs::{JobBoard, JobOrigin, Run};
+        use capabilities_core::process::{own_process_group, process_group_id};
+
+        let start = |states: &SessionStates, id: &str| {
+            let mut command = tokio::process::Command::new("sh");
+            command
+                .arg("-c")
+                .arg("sleep 300 & sleep 300")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .kill_on_drop(true);
+            own_process_group(&mut command);
+            let child = command.spawn().expect("sh starts");
+            let group = process_group_id(&child);
+            let run = Run::spawn(child, group, None);
+            JobBoard::of(&states.get(id))
+                .register(&run, "sleep 300 & sleep 300", JobOrigin::Explicit)
+                .expect("no job yet");
+            run
+        };
+        let states = SessionStates::default();
+        let gone = start(&states, "a");
+        let kept = start(&states, "b");
+
+        states.end_jobs_of("a");
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while !gone.is_done() {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the killed job is over");
+        assert!(!kept.is_done());
+
+        states.end_jobs();
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while !kept.is_done() {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the other job is over too");
     }
 }
