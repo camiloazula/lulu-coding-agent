@@ -502,13 +502,52 @@ fn logger_filter(settings: &LoggerSettings) -> EnvFilter {
     // the whole `reqwest` error, at every start; `capability-mcp` says the same
     // thing once, with the server's name and address. A level that names rmcp
     // is the user asking for it, and is left alone.
-    let level = if level.contains("rmcp") {
+    let mut level = if level.contains("rmcp") {
         level.to_string()
     } else {
         format!("{level},{RMCP_WORKER_TARGET}=off")
     };
+    // `debug` and `trace` mean lulu's own detail, but a bare level reaches
+    // every crate: the HTTP stack and the file walker then write thousands of
+    // lines a search (one `repo_map` walk logged 1,845), which bury lulu's own
+    // and made one day's log 104 MB. They stay at `warn` unless the user
+    // names a target, which says they know what they are asking for.
+    if is_bare_verbose_level(settings.level()) {
+        for target in NOISY_TARGETS {
+            level.push(',');
+            level.push_str(target);
+            level.push_str("=warn");
+        }
+    }
     EnvFilter::try_new(&level)
         .unwrap_or_else(|_| EnvFilter::new(format!("info,{RMCP_WORKER_TARGET}=off")))
+}
+
+/// The dependency targets [`logger_filter`] holds at `warn` under a bare
+/// `debug` or `trace`: the HTTP stack, the file walker, the OTLP exporter and
+/// what they sit on.
+const NOISY_TARGETS: [&str; 14] = [
+    "hyper_util",
+    "hyper",
+    "reqwest",
+    "h2",
+    "rustls",
+    "tower",
+    "want",
+    "mio",
+    "tokio_util",
+    "ignore",
+    "globset",
+    "opentelemetry",
+    "opentelemetry_sdk",
+    "opentelemetry_otlp",
+];
+
+/// Whether `level` is `debug` or `trace` and names no target: no `target=level`
+/// directive, no list. Anything else is the user's own filter.
+fn is_bare_verbose_level(level: &str) -> bool {
+    let level = level.trim();
+    level.eq_ignore_ascii_case("debug") || level.eq_ignore_ascii_case("trace")
 }
 
 /// The rmcp target [`logger_filter`] keeps out of the log unless asked for.
@@ -887,6 +926,77 @@ mod tests {
             (1, 1),
             "named by the user"
         );
+    }
+
+    /// What `settings`' filter lets through of a `TRACE` and a `WARN` event of
+    /// each of `targets`: `(traces, warns)`.
+    fn events_logged_under(
+        settings: &LoggerSettings,
+        targets: [&'static str; 2],
+    ) -> (usize, usize) {
+        #[derive(Clone, Default)]
+        struct Count(Arc<Mutex<Vec<(String, tracing::Level)>>>);
+        impl<S: tracing::Subscriber> Layer<S> for Count {
+            fn on_event(
+                &self,
+                event: &tracing::Event<'_>,
+                _: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                let meta = event.metadata();
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push((meta.target().to_string(), *meta.level()));
+            }
+        }
+        let count = Count::default();
+        let subscriber =
+            Registry::default().with(count.clone().with_filter(logger_filter(settings)));
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::trace!(target: "hyper_util::client::legacy::pool", "checkout");
+            tracing::warn!(target: "hyper_util::client::legacy::pool", "stale");
+            tracing::trace!(target: "ignore::walk", "visit");
+            tracing::trace!(target: "lulu::search", "ours");
+        });
+        let seen = count.0.lock().unwrap();
+        let of = |prefixes: &[&str], level: tracing::Level| {
+            seen.iter()
+                .filter(|(target, l)| *l == level && prefixes.iter().any(|p| target.starts_with(p)))
+                .count()
+        };
+        (
+            of(&targets, tracing::Level::TRACE),
+            of(&targets, tracing::Level::WARN),
+        )
+    }
+
+    /// A bare `debug` or `trace` reaches every crate; the HTTP stack and the
+    /// file walker stay at `warn` under it, and lulu's own detail stays. A
+    /// level that names a target is the user's own filter and is left alone.
+    #[test]
+    fn a_verbose_level_holds_noisy_dependencies_at_warn_unless_a_target_is_named() {
+        let deps = ["hyper_util", "ignore"];
+        for level in ["trace", "debug", "TRACE"] {
+            let settings = logger_at(level);
+            assert_eq!(events_logged_under(&settings, deps), (0, 1), "{level}");
+            let own = events_logged_under(&settings, ["lulu::search", "lulu::search"]).0;
+            assert_eq!(
+                own,
+                usize::from(level.eq_ignore_ascii_case("trace")),
+                "{level}"
+            );
+        }
+        // The user names a target: nothing is added.
+        assert_eq!(
+            events_logged_under(&logger_at("trace,lulu=trace"), deps),
+            (2, 1)
+        );
+        assert_eq!(
+            events_logged_under(&logger_at("debug,hyper_util=trace"), deps),
+            (1, 1)
+        );
+        // `info` never let a dependency's trace through.
+        assert_eq!(events_logged_under(&logger_at("info"), deps), (0, 1));
     }
 
     #[test]
