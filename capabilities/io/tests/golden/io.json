@@ -3,7 +3,7 @@
     "arguments": {
       "properties": {
         "command": {
-          "description": "Shell command line, run with bash (/bin/bash; else $SHELL, else /bin/sh) from the workspace root. A `cd` persists to later calls, but not out of the workspace.",
+          "description": "Shell command line, run with bash (/bin/bash; else $SHELL, else /bin/sh; bash 3.2 on macOS: no `mapfile`, `declare -A`) from the workspace root. A `cd` persists to later calls, but not out of the workspace.",
           "type": "string"
         },
         "timeout": {

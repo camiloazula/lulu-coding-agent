@@ -724,7 +724,12 @@ schema.
 
 The shell is `/bin/bash` when it exists (else `$SHELL`, else `/bin/sh`), so the
 `${PIPESTATUS[0]}` and `[[ ]]` a model writes work and an unmatched `*.rs` is
-passed on to the program, not refused as zsh does. `exit` is the last command's
+passed on to the program, not refused as zsh does. On macOS that is bash 3.2
+(no `mapfile`, no `declare -A`), which the tool's `command` description says.
+The shell is started with `-c`, not as a login or interactive shell, so the
+user's `~/.zshenv`, `~/.zshrc` and profile files are not read. The user's own
+`!cmd` is not this shell: the frontends run it with `sh -c` in the session's
+folder (`agent::shell::run`). `exit` is the last command's
 status, and a shell line hides three things the result therefore says in
 `data.notes` (one sentence each, absent when there is nothing to say):
 
