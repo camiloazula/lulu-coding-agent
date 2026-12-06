@@ -110,11 +110,21 @@ pub(crate) struct ReadData {
     )]
     pub excerpt: String,
     #[field(
-        description = "The 1-indexed first and last lines of `excerpt`, inclusive. Compare it \
-                       with `lines` to see how much of the file the excerpt covers, and read the \
-                       next range after it to continue."
+        description = "The 1-indexed first and last lines of `excerpt`, inclusive. When \
+                       `excerpt_ranges` holds more than one range, the lines between them are \
+                       not in the excerpt."
     )]
     pub excerpt_range: (usize, usize),
+    #[field(
+        description = "The ranges of lines `excerpt` really holds, each the 1-indexed first and \
+                       last line, inclusive: one for a requested range, two (head and tail) for \
+                       a large file, fewer lines than asked when a range was clamped to its size \
+                       budget. Empty for a directory. Compare them with `lines` to see how much \
+                       of the file you have seen, and read what is missing with \
+                       `start_line`/`end_line` before saying you read the file."
+    )]
+    #[serde(default)]
+    pub excerpt_ranges: Vec<(usize, usize)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]

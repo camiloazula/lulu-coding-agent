@@ -60,7 +60,7 @@ pub(crate) async fn recall_block(
     let workspace = workspace_dirs.first()?;
     let blocks: Vec<String> = [
         spill_block(workspace_dirs, layout, entries, &shown.spills).await,
-        task_state_block(workspace, layout, &shown.run_id).await,
+        task_state_block(workspace, workspace_dirs, layout, &shown.run_id).await,
     ]
     .into_iter()
     .flatten()
@@ -72,17 +72,19 @@ pub(crate) async fn recall_block(
 /// the user request when run `run_id` journaled it.
 pub(crate) async fn task_state_block(
     workspace: &Path,
+    roots: &[PathBuf],
     layout: &SessionLayout,
     run_id: &str,
 ) -> Option<String> {
     let workspace = workspace.to_path_buf();
+    let roots = roots.to_vec();
     let layout = layout.clone();
     let run_id = run_id.to_string();
     tokio::task::spawn_blocking(move || {
         history::read_events_nofollow(&workspace, &layout)
             .ok()
             .and_then(|events| {
-                let state = history::task_state_from_events(&events, &layout).for_run(&run_id);
+                let state = history::task_state_in(&events, &layout, &roots).for_run(&run_id);
                 history::render_task_state(&state)
             })
     })

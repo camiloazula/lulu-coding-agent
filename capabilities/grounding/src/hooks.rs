@@ -13,12 +13,15 @@ use super::claims::{
     claimed_counts, claims_code_change, claims_success, claims_zero, discloses_unverified,
     verify_hints,
 };
-use super::ledger::{
-    Fingerprint, Ledger, Observation, ReadCandidate, SearchHits, ShellEffect, ShellView,
-};
+use super::ledger::{Fingerprint, Observation, ReadCandidate, SearchHits, ShellEffect, ShellView};
 use super::r11::{manifest_entry_keys, norm_at, r11_feedback, TurnEvidence};
 use super::r12::{listed_folders, parse_not_found, r12_feedback, read_path};
-use super::result_parse::{envelope_ok, parse_bash, parse_search_files, parse_search_hits};
+use super::read_claims::r13_feedback;
+use super::result_parse::{
+    envelope_ok, parse_bash, parse_bash_output, parse_read_coverage, parse_search_files,
+    parse_search_hits,
+};
+use super::shell_search::shell_search_counts;
 use super::spill_evidence::{read_excerpt_evidence, shell_output_evidence};
 use super::{truncate, GroundingCapability, MAX_LISTED_READS, MAX_TARGET_LEN};
 
@@ -65,7 +68,10 @@ impl Capability for GroundingCapability {
             _ => std::collections::HashSet::new(),
         };
         let mut ledger = self.lock();
-        *ledger = Ledger::default();
+        // What the last turn's reads covered stays: a turn that answers a
+        // question about them makes no read of its own.
+        let previous = std::mem::take(&mut *ledger);
+        ledger.carry_over(previous);
         ledger.workspace = workspace.unwrap_or_default();
         ledger.roots = ctx.workspace_dirs.to_vec();
         ledger.manifest_baseline = baseline;
@@ -107,6 +113,15 @@ impl Capability for GroundingCapability {
             _ => (ShellEffect::Nothing, Vec::new()),
         };
         let ok = envelope_ok(result);
+        let shell_hits = match (tool, ok, args.get("command").and_then(Value::as_str)) {
+            (Some(ToolIdentity::Bash), true, Some(command)) => parse_bash_output(result)
+                .map(|(output, clamped)| shell_search_counts(command, &output, clamped))
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        let coverage = (tool == Some(ToolIdentity::Read) && ok)
+            .then(|| parse_read_coverage(result))
+            .flatten();
         let workspace = ctx.workspace_dirs.first().cloned().unwrap_or_default();
         let asked = extract_target(tool, args);
         // A read that landed on another file (a missing module's twin) read
@@ -136,6 +151,7 @@ impl Capability for GroundingCapability {
             exit,
             diagnostic,
             hits,
+            shell_hits,
         };
         let read_evidence = (tool == Some(ToolIdentity::Read) && obs.ok)
             .then(|| read_excerpt_evidence(result))
@@ -168,6 +184,9 @@ impl Capability for GroundingCapability {
         let read_key = {
             let mut ledger = self.lock();
             ledger.record(obs);
+            if let (Some(coverage), Some(path)) = (coverage, &read_path) {
+                ledger.note_read_span(path, coverage);
+            }
             // What the model looked at after a miss: a search of the folder
             // or one that hit in it, a listing of it.
             if ledger.has_unlooked_misses() {
@@ -443,9 +462,22 @@ impl Capability for GroundingCapability {
                     continue;
                 }
                 let zero_contradicted = claims_zero(sentence) && found.iter().any(|h| h.count > 0);
+                // A zero from a line that cut its output says nothing of the
+                // matches it cut, unless the sentence says it was cut.
+                let zero_unproven = claims_zero(sentence)
+                    && found.iter().all(|h| h.cut_output)
+                    && !discloses_cut(sentence);
                 let wrong_count = claimed_counts(sentence, pattern)
                     .into_iter()
                     .find(|n| !supports(*n));
+                if zero_unproven && !zero_contradicted && wrong_count.is_none() {
+                    return OutputVerdict::Retry(format!(
+                        "Your answer claims zero/none for `{pattern}`, but the command that \
+                         searched for it this turn printed only part of its matches (`| head`, \
+                         or a cut output), so what it shows says nothing of the rest. Search \
+                         again without the cut, or say the result was only the first matches."
+                    ));
+                }
                 if zero_contradicted || wrong_count.is_some() {
                     let claim =
                         wrong_count.map_or_else(|| "zero/none".to_string(), |n| n.to_string());
@@ -499,8 +531,33 @@ impl Capability for GroundingCapability {
             }
         }
 
+        // R13 — the answer says it read a file in full, or looked at every
+        // file, when the reads on record cover part of one. Held to this turn
+        // and to the last turn that read anything, and so independent of
+        // `did_work`. Once a turn: the feedback names what to do, and an
+        // answer that still claims it has been told.
+        let spans = {
+            let l = self.lock();
+            (!l.coverage_bounced).then(|| l.read_spans())
+        };
+        if let Some(feedback) = spans.and_then(|spans| r13_feedback(output, &spans)) {
+            self.lock().coverage_bounced = true;
+            return OutputVerdict::Retry(feedback);
+        }
+
         OutputVerdict::Accept
     }
+}
+
+/// Whether `sentence` (lowercase) says what it counted was only part of the
+/// matches: it names the cut, a limit or a floor.
+fn discloses_cut(sentence: &str) -> bool {
+    [
+        "head", "first", "shown", "visible", "truncat", "limit", "capped", "at least", "not all",
+        "partial", "cut",
+    ]
+    .iter()
+    .any(|word| sentence.contains(word))
 }
 
 // ── Pure helpers ─────────────────────────────────────────────────────────────

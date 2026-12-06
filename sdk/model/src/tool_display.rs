@@ -11,6 +11,10 @@ use std::borrow::Cow;
 
 use serde_json::Value;
 
+mod command;
+
+pub use command::{command_headline, command_label, strip_banners, Headline};
+
 /// What a step shows for the workspace root: a path of `.`, `./` or nothing.
 pub const WORKSPACE: &str = "workspace";
 
@@ -43,6 +47,11 @@ pub enum ToolTarget {
     /// A folder argument that, omitted, means the workspace root: as
     /// [`Self::Path`], but an omitted one reads [`WORKSPACE`] too.
     Folder(&'static str),
+    /// A shell command in this argument, as [`command_label`] shows it: the
+    /// first line that does something, past a `cd` into an absolute
+    /// directory, a comment, setup lines and `echo` banners. `Run cd /Users/…`
+    /// says nothing about what ran.
+    Command(&'static str),
     /// A search: the quoted `pattern` (or `query`) argument, and `in <path>`
     /// when the `path` argument narrows it.
     Pattern,
@@ -106,6 +115,12 @@ impl ToolDisplay {
                 None => LabelTarget::None,
             },
             ToolTarget::Folder(key) => path_target(args.get(*key).and_then(Value::as_str)),
+            ToolTarget::Command(key) => match args.get(*key).and_then(Value::as_str) {
+                Some(command) => Some(command_label(command))
+                    .filter(|label| !label.is_empty())
+                    .map_or(LabelTarget::None, LabelTarget::Text),
+                None => LabelTarget::None,
+            },
             ToolTarget::Pattern => pattern_target(args),
             ToolTarget::Text(template) => {
                 fill(template, args).map_or(LabelTarget::None, LabelTarget::Text)
@@ -131,7 +146,9 @@ impl ToolDisplay {
     pub fn argument_keys(&self) -> Result<Vec<&'static str>, String> {
         match &self.target {
             ToolTarget::None | ToolTarget::Remote(_) => Ok(Vec::new()),
-            ToolTarget::Path(key) | ToolTarget::Folder(key) => Ok(vec![key]),
+            ToolTarget::Path(key) | ToolTarget::Folder(key) | ToolTarget::Command(key) => {
+                Ok(vec![key])
+            }
             ToolTarget::Pattern => Ok(vec!["pattern", "path"]),
             ToolTarget::Text(template) => template_keys(template),
             ToolTarget::RemoteCall => Ok(vec!["server", "tool", "arguments"]),

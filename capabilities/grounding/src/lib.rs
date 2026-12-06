@@ -41,7 +41,13 @@
 //!   `.unwrap()` calls" right after a search for `unwrap(` returned hits, or
 //!   "12 matches" when it found 3. A search that stopped at its limit (its
 //!   result says `truncated`, or does not say) gives a floor, not a total: it
-//!   contradicts a smaller claim, never a larger one. Only fires on a direct
+//!   contradicts a smaller claim, never a larger one. A `bash` search line
+//!   (`grep -c`, `grep -rn … | wc -l`, `rg`, behind a `cd` or an `echo`
+//!   banner) is held to as well, by what its output says (see
+//!   `shell_search`): output that stopped at `| head -N` or was clamped is a
+//!   floor, and a zero claimed from it is bounced unless the sentence says
+//!   the output was cut. A line the output cannot be read for (a second
+//!   search, `sort`, context lines, a regex pattern) is not read. Only fires on a direct
 //!   contradiction against this turn's own tool result, never on an unverified
 //!   claim with no matching search to check it against (that would be a much
 //!   fuzzier, higher-false-positive check).
@@ -74,6 +80,19 @@
 //!   the ledger records the path it returns (`data.path`) as the one read.
 //!   Only a recorded failed `read` counts, never a path the answer merely
 //!   fails to account for.
+//! - **R13 — a whole claimed of a file that was read in part.** A `read` of
+//!   a large file returns its head and tail, a ranged one the lines asked for,
+//!   and the result says which (`excerpt_ranges`). [`Capability::before_finish`]
+//!   bounces, once a turn, a sentence that says a file was read in full ("in
+//!   its entirety", "line by line") or that every file was looked at ("file by
+//!   file", "all the files"), when the reads on record show only part of one.
+//!   A claim that names files is held to those alone; one that names none, to
+//!   every partial read, and needs a word for files in the sentence. The reads
+//!   on record are this turn's and those of the last turn that read anything
+//!   (the ledger resets each turn, and "but did you look file by file?" is a
+//!   turn with no call of its own), so it runs whether or not the turn
+//!   worked. A sentence that denies, hedges (`only`, `not`, `if`) or asks is
+//!   no claim. The feedback gives the lines each file's reads returned.
 //!
 //! `Open` capability (default-on, toggle at runtime via `/capabilities`).
 
@@ -93,8 +112,10 @@ mod ledger;
 mod private_registry;
 mod r11;
 mod r12;
+mod read_claims;
 mod registry;
 mod result_parse;
+mod shell_search;
 mod spill_evidence;
 
 use claims::is_test_path;

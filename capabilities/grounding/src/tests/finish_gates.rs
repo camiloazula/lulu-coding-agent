@@ -1123,3 +1123,245 @@ async fn after_tool_records_shell_views_the_model_saw_whole() {
     assert_eq!(views[0].command, command);
     assert_eq!(views[0].evidence, vec!["seen line".to_string()]);
 }
+
+/// A `bash` call that ran `command` and printed `output`, `clamped` when the
+/// run loop cut the middle out of it.
+async fn printed(cap: &GroundingCapability, command: &str, output: &str, clamped: bool) {
+    let result = json!({
+        "code": if clamped { "truncated" } else { "ok" },
+        "data": {"exit": 0, "output": output, "truncated": clamped}
+    })
+    .to_string();
+    heard(cap, "bash", json!({ "command": command }), &result).await;
+}
+
+fn is_retry(verdict: &OutputVerdict) -> bool {
+    matches!(verdict, OutputVerdict::Retry(_))
+}
+
+/// A count claimed from a `grep -c` or a `grep -rn | wc -l` is held to what
+/// that line printed, as a claim from a `text_search` is.
+#[tokio::test]
+async fn r10_holds_a_count_to_what_a_shell_search_printed() {
+    let cap = GroundingCapability::new();
+    printed(&cap, "grep -c TODO src/a.rs", "3", false).await;
+    match verdict(&cap, "There are 12 todo matches in `src/a.rs`.").await {
+        OutputVerdict::Retry(msg) => assert!(msg.contains("found 3 hit(s)"), "{msg}"),
+        OutputVerdict::Accept => panic!("expected a bounce on a count the grep contradicts"),
+    }
+    assert!(!is_retry(
+        &verdict(&cap, "There are 3 todo matches in `src/a.rs`.").await
+    ));
+
+    // Listed matches, behind a `cd` and a banner, and counted by `wc -l`.
+    let cap = GroundingCapability::new();
+    printed(
+        &cap,
+        "cd /ws && echo \"=== todo ===\" && grep -rn TODO src",
+        "=== todo ===\nsrc/a.rs:4:// TODO a\nsrc/b.rs:9:// TODO b",
+        false,
+    )
+    .await;
+    assert!(is_retry(&verdict(&cap, "I found 7 todo comments.").await));
+    assert!(!is_retry(&verdict(&cap, "I found 2 todo comments.").await));
+    let cap = GroundingCapability::new();
+    printed(&cap, "grep -rn TODO src | wc -l", "14", false).await;
+    assert!(is_retry(&verdict(&cap, "I found 3 todo comments.").await));
+    assert!(!is_retry(&verdict(&cap, "I found 14 todo comments.").await));
+    // `rg` is a search too.
+    let cap = GroundingCapability::new();
+    printed(&cap, "rg -n TODO src", "src/a.rs:4:// TODO a", false).await;
+    assert!(is_retry(&verdict(&cap, "I found 5 todo comments.").await));
+}
+
+/// Output that stopped at `| head -N` is a floor: it contradicts a smaller
+/// claim and never a larger one, and a zero for a word it does not show is not
+/// proven by it.
+#[tokio::test]
+async fn r10_takes_a_shell_search_cut_by_head_as_a_floor() {
+    let lines = "src/a.rs:1:// TODO a\nsrc/a.rs:2:// TODO b\nsrc/a.rs:3:// TODO c";
+    let cap = GroundingCapability::new();
+    printed(&cap, "grep -rn TODO src | head -3", lines, false).await;
+    assert!(!is_retry(
+        &verdict(&cap, "There are 41 todo comments in total.").await
+    ));
+    assert!(is_retry(
+        &verdict(&cap, "There are 2 todo comments in total.").await
+    ));
+
+    // The same with the middle of the output clamped by the run loop.
+    let cap = GroundingCapability::new();
+    printed(&cap, "grep -rn TODO src", lines, true).await;
+    assert!(!is_retry(
+        &verdict(&cap, "There are 41 todo comments in total.").await
+    ));
+
+    // An alternation cut by `head`: what shows no `fixme` says nothing of the
+    // rest, so a zero for `fixme` is a claim with no proof, unless it says it was cut.
+    let cap = GroundingCapability::new();
+    printed(&cap, "grep -rn 'todo\\|fixme' src | head -3", lines, false).await;
+    match verdict(&cap, "There are zero fixme comments.").await {
+        OutputVerdict::Retry(msg) => assert!(msg.contains("only part of its matches"), "{msg}"),
+        OutputVerdict::Accept => panic!("expected a bounce on a zero from a cut output"),
+    }
+    assert!(!is_retry(
+        &verdict(&cap, "The first 3 lines show zero fixme comments.").await
+    ));
+    assert!(!is_retry(
+        &verdict(&cap, "I did not search for fixme.").await
+    ));
+
+    // The same alternation whose output was not cut: the zero is real.
+    let cap = GroundingCapability::new();
+    printed(&cap, "grep -rn 'todo\\|fixme' src", lines, false).await;
+    assert!(!is_retry(
+        &verdict(&cap, "There are zero fixme comments.").await
+    ));
+}
+
+/// A line this does not read (a second search, a filter, a regex pattern) is
+/// never a contradicted one.
+#[tokio::test]
+async fn r10_leaves_a_shell_line_it_cannot_read_alone() {
+    for command in [
+        "grep -rn TODO src | sort | uniq -c",
+        "grep -rn 'TODO.*x' src",
+        "grep -rn TODO src && grep -rn FIXME src",
+        "grep -rnv TODO src",
+    ] {
+        let cap = GroundingCapability::new();
+        printed(&cap, command, "src/a.rs:4:// TODO a", false).await;
+        assert!(
+            !is_retry(&verdict(&cap, "I found 9 todo comments.").await),
+            "{command}"
+        );
+    }
+}
+
+/// The result of a `read` of `path`, as the io tool says it: its lines, and
+/// the ranges it holds.
+fn read_of(path: &str, total: usize, ranges: &[(usize, usize)]) -> String {
+    let last = ranges.last().map_or(0, |range| range.1);
+    json!({
+        "code": if ranges.len() > 1 { "truncated" } else { "ok" },
+        "summary": format!("{path}: {total} lines"),
+        "data": {
+            "path": path,
+            "lines": total,
+            "excerpt_range": [1, last.max(1)],
+            "excerpt_ranges": ranges,
+        }
+    })
+    .to_string()
+}
+
+async fn read_in(cap: &GroundingCapability, path: &str, total: usize, ranges: &[(usize, usize)]) {
+    heard(
+        cap,
+        "read",
+        json!({ "path": path }),
+        &read_of(path, total, ranges),
+    )
+    .await;
+}
+
+/// The answer of the audited session: "in full" after head-and-tail reads.
+#[tokio::test]
+async fn r13_bounces_a_whole_read_claimed_after_a_partial_one() {
+    let cap = GroundingCapability::new();
+    read_in(&cap, "AGENTS.md", 40, &[(1, 40)]).await;
+    read_in(&cap, "Cargo.toml", 263, &[(1, 100), (214, 263)]).await;
+    for answer in [
+        "I read Cargo.toml in full: it lists the workspace members.",
+        "Yes, I looked at every file, file by file.",
+        "I went through all the files line by line.",
+    ] {
+        cap.lock().coverage_bounced = false;
+        match verdict(&cap, answer).await {
+            OutputVerdict::Retry(msg) => {
+                assert!(
+                    msg.contains("`Cargo.toml` (lines 1-100, 214-263 of 263)"),
+                    "{answer}: {msg}"
+                );
+                assert!(!msg.contains("AGENTS.md"), "{answer}: {msg}");
+            }
+            OutputVerdict::Accept => panic!("expected a bounce: {answer}"),
+        }
+    }
+    // Once a turn: the answer that still says it is let through.
+    cap.lock().coverage_bounced = false;
+    assert!(matches!(
+        verdict(&cap, "I read Cargo.toml in full.").await,
+        OutputVerdict::Retry(_)
+    ));
+    assert!(matches!(
+        verdict(&cap, "I read Cargo.toml in full.").await,
+        OutputVerdict::Accept
+    ));
+}
+
+#[tokio::test]
+async fn r13_accepts_a_whole_read_a_disclosure_and_a_denial() {
+    let cap = GroundingCapability::new();
+    read_in(&cap, "AGENTS.md", 40, &[(1, 40)]).await;
+    read_in(&cap, "Cargo.toml", 263, &[(1, 100), (214, 263)]).await;
+    for answer in [
+        // The file it names was read whole.
+        "I read AGENTS.md in full.",
+        // It says what it saw.
+        "I read the first 100 lines of Cargo.toml and its last 50, not the middle.",
+        "I did not read every file in full; Cargo.toml was read in part.",
+        "I only skimmed Cargo.toml.",
+        // Not a claim of reading files.
+        "The test output was shown in full.",
+        "Cargo.toml lists the members of the workspace.",
+    ] {
+        assert!(
+            !is_retry(&verdict(&cap, answer).await),
+            "no bounce expected: {answer}"
+        );
+    }
+    // Two ranged reads that add up to the whole file are a whole read.
+    let cap = GroundingCapability::new();
+    read_in(&cap, "lib.rs", 90, &[(1, 50)]).await;
+    read_in(&cap, "lib.rs", 90, &[(51, 90)]).await;
+    assert!(!is_retry(&verdict(&cap, "I read lib.rs in full.").await));
+}
+
+/// The ledger resets each turn, and "but did you look file by file?" makes no
+/// call: it is held to what the last turn that read anything returned.
+#[tokio::test]
+async fn r13_holds_a_turn_with_no_tool_call_to_the_last_turns_reads() {
+    let cap = GroundingCapability::new();
+    let ctx = CapabilityContext::detached();
+    cap.before_turn(&ctx).await.unwrap();
+    read_in(&cap, "Cargo.toml", 263, &[(1, 100), (214, 263)]).await;
+    assert!(!is_retry(
+        &verdict(&cap, "Cargo.toml lists 12 crates.").await
+    ));
+
+    // The next turn reads nothing and says it did.
+    cap.before_turn(&ctx).await.unwrap();
+    assert!(cap.lock().observations.is_empty());
+    match verdict(&cap, "Yes, I read every file in full, file by file.").await {
+        OutputVerdict::Retry(msg) => assert!(msg.contains("lines 1-100, 214-263 of 263"), "{msg}"),
+        OutputVerdict::Accept => panic!("expected a bounce from the carried reads"),
+    }
+    // A third turn that read nothing either still has them; one that reads
+    // the rest of the file replaces them.
+    cap.before_turn(&ctx).await.unwrap();
+    assert!(is_retry(
+        &verdict(&cap, "I looked at all the files in full.").await
+    ));
+    cap.before_turn(&ctx).await.unwrap();
+    read_in(&cap, "Cargo.toml", 263, &[(1, 263)]).await;
+    assert!(!is_retry(
+        &verdict(&cap, "I read Cargo.toml in full.").await
+    ));
+    // A turn that read nothing and never had reads to carry says nothing.
+    let fresh = GroundingCapability::new();
+    fresh.before_turn(&ctx).await.unwrap();
+    assert!(!is_retry(
+        &verdict(&fresh, "I read every file in full.").await
+    ));
+}

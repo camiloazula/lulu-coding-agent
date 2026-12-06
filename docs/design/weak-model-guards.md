@@ -816,6 +816,53 @@ the header of `capabilities/grounding/src/lib.rs`. One detail: R10 needs a
 search's count to be complete (`text_search` and `ast_search` report
 `truncated`) before it rejects a claim above it.
 
+R10 also reads a `bash` search line: `grep`, `egrep`, `fgrep` or `rg` with `-c`
+or `-n` (alone or counted by `| wc -l`), behind a `cd` or an `echo` banner,
+with `head`, `tail` or `wc -l` after it. Its output is a total when the line
+did not cut it, and a floor when it stopped at `| head -N` (the output has N
+lines), was clamped by the run loop (`truncated`) or was limited by `-m`. A
+claim below a floor bounces, one above it does not, and a zero claimed from a
+cut output ("no `fixme`" after `grep 'todo\|fixme' | head -30`) bounces unless
+the sentence says it was cut (`first`, `head`, `shown`, `at least`…). An
+alternation is counted word by word over the lines shown, so it needs plain
+words (no regex), and a line the output cannot be read for (a second search,
+`sort`, `uniq`, `awk`, context lines, `-v`, `-l`, a heredoc, a redirect)
+abstains: an unread line is never a contradicted one.
+
+**R13, a whole claimed of a file that was read in part.** A `read` of a large
+file returns its head and tail and says so (`data.excerpt_ranges`). An answer
+that says a file was read in full (`in full`, `in its entirety`, `line by
+line`, `every line`, `entire file`) or that every file was looked at (`every
+file`, `all the files`, `file by file`), with a verb of reading in the same
+sentence, bounces once a turn when the reads on record cover part of a file:
+
+```
+Your answer says you read files in full, but the reads on record show only part of these files: `{path}` (lines {ranges} of {total}); … Read the rest with `read` (`start_line` and `end_line`), or say which lines you saw instead of claiming the whole file.
+```
+
+(`you looked at every file` for the second kind; up to 6 files, then `and N
+more`.) A claim that names a file (by its path or file name) is held to that
+file alone; one that names none is held to every partial read, and needs a
+word for files (`file`, `source`, `code`, `module`…) so that "I read the test
+output in full" is left alone. A sentence is no claim when it denies, hedges
+or limits (`not`, `never`, `only`, `first`, `head`, `partial`, `skimmed`,
+`if`…), is a question, or says `every file` of the files `changed`, `listed`,
+`mentioned` and the like. The reads are this turn's and those of the last turn
+that read anything: the ledger resets each turn, and a follow-up like "but did
+you look file by file?" makes no call, so it was never checked. The check runs
+whether or not the turn worked.
+
+The shell hint (a `bash` line whose only job is a read or a search is told
+once a turn that `read` and `text_search` do it, and that `| head -N` hides
+matches) judges every command of the line, past a `cd` and past `echo` or
+`printf` banners, and fires for a `grep`, `rg`, `find` or `fd` anywhere in
+it; this is `shell_hint_kind`, a helper of its own: `classify_shell_line`,
+which decides what a line is to the run loop (a status poll is not a repeat),
+is unchanged for banners. A newline separates commands as `;` does, so `cd x`
+on its own line is a prelude. There is one hint a turn, shared by both texts:
+the model that ignores the first is not helped by a second, and two texts for
+two kinds of line would say the same thing twice.
+
 Each refusal and bounce says what is true and what to do, in a few words a
 small model can act on, and asks for nothing the model cannot do.
 
@@ -1039,7 +1086,7 @@ as before. R6b, R6c and the test-file refusal read the outstanding failure:
   ```
 
   `{cmd}` is the command as the task state shows one (`history::shown_command`:
-  one line, at most 80 characters). A command the model made up to check its
+  one line, at most 80 characters, without a banner such as `echo "==="`). A command the model made up to check its
   work (`python3 check.py`) counts as a run for R6a and is not a verify-like
   command, so R6b does not read its exit code.
 - **R9**, the last verify-like command never ran or never finished, whatever
@@ -1133,8 +1180,9 @@ as before. R6b, R6c and the test-file refusal read the outstanding failure:
   renders the pages, as src/views.rs does.`) is let through: a bounce that
   turns away an honest answer is worse than none.
 - R5 (a change claimed with no `write` or `edit`), R8 (an answer cut at the
-  token limit) and R10 (a count a search this turn contradicts) are bounces of
-  the same kind.
+  token limit), R10 (a count a search this turn contradicts, from a
+  `text_search`, an `ast_search` or a `bash` search line) and R13 (a whole
+  claimed of a file read in part, once a turn) are bounces of the same kind.
 
 A refusal that reaches the model as a tool result (the test file and the
 package refusals) is later cut to its first 199 bytes, `denied: ` prefix

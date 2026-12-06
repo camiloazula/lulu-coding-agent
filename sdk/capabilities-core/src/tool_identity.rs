@@ -109,7 +109,7 @@ impl ToolIdentity {
             Self::Read => ("Read", ToolTarget::Path("path")),
             Self::Write => ("Create", ToolTarget::Path("path")),
             Self::Edit => ("Edit", ToolTarget::Path("path")),
-            Self::Bash => ("Run", ToolTarget::Text("{command}")),
+            Self::Bash => ("Run", ToolTarget::Command("command")),
             Self::TextSearch | Self::AstSearch => ("Search", ToolTarget::Pattern),
             Self::RepoMap => ("Map", ToolTarget::Folder("path")),
             Self::DetectLanguages => ("Detect", ToolTarget::Text("languages")),
@@ -651,6 +651,139 @@ pub fn classify_shell_line(command: &str, scope: ShellScope<'_>) -> ShellLineKin
     }
 }
 
+/// What the io capability's hint says of a `bash` line: which structured
+/// tool the line should have used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ShellHintKind {
+    /// The line only reads files or lists directories: `read` returns the
+    /// numbered lines, and `repo_map` an overview.
+    Reads,
+    /// The line searches (`grep -r`, `rg`, `find`, a `grep` over files),
+    /// whatever else it does: `text_search` returns every match with
+    /// `file:line` and says when it stopped at its limit, and a shell
+    /// search does neither.
+    Search,
+}
+
+/// Programs a line may run to say or set something before the command that
+/// matters, which read and write nothing: `cd`, a banner (`echo "=== x ==="`).
+const SHELL_PRELUDE_COMMANDS: &[&str] = &["cd", "echo", "printf", "true", ":"];
+
+/// The `grep` flags that take a value, as one letter: their value is the
+/// next word, not a file.
+const GREP_VALUED_FLAGS: &str = "efmABCdD";
+
+/// `command` past the prelude it starts with: `cd <dir>` (alone, or before
+/// `&&`, `;` or a line break) and `echo`/`printf` banners, in any order.
+fn without_prelude(command: &str) -> &str {
+    let mut rest = command.trim_start();
+    loop {
+        let after_banner = model::tool_display::strip_banners(rest);
+        // A bare `cd` leaves nothing; a line that is no `cd` is returned as it
+        // is, so equal lengths say nothing more was taken.
+        let after_cd = strip_leading_cd(after_banner).unwrap_or("").trim_start();
+        if after_cd.len() == rest.len() {
+            return rest;
+        }
+        rest = after_cd;
+    }
+}
+
+/// Whether the command `program args…` of a line searches files, as a hint
+/// takes it: `find` and `fd` (unless they write), `rg` as the first command of
+/// the line (nothing can be piped into it) or with a path, `grep` with a
+/// recursive flag or with files after its pattern. A `grep` or `rg` that only
+/// filters what is piped into it is no search.
+fn is_search_segment(program: &str, args: &[&str], first: bool) -> bool {
+    if has_writing_form(program, args) {
+        return false;
+    }
+    let operands = |valued: &str| {
+        let mut count = 0;
+        let mut skip = false;
+        for arg in args {
+            if std::mem::take(&mut skip) {
+                continue;
+            }
+            if let Some(flag) = arg
+                .strip_prefix('-')
+                .filter(|f| !f.starts_with('-') && !f.is_empty())
+            {
+                skip = flag.ends_with(|c: char| valued.contains(c));
+            } else if !arg.starts_with('-') {
+                count += 1;
+            }
+        }
+        count
+    };
+    match program {
+        "find" | "fd" => true,
+        "rg" => first || operands("efmABCgtTdj") >= 2,
+        "grep" | "egrep" | "fgrep" => {
+            args.iter().any(|arg| {
+                arg.strip_prefix("--").map_or_else(
+                    || {
+                        arg.strip_prefix('-')
+                            .is_some_and(|flags| flags.contains(['r', 'R']))
+                    },
+                    |long| long.contains("recursive"),
+                )
+            }) || operands(GREP_VALUED_FLAGS) >= 2
+        }
+        _ => false,
+    }
+}
+
+/// What the io capability's hint says of the `bash` line `command`, or `None`
+/// for a line it is not for. The line is read past a prelude of `cd` and
+/// `echo` banners, so that `cd /project && echo "=== a ===" && grep -rn x .`
+/// is a search, and each command of it is judged, not only the first: a line
+/// of inspection programs and filters that names a search is a
+/// [`ShellHintKind::Search`], one without is [`ShellHintKind::Reads`]; a line
+/// that does other things as well (`cargo build; grep -rn x src`) is a
+/// `Search` when one of its commands searches, and none otherwise (`cargo
+/// test | grep FAIL` filters, and is no search). A line that redirects to a
+/// file, or that the tokenizer cannot read to the end, gets none: it is not
+/// known to only read, and a model that is told so about a line that does more
+/// stops trusting the hint.
+///
+/// This is not [`classify_shell_line`]: that one decides what a run loop's
+/// guards do with the line (what counts as a gathering call, what as a change
+/// of the workspace), and widening it to see through a banner would turn a
+/// status poll (`echo "polling"; pgrep -f x`) into a read that the repeat
+/// guard refuses. The hint only says something.
+#[must_use]
+pub fn shell_hint_kind(command: &str) -> Option<ShellHintKind> {
+    let line = ShellLine::parse(without_prelude(command));
+    if line.unmodelled || line.redirects_to_file() {
+        return None;
+    }
+    let programs = line.programs();
+    let search = programs
+        .iter()
+        .enumerate()
+        .any(|(at, (program, args))| is_search_segment(program, args, at == 0));
+    let reads = programs
+        .split_first()
+        .is_some_and(|((first, first_args), later)| {
+            let only_reads = |program: &str, args: &[&str], allowed: &[&str]| {
+                allowed.contains(&program) && !has_writing_form(program, args)
+            };
+            only_reads(first, first_args, SHELL_INSPECTION_COMMANDS)
+                && later.iter().all(|(program, args)| {
+                    only_reads(program, args, SHELL_INSPECTION_COMMANDS)
+                        || only_reads(program, args, SHELL_FILTER_COMMANDS)
+                        || SHELL_PRELUDE_COMMANDS.contains(program)
+                        || *program == "tee"
+                })
+        });
+    match (reads, search) {
+        (_, true) => Some(ShellHintKind::Search),
+        (true, false) => Some(ShellHintKind::Reads),
+        (false, false) => None,
+    }
+}
+
 /// Whether `command` is known to only read ([`ShellLineKind::Reads`]).
 #[must_use]
 pub fn is_shell_inspection_command(command: &str, scope: ShellScope<'_>) -> bool {
@@ -682,10 +815,15 @@ fn every_command_reads(line: &ShellLine) -> bool {
         })
 }
 
-/// `command` without a leading `cd <dir> &&` (or `cd <dir>;`): what follows
-/// it, which may be empty. A command that does not start with `cd` is returned
-/// as it is (less leading whitespace). `None` for a `cd` that is not followed
-/// by `&&` or `;`: the command is only a change of directory.
+/// `command` without a leading `cd <dir> &&` (or `cd <dir>;`, or `cd <dir>`
+/// on a line of its own): what follows it, which may be empty. A command that
+/// does not start with `cd` is returned as it is (less leading whitespace).
+/// `None` for a `cd` that is not followed by `&&`, `;` or a line break: the
+/// command is only a change of directory.
+///
+/// A line break ends the `cd` as `;` does: a model that writes `cd /project`
+/// and then its command on the next line gets that command judged, not a
+/// `cd` that takes the rest of the lines for its arguments.
 #[must_use]
 pub fn strip_leading_cd(command: &str) -> Option<&str> {
     let command = command.trim_start();
@@ -699,6 +837,10 @@ pub fn strip_leading_cd(command: &str) -> Option<&str> {
             return if first { Some(command) } else { None };
         }
         let start = command.len() - rest.len();
+        // A break between the last word and this one ends the `cd`.
+        if !first && command[offset..start].contains('\n') {
+            return Some(&command[offset..]);
+        }
         let end = start + rest.find(char::is_whitespace).unwrap_or(rest.len());
         let word = &command[start..end];
         offset = end;
@@ -741,8 +883,8 @@ mod tests {
     use super::{
         classify_shell_line, fetches_url, first_shell_command, mcp_addresses, mcp_commands,
         mcp_paths, mcp_server_name, mcp_texts, runs_inspection_program, server_name_problem,
-        strip_leading_cd, tool_label, tool_name_part, ShellLineKind, ToolIdentity, MAX_SERVER_NAME,
-        MAX_TOOL_NAME_PART,
+        shell_hint_kind, strip_leading_cd, tool_label, tool_name_part, ShellHintKind,
+        ShellLineKind, ToolIdentity, MAX_SERVER_NAME, MAX_TOOL_NAME_PART,
     };
     use crate::shell_line::ShellScope;
 
@@ -1139,6 +1281,14 @@ mod tests {
         assert_eq!(strip_leading_cd("cd"), None);
         assert_eq!(strip_leading_cd("cdx /app && ls"), Some("cdx /app && ls"));
         assert_eq!(strip_leading_cd(""), Some(""));
+        // A line break ends the `cd` as `;` does: the next line is the command.
+        assert_eq!(
+            strip_leading_cd("cd /app\ngrep -rn x ."),
+            Some("\ngrep -rn x .")
+        );
+        assert_eq!(strip_leading_cd("cd /app \n  ls"), Some(" \n  ls"));
+        assert_eq!(strip_leading_cd("cd /app\n"), None);
+        assert_eq!(strip_leading_cd("cd /app\r\nls"), Some("\r\nls"));
     }
 
     #[test]
@@ -1365,5 +1515,75 @@ mod tests {
         assert_eq!(tool_name_part("a__b"), "a_b");
         assert_eq!(tool_name_part("!!!"), "unnamed");
         assert_eq!(tool_name_part(&"a".repeat(80)).len(), MAX_TOOL_NAME_PART);
+    }
+
+    /// A `cd` on a line of its own does not hide the line after it: the
+    /// guards and the hint see `grep` where the model put it. A banner in
+    /// front of a command is not read as the command, for the run loop: a
+    /// status poll stays what it was.
+    #[test]
+    fn a_cd_on_its_own_line_is_a_prelude() {
+        assert_eq!(kind("cd /app\ngrep -rn x ."), ShellLineKind::Reads);
+        assert_eq!(kind("cd /app\n\nls -la"), ShellLineKind::Reads);
+        assert_eq!(kind("cd /app\ncargo test"), ShellLineKind::NotInspection);
+        assert!(runs_inspection_program("cd /app\ncat Cargo.toml"));
+        // The run loop's classification still does not see through a banner,
+        // so a poll is no read, and never a refused repeat.
+        for poll in [
+            "echo \"=== poll ===\"; pgrep -f cargo",
+            "echo poll && sleep 2 && ls /tmp/log",
+            "echo \"===\"; grep -rn x .",
+        ] {
+            assert_eq!(kind(poll), ShellLineKind::NotInspection, "{poll}");
+        }
+    }
+
+    /// The hint reads each command of a line past a prelude of `cd` and
+    /// banners, and says what the line is.
+    #[test]
+    fn the_hint_sees_a_search_after_a_banner_and_anywhere_in_the_line() {
+        use ShellHintKind::{Reads, Search};
+        let hint = shell_hint_kind;
+        // The session's lines: a banner, a `cd`, then the search.
+        for line in [
+            "echo \"=== unsafe ===\"; grep -rniE 'unsafe|todo' clients | head -30",
+            "cd /Users/me/proj\necho \"=== a ===\" && grep -rn x . | head",
+            "cd /Users/me/proj && rg -n 'process::exit'",
+            "find . -name '*.rs' -not -path '*/target/*' | xargs wc -l",
+            "echo \"== a ==\"; grep -rn a src; echo \"== b ==\"; grep -rn b src",
+            "cargo build && grep -rn TODO src",
+            "grep -n foo src/lib.rs src/main.rs",
+            "grep -c foo src/lib.rs",
+            "ls src; find . -name '*.toml'",
+        ] {
+            assert_eq!(hint(line), Some(Search), "{line}");
+        }
+        for line in [
+            "cat Cargo.toml",
+            "cd /Users/me/proj\nls -la",
+            "echo \"=== files ===\"; ls src; echo; wc -l src/*.rs",
+            "head -50 f.rs | tail -20",
+            "grep -n foo | head",
+        ] {
+            assert_eq!(hint(line), Some(Reads), "{line}");
+        }
+        // No hint: not reading or searching, or not known to only read.
+        for line in [
+            "cargo test",
+            "cargo test 2>&1 | grep -n FAIL",
+            "echo \"=== poll ===\"; pgrep -f cargo",
+            "echo hi | grep hi",
+            "sleep 5; cat /tmp/log | tail -3 > /tmp/out",
+            "grep -rn x . > /tmp/out",
+            "cat > f.c << 'EOF'\nint x;\nEOF",
+            "grep -rn $(cat pat) .",
+            "find . -name '*.orig' -delete",
+            "",
+        ] {
+            assert_eq!(hint(line), None, "{line}");
+        }
+        // A grep of a file after a pattern with a valued flag is a filter, not
+        // a search of one file.
+        assert_eq!(hint("cargo test | grep -A 3 FAIL"), None);
     }
 }

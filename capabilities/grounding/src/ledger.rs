@@ -1,5 +1,6 @@
 use super::r11::norm_at;
 use super::r12::Listed;
+use capabilities_core::history::ReadCoverage;
 use capabilities_core::{workspace_fs, ToolIdentity};
 use std::path::Path;
 use std::time::SystemTime;
@@ -71,7 +72,7 @@ impl ReadCandidate {
 }
 
 /// One observed tool call this run — the ledger's atom.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Observation {
     /// Tool name (`read`, `write`, `edit`, `bash`, `text_search`, …).
     pub(super) tool: String,
@@ -100,6 +101,11 @@ pub(super) struct Observation {
     /// Hit count, for `text_search`/`ast_search` only — what R10 checks a
     /// count claim against.
     pub(super) hits: Option<SearchHits>,
+    /// What a `bash` search line (`grep -rn x . | head -30`) counted, one
+    /// entry for each pattern it can be told apart by (see
+    /// [`super::shell_search`]): R10 holds a claim to these as it does to a
+    /// `text_search`. Empty for any other call.
+    pub(super) shell_hits: Vec<(String, SearchHits)>,
 }
 
 /// What a `bash` call that completed is to R6a, which asks whether anything
@@ -144,6 +150,22 @@ pub(super) struct SearchHits {
     /// `false` when the search stopped at its hit limit, or its result does
     /// not say: `count` is then only a floor, so a larger claim may be true.
     pub(super) complete: bool,
+    /// The line itself left matches out of the output it printed (`| head
+    /// -30`, a clamp): what it shows of a pattern says nothing of what it
+    /// does not show, a zero included. Never set for a structured search,
+    /// which says its own limit.
+    pub(super) cut_output: bool,
+}
+
+/// Which lines of one file the reads returned: what R13 holds a claim of
+/// having read it to.
+#[derive(Clone, Debug)]
+pub(super) struct ReadSpan {
+    /// The path as the model spelled it.
+    pub(super) shown: String,
+    /// The path as the ledger keys it.
+    pub(super) normalized: String,
+    pub(super) coverage: ReadCoverage,
 }
 
 /// A `read` this turn that failed as not found, and what the turn did about
@@ -287,6 +309,14 @@ pub(super) struct Ledger {
     pub(super) run_id: String,
     /// The `read`s this turn that failed as not found ([`Miss`]), oldest first.
     misses: Vec<Miss>,
+    /// Which lines of each file the reads of this turn returned.
+    read_spans: Vec<ReadSpan>,
+    /// The same for the last turn that read anything: the ledger resets each
+    /// turn, and a question about the last turn's work ("did you look file by
+    /// file?") is a turn with no reads of its own.
+    carried_spans: Vec<ReadSpan>,
+    /// Whether R13 has bounced an answer this turn.
+    pub(super) coverage_bounced: bool,
 }
 
 impl Ledger {
@@ -370,6 +400,52 @@ impl Ledger {
             .into_iter()
             .map(|candidate| candidate.shown)
             .collect()
+    }
+
+    /// Start a turn after `previous`: what its reads covered stays, so that a
+    /// turn with no tool calls can be held to it. The newest turn that read
+    /// anything is the one carried.
+    pub(super) fn carry_over(&mut self, previous: Self) {
+        self.carried_spans = if previous.read_spans.is_empty() {
+            previous.carried_spans
+        } else {
+            previous.read_spans
+        };
+    }
+
+    /// Note that a `read` of `shown` returned the lines of `coverage`: added to
+    /// what this turn's earlier reads of the file returned.
+    pub(super) fn note_read_span(&mut self, shown: &str, coverage: ReadCoverage) {
+        let normalized = self.normalize(shown);
+        match self
+            .read_spans
+            .iter_mut()
+            .find(|span| span.normalized == normalized)
+        {
+            Some(span) => span.coverage.add(&coverage),
+            None => self.read_spans.push(ReadSpan {
+                shown: shown.to_string(),
+                normalized,
+                coverage,
+            }),
+        }
+    }
+
+    /// What every `read` of this turn and of the last one that read anything
+    /// returned of each file, oldest first: a file read in both turns is the
+    /// lines of the two together.
+    pub(super) fn read_spans(&self) -> Vec<ReadSpan> {
+        let mut spans = self.carried_spans.clone();
+        for span in &self.read_spans {
+            match spans.iter_mut().find(|s| s.normalized == span.normalized) {
+                Some(earlier) => {
+                    earlier.shown.clone_from(&span.shown);
+                    earlier.coverage.add(&span.coverage);
+                }
+                None => spans.push(span.clone()),
+            }
+        }
+        spans
     }
 
     /// Note a `read` of `asked` that failed as not found, with the paths its
@@ -594,11 +670,17 @@ impl Ledger {
     /// are rare per turn, so there's no hot-path cost to justify the extra
     /// bookkeeping the bash-exit fields carry.
     pub(super) fn searches(&self) -> impl Iterator<Item = (&str, SearchHits)> {
-        self.observations.iter().filter_map(|o| {
+        let structured = self.observations.iter().filter_map(|o| {
             if !ToolIdentity::parse(&o.tool).is_some_and(ToolIdentity::is_search) {
                 return None;
             }
             Some((o.target.as_deref().unwrap_or(""), o.hits?))
-        })
+        });
+        let shell = self.observations.iter().flat_map(|o| {
+            o.shell_hits
+                .iter()
+                .map(|(pattern, hits)| (pattern.as_str(), *hits))
+        });
+        structured.chain(shell)
     }
 }
