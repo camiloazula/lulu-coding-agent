@@ -115,11 +115,17 @@ pub const GLOBAL_ONLY: &[(&str, &str)] = &[
 ///
 /// - `memory.backend`: one of a fixed list of storage kinds (a path is never a
 ///   setting).
+/// - `io-local.bash_foreground_secs`: how long a `bash` command stays in the
+///   foreground before it carries on as the session's job, a whole number from
+///   1 to 300. It grants nothing (the sandbox, the permission gate and the
+///   hard limit apply to a job as to any command), names no program or
+///   address, and a repository with a slow build is right to set it.
 /// - `redaction.entropy`, `redaction.phone`: opt-in extra redaction passes.
 /// - `thinking.*`, `thinking-switch.*`: a provider's default effort and
 ///   thinking state, a word each (the effort is bounded by the global-only
 ///   `max_tokens`, `reasoning_budget` and `context_window` since #284).
 pub const PROJECT_MAY_SET: &[(&str, &str)] = &[
+    ("io-local", "bash_foreground_secs"),
     ("memory", "backend"),
     ("redaction", "entropy"),
     ("redaction", "phone"),

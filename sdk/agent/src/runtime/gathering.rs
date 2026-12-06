@@ -95,11 +95,7 @@ impl Call<'_> {
     /// roots' `src/lib.rs` are two files.
     pub(super) fn key(&self, spelled: &str) -> String {
         let place = self.place(spelled);
-        match self
-            .roots
-            .first()
-            .and_then(|root| place.strip_prefix(root).ok())
-        {
+        match self.roots.first().and_then(|root| under(&place, root)) {
             Some(rest) if rest.as_os_str().is_empty() => ".".to_string(),
             Some(rest) => rest.to_string_lossy().into_owned(),
             None => place.to_string_lossy().into_owned(),
@@ -111,6 +107,38 @@ impl Call<'_> {
     fn stamp(&self, spelled: &str) -> Option<Stamp> {
         let metadata = std::fs::metadata(self.place(spelled)).ok()?;
         Some((metadata.len(), metadata.modified().ok()))
+    }
+}
+
+/// `place` relative to `root`, when it is under it, however either is
+/// spelled. The shell reports the folder it ends in as the file system names
+/// it, and a root can be spelled by a link (`/var` is `/private/var` on
+/// macOS, where a temp folder lies), so a lexical test alone would key one
+/// file by two spellings, one before the shell's first command and another
+/// after it.
+fn under(place: &Path, root: &Path) -> Option<PathBuf> {
+    if let Ok(rest) = place.strip_prefix(root) {
+        return Some(rest.to_path_buf());
+    }
+    let root = root.canonicalize().ok()?;
+    if let Ok(rest) = place.strip_prefix(&root) {
+        return Some(rest.to_path_buf());
+    }
+    // The place spelled by a link: the file system's name for its deepest
+    // folder that exists, and the rest as it is.
+    let mut tail = PathBuf::new();
+    let mut head = place;
+    loop {
+        let name = head.file_name()?;
+        tail = Path::new(name).join(tail);
+        head = head.parent()?;
+        if let Ok(real) = head.canonicalize() {
+            return real
+                .join(tail)
+                .strip_prefix(&root)
+                .ok()
+                .map(Path::to_path_buf);
+        }
     }
 }
 
@@ -505,6 +533,38 @@ impl Seen {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A root spelled by a link and the folder the shell reports for it (as
+    /// the file system names it, `/private/var` for `/var` on macOS) key one
+    /// file once.
+    #[cfg(unix)]
+    #[test]
+    fn a_root_spelled_by_a_link_keys_a_file_as_its_real_folder_does() {
+        let real = tempfile::tempdir().expect("a folder");
+        let holder = tempfile::tempdir().expect("a folder");
+        let link = holder.path().join("link");
+        std::os::unix::fs::symlink(real.path(), &link).expect("a link");
+        let real_path = real.path().canonicalize().expect("canonical");
+        let roots = [link.clone()];
+        let args = json!({});
+        let key = |cwd: Option<&Path>, spelled: &str| {
+            Call {
+                tool: Some(ToolIdentity::Bash),
+                args: &args,
+                roots: &roots,
+                cwd,
+            }
+            .key(spelled)
+        };
+        assert_eq!(key(None, "a.log"), "a.log");
+        assert_eq!(key(Some(&real_path), "a.log"), "a.log");
+        assert_eq!(key(Some(&real_path), "."), ".");
+        // The link spelled in the call, and a file that does not exist yet.
+        let spelled = link.join("b/a.log");
+        assert_eq!(key(Some(&real_path), spelled.to_str().unwrap()), "b/a.log");
+        // Another folder stays its own.
+        assert!(key(Some(&real_path), "/etc/hosts").starts_with('/'));
+    }
 
     fn read(path: &str, from: Option<u32>, to: Option<u32>) -> Value {
         let mut args = json!({ "path": path });

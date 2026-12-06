@@ -83,6 +83,21 @@ fn a_project_cannot_lower_the_sandbox() {
 }
 
 #[test]
+fn a_project_may_set_how_long_a_command_stays_in_the_foreground() {
+    let project = "capabilities:\n  io-local:\n    configurations:\n      bash_foreground_secs: 120\n      sandbox: false\n";
+    let cfg = merged("profile: agents\n", project);
+    assert_eq!(
+        cfg.capability_config_value("io-local", "bash_foreground_secs")
+            .map(ToString::to_string)
+            .as_deref(),
+        Some("120")
+    );
+    assert_eq!(cfg.capability_config_value("io-local", "sandbox"), None);
+    assert!(project_may_set("io-local", "bash_foreground_secs"));
+    assert!(!is_global_only("io-local", "bash_foreground_secs"));
+}
+
+#[test]
 fn a_project_cannot_trust_its_own_skills() {
     let project = "capabilities:\n  skills:\n    configurations:\n      trust_project_skills: always\n      trusted:\n        \"/work/repo:evil\": abc123\n";
     let cfg = merged(

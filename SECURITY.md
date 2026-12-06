@@ -190,7 +190,7 @@ commands always stays (they reach the model through `workspace-context`: with it
 off they are dropped, with no notice); a provider's `protocol`, `base_url` and
 `allow_insecure_http`; a model's sampling (`temperature`, `top_p`, `top_k`,
 `seed`, the two penalties); a short list of harmless capability settings
-(`memory.backend`, `redaction.entropy`
+(`memory.backend`, `io-local.bash_foreground_secs`, `redaction.entropy`
 and `redaction.phone`, a provider's default
 `thinking` and effort); and it may switch a capability off, never back on.
 

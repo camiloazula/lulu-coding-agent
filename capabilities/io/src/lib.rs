@@ -500,12 +500,11 @@ impl LocalIo {
     #[tool(
         name = "bash",
         canonical,
-        description = "Run a command in the workspace, such as a build, test, or script (for example \
-                       `cargo test`). Not for reading or searching: use `read` \
-                       for a file or directory, `text_search` to find text, and `repo_map` for an \
-                       overview. They return complete results; shell output does not. A command \
-                       still running after the foreground limit (60 s by default) carries on as \
-                       a background job: then `wait` for it."
+        description = "Run a command in the workspace, such as a build, test, or script (e.g. \
+                       `cargo test`). Not for reading or searching: use `read`, `text_search` \
+                       and `repo_map`, which return complete results. A command still running \
+                       after the foreground limit (60 s by default) becomes a background job: \
+                       then `wait` for it."
     )]
     #[tracing::instrument(name = "tool.bash", skip_all, fields(tool.command = %format::truncate_chars(&args.command, 200)))]
     async fn bash(

@@ -912,8 +912,8 @@ one runs, the poll of its log ([weak-model guards](weak-model-guards.md#polling-
 -1`): a job still running when the turn ends is stopped with a notice.
 
 **The descriptions** are short and local: `bash` says "A command still running
-after the foreground limit (60 s by default) carries on as a background job:
-then `wait` for it.", and the
+after the foreground limit (60 s by default) becomes a background job: then
+`wait` for it.", and the
 `background` argument says what it starts and to `wait`; `wait` and `stop` say
 what they return. None advises `&`, `nohup` or a log file to `read`: the job is
 the tool for that, and a command that backgrounds itself with `&` is adopted
