@@ -32,3 +32,4 @@ tracing            = { workspace = true }
 capability-vision = { path = "../vision" }
 rmcp              = { version = "3.4", default-features = false, features = ["server", "transport-io"] }
 serde_yaml        = { workspace = true }
+tracing-subscriber = { workspace = true }

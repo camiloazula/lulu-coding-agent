@@ -504,7 +504,7 @@ async fn discover_server_tools(
     let timeout = cfg.startup_timeout();
     // Bound the complete connect + initialize + inventory operation, rather
     // than granting a fresh full timeout to both phases.
-    let remote_tools = timeout_call(
+    let discovered = timeout_call(
         timeout,
         Box::pin(async {
             let peer = manager.discovery_peer(server, cfg, generation).await?;
@@ -513,7 +513,14 @@ async fn discover_server_tools(
                 .map_err(|error| error.to_string())
         }),
     )
-    .await?;
+    .await;
+    let remote_tools = match discovered {
+        Ok(tools) => tools,
+        Err(error) => {
+            warn_unavailable(names.name_of(server), cfg.address(), &error);
+            return Err(error);
+        }
+    };
     let Split {
         wrappers,
         aliases,
@@ -527,6 +534,24 @@ async fn discover_server_tools(
         aliases,
         notes,
     })
+}
+
+/// The one line the log holds for a server discovery could not reach or start.
+/// It is lulu's own: rmcp's transport worker logs the same failure as an
+/// `ERROR` with the whole `reqwest` error, which `telemetry` keeps out of the
+/// log. What the server answered can quote its key, so the text is scrubbed
+/// as the status row's is.
+fn warn_unavailable(name: &str, address: &str, error: &str) {
+    let mut error = error.to_owned();
+    let mut address = address.to_owned();
+    redaction::scrub_text(&mut error);
+    redaction::scrub_text(&mut address);
+    tracing::warn!(
+        mcp.server = name,
+        address = address.as_str(),
+        error = error.as_str(),
+        "MCP server {name} ({address}) is not available; its tools are not offered"
+    );
 }
 
 /// What a server's listing becomes: the tools that get an `mcp__` wrapper, the

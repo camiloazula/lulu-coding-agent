@@ -200,7 +200,11 @@ The seam to understand first is **agent -> capabilities**.
 - `keyed-http` - same-host redirects for keyed clients (the model providers).
 - `tool-macro` - the `#[tool]` proc macro.
 - `telemetry` - private daily logs and opt-in raw model streams, pruned after
-  `logger.retention_days`, and optional OTLP -> MLflow tracing.
+  `logger.retention_days`, and optional OTLP -> MLflow tracing. A collector
+  that refuses an export is one warning naming the endpoint and the error, not
+  one error per export; exporting is retried. rmcp's own error for an
+  unreachable MCP server stays out of the log (`capability-mcp` says it once,
+  with the server's name and address) unless `logger.level` names `rmcp`.
 
 ## Gates and the app
 

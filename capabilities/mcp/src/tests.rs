@@ -2054,6 +2054,7 @@ mod images;
 mod names;
 mod reserved;
 mod secrets;
+mod unreachable;
 
 /// The fixture server beside one that is down, for a listing across both.
 fn fixture_and_dead_config() -> config::Config {

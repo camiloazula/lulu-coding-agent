@@ -11,7 +11,7 @@
 use crate::{Capability, CapabilityKind};
 use config::Config;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 type CapabilityFactory = Box<dyn Fn(&Config) -> Arc<dyn Capability> + Send + Sync>;
 
@@ -207,11 +207,13 @@ pub fn capability_statuses_from(
                 CapabilityKind::Slot(candidate_slot) => candidate_slot == slot.as_str(),
                 CapabilityKind::Mandatory | CapabilityKind::Open => false,
             })
+            && first_report(slot, configured)
         {
             tracing::warn!(
                 slot = slot.as_str(),
                 capability.name = configured.as_str(),
-                "configured slot has no registered candidates; slot left unfilled"
+                "{}",
+                unknown_slot_pick(slot, configured)
             );
         }
     }
@@ -238,6 +240,30 @@ pub fn capability_statuses_from(
             }
         })
         .collect()
+}
+
+/// What the log says of a configured slot pick that names a slot no
+/// capability fills: the config is stale (a capability that was removed or
+/// became a plugin), and says which entries to take out of it.
+fn unknown_slot_pick(slot: &str, configured: &str) -> String {
+    format!(
+        "the config picks {configured:?} for the slot {slot:?}, which lulu does not know \
+         (no capability fills that slot); the slot is left unfilled. Remove \
+         `capability_slots.{slot}` and `capabilities.{configured}` from the config"
+    )
+}
+
+/// Whether this is the first report of the slot pick `slot` = `configured`
+/// in this process. The statuses are worked out again whenever a session is
+/// built or a list of capabilities is shown, and a stale pick is the same
+/// finding each time: it is said once.
+fn first_report(slot: &str, configured: &str) -> bool {
+    static REPORTED: Mutex<Option<HashSet<(String, String)>>> = Mutex::new(None);
+    REPORTED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_or_insert_with(HashSet::new)
+        .insert((slot.to_owned(), configured.to_owned()))
 }
 
 fn capability_enabled(cfg: &Config, cap: &dyn Capability) -> bool {

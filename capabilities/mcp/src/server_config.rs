@@ -308,6 +308,16 @@ impl ServerConfig {
         }
     }
 
+    /// Where the server is reached, for a log line: an HTTP server's URL, a
+    /// stdio server's command. Empty for one that is not used.
+    pub(super) fn address(&self) -> &str {
+        match self {
+            Self::Http { url, .. } => url,
+            Self::Stdio { command, .. } => command,
+            Self::Refused { .. } => "",
+        }
+    }
+
     /// The plugin that declared the server; `None` for one the user
     /// configured.
     pub(super) fn plugin(&self) -> Option<&str> {
