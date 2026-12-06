@@ -203,7 +203,7 @@ run waits.
   See [Secrets in what a write puts in a file](#secrets-in-what-a-write-puts-in-a-file).
 
 - The line is read with the grammar of the program the io capability runs it
-  with (`capabilities_core::shell_program`, `$SHELL` else `/bin/sh`), from the
+  with (`capabilities_core::shell_program`: `/bin/bash` when it exists, else `$SHELL`, else `/bin/sh`), from the
   folder its shell is in now (`capabilities_core::shell_cwd`, moved by each
   `cd`), the user's home and the workspace folders, spelled as the file system
   names them. A call with no command to read is risky (`Unreadable`).

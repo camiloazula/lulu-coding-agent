@@ -50,7 +50,7 @@ is lulu's own program started again in launcher mode
    into lulu's (TIOCSTI); the new session's group is its pid, which the
    timeout kills. It turns the plan into nono's `CapabilitySet`, calls
    `Sandbox::apply_auto`, removes `LULU_SANDBOX_PLAN` from the environment,
-   sets `LULU_SANDBOXED=<mechanism>` and `exec`s `$SHELL -c <command>`. The
+   sets `LULU_SANDBOXED=<mechanism>` and `exec`s `<shell> -c <command>` (`/bin/bash` when it exists, else `$SHELL`, else `/bin/sh`). The
    shell replaces the launcher: same pid, so the timeout, the kill of the
    group and `kill_on_drop` hold as before.
 3. A launcher that cannot apply the plan never `exec`s. It writes

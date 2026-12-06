@@ -103,7 +103,7 @@ fn is_filter(segment: &str) -> bool {
 
 /// Split `command` at its top-level single pipes. `||` is not a pipe, and a
 /// backslash escapes the byte after it outside single quotes.
-fn split_pipes(command: &str) -> Vec<&str> {
+pub(crate) fn split_pipes(command: &str) -> Vec<&str> {
     let bytes = command.as_bytes();
     let mut segments = Vec::new();
     let mut start = 0;

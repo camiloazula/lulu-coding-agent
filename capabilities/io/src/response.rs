@@ -67,6 +67,23 @@ pub(crate) struct BashData {
     )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<String>,
+    #[field(
+        description = "Present only when a stage of the command's last pipeline, before the \
+                       last, exited non-zero (`SIGPIPE`, 141, from `grep … | head`, is not \
+                       counted): the exit code of each stage in order. `exit` is the last \
+                       stage's, so a failure here did not change it: `notes` says so when it \
+                       hid one."
+    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pipe_status: Vec<i32>,
+    #[field(
+        description = "Present only when the result needs a caution the exit code and the output \
+                       do not give: an exit of 0 that hid a failed stage or a failed program, \
+                       output cut by the line's own `head -N` (counts from it are floors), or a \
+                       search that listed the ignored `target/` build folder. One sentence each."
+    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]

@@ -21,6 +21,7 @@
 pub(crate) mod ast_search;
 pub(crate) mod bash;
 pub(crate) mod bash_guard;
+pub(crate) mod bash_notes;
 pub(crate) mod detect_languages;
 pub(crate) mod edit;
 pub(crate) mod near_file;
