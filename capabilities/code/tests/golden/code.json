@@ -347,6 +347,10 @@
               "minimum": 0,
               "type": "integer"
             },
+            "files": {
+              "description": "Present with `directories` when file names fit beside them: one row per directory, the paths of its files as `read` takes them, separated by `, `, without symbols. The list is partial: it starts with the directory that has the most symbols, then the next, and stops where the budget ends, so the last row may hold only some of its directory's files and later directories have none. A file not named here may still exist.",
+              "type": "string"
+            },
             "map": {
               "description": "The public symbols, one row per file: `file: name:line, name:line, …`, in line order. The file is written as the path `read` takes: relative to the primary workspace root when the file is under it, absolute otherwise. Empty when `directories` is present.",
               "type": "string"

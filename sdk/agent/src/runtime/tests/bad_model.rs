@@ -176,11 +176,12 @@ async fn whitespace_varied_reads_run_once() {
     );
 }
 
-/// A model that guesses `runtime/mod.rs` where the repo has `runtime.rs` is
-/// told which file is there, in the error of the read, and its next read of
-/// it succeeds: it spends no `find` and no repeat to learn the layout.
+/// A model that guesses `runtime/mod.rs` where the repo has `runtime.rs` gets
+/// the module it meant: the one read returns the twin's content, with
+/// `data.path` naming the file actually read and a summary that says so, so it
+/// spends no second read, no `find` and no repeat to learn the layout.
 #[tokio::test]
-async fn a_missing_module_file_names_the_one_that_is_there_and_the_model_reads_it() {
+async fn a_missing_module_file_reads_the_one_that_is_there_in_its_place() {
     let (dir, ctx) = workspace(&[]);
     std::fs::create_dir_all(dir.path().join("src/runtime")).expect("a module folder");
     std::fs::write(
@@ -191,7 +192,6 @@ async fn a_missing_module_file_names_the_one_that_is_there_and_the_model_reads_i
     std::fs::write(dir.path().join("src/runtime/turn.rs"), "// turn\n").expect("a child");
     let model = ScriptedModel::new(vec![
         call_turn("r1", "read", &read_args("src/runtime/mod.rs")),
-        call_turn("r2", "read", &read_args("src/runtime.rs")),
         text_turn("MARK is 7."),
     ]);
     let requests = model.requests.clone();
@@ -201,15 +201,26 @@ async fn a_missing_module_file_names_the_one_that_is_there_and_the_model_reads_i
         .await
         .expect("the run ends");
 
-    let results = results_as_sent(&requests.lock().unwrap());
-    assert_eq!(results.len(), 2, "{results:?}");
-    let failed: serde_json::Value = serde_json::from_str(&results[0]).expect("a tool result");
-    assert_eq!(failed["summary"], "file not found");
-    assert_eq!(
-        failed["error"],
-        "No file at that path, but \"src/runtime.rs\" is there. Read that."
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 2, "one read, then the answer");
+    let results = results_as_sent(&requests);
+    assert_eq!(results.len(), 1, "{results:?}");
+    let read: serde_json::Value = serde_json::from_str(&results[0]).expect("a tool result");
+    assert_eq!(read["code"], "ok", "{read}");
+    assert_eq!(read["data"]["path"], "src/runtime.rs");
+    assert!(read["data"]["excerpt"]
+        .as_str()
+        .is_some_and(|excerpt| excerpt.contains("MARK: u8 = 7")));
+    assert!(
+        read["summary"]
+            .as_str()
+            .is_some_and(|summary| summary.starts_with(
+                "No file at that path; \"src/runtime.rs\" is that module, read in its place."
+            )),
+        "{}",
+        read["summary"]
     );
-    assert!(results[1].contains("MARK: u8 = 7"), "{}", results[1]);
+    assert!(read["error"].is_null(), "{read}");
     assert_eq!(result.end, RunEnd::Output("MARK is 7.".into()));
 }
 
@@ -2530,6 +2541,7 @@ mod alias_gates;
 mod guard_texts;
 mod guide_guard;
 mod held_calls;
+mod missing_file_answers;
 mod nudges;
 mod poisoned_results;
 mod recovery;

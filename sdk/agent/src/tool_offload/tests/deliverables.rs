@@ -1,4 +1,5 @@
 use super::*;
+use capabilities_core::budget::WindowPlan;
 use tempfile::TempDir;
 
 #[tokio::test]
@@ -103,4 +104,56 @@ async fn deliverable_threshold_counts_characters_not_bytes() {
     assert!(spill_deliverable_to(dir.path(), &over, OFFLOAD_THRESHOLD)
         .await
         .is_some());
+}
+
+/// A saved conversation is cut to `MAX_ASSISTANT_TEXT_BYTES` on every load
+/// (`model::normalize_messages_default`), and the next save writes the cut
+/// back. An answer is kept whole up to the deliverable budget, and a longer
+/// one is kept as head, marker and tail; the cap must hold the largest of
+/// both, counted in bytes, or the load cuts the marker off the answer.
+#[test]
+fn the_assistant_cap_holds_the_largest_kept_answer() {
+    let largest = [1_000, 8_000, 100_000, 1_000_000, 10_000_000]
+        .into_iter()
+        .map(|window| WindowPlan::new(window).deliverable_offload_chars)
+        .max()
+        .unwrap();
+    assert_eq!(
+        largest,
+        OFFLOAD_THRESHOLD * 2,
+        "the largest deliverable budget is the offload cap doubled"
+    );
+
+    // Four bytes to the character, the widest UTF-8 allows.
+    let wide = '\u{1F600}';
+    let unspilled: String = std::iter::repeat_n(wide, largest).collect();
+    assert!(unspilled.chars().count() <= largest);
+    assert!(
+        unspilled.len() <= model::MAX_ASSISTANT_TEXT_BYTES,
+        "an answer at the budget, {} bytes, is cut on load",
+        unspilled.len()
+    );
+
+    // A spilled view: head and tail at the threshold, and the marker with a
+    // long path (a deep workspace, a long session id).
+    let answer: String = std::iter::repeat_n(wide, largest * 3).collect();
+    let path = format!(
+        ".lulu/sessions/{}/artifacts/answer-{}.md",
+        "s".repeat(200),
+        "f".repeat(64)
+    );
+    let view = build_truncated_view(&answer, &path, largest);
+    assert!(spill::parse_offload_marker(&view).is_some(), "{view}");
+    assert!(
+        view.len() <= model::MAX_ASSISTANT_TEXT_BYTES,
+        "a spilled view, {} bytes, is cut on load",
+        view.len()
+    );
+
+    // And the load leaves both whole, marker included.
+    for kept in [unspilled, view] {
+        let loaded =
+            model::normalize_messages_default(vec![model::Message::assistant_text(kept.clone())]);
+        assert_eq!(loaded[0].text_content(), kept);
+    }
 }

@@ -1,6 +1,8 @@
 //! A step is one row (`app.md` §9.6): its state's icon, the verb bold, the
 //! target muted, the meta hint on the right. A path in the target is a link
-//! that opens the file in the editor; hovering the row shows open and copy;
+//! that opens the file in the editor, unless the call failed (the file may
+//! not be there): then it is plain code and only copy is offered; hovering
+//! the row shows open and copy;
 //! three reads are one row that unfolds; an edit's chevron shows its diff
 //! (§9.7); a failure's reasons sit under it behind a rule.
 
@@ -121,16 +123,31 @@ fn meta(p: &Paint, block: &Block, edit: Option<&EditInfo>) -> AnyElement {
         .into_any_element()
 }
 
-/// The target, with a path as a link: it opens the file in the pane.
+/// Whether a path in a step's target is a link, and the hover offers to open
+/// it: not after a failed call, whose file may not exist (a read of a missing
+/// file), where a link would do nothing when pressed. Decided on the call's
+/// status, never by looking at the disk while drawing.
+fn path_opens(status: ToolStatus) -> bool {
+    status != ToolStatus::Error
+}
+
+/// The target, with a path as a link: it opens the file in the pane. A path
+/// of a failed call is plain code (see [`path_opens`]).
 fn target(p: &Paint, ix: usize, block: &Block) -> AnyElement {
     let t = p.t;
-    let Block::ToolCall { label, name, .. } = block else {
+    let Block::ToolCall {
+        label,
+        name,
+        status,
+        ..
+    } = block
+    else {
         return div().into_any_element();
     };
     let words: SharedString = target_words(&label.target).into();
     let command = Verb::of(name) == Some(Verb::Run);
     match &label.target {
-        LabelTarget::Path(path) => {
+        LabelTarget::Path(path) if path_opens(*status) => {
             let (view, path) = (p.view.clone(), path.clone());
             div()
                 .id(("link", ix))
@@ -148,19 +165,21 @@ fn target(p: &Paint, ix: usize, block: &Block) -> AnyElement {
                 .child(words)
                 .into_any_element()
         }
-        _ => div()
+        target => div()
             .truncate()
-            .when(command, |target| {
-                target.code(Slot::Ui, &p.t, p.mono.clone())
-            })
+            .when(
+                command || matches!(target, LabelTarget::Path(_)),
+                |target| target.code(Slot::Ui, &p.t, p.mono.clone()),
+            )
             .child(words)
             .into_any_element(),
     }
 }
 
 /// What a row shows under the pointer, after its target: open in editor for
-/// a path, and a copy of the target (the path, or a command, §15). Keys for
-/// them arrive with the keymap (#461); until then they are the pointer's.
+/// a path that `opens` (not one of a failed call), and a copy of the target
+/// (the path, or a command, §15). Keys for them arrive with the keymap
+/// (#461); until then they are the pointer's.
 fn hover_actions(
     p: &Paint,
     ix: usize,
@@ -168,6 +187,7 @@ fn hover_actions(
     group: &SharedString,
     target: &str,
     path: bool,
+    opens: bool,
 ) -> AnyElement {
     let t = p.t;
     let (workspace, open_path) = (p.workspace.clone(), target.to_string());
@@ -175,7 +195,7 @@ fn hover_actions(
         .flex_none()
         .gap(px(2.))
         .ml(px(6.))
-        .when(path, |actions| {
+        .when(path && opens, |actions| {
             actions.child(
                 div()
                     .invisible()
@@ -329,7 +349,15 @@ pub(super) fn step_row(
                 .text_color(t.muted)
                 .child(target(p, ix, block))
                 .when(!words.trim().is_empty(), |row| {
-                    row.child(hover_actions(p, ix, copy_key, &group, &words, path))
+                    row.child(hover_actions(
+                        p,
+                        ix,
+                        copy_key,
+                        &group,
+                        &words,
+                        path,
+                        path_opens(*status),
+                    ))
                 }),
         )
         .child(div().flex_none().slot(Slot::Meta, &p.t).child(if waits {
@@ -534,4 +562,16 @@ pub(super) fn thought_row(
             )
         })
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_is_a_link_unless_its_call_failed() {
+        assert!(path_opens(ToolStatus::Running));
+        assert!(path_opens(ToolStatus::Done));
+        assert!(!path_opens(ToolStatus::Error));
+    }
 }

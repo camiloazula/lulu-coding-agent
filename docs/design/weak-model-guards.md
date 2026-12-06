@@ -320,32 +320,52 @@ bad-model suite pins the key, read, searched and declared.
 A model that writes Rust the way other languages lay out a module asks for
 `src/runtime/mod.rs` where the repo has `src/runtime.rs` and `src/runtime/`, is
 told `not found`, and spends a `find` or a repeat to learn what a look at the
-folder shows. The error of a `read` that finds nothing says it instead
+folder shows. A `read` that finds nothing answers it instead, in this order
 (`capabilities/io/src/tools/near_file.rs`):
 
-- The module's other spelling comes first: `X/mod.rs` asked and `X.rs` there,
-  or the reverse. It is named whenever it is a regular file inside the
-  workspace. `No file at that path, but "src/runtime.rs" is there. Read
-  that.`
+- The module's other spelling is read in the asked path's place: `X/mod.rs`
+  asked and `X.rs` there, or the reverse. The result is that file's own (a
+  range of the asked path is a range of it, `data.path` is the twin), and its
+  summary opens with one line that says so: `No file at that path;
+  "src/runtime.rs" is that module, read in its place.` It is read whenever it
+  is a regular file inside the workspace (no link is followed, nothing under
+  `.lulu`) with no hidden part, a name that starts with `.`, below the
+  workspace root. The twin is the one file read without a call of its own,
+  so the gate has not judged its path; a read with no file guard finding runs
+  unasked in every mode ([Approvals](approvals.md)), and a hidden twin is the
+  place such a finding could be (`.ssh`, `.aws`), so it is only named, as an
+  error, for a `read` of its own: `No file at that path, but
+  ".hidden/views.rs" is there. Read that.` When the twin cannot be read after
+  all (it is not text, too large for a range), the error is its own, after a
+  note that names it, and the note is dropped when the two do not fit an
+  error together.
 - Otherwise up to two names close to the asked one in the folder it would be in:
   the same name in another case, the same stem with another extension, or a
   few edits apart (a quarter of the name, one to three, and only for a name of
   five characters or more). A folder is named with a trailing `/`. `No file at
   that path. Similar names in that folder: "a", "b".` This list skips hidden
   and ignored entries, and a quote or backslash in a name is escaped.
-- Nothing else is said, and the error stays the plain `not found`: when
-  nothing is close, when the folder is missing, is not a real directory (a
+- Otherwise what the folder holds: the asked path's folder, or the nearest
+  folder above it that is there when the folder is not, as many sorted names
+  (a folder with a trailing `/`) as fit an error, and how many more there are.
+  `No file at that path, and no close name. "src" holds: "a.rs", "b/".` or `No
+  file at that path, and no folder "src/x". The nearest folder there, "src",
+  holds: "a.rs".` The look climbs only through folders of the workspace and
+  stops at a link or a file.
+- Nothing else is said, and the error stays the plain `not found`: when the
+  folder, or the nearest one above it, is empty, is not a real directory (a
   symlink is none), or is outside the workspace, and for any path with a
   `.lulu` part below the workspace root (a workspace that is itself under a
   `.lulu` folder, as an app worktree is, is helped). The folder is read
   through `workspace_fs`.
-- The hint is kept to the error size (`MAX_ERROR_BYTES`): a name is dropped
+- A hint is kept to the error size (`MAX_ERROR_BYTES`): a name is dropped
   until it fits, and when the first does not, the error is the plain one.
 
-A name is a hint and no grant: a `read` of it is judged by the permission gate
-like any other. The bad-model suite pins the error text the model is sent, and
-that a read of the file it names succeeds; it does not measure that a model
-follows the hint.
+A name is a hint and no grant: a `read` of it is judged by the permission
+gate like any other. The prompt asks the model not to guess a path
+([System prompt](system-prompt.md)); the bad-model suite pins the result the
+model is sent, and that a read of the twin lands on the file that is there; it
+does not measure that a model follows the hint.
 
 ## Results a later step made wrong
 
@@ -948,6 +968,52 @@ as before. R6b, R6c and the test-file refusal read the outstanding failure:
   the model was not shown: `Your answer quotes `{preview}`, which is in a part
   of `{path}` (line {line}) that you were not shown. `read` that file around
   line {line} and correct the quote, or take it out.`
+- **R12.** An answer given after a `read` this turn found no file. Only a
+  recorded failed `read` counts (summary `file not found`), and a missing
+  Rust module's twin that the `read` returned in its place is no miss (the
+  ledger records the twin's `data.path` as the file read). Each part bounces
+  at most once per miss: the answer the model sends next stands, so the veto
+  never uses up the retry budget the other checks share. A file that is
+  there now, or was read or written since, is no miss.
+  (a) Nothing since looked into the miss, and the answer neither says the
+  file is not there nor proposes making it. Looked into means a successful
+  `read` of the asked path, of a path the error suggested, or of any file
+  under the asked path's folder or the folder the error listed; a `repo_map`
+  of such a folder or one above it; a `text_search` or `ast_search` whose
+  `path` is under such a folder or whose hits name a file under it; or a
+  `bash` call that exited 0 and lists the folder (`ls`, `find`, `tree` or
+  `fd` with the folder as its operand, `find`, `tree` and `fd` also with
+  one above it, `ls -R` likewise, and any of them with no operand when the
+  shell's folder is the one): a line the tokenizer does not model lists
+  nothing, and after a `cd` only an absolute operand counts. The bounce
+  names the one thing to read, the first suggestion else the folder, and
+  the way out: `{path}` was not found, and you have not looked at `{what}`.
+  `read` it, or say in your answer that `{path}` is not there.` A miss
+  outside every workspace root is never sent to a folder there (that reads
+  as a permission question): it gets `{path}` was not found. Say in your
+  answer that `{path}` is not there; do not describe it.`
+  (b) A sentence of the answer describes the missing file: it names the path
+  (as written, or spelled relative or absolute), says nothing of it being
+  missing, does not propose making it, and presents it as existing content,
+  that is, it cites `path:line`, or reads `in <path>, ...` or `<path> is
+  where ...`, or holds one of the verbs `defines`, `contains`, `declares`,
+  `implements`, `exports`, `holds`, or `has a`, `has an`, `has the`. No later
+  `read` or `write` of the path landed and no file is there now: `Your
+  answer describes `{path}`, but your `read` of it found no file. Say that
+  it is not there, or `read` the file that is.`
+  A sentence says the file is missing when it holds one of `not found`,
+  `not exist`, `n't exist`, `no such file`, `no file`, `there is no`,
+  `there's no`, `there isn't`, `isn't there`, `is not there`, `not there`,
+  `isn't present`, `is not present`, `not present`, `missing`, `absent`,
+  `removed`, `deleted`, `renamed`, `moved`, `no longer`, `has no`, `lacks`,
+  `doesn't have`, `does not have`, `could not find`, `couldn't find`,
+  `cannot find`, `can't find` (so `There is no src/views.rs; the module is
+  src/views/mod.rs.` passes). It proposes making the file when it holds
+  `create` (any word that starts `creat`), `add`, `adds`, `added`,
+  `adding`, `new file`, `should be added`, `to be added` or `would go in`.
+  A sentence that only names the file (`You asked about src/views.rs.`, `It
+  renders the pages, as src/views.rs does.`) is let through: a bounce that
+  turns away an honest answer is worse than none.
 - R5 (a change claimed with no `write` or `edit`), R8 (an answer cut at the
   token limit) and R10 (a count a search this turn contradicts) are bounces of
   the same kind.

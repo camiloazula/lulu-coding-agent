@@ -3,20 +3,48 @@
 //! A model guesses a path from another language's habits (`runtime/mod.rs`
 //! where the repo has `runtime.rs` and `runtime/`), is told `not found`, and
 //! spends a `find` or a repeat to learn what a look at the folder shows. The
-//! error says it instead, in this order:
+//! read answers it instead, in this order:
 //!
 //! 1. The module's other spelling: `X/mod.rs` asked and `X.rs` there, or the
-//!    reverse. One file, and the sentence says to read it.
+//!    reverse. That file is read in its place ([`Near::Twin`]), and the
+//!    result says so in one line: a module has one file, so there is no
+//!    other the model can have meant. A twin with a hidden part (a name that
+//!    starts with `.`) below the workspace root is not read in its place; it
+//!    is named, as the old error did (see below).
 //! 2. Failing that, at most [`MAX_NAMES`] close names in the folder the asked
 //!    path would be in ([`rank`]).
+//! 3. Failing that, what the folder holds: the asked path's folder, or the
+//!    nearest one above it that is there, as many names as fit an error.
 //!
-//! Only the workspace is looked in and no symlink is followed. The twin is
-//! named whenever it is a regular file inside the workspace; the list of close
-//! names skips hidden and ignored entries. A path with a `.lulu` part below
+//! Only the workspace is looked in and no symlink is followed. The lists of
+//! names skip hidden and ignored entries. A path with a `.lulu` part below
 //! the workspace root is never helped (that is session data, found through
 //! its own markers); a workspace that itself sits under a `.lulu` folder, as
-//! an app worktree does, is helped. All traversal goes through `workspace_fs`. A name is a hint, not a grant: a read of it is judged by
-//! the permission gate like any other.
+//! an app worktree does, is helped. All traversal goes through `workspace_fs`.
+//!
+//! A name is a hint, not a grant: a `read` of it is judged by the permission
+//! gate like any other. The twin is the one file read without a call of its
+//! own, so the gate has judged the asked path and never the twin's. It is
+//! read in place only when that cannot matter:
+//!
+//! - [`is_file`] holds: the twin is a regular file (a link is not followed or
+//!   read), inside a workspace root, and not under a `.lulu` folder of it.
+//!   A path outside the workspace, which is what the gate's file guard asks
+//!   about in `Manual` (`read_outside`), is never read here.
+//! - No part of the twin's path below the workspace root is hidden
+//!   ([`hidden_below_root`]: a folder or file name that starts with `.`).
+//!   What the file guard finds in a `read` is a key or a credential, told by
+//!   the place (`.ssh`, `.aws`, `.gnupg`, all hidden folders) or by a key
+//!   file's name; the twin's own name is `X.rs` or `mod.rs`, and with no
+//!   hidden part in the path the place cannot be one of those folders. A
+//!   `read` the guard has no finding for is not judged at all and runs
+//!   unasked in every mode (`policy.rs`), so reading the twin here asks
+//!   nothing the gate would have asked. A twin with a hidden part is only
+//!   named, and its `read` goes through the gate.
+//!
+//! The twin is one folder from the asked path: for `X/mod.rs` it is `X.rs`, in
+//! the folder above `X/`; for `X.rs` it is `X/mod.rs`, in the folder below
+//! it. It is one file and is never followed to a twin of its own.
 
 use std::path::{Path, PathBuf};
 
@@ -30,20 +58,36 @@ const MAX_ENTRIES: usize = 5_000;
 /// into another word.
 const MIN_NAME_CHARS: usize = 5;
 
-/// The error text of a `read` of `asked`, an absolute path nothing is at, or
+/// What a `read` of a path nothing is at gets instead of the plain error.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Near {
+    /// The module's other spelling, an absolute path: a regular file inside
+    /// the workspace, read in the asked path's place.
+    Twin(PathBuf),
+    /// The error to give: close names, or what the folder holds.
+    Said(String),
+}
+
+/// What to give for a `read` of `asked`, an absolute path nothing is at, or
 /// `None` when there is nothing true and short to add. `workspace` is the
 /// session's roots.
-pub(crate) fn not_found_error(workspace: &[PathBuf], asked: &Path) -> Option<String> {
+pub(crate) fn near(workspace: &[PathBuf], asked: &Path) -> Option<Near> {
     if in_lulu(workspace, asked) {
         return None;
     }
     let spelling = ToolSpelling::new(workspace.first()?);
     if let Some(twin) = module_twin(asked).filter(|twin| is_file(workspace, twin)) {
-        return fit(&[spelling.of(&twin)], |names| {
-            format!("No file at that path, but {names} is there. Read that.")
-        });
+        if !hidden_below_root(workspace, &twin) {
+            return Some(Near::Twin(twin));
+        }
+        // Not read unasked (see the module docs): named, for the model to
+        // `read` through the gate.
+        if let Some(said) = twin_error(workspace, &twin) {
+            return Some(Near::Said(said));
+        }
     }
-    let names = close_names(workspace, asked)?
+    let names = close_names(workspace, asked)
+        .unwrap_or_default()
         .into_iter()
         .map(|(place, directory)| {
             let name = spelling.of(&place);
@@ -54,22 +98,171 @@ pub(crate) fn not_found_error(workspace: &[PathBuf], asked: &Path) -> Option<Str
             }
         })
         .collect::<Vec<_>>();
-    fit(&names, |names| {
-        format!("No file at that path. Similar names in that folder: {names}.")
+    let close = (!names.is_empty())
+        .then(|| {
+            fit(&names, |names| {
+                format!("No file at that path. Similar names in that folder: {names}.")
+            })
+        })
+        .flatten();
+    close
+        .or_else(|| listing(workspace, asked, &spelling))
+        .map(Near::Said)
+}
+
+/// The error of a `read` whose module twin is `twin` (an absolute path) that
+/// is not read in its place: the twin named.
+fn twin_error(workspace: &[PathBuf], twin: &Path) -> Option<String> {
+    let spelling = ToolSpelling::new(workspace.first()?);
+    fit(&[spelling.of(twin)], |names| {
+        format!("No file at that path, but {names} is there. Read that.")
     })
+}
+
+/// What the asked path's folder holds, or the nearest folder above it that is
+/// there: `None` when that folder is not a real directory of the workspace
+/// (a link, a file, outside every root) or holds nothing to show. The names
+/// are relative to the folder, a directory with a `/` after it, sorted, as
+/// many as fit an error, with how many more there are.
+fn listing(workspace: &[PathBuf], asked: &Path, spelling: &ToolSpelling) -> Option<String> {
+    let parent = asked.parent()?;
+    let under_a_root = |place: &Path| {
+        workspace
+            .iter()
+            .flat_map(|root| std::iter::once(root.clone()).chain(root.canonicalize().ok()))
+            .any(|root| place.starts_with(root))
+    };
+    // The nearest place above the asked path that is there at all. A link or
+    // a file there ends the look: it is not climbed past, and not listed.
+    let there = parent
+        .ancestors()
+        .take_while(|place| under_a_root(place))
+        .find(|place| {
+            workspace_fs::metadata_nofollow(place, "io").map_or_else(
+                |error| error.kind() != std::io::ErrorKind::NotFound,
+                |_| true,
+            )
+        })?;
+    let folder = workspace_fs::resolve_existing(workspace, Some(there)).ok()?;
+    if !workspace_fs::metadata_nofollow(&folder.path, "io")
+        .ok()?
+        .is_dir()
+        || in_lulu_for_real(workspace, &folder.path)
+    {
+        return None;
+    }
+    let options = WalkOptions {
+        max_depth: Some(1),
+        max_entries: Some(MAX_ENTRIES),
+        enter_worktrees: true,
+        ..WalkOptions::default()
+    };
+    let mut names = workspace_fs::walk_nofollow(&folder.path, &options)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|entry| !entry.relative.as_os_str().is_empty())
+        .filter_map(|entry| {
+            let name = entry.path.file_name()?.to_str()?.to_string();
+            Some(if entry.kind == WalkEntryKind::Directory {
+                format!("{name}/")
+            } else {
+                name
+            })
+        })
+        .collect::<Vec<_>>();
+    if names.is_empty() {
+        return None;
+    }
+    names.sort_by(|a, b| (a.to_lowercase(), a).cmp(&(b.to_lowercase(), b)));
+    let shown = spelling.of(there);
+    let lead = if there == parent {
+        format!("No file at that path, and no close name. {shown:?} holds:")
+    } else {
+        format!(
+            "No file at that path, and no folder {:?}. The nearest folder there, {shown:?}, \
+             holds:",
+            spelling.of(parent)
+        )
+    };
+    fit_list(&lead, &names)
+}
+
+/// `lead`, then the most of `names` that fit an error, quoted, with how many
+/// were left out; `None` when not even one fits. One forward pass: the room
+/// the closing words need is known from the total (`.` when all are shown,
+/// ` and N more.` otherwise), so the pass stops at the first name past the
+/// error size, however many names there are.
+fn fit_list(lead: &str, names: &[String]) -> Option<String> {
+    let total = names.len();
+    let mut quoted_len = 0;
+    let mut best = None;
+    for (index, name) in names.iter().enumerate() {
+        let count = index + 1;
+        // `lead`, a space, the names joined by `, `, and the closing words.
+        quoted_len += format!("{name:?}").len() + if index == 0 { 0 } else { 2 };
+        let more = total - count;
+        let closing = if more == 0 {
+            1
+        } else {
+            " and  more.".len() + more.to_string().len()
+        };
+        if lead.len() + 1 + quoted_len + 1 > capabilities_core::MAX_ERROR_BYTES {
+            // Not even the shortest closing fits, and a later name only adds.
+            break;
+        }
+        if lead.len() + 1 + quoted_len + closing <= capabilities_core::MAX_ERROR_BYTES {
+            best = Some(count);
+        }
+    }
+    let count = best?;
+    let quoted = names[..count]
+        .iter()
+        .map(|name| format!("{name:?}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(match total - count {
+        0 => format!("{lead} {quoted}."),
+        more => format!("{lead} {quoted} and {more} more."),
+    })
+}
+
+/// What of `place` is below the workspace root it is under (in either
+/// spelling of the root), the shortest such rest; `None` when it is under none.
+fn below_root(workspace: &[PathBuf], place: &Path) -> Option<PathBuf> {
+    let canonical = |root: &PathBuf| root.canonicalize().ok().filter(|real| real != root);
+    workspace
+        .iter()
+        .flat_map(|root| std::iter::once(root.clone()).chain(canonical(root)))
+        .filter_map(|root| place.strip_prefix(root).ok().map(Path::to_path_buf))
+        .min_by_key(|rest| rest.components().count())
 }
 
 /// Whether `asked` has a `.lulu` part below the workspace root it is under (in
 /// either spelling of the root). A root that is itself below a `.lulu` folder
 /// (an app worktree is `<repo>/.lulu/worktrees/<name>`) does not count.
 fn in_lulu(workspace: &[PathBuf], asked: &Path) -> bool {
-    let canonical = |root: &PathBuf| root.canonicalize().ok().filter(|real| real != root);
-    workspace
-        .iter()
-        .flat_map(|root| std::iter::once(root.clone()).chain(canonical(root)))
-        .filter_map(|root| asked.strip_prefix(root).ok().map(Path::to_path_buf))
-        .min_by_key(|rest| rest.components().count())
+    below_root(workspace, asked)
         .is_some_and(|rest| rest.components().any(|part| part.as_os_str() == ".lulu"))
+}
+
+/// Whether any part of `place` below the workspace root it is under starts
+/// with `.`. A place under no root counts as hidden: it is not one to read
+/// unasked. Parts of the root itself do not count (a workspace in
+/// `~/.cache/project` is a workspace like any other).
+fn hidden_below_root(workspace: &[PathBuf], place: &Path) -> bool {
+    below_root(workspace, place).is_none_or(|rest| {
+        rest.components()
+            .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
+    })
+}
+
+/// [`in_lulu`] for the place a path leads to: one that reaches a `.lulu` folder
+/// of the workspace through a link in the middle of it is in it too. A place
+/// that cannot be resolved is not helped.
+fn in_lulu_for_real(workspace: &[PathBuf], place: &Path) -> bool {
+    place
+        .canonicalize()
+        .map_or(true, |real| in_lulu(workspace, &real))
 }
 
 /// `say` of the most names that fit an error (they are in order of worth), or
@@ -105,10 +298,12 @@ fn module_twin(asked: &Path) -> Option<PathBuf> {
 
 /// Whether `place` is a regular file inside the workspace (never a link).
 fn is_file(workspace: &[PathBuf], place: &Path) -> bool {
-    workspace_fs::resolve_existing(workspace, Some(place))
-        .ok()
-        .and_then(|found| workspace_fs::metadata_nofollow(&found.path, "io").ok())
-        .is_some_and(|metadata| metadata.is_file())
+    !in_lulu(workspace, place)
+        && workspace_fs::resolve_existing(workspace, Some(place))
+            .ok()
+            .filter(|found| !in_lulu_for_real(workspace, &found.path))
+            .and_then(|found| workspace_fs::metadata_nofollow(&found.path, "io").ok())
+            .is_some_and(|metadata| metadata.is_file())
 }
 
 /// The closest names to the asked one in its folder, best first, each with
@@ -120,6 +315,7 @@ fn close_names(workspace: &[PathBuf], asked: &Path) -> Option<Vec<(PathBuf, bool
     if !workspace_fs::metadata_nofollow(&folder.path, "io")
         .ok()?
         .is_dir()
+        || in_lulu_for_real(workspace, &folder.path)
     {
         return None;
     }
@@ -314,5 +510,88 @@ mod tests {
         assert_eq!(fit(&names, say), Some("Similar: \"a.rs\".".to_string()));
         let names = vec!["x".repeat(450)];
         assert_eq!(fit(&names, say), None);
+    }
+
+    /// The slow way, which the forward pass must agree with: the most names
+    /// whose whole text fits.
+    fn fit_list_by_trying_each_count(lead: &str, names: &[String]) -> Option<String> {
+        (1..=names.len()).rev().find_map(|count| {
+            let quoted = names[..count]
+                .iter()
+                .map(|name| format!("{name:?}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let more = names.len() - count;
+            let text = if more == 0 {
+                format!("{lead} {quoted}.")
+            } else {
+                format!("{lead} {quoted} and {more} more.")
+            };
+            (text.len() <= capabilities_core::MAX_ERROR_BYTES).then_some(text)
+        })
+    }
+
+    #[test]
+    fn a_list_is_cut_where_the_error_ends_and_counts_the_rest() {
+        let lead = "\"src\" holds:";
+        let few = vec!["a.rs".to_string(), "b/".to_string()];
+        assert_eq!(
+            fit_list(lead, &few),
+            Some("\"src\" holds: \"a.rs\", \"b/\".".to_string())
+        );
+        let many: Vec<String> = (0..120).map(|n| format!("file_{n:03}.txt")).collect();
+        let said = fit_list(lead, &many).expect("the first names fit");
+        assert!(said.len() <= capabilities_core::MAX_ERROR_BYTES, "{said}");
+        let shown = said.matches("file_").count();
+        assert!(
+            said.ends_with(&format!(" and {} more.", 120 - shown)),
+            "{said}"
+        );
+        // Not even one name fits.
+        assert_eq!(fit_list(lead, &["x".repeat(450)]), None);
+        assert_eq!(fit_list(lead, &[]), None);
+    }
+
+    #[test]
+    fn the_forward_pass_agrees_with_trying_every_count() {
+        // Every length of lead and of name around the error size, and totals
+        // that change the digits of the count left out, including the case
+        // where all of the names fit but one fewer would not.
+        for total in [1, 2, 3, 9, 10, 11, 99, 100, 101, 400] {
+            for name_len in [1, 3, 7, 20, 60, 395, 450] {
+                for lead_len in [0, 12, 70, 300, 390] {
+                    let lead = "l".repeat(lead_len);
+                    let names: Vec<String> =
+                        (0..total).map(|n| format!("{n:0>name_len$}")).collect();
+                    assert_eq!(
+                        fit_list(&lead, &names),
+                        fit_list_by_trying_each_count(&lead, &names),
+                        "{total} names of {name_len}, a lead of {lead_len}"
+                    );
+                }
+            }
+        }
+        // Names of every size from one near the whole error down.
+        let lead = "No file at that path, and no close name. \"src\" holds:";
+        for edge in 330..=360 {
+            let names = vec!["a".repeat(edge), "b".to_string(), "c".to_string()];
+            assert_eq!(
+                fit_list(lead, &names),
+                fit_list_by_trying_each_count(lead, &names),
+                "{edge}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_hidden_part_below_the_root_is_hidden_and_one_of_the_root_is_not() {
+        let roots = [PathBuf::from("/home/me/.cache/work")];
+        let hidden = |place: &str| hidden_below_root(&roots, Path::new(place));
+        assert!(!hidden("/home/me/.cache/work/src/runtime.rs"));
+        assert!(hidden("/home/me/.cache/work/.config/runtime.rs"));
+        assert!(hidden("/home/me/.cache/work/src/.hidden/mod.rs"));
+        assert!(hidden("/home/me/.cache/work/src/.runtime.rs"));
+        // Under no root, it is not one to read unasked.
+        assert!(hidden("/elsewhere/src/runtime.rs"));
     }
 }
