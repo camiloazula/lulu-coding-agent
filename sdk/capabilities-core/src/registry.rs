@@ -11,12 +11,16 @@
 use crate::{Capability, CapabilityKind};
 use config::Config;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 type CapabilityFactory = Box<dyn Fn(&Config) -> Arc<dyn Capability> + Send + Sync>;
 
 pub struct Registry {
     factories: RwLock<Vec<CapabilityFactory>>,
+    /// The slot findings this registry has already said in the log. Its
+    /// statuses are worked out again for every session built and every list
+    /// shown, and one finding is one line, not one per call.
+    reported: Mutex<HashSet<SlotFinding>>,
 }
 
 impl Registry {
@@ -24,6 +28,19 @@ impl Registry {
     pub fn new() -> Self {
         Self {
             factories: RwLock::new(Vec::new()),
+            reported: Mutex::new(HashSet::new()),
+        }
+    }
+
+    /// Say each of `findings` in the log, unless this registry has said it.
+    fn say(&self, findings: Vec<SlotFinding>) {
+        let mut reported = self.reported.lock().unwrap_or_else(PoisonError::into_inner);
+        for finding in findings {
+            if reported.contains(&finding) {
+                continue;
+            }
+            finding.log();
+            reported.insert(finding);
         }
     }
 
@@ -64,7 +81,7 @@ impl std::fmt::Debug for Registry {
         formatter
             .debug_struct("Registry")
             .field("factories", &factories)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -144,16 +161,69 @@ pub fn discover_external(cfg: &Config, registry: &Registry) -> Vec<Arc<dyn Capab
 /// by [`discover_external`], without dropping inactive choices.
 pub fn capability_statuses(cfg: &Config, registry: &Registry) -> Vec<CapabilityStatus> {
     let caps = instantiate_all(cfg, registry);
-    capability_statuses_from(cfg, &caps)
+    let (statuses, findings) = resolve(cfg, &caps);
+    registry.say(findings);
+    statuses
 }
 
 /// Resolve effective state for an already-instantiated capability list.
 /// Frontends that need to group or sort the trait objects can use this without
-/// reimplementing slot selection policy.
+/// reimplementing slot selection policy. It logs nothing: a slot pick is
+/// judged against the registry the capabilities came from, which
+/// [`capability_statuses`] knows.
 pub fn capability_statuses_from(
     cfg: &Config,
     caps: &[Arc<dyn Capability>],
 ) -> Vec<CapabilityStatus> {
+    resolve(cfg, caps).0
+}
+
+/// What is wrong with one configured slot pick, or with a slot's candidates.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum SlotFinding {
+    /// The picked capability is registered and switched off.
+    Disabled { slot: String, capability: String },
+    /// The slot has candidates and none is the picked name.
+    NotRegistered { slot: String, capability: String },
+    /// No pick, and every candidate is switched off.
+    AllDisabled { slot: String, first: String },
+    /// The pick is for a slot no registered capability fills.
+    UnknownSlot { slot: String, capability: String },
+}
+
+impl SlotFinding {
+    fn log(&self) {
+        match self {
+            Self::Disabled { slot, capability } => tracing::warn!(
+                slot = slot.as_str(),
+                capability.name = capability.as_str(),
+                "configured slot capability is disabled; slot left unfilled"
+            ),
+            Self::NotRegistered { slot, capability } => tracing::warn!(
+                slot = slot.as_str(),
+                capability.name = capability.as_str(),
+                "configured slot capability is not registered; slot left unfilled"
+            ),
+            Self::AllDisabled { slot, first } => tracing::warn!(
+                slot = slot.as_str(),
+                first_candidate = first.as_str(),
+                "all slot candidates are disabled; slot left unfilled"
+            ),
+            Self::UnknownSlot { slot, capability } => tracing::warn!(
+                slot = slot.as_str(),
+                capability.name = capability.as_str(),
+                "{}",
+                unknown_slot_pick(slot, capability)
+            ),
+        }
+    }
+}
+
+fn resolve(
+    cfg: &Config,
+    caps: &[Arc<dyn Capability>],
+) -> (Vec<CapabilityStatus>, Vec<SlotFinding>) {
+    let mut findings = Vec::new();
     // Bucket candidates by slot. For each Slot(s), pick exactly one
     // winner: the configured enabled cap when present, otherwise the first
     // registered enabled candidate. A configured name that doesn't match a
@@ -173,20 +243,14 @@ pub fn capability_statuses_from(
                 Some(cap) if capability_enabled(cfg, cap.as_ref()) => {
                     slot_winners.insert(slot, cap.name().to_string());
                 }
-                Some(cap) => {
-                    tracing::warn!(
-                        slot = slot,
-                        capability.name = cap.name(),
-                        "configured slot capability is disabled; slot left unfilled"
-                    );
-                }
-                None => {
-                    tracing::warn!(
-                        slot = slot,
-                        capability.name = configured,
-                        "configured slot capability is not registered; slot left unfilled"
-                    );
-                }
+                Some(cap) => findings.push(SlotFinding::Disabled {
+                    slot: slot.to_owned(),
+                    capability: cap.name().to_owned(),
+                }),
+                None => findings.push(SlotFinding::NotRegistered {
+                    slot: slot.to_owned(),
+                    capability: configured.to_owned(),
+                }),
             }
         } else if let Some(cap) = candidates
             .iter()
@@ -194,11 +258,10 @@ pub fn capability_statuses_from(
         {
             slot_winners.insert(slot, cap.name().to_string());
         } else if let Some(cap) = candidates.first() {
-            tracing::warn!(
-                slot = slot,
-                first_candidate = cap.name(),
-                "all slot candidates are disabled; slot left unfilled"
-            );
+            findings.push(SlotFinding::AllDisabled {
+                slot: slot.to_owned(),
+                first: cap.name().to_owned(),
+            });
         }
     }
     for (slot, configured) in slot_pick {
@@ -208,15 +271,15 @@ pub fn capability_statuses_from(
                 CapabilityKind::Mandatory | CapabilityKind::Open => false,
             })
         {
-            tracing::warn!(
-                slot = slot.as_str(),
-                capability.name = configured.as_str(),
-                "configured slot has no registered candidates; slot left unfilled"
-            );
+            findings.push(SlotFinding::UnknownSlot {
+                slot: slot.clone(),
+                capability: configured.clone(),
+            });
         }
     }
 
-    caps.iter()
+    let statuses = caps
+        .iter()
         .map(|cap| {
             let enabled = capability_enabled(cfg, cap.as_ref());
             let selected = match cap.kind() {
@@ -237,7 +300,19 @@ pub fn capability_statuses_from(
                 selected,
             }
         })
-        .collect()
+        .collect();
+    (statuses, findings)
+}
+
+/// What the log says of a configured slot pick that names a slot no
+/// capability fills: the config is stale (a capability that was removed or
+/// became a plugin), and says which entries to take out of it.
+fn unknown_slot_pick(slot: &str, configured: &str) -> String {
+    format!(
+        "the config picks {configured:?} for the slot {slot:?}, which lulu does not know \
+         (no capability fills that slot); the slot is left unfilled. Remove \
+         `capability_slots.{slot}` and `capabilities.{configured}` from the config"
+    )
 }
 
 fn capability_enabled(cfg: &Config, cap: &dyn Capability) -> bool {

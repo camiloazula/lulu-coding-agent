@@ -1,8 +1,10 @@
+mod address;
 pub mod credentials;
 pub mod loader;
 pub mod schema;
 mod storage;
 
+pub use address::plain_address;
 pub use loader::{
     ignored_api_keys, load_config, load_config_files, load_global_config, lock_path,
     read_config_file, save_config_to_path, save_config_to_path_removing,

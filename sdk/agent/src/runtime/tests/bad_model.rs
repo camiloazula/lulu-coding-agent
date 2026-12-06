@@ -176,6 +176,43 @@ async fn whitespace_varied_reads_run_once() {
     );
 }
 
+/// A model that guesses `runtime/mod.rs` where the repo has `runtime.rs` is
+/// told which file is there, in the error of the read, and its next read of
+/// it succeeds: it spends no `find` and no repeat to learn the layout.
+#[tokio::test]
+async fn a_missing_module_file_names_the_one_that_is_there_and_the_model_reads_it() {
+    let (dir, ctx) = workspace(&[]);
+    std::fs::create_dir_all(dir.path().join("src/runtime")).expect("a module folder");
+    std::fs::write(
+        dir.path().join("src/runtime.rs"),
+        "pub const MARK: u8 = 7;\n",
+    )
+    .expect("the module file");
+    std::fs::write(dir.path().join("src/runtime/turn.rs"), "// turn\n").expect("a child");
+    let model = ScriptedModel::new(vec![
+        call_turn("r1", "read", &read_args("src/runtime/mod.rs")),
+        call_turn("r2", "read", &read_args("src/runtime.rs")),
+        text_turn("MARK is 7."),
+    ]);
+    let requests = model.requests.clone();
+
+    let result = runner(model, &dir)
+        .run(ctx, "what is MARK in the runtime module?", &[])
+        .await
+        .expect("the run ends");
+
+    let results = results_as_sent(&requests.lock().unwrap());
+    assert_eq!(results.len(), 2, "{results:?}");
+    let failed: serde_json::Value = serde_json::from_str(&results[0]).expect("a tool result");
+    assert_eq!(failed["summary"], "file not found");
+    assert_eq!(
+        failed["error"],
+        "No file at that path, but \"src/runtime.rs\" is there. Read that."
+    );
+    assert!(results[1].contains("MARK: u8 = 7"), "{}", results[1]);
+    assert_eq!(result.end, RunEnd::Output("MARK is 7.".into()));
+}
+
 #[tokio::test]
 async fn whitespace_varied_shell_reads_run_once() {
     let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);

@@ -114,6 +114,30 @@ pub(super) fn common_git_dir(root: &Path) -> Option<PathBuf> {
     None
 }
 
+/// Whether a walk rooted at `root` lies below the top of a git working tree,
+/// so that the ignore files between the two belong to it: `root` is a folder
+/// with a `.git` (a folder, or the file of a linked worktree or a submodule)
+/// or a `.jj` above it. The nearest one from `root` upwards decides, as for
+/// [`common_git_dir`], and a bare repository counts like any other, since all
+/// that matters is where git's own rules stop. A `root` that has one itself,
+/// a file, or a folder with none above it is not below one.
+///
+/// What counts as a top is what the `ignore` crate counts under
+/// `require_git(true)`: a `.git` or `.jj` that exists, a link followed. The
+/// walk hands the crate this answer, so the two must agree (a dangling `.git`
+/// link is no top for either).
+pub(super) fn is_below_repository_top(root: &Path) -> bool {
+    let Ok(root) = root.canonicalize() else {
+        return false;
+    };
+    if !root.is_dir() {
+        return false;
+    }
+    root.ancestors()
+        .find(|holder| holder.join(".git").exists() || holder.join(".jj").exists())
+        .is_some_and(|top| top != root)
+}
+
 /// Whether `dir` is a linked worktree of the repository whose (canonical)
 /// common git directory is `common`, as `git worktree` itself would find it.
 /// The checks run from the cheapest and safest:

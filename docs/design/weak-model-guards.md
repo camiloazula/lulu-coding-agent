@@ -270,6 +270,38 @@ declares what a guard reads in its arguments (`#[tool(guards(...))]`), and
 the gate judges the call by the declaration, not by the tool's name. The
 bad-model suite pins the key, read, searched and declared.
 
+## A missing file names the file that is there
+
+A model that writes Rust the way other languages lay out a module asks for
+`src/runtime/mod.rs` where the repo has `src/runtime.rs` and `src/runtime/`, is
+told `not found`, and spends a `find` or a repeat to learn what a look at the
+folder shows. The error of a `read` that finds nothing says it instead
+(`capabilities/io/src/tools/near_file.rs`):
+
+- The module's other spelling comes first: `X/mod.rs` asked and `X.rs` there,
+  or the reverse. It is named whenever it is a regular file inside the
+  workspace. `No file at that path, but "src/runtime.rs" is there. Read
+  that.`
+- Otherwise up to two names close to the asked one in the folder it would be in:
+  the same name in another case, the same stem with another extension, or a
+  few edits apart (a quarter of the name, one to three, and only for a name of
+  five characters or more). A folder is named with a trailing `/`. `No file at
+  that path. Similar names in that folder: "a", "b".` This list skips hidden
+  and ignored entries, and a quote or backslash in a name is escaped.
+- Nothing else is said, and the error stays the plain `not found`: when
+  nothing is close, when the folder is missing, is not a real directory (a
+  symlink is none), or is outside the workspace, and for any path with a
+  `.lulu` part below the workspace root (a workspace that is itself under a
+  `.lulu` folder, as an app worktree is, is helped). The folder is read
+  through `workspace_fs`.
+- The hint is kept to the error size (`MAX_ERROR_BYTES`): a name is dropped
+  until it fits, and when the first does not, the error is the plain one.
+
+A name is a hint and no grant: a `read` of it is judged by the permission gate
+like any other. The bad-model suite pins the error text the model is sent, and
+that a read of the file it names succeeds; it does not measure that a model
+follows the hint.
+
 ## Results a later step made wrong
 
 A weak model reads what is in front of it, so a result that has stopped

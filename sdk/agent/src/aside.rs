@@ -73,11 +73,14 @@ pub fn builder(cfg: &Config, sanitizer: Arc<dyn capabilities_core::Capability>) 
 
 /// `cfg` with the aside's prompt in place of the agent's definition and
 /// instructions (empty instructions leave the definition on its own); the
-/// providers and the model settings are the session's.
+/// providers and the model settings are the session's. The slot picks are the
+/// session's capabilities': the side agent has only the sanitizer, so a pick
+/// for a slot it does not have is no stale config there, and is dropped.
 fn aside_config(cfg: &Config) -> Config {
     Config {
         system_prompt: Some(PROMPT.to_string()),
         instructions: Some(String::new()),
+        capability_slots: std::collections::HashMap::new(),
         ..cfg.clone()
     }
 }
