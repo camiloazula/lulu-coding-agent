@@ -1,3 +1,4 @@
+use capabilities_core::history::ReadCoverage;
 use capabilities_core::{ToolCode, ToolResponse};
 use serde_json::Value;
 
@@ -25,6 +26,15 @@ pub(super) fn envelope_ok(result: &str) -> bool {
             .is_none_or(|code| code != "error")
 }
 
+/// The `output` of a `bash` result and whether it was `truncated` (a middle
+/// left out). `None` for a result with no output.
+pub(super) fn parse_bash_output(result: &str) -> Option<(String, bool)> {
+    let data = parse_tool_response(result)?.data?;
+    let output = data.get("output")?.as_str()?.to_string();
+    let truncated = data.get("truncated").and_then(Value::as_bool) == Some(true);
+    Some((output, truncated))
+}
+
 /// Pull `(exit, diagnostic)` from a `bash` result envelope's `data` payload
 /// (`{exit, output, …}`). The diagnostic is the end of the output, where a
 /// build or a test run prints its failure and its summary.
@@ -37,6 +47,15 @@ pub(super) fn parse_bash(result: &str) -> (Option<i32>, Option<String>) {
         .and_then(|d| d.get("exit"))
         .and_then(Value::as_i64)
         .map(|n| n as i32);
+    // `exit` is the last stage's: a build piped into `tail` that failed in
+    // its first stage ran and failed, and R6 and R9 must read it so.
+    let exit = match (
+        exit,
+        data.and_then(capabilities_core::history::failed_stage),
+    ) {
+        (Some(0), Some(stage)) => Some(i32::try_from(stage).unwrap_or(1)),
+        (exit, _) => exit,
+    };
     let diagnostic = data
         .and_then(|d| d.get("output"))
         .and_then(Value::as_str)
@@ -66,7 +85,38 @@ pub(super) fn parse_search_hits(result: &str) -> Option<SearchHits> {
     let data = parse_tool_response(result)?.data?;
     let count = data.get("count")?.as_u64()? as usize;
     let complete = data.get("truncated").and_then(Value::as_bool) == Some(false);
-    Some(SearchHits { count, complete })
+    Some(SearchHits {
+        count,
+        complete,
+        cut_output: false,
+    })
+}
+
+/// Which lines of a file a `read` result holds: its `data.excerpt_ranges`
+/// (a head and a tail are two) and the file's `data.lines`. A result that
+/// predates the ranges gives its `excerpt_range` as the one range. `None` for
+/// a directory, whose entries are no lines, and for a file too large to open,
+/// which returned none.
+pub(super) fn parse_read_coverage(result: &str) -> Option<ReadCoverage> {
+    let envelope = parse_tool_response(result)?;
+    if envelope.summary.starts_with("DIR ") {
+        return None;
+    }
+    let data = envelope.data?;
+    let total = usize::try_from(data.get("lines")?.as_u64()?).ok()?;
+    if total == 0 && envelope.code == ToolCode::Truncated {
+        return None;
+    }
+    let pair = |value: &Value| -> Option<(usize, usize)> {
+        let from = usize::try_from(value.get(0)?.as_u64()?).ok()?;
+        let to = usize::try_from(value.get(1)?.as_u64()?).ok()?;
+        Some((from, to))
+    };
+    let ranges = match data.get("excerpt_ranges").and_then(Value::as_array) {
+        Some(ranges) => ranges.iter().filter_map(pair).collect(),
+        None => vec![pair(data.get("excerpt_range")?)?],
+    };
+    Some(ReadCoverage { ranges, total })
 }
 
 /// The files a `text_search`/`ast_search` result lists: the file of each

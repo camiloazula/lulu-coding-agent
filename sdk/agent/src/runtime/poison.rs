@@ -215,13 +215,83 @@ fn only_why(content: &str) -> Option<String> {
         .then_some(cut)
 }
 
+/// The smallest result worth stubbing for being repeated: under it the stub
+/// is not much smaller than what it replaces.
+const REPEAT_MIN_BYTES: usize = 160;
+
+/// The stub for a result the same exact call returned again, byte for byte,
+/// later in the turn: what it says is in the later result, so this older copy
+/// is not kept whole. It starts as a superseded stub does, so shedding and the
+/// guards take it for one (`is_stub`).
+fn repeated_stub(name: &str) -> String {
+    format!(
+        "[superseded: this `{name}` call returned the same result again later; the later \
+         result of this call is the one to read]"
+    )
+}
+
+/// Stub every result in `messages` that a later result of the same exact call
+/// (name and arguments) repeats byte for byte, with [`repeated_stub`]: a model
+/// that checks on a job eighty-six times does not keep eighty-six copies of
+/// what it saw. The newest copy stays whole, and only the body changes, so
+/// every call keeps its result. Returns whether anything was stubbed.
+pub(super) fn supersede_repeats(messages: &mut [Message]) -> bool {
+    // The latest assistant call of each id before the result that answers it:
+    // a provider may reuse an id in every response.
+    let mut calls: HashMap<String, (String, String)> = HashMap::new();
+    // Per exact call: where its newest result sits, and the body it has.
+    let mut newest: HashMap<String, (usize, usize, Arc<str>)> = HashMap::new();
+    let mut stubs: Vec<(usize, usize, String)> = Vec::new();
+    for (mi, message) in messages.iter().enumerate() {
+        for (pi, part) in message.parts.iter().enumerate() {
+            match part {
+                Part::ToolCall { id, name, args } => {
+                    let signature =
+                        format!("{name}\u{0}{}", super::work_ledger::canonical_json(args));
+                    calls.insert(id.clone(), (name.clone(), signature));
+                }
+                Part::ToolResult { call_id, content } => {
+                    let Some((name, signature)) = calls.get(call_id) else {
+                        continue;
+                    };
+                    // A refusal, or a failure with no output, is cut to its
+                    // code and summary as it is answered (`cut_failures`).
+                    let only_why_it_failed =
+                        content.contains("\"error\"") && only_why(content).is_some();
+                    if content.len() < REPEAT_MIN_BYTES || is_stub(content) || only_why_it_failed {
+                        continue;
+                    }
+                    if let Some((om, op, body)) = newest.get(signature) {
+                        if body == content {
+                            stubs.push((*om, *op, repeated_stub(name)));
+                        }
+                    }
+                    newest.insert(signature.clone(), (mi, pi, content.clone()));
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut changed = false;
+    for (mi, pi, stub) in stubs {
+        if let Part::ToolResult { content, .. } = &mut messages[mi].parts[pi] {
+            if !is_stub(content) {
+                *content = stub.into();
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
 /// What shedding takes first, before any body the model can still use:
 /// every failure without output, cut to its code and summary (the newest
 /// included), and
-/// every read a later change superseded. Returns whether anything changed;
+/// every read a later change superseded and every result a later result of
+/// the same call repeats. Returns whether anything changed;
 /// when nothing did, the caller sheds the oldest bodies as before.
 pub(super) fn shed_poisoned(messages: &mut [Message], resolve: Resolve<'_>) -> bool {
-    let superseded = supersede_reads(messages, resolve);
+    let superseded = supersede_reads(messages, resolve) | supersede_repeats(messages);
     cut_failures(messages, false) | superseded
 }
 
@@ -408,6 +478,54 @@ mod tests {
         assert!(body(&messages, 1).starts_with(r#"{"code":"error","summary""#));
         assert!(!shed_poisoned(&mut messages, &resolve));
         assert_eq!(body(&messages, 2), ran);
+    }
+
+    fn call_with(id: &str, name: &str, args: serde_json::Value) -> Message {
+        Message::new(
+            Role::Assistant,
+            vec![Part::ToolCall {
+                id: id.into(),
+                name: name.into(),
+                args,
+            }],
+        )
+    }
+
+    /// An older result that a later result of the same exact call repeats
+    /// byte for byte is stubbed and the newest stays whole; another call's
+    /// identical body, a body that differs, a small one and a failure stay.
+    #[test]
+    fn an_older_copy_of_a_repeated_result_is_stubbed() {
+        let big = "x".repeat(300);
+        let other = "y".repeat(300);
+        let args = || serde_json::json!({"command": "tail -n 5 job.log"});
+        let mut messages = vec![
+            call_with("p1", "bash", args()),
+            result("p1", &big),
+            call_with("q1", "bash", serde_json::json!({"command": "ls"})),
+            result("q1", &big),
+            call_with("p2", "bash", args()),
+            result("p2", &other),
+            call_with("p3", "bash", args()),
+            result("p3", &other),
+            call_with("p4", "bash", args()),
+            result("p4", &other),
+            call_with("s1", "bash", serde_json::json!({"command": "pwd"})),
+            result("s1", "/tmp"),
+            call_with("s2", "bash", serde_json::json!({"command": "pwd"})),
+            result("s2", "/tmp"),
+        ];
+        assert!(supersede_repeats(&mut messages));
+        assert_eq!(body(&messages, 1), big, "a different body follows it");
+        assert_eq!(body(&messages, 3), big, "another call");
+        assert!(is_stub(&body(&messages, 5)), "{}", body(&messages, 5));
+        assert!(is_stub(&body(&messages, 7)));
+        assert_eq!(body(&messages, 9), other, "the newest stays whole");
+        assert_eq!(body(&messages, 11), "/tmp", "too small to stub");
+        assert!(!supersede_repeats(&mut messages), "once");
+        assert!(capabilities_core::budget::is_superseded_stub(
+            &repeated_stub("bash")
+        ));
     }
 
     /// Two failed edits of a path refuse the third; a read lifts it, a

@@ -67,6 +67,23 @@ pub(crate) struct BashData {
     )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<String>,
+    #[field(
+        description = "Present only when a stage of the command's last pipeline, before the \
+                       last, exited non-zero (`SIGPIPE`, 141, from `grep … | head`, is not \
+                       counted): the exit code of each stage in order. `exit` is the last \
+                       stage's, so a failure here did not change it: `notes` says so when it \
+                       hid one."
+    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pipe_status: Vec<i32>,
+    #[field(
+        description = "Present only when the result needs a caution the exit code and the output \
+                       do not give: an exit of 0 that hid a failed stage or a failed program, \
+                       output cut by the line's own `head -N` (counts from it are floors), or a \
+                       search that listed the ignored `target/` build folder. One sentence each."
+    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
@@ -93,11 +110,21 @@ pub(crate) struct ReadData {
     )]
     pub excerpt: String,
     #[field(
-        description = "The 1-indexed first and last lines of `excerpt`, inclusive. Compare it \
-                       with `lines` to see how much of the file the excerpt covers, and read the \
-                       next range after it to continue."
+        description = "The 1-indexed first and last lines of `excerpt`, inclusive. When \
+                       `excerpt_ranges` holds more than one range, the lines between them are \
+                       not in the excerpt."
     )]
     pub excerpt_range: (usize, usize),
+    #[field(
+        description = "The ranges of lines `excerpt` really holds, each the 1-indexed first and \
+                       last line, inclusive: one for a requested range, two (head and tail) for \
+                       a large file, fewer lines than asked when a range was clamped to its size \
+                       budget. Empty for a directory. Compare them with `lines` to see how much \
+                       of the file you have seen, and read what is missing with \
+                       `start_line`/`end_line` before saying you read the file."
+    )]
+    #[serde(default)]
+    pub excerpt_ranges: Vec<(usize, usize)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]

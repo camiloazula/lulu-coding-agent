@@ -164,6 +164,16 @@ pub(super) struct RunState {
     /// run-local one for a run with no session (see
     /// [`super::Runner::last_sent_for`]).
     pub(super) last_sent: Arc<std::sync::Mutex<super::sent::LastSent>>,
+    /// The last tool the model called, for the log line at the step limit.
+    pub(super) last_tool: String,
+    /// The turn ran out of steps (or of calls the guards allow) and the model
+    /// is being asked for a report with its tools withdrawn
+    /// ([`super::final_report`]).
+    pub(super) reporting: Option<super::final_report::ReportFor>,
+    /// Requests spent on that report: bounded, so a model that keeps calling
+    /// tools instead of reporting ends the turn on the summary the run writes
+    /// from the calls it made (`final_report::fallback_report`).
+    pub(super) report_requests: u32,
 }
 
 impl RunState {
@@ -202,6 +212,9 @@ impl RunState {
             request_count: Arc::default(),
             prompt_cut_named: false,
             last_sent: Arc::default(),
+            last_tool: String::new(),
+            reporting: None,
+            report_requests: 0,
         }
     }
 

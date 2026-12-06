@@ -195,6 +195,7 @@ The seam to understand first is **agent -> capabilities**.
   per capability (local ones by default).
 - `config` - the config schema, `StorageDirs`, and the loader merging the
   home's `config.yaml` with a project's `.lulu/config.yaml`.
+  `agent.max_iterations` (user config only) sets the turn's step limit.
 - `secure-storage` - owner-only private files (atomic writes and appends).
 - `credential-store` - OS keyring secrets, never a file.
 - `keyed-http` - same-host redirects for keyed clients (the model providers).
@@ -212,6 +213,11 @@ The seam to understand first is **agent -> capabilities**.
   transport's reason), and one when a cached connection is found closed and a
   request connects again. What the filter hides: the worker's "join error", and
   its fatal error for a drop no request has found yet.
+  A bare `debug` or `trace` holds the HTTP stack, the file walker and the OTLP
+  exporter (`hyper`, `reqwest`, `ignore`, `globset`, `opentelemetry_sdk` and the
+  like) at `warn`, and a level that names a target is left as written. A slot
+  pick the config holds that no capability fills is warned once a process,
+  however many registries find it.
 
 ## Gates and the app
 

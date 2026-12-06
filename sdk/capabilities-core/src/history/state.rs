@@ -1,11 +1,16 @@
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
+use model::tool_display::command_headline;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{mark_hostile, strip_leading_cd, SessionLayout, ToolIdentity};
+use crate::{
+    classify_shell_line, mark_hostile, SessionLayout, ShellLine, ShellLineKind, ShellScope,
+    ToolIdentity,
+};
 
-use super::{HistoryEvent, HistoryKind};
+use super::{HistoryEvent, HistoryKind, ReadCoverage};
 
 // The bounds below are per-item display bounds of the task-state block, not a
 // threshold on the context: they do not depend on the window, so they are
@@ -20,6 +25,16 @@ pub(super) const MAX_RENDERED_ITEMS: usize = 8;
 const MAX_RENDERED_COMMANDS: usize = 5;
 /// How many recent tool errors the task state lists (the newest).
 const MAX_RENDERED_ERRORS: usize = 4;
+/// How many passed `bash` commands that did something other than read
+/// (`ls`, `cat`, `grep` do not count) a failed command outlives. A failure
+/// stays listed until the same run passes, and a model that gives up on a
+/// timed-out suite and watches its log instead never runs it the same way
+/// again; after this many passes the failure is old news and the list stops
+/// feeding it back into every request.
+const STALE_AFTER_PASSES: usize = 10;
+/// How many ranges of one file's coverage the task state names before it
+/// says `…`: a file read in many pieces stays one line.
+const MAX_SHOWN_RANGES: usize = 4;
 /// How many characters of the line that identifies a command the task state
 /// shows. The `…` that says the command goes on is not counted.
 const COMMAND_SHOWN_CHARS: usize = 80;
@@ -36,13 +51,45 @@ pub struct TaskState {
     /// The run that journaled [`Self::latest_user_request`]: a request of that
     /// run carries the message itself ([`Self::for_run`]).
     pub latest_user_request_run: Option<String>,
+    /// The files a `read` returned lines of, the newest
+    /// [`MAX_RENDERED_ITEMS`]. A directory or a map is in [`Self::mapped`],
+    /// and a `read` that returned no line (a file too large to open) is in
+    /// neither.
     pub inspected_files: Vec<String>,
+    /// Which lines of each of [`Self::inspected_files`] the reads returned,
+    /// for the files not read whole; a file with no entry was read whole, or
+    /// the journal says nothing of what it returned.
+    pub read_coverage: BTreeMap<String, ReadCoverage>,
+    /// What `repo_map` mapped and `read` listed (directories), the newest
+    /// [`MAX_RENDERED_ITEMS`]: looked at, but no file was read.
+    pub mapped: Vec<String>,
     pub modified_files: Vec<String>,
     pub passed_commands: Vec<String>,
     pub failed_commands: Vec<String>,
     pub artifacts: Vec<String>,
     pub recent_errors: Vec<String>,
     pub cancelled_effects: Vec<String>,
+    /// How many of each the session has, where the lists above hold only
+    /// the newest: a heading says `8 of 11, newest shown`. A count below the
+    /// list's own length (a state built by hand) is the list's length.
+    pub totals: TaskTotals,
+    /// The workspace folders, so that a `cd` into one is not what a command
+    /// is shown as.
+    pub roots: Vec<PathBuf>,
+}
+
+/// How many items each list of the [`TaskState`] had before it was cut to
+/// the newest ones.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct TaskTotals {
+    pub inspected: usize,
+    pub mapped: usize,
+    pub modified: usize,
+    pub passed: usize,
+    pub failed: usize,
+    pub artifacts: usize,
+    pub errors: usize,
+    pub cancelled: usize,
 }
 
 impl TaskState {
@@ -63,8 +110,48 @@ impl TaskState {
 
 #[must_use]
 pub fn task_state_from_events(events: &[HistoryEvent], layout: &SessionLayout) -> TaskState {
+    task_state_in(events, layout, &[])
+}
+
+/// What one event says of what the session looked at.
+pub(super) enum Inspection<'a> {
+    /// Lines of a file, and which (when the journal says).
+    File(&'a str, Option<&'a ReadCoverage>),
+    /// A folder mapped or listed: looked at, no file read.
+    Mapped(&'a str),
+}
+
+/// What `event` inspected: `None` for a call that is no inspection, one that
+/// failed (listing its path would tell the model it saw a file that is not
+/// there), one with no path, and a `read` that returned no line of the file
+/// (too large to open). A truncated read did read the file.
+pub(super) fn inspection_of(event: &HistoryEvent) -> Option<Inspection<'_>> {
+    let tool = event.tool.as_deref().and_then(ToolIdentity::parse)?;
+    if !tool.is_inspection() || event.status.as_deref() == Some("error") {
+        return None;
+    }
+    let path = event.path.as_deref()?;
+    if tool == ToolIdentity::RepoMap || event.is_listing() {
+        return Some(Inspection::Mapped(path));
+    }
+    if event.read_nothing() {
+        return None;
+    }
+    Some(Inspection::File(path, event.coverage.as_ref()))
+}
+
+/// [`task_state_from_events`] for a session whose workspace folders are
+/// `roots`: a command is shown without a `cd` into one of them.
+#[must_use]
+pub fn task_state_in(
+    events: &[HistoryEvent],
+    layout: &SessionLayout,
+    roots: &[PathBuf],
+) -> TaskState {
     let mut state = TaskState::default();
     let mut inspected = Vec::new();
+    let mut mapped = Vec::new();
+    let mut coverage: BTreeMap<String, ReadCoverage> = BTreeMap::new();
     let mut modified = Vec::new();
     let mut passed = Vec::new();
     let mut failed = Vec::new();
@@ -88,15 +175,17 @@ pub fn task_state_from_events(events: &[HistoryEvent], layout: &SessionLayout) -
             HistoryKind::ToolCompleted => {
                 let tool = event.tool.as_deref().unwrap_or("");
                 let tool_id = ToolIdentity::parse(tool);
-                // A read that failed (no such file) inspected nothing: listing
-                // its path would tell the model it saw a file that is not
-                // there. A truncated read did read the file.
-                if tool_id.is_some_and(ToolIdentity::is_inspection)
-                    && event.status.as_deref() != Some("error")
-                {
-                    if let Some(path) = event.path.as_ref() {
-                        push_latest_unique(&mut inspected, path.clone());
+                match inspection_of(event) {
+                    Some(Inspection::File(path, read)) => {
+                        push_latest_unique(&mut inspected, path.to_string());
+                        if let Some(read) = read {
+                            coverage.entry(path.to_string()).or_default().add(read);
+                        }
                     }
+                    Some(Inspection::Mapped(path)) => {
+                        push_latest_unique(&mut mapped, path.to_string());
+                    }
+                    None => {}
                 }
                 if tool_id.is_some_and(ToolIdentity::writes_file)
                     && event.status.as_deref() != Some("error")
@@ -152,13 +241,40 @@ pub fn task_state_from_events(events: &[HistoryEvent], layout: &SessionLayout) -
         }
     }
 
+    state.totals = TaskTotals {
+        inspected: inspected.len(),
+        mapped: mapped.len(),
+        modified: modified.len(),
+        passed: passed.len(),
+        failed: failed.len(),
+        artifacts: artifacts.len(),
+        errors: errors.len(),
+        cancelled: cancelled.len(),
+    };
     state.inspected_files = tail(inspected);
+    // The coverage of the files shown, and only of those not read whole.
+    state.read_coverage = state
+        .inspected_files
+        .iter()
+        .filter_map(|path| {
+            let read = coverage.remove(path)?;
+            (!read.is_whole()).then(|| (path.clone(), read))
+        })
+        .collect();
+    state.mapped = tail(mapped);
     state.modified_files = tail(modified);
-    state.passed_commands = passed.into_iter().map(|(command, _)| command).collect();
-    state.failed_commands = failed.into_iter().map(|(command, _)| command).collect();
+    state.passed_commands = tail_of(
+        passed.into_iter().map(|run| run.command).collect(),
+        MAX_RENDERED_COMMANDS,
+    );
+    state.failed_commands = tail_of(
+        failed.into_iter().map(|run| run.command).collect(),
+        MAX_RENDERED_COMMANDS,
+    );
     state.artifacts = tail(artifacts);
     state.recent_errors = tail_of(errors, MAX_RENDERED_ERRORS);
     state.cancelled_effects = tail(cancelled);
+    state.roots = roots.to_vec();
     state
 }
 
@@ -182,18 +298,22 @@ fn tool_error_line(event: &HistoryEvent, summary: &str) -> String {
 
 /// The block the model reads, every item bounded: a command is one line that
 /// identifies it, an error is one line cut short, and the request is one line
-/// cut short. A path is shown whole, on one line. The events file on disk keeps
-/// every command whole; `history_lookup` shows the cut of about 160 characters
-/// that each event records (`target`). Everything but the paths is at most
-/// 1,800 characters whatever the session did (the request, two lists of five
-/// commands, four errors and the headings: the number of lists is fixed and
-/// none of them grows with the session). An error line names the tool and the
-/// path of the call that failed, and the whole line is cut at 120 characters,
-/// so a path in it adds nothing to that bound. The four path lists hold eight paths
-/// each, so the paths add at most 32 times (a path's length plus the 2 of its
-/// separator): a path is as long as the file system allows, so they are
-/// bounded by their number alone. With paths of 139 characters (a spill path)
-/// the block is at most about 6,300 characters.
+/// cut short. A path is shown whole, on one line. A list that holds only the
+/// newest of what there is says so in its heading (`Passed commands (5 of 10,
+/// newest shown)`), so the block never reads as the whole history. The events
+/// file on disk keeps every command whole; `history_lookup` shows the cut of
+/// about 160 characters that each event records (`target`). Everything but the
+/// paths is at most about 2,200 characters whatever the session did (the
+/// request, two lists of five commands, four errors and the headings: the
+/// number of lists is fixed and none of them grows with the session). An error
+/// line names the tool and the path of the call that failed, and the whole
+/// line is cut at 120 characters, so a path in it adds nothing to that bound.
+/// The five path lists hold eight paths each, so the paths add at most 40
+/// times (a path's length plus the 2 of its separator), and each inspected
+/// file adds the note of the lines read, at most about 90 characters: a path
+/// is as long as the file system allows, so they are bounded by their number
+/// alone. With paths of 139 characters (a spill path) the block is at most
+/// about 8,000 characters.
 #[must_use]
 pub fn render_task_state(state: &TaskState) -> Option<String> {
     let mut lines = vec!["# Current task state (observed, not summarized)".to_string()];
@@ -203,19 +323,89 @@ pub fn render_task_state(state: &TaskState) -> Option<String> {
             lines.push(format!("- Latest user request: {request}"));
         }
     }
-    push_paths(&mut lines, "Modified files", &state.modified_files);
-    push_paths(&mut lines, "Inspected files", &state.inspected_files);
-    push_commands(&mut lines, "Passed commands", &state.passed_commands);
-    push_commands(&mut lines, "Failed commands", &state.failed_commands);
+    let totals = &state.totals;
+    push_paths(
+        &mut lines,
+        "Modified files",
+        &state.modified_files,
+        totals.modified,
+    );
+    let inspected: Vec<String> = tail(state.inspected_files.clone())
+        .into_iter()
+        .map(|path| match state.read_coverage.get(&path) {
+            Some(read) => format!("{} {}", shown_path(&path), coverage_note(read)),
+            None => shown_path(&path),
+        })
+        .collect();
+    push_line(
+        &mut lines,
+        &capped_heading(
+            "Inspected files",
+            inspected.len(),
+            totals.inspected.max(state.inspected_files.len()),
+        ),
+        &inspected,
+    );
+    push_paths(&mut lines, "Mapped", &state.mapped, totals.mapped);
+    push_commands(
+        &mut lines,
+        "Passed commands",
+        &state.passed_commands,
+        totals.passed,
+        &state.roots,
+    );
+    push_commands(
+        &mut lines,
+        "Failed commands",
+        &state.failed_commands,
+        totals.failed,
+        &state.roots,
+    );
     push_paths(
         &mut lines,
         "Cancelled-run effects",
         &state.cancelled_effects,
+        totals.cancelled,
     );
-    push_paths(&mut lines, "Recoverable artifacts", &state.artifacts);
-    push_errors(&mut lines, "Recent tool errors", &state.recent_errors);
+    push_paths(
+        &mut lines,
+        "Recoverable artifacts",
+        &state.artifacts,
+        totals.artifacts,
+    );
+    push_errors(
+        &mut lines,
+        "Recent tool errors",
+        &state.recent_errors,
+        totals.errors,
+    );
     // Nothing observed: the heading alone says nothing.
     (lines.len() > 1).then(|| lines.join("\n"))
+}
+
+/// A heading for a list that shows `shown` of `total` items, the newest:
+/// `label` alone when it shows them all.
+fn capped_heading(label: &str, shown: usize, total: usize) -> String {
+    if total > shown {
+        format!("{label} ({shown} of {total}, newest shown)")
+    } else {
+        label.to_string()
+    }
+}
+
+/// What a partial read of a file adds to its path: `(lines 1-100, 214-263 of
+/// 263)`, at most [`MAX_SHOWN_RANGES`] ranges and `…` after them.
+fn coverage_note(read: &ReadCoverage) -> String {
+    let ranges = read.ranges_text(MAX_SHOWN_RANGES);
+    if ranges.is_empty() {
+        return format!("(no complete line of {})", read.total);
+    }
+    let single = read.is_one_line();
+    format!(
+        "({} {ranges} of {})",
+        if single { "line" } else { "lines" },
+        read.total
+    )
 }
 
 /// What a journal lookup found: the text the model reads, and whether the
@@ -512,57 +702,77 @@ fn push_line(lines: &mut Vec<String>, label: &str, items: &[String]) {
     lines.push(format!("- {label}: {}", items.join(", ")));
 }
 
-/// A list of paths, the newest [`MAX_RENDERED_ITEMS`], each whole. A path is
-/// what the model `read`s next, so it is never cut; a line break or another
-/// control character in it is shown as U+FFFD (`mark_hostile`), so it stays on
-/// one line.
-fn push_paths(lines: &mut Vec<String>, label: &str, paths: &[String]) {
-    let shown: Vec<String> = tail(paths.to_vec())
-        .iter()
-        .map(|path| mark_hostile(path).replace('\n', "\u{FFFD}"))
-        .collect();
-    push_line(lines, label, &shown);
+/// A path as the task state shows it: whole, on one line. A path is what the
+/// model `read`s next, so it is never cut; a line break or another control
+/// character in it is shown as U+FFFD (`mark_hostile`), so it stays on one
+/// line.
+fn shown_path(path: &str) -> String {
+    mark_hostile(path).replace('\n', "\u{FFFD}")
+}
+
+/// A list of paths, the newest [`MAX_RENDERED_ITEMS`], each whole
+/// ([`shown_path`]), under a heading that says how many there are when there
+/// are more than shown.
+fn push_paths(lines: &mut Vec<String>, label: &str, paths: &[String], total: usize) {
+    let shown: Vec<String> = tail(paths.to_vec()).iter().map(|p| shown_path(p)).collect();
+    let heading = capped_heading(label, shown.len(), total.max(paths.len()));
+    push_line(lines, &heading, &shown);
 }
 
 /// A list of commands under its heading, one per line: the newest
 /// [`MAX_RENDERED_COMMANDS`] after de-duplicating on the whole command (a
-/// repeat moves to the newest place), each as [`shown_command`]. Two commands
-/// that show the same text are both listed.
-fn push_commands(lines: &mut Vec<String>, label: &str, commands: &[String]) {
+/// repeat moves to the newest place), each as [`shown_command_in`]. Two
+/// commands that show the same text are both listed. `total` is how many
+/// there were before the list was cut to the newest, or less.
+fn push_commands(
+    lines: &mut Vec<String>,
+    label: &str,
+    commands: &[String],
+    total: usize,
+    roots: &[PathBuf],
+) {
     let mut recent = Vec::new();
     for command in commands.iter().filter(|c| !c.trim().is_empty()) {
         push_latest_unique(&mut recent, command.clone());
     }
+    let total = total.max(recent.len());
     let recent = tail_of(recent, MAX_RENDERED_COMMANDS);
     if recent.is_empty() {
         return;
     }
-    lines.push(format!("- {label}:"));
+    lines.push(format!("- {}:", capped_heading(label, recent.len(), total)));
     lines.extend(
         recent
             .iter()
-            .map(|command| format!("  - {}", shown_command(command))),
+            .map(|command| format!("  - {}", shown_command_in(command, roots))),
     );
 }
 
 /// The newest [`MAX_RENDERED_ERRORS`] errors, each on one line, cut at the end.
-fn push_errors(lines: &mut Vec<String>, label: &str, errors: &[String]) {
+fn push_errors(lines: &mut Vec<String>, label: &str, errors: &[String], total: usize) {
     let shown: Vec<String> = errors
         .iter()
         .map(|error| cut_end(&one_line(error), ERROR_SHOWN_CHARS))
         .filter(|error| !error.is_empty())
         .collect();
-    push_line(lines, label, &tail_of(shown, MAX_RENDERED_ERRORS));
+    let total = total.max(shown.len());
+    let shown = tail_of(shown, MAX_RENDERED_ERRORS);
+    let heading = capped_heading(label, shown.len(), total);
+    push_line(lines, &heading, &shown);
 }
 
 /// How the task state shows a command: the first line that identifies
 /// something, as it ran, cut to [`COMMAND_SHOWN_CHARS`] characters, with `…`
 /// after it when it was cut or when a later line has substance (one that is
-/// not blank, a comment or only setup). A line is skipped when it is blank, a
-/// comment (a shebang too) or only setup (`cd`, `set`, `export`, `source`,
-/// `.`, an environment assignment). The directory is kept: a leading `cd <dir>
-/// &&` on the chosen line stays, and when the chosen line follows a line that
-/// was only `cd <dir>`, the last such line is put before it (`cd <dir> &&
+/// not blank, a comment, only setup or a banner). A line is skipped when it is
+/// blank, a comment (a shebang too), only setup (`cd`, `set`, `export`,
+/// `source`, `.`, an environment assignment) or an `echo`/`printf` banner
+/// (`echo "=== build ==="`, alone or before `&&` or `;`: a model that labels
+/// its output spends the 80 characters on the label, and nothing of the
+/// command shows). A `cd` into the workspace root is dropped (`roots`; without
+/// them none is). The directory is otherwise kept: a leading `cd <dir> &&` on
+/// the chosen line stays, and when the chosen line follows a line that was
+/// only `cd <dir>`, the last such line is put before it (`cd <dir> &&
 /// <line>`), so `cd frontend && npm test` and `cd backend && npm test` read
 /// differently. A command with nothing but skippable lines shows its first
 /// non-blank line. Lines end at `\n`, `\r`, U+2028, U+2029, U+0085, a vertical
@@ -571,55 +781,28 @@ fn push_errors(lines: &mut Vec<String>, label: &str, errors: &[String]) {
 /// Nothing else is replaced: a heredoc of thousands of lines is one short
 /// line, and the whole command stays in the events file.
 #[must_use]
-pub fn shown_command(command: &str) -> String {
-    let command = command.trim();
-    let lines: Vec<&str> = command
-        .split(is_line_break)
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
+pub fn shown_command_in(command: &str, roots: &[PathBuf]) -> String {
+    let roots: Vec<String> = roots
+        .iter()
+        .map(|root| root.to_string_lossy().trim_end_matches('/').to_string())
         .collect();
-    let (chosen, more) = match lines.iter().position(|line| !is_setup_line(line)) {
-        Some(at) => {
-            let cd = lines[..at].iter().rev().find(|line| is_bare_cd(line));
-            let chosen = match cd {
-                Some(cd) => format!(
-                    "{} && {}",
-                    cd.trim_end_matches([';', '&']).trim_end(),
-                    lines[at]
-                ),
-                None => lines[at].to_string(),
-            };
-            // Lines after it that only set up or comment add nothing to show.
-            (
-                chosen,
-                lines[at + 1..].iter().any(|line| !is_setup_line(line)),
-            )
-        }
-        None => (lines.first().copied().unwrap_or("").to_string(), false),
-    };
-    let chosen = mark_hostile(&chosen);
+    let headline = command_headline(command, &|dir: &str| {
+        let dir = dir.trim_end_matches('/');
+        roots.iter().any(|root| root == dir)
+    });
+    let chosen = mark_hostile(&headline.text);
     let cut = chosen.chars().nth(COMMAND_SHOWN_CHARS).is_some();
     let mut text: String = chosen.chars().take(COMMAND_SHOWN_CHARS).collect();
-    if cut || more {
+    if cut || headline.more {
         text.push('…');
     }
     text
 }
 
-/// Whether a line ends a line of a command: `\n`, `\r`, U+2028, U+2029,
-/// U+0085, a vertical tab or a form feed.
-fn is_line_break(ch: char) -> bool {
-    matches!(
-        ch,
-        '\n' | '\r' | '\u{2028}' | '\u{2029}' | '\u{85}' | '\u{0B}' | '\u{0C}'
-    )
-}
-
-/// Whether a (trimmed, non-blank) line is only a `cd <dir>` (or ends it with
-/// `&&` or `;`), with nothing after it.
-fn is_bare_cd(line: &str) -> bool {
-    strip_leading_cd(line).is_none_or(|rest| rest.trim().is_empty())
-        && line.split_whitespace().next() == Some("cd")
+/// [`shown_command_in`] with no workspace folder known.
+#[must_use]
+pub fn shown_command(command: &str) -> String {
+    shown_command_in(command, &[])
 }
 
 /// Whether running `command` can change the directory later `bash` calls run
@@ -633,48 +816,85 @@ fn changes_directory(command: &str) -> bool {
         .any(|word| matches!(word, "cd" | "pushd" | "popd"))
 }
 
-/// Whether a (trimmed, non-blank) line of a command says nothing about what
-/// the command does: a comment or shebang, or only a `cd`, `set`, `export`,
-/// `source`, `.` or environment assignment (after a leading `cd <dir> &&`). A
-/// line that goes on with `&&`, `;`, `|` or `&` does something.
-fn is_setup_line(line: &str) -> bool {
-    if line.starts_with('#') {
-        return true;
-    }
-    let Some(rest) = strip_leading_cd(line).map(str::trim) else {
-        return true;
-    };
-    if rest.is_empty() {
-        return true;
-    }
-    if rest.contains(['&', ';', '|']) {
-        return false;
-    }
-    let mut words = rest.split_whitespace();
-    matches!(words.next(), Some("set" | "export" | "source" | "."))
-        || rest.split_whitespace().all(is_assignment)
-}
-
-/// Whether `word` is `NAME=value`, an environment assignment.
-fn is_assignment(word: &str) -> bool {
-    word.split_once('=').is_some_and(|(name, _)| {
-        !name.is_empty()
-            && !name.starts_with(|c: char| c.is_ascii_digit())
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-    })
-}
-
 /// A command with the directory epoch it ran in: the count of `bash` calls
 /// before it that could change the shell's directory ([`changes_directory`]).
-type Run = (String, usize);
+#[derive(Debug, Clone)]
+struct Run {
+    command: String,
+    epoch: usize,
+    /// For a failed run: how many commands that did something (not a read)
+    /// passed since ([`STALE_AFTER_PASSES`]).
+    passes_since: usize,
+}
+
+/// Programs that run the command after them, and the words of that command:
+/// what `nohup cargo test` and `timeout 600 cargo test` are.
+const RUN_WRAPPERS: [&str; 8] = [
+    "nohup", "time", "sudo", "env", "nice", "command", "exec", "timeout",
+];
+
+/// Programs of a line that only set the scene: the run is what comes after.
+const RUN_PRELUDE: [&str; 9] = [
+    "cd", "pushd", "popd", "echo", "printf", "true", ":", "set", "export",
+];
+
+/// What a command runs, with the wrappers, redirects, pipes and prelude left
+/// out: the words of its first real program (`cargo test --workspace` for
+/// `cd /app && nohup cargo test --workspace > log 2>&1 &`). `None` for a line
+/// that cannot be read that way (a heredoc, a substitution, a tokenizer
+/// gap): two such lines are never taken for one run.
+fn run_of(command: &str) -> Option<String> {
+    if command.contains("<<") {
+        return None;
+    }
+    let line = ShellLine::parse(command);
+    if line.unmodelled {
+        return None;
+    }
+    let words = line.commands.iter().find(|words| {
+        words
+            .iter()
+            .find(|word| !word.contains('='))
+            .is_some_and(|program| !RUN_PRELUDE.contains(&program.as_str()))
+    })?;
+    let mut words: Vec<&str> = words
+        .iter()
+        .map(String::as_str)
+        .skip_while(|word| word.contains('='))
+        .collect();
+    while let Some(&program) = words.first() {
+        if !RUN_WRAPPERS.contains(&program) {
+            break;
+        }
+        // `timeout` takes its duration, and any wrapper its flags.
+        let skip = 1 + usize::from(program == "timeout");
+        words.drain(..skip.min(words.len()));
+        while words.first().is_some_and(|word| word.starts_with('-')) {
+            words.remove(0);
+        }
+    }
+    (!words.is_empty()).then(|| words.join(" "))
+}
 
 /// Record the outcome of `command`, run in directory epoch `epoch`: it joins
 /// the passed list or the failed one, as the newest, and leaves the other, so
 /// a command is in one list, by its latest outcome (fix it, run it again).
 /// Commands are the same when their whole text is. That holds only within one
 /// epoch: `bash` keeps its directory between calls, so after a `cd` the same
-/// text is another run, and an earlier outcome in the other list stays. Each
-/// list holds the newest [`MAX_RENDERED_COMMANDS`].
+/// text is another run, and an earlier outcome in the other list stays.
+///
+/// A failure also goes when it is old news, so that it stops being fed back
+/// into every request of a turn that moved on:
+///
+/// - a pass of what the failed command ran (`run_of`: the same program and
+///   arguments, whatever the wrappers, the redirects and the pipes after it,
+///   so a suite that timed out and runs again with its output in a file is
+///   answered), in the same epoch; a line that only starts it in the
+///   background (`&` at the end, or `nohup`) is not a pass: it ended with 0
+///   whatever the run will do, so it neither clears the failure nor is listed
+///   as a passed run of it;
+/// - [`STALE_AFTER_PASSES`] passes of commands that did something other than
+///   read since it.
 fn record_command(
     passed: &mut Vec<Run>,
     failed: &mut Vec<Run>,
@@ -682,17 +902,55 @@ fn record_command(
     epoch: usize,
     did_fail: bool,
 ) {
-    let (list, other) = if did_fail {
-        (failed, passed)
-    } else {
-        (passed, failed)
-    };
-    other.retain(|(existing, ran)| existing != command || *ran != epoch);
-    list.retain(|(existing, _)| existing != command);
-    list.push((command.to_string(), epoch));
-    if list.len() > MAX_RENDERED_COMMANDS {
-        list.drain(..list.len() - MAX_RENDERED_COMMANDS);
+    if did_fail {
+        passed.retain(|run| run.command != command || run.epoch != epoch);
+        failed.retain(|run| run.command != command);
+        failed.push(Run {
+            command: command.to_string(),
+            epoch,
+            passes_since: 0,
+        });
+        return;
     }
+    let does_something = classify_shell_line(command, ShellScope::NONE) != ShellLineKind::Reads;
+    let ran = run_of(command);
+    // A line that starts the run in the background ended with 0 whatever the
+    // run will do: it says nothing of the failure it re-runs, and a pass it
+    // is not.
+    if backgrounded(command)
+        && failed
+            .iter()
+            .any(|run| run.command == command || ran.is_some() && run_of(&run.command) == ran)
+    {
+        return;
+    }
+    failed.retain_mut(|run| {
+        if run.epoch == epoch
+            && (run.command == command || ran.is_some() && run_of(&run.command) == ran)
+        {
+            return false;
+        }
+        run.passes_since += usize::from(does_something);
+        run.passes_since < STALE_AFTER_PASSES
+    });
+    passed.retain(|run| run.command != command);
+    passed.push(Run {
+        command: command.to_string(),
+        epoch,
+        passes_since: 0,
+    });
+}
+
+/// Whether `command` starts what it runs in the background: its last line ends
+/// in `&` (not `&&`), or it starts with `nohup`.
+fn backgrounded(command: &str) -> bool {
+    let command = command.trim();
+    command.starts_with("nohup ")
+        || command
+            .lines()
+            .next_back()
+            .map(str::trim_end)
+            .is_some_and(|last| last.ends_with('&') && !last.ends_with("&&"))
 }
 
 /// `text` on one line: every run of whitespace, a newline among it, is one

@@ -223,6 +223,7 @@ async fn record_turn_spills_an_oversized_answer() {
         ],
         output: huge.clone(),
         incomplete: None,
+        report: String::new(),
         recovered: false,
         usage: Usage::default(),
     };
@@ -320,6 +321,7 @@ async fn an_incomplete_turn_is_saved_marked_not_as_its_narration() {
             promised: narration.to_string(),
             recovery_spent: false,
         }),
+        report: String::new(),
         recovered: false,
         usage: Usage::default(),
     };
@@ -351,6 +353,99 @@ async fn an_incomplete_turn_is_saved_marked_not_as_its_narration() {
     );
     assert_eq!(saved[1].run_id.as_deref(), Some("run-incomplete"));
     assert_eq!(saved[1].conversation_id.as_deref(), Some(session_id));
+}
+
+/// A turn that ran out of steps is saved with the model's report, trimmed of
+/// the blank lines around it, and the marker after it; the stored answer is no
+/// longer the marker alone.
+#[tokio::test]
+async fn a_turn_that_ran_out_of_steps_is_saved_as_its_report_and_the_marker() {
+    let fixture = fixture("", 4_096, Vec::new());
+    let session_id = "20261206-iteration-cap";
+    let run: Arc<str> = Arc::from("run-cap");
+    let conversation: Arc<str> = Arc::from(session_id);
+    let settled = SettledTurn {
+        session_id: session_id.to_string(),
+        history: Vec::new(),
+        text: "run the checks".to_string(),
+        images: Vec::new(),
+        new_messages: vec![
+            Message::user("run the checks").stamped(Some(&run), Some(&conversation)),
+            Message::assistant_text("Fmt and clippy passed.")
+                .stamped(Some(&run), Some(&conversation)),
+        ],
+        output: String::new(),
+        incomplete: Some(TurnIncomplete {
+            reason: crate::IncompleteReason::IterationCap,
+            promised: "100".to_string(),
+            recovery_spent: false,
+        }),
+        report: "\n\nFmt and clippy passed. Tests are still running.\n\n".to_string(),
+        recovered: false,
+        usage: Usage::default(),
+    };
+    let record = fixture.bundle.record_turn(settled).await;
+    assert!(matches!(
+        fixture.bundle.save_turn(record).await,
+        Some(Ok(_))
+    ));
+    let saved = fixture
+        .store
+        .load_transcript(session_id)
+        .await
+        .expect("the session loads");
+    let answer = saved[1].text_content();
+    assert!(
+        answer.starts_with("Fmt and clippy passed. Tests are still running.\n\n<turn_incomplete reason=\"iteration_cap\">"),
+        "{answer}"
+    );
+    assert!(
+        answer.contains("it used up its 100 steps for one turn"),
+        "{answer}"
+    );
+    // The report is the answer: the marker does not say none was given, nor
+    // that every call ran.
+    assert!(!answer.contains("No final answer was given"), "{answer}");
+    assert!(
+        !answer.contains("any tool calls from that turn did run"),
+        "{answer}"
+    );
+    assert!(answer.contains("was held and did not run"), "{answer}");
+}
+
+/// The answer is stored without the blank lines the model wrote before and
+/// after it.
+#[tokio::test]
+async fn the_stored_answer_has_no_blank_lines_around_it() {
+    let fixture = fixture("", 4_096, Vec::new());
+    let session_id = "20261206-padded-answer";
+    let run: Arc<str> = Arc::from("run-padded");
+    let settled = SettledTurn {
+        session_id: session_id.to_string(),
+        history: Vec::new(),
+        text: "hi".to_string(),
+        images: Vec::new(),
+        new_messages: vec![
+            Message::user("hi").stamped(Some(&run), None),
+            Message::assistant_text("\n\nHello.\n\n").stamped(Some(&run), None),
+        ],
+        output: "\n\nHello.\n\n".to_string(),
+        incomplete: None,
+        report: String::new(),
+        recovered: false,
+        usage: Usage::default(),
+    };
+    let record = fixture.bundle.record_turn(settled).await;
+    assert!(matches!(
+        fixture.bundle.save_turn(record).await,
+        Some(Ok(_))
+    ));
+    let saved = fixture
+        .store
+        .load_transcript(session_id)
+        .await
+        .expect("the session loads");
+    assert_eq!(saved[1].text_content(), "Hello.");
 }
 
 #[tokio::test]

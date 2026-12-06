@@ -10,7 +10,8 @@ use std::path::PathBuf;
 use capabilities_core::{history, ShellScope, ToolIdentity};
 use model::{Decision, DeferredCall, Message, Part, Role, Usage};
 
-use super::call_memory::{CallMemory, Settling};
+use super::call_memory::{CallMemory, SameBody, Settling};
+use super::final_report::ReportFor;
 use super::gathering::{Call, Gathering};
 use super::poison::EditStreaks;
 use super::run_state::{Advertised, RunState};
@@ -20,8 +21,8 @@ use super::work_ledger::canonical_json;
 use crate::Held;
 
 use super::{
-    is_gathering_call, AgentError, RunEvent, Runner, REDUNDANT_RESULT_LIMIT,
-    REDUNDANT_RESULT_MIN_BYTES, REFUSED_CALL_STREAK_LIMIT, REPEATED_TOOL_CALL_LIMIT,
+    is_gathering_call, RunEvent, Runner, REDUNDANT_RESULT_LIMIT, REDUNDANT_RESULT_MIN_BYTES,
+    REFUSED_CALL_STREAK_LIMIT, REPEATED_TOOL_CALL_LIMIT,
 };
 
 /// What the model reads when it repeats a call that has not changed, and
@@ -37,6 +38,41 @@ fn repeat_refusal(name: &str, summary: Option<&str>) -> String {
             format!("{said} Its result was: {summary}. Use that, or make a different call.")
         }
         None => format!("{said} Use its result, or make a different call."),
+    }
+}
+
+/// What the model reads in place of a result that is byte for byte the one
+/// the same call returned last time (the call ran). For a `bash` line it says
+/// what to do about a job that is still running: wait longer before looking
+/// again, instead of looking in a loop.
+fn unchanged_result(name: &str, identity: Option<ToolIdentity>) -> String {
+    let wait = if identity == Some(ToolIdentity::Bash) {
+        " If this checks a job that is still running, wait longer (a `sleep`, say) before \
+         checking again, or check less often."
+    } else {
+        ""
+    };
+    format!(
+        "unchanged result: this `{name}` call returned exactly what it returned last time, so \
+         it is not shown again; nothing it looks at has changed.{wait} Use what you have, or \
+         take a different step."
+    )
+}
+
+/// What a result that came back byte for byte the same after the workspace
+/// changed says of itself.
+const SAME_AFTER_CHANGE: &str = "same output as before your last change";
+
+/// `result` with `note` added as a top-level `note`, the rest as it was: the
+/// code, the data and the error stay what the tool said. A result that is not
+/// an envelope gets the note on a line after it.
+fn with_note(result: String, note: &str) -> String {
+    match serde_json::from_str::<serde_json::Value>(&result) {
+        Ok(serde_json::Value::Object(mut envelope)) => {
+            envelope.insert("note".to_string(), note.into());
+            serde_json::Value::Object(envelope).to_string()
+        }
+        _ => format!("{result}\n({note})"),
     }
 }
 
@@ -150,6 +186,8 @@ where
         let mut refused = 0usize;
         let mut ran = 0usize;
         let mut world_changed = false;
+        // A `bash` line that only printed ran: not a change of the workspace.
+        let mut printed = false;
         let mut deferred: Vec<DeferredCall> = Vec::new();
         // Results shed from a request since the last batch are no longer what
         // the model has: the turn has not seen what they returned.
@@ -458,12 +496,37 @@ where
                 .is_some_and(|t| t.read_only);
             let unchanged = identity == Some(ToolIdentity::Write)
                 && capabilities_core::is_unchanged_result(&result);
+            // This call changed the workspace, for the report's record.
+            let mut changed_here = false;
             if !read_only
                 && !gathers
                 && !unchanged
                 && super::work_ledger::envelope_summary(&result).is_some()
             {
-                world_changed = true;
+                // A line of `echo`s, a `sleep` and a read of a log only
+                // prints. It still ends the repeat guard's memory (the log it
+                // reads is not the one it read), but it undoes nothing the
+                // work ledger lists.
+                let only_prints = identity == Some(ToolIdentity::Bash) && {
+                    let (roots, cwd) = self.workspace_place(deps, iteration_n, total_usage, run_id);
+                    args.get("command")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some_and(|command| {
+                            super::print_only::only_prints(
+                                command,
+                                ShellScope {
+                                    roots: &roots,
+                                    cwd: cwd.as_deref(),
+                                },
+                            )
+                        })
+                };
+                if only_prints {
+                    printed = true;
+                } else {
+                    world_changed = true;
+                    changed_here = true;
+                }
             }
             // What the call brought, from the result as the tool gave it
             // (the guard below may replace it): a call a gate denied
@@ -483,6 +546,10 @@ where
             let ran_summary = (end == CallEnd::Ran)
                 .then(|| CallMemory::summarise(&result))
                 .flatten();
+            // How the call ended, from the result as the tool gave it: the
+            // guard below may replace the body, and the report says what the
+            // call did, not what the model was told in its place.
+            let failed = capabilities_core::is_error_result(&result);
 
             // Result-equality guard (Fix A). The signature guard above keys
             // on (name, args); a weak model can vary args while the body is
@@ -500,25 +567,62 @@ where
             // patterns, so deduping it would turn a real "absence" fact into
             // a false "you already have this". Small results are cheap to
             // re-inject anyway, so the guard only applies above the floor.
+            // The exact call returned the very body it did last time, however
+            // much ran in between: nothing it looks at has changed.
+            let same_body = if end == CallEnd::Ran {
+                memory.same_body(&call_sig, result_hash)
+            } else {
+                SameBody {
+                    count: 0,
+                    after_change: false,
+                }
+            };
             let body = if result.len() >= REDUNDANT_RESULT_MIN_BYTES && !awaited {
                 let entry = memory
                     .result_seen
                     .entry(result_hash)
                     .or_insert_with(|| (name.to_string(), 0));
                 entry.1 += 1;
-                if entry.1 >= REDUNDANT_RESULT_LIMIT {
+                if same_body.count >= REDUNDANT_RESULT_LIMIT && !same_body.after_change {
+                    error_result(unchanged_result(name, identity))
+                } else if entry.1 >= REDUNDANT_RESULT_LIMIT {
                     let first = entry.0.clone();
                     error_result(format!(
                         "redundant result: this `{name}` result is identical to your \
                          earlier `{first}` result — you already have this information. \
                          Stop re-gathering it; use what you have or take a different step."
                     ))
+                } else if same_body.count >= REDUNDANT_RESULT_LIMIT {
+                    // The same output after a change: the result stands, with
+                    // its code, and says so. Replacing it would tell the
+                    // model nothing changed after it changed something.
+                    with_note(result, SAME_AFTER_CHANGE)
                 } else {
                     result
                 }
             } else {
                 result
             };
+
+            // What the turn did, kept whatever changes, for the report the run
+            // writes if the model gives none (`final_report`).
+            if end == CallEnd::Ran {
+                let how = ran_summary.clone().unwrap_or_default();
+                let outcome = if failed { "failed" } else { "ok" };
+                let digest = super::work_ledger::normalize_arg_digest(args_str);
+                let call = if digest.is_empty() {
+                    name.to_string()
+                } else {
+                    format!("{name}({digest})")
+                };
+                memory.note_done(
+                    &call_sig,
+                    format!("{call}: {outcome}, {how}")
+                        .trim_end_matches([',', ' '])
+                        .to_string(),
+                    failed || changed_here,
+                );
+            }
 
             // Log this completed action so later iterations can see it was
             // already done (Fix D). Records from the real result on the
@@ -548,6 +652,10 @@ where
         if world_changed {
             gathering.restart();
             memory.clear();
+        } else if printed {
+            // Nothing was undone, so the ledger of what was done stands; the
+            // guards forget the calls so that a poll is not a repeat.
+            memory.clear_guards();
         }
 
         ToolBatch {
@@ -678,17 +786,12 @@ where
         }
 
         if refused_out {
+            // Not the end of the turn yet: the model is asked, with its tools
+            // withdrawn, for a report of what it did (`final_report`).
             let streak = state.refused_streak;
-            let _ = tx
-                .send(RunEvent::Error(AgentError::RepeatLoop { streak }))
+            self.begin_report(state, history, ReportFor::RepeatLoop { streak }, tx)
                 .await;
-            state.terminal_history_event = Some((
-                history::HistoryKind::TurnErrored,
-                format!(
-                    "the model kept sending tool calls that were refused, {streak} turns in a row"
-                ),
-            ));
-            return ControlFlow::Break(());
+            return ControlFlow::Continue(());
         }
 
         // Calls ran: the stall guard counts them (see `STALL_PROGRESS_CALLS`).

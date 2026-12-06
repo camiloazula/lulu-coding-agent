@@ -33,6 +33,31 @@ const DENIED_MARK: &str = "\u{1}denied\u{0}";
 /// The most bytes of the earlier result a repeat refusal repeats.
 const SUMMARY_MAX_BYTES: usize = 200;
 
+/// The most calls [`CallMemory::note_done`] keeps: a report is short.
+const DONE_MAX_LINES: usize = 15;
+
+/// One call of the run's record for the report the run writes when the model
+/// gives none: the newest of its signature.
+struct DoneCall {
+    signature: String,
+    line: String,
+    /// It failed or changed the workspace: what a report must keep when the
+    /// record is full, ahead of calls that only looked.
+    notable: bool,
+}
+
+/// How a call's result compares with the last the same call returned
+/// ([`CallMemory::same_body`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct SameBody {
+    /// How many results of the call in a row had this body, this one included.
+    pub(super) count: u32,
+    /// The workspace changed since the one before it had the body: it came
+    /// back unchanged after an edit, which says the edit did not matter to
+    /// it, not that nothing happened.
+    pub(super) after_change: bool,
+}
+
 /// A call as its result sits in the history: its id and a hash of that body.
 type Instance = (String, u64);
 
@@ -83,6 +108,15 @@ pub(super) struct CallMemory {
     /// How often each result body (by hash) has been delivered, and for which
     /// tool it was first.
     pub(super) result_seen: HashMap<u64, (String, u32)>,
+    /// The last body each exact call (by signature) returned, by hash, and in
+    /// how many results in a row it was that body. Unlike the rest, it
+    /// survives a change of the workspace: a call that returns byte for byte
+    /// what it returned before shows that nothing it looks at changed, which a
+    /// poll of a running job is (see [`Self::same_body`]).
+    same_call: HashMap<String, (u64, u32, u64)>,
+    /// How many times the workspace changed this run ([`Self::clear`]): what
+    /// tells whether a change came between two results of one call.
+    epoch: u64,
     /// The actions done, as the model sees them in each request.
     pub(super) ledger: WorkLedger,
     /// One line of what each call (by signature) returned.
@@ -112,6 +146,10 @@ pub(super) struct CallMemory {
     /// The gathering results shed for the first time since the gathering
     /// state was last told ([`Self::take_forgotten`]).
     forgotten: Vec<u64>,
+    /// A line for each call that ran, newest last, bounded, and kept across
+    /// every change of the workspace (the ledger is not): what the run writes a
+    /// report from when the model gives none (`final_report`).
+    done: Vec<DoneCall>,
 }
 
 impl CallMemory {
@@ -121,6 +159,8 @@ impl CallMemory {
             run: Arc::from(run_id),
             counts: HashMap::new(),
             result_seen: HashMap::new(),
+            same_call: HashMap::new(),
+            epoch: 0,
             ledger: WorkLedger::default(),
             summaries: HashMap::new(),
             settled: HashMap::new(),
@@ -130,7 +170,32 @@ impl CallMemory {
             reads_shed: false,
             reads_shed_said: false,
             forgotten: Vec::new(),
+            done: Vec::new(),
         }
+    }
+
+    /// Note a call that ran, as one line: the call and how it ended. A call
+    /// noted before under the same `signature` is replaced by this one, so a
+    /// poll made thirty times is one line, the last. When the record is full the
+    /// oldest call that only looked goes first, and a failure or a change goes
+    /// only when nothing else is left: thirty polls must not push out the
+    /// outcomes of the build, the lint and the tests.
+    pub(super) fn note_done(&mut self, signature: &str, line: String, notable: bool) {
+        self.done.retain(|call| call.signature != signature);
+        self.done.push(DoneCall {
+            signature: signature.to_string(),
+            line,
+            notable,
+        });
+        if self.done.len() > DONE_MAX_LINES {
+            let at = self.done.iter().position(|call| !call.notable).unwrap_or(0);
+            self.done.remove(at);
+        }
+    }
+
+    /// The calls noted, oldest first.
+    pub(super) fn done(&self) -> Vec<String> {
+        self.done.iter().map(|call| call.line.clone()).collect()
     }
 
     /// The gathering results shed from a request for the first time since
@@ -223,14 +288,51 @@ impl CallMemory {
         self.summaries.get(signature).map(String::as_str)
     }
 
-    /// The world changed: nothing recorded is guaranteed to still hold.
+    /// The world changed: nothing recorded is guaranteed to still hold. What
+    /// each exact call last returned ([`Self::same_body`]) is kept: it is
+    /// compared with the next result, not trusted.
     pub(super) fn clear(&mut self) {
+        self.epoch += 1;
+        self.clear_guards();
+        self.ledger.clear();
+    }
+
+    /// A line whose only effect was to print ran: what the guards count of
+    /// the calls made is stale (a poll of a job that changed is not a repeat),
+    /// but nothing the ledger lists was undone.
+    pub(super) fn clear_guards(&mut self) {
         self.counts.clear();
         self.result_seen.clear();
-        self.ledger.clear();
         self.summaries.clear();
         self.settled.clear();
         self.forgotten.clear();
+    }
+
+    /// The result of the exact call `signature` has the body `hash`: how many
+    /// results of that call in a row have had it, this one included, and
+    /// whether the workspace changed since the one before. A call that returns
+    /// the same body twice with nothing changed between has nothing new to
+    /// tell: the redundant-result guard answers it with a nudge, where it
+    /// would otherwise take each poll of a running job for a fresh result.
+    /// After a change it is not that: a test that fails the same way after an
+    /// edit is a result the model needs whole.
+    pub(super) fn same_body(&mut self, signature: &str, hash: u64) -> SameBody {
+        let epoch = self.epoch;
+        let seen = self
+            .same_call
+            .entry(signature.to_string())
+            .or_insert((hash, 0, epoch));
+        let after_change = seen.2 != epoch;
+        if seen.0 == hash {
+            seen.1 += 1;
+        } else {
+            *seen = (hash, 1, epoch);
+        }
+        seen.2 = epoch;
+        SameBody {
+            count: seen.1,
+            after_change: after_change && seen.1 > 1,
+        }
     }
 
     /// A result is being shed from the request (its body becomes a stub), and
@@ -274,6 +376,8 @@ impl CallMemory {
         self.counts
             .remove(&format!("{DENIED_MARK}{}", call.signature));
         self.summaries.remove(&call.signature);
+        // The model no longer has the body it would be compared with.
+        self.same_call.remove(&call.signature);
         if let Some(hash) = call.hash {
             self.result_seen.remove(&hash);
         }
@@ -479,5 +583,70 @@ mod tests {
         memory.forgive_denied();
         assert!(!memory.gate_is_waiting());
         assert_eq!(memory.counts.get("write\0a"), None, "forgiven, not counted");
+    }
+
+    /// A body counts in a row per exact call, survives a change of the
+    /// workspace, starts again when it differs, and is forgotten when its
+    /// result is shed.
+    #[test]
+    fn the_same_body_counts_per_call_across_a_change() {
+        let mut memory = CallMemory::new("run");
+        let count = |memory: &mut CallMemory, signature, hash| memory.same_body(signature, hash);
+        assert_eq!(count(&mut memory, "poll", 1).count, 1);
+        assert_eq!(count(&mut memory, "poll", 1).count, 2);
+        memory.clear();
+        let after = count(&mut memory, "poll", 1);
+        assert_eq!(after.count, 3, "kept across a change");
+        assert!(after.after_change, "and says a change came between");
+        let again = count(&mut memory, "poll", 1);
+        assert!(!again.after_change, "nothing changed since the last");
+        assert_eq!(count(&mut memory, "other", 1).count, 1, "per call");
+        assert_eq!(
+            count(&mut memory, "poll", 2).count,
+            1,
+            "a new body starts again"
+        );
+        assert_eq!(count(&mut memory, "poll", 1).count, 1);
+    }
+
+    /// What ran is kept across a change of the workspace, newest last, and is
+    /// bounded.
+    #[test]
+    fn the_calls_that_ran_are_kept_across_a_change_and_bounded() {
+        let mut memory = CallMemory::new("run");
+        for i in 0..20 {
+            memory.note_done(&format!("sig {i}"), format!("call {i}"), false);
+            memory.clear();
+        }
+        let done = memory.done();
+        assert_eq!(done.len(), DONE_MAX_LINES);
+        assert_eq!(done.last().map(String::as_str), Some("call 19"));
+        assert_eq!(done.first().map(String::as_str), Some("call 5"));
+    }
+
+    /// A call made again replaces its earlier line, and when the record is
+    /// full the calls that only looked go before the failures and changes.
+    #[test]
+    fn a_repeat_replaces_its_line_and_a_full_record_drops_lookers_first() {
+        let mut memory = CallMemory::new("run");
+        for gate in ["clippy", "deny", "test"] {
+            memory.note_done(gate, format!("{gate}: failed"), true);
+        }
+        for i in 0..30 {
+            memory.note_done("poll", format!("poll: ok {i}"), false);
+        }
+        assert_eq!(memory.done().len(), 4, "thirty polls are one line");
+        assert_eq!(
+            memory.done().last().map(String::as_str),
+            Some("poll: ok 29")
+        );
+        for i in 0..40 {
+            memory.note_done(&format!("poll {i}"), format!("poll {i}"), false);
+        }
+        let done = memory.done();
+        assert_eq!(done.len(), DONE_MAX_LINES);
+        for gate in ["clippy: failed", "deny: failed", "test: failed"] {
+            assert!(done.iter().any(|line| line == gate), "{gate} in {done:?}");
+        }
     }
 }

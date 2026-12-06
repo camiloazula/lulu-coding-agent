@@ -96,6 +96,11 @@ pub struct HistoryEvent {
     /// Generation-time input/content fingerprints for this observation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provenance: Option<spill::SpillProvenance>,
+    /// Which lines of the file a `read` really returned. Only a `read` of a
+    /// file whose result says (`excerpt_ranges`) has one; a line written
+    /// before this field, and any other call, read as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coverage: Option<ReadCoverage>,
     /// What the guard found in a call the gate refused: the rule, what the
     /// call would do, the argument it is about and the way out. Empty for a
     /// call that ran, and for a refusal no guard had a finding for; a line
@@ -106,6 +111,28 @@ pub struct HistoryEvent {
 }
 
 impl HistoryEvent {
+    /// Whether this is a `read` of a directory: its summary is `DIR <path>
+    /// (…)` (a file's is `FILE …`), and its entries are no lines of a file.
+    #[must_use]
+    pub fn is_listing(&self) -> bool {
+        self.tool.as_deref().and_then(ToolIdentity::parse) == Some(ToolIdentity::Read)
+            && self
+                .summary
+                .as_deref()
+                .is_some_and(|summary| summary.starts_with("DIR "))
+    }
+
+    /// Whether this is a `read` that returned no line of the file: one too
+    /// large to open whole, sent back with a range to ask for.
+    #[must_use]
+    pub fn read_nothing(&self) -> bool {
+        self.status.as_deref() == Some("truncated")
+            && self
+                .coverage
+                .as_ref()
+                .is_some_and(|c| c.total == 0 && c.ranges.is_empty())
+    }
+
     #[must_use]
     pub fn new(session_id: &str, run_id: &str, step: u32, kind: HistoryKind) -> Self {
         Self {
@@ -124,9 +151,86 @@ impl HistoryEvent {
             command: None,
             exit_code: None,
             provenance: None,
+            coverage: None,
             findings: Vec::new(),
         }
     }
+}
+
+/// The lines of a file one `read` returned: the ranges its excerpt holds
+/// (`excerpt_ranges` of the result, 1-indexed and inclusive) and the file's
+/// line count. A large file's head and tail are two ranges; a range cut for
+/// size holds fewer lines than asked. Said in the journal so that the task
+/// state can tell a whole read from a partial one.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReadCoverage {
+    pub ranges: Vec<(usize, usize)>,
+    pub total: usize,
+}
+
+impl ReadCoverage {
+    /// Whether the ranges are every line of the file, with no gap. An empty
+    /// file is whole once it was read.
+    #[must_use]
+    pub fn is_whole(&self) -> bool {
+        self.total == 0
+            || merge_ranges(&self.ranges)
+                .first()
+                .is_some_and(|&(from, to)| from <= 1 && to >= self.total)
+    }
+
+    /// `self` with the ranges of `other` (a later read of the same file)
+    /// added. The file's size is the later read's.
+    pub fn add(&mut self, other: &Self) {
+        self.ranges.extend_from_slice(&other.ranges);
+        self.ranges = merge_ranges(&self.ranges);
+        self.total = other.total;
+    }
+
+    /// The merged ranges as the task state shows them, at most `max` and `…`
+    /// after them when there are more: `1-100, 214-263`. Empty when no
+    /// complete line was returned.
+    #[must_use]
+    pub fn ranges_text(&self, max: usize) -> String {
+        let merged = merge_ranges(&self.ranges);
+        let mut text = merged
+            .iter()
+            .take(max)
+            .map(|&(from, to)| {
+                if from == to {
+                    from.to_string()
+                } else {
+                    format!("{from}-{to}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        if merged.len() > max {
+            text.push_str(", …");
+        }
+        text
+    }
+
+    /// Whether the lines returned are one line, which a note then calls
+    /// `line` and not `lines`.
+    #[must_use]
+    pub fn is_one_line(&self) -> bool {
+        matches!(merge_ranges(&self.ranges).as_slice(), [(from, to)] if from == to)
+    }
+}
+
+/// `ranges` sorted, with those that overlap or touch joined.
+fn merge_ranges(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let mut sorted: Vec<(usize, usize)> = ranges.iter().copied().filter(|(f, t)| f <= t).collect();
+    sorted.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = Vec::new();
+    for (from, to) in sorted {
+        match merged.last_mut() {
+            Some((_, end)) if from <= *end + 1 => *end = (*end).max(to),
+            _ => merged.push((from, to)),
+        }
+    }
+    merged
 }
 
 fn legacy_history_event_version() -> u32 {
@@ -277,11 +381,56 @@ fn fill_event_from_data(
                 .flatten()
         })
         .map(str::to_string);
+    if tool_id == Some(ToolIdentity::Read) {
+        event.coverage = read_coverage(data);
+    }
     event.exit_code = data
         .get("exit_code")
         .and_then(Value::as_i64)
         .or_else(|| data.get("exit").and_then(Value::as_i64))
         .or_else(|| data.get("code").and_then(Value::as_i64));
+    // `exit` is the last stage's: a pipeline that hid a failing stage behind
+    // a passing one did fail, and the journal says so, as the task state and
+    // a lookup of the last failed command read it.
+    if tool_id == Some(ToolIdentity::Bash)
+        && failed_stage(data).is_some()
+        && event.status.as_deref() == Some("ok")
+    {
+        event.status = Some("error".to_string());
+    }
+}
+
+/// The exit code of the first stage before the last of a `bash` result's
+/// pipeline (`data.pipe_status`, which the tool sets only when one failed) that
+/// failed, other than by `SIGPIPE` (141: `grep … | head` ends `grep` that way).
+/// `None` for a command that is no pipeline or whose earlier stages passed.
+#[must_use]
+pub fn failed_stage(data: &Value) -> Option<i64> {
+    const SIGPIPE_EXIT: i64 = 141;
+    let stages = data.get("pipe_status")?.as_array()?;
+    let (_, earlier) = stages.split_last()?;
+    earlier
+        .iter()
+        .filter_map(Value::as_i64)
+        .find(|code| *code != 0 && *code != SIGPIPE_EXIT)
+}
+
+/// What a `read` result says it returned: `excerpt_ranges` and `lines`.
+/// `None` for a result that says no ranges (an older one, or a directory,
+/// whose entries are no lines).
+fn read_coverage(data: &Value) -> Option<ReadCoverage> {
+    let ranges = data
+        .get("excerpt_ranges")?
+        .as_array()?
+        .iter()
+        .filter_map(|range| {
+            let from = usize::try_from(range.get(0)?.as_u64()?).ok()?;
+            let to = usize::try_from(range.get(1)?.as_u64()?).ok()?;
+            Some((from, to))
+        })
+        .collect();
+    let total = usize::try_from(data.get("lines")?.as_u64()?).ok()?;
+    Some(ReadCoverage { ranges, total })
 }
 
 fn target_from_args(tool: &str, args: &Value) -> Option<String> {
@@ -443,8 +592,8 @@ mod state;
 
 pub use last_turn::{last_turn, LastTurn, TurnEnding};
 pub use state::{
-    lookup_result, render_task_state, shown_command, task_state_from_events, Lookup, LookupKind,
-    LookupQuery, MissingValue, TaskState,
+    lookup_result, render_task_state, shown_command, shown_command_in, task_state_from_events,
+    task_state_in, Lookup, LookupKind, LookupQuery, MissingValue, TaskState,
 };
 
 fn invalid_journal_path() -> std::io::Error {

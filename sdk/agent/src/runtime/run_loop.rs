@@ -5,6 +5,7 @@ use tokio::sync::mpsc;
 use capabilities_core::history;
 use model::{CallDecision, Message, Part};
 
+use super::final_report::{held_results, ReportFor, REPORT_REQUEST_LIMIT};
 use super::finish::{ReturnAction, TerminalAction};
 use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::iteration::{IterationOutcome, ThinkingStop};
@@ -187,22 +188,28 @@ where
             let iteration_n = state.begin_iteration();
 
             // Hard ceiling: a model that keeps calling a failing tool would
-            // otherwise loop forever (C5). End the turn with an error event
-            // so the caller/UI sees why it stopped.
-            if iteration_n > self.max_iterations {
-                let _ = tx
-                    .send(RunEvent::Error(AgentError::IterationCap {
-                        max_iterations: self.max_iterations,
-                    }))
-                    .await;
-                state.terminal_history_event = Some((
-                    history::HistoryKind::TurnErrored,
-                    format!(
-                        "exceeded {} iterations without completing",
-                        self.max_iterations
-                    ),
-                ));
-                break;
+            // otherwise loop forever (C5). The turn does not just end in an
+            // error with what it found thrown away: the model is asked, once,
+            // for a report, and any call it still makes is held
+            // (`final_report`).
+            if state.reporting.is_none() && iteration_n > self.max_iterations {
+                self.begin_report(
+                    &mut state,
+                    &mut history,
+                    ReportFor::IterationCap {
+                        max: self.max_iterations,
+                    },
+                    &tx,
+                )
+                .await;
+            }
+            if let Some(why) = state.reporting {
+                if state.report_requests >= REPORT_REQUEST_LIMIT {
+                    self.end_with_summary(&mut state, &mut history, why, &tx)
+                        .await;
+                    break;
+                }
+                state.report_requests += 1;
             }
 
             let (iter_span, stream) = match self
@@ -326,6 +333,59 @@ where
                     );
                     continue;
                 }
+            }
+
+            // The report the turn is asked for when it is out of steps
+            // (`final_report`): its text is the turn's last message and the
+            // turn ends incomplete. A call the model makes anyway is held and
+            // answered, and it is asked once more; a request that failed, or a
+            // reply that still has no text, ends the turn on the summary the
+            // run writes itself.
+            if let Some(why) = state.reporting {
+                if stream_result.is_ok() && tc_order.is_empty() && !text_buf.trim().is_empty() {
+                    history.push(build_assistant_message(
+                        think_blocks,
+                        text_buf,
+                        &[],
+                        &tc_starts,
+                        &tc_args,
+                    ));
+                    let ending = TurnIncomplete {
+                        reason: why.reason(),
+                        promised: why.promised(),
+                        recovery_spent: state.recovering,
+                    };
+                    state.terminal_history_event =
+                        Some((history::HistoryKind::TurnIncomplete, ending.summary()));
+                    self.end_incomplete(&tx, &state.total_usage, &state.run_id, ending)
+                        .await;
+                    break;
+                }
+                if stream_result.is_ok() && !tc_order.is_empty() {
+                    history.push(build_assistant_message(
+                        think_blocks,
+                        text_buf,
+                        &tc_order,
+                        &tc_starts,
+                        &tc_args,
+                    ));
+                    history.push(held_results(&tc_order, why));
+                    if state.report_requests < REPORT_REQUEST_LIMIT {
+                        continue;
+                    }
+                } else if stream_result.is_ok() {
+                    history.push(build_assistant_message(
+                        think_blocks,
+                        text_buf,
+                        &[],
+                        &tc_starts,
+                        &tc_args,
+                    ));
+                    backfill_placeholder(&mut history);
+                }
+                self.end_with_summary(&mut state, &mut history, why, &tx)
+                    .await;
+                break;
             }
 
             // The stream broke in the middle of a tool call, so the call's
@@ -596,6 +656,10 @@ where
                     &std::collections::HashMap::new(),
                 )
                 .await;
+
+            if let Some(last) = tc_order.last() {
+                state.last_tool = self.resolve_tool_name(&tc_starts[last]).to_string();
+            }
 
             if self
                 .settle_batch(&mut state, &mut history, batch, &tx)

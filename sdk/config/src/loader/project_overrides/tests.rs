@@ -470,6 +470,34 @@ fn a_project_cannot_set_the_logger() {
     assert_eq!(cfg.logger.level(), "warn");
 }
 
+/// How many steps a turn may take decides what it costs: a project cannot
+/// raise it, and the notice names the key.
+#[test]
+fn a_project_cannot_set_the_step_limit() {
+    let project = "agent:\n  max_iterations: 100000\n";
+    let cfg = merged("profile: agents\n", project);
+    assert_eq!(cfg.agent.max_iterations(), None);
+
+    let cfg = merged("agent:\n  max_iterations: 40\n", project);
+    assert_eq!(cfg.agent.max_iterations(), Some(40));
+    assert_eq!(
+        project_keys("profile: agents\n", project),
+        ["agent.max_iterations"]
+    );
+}
+
+/// The control: the user's own `agent.max_iterations` applies, and `0` is
+/// read as unset.
+#[test]
+fn the_users_own_step_limit_applies() {
+    let file = TempFile::with("agent:\n  max_iterations: 250\n");
+    let cfg = read_global(file.path()).expect("the global file");
+    assert_eq!(cfg.agent.max_iterations(), Some(250));
+    let file = TempFile::with("agent:\n  max_iterations: 0\n");
+    let cfg = read_global(file.path()).expect("the global file");
+    assert_eq!(cfg.agent.max_iterations(), None);
+}
+
 /// The control: the user's own `logger` section still sets all four.
 #[test]
 fn the_users_own_logger_settings_still_apply() {

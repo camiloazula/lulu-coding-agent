@@ -1,6 +1,7 @@
 use super::r11::norm_at;
 use super::r12::Listed;
-use capabilities_core::{workspace_fs, ToolIdentity};
+use capabilities_core::history::ReadCoverage;
+use capabilities_core::{workspace_fs, SessionState, ToolIdentity};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -71,7 +72,7 @@ impl ReadCandidate {
 }
 
 /// One observed tool call this run — the ledger's atom.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Observation {
     /// Tool name (`read`, `write`, `edit`, `bash`, `text_search`, …).
     pub(super) tool: String,
@@ -100,6 +101,11 @@ pub(super) struct Observation {
     /// Hit count, for `text_search`/`ast_search` only — what R10 checks a
     /// count claim against.
     pub(super) hits: Option<SearchHits>,
+    /// What a `bash` search line (`grep -rn x . | head -30`) counted, one
+    /// entry for each pattern it can be told apart by (see
+    /// [`super::shell_search`]): R10 holds a claim to these as it does to a
+    /// `text_search`. Empty for any other call.
+    pub(super) shell_hits: Vec<(String, SearchHits)>,
 }
 
 /// What a `bash` call that completed is to R6a, which asks whether anything
@@ -144,6 +150,41 @@ pub(super) struct SearchHits {
     /// `false` when the search stopped at its hit limit, or its result does
     /// not say: `count` is then only a floor, so a larger claim may be true.
     pub(super) complete: bool,
+    /// The line itself left matches out of the output it printed (`| head
+    /// -30`, a clamp): what it shows of a pattern says nothing of what it
+    /// does not show, a zero included. Never set for a structured search,
+    /// which says its own limit.
+    pub(super) cut_output: bool,
+}
+
+const STATE_OWNER: &str = "grounding";
+const CARRIED_KEY: &str = "carried-read-spans";
+
+type CarriedStore = std::sync::Arc<std::sync::Mutex<Vec<ReadSpan>>>;
+
+fn carried_store(session: &SessionState) -> CarriedStore {
+    session.get_or_insert_with(STATE_OWNER, CARRIED_KEY, Default::default)
+}
+
+/// What the last turn of `session` that read anything returned of each file:
+/// the ledger resets each turn, and a question about the last turn's work
+/// ("did you look file by file?") is a turn with no reads of its own.
+pub(super) fn carried_spans(session: &SessionState) -> Vec<ReadSpan> {
+    carried_store(session)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// Which lines of one file the reads returned: what R13 holds a claim of
+/// having read it to.
+#[derive(Clone, Debug)]
+pub(super) struct ReadSpan {
+    /// The path as the model spelled it.
+    pub(super) shown: String,
+    /// The path as the ledger keys it.
+    pub(super) normalized: String,
+    pub(super) coverage: ReadCoverage,
 }
 
 /// A `read` this turn that failed as not found, and what the turn did about
@@ -287,6 +328,14 @@ pub(super) struct Ledger {
     pub(super) run_id: String,
     /// The `read`s this turn that failed as not found ([`Miss`]), oldest first.
     misses: Vec<Miss>,
+    /// Which lines of each file the reads of this turn returned.
+    read_spans: Vec<ReadSpan>,
+    /// The session this turn runs in: where the turn's reads are kept for the
+    /// next turn of that session when this one ends ([`Self::carry_over`]).
+    /// `None` before the first turn.
+    carry_to: Option<CarriedStore>,
+    /// Whether R13 has bounced an answer this turn.
+    pub(super) coverage_bounced: bool,
 }
 
 impl Ledger {
@@ -370,6 +419,60 @@ impl Ledger {
             .into_iter()
             .map(|candidate| candidate.shown)
             .collect()
+    }
+
+    /// Start a turn after `previous`: what its reads covered goes to the
+    /// session that turn ran in, so that a later turn of it with no tool calls
+    /// can be held to it (see [`carried_spans`]). The newest turn that read
+    /// anything is the one kept. The ledger is one for the process, so what it
+    /// kept for a session it is no longer on would be lost, and what it kept
+    /// for another session would be read by this one: the reads live in the
+    /// session's own state.
+    pub(super) fn carry_over(&mut self, previous: Self, session: &SessionState) {
+        if let Some(owner) = previous
+            .carry_to
+            .filter(|_| !previous.read_spans.is_empty())
+        {
+            *owner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = previous.read_spans;
+        }
+        self.carry_to = Some(carried_store(session));
+    }
+
+    /// Note that a `read` of `shown` returned the lines of `coverage`: added to
+    /// what this turn's earlier reads of the file returned.
+    pub(super) fn note_read_span(&mut self, shown: &str, coverage: ReadCoverage) {
+        let normalized = self.normalize(shown);
+        match self
+            .read_spans
+            .iter_mut()
+            .find(|span| span.normalized == normalized)
+        {
+            Some(span) => span.coverage.add(&coverage),
+            None => self.read_spans.push(ReadSpan {
+                shown: shown.to_string(),
+                normalized,
+                coverage,
+            }),
+        }
+    }
+
+    /// What every `read` of this turn and of the last one that read anything
+    /// returned of each file, oldest first: a file read in both turns is the
+    /// lines of the two together.
+    pub(super) fn read_spans(&self, session: &SessionState) -> Vec<ReadSpan> {
+        let mut spans = carried_spans(session);
+        for span in &self.read_spans {
+            match spans.iter_mut().find(|s| s.normalized == span.normalized) {
+                Some(earlier) => {
+                    earlier.shown.clone_from(&span.shown);
+                    earlier.coverage.add(&span.coverage);
+                }
+                None => spans.push(span.clone()),
+            }
+        }
+        spans
     }
 
     /// Note a `read` of `asked` that failed as not found, with the paths its
@@ -588,17 +691,27 @@ impl Ledger {
         self.last_verify.as_ref()
     }
 
-    /// `(pattern, hits)` for every `text_search`/`ast_search` call this run
-    /// that reported a count — what R10 checks a count claim against.
+    /// `(pattern, hits, from_shell)` for every `text_search`/`ast_search` call
+    /// and `bash` search line this run that reported a count — what R10 checks
+    /// a count claim against. `from_shell` marks the lines of a `bash` search,
+    /// whose pattern is a string the model typed into a command, not the
+    /// subject of a tool built to search: R10 holds a sentence to one only
+    /// when the sentence names it ([`super::shell_search::names_pattern`]).
     /// A plain scan (not incrementally maintained like `last_verify`): searches
     /// are rare per turn, so there's no hot-path cost to justify the extra
     /// bookkeeping the bash-exit fields carry.
-    pub(super) fn searches(&self) -> impl Iterator<Item = (&str, SearchHits)> {
-        self.observations.iter().filter_map(|o| {
+    pub(super) fn searches(&self) -> impl Iterator<Item = (&str, SearchHits, bool)> {
+        let structured = self.observations.iter().filter_map(|o| {
             if !ToolIdentity::parse(&o.tool).is_some_and(ToolIdentity::is_search) {
                 return None;
             }
-            Some((o.target.as_deref().unwrap_or(""), o.hits?))
-        })
+            Some((o.target.as_deref().unwrap_or(""), o.hits?, false))
+        });
+        let shell = self.observations.iter().flat_map(|o| {
+            o.shell_hits
+                .iter()
+                .map(|(pattern, hits)| (pattern.as_str(), *hits, true))
+        });
+        structured.chain(shell)
     }
 }

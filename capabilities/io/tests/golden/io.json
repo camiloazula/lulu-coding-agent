@@ -3,7 +3,7 @@
     "arguments": {
       "properties": {
         "command": {
-          "description": "Shell command line, run with $SHELL or /bin/sh from the workspace root. A `cd` persists to later calls, but not out of the workspace.",
+          "description": "Shell command line, run with bash from the workspace root (/bin/bash, else $SHELL, else /bin/sh; bash 3.2 on macOS: no mapfile or declare -A). A `cd` persists to later calls, not out of the workspace.",
           "type": "string"
         },
         "timeout": {
@@ -35,9 +35,23 @@
               "description": "Present only when the command went through other checkouts of this repository (git worktrees) below the folder it searched or listed: a `find`, `grep -r`, `ls -R`, `tree` or `du` over a folder that holds them, which no search goes into unless its `path` names one. Their copies of the files are in `output`, so a count or a list made from it is too large: the field names them and how to leave them out. It is said each time, and not when the command already leaves them out.",
               "type": "string"
             },
+            "notes": {
+              "description": "Present only when the result needs a caution the exit code and the output do not give: an exit of 0 that hid a failed stage or a failed program, output cut by the line's own `head -N` (counts from it are floors), or a search that listed the ignored `target/` build folder. One sentence each.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
             "output": {
               "description": "Stdout, then a `[stderr]` line and the stderr text when the command wrote any. In a test run, passing tests are replaced by a count line. When `truncated` is true it is a head and a tail with the middle omitted: to see the rest, re-run the command through `head`, `tail` or `grep` for the part you need, or write the output to a file and `read` that.",
               "type": "string"
+            },
+            "pipe_status": {
+              "description": "Present only when a stage of the command's last pipeline, before the last, exited non-zero (`SIGPIPE`, 141, from `grep … | head`, is not counted): the exit code of each stage in order. `exit` is the last stage's, so a failure here did not change it: `notes` says so when it hid one.",
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
             },
             "sandbox": {
               "description": "Present only when the command failed on a permission the OS sandbox it ran in refused: what the sandbox lets a command do. Running the same command again fails the same way. A write elsewhere needs the user's approval: ask for it, naming the path, or change the command to stay inside what is allowed.",
@@ -253,7 +267,7 @@
               "type": "string"
             },
             "excerpt_range": {
-              "description": "The 1-indexed first and last lines of `excerpt`, inclusive. Compare it with `lines` to see how much of the file the excerpt covers, and read the next range after it to continue.",
+              "description": "The 1-indexed first and last lines of `excerpt`, inclusive. When `excerpt_ranges` holds more than one range, the lines between them are not in the excerpt.",
               "maxItems": 2,
               "minItems": 2,
               "prefixItems": [
@@ -266,6 +280,26 @@
                   "type": "integer"
                 }
               ],
+              "type": "array"
+            },
+            "excerpt_ranges": {
+              "default": [],
+              "description": "The ranges of lines `excerpt` really holds, each the 1-indexed first and last line, inclusive: one for a requested range, two (head and tail) for a large file, fewer lines than asked when a range was clamped to its size budget. Empty for a directory. Compare them with `lines` to see how much of the file you have seen, and read what is missing with `start_line`/`end_line` before saying you read the file.",
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
               "type": "array"
             },
             "lines": {

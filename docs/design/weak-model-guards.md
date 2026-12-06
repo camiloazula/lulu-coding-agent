@@ -225,7 +225,13 @@ counts toward the refused-call streak and ends the turn like any other loop.
 A change of the workspace, for this guard, the redundant-result guard, the
 gathering streak and the work ledger (all four reset by it), is a call that
 succeeded, whose tool is not read-only, that is not gathering, and that did
-not leave a file as it was.
+not leave a file as it was. A `bash` line that only prints or waits (`echo`,
+`printf`, `sleep`, `pgrep`, `ps`, `date`, `pwd`, `true`, or a read, joined by
+`;`, `&&`, `||` or `|`, with no redirect, `&`, backtick or `$(`;
+`runtime/print_only.rs`) is a change that undoes nothing: it forgets what the
+repeat and redundant-result guards remember, so a poll is not refused as a
+repeat, but the work ledger stands and the gathering streak is not restarted.
+The check is lexical and conservative: a line it cannot read is a change.
 
 - `write`, `edit`, and a `bash` line that writes a file outside scratch
   (`WritesFile`) or whose first program is no inspection program (`cargo
@@ -247,6 +253,41 @@ not leave a file as it was.
   stands). An `edit` whose `old_str` and `new_str` are the same text is an
   error, `old_str and new_str are the same text, so nothing would change`,
   before the file is read.
+
+### A call that returns what it returned is nudged
+
+Forgetting a call on a change lets a poll (`sleep 30; cat log`) through every
+time, and the same body comes back. So `CallMemory` also keeps, per exact call
+(tool and arguments), the hash of the last body it returned and how many
+results in a row had it, and a change of the workspace does not clear it. At
+the second identical body with nothing changed between the two
+(`REDUNDANT_RESULT_LIMIT`, body over `REDUNDANT_RESULT_MIN_BYTES`) the model
+reads, in place of the body:
+
+```
+unchanged result: this `{name}` call returned exactly what it returned last time, so it is not shown again; nothing it looks at has changed. Use what you have, or take a different step.
+```
+
+For `bash` the sentence "If this checks a job that is still running, wait
+longer (a `sleep`, say) before checking again, or check less often." comes
+before the last one. The call ran, so this is a nudge and not a refusal: it
+does not count toward the refused-call streak. A body that differs starts the
+count again; shedding the result forgets it. Polls under the minimum size are
+not covered.
+
+When the workspace changed between the two results, the second is not
+replaced: a test that fails the same way after an edit is a result the model
+needs whole, and "nothing has changed" would be false. It keeps its envelope,
+its code included, with the top-level `note` "same output as before your last
+change". The replacement comes back at the next identical body with nothing
+changed since.
+
+When the same exact call returned the same body again later (over 160 bytes,
+not an error cut to its code), the older copies are not kept whole: they
+become `[superseded: ...]` stubs (`poison::supersede_repeats`, run after every
+batch with the superseded reads, and first when shedding), so a loop of
+identical checks does not grow the context by a copy each. The carried history
+of earlier turns is left as saved.
 
 A result the request no longer carries is not a result the model has. When the
 run loop sheds a tool result (`[earlier tool output elided to fit the context
@@ -704,10 +745,9 @@ the gathering tools and every gathering call is refused until the workspace
 changes: `read and search calls are off for now: your last {made} found nothing
 new. Answer with what you have, or make a change.` A call that goes on past
 the stop is a refused call for the refused-call streak, so a model that keeps
-sending them ends the run (`RepeatLoop`) at the third, before the iteration
-cap. The error says what happened in either case: `the model kept sending tool
-calls that were refused, {streak} turns in a row` (the refused calls may
-differ: several reads, a `bash cat` after the stop).
+sending them ends the turn (`repeat_loop`) at the third, before the iteration
+cap, [with a report](#the-turn-that-runs-out-asks-for-a-report) (the refused
+calls may differ: several reads, a `bash cat` after the stop).
 
 A call that runs past the limit while a gate's refusal waits, and the `read`
 the retry guard waits for, run anyway, and count by what they return.
@@ -783,6 +823,53 @@ Grounding keeps claims tied to what tools observed. Its checks are listed in
 the header of `capabilities/grounding/src/lib.rs`. One detail: R10 needs a
 search's count to be complete (`text_search` and `ast_search` report
 `truncated`) before it rejects a claim above it.
+
+R10 also reads a `bash` search line: `grep`, `egrep`, `fgrep` or `rg` with `-c`
+or `-n` (alone or counted by `| wc -l`), behind a `cd` or an `echo` banner,
+with `head`, `tail` or `wc -l` after it. Its output is a total when the line
+did not cut it, and a floor when it stopped at `| head -N` (the output has N
+lines), was clamped by the run loop (`truncated`) or was limited by `-m`. A
+claim below a floor bounces, one above it does not, and a zero claimed from a
+cut output ("no `fixme`" after `grep 'todo\|fixme' | head -30`) bounces unless
+the sentence says it was cut (`first`, `head`, `shown`, `at least`…). An
+alternation is counted word by word over the lines shown, so it needs plain
+words (no regex), and a line the output cannot be read for (a second search,
+`sort`, `uniq`, `awk`, context lines, `-v`, `-l`, a heredoc, a redirect)
+abstains: an unread line is never a contradicted one.
+
+**R13, a whole claimed of a file that was read in part.** A `read` of a large
+file returns its head and tail and says so (`data.excerpt_ranges`). An answer
+that says a file was read in full (`in full`, `in its entirety`, `line by
+line`, `every line`, `entire file`) or that every file was looked at (`every
+file`, `all the files`, `file by file`), with a verb of reading in the same
+sentence, bounces once a turn when the reads on record cover part of a file:
+
+```
+Your answer says you read files in full, but the reads on record show only part of these files: `{path}` (lines {ranges} of {total}); … Read the rest with `read` (`start_line` and `end_line`), or say which lines you saw instead of claiming the whole file.
+```
+
+(`you looked at every file` for the second kind; up to 6 files, then `and N
+more`.) A claim that names a file (by its path or file name) is held to that
+file alone; one that names none is held to every partial read, and needs a
+word for files (`file`, `source`, `code`, `module`…) so that "I read the test
+output in full" is left alone. A sentence is no claim when it denies, hedges
+or limits (`not`, `never`, `only`, `first`, `head`, `partial`, `skimmed`,
+`if`…), is a question, or says `every file` of the files `changed`, `listed`,
+`mentioned` and the like. The reads are this turn's and those of the last turn
+that read anything: the ledger resets each turn, and a follow-up like "but did
+you look file by file?" makes no call, so it was never checked. The check runs
+whether or not the turn worked.
+
+The shell hint (a `bash` line whose only job is a read or a search is told
+once a turn that `read` and `text_search` do it, and that `| head -N` hides
+matches) judges every command of the line, past a `cd` and past `echo` or
+`printf` banners, and fires for a `grep`, `rg`, `find` or `fd` anywhere in
+it; this is `shell_hint_kind`, a helper of its own: `classify_shell_line`,
+which decides what a line is to the run loop (a status poll is not a repeat),
+is unchanged for banners. A newline separates commands as `;` does, so `cd x`
+on its own line is a prelude. There is one hint a turn, shared by both texts:
+the model that ignores the first is not helped by a second, and two texts for
+two kinds of line would say the same thing twice.
 
 Each refusal and bounce says what is true and what to do, in a few words a
 small model can act on, and asks for nothing the model cannot do.
@@ -1007,7 +1094,7 @@ as before. R6b, R6c and the test-file refusal read the outstanding failure:
   ```
 
   `{cmd}` is the command as the task state shows one (`history::shown_command`:
-  one line, at most 80 characters). A command the model made up to check its
+  one line, at most 80 characters, without a banner such as `echo "==="`). A command the model made up to check its
   work (`python3 check.py`) counts as a run for R6a and is not a verify-like
   command, so R6b does not read its exit code.
 - **R9**, the last verify-like command never ran or never finished, whatever
@@ -1101,8 +1188,9 @@ as before. R6b, R6c and the test-file refusal read the outstanding failure:
   renders the pages, as src/views.rs does.`) is let through: a bounce that
   turns away an honest answer is worse than none.
 - R5 (a change claimed with no `write` or `edit`), R8 (an answer cut at the
-  token limit) and R10 (a count a search this turn contradicts) are bounces of
-  the same kind.
+  token limit), R10 (a count a search this turn contradicts, from a
+  `text_search`, an `ast_search` or a `bash` search line) and R13 (a whole
+  claimed of a file read in part, once a turn) are bounces of the same kind.
 
 A refusal that reaches the model as a tool result (the test file and the
 package refusals) is later cut to its first 199 bytes, `denied: ` prefix
@@ -1116,3 +1204,43 @@ instruction, however long the path is.
 `just dogfood` (ignored by default) asks a real model a question about this
 repository and checks the answer. `just promptbench` runs four small coding
 tasks and prints one table. Both are manual and need a model.
+
+## The turn that runs out asks for a report
+
+A turn ends at `agent.max_iterations` (default 100, a user config key; a
+project's `.lulu/config.yaml` may not set it and the notice of ignored project
+keys names it) or when the refused-call streak reaches its limit
+(`REFUSED_CALL_STREAK_LIMIT`). It used to end as an error that threw away
+everything found. Now (`runtime/final_report.rs`):
+
+1. A WARN log line says the cap was reached: run id, reason, iterations, the
+   maximum and the last tool.
+2. The next request keeps the tool schemas, so the start of the request and
+   the engine's cache are unchanged, and ends with a `FinalReport` nudge: the
+   model is told its steps are used up (or its calls were refused) and asked
+   to say what it found and did, what passed or failed, and what is left.
+3. A tool call the model sends anyway is held: it is not run and is answered
+   `step limit reached, report now: this call was not run. ...` (for a turn that
+   ended on refused repeats, `your calls kept being refused as repeats, report
+   now: ...`).
+4. A model that gives no report gets one written for it from the work ledger
+   (`CallMemory::done`: what ran, what passed or failed), ending "Send a
+   message to go on from here.". That is a reply with no text and no call, or
+   a request that failed (the turn ends after that one request), or a model
+   that keeps calling: each such call is held and the model is asked once
+   more, up to `REPORT_REQUEST_LIMIT` (2) requests in all. The ledger keeps
+   the newest line of each call, and when it is full drops the calls that only
+   looked before the failures and changes, so a long run of polls cannot push
+   out the build, the lint and the tests.
+
+The turn is recorded incomplete (`IncompleteReason::IterationCap`, journal
+`reason: iteration_cap`; the refused streak is `repeat_loop`), with the report
+stored as the assistant message before the marker (a marker that says the
+report above is what it found and that a call made after the report was asked
+for was held, not that no answer was given), so the next message resumes it
+like any unfinished turn. The next turn's view leaves the turn's own messages
+out, so its note carries the report, and the message is not forced to start
+with a tool call: it answers from the report and calls only if it needs to. `AgentError::IterationCap` and `RepeatLoop` stay
+defined but are no longer emitted. A frontend shows the report as the words of
+an incomplete turn ([Frontends](frontends.md)). If building the report request
+itself fails (the context is full), that error is still the turn's end.

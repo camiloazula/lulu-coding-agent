@@ -109,6 +109,18 @@ mod tests {
         assert!(SYSTEM_INSTRUCTIONS.contains("List only the matches that do"));
     }
 
+    /// A session lost to a "no matches" from a capped search, and a "read"
+    /// that was only the head and tail of a file, so the prompt says what
+    /// finding nothing in partial output means, and to run the narrowest test.
+    #[test]
+    fn default_instructions_say_what_partial_output_cannot_show() {
+        assert!(SYSTEM_INSTRUCTIONS.contains("only part of a file or a capped search"));
+        assert!(SYSTEM_INSTRUCTIONS.contains("is not proof of absence"));
+        assert!(SYSTEM_INSTRUCTIONS.contains("`cargo test -p <crate>`"));
+        // Each fact once.
+        assert_eq!(SYSTEM_INSTRUCTIONS.matches("not proof").count(), 1);
+    }
+
     /// The prompt an agent with the io and grounding capabilities sends.
     fn composed() -> String {
         use capabilities_core::Capability;

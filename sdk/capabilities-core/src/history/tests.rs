@@ -674,10 +674,28 @@ fn journaled(step: u32, command: &str, failed: bool) -> HistoryEvent {
     )
 }
 
-/// The line of the rendered block that starts with `- {label}: `.
+/// The heading of the rendered block's `- {label}` item, as shown: the label
+/// and, when the list holds only the newest of more, its count (`Passed
+/// commands (5 of 7, newest shown)`).
+fn heading_of(state: &TaskState, label: &str) -> String {
+    let block = render_task_state(state).expect("a block");
+    block
+        .lines()
+        .find_map(|line| {
+            let heading = line.strip_prefix("- ")?;
+            let heading = heading.split_once(": ").map_or(heading, |(h, _)| h);
+            let heading = heading.strip_suffix(':').unwrap_or(heading);
+            (heading == label || heading.starts_with(&format!("{label} (")))
+                .then(|| heading.to_string())
+        })
+        .unwrap_or_else(|| panic!("no {label} item in {block}"))
+}
+
+/// The line of the rendered block that starts with `- {label}: `, or with the
+/// label and a count.
 fn rendered_line(state: &TaskState, label: &str) -> String {
     let block = render_task_state(state).expect("a block");
-    let prefix = format!("- {label}: ");
+    let prefix = format!("- {}: ", heading_of(state, label));
     block
         .lines()
         .find_map(|line| line.strip_prefix(&prefix))
@@ -688,10 +706,17 @@ fn rendered_line(state: &TaskState, label: &str) -> String {
 /// The commands listed under `- {label}:`, one `  - ` line each, as shown.
 fn shown_commands(state: &TaskState, label: &str) -> Vec<String> {
     let block = render_task_state(state).expect("a block");
-    let heading = format!("- {label}:");
+    let Some(heading) = block.lines().find(|line| {
+        line.strip_prefix("- ").is_some_and(|rest| {
+            rest.strip_suffix(':')
+                .is_some_and(|h| h == label || h.starts_with(&format!("{label} (")))
+        })
+    }) else {
+        return Vec::new();
+    };
     block
         .lines()
-        .skip_while(|line| *line != heading)
+        .skip_while(|line| line != &heading)
         .skip(1)
         .map_while(|line| line.strip_prefix("  - "))
         .map(str::to_string)
@@ -1252,4 +1277,297 @@ fn a_lines_findings_are_bounded() {
         "one line stays small: {}",
         line.len()
     );
+}
+
+/// A `read` of `path` as the io tool reports it: `code`, `summary`, the
+/// file's `lines` and the `ranges` its excerpt holds.
+fn read_of(
+    path: &str,
+    code: &str,
+    summary: &str,
+    lines: usize,
+    ranges: &[(usize, usize)],
+) -> HistoryEvent {
+    tool_event_from_result(
+        "s1",
+        "r1",
+        1,
+        "read",
+        &serde_json::json!({ "path": path }),
+        &serde_json::json!({
+            "code": code,
+            "summary": summary,
+            "data": {
+                "path": path, "lines": lines, "bytes": 0, "excerpt": "",
+                "excerpt_range": [1, lines], "excerpt_ranges": ranges,
+            },
+        })
+        .to_string(),
+    )
+}
+
+/// A head-and-tail excerpt is not the file: the task state names the lines
+/// the model really saw, and a whole read stays a bare path.
+#[test]
+fn a_partial_read_shows_which_lines_were_read() {
+    let events = [
+        read_of(
+            "Cargo.toml",
+            "truncated",
+            "FILE Cargo.toml (263 lines)",
+            263,
+            &[(1, 100), (214, 263)],
+        ),
+        read_of(
+            "AGENTS.md",
+            "ok",
+            "FILE AGENTS.md (lines 1-40 of 40)",
+            40,
+            &[(1, 40)],
+        ),
+        read_of(
+            "src/lib.rs",
+            "ok",
+            "FILE src/lib.rs (lines 441-520 of 895)",
+            895,
+            &[(441, 520)],
+        ),
+        read_of(
+            "one.rs",
+            "ok",
+            "FILE one.rs (lines 5-5 of 90)",
+            90,
+            &[(5, 5)],
+        ),
+        read_of("empty.txt", "ok", "FILE empty.txt (lines 1-0 of 0)", 0, &[]),
+    ];
+    assert_eq!(events[0].coverage.as_ref().unwrap().total, 263);
+    let state = task_state_from_events(&events, &layout("s1"));
+    assert_eq!(
+        rendered_line(&state, "Inspected files"),
+        "Cargo.toml (lines 1-100, 214-263 of 263), AGENTS.md, \
+         src/lib.rs (lines 441-520 of 895), one.rs (line 5 of 90), empty.txt"
+    );
+}
+
+/// Reads of one file add up: the pieces together may be the whole file, and
+/// then it is a bare path.
+#[test]
+fn reads_of_one_file_add_up() {
+    let part = |from, to| read_of("f.rs", "ok", "FILE f.rs", 250, &[(from, to)]);
+    let state = task_state_from_events(&[part(1, 100), part(101, 250)], &layout("s1"));
+    assert_eq!(rendered_line(&state, "Inspected files"), "f.rs");
+    let state = task_state_from_events(&[part(1, 100), part(150, 250)], &layout("s1"));
+    assert_eq!(
+        rendered_line(&state, "Inspected files"),
+        "f.rs (lines 1-100, 150-250 of 250)"
+    );
+    // A file read in many pieces keeps to one line of the block.
+    let pieces: Vec<_> = (0..10).map(|n| part(n * 20 + 1, n * 20 + 5)).collect();
+    let state = task_state_from_events(&pieces, &layout("s1"));
+    let line = rendered_line(&state, "Inspected files");
+    assert_eq!(line, "f.rs (lines 1-5, 21-25, 41-45, 61-65, … of 250)");
+}
+
+/// A listing and a map are looked at, not read: `Mapped`, never a file. A
+/// `read` that returned no line (too large to open) inspected nothing.
+#[test]
+fn a_map_and_a_listing_are_not_files_and_an_unopened_file_is_not_read() {
+    let map = tool_event_from_result(
+        "s1",
+        "r1",
+        1,
+        "repo_map",
+        &serde_json::json!({ "path": "." }),
+        r#"{"summary":"MAP . (10 files)","data":{"path":"."}}"#,
+    );
+    let listing = read_of("docs", "ok", "DIR docs (3 entries)", 3, &[]);
+    let big = read_of(
+        "big.log",
+        "truncated",
+        "large file (9000000 bytes); pass start_line/end_line",
+        0,
+        &[],
+    );
+    assert!(listing.is_listing() && !map.is_listing() && big.read_nothing());
+    let file = read_of("a.rs", "ok", "FILE a.rs (lines 1-3 of 3)", 3, &[(1, 3)]);
+    let state = task_state_from_events(&[map, listing, big, file], &layout("s1"));
+    assert_eq!(state.inspected_files, ["a.rs"]);
+    assert_eq!(rendered_line(&state, "Mapped"), "., docs");
+}
+
+/// A heading says when its list holds the newest of more: the model reads a
+/// block "observed, not summarized" as everything.
+#[test]
+fn a_list_cut_to_the_newest_says_how_many_there_are() {
+    let events: Vec<_> = (1..=9)
+        .map(|n| read_of(&format!("f{n}.rs"), "ok", "FILE", 3, &[(1, 3)]))
+        .collect();
+    let state = task_state_from_events(&events, &layout("s1"));
+    assert_eq!(
+        heading_of(&state, "Inspected files"),
+        "Inspected files (8 of 9, newest shown)"
+    );
+    // Fewer than the cap: no count, the list is all there is.
+    let state = task_state_from_events(&events[..8], &layout("s1"));
+    assert_eq!(heading_of(&state, "Inspected files"), "Inspected files");
+    let commands: Vec<(String, bool)> = (1..=10).map(|n| (format!("make t{n}"), false)).collect();
+    let refs: Vec<(&str, bool)> = commands.iter().map(|(c, f)| (c.as_str(), *f)).collect();
+    let state = state_of_commands(&refs);
+    assert_eq!(
+        heading_of(&state, "Passed commands"),
+        "Passed commands (5 of 10, newest shown)"
+    );
+    assert_eq!(shown_commands(&state, "Passed commands").len(), 5);
+    let errors: Vec<(String, bool)> = (1..=6).map(|n| (format!("make e{n}"), true)).collect();
+    let refs: Vec<(&str, bool)> = errors.iter().map(|(c, f)| (c.as_str(), *f)).collect();
+    let state = state_of_commands(&refs);
+    assert_eq!(
+        heading_of(&state, "Failed commands"),
+        "Failed commands (5 of 6, newest shown)"
+    );
+    assert_eq!(
+        heading_of(&state, "Recent tool errors"),
+        "Recent tool errors (4 of 6, newest shown)"
+    );
+}
+
+/// A `cd` into the workspace and an `echo` banner are not what a command
+/// is: the line that is shown is the one that says what ran.
+#[test]
+fn a_command_is_shown_by_what_it_ran_not_by_its_banner_or_the_root() {
+    let ws = [PathBuf::from("/Users/me/proj")];
+    let shown = |command: &str| shown_command_in(command, &ws);
+    assert_eq!(
+        shown("cd /Users/me/proj && echo \"=== BUILD ===\" && cargo build 2>&1 | tail -5"),
+        "cargo build 2>&1 | tail -5"
+    );
+    assert_eq!(
+        shown("cd /Users/me/proj\necho \"=== a ===\"\ngrep -rn x src"),
+        "grep -rn x src"
+    );
+    assert_eq!(shown("cd /Users/me/proj/\ncargo test"), "cargo test");
+    // Another folder, even a sub-folder of the root, is part of the run.
+    assert_eq!(
+        shown("cd /Users/me/proj/web && npm test"),
+        "cd /Users/me/proj/web && npm test"
+    );
+    // With no root known, only the banner goes.
+    assert_eq!(
+        shown_command("cd /Users/me/proj && echo \"=== BUILD ===\" && cargo build"),
+        "cd /Users/me/proj && echo \"=== BUILD ===\" && cargo build"
+    );
+    assert_eq!(
+        shown_command("echo \"=== BUILD ===\"\ncargo build"),
+        "cargo build"
+    );
+    assert_eq!(
+        shown_command("echo \"=== BUILD ===\" && cargo build"),
+        "cargo build"
+    );
+    // A command that is only a banner is shown as it is.
+    assert_eq!(shown_command("echo done"), "echo done");
+    // The rendered block uses the roots the state was built with.
+    let events = [journaled(
+        1,
+        "cd /Users/me/proj && echo \"=== x ===\" && cargo test",
+        false,
+    )];
+    let state = task_state_in(&events, &layout("s1"), &ws);
+    assert_eq!(shown_commands(&state, "Passed commands"), ["cargo test"]);
+}
+
+/// A failure is old news once the same run passes, or after ten commands
+/// that did something passed since; reads (`cat`, `grep`) do not age it.
+#[test]
+fn a_stale_failure_leaves_the_failed_list() {
+    // The suite timed out; run again in the foreground, with its output
+    // filtered: the same program and arguments, and it passed.
+    let state = state_of_commands(&[
+        ("cargo test --workspace 2>&1 | grep result | tail -60", true),
+        ("cargo test --workspace > /tmp/t.log 2>&1", false),
+    ]);
+    assert!(shown_commands(&state, "Failed commands").is_empty());
+    // Run again in the background: it only started, whatever it will do, so
+    // the failure stands and the line is no pass of it.
+    for background in [
+        "nohup cargo test --workspace > /tmp/t.log 2>&1 &",
+        "cd /app && cargo test --workspace > /tmp/t.log 2>&1 &",
+        "nohup cargo test --workspace > /tmp/t.log 2>&1",
+    ] {
+        let state = state_of_commands(&[
+            ("cargo test --workspace 2>&1 | grep result | tail -60", true),
+            (background, false),
+        ]);
+        assert_eq!(
+            shown_commands(&state, "Failed commands"),
+            ["cargo test --workspace 2>&1 | grep result | tail -60"],
+            "{background}"
+        );
+        assert!(
+            shown_commands(&state, "Passed commands").is_empty(),
+            "{background}"
+        );
+    }
+    // A background line of another run is an ordinary pass.
+    let state = state_of_commands(&[("cargo test --workspace", true), ("nohup sleep 5 &", false)]);
+    assert_eq!(
+        shown_commands(&state, "Passed commands"),
+        ["nohup sleep 5 &"]
+    );
+    // Other arguments are another run.
+    let state = state_of_commands(&[
+        ("cargo test --workspace", true),
+        ("cargo test -p core", false),
+    ]);
+    assert_eq!(
+        shown_commands(&state, "Failed commands"),
+        ["cargo test --workspace"]
+    );
+    // Two heredocs are never taken for one run.
+    let state = state_of_commands(&[
+        ("python3 - <<'EOF'\nprint(1)\nEOF", true),
+        ("python3 - <<'EOF'\nprint(2)\nEOF", false),
+    ]);
+    assert_eq!(shown_commands(&state, "Failed commands").len(), 1);
+    // Polling a job that never ends the failed run's way: ten polls and the
+    // failure is gone; nine, and a read in between, and it is not.
+    let mut commands = vec![("cargo test --workspace", true)];
+    commands.extend(std::iter::repeat_n(("echo poll; sleep 1", false), 9));
+    commands.push(("cat /tmp/t.log", false));
+    let state = state_of_commands(&commands);
+    assert_eq!(
+        shown_commands(&state, "Failed commands"),
+        ["cargo test --workspace"]
+    );
+    commands.push(("echo poll; sleep 1", false));
+    let state = state_of_commands(&commands);
+    assert!(shown_commands(&state, "Failed commands").is_empty());
+    assert_eq!(state.totals.failed, 0);
+}
+
+/// A pipeline whose early stage failed behind a passing last one is a failed
+/// command in the journal, as the task state and a lookup read it.
+#[test]
+fn a_hidden_pipeline_failure_is_a_failed_command() {
+    let event = tool_event_from_result(
+        "s1",
+        "r1",
+        1,
+        "bash",
+        &serde_json::json!({ "command": "cargo build 2>&1 | tail -5" }),
+        r#"{"code":"ok","summary":"exit=0 (pipe: stage 1 exited 101)","data":{"exit":0,"pipe_status":[101,0],"output":"x"}}"#,
+    );
+    assert_eq!(event.status.as_deref(), Some("error"));
+    assert!(lookup(&[event], LookupQuery::LastFailedCommand).contains("cargo build"));
+    // SIGPIPE from `head` is how that pipeline works.
+    let quiet = tool_event_from_result(
+        "s1",
+        "r1",
+        1,
+        "bash",
+        &serde_json::json!({ "command": "yes | head -3" }),
+        r#"{"code":"ok","summary":"exit=0","data":{"exit":0,"pipe_status":[141,0],"output":"y"}}"#,
+    );
+    assert_eq!(quiet.status.as_deref(), Some("ok"));
 }

@@ -139,6 +139,14 @@ fn parse_bash_extracts_exit_and_diagnostic() {
         "{diag}"
     );
     assert!(diag.len() <= MAX_DIAGNOSTIC_LEN + '…'.len_utf8());
+    // A failing early stage behind a passing last one is a failed run; the
+    // SIGPIPE of `| head` is not.
+    let (exit, _) =
+        parse_bash(r#"{"code":"ok","data":{"exit":0,"pipe_status":[101,0],"output":"error: x"}}"#);
+    assert_eq!(exit, Some(101));
+    let (exit, _) =
+        parse_bash(r#"{"code":"ok","data":{"exit":0,"pipe_status":[141,0],"output":"y"}}"#);
+    assert_eq!(exit, Some(0));
     // No output, no diagnostic.
     let (_, none) = parse_bash(r#"{"code":"ok","data":{"exit":0,"output":""}}"#);
     assert_eq!(none, None);
@@ -180,6 +188,7 @@ fn edit_obs(path: &str, ok: bool) -> Observation {
         exit: None,
         diagnostic: None,
         hits: None,
+        shell_hits: Vec::new(),
     }
 }
 

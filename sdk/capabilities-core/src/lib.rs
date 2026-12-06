@@ -104,7 +104,7 @@ pub use registry::{
 pub use secret_from_store::{SecretDeclaration, SecretFromStore, ServerSecrets, MAX_SECRET_LABEL};
 pub use session_rule::{SessionRule, OUTSIDE_WRITE_REASON, READ_OUTSIDE_RULE, WRITE_OUTSIDE_RULE};
 pub use session_state::SessionState;
-pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell};
+pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell, ShellFlavor};
 pub use shell_line::{
     shell_line_redirects_to_file, shell_line_words, shell_line_writes_file, ShellLine, ShellScope,
 };
@@ -114,11 +114,11 @@ pub use tool_golden::{check as check_golden, model_schema, render as render_gold
 pub use tool_identity::{
     classify_shell_line, fetches_url, first_shell_command, is_shell_inspection_command,
     mcp_addresses, mcp_commands, mcp_paths, mcp_server_name, mcp_texts, runs_inspection_program,
-    server_name_problem, strip_leading_cd, tool_label, tool_name_part, ShellLineKind, ToolIdentity,
-    CONTENT_ARG, MAX_SERVER_NAME, MAX_TOOL_NAME_LEN, MAX_TOOL_NAME_PART, MCP_ADDRESS_KEYS,
-    MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL, MCP_COMMAND_KEYS, MCP_GET_PROMPT, MCP_PATH_KEYS,
-    MCP_TOOL_PREFIX, PATH_ARG, REPLACEMENT_ARG, SHELL_FILTER_COMMANDS, SHELL_INSPECTION_COMMANDS,
-    URL_ARG,
+    server_name_problem, shell_hint_kind, strip_leading_cd, tool_label, tool_name_part,
+    ShellHintKind, ShellLineKind, ToolIdentity, CONTENT_ARG, MAX_SERVER_NAME, MAX_TOOL_NAME_LEN,
+    MAX_TOOL_NAME_PART, MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL, MCP_COMMAND_KEYS,
+    MCP_GET_PROMPT, MCP_PATH_KEYS, MCP_TOOL_PREFIX, PATH_ARG, REPLACEMENT_ARG,
+    SHELL_FILTER_COMMANDS, SHELL_INSPECTION_COMMANDS, URL_ARG,
 };
 pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
 pub use tool_progress::{ProgressChunk, ToolProgress};

@@ -5,6 +5,11 @@
 - `sdk/agent/src/prompts/SYSTEM_PROMPT.md` is the identity.
 - `SYSTEM_INSTRUCTIONS.md` is the Workflow (Inspect, Modify, Test, Report) and
   the Rules, and names no tool.
+  Two lines are about evidence and cost: the Test step prefers the narrowest
+  run (`cargo test -p <crate>`) to the whole workspace, and a rule says to
+  state when only part of a file or a capped search was seen, since finding
+  nothing there is not proof of absence. `clients/cli/tests/request_size.rs`
+  pins the system message's bytes.
 - A capability's `Capability::instructions()` returns text for the
   `WorkflowStep` where its tools are used, so a capability that is off leaves
   nothing behind. Each capability's guidance sits in its own `prompts/` folder.
@@ -110,9 +115,26 @@ constants and not `WindowPlan` fields. The headings and their order are fixed.
 | Line | Shown |
 |---|---|
 | `Latest user request` | one line (whitespace runs become one space), the first 180 characters |
-| `Modified files`, `Inspected files`, `Cancelled-run effects`, `Recoverable artifacts` | the newest 8 paths, each whole on one line: a path is what the model `read`s next, so it is never cut, and a line break or other control character in it is shown as U+FFFD |
+| `Modified files`, `Inspected files`, `Mapped`, `Cancelled-run effects`, `Recoverable artifacts` | the newest 8 paths, each whole on one line: a path is what the model `read`s next, so it is never cut, and a line break or other control character in it is shown as U+FFFD |
 | `Passed commands`, `Failed commands` | the newest 5 of each, newest last, one per line under the heading (below) |
 | `Recent tool errors` | the newest 4, each on one line, the first 120 characters and `…` |
+
+A list that holds more than it shows says so in its heading, with what it
+leaves out: `Inspected files (8 of 9, newest shown)`, `Passed commands (5 of
+10, newest shown)`. A list that shows everything has the bare heading. The
+count is of the items the list would hold, so a file read twice counts once.
+
+`Inspected files` is the files the model opened with `read`, and says how much
+of each it saw when that is not all of it: `Cargo.toml (lines 1-100, 214-263
+of 263)`, `a.rs (line 5 of 90)`, `wide.txt (no complete line of 1)`. A `read`
+returns the head and tail of a large file, or the lines asked for, and the
+result says which (`data.excerpt_ranges`; `excerpt_range` is only the first
+line to the last shown, with the lines between the ranges left out). Reads of
+one file add up: two ranges that meet are one, and a file whose reads cover
+all its lines is listed bare. At most 4 ranges are named, then `…`. A
+`repo_map` and a `read` of a directory are not files opened: they are in a
+separate `Mapped` line, and a `read` that returned no line (a file too large
+to open) is in neither.
 
 A command is told from another by its whole text, never by what is shown of
 it, and is in one list only, by its latest outcome: one that failed and later
@@ -122,7 +144,21 @@ one directory: `bash` keeps its working directory between calls (the tool
 records the `pwd` the call ended in), so after a call that has a `cd`, `pushd`
 or `popd` in it the same text is another run, and an earlier outcome stays in
 the other list (`pytest` fails, `cd ../b`, `pytest` passes: both are shown). A
-blank command is not recorded. Each command is the line that identifies it, as
+blank command is not recorded. A failure is dropped from `Failed commands`
+when it is stale, by one rule: the same run later passes (the same text, or
+the same first real program and words once wrappers (`nohup`, `time`, `sudo`,
+`env`, `timeout`…), redirects, pipes and a `cd`/`echo` prelude are set aside:
+`cargo test -p a 2>&1 | tail` and `cargo test -p a` are one run), in the same
+directory; or ten later commands passed that were not only reads. A line
+that only starts the run in the background (it ends in `&`, or starts with
+`nohup`) is no pass: it ended with 0 whatever the run will do, so it leaves
+the failure standing and is not listed under `Passed commands`. A `bash`
+pipeline that hid a failing early stage behind a passing last one
+(`data.pipe_status`, SIGPIPE aside) is a failed command here, whatever its
+`exit`. A heredoc
+or a line the tokenizer does not model has no run but its own text. Two
+different runs of one program (`pytest tests/a.py` failed, `pytest tests/c.py`
+passed) are both kept. `Recent tool errors` is not aged by this rule. Each command is the line that identifies it, as
 it ran:
 
 ```
@@ -133,10 +169,18 @@ it ran:
 
 That line is the first one that is not blank, a comment (a shebang too), or
 only setup (`cd …`, `set …`, `export …`, `source …` or `. …`, an environment
-assignment). The directory is kept: a leading `cd <dir> &&` stays on the line,
-and a line that follows one that was only `cd <dir>` is shown as `cd <dir> &&
-<line>` (the last such line before it), so `cd frontend && npm test` and `cd
-backend && npm test` read differently. The line is cut to 80 characters, `…`
+assignment) or a banner (`echo "=== tests ==="`, a plain `echo` or `printf`
+followed by `&&` or `;`, which says nothing of what ran). The banner is
+dropped before the cut to 80 characters, so it never takes the room of the
+command. The directory is kept when it tells commands apart: a leading `cd
+<dir> &&` stays on the line, and a line that follows one that was only `cd
+<dir>` is shown as `cd <dir> && <line>` (the last such line before it), so `cd
+frontend && npm test` and `cd backend && npm test` read differently. A `cd` to
+a workspace root (the folder the task state is for, as the model spelled it:
+absolute, `~`, `.` or `./`) is not kept: it is where the command runs anyway.
+(`history::shown_command_in` takes the roots; `shown_command` knows none, and
+the transcript label of the `bash` call, which cannot know them, drops a `cd`
+to an absolute path, `~` or `.` and keeps a relative one.) The line is cut to 80 characters, `…`
 following when it was cut or when a later line has substance (one that is not
 blank, a comment or only setup). A command with only such lines shows its first
 non-blank line. Lines end at `\n`, `\r`, U+2028, U+2029, U+0085, a vertical tab

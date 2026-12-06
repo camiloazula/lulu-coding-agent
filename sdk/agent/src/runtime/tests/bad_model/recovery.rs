@@ -28,6 +28,11 @@ impl Session {
     /// [`Self::new`] with the permission mode the config names (`bypass`
     /// lets the scripted model run a command that changes the machine).
     fn in_mode(model: ScriptedModel, id: &str, mode: Option<&str>) -> Self {
+        Self::capped(model, id, mode, 60)
+    }
+
+    /// [`Self::in_mode`] with the turn's step limit set to `cap`.
+    fn capped(model: ScriptedModel, id: &str, mode: Option<&str>, cap: u32) -> Self {
         let dir = tempfile::tempdir().expect("temp workspace");
         std::fs::write(dir.path().join("notes.md"), "alpha-marker\n").expect("fixture");
         let requests = model.requests.clone();
@@ -40,7 +45,7 @@ impl Session {
         let mut builder = Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
-            .max_iterations(60);
+            .max_iterations(cap);
         for tool in io.tools() {
             builder = builder.tool(tool);
         }
@@ -258,9 +263,9 @@ async fn a_fresh_turn_does_not_repeat_its_question_in_the_tail() {
 /// the block stays small. The journal keeps the command whole.
 #[tokio::test]
 async fn a_failed_multi_line_command_is_one_short_line_in_the_tail() {
-    let mut command = String::from("echo first-line-marker && false\n");
+    let mut command = String::from("ls first-line-marker && false\n");
     while command.len() < 6_000 {
-        command.push_str("echo padding-marker that a model pasted into a script\n");
+        command.push_str("# padding-marker that a model pasted into a script\n");
     }
     // The last line decides the exit status: the command fails.
     command.push_str("false\n");
@@ -285,12 +290,12 @@ async fn a_failed_multi_line_command_is_one_short_line_in_the_tail() {
     assert_eq!(requests.len(), 4);
     let tail = tail_of(&requests[3]);
     assert_eq!(
-        tail.matches("echo first-line-marker && false…").count(),
+        tail.matches("ls first-line-marker && false…").count(),
         1,
         "the first line, once: {tail}"
     );
     assert!(
-        tail.contains("- Failed commands:\n  - echo first-line-marker && false…\n"),
+        tail.contains("- Failed commands:\n  - ls first-line-marker && false…\n"),
         "{tail}"
     );
     assert!(
@@ -664,4 +669,47 @@ async fn continue_with_an_image_does_not_require_a_call() {
     let opening = &requests[2];
     assert!(last_message(opening).starts_with("<unfinished_turn>"));
     assert_eq!(opening.tool_choice, ToolChoice::Auto, "an image is new");
+}
+
+/// A turn that ended at the step limit with a report is not resumed with a
+/// forced call, and the model that answers the next message reads the report
+/// the user read: the turn's own messages are out of its view, so the note
+/// carries it.
+#[tokio::test]
+async fn the_turn_after_a_capped_turn_sees_its_report() {
+    for words in ["go on", "and what about the other file?"] {
+        let session = Session::capped(
+            ScriptedModel::new(vec![
+                call_turn("r1", "read", &read_args("notes.md")),
+                text_turn("Found: notes.md says alpha-marker. Left: the other files."),
+                text_turn("Going on from the report."),
+            ]),
+            "20261206-capped-report",
+            None,
+            1,
+        );
+        let first = session.turn(QUESTION, false).await.expect("it settles");
+        let ending = first
+            .incomplete()
+            .expect("the cap ends the turn incomplete");
+        assert_eq!(ending.reason, IncompleteReason::IterationCap);
+
+        let second = session.turn(words, false).await.expect("it settles");
+        assert_eq!(second.output(), "Going on from the report.", "{words}");
+
+        let requests = session.requests();
+        let opening = requests.last().expect("a request");
+        assert_eq!(
+            opening.tool_choice,
+            ToolChoice::Auto,
+            "{words}: a call is not forced after a report"
+        );
+        let message = last_message(opening);
+        assert!(
+            message.contains("Found: notes.md says alpha-marker. Left: the other files."),
+            "{words}: {message}"
+        );
+        assert!(!message.contains("make the tool call now"), "{message}");
+        assert!(!message.contains("<turn_incomplete"), "{message}");
+    }
 }

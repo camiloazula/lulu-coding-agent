@@ -104,7 +104,11 @@ indentation and line breaks of a pretty envelope are tokens with nothing in
 them. A result over the spill threshold is written to its spill file
 (`capabilities_core::spill_body`) so that `read` can page it by line, and the
 model's view is that file's head and tail. The threshold is measured on the
-compact body.
+compact body. That excerpt is part of the result, so it says so: its `code`
+reads `truncated` where the tool said `ok`, with a `next` that names the spill
+file, and a `data` flag `"truncated": false` reads `true` (the lifted texts are
+the tool's own words and are left as they are). The spill file keeps the
+envelope as the tool made it, whole.
 
 The spill file is the envelope pretty-printed, one key a line, with each text
 value of several lines moved under it as the lines themselves, below a line
@@ -323,6 +327,17 @@ Tools that can cap their payload, and what they return when they do:
 | `ast_search` | hit limit reached | `truncated` |
 | `repo_map` | a pattern reached `limit_per_pattern`; a map too large to list even by directory, cut at a row | `truncated` |
 | `write`, `edit` | nothing the model reads: the before/after copies for the frontend's diff may be cut at `MAX_CAPTURE_CHARS` (`truncated` in `data`, display-only), and the write itself is complete | `ok` |
+
+What a `read` shows is told by `data.excerpt_ranges`, the line ranges the
+excerpt holds, whole lines only: `[[1, 100], [214, 263]]` for the head and tail
+of a 263-line file, with the lines between them not shown. `data.excerpt_range`
+stays as the first line to the last shown, and so spans the gap when there are
+two ranges; read `excerpt_ranges` for what was seen. A line cut by the
+clamp's `…[N chars omitted` marker is not whole and is left out of its range,
+so a file of one very long line has no range (`[]`), as does a directory
+listing. The journal keeps the ranges (`HistoryEvent.coverage`), the task
+state names them (`Cargo.toml (lines 1-100, 214-263 of 263)`), and grounding
+holds a claim of having read the whole to them (R13).
 | `use_skill` | skill body cut at load (`MAX_SKILL_BODY_BYTES`); support file over 64 KiB | `truncated` |
 | `history_lookup` | more journal matches than it lists | `truncated` |
 | `mcp_list_tools` | no `server` named, more than one answered, and their lines together over three quarters of the window's offload budget (3,000 characters at the largest): counts only | `truncated` |
@@ -704,6 +719,43 @@ value is not checked against that schema, so a backend answer of any shape
 reaches the model unchanged. The golden snapshot for those tools records the
 io backend's envelope (the `ToolResponse` of the io types), not `RawEnvelope`'s
 schema.
+
+## What a `bash` result says the exit code does not
+
+The shell is `/bin/bash` when it exists (else `$SHELL`, else `/bin/sh`), so the
+`${PIPESTATUS[0]}` and `[[ ]]` a model writes work and an unmatched `*.rs` is
+passed on to the program, not refused as zsh does. On macOS that is bash 3.2
+(no `mapfile`, no `declare -A`), which the tool's `command` description says.
+The shell is started with `-c`, not as a login or interactive shell, so the
+user's `~/.zshenv`, `~/.zshrc` and profile files are not read. The user's own
+`!cmd` is not this shell: the frontends run it with `sh -c` in the session's
+folder (`agent::shell::run`). `exit` is the last command's
+status, and a shell line hides three things the result therefore says in
+`data.notes` (one sentence each, absent when there is nothing to say):
+
+- **A hidden pipeline failure.** The io capability reads the exit code of
+  every stage of the line's last pipeline back (`PIPESTATUS` in bash, `pipestatus`
+  in zsh, none in a plain `sh`) from a line the wrapper script prints after
+  the command's output and strips again, so the printed output is unchanged.
+  When an earlier stage exited non-zero (141, `SIGPIPE`, is how `grep … | head`
+  ends and is not counted) `data.pipe_status` lists every stage's code, and
+  when the last stage still exited 0 the summary starts `exit=0 (pipe: stage 1
+  exited 2): …` and a note says `exit` is the last stage's. An exit of 0 whose
+  stderr says `command not found`, `no matches found` or `No such file or
+  directory` gets a note too: part of the line failed behind the status.
+- **A `head -N` that ended the output.** When the line's last stage is
+  `head -n N`, `head -nN`, `head -N` or `head --lines=N` and stdout has exactly
+  `N` lines, the note says the output stopped there, that counts from it are
+  floors, and to use `text_search` for complete results.
+- **Build output in a search.** When a `find`, `fd`, `rg` or recursive `grep`
+  lists a path under a folder called `target` and that folder is ignored (a
+  `.gitignore` line for it, or the `CACHEDIR.TAG` cargo writes), the note says
+  the result includes build output, which `text_search` skips. A line that
+  names `target` itself (`-not -path '*/target/*'`, `--exclude-dir=target`)
+  is leaving it out or looking in it on purpose, and gets none.
+
+The notes are `capability-io`'s `tools/bash_notes.rs`; each is pinned there and
+in `tools/bash.rs`, and the sandboxed launch path in `tests/sandbox.rs`.
 
 ## A `bash` call that went through other checkouts
 

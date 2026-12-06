@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use capabilities_core::ToolProgress;
 
-use super::CWD_MARKER;
+use super::{CWD_MARKER, PIPE_MARKER};
 use crate::format::MAX_EXCERPT_CHARS;
 
 /// Bytes of output a command reports while it runs, both streams together:
@@ -114,7 +114,7 @@ impl Lines {
 
     fn end_line(&mut self, out: &mut String) {
         let line = String::from_utf8_lossy(&self.partial);
-        if line.starts_with(CWD_MARKER) {
+        if line.starts_with(CWD_MARKER) || line.starts_with(PIPE_MARKER) {
             self.partial.clear();
             return;
         }
@@ -210,7 +210,7 @@ mod tests {
 
     #[test]
     fn the_working_directory_line_and_the_blank_before_it_are_not_output() {
-        let wrapped = format!("done\n\n{CWD_MARKER}/work\n");
+        let wrapped = format!("done\n\n{CWD_MARKER}/work\n{PIPE_MARKER}0 0\n");
         assert_eq!(lines_of(&[wrapped.as_bytes()]), "done\n");
         // A blank between two lines of the command stays.
         assert_eq!(lines_of(&[b"a\n\nb\n"]), "a\n\nb\n");

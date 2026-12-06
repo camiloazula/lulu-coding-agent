@@ -214,7 +214,6 @@ fn clamp(text: &str) -> String {
 
 /// What a ledger line shows of a call's raw arguments: [`canonical_args`]'s
 /// digest.
-#[cfg(test)]
 pub(super) fn normalize_arg_digest(args: &str) -> String {
     canonical_args(args).1
 }

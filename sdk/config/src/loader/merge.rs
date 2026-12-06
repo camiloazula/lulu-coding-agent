@@ -4,8 +4,8 @@ use super::project_overrides::{
 };
 use super::project_providers::keep_project_providers;
 use crate::schema::{
-    AppSettings, CapabilityEntry, Config, LoggerSettings, ProjectKeyVariable, ProviderConfig,
-    TelemetrySettings,
+    AgentSettings, AppSettings, CapabilityEntry, Config, LoggerSettings, ProjectKeyVariable,
+    ProviderConfig, TelemetrySettings,
 };
 use model::ProviderName;
 use std::collections::{BTreeMap, HashMap};
@@ -52,6 +52,8 @@ pub(super) fn merge(base: Config, overlay: Config) -> Config {
         telemetry: TelemetrySettings::default(),
         // Which program a path opens in is the user's alone.
         app: AppSettings::default(),
+        // What a turn may cost is the user's alone.
+        agent: AgentSettings::default(),
         // The folders a session may write in are a permission: the user's alone.
         projects: Vec::new(),
         ..overlay
@@ -82,6 +84,7 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         telemetry,
         ui,
         app,
+        agent,
         capabilities_active,
         capabilities,
         capability_slots,
@@ -133,6 +136,9 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
     }
     if app.appearance.is_some() {
         base.app.appearance = app.appearance;
+    }
+    if agent.max_iterations.is_some() {
+        base.agent.max_iterations = agent.max_iterations;
     }
     if profile.is_some() {
         base.profile = profile;
