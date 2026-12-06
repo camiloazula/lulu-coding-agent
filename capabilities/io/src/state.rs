@@ -596,17 +596,23 @@ impl Inner {
 /// written after the command's own output, apart from it, and are never shown;
 /// the script still exits with the command's own status.
 pub(crate) fn wrap_script(command: &str, flavor: ShellFlavor) -> String {
+    // The stage list is copied as an array and printed one word at a time:
+    // `"${PIPESTATUS[*]}"` joins with the first character of `IFS`, which a
+    // command may have set to a newline or to nothing, and the trailer would
+    // then spill into the output or run its codes together.
     let stages = match flavor {
-        ShellFlavor::Bash => Some("${PIPESTATUS[*]}"),
-        ShellFlavor::Zsh => Some("${pipestatus[*]}"),
+        ShellFlavor::Bash => Some("${PIPESTATUS[@]}"),
+        ShellFlavor::Zsh => Some("${pipestatus[@]}"),
         ShellFlavor::Other => None,
     };
     // One simple command, so `$?` and the stage list are both read before
     // anything else can reset them.
     let (read, print) = match stages {
         Some(stages) => (
-            format!("__rc__=$? __ps__=\"{stages}\""),
-            format!("printf \"\\n{CWD_MARKER}%s\\n{PIPE_MARKER}%s\\n\" \"$(pwd)\" \"$__ps__\""),
+            format!("__rc__=$? __ps__=(\"{stages}\")"),
+            format!(
+                "printf \"\\n{CWD_MARKER}%s\\n{PIPE_MARKER}\" \"$(pwd)\"\nprintf '%s ' \"${{__ps__[@]}}\"\nprintf '\\n'"
+            ),
         ),
         None => (
             "__rc__=$?".to_string(),

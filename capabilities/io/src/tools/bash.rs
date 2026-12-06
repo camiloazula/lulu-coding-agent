@@ -544,6 +544,23 @@ mod tests {
         assert_eq!(data.output.trim(), "partial");
     }
 
+    /// A command that sets `IFS` does not change what the trailer prints: a
+    /// newline would put the stage codes into the output, and an empty one
+    /// would run them together (`20` for stages 2 and 0).
+    #[tokio::test]
+    async fn a_command_that_sets_ifs_leaves_the_trailer_alone() {
+        for setting in ["IFS=$'\\n'", "IFS=", "IFS=x"] {
+            let out = ran(&format!(
+                "{setting}\nsh -c 'echo partial; exit 2' | tail -n 5"
+            ))
+            .await;
+            let data = out.data.expect("ran");
+            assert_eq!(data.pipe_status, [2, 0], "{setting}: {data:?}");
+            assert_eq!(data.output.trim(), "partial", "{setting}: {data:?}");
+            assert_eq!(data.exit, 0, "{setting}");
+        }
+    }
+
     #[tokio::test]
     async fn sigpipe_and_clean_pipelines_get_no_note() {
         // `yes | head` ends `yes` with SIGPIPE (141): that is how it works.
