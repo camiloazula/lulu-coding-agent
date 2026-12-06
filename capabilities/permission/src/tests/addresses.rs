@@ -572,7 +572,7 @@ async fn an_edit_with_a_finding_and_nobody_to_ask_is_denied() {
     edited(&mut ctx, &risky);
     let result = gate(&ctx, "web_fetch", true, risky).await;
     assert!(
-        matches!(&result, ToolGate::Deny { reason, risks }
+        matches!(&result, ToolGate::Deny { reason, risks, .. }
             if reason.contains("edited arguments")
                 && reason.contains("nobody could be asked")
                 && !risks.is_empty()),

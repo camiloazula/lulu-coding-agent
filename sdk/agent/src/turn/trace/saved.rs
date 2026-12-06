@@ -105,7 +105,7 @@ struct CallRec {
     /// A call the run held back is written as a failure, the way a record
     /// without `held` reads it, with the kind beside it.
     status: ToolStatus,
-    /// Which guard of the run refused to run the call, when one did.
+    /// Which guard of lulu's refused to run the call, when one did.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

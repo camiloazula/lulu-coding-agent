@@ -233,6 +233,7 @@ impl Capability for PermissionCapability {
                 return ToolGate::Deny {
                     reason: reason.clone(),
                     risks,
+                    held: None,
                 };
             }
             None => {}
@@ -255,7 +256,13 @@ impl Capability for PermissionCapability {
             .unwrap_or_default();
         match stance {
             policy::Stance::Run => return ToolGate::Allow,
-            policy::Stance::Deny(reason) => return ToolGate::Deny { reason, risks },
+            policy::Stance::Deny(reason) => {
+                return ToolGate::Deny {
+                    reason,
+                    risks,
+                    held: None,
+                }
+            }
             policy::Stance::Ask | policy::Stance::Classify => {}
         }
         // A call the user allowed for this session runs without asking, and
@@ -312,7 +319,13 @@ impl PermissionCapability {
         let risks = judged.risks();
         match policy::stance(mode, Some(&judged)) {
             policy::Stance::Run => return ToolGate::Allow,
-            policy::Stance::Deny(reason) => return ToolGate::Deny { reason, risks },
+            policy::Stance::Deny(reason) => {
+                return ToolGate::Deny {
+                    reason,
+                    risks,
+                    held: None,
+                }
+            }
             policy::Stance::Ask | policy::Stance::Classify => {}
         }
         if session_rules::allows(ctx, tool_name, args, &risks) {
@@ -332,7 +345,11 @@ impl PermissionCapability {
                         .collect::<Vec<_>>()
                         .join("; ")
                 );
-                ToolGate::Deny { reason, risks }
+                ToolGate::Deny {
+                    reason,
+                    risks,
+                    held: None,
+                }
             }
             gate => gate,
         }
@@ -369,6 +386,7 @@ async fn ask_user(
         ApprovalDecision::Deny(reason) => ToolGate::Deny {
             reason,
             risks: risks.to_vec(),
+            held: None,
         },
         ApprovalDecision::Defer => ToolGate::Defer(risks.to_vec()),
     }
@@ -1189,7 +1207,7 @@ mod tests {
     #[tokio::test]
     async fn a_refusal_carries_the_findings_whoever_said_no() {
         let delete_of_home = |gate: ToolGate, who: &str| -> String {
-            let ToolGate::Deny { reason, risks } = gate else {
+            let ToolGate::Deny { reason, risks, .. } = gate else {
                 panic!("{who}: a refusal with its findings, got {gate:?}");
             };
             assert_eq!(risks.len(), 1, "{who}: {risks:?}");
@@ -1228,7 +1246,7 @@ mod tests {
         let (ctx, _workspace) = guarded(provider, Mode::Manual);
         let gate = gate_bash(&ctx, "mkdir build").await;
         assert!(
-            matches!(&gate, ToolGate::Deny { reason, risks }
+            matches!(&gate, ToolGate::Deny { reason, risks, .. }
                 if reason == "not now" && risks.is_empty()),
             "{gate:?}"
         );
@@ -1346,7 +1364,7 @@ mod tests {
         let (provider, asked) = Recording::new(ApprovalDecision::Deny("asked".into()));
         let (ctx, _workspace) = guarded(provider, Mode::Bypass);
 
-        let ToolGate::Deny { reason, risks } = gate_bash(&ctx, "rm -rf ~").await else {
+        let ToolGate::Deny { reason, risks, .. } = gate_bash(&ctx, "rm -rf ~").await else {
             panic!("Bypass runs rm -rf ~");
         };
         assert_eq!(risks.len(), 1, "{risks:?}");

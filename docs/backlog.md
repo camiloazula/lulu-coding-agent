@@ -1383,24 +1383,22 @@ something seen in the traces and left.
   12 px or more at the default size, and the boxes still hold a control
   (`space::control`).
 
-## Left by a guard refusal shown as held (session errors plan, fix 5)
+## Left by the gate refusals shown as held
 
-*From:* the change that shows a call the run itself refused as `held by lulu`
-instead of a red failure ([weak-model guards](design/weak-model-guards.md),
-"A call lulu held is shown as held").
+*From:* the change that holds the weak-model gates' refusals with a kind
+([weak-model guards](design/weak-model-guards.md), "A call lulu held is shown
+as held").
 
-- **The weak-model gates' refusals still end as red `denied:` failures with
-  the model's text.** Grounding's read-before-edit, its rule against editing a
-  test file while the check it fixes fails (R4), and its package check, and the
-  guide guard of workspace-context, refuse through `ToolGate::Deny`, which
-  carries only text, so the run cannot tell them from a permission denial and
-  the frontends paint them as failures. *Where:*
-  `capabilities/grounding/src/lib.rs` (about lines 195, 213 and 321) and
-  `capabilities/workspace-context/src/guard.rs` (about line 82). *Why left:*
-  `Held` lives in `agent`, which the capabilities cannot depend on, and
-  `ToolGate::Deny` has no kind. *Done when:* `Held` moves to
-  `capabilities-core`, `ToolGate::Deny` gains a kind (or a `ToolGate::hold`
-  is added) that these four guards use, and it is carried through
-  `GateOutcome::Denied` and `finalize_tool_result` to `ToolEnd`, with a
-  `Held` kind and a notice line for each. The shell rules stay denials: the
-  user's policy refused them, no guard of lulu's.
+- **Your own `!pip install` of a name the registry lacks is a red denial in
+  words written for the model.** A frontend's shell run is gated as `bash`,
+  so grounding's package check judges your command too, and `run_shell` turns
+  the refusal into `ShellError::Denied(reason)`, dropping its `held` kind; the
+  app (`review::shell_ended`, the one frontend that runs `!cmd` through the
+  gate) then shows the model's text ("take it out of the command, then run the
+  command again") as a failure. *Where:* `sdk/agent/src/bundle.rs`
+  (`run_shell`), `clients/app/src/review.rs`. *Why left:* it predates the
+  change and needs a choice: skip the package check for a command you typed
+  (the guard is for a model's made-up names), or carry the kind through
+  `ShellError` to the app. *Done when:* one of the two is decided and built,
+  with a test that `!pip install numpyy` no longer reads as a failure in the
+  model's words.

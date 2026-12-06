@@ -65,8 +65,10 @@ pub(crate) enum GateOutcome {
     Allowed,
     /// A gate refused the call: the reason the model reads, and what a guard
     /// found in the call where the refusal came with findings
-    /// ([`ToolGate::Deny`]'s `risks`); empty for every other refusal.
-    Denied(String, Vec<model::RiskFinding>),
+    /// ([`ToolGate::Deny`]'s `risks`); empty for every other refusal. Last,
+    /// the guard of lulu's own that refused, when one did ([`ToolGate::hold`]):
+    /// the call ends held, not failed.
+    Denied(String, Vec<model::RiskFinding>, Option<crate::Held>),
     /// The call's arguments do not decode into the tool's argument type, so
     /// the call cannot run: the decode error, which the model reads as the
     /// tool's own result. No approval question was asked about it. It is not
@@ -263,6 +265,7 @@ impl CapabilitySet {
                      the call was not run"
                         .to_string(),
                     Vec::new(),
+                    None,
                 );
             }
             // The caller decided this call on the arguments it was shown (a
@@ -278,6 +281,7 @@ impl CapabilitySet {
                      Approve it with the arguments to run instead"
                         .to_string(),
                     Vec::new(),
+                    None,
                 );
             }
             rewritten(args.clone()).await;
@@ -323,6 +327,7 @@ impl CapabilitySet {
             GateOutcome::Denied(
                 "no approval gate authorized this writable tool (fail-safe deny)".to_string(),
                 Vec::new(),
+                None,
             )
         }
     }
@@ -754,7 +759,11 @@ fn gate_failed(cap_name: &str, hook: &str) -> ToolGate {
 /// returned outcome); `Allow` marks the call authorized; `Proceed` abstains.
 fn apply_verdict(gate: ToolGate, authorized: &mut bool) -> Option<GateOutcome> {
     match gate {
-        ToolGate::Deny { reason, risks } => Some(GateOutcome::Denied(reason, risks)),
+        ToolGate::Deny {
+            reason,
+            risks,
+            held,
+        } => Some(GateOutcome::Denied(reason, risks, held)),
         ToolGate::Defer(risks) => Some(GateOutcome::Deferred(risks)),
         ToolGate::Allow => {
             *authorized = true;

@@ -304,7 +304,7 @@ impl AgentBundle {
         {
             crate::runtime::GateOutcome::Allowed => {}
             // Never `Undecodable`: this gate is given no argument check.
-            crate::runtime::GateOutcome::Denied(reason, _)
+            crate::runtime::GateOutcome::Denied(reason, ..)
             | crate::runtime::GateOutcome::Undecodable(reason) => {
                 return Err(RevertError::Denied(reason))
             }
@@ -355,7 +355,7 @@ impl AgentBundle {
             .await
         {
             crate::runtime::GateOutcome::Allowed => {}
-            crate::runtime::GateOutcome::Denied(reason, _)
+            crate::runtime::GateOutcome::Denied(reason, ..)
             | crate::runtime::GateOutcome::Undecodable(reason) => {
                 return Err(ShellError::Denied(reason))
             }

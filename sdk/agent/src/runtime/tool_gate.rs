@@ -82,6 +82,7 @@ where
                  (fail-safe deny)"
                     .to_string(),
                 Vec::new(),
+                None,
             ),
         };
         tracing::Span::current().record(
@@ -93,7 +94,7 @@ where
                 GateOutcome::Deferred(_) => "defer",
             },
         );
-        if let GateOutcome::Denied(_, risks) = &outcome {
+        if let GateOutcome::Denied(_, risks, _) = &outcome {
             let whole = providers::trace_payloads_enabled();
             if let Some((rules, findings)) = span_findings(risks, whole) {
                 let span = tracing::Span::current();

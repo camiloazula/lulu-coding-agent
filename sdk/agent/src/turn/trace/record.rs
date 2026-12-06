@@ -153,7 +153,7 @@ pub(super) struct CallLog<T = Instant> {
     pub(super) size: String,
     /// What the model sent, when a hook rewrote it before it ran.
     pub(super) rewrite: Option<Rewrite>,
-    /// The guard of the run that refused to run it, when one did. Its
+    /// The guard of lulu's that refused to run it, when one did. Its
     /// `status` is then `Failed` (what a record without this field reads
     /// as), and the node says [`NodeStatus::Held`].
     #[serde(

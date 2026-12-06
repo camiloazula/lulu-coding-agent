@@ -559,7 +559,7 @@ async fn a_denied_write_with_a_key_is_denied() {
     let (ctx, _workspace, _) = context(provider, Mode::Auto);
     let gate = call(&ctx, WRITE, write("src/keys.rs", &aws_key())).await;
     // The refusal carries the finding, and the finding never holds the key.
-    let ToolGate::Deny { reason, risks } = gate else {
+    let ToolGate::Deny { reason, risks, .. } = gate else {
         panic!("a denied write with a key is a refusal with its finding: {gate:?}");
     };
     assert_eq!(reason, "no keys in source");

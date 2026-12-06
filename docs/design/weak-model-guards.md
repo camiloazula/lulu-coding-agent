@@ -162,13 +162,17 @@ ends the wait, and what it returned decides whether gathering is stopped again.
 The run's own guards answer a call without running it, in words written for the
 model. A person must not read that as the tool failing, or as their own denial.
 The run marks the end of such a call with a typed `Held`
-(`agent::Held`, on `RunEvent::ToolEnd` and `AgentEvent::ToolEnd`), never read
+(`capabilities_core::Held`, re-exported as `agent::Held`, on
+`RunEvent::ToolEnd` and `AgentEvent::ToolEnd`), never read
 from the text, and the one `agent::turn` reducer shows it as its own outcome,
 `ToolStatus::Held` and `NodeStatus::Held`, next to `Denied`. The model's text
 does not change: tests pin it beside the marker.
 
-Four kinds are held, and each has one line for the person
-(`Held::notice`), what lulu did and why:
+Eight kinds are held, and each has one line for the person
+(`Held::notice`), what lulu did and why. The first four are the run loop's own
+guards; the last four are capability gates that refuse with `ToolGate::hold`,
+a `ToolGate::Deny` that names its kind, which the run carries through
+`GateOutcome::Denied` to the call's `ToolEnd`:
 
 | Kind | Guard | The line |
 | --- | --- | --- |
@@ -176,14 +180,19 @@ Four kinds are held, and each has one line for the person
 | `GatheringStopped` | the stop after a run of calls with nothing new | `lulu held this call: the last reads and searches found nothing new, so lulu turned them off for now` |
 | `Repeated` | the repeat guard | `lulu held this call: the model already made it, and lulu saw no change since` |
 | `EditRetry` | an edit after failed edits, with no read since | `lulu held this call: the last two edits of this file failed and the model has not read it since` |
+| `ReadFirst` | grounding's read-before-edit | `lulu held this change: the model had not read this file in this turn` |
+| `TestWhileFailing` | grounding's rule against editing a test while a build or test check fails | `lulu held this change: it edits a test file while a failing check has not passed since` |
+| `UnknownPackage` | grounding's package check | `lulu held this command: it installs a package its registry does not have` |
+| `GuideFirst` | workspace-context's guide guard | `lulu held this change: the model had not read the project guide yet` |
 
 Not held: a call whose arguments cannot be read or decoded (the model's own
-failure), a tool that ran and failed, a gate's `denied:` result and the
-permission denial (the user's), and the redundant-result guard, because the call
-ran and its genuine result is what the person sees; only the copy the model
-reads is replaced. A refusal of the weak-model gates (read before edit, the
-package check, the shell rules) comes as a gate outcome with no typed kind, so
-it is still shown as a failure.
+failure), a tool that ran and failed, a gate's plain `denied:` result (the
+permission gate's, the shell rules among them, since the user's policy refused
+those, and a plugin's), and the redundant-result guard, because the call ran
+and its genuine result is what the person sees; only the copy the model reads
+is replaced. A held gate refusal is still a refusal to the run: the model reads
+the same `denied:` text, and the guards that follow a denied call treat it as
+one.
 
 The step says `held by lulu` in the frontends' own meta slot, with a neutral
 glyph, not the failure's. ACP has no such status: the call ends `completed`,

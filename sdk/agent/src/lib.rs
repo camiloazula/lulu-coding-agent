@@ -116,7 +116,7 @@ mod denial;
 pub mod effort;
 pub mod field;
 pub mod file_picker;
-pub mod held;
+pub use capabilities_core::held;
 pub mod ladder;
 pub mod mcp_config;
 pub mod model_facts;

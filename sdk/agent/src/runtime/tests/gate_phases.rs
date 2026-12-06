@@ -439,6 +439,7 @@ async fn a_refused_calls_findings_are_journalled() {
                     )),
                     instead: Some("download it and read it first".to_string()),
                 }],
+                held: None,
             }
         }
     }

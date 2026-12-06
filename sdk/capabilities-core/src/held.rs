@@ -1,20 +1,23 @@
 //! A call lulu held back: the run's own guards refused to run it, so it is no
 //! failure of the tool and no denial of yours.
 //!
-//! The run marks the end of such a call with a [`Held`]
-//! ([`crate::RunEvent::ToolEnd`], [`crate::AgentEvent::ToolEnd`]), a typed
-//! marker the reducer reads (`crate::turn`); nothing ever looks for it in the
-//! text. The model's own result is the guard's text, written for the model
+//! The run marks the end of such a call with a [`Held`] (`agent::RunEvent::ToolEnd`,
+//! `agent::AgentEvent::ToolEnd`), a typed marker the reducer reads
+//! (`agent::turn`); nothing ever looks for it in the text. The model's own
+//! result is the guard's text, written for the model
 //! (`docs/design/weak-model-guards.md`); a person reads [`Held::notice`]
 //! instead, which says what lulu did and why in words that need no knowledge
 //! of the guard.
 //!
-//! Only a call the run itself refuses before it runs is held. A permission
-//! gate's denial is a [`crate::turn::Unfinished::Denied`] or a `denied:`
-//! failure, a call whose arguments cannot be read or decoded is a failure of
-//! the model's, and a tool that ran and failed stays one. The
-//! redundant-result guard holds nothing either: the call ran and its genuine
-//! result is what a person sees, only the copy the model reads is replaced.
+//! Two places hold a call: the run loop's own guards, before the gates, and a
+//! capability's gate that refuses with [`crate::ToolGate::hold`] (grounding's
+//! read-before-edit, its test-file rule and its package check, and the guide
+//! guard). Only a refusal of lulu's own is held. A permission gate's denial
+//! (the user's policy or answer, the shell rules among them) stays a denial,
+//! a call whose arguments cannot be read or decoded is a failure of the
+//! model's, and a tool that ran and failed stays one. The redundant-result
+//! guard holds nothing either: the call ran and its genuine result is what a
+//! person sees, only the copy the model reads is replaced.
 
 /// Which guard held a call back.
 #[derive(
@@ -33,15 +36,31 @@ pub enum Held {
     Repeated,
     /// An edit of a file whose last edits failed, with no read of it since.
     EditRetry,
+    /// A change of a file the model has not read this turn (grounding's
+    /// read-before-edit).
+    ReadFirst,
+    /// A change of a test file while a check it covers still fails
+    /// (grounding's test-file rule).
+    TestWhileFailing,
+    /// An install of a package its registry does not have (grounding's
+    /// package check).
+    UnknownPackage,
+    /// A first change before the project guide was read (workspace-context's
+    /// guide guard).
+    GuideFirst,
 }
 
 impl Held {
     /// Every kind.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 8] = [
         Self::NoProgress,
         Self::GatheringStopped,
         Self::Repeated,
         Self::EditRetry,
+        Self::ReadFirst,
+        Self::TestWhileFailing,
+        Self::UnknownPackage,
+        Self::GuideFirst,
     ];
 
     /// What a person reads under the step: what lulu did and why, in one
@@ -61,12 +80,25 @@ impl Held {
                 "lulu held this call: the last two edits of this file failed and the model has \
                  not read it since"
             }
+            Self::ReadFirst => {
+                "lulu held this change: the model had not read this file in this turn"
+            }
+            Self::TestWhileFailing => {
+                "lulu held this change: it edits a test file while a failing check has not \
+                 passed since"
+            }
+            Self::UnknownPackage => {
+                "lulu held this command: it installs a package its registry does not have"
+            }
+            Self::GuideFirst => {
+                "lulu held this change: the model had not read the project guide yet"
+            }
         }
     }
 }
 
 /// Reads a recorded [`Held`] leniently, for `deserialize_with`: a kind this
-/// build does not know (a later build's fifth) reads as none, so the call
+/// build does not know (a later build's ninth) reads as none, so the call
 /// stays the failure it was recorded as and its turn's other steps still
 /// load, rather than the whole turn failing to read.
 ///
@@ -94,7 +126,7 @@ mod tests {
         }
         let read = |text: &str| serde_json::from_str::<Rec>(text).unwrap().held;
         assert_eq!(read(r#"{"held":"repeated"}"#), Some(Held::Repeated));
-        assert_eq!(read(r#"{"held":"a_fifth_kind"}"#), None);
+        assert_eq!(read(r#"{"held":"a_ninth_kind"}"#), None);
         assert_eq!(read(r#"{"held":null}"#), None);
         assert_eq!(read("{}"), None);
     }

@@ -270,7 +270,7 @@ pub struct ToolFacts {
     pub waited_ms: u64,
     /// What the model sent, when a hook rewrote it before it ran.
     pub rewrite: Option<Rewrite>,
-    /// Which guard of the run refused to run it, when one did (its status is
+    /// Which guard of lulu's refused to run it, when one did (its status is
     /// then [`NodeStatus::Held`]).
     pub held: Option<crate::Held>,
     /// You ran it, not the model: your own `!cmd`, or the window's own run
