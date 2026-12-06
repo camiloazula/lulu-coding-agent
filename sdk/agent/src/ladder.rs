@@ -29,8 +29,9 @@
 
 use crate::turn::Redo;
 
-/// What a message that only resumes an unfinished turn says: any message
-/// resumes it, this one says only that.
+/// What a message that only resumes an unfinished turn says. Any message
+/// resumes it, but only a message that continues the old one (this word,
+/// among a few) requires a tool call on the first request.
 pub const RESUME_MESSAGE: &str = "continue";
 
 /// What is on screen that `esc` could answer.

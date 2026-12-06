@@ -111,9 +111,19 @@ the budget refuses, an MCP tool), or the structured-output finish tool.
   cut off.
 
 Any next message resumes an unfinished turn (incomplete, errored, cancelled):
-the model sees a journal note and the question instead of it, and must call a
-tool (`conversation/recovery.rs`). A second stall gives up. `/retry` starts
-over.
+the model sees a journal note and the question instead of it
+(`conversation/recovery.rs`). The first request requires a tool call only when
+the message continues the old turn: empty, or just "continue", "go on", "keep
+going", "carry on", "retry", "try again", "resume" or "proceed" (case and
+trailing punctuation aside), and no image. Any other message, however short,
+is a new question: it gets the note and a free choice of tool, since forcing a
+call for a different question is the wrong start. The note's call-order
+sentence follows that choice: for a continuing message it says `Do not
+announce your next step: make the tool call now, then answer.`; for any other
+it says `The user's message below is new: answer it, and make a tool call only
+if it needs one.`, so the note does not push the model back into the old
+question or into a call the user denied. A second stall gives up whichever
+the message was. `/retry` starts over.
 
 ## The project guide
 

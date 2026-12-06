@@ -219,7 +219,7 @@ fn the_capabilities_tab_groups_capabilities_under_their_own_names() {
         row(
             false,
             "workspace context",
-            "Date, folder, branch and guides in each request",
+            "Date, session, folder, branch, guides per request",
             "on",
         ),
         row(

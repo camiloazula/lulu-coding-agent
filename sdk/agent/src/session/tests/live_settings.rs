@@ -870,7 +870,8 @@ async fn an_allow_for_the_session_covers_the_same_program_in_that_session_only()
 /// `Deny, and tell Lulu why` (a deny, then a stop, as the TUI sends them)
 /// stops the turn like `esc`, and the deny covers that one call: the user's
 /// next message is a normal unfinished-turn resume (the journal note, the
-/// question, a required tool call), and the same call asks again.
+/// question, and a free choice of tool: the reason is a new message, not a
+/// "continue"), and the same call asks again.
 #[tokio::test]
 async fn a_denied_and_stopped_turn_resumes_as_unfinished_and_asks_again() {
     let workspace = WorkspaceGuard::new("deny-why");
@@ -921,8 +922,8 @@ async fn a_denied_and_stopped_turn_resumes_as_unfinished_and_asks_again() {
         .unwrap_or_default();
     assert!(asked.contains("the user cancelled it"), "{asked}");
     assert!(
-        asked.contains("make the tool call now"),
-        "a normal resume: {asked}"
+        asked.contains("answer it, and make a tool call only if it needs one"),
+        "a normal resume, told to answer the reason: {asked}"
     );
     assert!(
         asked.contains("clean up the build"),
@@ -934,8 +935,8 @@ async fn a_denied_and_stopped_turn_resumes_as_unfinished_and_asks_again() {
     );
     assert_eq!(
         resumed.tool_choice,
-        model::ToolChoice::Required,
-        "a resume owes a call"
+        model::ToolChoice::Auto,
+        "the reason is not a \"continue\": the model chooses its first move"
     );
     stop(task).await;
 }
