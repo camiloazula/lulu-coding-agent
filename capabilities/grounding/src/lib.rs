@@ -93,8 +93,10 @@
 //!   turn with no call of its own), so it runs whether or not the turn
 //!   worked. A sentence that denies, hedges (`only`, `not`, `if`), asks, or
 //!   names the lines it saw is no claim. "All the security-relevant files"
-//!   is the claim of every file, and "in depth" or "thoroughly" claim the
-//!   whole of a file as "in full" does. The feedback gives the lines each
+//!   is the claim of every file when a verb of reading comes before it, and
+//!   "in depth" claims the whole of a file as "in full" does when it sits
+//!   next to that verb ("I applied the fix to all the affected files",
+//!   "defense in depth" and "thoroughly tested" claim nothing). The feedback gives the lines each
 //!   file's reads returned and the lines they did not. An answer that keeps
 //!   the claim once it is accepted gets a note under it
 //!   ([`Capability::finish_note`]) listing the files read only in part.

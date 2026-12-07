@@ -48,9 +48,6 @@ const WHOLE_PHRASES: &[&str] = &[
     "read the entire",
     "read the whole",
     "cover to cover",
-    "in depth",
-    "in-depth",
-    "thoroughly",
 ];
 
 /// Phrases that say every file was looked at, with a verb of reading.
@@ -147,6 +144,38 @@ const QUANTIFIED_NOUNS: &[&str] = &[
 /// files" is four words.
 const QUANTIFIER_REACH: usize = 4;
 
+/// How far before a quantifier its reading verb may be: "I read all the
+/// files", "I looked at all of the important files".
+const VERB_REACH: usize = 6;
+
+/// Words that make what is said about the files a thing done to them, not a
+/// reading: "I applied the fix to all the affected files". Between the verb of
+/// reading and the quantifier they end the claim, and next to the files they
+/// narrow it to files this check does not know.
+const NOT_READING: &[&str] = &[
+    "fixed", "fixes", "fix", "applied", "updated", "changed", "modified", "edited", "renamed",
+    "added", "removed", "deleted", "wrote", "written", "created", "ran", "run", "tested",
+    "affected", "new", "failing", "broken",
+];
+
+/// Words that end the reach of "thoroughly" or "in depth" over a reading verb:
+/// it is said of something else ("the change is thoroughly tested", "a defense
+/// in depth approach").
+const DEPTH_BREAKS: &[&str] = &[
+    "is", "are", "was", "were", "be", "been", "which", "that", "follows", "uses", "approach",
+    "defense", "defence",
+];
+
+/// What "thoroughly" says of a thing that is not a reading.
+const DEPTH_OF_OTHERS: &[&str] = &[
+    "tested",
+    "covered",
+    "documented",
+    "validated",
+    "checked",
+    "verified",
+];
+
 /// Words after "all the test files" that say what is true of the files and
 /// not what was read of them ("all the test files pass").
 const NOT_ABOUT_READING: &[&str] = &[
@@ -237,7 +266,8 @@ fn claim<'a>(answer: &str, spans: &'a [ReadSpan]) -> Option<Claim<'a>> {
         if !reads {
             continue;
         }
-        let whole = WHOLE_PHRASES.iter().any(|phrase| lower.contains(phrase));
+        let whole = WHOLE_PHRASES.iter().any(|phrase| lower.contains(phrase))
+            || claims_depth(&sentence_words);
         let every = EVERY_FILE_PHRASES
             .iter()
             .find_map(|phrase| lower.find(phrase).map(|at| &lower[at + phrase.len()..]))
@@ -279,13 +309,41 @@ fn claim<'a>(answer: &str, spans: &'a [ReadSpan]) -> Option<Claim<'a>> {
     None
 }
 
-/// Whether the words say `all`, `every` or `each` of some files with words in
-/// between ("all the security-relevant files"), and nothing narrows it to
-/// files this check does not know ("all the test files pass", "every file
-/// changed").
+/// Whether the word at `at` is a verb of reading. "Went" and "walked" are one
+/// only in "went through": "the refactor went smoothly" reads nothing.
+fn is_reading(sentence_words: &[String], at: usize) -> bool {
+    let word = sentence_words[at].as_str();
+    if !READ_VERBS.contains(&word) {
+        return false;
+    }
+    !matches!(word, "went" | "walked")
+        || sentence_words
+            .get(at + 1)
+            .is_some_and(|next| next == "through")
+}
+
+/// Whether the words say that `all`, `every` or `each` of some files was
+/// read, with words in between ("I read all the security-relevant files"). The
+/// verb of reading comes first, within [`VERB_REACH`] words, with nothing
+/// said of doing something else to the files in between; the noun is within
+/// [`QUANTIFIER_REACH`] words; and nothing narrows it to files this check
+/// does not know, before the noun or after it ("all the affected files", "all
+/// the test files pass").
 fn quantifies_files(sentence_words: &[String]) -> bool {
     sentence_words.iter().enumerate().any(|(at, word)| {
         if !QUANTIFIERS.contains(&word.as_str()) {
+            return false;
+        }
+        let Some(verb) = (at.saturating_sub(VERB_REACH)..at)
+            .rev()
+            .find(|&before| is_reading(sentence_words, before))
+        else {
+            return false;
+        };
+        if sentence_words[verb + 1..at]
+            .iter()
+            .any(|word| NOT_READING.contains(&word.as_str()))
+        {
             return false;
         }
         let after = &sentence_words[at + 1..];
@@ -296,18 +354,60 @@ fn quantifies_files(sentence_words: &[String]) -> bool {
         else {
             return false;
         };
-        !after[noun + 1..].iter().take(3).any(|word| {
-            NARROWING.contains(&word.as_str()) || NOT_ABOUT_READING.contains(&word.as_str())
-        })
+        let narrowed = |word: &String| {
+            NARROWING.contains(&word.as_str())
+                || NOT_READING.contains(&word.as_str())
+                || NOT_ABOUT_READING.contains(&word.as_str())
+        };
+        !after[..noun].iter().any(narrowed) && !after[noun + 1..].iter().take(3).any(narrowed)
     })
 }
 
-/// Whether the words name lines of a file: `line` or `lines` and a number
-/// ("lines 270-340").
+/// Whether the words claim a thing was read in depth or thoroughly: the
+/// phrase sits next to a verb of reading, within nine words after it or three
+/// before it (an adverb of the verb), and is not said of something else ("a
+/// defense in depth approach", "the change is thoroughly tested").
+fn claims_depth(sentence_words: &[String]) -> bool {
+    (0..sentence_words.len()).any(|at| {
+        let width = match sentence_words[at].as_str() {
+            "thoroughly" => 1,
+            "in" if sentence_words
+                .get(at + 1)
+                .is_some_and(|next| next == "depth") =>
+            {
+                2
+            }
+            _ => return false,
+        };
+        if sentence_words
+            .get(at + width)
+            .is_some_and(|next| DEPTH_OF_OTHERS.contains(&next.as_str()))
+        {
+            return false;
+        }
+        let after_verb = (at.saturating_sub(9)..at)
+            .rev()
+            .find(|&before| is_reading(sentence_words, before));
+        if let Some(verb) = after_verb {
+            return !sentence_words[verb + 1..at]
+                .iter()
+                .any(|word| DEPTH_BREAKS.contains(&word.as_str()));
+        }
+        // "I thoroughly reviewed the files".
+        (at + width..sentence_words.len().min(at + width + 3))
+            .any(|ahead| is_reading(sentence_words, ahead))
+    })
+}
+
+/// Whether the words say which lines were read: a verb of reading, then `line`
+/// or `lines` and a number ("read lines 270-340", "looked at line 5 of
+/// a.rs"). A line cited for another reason ("the bug is at line 88") is no
+/// disclosure.
 fn names_lines(sentence_words: &[String]) -> bool {
-    sentence_words.windows(2).any(|pair| {
+    sentence_words.windows(2).enumerate().any(|(at, pair)| {
         matches!(pair[0].as_str(), "line" | "lines")
             && pair[1].starts_with(|c: char| c.is_ascii_digit())
+            && (at.saturating_sub(4)..at).any(|before| is_reading(sentence_words, before))
     })
 }
 
@@ -620,9 +720,18 @@ mod tests {
             "I read the output; all the files compile.",
             "I reviewed every file changed in the diff.",
             "I read all the files I edited.",
+            // What the reviewer found: a thing done to all the files, a
+            // word of the files or of the work, and not a reading of them.
+            "I applied the fix to all the affected files and reviewed the diff.",
+            "I fixed all three files and looked at the test output.",
+            "The refactor went smoothly across all five modules.",
+            "I reviewed the sandbox code, which follows a defense in depth approach.",
+            "I reviewed the code; it is a defense in depth design.",
+            "I read the relevant code and the change is thoroughly tested.",
+            "I read the diff and updated all the files it listed.",
             // It names its lines.
             "I read lines 270-340 of runner.rs and all the relevant files around them.",
-            "I read all the security-relevant files: policy.rs lines 1-291 in depth.",
+            "I read lines 1-291 of policy.rs in depth, and all the relevant files around it.",
         ] {
             assert_eq!(r13_feedback(answer, &reads), None, "{answer}");
             assert_eq!(r13_note(answer, &reads), None, "{answer}");
@@ -654,12 +763,24 @@ mod tests {
         }
     }
 
+    /// A line cited for another reason does not turn the claim off.
+    #[test]
+    fn a_line_cited_for_another_reason_is_no_disclosure() {
+        let reads = reads();
+        for answer in [
+            "I read every file in full and the bug is at line 88 of Cargo.toml.",
+            "I read all the files in depth; line 12 of Cargo.toml has the bug.",
+        ] {
+            assert!(r13_feedback(answer, &reads).is_some(), "{answer}");
+        }
+    }
+
     #[test]
     fn a_sentence_that_names_its_lines_is_a_disclosure() {
         let reads = reads();
         assert!(r13_feedback("I read Cargo.toml in full.", &reads).is_some());
         for answer in [
-            "I read Cargo.toml in full, lines 1-100 and 214-263.",
+            "I read lines 1-100 and 214-263 of Cargo.toml in full.",
             "I read line 5 of Cargo.toml in full.",
         ] {
             assert_eq!(r13_feedback(answer, &reads), None, "{answer}");
