@@ -65,7 +65,9 @@ async fn reading_the_guide_through_bash_does_not_unlock_a_write() {
     let (dir, ctx, cap) = workspace_with_a_guide();
     set_session_mode(&ctx, Mode::Bypass);
     let model = ScriptedModel::new(vec![
-        call_turn("b1", "bash", r#"{"command":"cat CLAUDE.md"}"#),
+        // A line that is only `cat CLAUDE.md` is run as a `read` of it; a
+        // pipe keeps it a shell line.
+        call_turn("b1", "bash", r#"{"command":"cat CLAUDE.md | head -n 50"}"#),
         call_turn("w1", "write", &write_args()),
         text_turn("could not write"),
     ]);

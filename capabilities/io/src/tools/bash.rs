@@ -74,6 +74,17 @@ pub(crate) async fn run_bash(
             }
         }
     }
+    // `find … -exec cat {} \;` prints every file the find reaches, which is a
+    // read the model cannot range or count. The model's call runs as the
+    // `find` alone and says so: it lists the paths, and `read` takes the one
+    // it needs. The user's own shell runs the line as written.
+    let (command, exec_cat_cut) = match matches!(mode, Mode::Model { .. })
+        .then(|| capabilities_core::shell_read::find_exec_cat(&command))
+        .flatten()
+    {
+        Some(listing) => (listing, true),
+        None => (command, false),
+    };
     // Where the line starts: the shell may end the command somewhere else.
     let started_in =
         capabilities_core::shell_cwd_now(ctx).or_else(|| inner.workspace.first().cloned());
@@ -105,6 +116,9 @@ pub(crate) async fn run_bash(
         &inner.workspace,
     );
     if let Some(data) = response.data.as_mut() {
+        if exec_cat_cut {
+            data.notes.push(EXEC_CAT_NOTE.to_string());
+        }
         match &left {
             Left::Nothing => {}
             Left::Job(job) => {
@@ -168,6 +182,10 @@ pub(crate) async fn run_bash(
     }
     response
 }
+
+/// What a `find … -exec cat` that ran as its listing says of itself.
+const EXEC_CAT_NOTE: &str = "`-exec cat` was not run: these are the matching paths. Read the one \
+                             you need with `read`.";
 
 /// The cautions a result carries beyond its exit code and output
 /// ([`bash_notes`]): a pipeline whose earlier stage failed behind a last stage
@@ -771,6 +789,53 @@ mod tests {
             data.notes
                 .iter()
                 .any(|n| n.contains("`target/`") && n.contains("`text_search` skips")),
+            "{:?}",
+            data.notes
+        );
+    }
+
+    #[tokio::test]
+    async fn find_exec_cat_lists_the_paths_and_says_so() {
+        let dir = tempfile::tempdir().expect("temp workspace");
+        std::fs::write(dir.path().join("guard.rs"), "SECRET-BODY\n").unwrap();
+        let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
+        let ctx = CapabilityContext::detached();
+        let out = run_bash(
+            &inner,
+            &ctx,
+            r"find . -name 'guard.rs' -exec cat {} \;".to_string(),
+            Mode::Model { background: false },
+        )
+        .await;
+        let data = out.data.expect("ran");
+        assert!(data.output.contains("guard.rs"), "{}", data.output);
+        assert!(!data.output.contains("SECRET-BODY"), "{}", data.output);
+        assert!(
+            data.notes
+                .iter()
+                .any(|n| n.contains("`-exec cat` was not run") && n.contains("`read`")),
+            "{:?}",
+            data.notes
+        );
+    }
+
+    #[tokio::test]
+    async fn the_users_shell_runs_find_exec_cat_as_written() {
+        let dir = tempfile::tempdir().expect("temp workspace");
+        std::fs::write(dir.path().join("guard.rs"), "SECRET-BODY\n").unwrap();
+        let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
+        let ctx = CapabilityContext::detached();
+        let out = run_bash(
+            &inner,
+            &ctx,
+            r"find . -name 'guard.rs' -exec cat {} \;".to_string(),
+            Mode::Shell { timeout_secs: 30 },
+        )
+        .await;
+        let data = out.data.expect("ran");
+        assert!(data.output.contains("SECRET-BODY"), "{}", data.output);
+        assert!(
+            !data.notes.iter().any(|n| n.contains("-exec cat")),
             "{:?}",
             data.notes
         );

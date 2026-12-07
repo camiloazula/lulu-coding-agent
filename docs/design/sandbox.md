@@ -225,6 +225,13 @@ program a plugin runs starts in the sandbox, through the same launcher as a
   cannot reach is run for real in `capabilities/io/tests/sandbox.rs` and
   `capabilities/plugins/tests/sandbox.rs`.
 
+A `bash` line that only reads one file inside the workspace (`cat f`, `sed -n
+'1,80p' f`) does not reach the shell: the run loop runs it as the `read` tool,
+which runs in the lulu process and outside the sandbox. That is why the
+rerouting is limited to a regular file (no link on the path) below a workspace
+root; any other path keeps running in the sandboxed shell
+([weak-model guards](weak-model-guards.md)).
+
 ## Credentials
 
 With `sandbox_secrets` on (the default), a command may not read the user's

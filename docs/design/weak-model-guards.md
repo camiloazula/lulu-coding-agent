@@ -647,6 +647,44 @@ What follows from the outcome:
   prints, asks only for the first program (`runs_inspection_program`): `cat f
   | tee g` still prints `f` to the model.
 
+- A `bash` line that only reads one file is run as the `read` of it
+  (`capabilities_core::shell_read::plain_read`, applied by `run_tool_calls`
+  before any guard or gate looks at the call, as `tool_alias` is). The set is
+  one simple command with no operator of any kind (no pipe, `&&`, `;`,
+  redirect, heredoc or `&`, so `cat f 2>/dev/null` is not in it), a program
+  that is exactly `cat`, `head`, `tail` or `sed`, and one literal file word
+  (no `-` or `~` first, no glob, brace or `$`):
+
+  | Line | `read` |
+  |---|---|
+  | `cat F` | the file |
+  | `head F`, `head -n N F`, `head -N F`, `head -nN F`, `head --lines=N F` | lines 1 to 10, or 1 to N |
+  | `tail -n +K F`, `tail -n+K F` | line K to the end |
+  | `sed -n 'Xp' F`, `sed -n 'X,Yp' F`, `sed -n 'X,$p' F` | X, X to Y, X to the end |
+
+  `tail -n N` (the last N) is not in it: that needs the file's line count. The
+  file must be a regular file (not a link, not a folder) below a workspace
+  root, with every link of its path followed, and no larger than `read` returns
+  whole (`MAX_UNRANGED_READ_BYTES`): for a bigger one `read` answers with a
+  shell line to run, and rerouting that line would send the model back and
+  forth. Any other line, a `background` call, and a run with no `read` tool
+  stay shell lines (and get the hint above). A rerouted call is gated, shown,
+  journaled and counted as a `read` of the file and its lines (the grounding
+  ledger has the span, and read-before-edit is satisfied), and its result
+  carries a `note`, joined with any other the guards add: ``served by `read`,
+  not run in the shell: this line only reads a file``. The model's own call stays in its history as `bash`. Without a
+  range `read` returns the first 100 and last 50 lines of a file over 250
+  lines, which is less than `cat` printed, with the lines still to ask for
+  named in its result.
+
+- `find … -exec cat {} \;` (or `+`) cannot be a `read`, since the files are
+  not known before the `find` runs. In the model's `bash` (not the user's own
+  shell) a line that is one `find` ending in `-exec cat {} \;` runs as the
+  `find` without it, with the note that `-exec cat` was not run and these are
+  the matching paths (`shell_read::find_exec_cat`, applied in io's `run_bash`).
+  A `find` with another writing form (`-delete`, a second `-exec`) or behind a
+  `cd` or any other operator runs as written.
+
 A `WritesFile` line run again and again is a change each time, and resets the
 guards each time, as it must: `echo x > f` repeated with a `cat f` between is
 not bounded by the repeat guard, which bounds only what changes nothing.

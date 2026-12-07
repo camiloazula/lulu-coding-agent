@@ -184,6 +184,27 @@ pub fn shell_line_words(command: &str) -> Vec<String> {
         .collect()
 }
 
+/// The words of `command` when it is one simple command and nothing else: no
+/// pipe, `&&`, `;`, `&`, redirect, heredoc, newline or parenthesis, and
+/// nothing the tokenizer does not model. `None` for any other
+/// line, an empty one included. Unlike [`ShellLine::commands`], a redirect
+/// is not dropped but refuses the line, so `cat f 2>/dev/null` is not `cat f`.
+#[must_use]
+pub fn sole_plain_command(command: &str) -> Option<Vec<String>> {
+    let (tokens, unmodelled) = tokenize(command);
+    if unmodelled {
+        return None;
+    }
+    let words: Vec<String> = tokens
+        .into_iter()
+        .map(|token| match token {
+            Token::Word(word) => Some(word),
+            Token::Op(_) => None,
+        })
+        .collect::<Option<_>>()?;
+    (!words.is_empty()).then_some(words)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {
     /// A word, quotes and escapes taken off.
@@ -689,7 +710,9 @@ fn skip_heredoc_body(chars: &[char], from: usize, heredoc: &Heredoc) -> usize {
 mod tests {
     use std::path::PathBuf;
 
-    use super::{shell_line_redirects_to_file, shell_line_words, ShellLine, ShellScope};
+    use super::{
+        shell_line_redirects_to_file, shell_line_words, sole_plain_command, ShellLine, ShellScope,
+    };
 
     /// [`super::shell_line_writes_file`] with no workspace known.
     fn shell_line_writes_file(line: &str) -> bool {
@@ -1016,6 +1039,37 @@ mod tests {
                 vec!["foo=1", "pwd"],
             ]
         );
+    }
+
+    #[test]
+    fn a_sole_plain_command_is_one_command_with_no_operator() {
+        let words = |line: &str| sole_plain_command(line);
+        assert_eq!(
+            words("sed -n '1,5p' \"a b.rs\""),
+            Some(vec![
+                "sed".into(),
+                "-n".into(),
+                "1,5p".into(),
+                "a b.rs".into()
+            ])
+        );
+        for line in [
+            "",
+            "   ",
+            "cat a 2>/dev/null",
+            "cat a > b",
+            "cat < a",
+            "cat a | head",
+            "cat a && cat b",
+            "cat a; ls",
+            "cat a &",
+            "cat a\ncat b",
+            "(cat a)",
+            "cat $(pwd)/a",
+            "cat `pwd`/a",
+        ] {
+            assert_eq!(words(line), None, "{line:?}");
+        }
     }
 
     #[test]

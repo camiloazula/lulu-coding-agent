@@ -5,8 +5,11 @@ use tracing::Instrument;
 
 use std::collections::HashMap;
 use std::ops::ControlFlow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use capabilities_core::guard_paths::tool_home;
+use capabilities_core::shell_read::{plain_read, MAX_UNRANGED_READ_BYTES};
+use capabilities_core::workspace_fs::{tool_path, workspace_root_for, ToolSpelling};
 use capabilities_core::{history, ShellScope, ToolIdentity};
 use model::{Decision, DeferredCall, Message, Part, Role, Usage};
 
@@ -63,17 +66,34 @@ fn unchanged_result(name: &str, identity: Option<ToolIdentity>) -> String {
 /// changed says of itself.
 const SAME_AFTER_CHANGE: &str = "same output as before your last change";
 
+/// What a plain file read sent to `bash` is told when `read` served it.
+const SERVED_BY_READ: &str = "served by `read`, not run in the shell: this line only reads a \
+     file. Next time call `read` with `path` (and `start_line`/`end_line`).";
+
 /// `result` with `note` added as a top-level `note`, the rest as it was: the
-/// code, the data and the error stay what the tool said. A result that is not
-/// an envelope gets the note on a line after it.
+/// code, the data and the error stay what the tool said. A note the result
+/// already has stays, and this one follows it after a `;`. A result that is
+/// not an envelope gets the note on a line after it.
 fn with_note(result: String, note: &str) -> String {
     match serde_json::from_str::<serde_json::Value>(&result) {
         Ok(serde_json::Value::Object(mut envelope)) => {
+            let note = match envelope.get("note").and_then(serde_json::Value::as_str) {
+                Some(said) => format!("{said}; {note}"),
+                None => note.to_string(),
+            };
             envelope.insert("note".to_string(), note.into());
             serde_json::Value::Object(envelope).to_string()
         }
         _ => format!("{result}\n({note})"),
     }
+}
+
+/// A `bash` call that only reads one file, as the `read` call that serves it.
+struct ShellRead<'a> {
+    /// The `read` tool's registered name.
+    tool: &'a str,
+    /// Its arguments.
+    args: serde_json::Value,
 }
 
 /// What the model reads when it reads the same file of a running job again:
@@ -265,8 +285,17 @@ where
                 }
             };
 
+            // A `bash` line that only reads one file is the `read` of it,
+            // before any guard or gate looks at the call: the gate judges a
+            // read of the path, the journal and the grounding ledger record
+            // the lines read, and the guards count a read. Like `cat` borrowed
+            // as a tool name, it is call normalisation: the model's own call
+            // stays in its history as it made it.
+            let shell_read = self.shell_read(deps, iteration_n, total_usage, run_id, name, &args);
+
             // The caller's edited arguments replace the model's, before any
-            // guard or gate looks at the call.
+            // guard or gate looks at the call. A call shown as a `read` is
+            // edited as one.
             let decision = decisions.get(id);
             let edited_args = match decision {
                 Some(Decision::ApproveWith { args: edited }) => {
@@ -275,7 +304,23 @@ where
                 }
                 _ => None,
             };
-            let args_str = edited_args.as_deref().unwrap_or(args_str);
+            let mut served_by_read = false;
+            let mut read_args_str = None;
+            let name = match shell_read {
+                Some(read) => {
+                    served_by_read = true;
+                    if edited_args.is_none() {
+                        read_args_str = Some(read.args.to_string());
+                        args = read.args;
+                    }
+                    read.tool
+                }
+                None => name,
+            };
+            let args_str = edited_args
+                .as_deref()
+                .or(read_args_str.as_deref())
+                .unwrap_or(args_str);
 
             // Behind a deferred call nothing runs and no gate is asked. A
             // caller's deny is final, so it is answered now, exactly as a
@@ -682,6 +727,15 @@ where
                 result
             };
 
+            // Said once the guards have chosen the body: a call that was run
+            // in the read's place tells the model so, whatever the guards did
+            // to what it returned.
+            let body = if served_by_read && end == CallEnd::Ran {
+                with_note(body, SERVED_BY_READ)
+            } else {
+                body
+            };
+
             // What the turn did, kept whatever changes, for the report the run
             // writes if the model gives none (`final_report`).
             if end == CallEnd::Ran {
@@ -745,6 +799,66 @@ where
             ran,
             deferred,
         }
+    }
+
+    /// The `read` that serves a `bash` call that only reads one file
+    /// ([`plain_read`]), when it can: the call is a foreground `bash` line, a
+    /// `read` tool is registered, and the file is a regular file (no link, no
+    /// folder) that this process can place inside a workspace root and that
+    /// `read` returns whole, or by range, without asking for a range. Any
+    /// other line, a file outside the workspace, a link and a file `read`
+    /// would refuse for its size keep running in the sandboxed shell: `read`
+    /// is in-process and answers an oversize file with a shell line to run,
+    /// which this would send back to `read`.
+    fn shell_read(
+        &self,
+        deps: &D,
+        iteration_n: u32,
+        total_usage: &Usage,
+        run_id: &str,
+        name: &str,
+        args: &serde_json::Value,
+    ) -> Option<ShellRead<'_>> {
+        if ToolIdentity::parse(name) != Some(ToolIdentity::Bash)
+            || args.get("background").and_then(serde_json::Value::as_bool) == Some(true)
+        {
+            return None;
+        }
+        let read = plain_read(args.get("command")?.as_str()?)?;
+        let tool = self
+            .tools
+            .iter()
+            .find(|tool| ToolIdentity::parse(&tool.def.name) == Some(ToolIdentity::Read))?;
+        let (roots, cwd) = self.workspace_place(deps, iteration_n, total_usage, run_id);
+        let first = roots.first()?;
+        let place = tool_path(
+            cwd.as_deref().unwrap_or(first),
+            tool_home().as_deref(),
+            Path::new(&read.path),
+        );
+        // A folder of the path that is a link may lead out of the workspace:
+        // the real place must be inside a real root.
+        let real_roots: Vec<PathBuf> = roots
+            .iter()
+            .filter_map(|root| std::fs::canonicalize(root).ok())
+            .collect();
+        workspace_root_for(&real_roots, &std::fs::canonicalize(&place).ok()?).ok()?;
+        let file = std::fs::symlink_metadata(&place).ok()?;
+        if !file.is_file() || file.len() > MAX_UNRANGED_READ_BYTES {
+            return None;
+        }
+        let mut read_args = serde_json::json!({ "path": ToolSpelling::new(first).of(&place) });
+        if let Some(start) = read.start_line {
+            read_args["start_line"] = start.into();
+        }
+        if let Some(end) = read.end_line {
+            read_args["end_line"] = end.into();
+        }
+        tool.check_args(&read_args).ok()?;
+        Some(ShellRead {
+            tool: tool.def.name.as_str(),
+            args: read_args,
+        })
     }
 
     /// Whether the call `name(args)` gathers ([`is_gathering_call`]). For a

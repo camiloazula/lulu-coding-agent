@@ -543,7 +543,9 @@ async fn reading_through_bash_is_redirected_and_does_not_unlock_an_edit() {
     })
     .to_string();
     let model = ScriptedModel::new(vec![
-        call_turn("b1", "bash", r#"{"command":"cat notes.md"}"#),
+        // A line that is only `cat notes.md` is run as a `read` of it (see
+        // `shell_reads`); a pipe keeps it a shell line.
+        call_turn("b1", "bash", r#"{"command":"cat notes.md | head -n 50"}"#),
         call_turn("e1", "edit", &edit),
         text_turn("I could not change it."),
     ]);
@@ -2429,6 +2431,7 @@ mod nudges;
 mod poisoned_results;
 mod recovery;
 mod session_image;
+mod shell_reads;
 mod stable_prefix;
 mod undecodable_args;
 mod unverified_claims;

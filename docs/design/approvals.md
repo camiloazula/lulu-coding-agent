@@ -80,6 +80,13 @@ run waits.
   the guard learns later (the match falls to the ask). Auto and Bypass do not
   read the effect.
 
+  **A rerouted read.** A `bash` line that only reads one regular file inside
+  a workspace (`cat f`, `head -n 20 f`, `tail -n +5 f`, `sed -n '1,80p' f`) is
+  run by the run loop as the `read` of it (`shell_read::plain_read`,
+  [weak-model guards](weak-model-guards.md)), so the gate judges a `read` of
+  the path (no question in Manual, as for the `bash` line before). A line outside this set, or a file beyond the workspace, a link
+  or a very large file, is judged as the shell line it is.
+
   **The disk check.** The guard places each read by how it is spelled, so a
   symlink in the workspace that points out of it (`link -> /etc`) would make
   `cat link/hosts` a workspace read. Before Manual runs such a line, lulu asks
