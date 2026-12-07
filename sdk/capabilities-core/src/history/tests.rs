@@ -1046,17 +1046,40 @@ fn errors_are_the_newest_four_each_on_one_cut_line() {
     );
     // From the journal: the state itself keeps four.
     let events: Vec<_> = (1..=6)
-        .map(|n| {
-            let mut event = HistoryEvent::new("s1", "r1", n, HistoryKind::TurnErrored);
-            event.summary = Some(format!("failure {n}"));
-            event
-        })
+        .map(|n| failed_read_event("r1", &format!("f{n}.rs"), &format!("failure {n}")))
         .collect();
     let state = task_state_from_events(&events, &layout("s1"));
     assert_eq!(
         rendered_line(&state, "Recent tool errors"),
-        "failure 3, failure 4, failure 5, failure 6"
+        "read f3.rs: failure 3, read f4.rs: failure 4, read f5.rs: failure 5, read f6.rs: failure 6"
     );
+}
+
+#[test]
+fn a_turn_error_is_not_a_tool_error() {
+    let oom = "model: the server ran out of memory: cannot load the model";
+    let events = vec![
+        event("r1", HistoryKind::UserRequest, "review the security files"),
+        event("r1", HistoryKind::TurnErrored, oom),
+        event("r2", HistoryKind::UserRequest, "try again"),
+        recovered("r2", "review the security files", "r1"),
+        read_event("r2", "src/lib.rs"),
+        event("r2", HistoryKind::TurnCompleted, ""),
+        event("r3", HistoryKind::UserRequest, "and now?"),
+    ];
+    let state = task_state_from_events(&events, &layout("s1"));
+    assert!(state.recent_errors.is_empty(), "{:?}", state.recent_errors);
+    assert_eq!(state.totals.errors, 0);
+    let block = render_task_state(&state).expect("a block");
+    assert!(!block.contains("Recent tool errors"), "{block}");
+    // The journal still has it, for `history_lookup` and for the resume note.
+    assert!(
+        lookup(&events, LookupQuery::Search("ran out of memory".into())).contains("turn errored ("),
+    );
+    assert!(matches!(
+        last_turn(&events[..2]).expect("a run ended").ending,
+        TurnEnding::Errored { .. }
+    ));
 }
 
 #[test]

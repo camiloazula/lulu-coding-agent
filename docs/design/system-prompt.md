@@ -117,7 +117,7 @@ constants and not `WindowPlan` fields. The headings and their order are fixed.
 | `Latest user request` | one line (whitespace runs become one space), the first 180 characters |
 | `Modified files`, `Inspected files`, `Mapped`, `Cancelled-run effects`, `Recoverable artifacts` | the newest 8 paths, each whole on one line: a path is what the model `read`s next, so it is never cut, and a line break or other control character in it is shown as U+FFFD |
 | `Passed commands`, `Failed commands` | the newest 5 of each, newest last, one per line under the heading (below) |
-| `Recent tool errors` | the newest 4, each on one line, the first 120 characters and `…` |
+| `Recent tool errors` | the newest 4 failed tool calls (a failed turn is not listed: the resume note says how it ended), each on one line, the first 120 characters and `…` |
 
 A list that holds more than it shows says so in its heading, with what it
 leaves out: `Inspected files (8 of 9, newest shown)`, `Passed commands (5 of
@@ -158,7 +158,7 @@ pipeline that hid a failing early stage behind a passing last one
 `exit`. A heredoc
 or a line the tokenizer does not model has no run but its own text. Two
 different runs of one program (`pytest tests/a.py` failed, `pytest tests/c.py`
-passed) are both kept. `Recent tool errors` is not aged by this rule. Each command is the line that identifies it, as
+passed) are both kept. `Recent tool errors` is not aged by this rule, and lists failed tool calls only: a turn that ended in an error is not a tool error, and the next turn's resume note says how it ended. Each command is the line that identifies it, as
 it ran:
 
 ```

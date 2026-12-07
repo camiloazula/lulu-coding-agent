@@ -241,11 +241,11 @@ pub fn task_state_in(
             | HistoryKind::FinishRejected
             | HistoryKind::StallNudged
             | HistoryKind::TurnIncomplete => {}
-            HistoryKind::TurnErrored => {
-                if let Some(summary) = &event.summary {
-                    errors.push(summary.clone());
-                }
-            }
+            // A failed turn is not a tool error: listing it under "Recent
+            // tool errors" repeats it in every later request. The next turn's
+            // unfinished-turn note says how it ended, and `history_lookup`
+            // still finds it.
+            HistoryKind::TurnErrored => {}
             HistoryKind::TurnCancelled => {
                 let Some(paths) = modified_by_run.get(event.run_id.as_str()) else {
                     continue;
