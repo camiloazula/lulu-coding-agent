@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use capabilities_core::{CapabilityContext, Shell};
 
 use crate::state::Inner;
-use crate::tools::bash::run_bash;
+use crate::tools::bash::{run_bash, Mode};
 
 pub(crate) struct IoShell {
     pub(crate) inner: Arc<Inner>,
@@ -21,9 +21,14 @@ impl Shell for IoShell {
     /// `serde_json::to_string_pretty` of the response, which is
     /// [`capabilities_core::ToolResponse::to_json`].
     async fn run(&self, ctx: &CapabilityContext, command: &str, timeout_secs: u32) -> String {
-        run_bash(&self.inner, ctx, command.to_string(), Some(timeout_secs))
-            .await
-            .to_json()
+        run_bash(
+            &self.inner,
+            ctx,
+            command.to_string(),
+            Mode::Shell { timeout_secs },
+        )
+        .await
+        .to_json()
     }
 }
 

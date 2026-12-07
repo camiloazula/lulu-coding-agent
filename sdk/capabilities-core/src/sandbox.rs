@@ -89,8 +89,28 @@ pub const SECRETS: &str = "sandbox_secrets";
 pub const PROCESSES: &str = "sandbox_processes";
 pub const WRITABLE: &str = "sandbox_writable";
 
-/// The sandbox's settings as Settings › Capabilities lists them under io.
-/// Empty on Windows, which has no sandbox.
+/// How long a `bash` call stays on a command, in seconds, before the command
+/// carries on as the session's job: the setting beside the sandbox's, since
+/// it is the io capability's too (`docs/design/tool-metadata.md`, "Jobs").
+pub const FOREGROUND_SECS: &str = "bash_foreground_secs";
+
+/// The foreground budget a session has until the setting says another.
+pub const DEFAULT_FOREGROUND_SECS: u64 = 60;
+
+/// The longest foreground budget the setting accepts: five minutes, half the
+/// hard limit a command that cannot become a job is killed at (ten minutes).
+/// A budget at the hard limit would leave no command able to become a job.
+pub const MAX_FOREGROUND_SECS: u64 = 300;
+
+const FOREGROUND_SETTING: crate::CapabilitySetting = crate::CapabilitySetting::positive_integer(
+    FOREGROUND_SECS,
+    "Foreground seconds",
+    DEFAULT_FOREGROUND_SECS,
+)
+.with_max(MAX_FOREGROUND_SECS);
+
+/// The io capability's settings as Settings › Capabilities lists them: the
+/// sandbox's, which Windows has none of, and the foreground budget.
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 pub const SETTINGS: &[crate::CapabilitySetting] = &[
     crate::CapabilitySetting::boolean(SANDBOX, "Sandbox", true),
@@ -98,9 +118,10 @@ pub const SETTINGS: &[crate::CapabilitySetting] = &[
     crate::CapabilitySetting::boolean(SECRETS, "Hide credentials", true),
     crate::CapabilitySetting::boolean(PROCESSES, "Signal other processes", true),
     crate::CapabilitySetting::text(WRITABLE, "Also writable", "", false),
+    FOREGROUND_SETTING,
 ];
 #[cfg(any(not(unix), lulu_no_sandbox))]
-pub const SETTINGS: &[crate::CapabilitySetting] = &[];
+pub const SETTINGS: &[crate::CapabilitySetting] = &[FOREGROUND_SETTING];
 
 impl Settings {
     /// The settings `cfg` holds. A key it does not hold has its default; a
@@ -382,6 +403,21 @@ pub fn take_grants(ctx: &crate::CapabilityContext, command: &str) -> Vec<PathBuf
         .unwrap_or_default()
 }
 
+/// The foreground budget `cfg` holds, in seconds: the setting's value when it
+/// is a whole number from 1 to [`MAX_FOREGROUND_SECS`] (a number or its text),
+/// else [`DEFAULT_FOREGROUND_SECS`].
+#[must_use]
+pub fn foreground_secs(cfg: &config::Config) -> u64 {
+    let value = cfg.capability_config_value(CAPABILITY, FOREGROUND_SECS);
+    let secs = match value {
+        Some(serde_json::Value::Number(number)) => number.as_u64(),
+        Some(serde_json::Value::String(text)) => text.trim().parse().ok(),
+        _ => None,
+    };
+    secs.filter(|secs| (1..=MAX_FOREGROUND_SECS).contains(secs))
+        .unwrap_or(DEFAULT_FOREGROUND_SECS)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -531,5 +567,27 @@ mod grant_tests {
             take_grants(&ctx, "x").is_empty(),
             "cleared by the other take"
         );
+    }
+    #[test]
+    fn the_foreground_budget_is_a_whole_number_of_seconds_in_range() {
+        let mut cfg = config::Config::default();
+        assert_eq!(foreground_secs(&cfg), DEFAULT_FOREGROUND_SECS);
+        for (value, expected) in [
+            (serde_json::json!(90), 90),
+            (serde_json::json!("30"), 30),
+            (serde_json::json!(" 45 "), 45),
+            (serde_json::json!(300), 300),
+            // Out of range (the hard limit is 600: no budget reaches it),
+            // not a number, or no number at all: the default.
+            (serde_json::json!(0), DEFAULT_FOREGROUND_SECS),
+            (serde_json::json!(301), DEFAULT_FOREGROUND_SECS),
+            (serde_json::json!(600), DEFAULT_FOREGROUND_SECS),
+            (serde_json::json!(-5), DEFAULT_FOREGROUND_SECS),
+            (serde_json::json!("soon"), DEFAULT_FOREGROUND_SECS),
+            (serde_json::json!(true), DEFAULT_FOREGROUND_SECS),
+        ] {
+            cfg.set_capability_config_value(CAPABILITY, FOREGROUND_SECS, value.clone());
+            assert_eq!(foreground_secs(&cfg), expected, "{value}");
+        }
     }
 }

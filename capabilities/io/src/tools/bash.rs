@@ -7,70 +7,86 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use capabilities_core::jobs::{JobBoard, JobInfo, JobOrigin};
 use capabilities_core::{CapabilityContext, ShellLine};
 
 use crate::format::{clamp_chars_with_hint, MAX_EXCERPT_CHARS};
 use crate::response::{BashData, ToolResponse};
-use crate::state::{Inner, SandboxError, STATE_OWNER};
+use crate::state::{BashEnd, Inner, Left, Limits, Partial, SandboxError, STATE_OWNER};
 use crate::test_output::fold_passing_tests;
-use crate::tools::bash_guard::{self, TimeoutGuard};
+use crate::tools::bash_guard;
 use crate::tools::bash_notes;
+use crate::tools::jobs;
 use crate::tools::shell_hint::{self, ShellHint};
 use crate::tools::worktrees;
 
-/// Timeout applied when the model passes none.
-pub(crate) const DEFAULT_BASH_TIMEOUT_SECS: u32 = 30;
-
-/// Ceiling on the model-chosen `timeout`: the shell is the model's own
-/// process, so an unclamped value lets one call hold the turn (and the
-/// process group it owns) for as long as it likes.
-pub(crate) const MAX_BASH_TIMEOUT_SECS: u32 = 600;
-
-/// The shortest timeout a model may ask for; anything lower is raised to it.
-pub(crate) const MIN_BASH_TIMEOUT_SECS: u32 = 1;
-
-/// The seconds a `bash` call runs for: the requested value, defaulted and
-/// clamped to [`MIN_BASH_TIMEOUT_SECS`]..=[`MAX_BASH_TIMEOUT_SECS`].
-pub(crate) fn effective_secs(requested: Option<u32>) -> u32 {
-    requested
-        .unwrap_or(DEFAULT_BASH_TIMEOUT_SECS)
-        .clamp(MIN_BASH_TIMEOUT_SECS, MAX_BASH_TIMEOUT_SECS)
+/// How a `bash` call is run: by the model, or for the user's own `!` shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    /// The model's call. A command still running after the foreground budget
+    /// carries on as the session's job; with `background` the budget is the
+    /// short grace, so a fast command or a failure to start still comes back
+    /// in the call.
+    Model { background: bool },
+    /// A command the user typed, or the app's own (a commit): run to its end
+    /// in the foreground, killed at `timeout_secs`, never a job.
+    Shell { timeout_secs: u32 },
 }
 
-/// The wall-clock budget for a `bash` call (see [`effective_secs`]).
-pub(crate) fn effective_timeout(requested: Option<u32>) -> Duration {
-    Duration::from_secs(u64::from(effective_secs(requested)))
+/// The user's shell is held to the seconds it asks for, at least one and at
+/// most the hard limit.
+fn shell_limit(timeout_secs: u32) -> Duration {
+    Duration::from_secs(u64::from(timeout_secs).clamp(1, crate::state::HARD_LIMIT_SECS))
 }
 
 pub(crate) async fn run_bash(
     inner: &Arc<Inner>,
     ctx: &CapabilityContext,
     command: String,
-    timeout_secs: Option<u32>,
+    mode: Mode,
 ) -> ToolResponse<BashData> {
-    let secs = effective_secs(timeout_secs);
-    let guard = ctx.session_state.get_or_insert_with(
-        STATE_OWNER,
-        bash_guard::GUARD_NAME,
-        TimeoutGuard::default,
-    );
-    if let Some(message) = bash_guard::refusal(guard.last().as_ref(), &command, secs) {
-        return ToolResponse::error("refused: the same command timed out", message);
+    let timing = inner.timing();
+    let limits = match mode {
+        Mode::Model { background: true } => Limits {
+            job_after: Some((timing.grace, JobOrigin::Explicit)),
+            hard: timing.hard,
+        },
+        Mode::Model { background: false } => Limits {
+            job_after: Some((timing.soft, JobOrigin::SoftLimit)),
+            hard: timing.hard,
+        },
+        Mode::Shell { timeout_secs } => Limits {
+            job_after: None,
+            hard: shell_limit(timeout_secs),
+        },
+    };
+    // The same command sent again while its job runs is that job: its status,
+    // not a second run. The user's own shell is never redirected. A command
+    // asked to run in the background while a job runs is not started: there
+    // is one job, and the model is told which.
+    if matches!(mode, Mode::Model { .. }) {
+        if let Some(job) = JobBoard::of(&ctx.session_state).running() {
+            if bash_guard::is_the_jobs(&job.command, &command) {
+                return jobs::status_again(ctx, &job);
+            }
+            if matches!(mode, Mode::Model { background: true }) {
+                return background_refused(&job);
+            }
+        }
     }
     // Where the line starts: the shell may end the command somewhere else.
     let started_in =
         capabilities_core::shell_cwd_now(ctx).or_else(|| inner.workspace.first().cloned());
-    let output = match inner
-        .bash(ctx, &command, effective_timeout(timeout_secs))
-        .await
-    {
-        Ok(o) => {
-            guard.record_completed();
-            o
-        }
-        Err(SandboxError::Timeout(_)) => {
-            guard.record_timeout(&command, secs);
-            return timed_out(&command, secs);
+    let (output, left, beside) = match inner.bash_with(ctx, &command, limits).await {
+        Ok(BashEnd::Done { out, left, beside }) => (out, left, beside),
+        Ok(BashEnd::Running { job, partial }) => return running(&job, &partial, timing.soft),
+        Ok(BashEnd::TimedOut {
+            limit,
+            partial,
+            beside,
+        }) => {
+            let own_shell = matches!(mode, Mode::Shell { .. });
+            return timed_out(&command, limit, &partial, beside.as_ref(), own_shell);
         }
         Err(SandboxError::SandboxUnavailable(reason)) => return sandbox_unavailable(&reason),
         Err(e) => return ToolResponse::error("shell error", e.to_string()),
@@ -88,6 +104,42 @@ pub(crate) async fn run_bash(
         started_in.as_deref(),
         &inner.workspace,
     );
+    if let Some(data) = response.data.as_mut() {
+        match &left {
+            Left::Nothing => {}
+            Left::Job(job) => {
+                data.job = Some(job.id);
+                data.notes.push(format!(
+                    "The command left a process running; it is job {}. `wait` for it, or `stop` it.",
+                    job.id
+                ));
+            }
+            Left::Untracked => data.notes.push(match &beside {
+                Some(job) => format!(
+                    "The command left a process running that nothing tracks: job {} runs, and \
+                     one job runs at a time. `wait` for job {} or `stop` it before starting \
+                     another in the background.",
+                    job.id, job.id
+                ),
+                None => "The command left a process running that nothing tracks: this shell \
+                         runs a command to its end and has no jobs."
+                    .to_string(),
+            }),
+            Left::Helper => data.notes.push(
+                "The command left a process running that nothing tracks: it is not a job, since \
+                 the line did not start it with `&`."
+                    .to_string(),
+            ),
+        }
+        // `Untracked` has said it, with the job it was refused for.
+        if let Some(job) = beside.as_ref().filter(|_| !matches!(left, Left::Untracked)) {
+            data.notes.push(format!(
+                "Job {} was running, so this command stayed in the foreground. `wait` for job {} \
+                 or `stop` it before starting another in the background.",
+                job.id, job.id
+            ));
+        }
+    }
     // The hint is said once a turn, to the first command that only reads, and
     // not for a line a capped `read` asked the model to run.
     if let Some(data) = response.data.as_mut() {
@@ -123,7 +175,7 @@ pub(crate) async fn run_bash(
 /// the output, and a search that listed the `target/` build folder. They go in
 /// `data.notes`; the pipeline failure is also in the summary, which is what a
 /// model reads first.
-fn add_notes(
+pub(crate) fn add_notes(
     response: &mut ToolResponse<BashData>,
     command: &str,
     output: &crate::state::BashOutput,
@@ -164,29 +216,112 @@ fn add_notes(
     ));
 }
 
-/// The result of a command the timeout killed: its output is gone, so the
-/// message says what the model can do next. Below the maximum the remedy is a
-/// larger `timeout`. At the maximum there is none, so the remedy is to run the
-/// command in the background and read its output file.
-pub(crate) fn timed_out(command: &str, secs: u32) -> ToolResponse<BashData> {
+/// What a command that has not ended has written, as the model reads it:
+/// stdout, then a `[stderr]` line and the stderr text when there is any,
+/// clamped to the excerpt budget.
+pub(crate) fn partial_data(partial: &Partial) -> BashData {
+    let raw = if partial.stderr.is_empty() {
+        partial.stdout.clone()
+    } else {
+        format!("{}\n{STDERR_MARKER}\n{}", partial.stdout, partial.stderr)
+    };
+    let (output, truncated) = clamp_output(&raw);
+    BashData {
+        exit: None,
+        job: None,
+        command: None,
+        nested_worktrees: None,
+        inspection_hint: None,
+        pipe_status: Vec::new(),
+        notes: Vec::new(),
+        total_bytes: raw.len(),
+        output,
+        truncated,
+        sandbox: None,
+    }
+}
+
+/// How the summary of a command that has not ended opens its output: its
+/// first line, when it has written one.
+fn with_first_line(head: String, raw: &str) -> String {
+    match first_meaningful_line(raw) {
+        Some(line) => format!("{head}: {}", line.chars().take(120).collect::<String>()),
+        None => head,
+    }
+}
+
+/// The result of a command that is still running when its foreground budget
+/// ends: it carries on as `job`, with what it has written so far. The notes
+/// say what to do next, once.
+pub(crate) fn running(job: &JobInfo, partial: &Partial, soft: Duration) -> ToolResponse<BashData> {
+    let mut data = partial_data(partial);
+    data.job = Some(job.id);
+    data.notes.push(format!(
+        "Still running as job {}: it carries on in the background. `wait` blocks for up to {}s \
+         and returns its output and its exit code when it ends; `stop` ends it.",
+        job.id,
+        soft.as_secs().max(1)
+    ));
+    let head = format!(
+        "still running as job {} after {}s",
+        job.id,
+        job.elapsed.as_secs()
+    );
+    ToolResponse::ok(with_first_line(head, &data.output), data)
+}
+
+/// The result of a `bash` call that asked for the background while a job
+/// runs: nothing was started, and the error names the job and the two tools
+/// that end it.
+fn background_refused(job: &JobInfo) -> ToolResponse<BashData> {
+    let shown: String = job.command.chars().take(TIMED_OUT_COMMAND_CHARS).collect();
+    ToolResponse::error(
+        format!("not started: job {} runs", job.id),
+        format!(
+            "Job {} (`{shown}`) is still running, and one job runs at a time, so this was not \
+             started. `wait` for it or `stop` it, then run this with `background` true.",
+            job.id
+        ),
+    )
+}
+
+/// The result of a command killed at the hard limit, which a job could not
+/// take over (one already ran, or the user's own shell asked for the limit):
+/// what it wrote before it was killed is kept, and the error says the one
+/// thing to do next. `own_shell` is the user's `!` shell, which has no
+/// `background` to be told of.
+pub(crate) fn timed_out(
+    command: &str,
+    limit: Duration,
+    partial: &Partial,
+    beside: Option<&JobInfo>,
+    own_shell: bool,
+) -> ToolResponse<BashData> {
+    let secs = limit.as_secs().max(1);
     // The error is kept to 400 characters (`ToolResponse::error`), so the
     // command is clipped short and the remedy stays whole.
     let shown: String = command.chars().take(TIMED_OUT_COMMAND_CHARS).collect();
-    let remedy = if secs < MAX_BASH_TIMEOUT_SECS {
-        format!("Pass a larger `timeout`, up to {MAX_BASH_TIMEOUT_SECS}, to give it longer.")
-    } else {
-        format!(
-            "At the maximum of {MAX_BASH_TIMEOUT_SECS}s, run it in the background from the \
-             workspace root with its output to a file (`<command> > run.log 2>&1 &`), then \
-             `read` that file."
-        )
-    };
-    ToolResponse::error(
-        format!("timeout after {secs}s"),
-        format!(
-            "command timed out after {secs}s and was killed, its output discarded: {shown}. \
-             {remedy}"
+    let remedy = match beside {
+        _ if own_shell => {
+            "Narrow it (one crate at a time), or run it in a terminal of your own.".to_string()
+        }
+        Some(job) => format!(
+            "Job {} runs: `wait` for it or `stop` it, then run this with `background` true, \
+             then `wait`.",
+            job.id
         ),
+        None => "Run it with `background` true, then `wait`; or narrow it (one crate at a \
+                 time)."
+            .to_string(),
+    };
+    let mut data = partial_data(partial);
+    data.sandbox = None;
+    data.notes
+        .push("Killed; `output` is what it wrote before that.".to_string());
+    ToolResponse::error_with_data(
+        format!("killed at the {secs}s limit"),
+        format!("command killed at the {secs}s limit, with all it started: {shown}. {remedy}"),
+        data,
     )
 }
 
@@ -211,7 +346,7 @@ pub(crate) fn sandbox_unavailable(reason: &str) -> ToolResponse<BashData> {
 const TIMED_OUT_COMMAND_CHARS: usize = 120;
 
 /// The line that separates a command's stderr from its stdout in the raw text.
-const STDERR_MARKER: &str = "[stderr]";
+pub(crate) const STDERR_MARKER: &str = "[stderr]";
 
 /// The model-facing result of a command that ran: the exit code, the output
 /// (test runs folded, then clamped), and the hint. A
@@ -233,7 +368,9 @@ pub(crate) fn shape_result(
         None => format!("exit={exit_code}"),
     };
     let data = BashData {
-        exit: exit_code,
+        exit: Some(exit_code),
+        job: None,
+        command: None,
         output: clamped,
         truncated,
         total_bytes: combined.len(),
@@ -322,24 +459,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_timeout_is_defaulted_and_clamped() {
-        assert_eq!(
-            effective_timeout(None),
-            Duration::from_secs(u64::from(DEFAULT_BASH_TIMEOUT_SECS))
-        );
-        assert_eq!(effective_timeout(Some(5)), Duration::from_secs(5));
-        // Zero would kill the command before it starts: the floor is one second.
-        assert_eq!(effective_timeout(Some(0)), Duration::from_secs(1));
-        assert_eq!(
-            effective_timeout(Some(MAX_BASH_TIMEOUT_SECS)),
-            Duration::from_mins(10)
-        );
-        // A model asking for an hour, or for u32::MAX, gets the ceiling.
-        assert_eq!(effective_timeout(Some(3_600)), Duration::from_mins(10));
-        assert_eq!(effective_timeout(Some(u32::MAX)), Duration::from_mins(10));
-    }
-
-    #[test]
     fn a_clamped_successful_command_is_truncated_not_ok() {
         // One meaning of `truncated` (see `ToolCode`): a call that worked but
         // whose output was capped. The flag in `data` agrees with the code.
@@ -382,7 +501,7 @@ mod tests {
         assert_eq!(out.next, None);
         let data = out.data.expect("a failure that ran keeps its data");
         assert!(data.truncated);
-        assert_eq!(data.exit, 1);
+        assert_eq!(data.exit, Some(1));
     }
 
     #[test]
@@ -429,7 +548,13 @@ mod tests {
     /// What a `run_bash` result says of reading through the shell: the hint
     /// rides on the first command of a turn that only reads, and on no other.
     async fn hint_of(inner: &Arc<Inner>, ctx: &CapabilityContext, command: &str) -> Option<String> {
-        let out = run_bash(inner, ctx, command.to_string(), Some(30)).await;
+        let out = run_bash(
+            inner,
+            ctx,
+            command.to_string(),
+            Mode::Model { background: false },
+        )
+        .await;
         out.data
             .expect("a command that ran has data")
             .inspection_hint
@@ -485,7 +610,13 @@ mod tests {
         let said = |command: &'static str| {
             let (inner, ctx) = (inner.clone(), ctx.clone());
             async move {
-                let out = run_bash(&inner, &ctx, command.to_string(), Some(30)).await;
+                let out = run_bash(
+                    &inner,
+                    &ctx,
+                    command.to_string(),
+                    Mode::Model { background: false },
+                )
+                .await;
                 out.data
                     .expect("a command that ran has data")
                     .nested_worktrees
@@ -513,7 +644,13 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp workspace");
         let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
         let ctx = CapabilityContext::detached();
-        run_bash(&inner, &ctx, command.to_string(), Some(30)).await
+        run_bash(
+            &inner,
+            &ctx,
+            command.to_string(),
+            Mode::Model { background: false },
+        )
+        .await
     }
 
     #[tokio::test]
@@ -537,7 +674,7 @@ mod tests {
         assert_eq!(out.code, ToolCode::Ok, "the exit is the last stage's");
         assert_eq!(out.summary, "exit=0 (pipe: stage 1 exited 2): partial");
         let data = out.data.expect("ran");
-        assert_eq!(data.exit, 0);
+        assert_eq!(data.exit, Some(0));
         assert_eq!(data.pipe_status, [2, 0]);
         assert!(data.notes[0].contains("last stage's"), "{:?}", data.notes);
         // The printed output is the command's, with nothing of the bookkeeping.
@@ -557,7 +694,7 @@ mod tests {
             let data = out.data.expect("ran");
             assert_eq!(data.pipe_status, [2, 0], "{setting}: {data:?}");
             assert_eq!(data.output.trim(), "partial", "{setting}: {data:?}");
-            assert_eq!(data.exit, 0, "{setting}");
+            assert_eq!(data.exit, Some(0), "{setting}");
         }
     }
 
@@ -566,7 +703,7 @@ mod tests {
         // `yes | head` ends `yes` with SIGPIPE (141): that is how it works.
         let out = ran("yes | head -n 3").await;
         let data = out.data.expect("ran");
-        assert_eq!(data.exit, 0);
+        assert_eq!(data.exit, Some(0));
         assert!(data.pipe_status.is_empty(), "{data:?}");
         assert!(
             !data.notes.iter().any(|n| n.contains("last stage")),
@@ -583,7 +720,7 @@ mod tests {
     async fn a_failure_in_stderr_under_exit_zero_is_noted() {
         let out = ran("nosuchprogram_xyz 2>&1 >/dev/null | cat >&2; true").await;
         let data = out.data.expect("ran");
-        assert_eq!(data.exit, 0);
+        assert_eq!(data.exit, Some(0));
         assert!(
             data.notes.iter().any(|n| n.contains("command not found")),
             "{:?}",
@@ -622,7 +759,13 @@ mod tests {
         std::fs::write(dir.path().join(".gitignore"), "/target\n").unwrap();
         let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
         let ctx = CapabilityContext::detached();
-        let out = run_bash(&inner, &ctx, "find . -name '*.rs'".to_string(), Some(30)).await;
+        let out = run_bash(
+            &inner,
+            &ctx,
+            "find . -name '*.rs'".to_string(),
+            Mode::Model { background: false },
+        )
+        .await;
         let data = out.data.expect("ran");
         assert!(
             data.notes
@@ -656,133 +799,6 @@ mod tests {
             assert!(!text.contains("/sandbox"), "{text}");
             assert!(!text.contains("retry"), "{text}");
         }
-    }
-
-    #[test]
-    fn a_timeout_below_the_maximum_names_the_larger_timeout() {
-        let out = timed_out("cargo test", 30);
-        assert_eq!(out.code, ToolCode::Error);
-        assert_eq!(out.summary, "timeout after 30s");
-        let error = out.error.expect("a timeout is an error");
-        assert!(
-            error.contains("command timed out after 30s and was killed"),
-            "{error}"
-        );
-        assert!(error.contains("output discarded"), "{error}");
-        assert!(error.contains("larger `timeout`, up to 600,"), "{error}");
-        assert!(!error.contains("background"), "{error}");
-    }
-
-    #[test]
-    fn a_timeout_at_the_maximum_gives_the_background_advice_and_no_larger_timeout() {
-        // There is no larger timeout to ask for at the maximum, so the message
-        // must not suggest one; it names the background run and the read.
-        let long = format!("sleep 1000 {}", "x".repeat(300));
-        let out = timed_out(&long, MAX_BASH_TIMEOUT_SECS);
-        let error = out.error.expect("a timeout is an error");
-        assert!(error.contains("killed"), "{error}");
-        assert!(error.contains("At the maximum of 600s"), "{error}");
-        assert!(error.contains("run it in the background"), "{error}");
-        assert!(error.contains("`read` that file."), "{error}");
-        assert!(!error.contains("larger `timeout`"), "{error}");
-        // The whole remedy survives `ToolResponse::error`'s 400-character cap.
-        assert!(!error.ends_with('…'), "{error}");
-        assert!(error.chars().count() < 400, "{}", error.chars().count());
-    }
-
-    #[tokio::test]
-    async fn a_command_sent_to_the_background_outlives_its_call() {
-        // The advice at the maximum says a backgrounded command keeps running
-        // after the call returns and writes to its file. Pin that, not just the
-        // wording: the call returns at once, and the file fills in later.
-        let dir = tempfile::tempdir().expect("temp workspace");
-        let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
-        let ctx = CapabilityContext::detached();
-        let out = run_bash(
-            &inner,
-            &ctx,
-            "(sleep 0.3; echo finished) > run.log 2>&1 &".to_string(),
-            None,
-        )
-        .await;
-        assert_eq!(out.code, ToolCode::Ok, "{out:?}");
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        let written = std::fs::read_to_string(dir.path().join("run.log")).expect("run.log");
-        assert!(written.contains("finished"), "{written}");
-    }
-
-    /// A `run_bash` call at `timeout` seconds in `ctx`, over a fresh `inner`.
-    async fn bash_at(
-        inner: &Arc<Inner>,
-        ctx: &CapabilityContext,
-        command: &str,
-        timeout: u32,
-    ) -> ToolResponse<BashData> {
-        run_bash(inner, ctx, command.to_string(), Some(timeout)).await
-    }
-
-    /// The summary a `run_bash` timeout carries (the guard's refusal has its own).
-    const TIMED_OUT_AT_ONE: &str = "timeout after 1s";
-    const REFUSED: &str = "refused: the same command timed out";
-
-    #[tokio::test]
-    async fn a_completed_command_clears_the_timeout_guard() {
-        let dir = tempfile::tempdir().expect("temp workspace");
-        let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
-        let ctx = CapabilityContext::detached();
-        assert_eq!(
-            bash_at(&inner, &ctx, "sleep 2 && echo finished", 1)
-                .await
-                .summary,
-            TIMED_OUT_AT_ONE
-        );
-        // Any call that completes clears the slot, whatever its timeout. This
-        // one gets a long one: under the gate's load, starting a shell can take
-        // more than a second, and a timeout here would refill the slot (#645).
-        let completed = bash_at(&inner, &ctx, "echo ok", 30).await;
-        assert_eq!(completed.code, ToolCode::Ok, "{completed:?}");
-        // The same command through a pipe at the same timeout runs again: the
-        // completed call in between cleared the slot.
-        let retry = bash_at(&inner, &ctx, "sleep 2 && echo finished | tail -n 20", 1).await;
-        assert_eq!(retry.summary, TIMED_OUT_AT_ONE, "{retry:?}");
-    }
-
-    #[tokio::test]
-    async fn a_later_timeout_replaces_the_one_before_it() {
-        let dir = tempfile::tempdir().expect("temp workspace");
-        let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
-        let ctx = CapabilityContext::detached();
-        assert_eq!(
-            bash_at(&inner, &ctx, "sleep 2 && echo a", 1).await.summary,
-            TIMED_OUT_AT_ONE
-        );
-        assert_eq!(
-            bash_at(&inner, &ctx, "sleep 2 && echo b", 1).await.summary,
-            TIMED_OUT_AT_ONE
-        );
-        // The slot holds B now, so A at the same timeout is not refused.
-        let retry = bash_at(&inner, &ctx, "sleep 2 && echo a | tail -n 20", 1).await;
-        assert_eq!(retry.summary, TIMED_OUT_AT_ONE, "{retry:?}");
-    }
-
-    #[tokio::test]
-    async fn the_timeout_guard_is_per_session() {
-        let dir = tempfile::tempdir().expect("temp workspace");
-        let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
-        let first = CapabilityContext::detached();
-        let second = CapabilityContext::detached();
-        assert_eq!(
-            bash_at(&inner, &first, "sleep 2 && echo a", 1)
-                .await
-                .summary,
-            TIMED_OUT_AT_ONE
-        );
-        // The guard is live in the session that timed out...
-        let refused = bash_at(&inner, &first, "sleep 2 && echo a | tail -n 20", 1).await;
-        assert_eq!(refused.summary, REFUSED, "{refused:?}");
-        // ...and not in another session, which has never timed out.
-        let other = bash_at(&inner, &second, "sleep 2 && echo a | tail -n 20", 1).await;
-        assert_eq!(other.summary, TIMED_OUT_AT_ONE, "{other:?}");
     }
 
     /// The fields of every event logged while `f` runs, and what it returned.

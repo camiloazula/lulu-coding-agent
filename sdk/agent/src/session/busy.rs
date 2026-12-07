@@ -180,6 +180,10 @@ impl Agent {
                 // Reads nothing and writes nothing: it only starts a task.
                 self.watch_changes(&session_id, event_tx).await;
             }
+            AgentOp::OneShot { session_id } => {
+                // A flag of the session's, set at once.
+                self.bundle.mark_one_shot(&session_id);
+            }
             AgentOp::SlashCommands { session_id, reply } => {
                 // Read-only: capabilities are fixed for the in-flight work, so
                 // the list is safe to answer inline (like ContextReport).

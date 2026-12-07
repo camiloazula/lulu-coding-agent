@@ -26,6 +26,35 @@ pub(super) fn envelope_ok(result: &str) -> bool {
             .is_none_or(|code| code != "error")
 }
 
+/// Whether a `bash` result is of a command that carried on as the session's
+/// job (`data.job`): one still running past its budget (no `exit`), or one the
+/// line sent to the background (`cargo test > log 2>&1 &`), whose `exit` is the
+/// shell's that started it and says nothing of the command. Such a call checked
+/// nothing, and it is neither a pass nor a failure: its end comes with the
+/// `wait` that sees it (`job_end_command`). A line that went on after a `&`
+/// (`./server & sleep 1 && cargo test`) has the real `exit` of its last command
+/// and is a check; `command` is the line the call ran (see
+/// `capabilities_core::history::is_running_job`).
+pub(super) fn is_running_job(result: &str, command: Option<&str>) -> bool {
+    let Some(data) = parse_tool_response(result).and_then(|envelope| envelope.data) else {
+        return false;
+    };
+    let exit = data.get("exit").and_then(Value::as_i64);
+    capabilities_core::history::is_running_job(&data, command, exit)
+}
+
+/// The command line a `wait` or `stop` result is the end of: its
+/// `data.command`, when the result has an `exit`. A job that was stopped (no
+/// `exit`) or is still running did not end by itself, and gives none.
+pub(super) fn job_end_command(result: &str) -> Option<String> {
+    let data = parse_tool_response(result)?.data?;
+    data.get("exit").and_then(Value::as_i64)?;
+    data.get("command")
+        .and_then(Value::as_str)
+        .filter(|command| !command.trim().is_empty())
+        .map(str::to_string)
+}
+
 /// The `output` of a `bash` result and whether it was `truncated` (a middle
 /// left out). `None` for a result with no output.
 pub(super) fn parse_bash_output(result: &str) -> Option<(String, bool)> {
@@ -152,4 +181,41 @@ fn hit_file(line: &str) -> Option<String> {
 
 pub(super) fn parse_tool_response(result: &str) -> Option<ToolResponse<Value>> {
     serde_json::from_str(result).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STARTED: &str = r#"{"code":"ok","summary":"still running as job 1 after 60s","data":{"job":1,"output":"","truncated":false,"total_bytes":0}}"#;
+    const LEFT: &str = r#"{"code":"ok","summary":"exit=0","data":{"exit":0,"job":2,"output":"","truncated":false,"total_bytes":0}}"#;
+    const ENDED: &str = r#"{"code":"error","summary":"job 1 ended after 90s, exit=101","error":"command exited with code 101","data":{"exit":101,"command":"cargo test","output":"boom","truncated":false,"total_bytes":4}}"#;
+    const STOPPED: &str = r#"{"code":"ok","summary":"stopped job 1 after 3s","data":{"command":"cargo test","output":"","truncated":false,"total_bytes":0}}"#;
+    const STILL: &str = r#"{"code":"ok","summary":"still running as job 1 after 120s","data":{"job":1,"command":"cargo test","output":"","truncated":false,"total_bytes":0}}"#;
+
+    #[test]
+    fn a_command_that_carried_on_as_a_job_has_not_ended() {
+        assert!(is_running_job(STARTED, Some("cargo test")));
+        assert!(is_running_job(STILL, None));
+        // A line sent to the background ends its shell with an exit, and the
+        // command it started runs on: the exit is not its.
+        assert!(is_running_job(LEFT, Some("cargo test > log 2>&1 &")));
+        assert!(!is_running_job(ENDED, Some("cargo test")));
+        // A line that went on after its `&` ended with its last command's
+        // exit, and checked what that command checks.
+        assert!(!is_running_job(
+            LEFT,
+            Some("./server & sleep 1 && cargo test")
+        ));
+        assert!(!is_running_job(LEFT, None), "an exit and no command");
+        assert!(!is_running_job("not json", Some("cargo test")));
+    }
+
+    #[test]
+    fn only_a_wait_that_saw_a_job_end_gives_the_command_it_ended() {
+        assert_eq!(job_end_command(ENDED).as_deref(), Some("cargo test"));
+        assert_eq!(job_end_command(STOPPED), None, "killed: no exit");
+        assert_eq!(job_end_command(STILL), None, "still running: no exit");
+        assert_eq!(job_end_command(STARTED), None);
+    }
 }

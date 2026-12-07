@@ -572,7 +572,7 @@ impl Kind {
             NodeKind::Text { .. } => Self::Text,
             NodeKind::Draft { .. } => Self::Draft,
             NodeKind::Tool(facts) => match facts.family {
-                Step::Shell | Step::Call(Some(Id::Bash)) => Self::Run,
+                Step::Shell | Step::Call(Some(Id::Bash | Id::Wait | Id::Stop)) => Self::Run,
                 Step::Call(None) => Self::Mcp,
                 Step::Call(Some(Id::Read)) => Self::Read,
                 Step::Call(Some(Id::TextSearch | Id::AstSearch)) => Self::Search,

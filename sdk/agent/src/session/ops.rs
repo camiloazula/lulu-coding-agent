@@ -169,6 +169,13 @@ pub enum AgentOp {
     WatchChanges {
         session_id: String,
     },
+    /// Say that `session_id` runs one prompt and the process ends with it
+    /// (`lulu -1`): a background job still running when the turn ends is
+    /// stopped with a notice, where an interactive session keeps it. No
+    /// reply; applied at once, even mid-turn.
+    OneShot {
+        session_id: String,
+    },
     /// One of those files as the session first saw it and as it is now
     /// (what a diff is drawn from). Read-only, answered at once.
     FileSides {

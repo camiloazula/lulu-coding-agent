@@ -168,8 +168,8 @@ from the text, and the one `agent::turn` reducer shows it as its own outcome,
 `ToolStatus::Held` and `NodeStatus::Held`, next to `Denied`. The model's text
 does not change: tests pin it beside the marker.
 
-Eight kinds are held, and each has one line for the person
-(`Held::notice`), what lulu did and why. The first four are the run loop's own
+Nine kinds are held, and each has one line for the person
+(`Held::notice`), what lulu did and why. The first five are the run loop's own
 guards; the last four are capability gates that refuse with `ToolGate::hold`,
 a `ToolGate::Deny` that names its kind, which the run carries through
 `GateOutcome::Denied` to the call's `ToolEnd`:
@@ -180,6 +180,7 @@ a `ToolGate::Deny` that names its kind, which the run carries through
 | `GatheringStopped` | the stop after a run of calls with nothing new | `lulu held this call: the last reads and searches found nothing new, so lulu turned them off for now` |
 | `Repeated` | the repeat guard | `lulu held this call: the model already made it, and lulu saw no change since` |
 | `EditRetry` | an edit after failed edits, with no read since | `lulu held this call: the last two edits of this file failed and the model has not read it since` |
+| `PollingJob` | the poll guard ([Polling a job](#polling-a-job)) | `lulu held this call: the model kept reading the same file while a background job ran, so lulu sent it to wait for the job instead` |
 | `ReadFirst` | grounding's read-before-edit | `lulu held this change: the model had not read this file in this turn` |
 | `TestWhileFailing` | grounding's rule against editing a test while a build or test check fails | `lulu held this change: it edits a test file while a failing check has not passed since` |
 | `UnknownPackage` | grounding's package check | `lulu held this command: it installs a package its registry does not have` |
@@ -268,9 +269,8 @@ reads, in place of the body:
 unchanged result: this `{name}` call returned exactly what it returned last time, so it is not shown again; nothing it looks at has changed. Use what you have, or take a different step.
 ```
 
-For `bash` the sentence "If this checks a job that is still running, wait
-longer (a `sleep`, say) before checking again, or check less often." comes
-before the last one. The call ran, so this is a nudge and not a refusal: it
+For `bash` the sentence "If this checks a job that is still running, call
+`wait` for it instead of checking again." comes before the last one. The call ran, so this is a nudge and not a refusal: it
 does not count toward the refused-call streak. A body that differs starts the
 count again; shedding the result forgets it. Polls under the minimum size are
 not covered.
@@ -771,6 +771,99 @@ a turn that is implementing must not be pushed into an answer. It is said of
 gathering results only (a shed `write` or `bash` result is no reading), and
 once a run. A change forgets the calls before it, so only what was dropped
 since the last change is known.
+
+## Polling a job
+
+A command that outlives its foreground budget, or that the model starts with
+`background: true`, is the session's one job (`capabilities-core`'s
+`JobBoard`; [tool-metadata.md](tool-metadata.md#jobs-a-bash-command-that-outlives-its-call)).
+A weak model that has one polls it: `sleep 5; tail -3 build.log`, then `sleep
+10; tail -n 30 build.log`, and so on, once with 86 calls of that kind in one
+measured run. The repeat guard never sees it, since no two calls are the same,
+and the gathering guard does not either, since a log that grows is new each
+time. Each poll also fills the context with output the model reads once. What
+the model should do is call `wait`, which blocks until the job ends and returns
+its output. The run loop does four things for that (`runtime/polling.rs`,
+`runtime/job_news.rs`, `runtime/tool_calls.rs`, `runtime/finish.rs`):
+
+- **The poll guard.** While a job runs, a `bash` call that reads a path with
+  `tail`, `head`, `cat`, `less`, `more`, `wc`, `stat`, `ls` or `grep PATTERN
+  FILE`, and a `read` call, is counted per path (as the gathering guard keys a
+  path, so `./a.log` and `a.log` are one) when the path is the job's. For the
+  shell, that is a word of the job's command (the whole word, or the value of
+  a `--flag=value`, or a word with the same file name: never a piece of a
+  word), or a log, an output or a scratch file (`.log`, `.out`, `.err`,
+  `.pid`, or under `/tmp`); `.txt` and `.json` are not logs, since a command
+  reads them as often as it writes them. For `read`, which reads source
+  files in ranges as a matter of course, a word of the job's command is not
+  enough: the file must be one the command redirects to or `tee`s, a log or a
+  scratch file. `.`, `..` and `/` are no file of a job's. Flags and counts
+  (`-n 20`, `-5`, `+10`) are not the path. A line the tokenizer does not model
+  (`$( )`) is no poll. The first two reads of a path run; the third
+  (`POLL_LIMIT`) and every one after it is held as `Held::PollingJob` and the
+  model reads, as an error result:
+
+  ```
+  you keep reading `{path}` while job {id} runs, so this was not run. Call `wait`: it returns when the job ends, with its output. Or `stop` the job.
+  ```
+
+  A held poll is a refused call for the refused-call streak, as a repeat is.
+  The count starts over when the workspace changes, when the model calls `wait`
+  or `stop`, and for a new job. Reading a source file while a job runs is work
+  and not polling: `cat src/main.rs` three times is not held, since the job's
+  command does not name it and it is no log.
+- **`wait` is exempt from the repeat and redundant-result guards while a job
+  runs**, like a read the retry guard asked for (`awaited`): the model is told
+  to call it again when it returns `still running`, and its result may be the
+  same. With no job running it blocks on nothing, and a `wait` the model
+  repeats is a repeat like any other call (refused the second time).
+- **A job's end is a change of the world; its start is not.** A job that
+  ended since the last batch (`JobBoard::ended` rose) clears what the guards
+  remember, as a command that wrote a file does, so the same `cat` after the
+  build ended is not "a repeat of a call nothing changed since". The `bash`
+  result of a start ("still running as job N") or of a status (`data.job` set
+  and no `exit`) is no change of its own: the files are not what they will be
+  when the job ends. A command that ended and left a process behind has its
+  own `exit` as well as a `job`, and is a call like any other; so is a line
+  that went on after its `&` (`./server & sleep 1 && cargo test`), whose `exit`
+  is its last command's: only a line that ends in `&` (or starts with `nohup`)
+  has an `exit` that is not its command's. A run starts
+  counting from the jobs that had ended when it began, so one that ended
+  between two turns is no change inside the next.
+- **A job the model never waited on is told to it.** A job that ended while the
+  model did something else puts "Job N (`command`) exited with code C after Ns.
+  The end of its output: …" in the next request as lulu's own message
+  (`NudgeKind::JobEnded`), once. A final answer given while a job the model
+  never waited on still runs is held once, with "Job N (`command`) is still
+  running and you have not waited on it. Call `wait` for its result, or
+  `stop` to end it, then answer." (`NudgeKind::JobRunning`); an answer given
+  again stands, and the job stays the session's. A job the model has called
+  `wait` on does not hold an answer: it chose to leave it. In a one-shot run
+  (`lulu -1`, `AgentOp::OneShot`) the process ends with the answer, so a job
+  still running when the turn ends is stopped, with a notice in the log and the
+  trace (`NudgeKind::JobStopped`, its own kind: it is no hold of the answer);
+  and whatever the frontend, a session that ends (a boundary, the agent's
+  shutdown) kills its job with its whole process group.
+- **A job's end is a check, and its start is not.** Grounding does not take a
+  `bash` call that carried on as a job (`data.job` set, with no `exit` or with
+  the `exit` of the shell that sent it to the background, `cargo test > log
+  2>&1 &` is 0) for the run of a build or a test: it checked nothing, and it
+  did not fail either (R9 would read the missing exit as a command that never finished). The
+  `wait` that sees the job end (`data.exit`, and `data.command`, the command
+  of the job) is recorded as the `bash` call of that command: its exit and
+  diagnostic feed R6a, R6b, R6c and R9 as if the call had run in the
+  foreground, and the history's task state lists the command as passed or
+  failed (`history::task_state_in`). A `stop` (no exit) and a `wait` that found
+  the job still running are not the end of anything.
+
+Pinned by `runtime/polling.rs`'s unit tests (the third read of the job's log
+is held, a new job or a clear starts over, a source file and a call that is no
+read are no polls, the path is the last operand that is no flag or count), by
+`runtime/tests/bad_model/jobs.rs` (the poll pattern held and sent to `wait`,
+source files left alone, `wait` four times never refused, a slow command piped
+through `tail` loses nothing, an answer held once, the news of an unwaited job,
+a job's end letting a read run again, the one-shot end) and by
+`session_states.rs` (a session's end kills its job's process group).
 
 ## Lists of tools name what can be called now
 

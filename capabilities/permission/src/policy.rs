@@ -524,7 +524,12 @@ pub(crate) fn judge(
                 .then(|| judge_file(ctx, mode, Access::Read, None, args))
                 .flatten();
         }
-        ToolIdentity::WebSearch | ToolIdentity::WebFetch | ToolIdentity::UseSkill => return None,
+        // `wait` and `stop` take no argument: they act on the session's own job.
+        ToolIdentity::WebSearch
+        | ToolIdentity::WebFetch
+        | ToolIdentity::UseSkill
+        | ToolIdentity::Wait
+        | ToolIdentity::Stop => return None,
     }
     let Some(command) = args.get("command").and_then(Value::as_str) else {
         return Some(Judged::Shell {

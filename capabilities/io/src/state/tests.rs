@@ -332,7 +332,7 @@ async fn bash_times_out_on_long_command() {
     .await
     .expect("bash timeout cleanup must not hang");
     let err = outcome.unwrap_err();
-    assert!(matches!(err, SandboxError::Timeout(_)));
+    assert!(matches!(&err, SandboxError::Io(e) if e.kind() == std::io::ErrorKind::TimedOut));
 }
 
 #[tokio::test]

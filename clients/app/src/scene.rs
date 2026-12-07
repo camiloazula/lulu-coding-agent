@@ -92,7 +92,7 @@ impl Tool {
         Some(match verb {
             "Read" | "Use" => Self::Read,
             "Create" | "Edit" => Self::Edit,
-            "Run" | "Load" | "Call" => Self::Run,
+            "Run" | "Load" | "Call" | "Wait" | "Stop" => Self::Run,
             "Search" | "Map" | "Detect" | "Describe" | "Recall" | "List" => Self::Search,
             "Fetch" | "Get" => Self::Fetch,
             _ => return None,

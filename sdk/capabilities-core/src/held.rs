@@ -48,11 +48,14 @@ pub enum Held {
     /// A first change before the project guide was read (workspace-context's
     /// guide guard).
     GuideFirst,
+    /// A read of the same log, file or status a third time while a job runs:
+    /// the model is sent to `wait` instead.
+    PollingJob,
 }
 
 impl Held {
     /// Every kind.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::NoProgress,
         Self::GatheringStopped,
         Self::Repeated,
@@ -61,6 +64,7 @@ impl Held {
         Self::TestWhileFailing,
         Self::UnknownPackage,
         Self::GuideFirst,
+        Self::PollingJob,
     ];
 
     /// What a person reads under the step: what lulu did and why, in one
@@ -92,6 +96,10 @@ impl Held {
             }
             Self::GuideFirst => {
                 "lulu held this change: the model had not read the project guide yet"
+            }
+            Self::PollingJob => {
+                "lulu held this call: the model kept reading the same file while a background \
+                 job ran, so lulu sent it to wait for the job instead"
             }
         }
     }

@@ -288,6 +288,38 @@ where
             return TerminalAction::Continue;
         }
 
+        // A job ended that the model never waited on, or still runs and it
+        // never waited on it: the answer goes back once, with what it needs
+        // to know. The news is said once; the running job is held for once.
+        if let Some(board) = self.job_board(deps, iteration_n, total_usage, run_id) {
+            let news = board.take_news();
+            if !news.is_empty() {
+                backfill_placeholder(history);
+                nudge(
+                    tx,
+                    history,
+                    crate::NudgeKind::JobEnded,
+                    super::job_news::ended_text(&news),
+                )
+                .await;
+                return TerminalAction::Continue;
+            }
+            if !state.job_answer_held {
+                if let Some(job) = board.running().filter(|job| !job.waited) {
+                    state.job_answer_held = true;
+                    backfill_placeholder(history);
+                    nudge(
+                        tx,
+                        history,
+                        crate::NudgeKind::JobRunning,
+                        super::job_news::running_text(&job),
+                    )
+                    .await;
+                    return TerminalAction::Continue;
+                }
+            }
+        }
+
         // Capability before_finish: let a capability veto the final
         // answer and send the model back for another pass. Bounded by
         // FINISH_RETRY_LIMIT so a validator can't loop the turn forever.

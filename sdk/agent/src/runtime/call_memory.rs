@@ -150,6 +150,11 @@ pub(super) struct CallMemory {
     /// every change of the workspace (the ledger is not): what the run writes a
     /// report from when the model gives none (`final_report`).
     done: Vec<DoneCall>,
+    /// How many jobs had ended the last time the run looked: a rise is a
+    /// change in the world ([`Self::jobs_ended`]). Kept across changes.
+    jobs_ended_seen: u64,
+    /// The reads of a running job's files, for the poll guard.
+    pub(super) polls: super::polling::Polls,
 }
 
 impl CallMemory {
@@ -171,7 +176,18 @@ impl CallMemory {
             reads_shed_said: false,
             forgotten: Vec::new(),
             done: Vec::new(),
+            jobs_ended_seen: 0,
+            polls: super::polling::Polls::default(),
         }
+    }
+
+    /// `ended` jobs have ended in the session: whether that is more than the
+    /// last time the run looked. A job that ended is a change in the world
+    /// (the files it wrote, the port it held), where its start is none.
+    pub(super) fn jobs_ended(&mut self, ended: u64) -> bool {
+        let rose = ended > self.jobs_ended_seen;
+        self.jobs_ended_seen = ended;
+        rose
     }
 
     /// Note a call that ran, as one line: the call and how it ended. A call
@@ -294,6 +310,7 @@ impl CallMemory {
     pub(super) fn clear(&mut self) {
         self.epoch += 1;
         self.clear_guards();
+        self.polls.clear();
         self.ledger.clear();
     }
 

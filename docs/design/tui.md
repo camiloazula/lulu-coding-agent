@@ -562,6 +562,7 @@ sentence case and the rule that takes its target from the call's arguments.
 |---|---|
 | `read`, `write`, `edit` | `Read`, `Create`, `Edit` + the path |
 | `bash`, `!cmd` | `Run` + the command's first line |
+| `wait`, `stop` | `Wait for the background job`; `Stop the background job` (the job is the session's one: neither names it) |
 | `text_search`, `ast_search` | `Search` + `"pattern"` (` in <path>`) |
 | `repo_map`, `detect_languages` | `Map` + the folder; `Detect languages` |
 | `web_search`, `web_fetch` | `Search web: <query>`; `Fetch` + host and path |

@@ -96,12 +96,13 @@ fn no_tool_name_is_a_literal_outside_tool_identity() {
     let mut names: Vec<&str> = ToolIdentity::ALL.iter().map(|tool| tool.as_str()).collect();
     names.push(LOCAL_RUN);
     let flags = |literal: &str| names.contains(&literal);
-    // The same words in another sense: the keymap's `edit` and `run` actions
-    // (`ctrl+e edit`, `enter run`) and the highlighter's `bash` fence
-    // language, never a tool.
+    // The same words in another sense: the keymap's `edit`, `run` and `stop`
+    // actions (`ctrl+e edit`, `enter run`, the key that stops a turn) and the
+    // highlighter's `bash` fence language, never a tool.
     let other_senses = [
         ("keymap.rs", "edit", "Self::Edit => \"edit\""),
         ("keymap.rs", "run", "Self::Run => \"run\""),
+        ("keymap.rs", "stop", "Self::Stop => \"stop\""),
         ("markdown/highlighter.rs", "bash", "=> Some(Lang::Bash)"),
     ];
     let other_sense = |file: &str, literal: &str, code: &str| {

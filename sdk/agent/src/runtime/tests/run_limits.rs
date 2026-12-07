@@ -606,7 +606,7 @@ fn tool_results_of(request: &CompletionRequest) -> Vec<String> {
 /// A poll of a running job returns the same output twice with nothing changed
 /// between (a `bash` line that only prints is no change): the second body is
 /// replaced with a nudge that says nothing changed and, for a `bash` call, to
-/// wait longer. The call ran, and a poll whose body differs is delivered
+/// `wait` for it. The call ran, and a poll whose body differs is delivered
 /// whole.
 #[tokio::test]
 async fn the_same_poll_returning_the_same_body_with_no_change_gets_the_nudge() {
@@ -656,7 +656,7 @@ async fn the_same_poll_returning_the_same_body_with_no_change_gets_the_nudge() {
     assert!(polls[0].contains("still running"), "the first is whole");
     assert!(polls[1].contains("unchanged result"), "{}", polls[1]);
     assert!(
-        polls[1].contains("wait longer") && !polls[1].contains("job_wait"),
+        polls[1].contains("call `wait` for it") && !polls[1].contains("job_wait"),
         "{}",
         polls[1]
     );

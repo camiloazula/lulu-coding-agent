@@ -48,10 +48,10 @@ is lulu's own program started again in launcher mode
    restriction it cannot read). It starts a session of its own (`setsid`), so
    the command has no controlling terminal and cannot open `/dev/tty` to type
    into lulu's (TIOCSTI); the new session's group is its pid, which the
-   timeout kills. It turns the plan into nono's `CapabilitySet`, calls
+   hard limit, `stop` and a session's end kill. It turns the plan into nono's `CapabilitySet`, calls
    `Sandbox::apply_auto`, removes `LULU_SANDBOX_PLAN` from the environment,
    sets `LULU_SANDBOXED=<mechanism>` and `exec`s `<shell> -c <command>` (`/bin/bash` when it exists, else `$SHELL`, else `/bin/sh`). The
-   shell replaces the launcher: same pid, so the timeout, the kill of the
+   shell replaces the launcher: same pid, so the hard limit, the kill of the
    group and `kill_on_drop` hold as before.
 3. A launcher that cannot apply the plan never `exec`s. It writes
    `\x1elulu-sandbox <nonce>: <reason>` on stderr and exits 125, and the
@@ -292,6 +292,16 @@ Settings sheet) and set by `/sandbox` ([The command](#the-command)):
 | `sandbox_secrets` | Hide credentials | on | the credential files are unreadable ([Credentials](#credentials)), to commands and to the programs plugins run |
 | `sandbox_processes` | Signal other processes | on | on is `SignalMode::AllowAll` and `ProcessInfoMode::AllowAll`: `kill` of a dev server started earlier; off is `Isolated`: a command signals only its own processes. Listing other processes (`pgrep`) is not limited on macOS; on Linux signal scoping needs Landlock 6 (kernel 6.12), and on an older kernel `/status` says off signals any process all the same |
 | `sandbox_writable` | Also writable | empty | more folders a command may write, absolute, one per line, comma-separated or a YAML list (`~/` is the home folder). A relative path, a missing folder, the disk's root, the home folder or a folder that holds it or the Lulu home is left out (a sandbox that may write it protects nothing), and `/status` says so (`sandbox skips`) |
+
+The io capability's page has one more row beside these, which is no sandbox
+switch and is not read by the sandbox: `bash_foreground_secs` (default 60, from
+1 to 300; a project's config may set it, as it grants nothing), the seconds a
+`bash` command stays in the foreground before it carries on as the session's job
+([tool-metadata.md](tool-metadata.md#jobs-a-bash-command-that-outlives-its-call)).
+A job keeps the sandbox it was started under, whatever the settings say later,
+and every job is killed, with its process group, when its session ends (a
+process that left the group with `setsid` or `setpgid`, as GNU `timeout` does,
+is not in it: [tool-metadata.md](tool-metadata.md#jobs-a-bash-command-that-outlives-its-call)).
 
 A value that is no switch (`maybe`, `2`) reads as the restrictive side: the
 sandbox and credential hiding on, the network and signals to other processes

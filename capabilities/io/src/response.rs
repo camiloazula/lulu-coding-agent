@@ -14,9 +14,26 @@ pub(crate) use capabilities_core::ToolResponse;
 pub(crate) struct BashData {
     #[field(
         description = "The command's exit code. 0 is success; any other value means the command \
-                       failed, and the envelope's `code` is then `error`."
+                       failed, and the envelope's `code` is then `error`. Absent while the \
+                       command still runs (`job` is set), and when it was killed."
     )]
-    pub exit: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit: Option<i32>,
+    #[field(
+        description = "Present only while the command runs on in the background, or when it \
+                       left a process running: its job number. The output so far is in \
+                       `output`; `wait` returns its whole output and the exit code once it \
+                       ends, `stop` ends it."
+    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<u32>,
+    #[field(
+        description = "Present only in the result of `wait` or `stop`: the command line of the \
+                       job the result is about. When `exit` is also present, that command has \
+                       ended and this is its result."
+    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
     #[field(
         description = "Present only when the command went through other checkouts of this \
                        repository (git worktrees) below the folder it searched or listed: a \
@@ -79,8 +96,9 @@ pub(crate) struct BashData {
     #[field(
         description = "Present only when the result needs a caution the exit code and the output \
                        do not give: an exit of 0 that hid a failed stage or a failed program, \
-                       output cut by the line's own `head -N` (counts from it are floors), or a \
-                       search that listed the ignored `target/` build folder. One sentence each."
+                       output cut by the line's own `head -N` (counts from it are floors), a \
+                       search that listed the ignored `target/` build folder, or a command that \
+                       runs in the background or was killed. One sentence each."
     )]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,

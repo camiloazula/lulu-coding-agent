@@ -45,7 +45,9 @@ impl Verb {
                 ToolIdentity::WebFetch
                 | ToolIdentity::RepoMap
                 | ToolIdentity::DetectLanguages
-                | ToolIdentity::UseSkill,
+                | ToolIdentity::UseSkill
+                | ToolIdentity::Wait
+                | ToolIdentity::Stop,
             ) => None,
             None if name == LOCAL_RUN => Some(Self::Run),
             None => None,

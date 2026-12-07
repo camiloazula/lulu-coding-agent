@@ -7,12 +7,11 @@
 use std::path::PathBuf;
 
 use capabilities_core::{check_golden, model_schema, render_golden, ToolResponse};
-use serde_json::{json, Value};
+use serde_json::json;
 
 use crate::response::{BashData, EditData, ReadData, WriteData};
-use crate::tools::bash::{DEFAULT_BASH_TIMEOUT_SECS, MAX_BASH_TIMEOUT_SECS, MIN_BASH_TIMEOUT_SECS};
 use crate::tools::text_search::TextSearchData;
-use crate::{BashArgs, EditArgs, ReadArgs, TextSearchArgs, WriteArgs};
+use crate::{BashArgs, EditArgs, NoArgs, ReadArgs, TextSearchArgs, WriteArgs};
 
 /// The snapshot, rendered the way every capability's snapshot is.
 fn generated() -> String {
@@ -25,6 +24,10 @@ fn generated() -> String {
             "arguments": model_schema::<EditArgs>(),
             "result": model_schema::<ToolResponse<EditData>>(),
         },
+        "stop": {
+            "arguments": model_schema::<NoArgs>(),
+            "result": model_schema::<ToolResponse<BashData>>(),
+        },
         "read": {
             "arguments": model_schema::<ReadArgs>(),
             "result": model_schema::<ToolResponse<ReadData>>(),
@@ -32,6 +35,10 @@ fn generated() -> String {
         "text_search": {
             "arguments": model_schema::<TextSearchArgs>(),
             "result": model_schema::<ToolResponse<TextSearchData>>(),
+        },
+        "wait": {
+            "arguments": model_schema::<NoArgs>(),
+            "result": model_schema::<ToolResponse<BashData>>(),
         },
         "write": {
             "arguments": model_schema::<WriteArgs>(),
@@ -46,22 +53,21 @@ fn golden_schemas_match_the_tools() {
     check_golden(&path, &generated()).unwrap();
 }
 
-/// The timeout's bounds come from the constants the clamp uses, so they
-/// cannot drift apart: the schema's `default`, `minimum` and `maximum` are the
-/// constants themselves. They are said there once: the description, sent on
-/// every request, does not repeat them.
+/// The model's `bash` takes a command and `background` and no `timeout`: a
+/// timeout would mean three things (how long to wait, when to kill, how long a
+/// `wait` blocks), and its default was the trap. How long a call stays on a
+/// command is the harness's, a setting and a limit, not an argument.
 #[test]
-fn the_timeout_bounds_are_the_constants_said_once() {
+fn bash_has_background_and_no_timeout() {
     let schema = model_schema::<BashArgs>();
-    let timeout: &Value = &schema["properties"]["timeout"];
-    assert_eq!(timeout["default"], json!(DEFAULT_BASH_TIMEOUT_SECS));
-    assert_eq!(timeout["maximum"], json!(MAX_BASH_TIMEOUT_SECS));
-    assert_eq!(timeout["minimum"], json!(MIN_BASH_TIMEOUT_SECS));
-    let description = timeout["description"].as_str().unwrap();
-    for bound in [DEFAULT_BASH_TIMEOUT_SECS, MAX_BASH_TIMEOUT_SECS] {
-        assert!(
-            !description.contains(&bound.to_string()),
-            "the schema states {bound}; the description repeats it: {description}"
-        );
-    }
+    let properties = schema["properties"].as_object().expect("an object schema");
+    let mut names: Vec<&str> = properties.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["background", "command"]);
+    assert_eq!(schema["required"], json!(["command"]));
+    // The tools that act on the job take nothing.
+    assert!(
+        model_schema::<NoArgs>().get("properties").is_none(),
+        "`wait` and `stop` take no arguments"
+    );
 }

@@ -389,6 +389,16 @@ fn fill_event_from_data(
         .and_then(Value::as_i64)
         .or_else(|| data.get("exit").and_then(Value::as_i64))
         .or_else(|| data.get("code").and_then(Value::as_i64));
+    // A command that carried on as the session's job has not ended, whatever
+    // `exit` the shell that started it has (`cmd &` returns 0): it did not
+    // pass, and it did not fail. A line that went on after the `&`
+    // (`./server & sleep 1 && cargo test`) ended with the exit of its last
+    // command, a check like any other.
+    if tool_id == Some(ToolIdentity::Bash)
+        && is_running_job(data, event.command.as_deref(), event.exit_code)
+    {
+        event.status = Some(RUNNING_STATUS.to_string());
+    }
     // `exit` is the last stage's: a pipeline that hid a failing stage behind
     // a passing one did fail, and the journal says so, as the task state and
     // a lookup of the last failed command read it.
@@ -398,6 +408,38 @@ fn fill_event_from_data(
     {
         event.status = Some("error".to_string());
     }
+}
+
+/// The status of a `bash` event whose command is still running as the
+/// session's job: neither a pass nor a failure of the command it ran.
+pub const RUNNING_STATUS: &str = "running";
+
+/// Whether a `bash` result's `data` is of a command that is still running as
+/// the session's job, so that the call checked nothing: it has a `job`, and
+/// either no `exit` (still running past its budget) or an `exit` that is the
+/// shell's that sent the command to the background (`command` ends in `&`, or
+/// starts with `nohup`: see [`backgrounded`]). A line that went on after a
+/// top-level `&` (`./server & sleep 1 && cargo test`) has the `job` the `&`
+/// adopted but the real `exit` of its last command, and is a call like any
+/// other. `exit` is the result's `exit` and `command` the line it ran, when
+/// known; with an `exit` and no command, the call is not a running job.
+#[must_use]
+pub fn is_running_job(data: &Value, command: Option<&str>, exit: Option<i64>) -> bool {
+    data.get("job").is_some_and(Value::is_u64)
+        && (exit.is_none() || command.is_some_and(backgrounded))
+}
+
+/// Whether `command` starts what it runs in the background: its last line ends
+/// in `&` (not `&&`), or it starts with `nohup`.
+#[must_use]
+pub fn backgrounded(command: &str) -> bool {
+    let command = command.trim();
+    command.starts_with("nohup ")
+        || command
+            .lines()
+            .next_back()
+            .map(str::trim_end)
+            .is_some_and(|last| last.ends_with('&') && !last.ends_with("&&"))
 }
 
 /// The exit code of the first stage before the last of a `bash` result's

@@ -18,8 +18,8 @@ use super::r11::{manifest_entry_keys, norm_at, r11_feedback, TurnEvidence};
 use super::r12::{listed_folders, parse_not_found, r12_feedback, read_path};
 use super::read_claims::r13_feedback;
 use super::result_parse::{
-    envelope_ok, parse_bash, parse_bash_output, parse_read_coverage, parse_search_files,
-    parse_search_hits,
+    envelope_ok, is_running_job, job_end_command, parse_bash, parse_bash_output,
+    parse_read_coverage, parse_search_files, parse_search_hits,
 };
 use super::shell_search::{names_pattern, shell_search_counts};
 use super::spill_evidence::{read_excerpt_evidence, shell_output_evidence};
@@ -89,7 +89,22 @@ impl Capability for GroundingCapability {
         result: &mut String,
     ) {
         let tool = ToolIdentity::parse(name);
-        let (exit, diagnostic) = if tool == Some(ToolIdentity::Bash) {
+        // A command that carried on as the session's job has not ended: the
+        // call that started it checked nothing, and the `wait` that sees it
+        // end is the end of that command (its exit, its output), recorded as
+        // the `bash` call it is the end of.
+        let running = tool == Some(ToolIdentity::Bash)
+            && is_running_job(result, args.get("command").and_then(Value::as_str));
+        let ended_job = matches!(tool, Some(ToolIdentity::Wait | ToolIdentity::Stop))
+            .then(|| job_end_command(result))
+            .flatten();
+        let shell = (tool == Some(ToolIdentity::Bash) && !running) || ended_job.is_some();
+        let command = ended_job.clone().or_else(|| {
+            args.get("command")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        });
+        let (exit, diagnostic) = if shell {
             parse_bash(result)
         } else {
             (None, None)
@@ -98,8 +113,8 @@ impl Capability for GroundingCapability {
             .is_some_and(ToolIdentity::is_search)
             .then(|| parse_search_hits(result))
             .flatten();
-        let (effect, hints) = match (tool, args.get("command").and_then(Value::as_str)) {
-            (Some(ToolIdentity::Bash), Some(command)) => {
+        let (effect, hints) = match (shell, command.as_deref()) {
+            (true, Some(command)) => {
                 let kind = shell_kind(ctx, command);
                 // A line that only reads mentions a runner (`grep -rn pytest
                 // src`, `cat Makefile`) and runs none.
@@ -113,8 +128,8 @@ impl Capability for GroundingCapability {
             _ => (ShellEffect::Nothing, Vec::new()),
         };
         let ok = envelope_ok(result);
-        let shell_hits = match (tool, ok, args.get("command").and_then(Value::as_str)) {
-            (Some(ToolIdentity::Bash), true, Some(command)) => parse_bash_output(result)
+        let shell_hits = match (shell, ok, command.as_deref()) {
+            (true, true, Some(command)) => parse_bash_output(result)
                 .map(|(output, clamped)| shell_search_counts(command, &output, clamped))
                 .unwrap_or_default(),
             _ => Vec::new(),
@@ -140,6 +155,14 @@ impl Capability for GroundingCapability {
             .then(|| parse_not_found(result))
             .flatten()
             .zip(asked);
+        // The end of a job is a `bash` call of the command it ran.
+        let (name, target) = match &ended_job {
+            Some(command) => (
+                ToolIdentity::Bash.as_str(),
+                Some(truncate(command, MAX_TARGET_LEN)),
+            ),
+            None => (name, target),
+        };
         let obs = Observation {
             tool: name.to_string(),
             target,
@@ -162,9 +185,9 @@ impl Capability for GroundingCapability {
                     .as_deref()
                     .map(|path| (norm_at(path, &workspace), excerpts))
             });
-        let shell_view = (tool == Some(ToolIdentity::Bash))
+        let shell_view = (tool == Some(ToolIdentity::Bash) || ended_job.is_some())
             .then(|| {
-                let command = args.get("command").and_then(Value::as_str)?;
+                let command = command.as_deref()?;
                 let budget = WindowPlan::compute(&ctx.limits, &ctx.engine_profile).offload_chars;
                 shell_output_evidence(result, budget).map(|evidence| ShellView {
                     command: command.to_string(),
@@ -177,10 +200,9 @@ impl Capability for GroundingCapability {
             .flatten();
         let searched = (obs.ok && tool.is_some_and(ToolIdentity::is_search))
             .then(|| args.get("path").and_then(Value::as_str).map(str::to_string));
-        let listed = (obs.ok && obs.exit == Some(0) && tool == Some(ToolIdentity::Bash))
-            .then(|| args.get("command").and_then(Value::as_str))
-            .flatten()
-            .map(str::to_string);
+        let listed = (obs.ok && obs.exit == Some(0) && shell)
+            .then(|| command.clone())
+            .flatten();
         let read_key = {
             let mut ledger = self.lock();
             ledger.record(obs);
