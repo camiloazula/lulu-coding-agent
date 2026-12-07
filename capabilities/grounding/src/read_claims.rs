@@ -18,7 +18,9 @@
 //! security-relevant files"), and "in depth" and "thoroughly" claim the whole
 //! of a file as "in full" does. Every such phrase counts only inside the
 //! clause of a verb of reading, with no other verb between ("I applied the fix
-//! to all the files and reviewed the diff" claims nothing).
+//! to all the files and reviewed the diff" claims nothing). A name of a file
+//! is one noun whatever it holds. Advice and plans ("you should read", "to
+//! confirm, read", "I'll read") report nothing and are no claim.
 //!
 //! The bounce is once a turn. An answer that keeps the claim after it is
 //! accepted all the same, and then [`r13_note`] says under it, in lulu's own
@@ -70,6 +72,8 @@ const EVERY_FILE_PHRASES: &[&str] = &[
 /// Words that say what was done was reading.
 const READ_VERBS: &[&str] = &[
     "read",
+    "re-read",
+    "reread",
     "reviewed",
     "looked",
     "examined",
@@ -274,6 +278,47 @@ const FILE_NOUNS: &[&str] = &[
     "docs",
 ];
 
+/// What a word that names a file ("policy.rs", "capabilities/io/src/lib.rs",
+/// "`Makefile`") is made into by [`tokens`]: one noun, whatever the name holds.
+const FILE_TOKEN: &str = "\u{1}file";
+
+/// Words that make a reading verb after them advice or a plan, not a report:
+/// "you should read", "to read", "I will read", "please read".
+const ADVICE_BEFORE: &[&str] = &[
+    "to", "should", "will", "can", "could", "would", "must", "might", "may", "shall", "wont",
+    "you", "please", "lets", "gonna",
+];
+
+/// Words that may stand between [`ADVICE_BEFORE`] and its verb: "you should
+/// also read", "I will then read", "should have read".
+const ADVICE_SKIPS: &[&str] = &[
+    "also",
+    "then",
+    "now",
+    "just",
+    "again",
+    "next",
+    "really",
+    "simply",
+    "carefully",
+    "have",
+    "always",
+    "definitely",
+    "first",
+];
+
+/// Words that open a sentence's lead-in before a comma and an imperative:
+/// "Next, read", "Then, read", alongside "To confirm, read".
+const LEAD_INS: &[&str] = &[
+    "next",
+    "then",
+    "now",
+    "finally",
+    "also",
+    "afterwards",
+    "later",
+];
+
 /// A sentence of an answer that claims more than the reads cover.
 struct Claim<'a> {
     /// What the answer says, as the feedback quotes it.
@@ -321,7 +366,13 @@ fn claim<'a>(answer: &str, spans: &'a [ReadSpan]) -> Option<Claim<'a>> {
         if question {
             continue;
         }
-        let lower = sentence.to_lowercase().replace('\u{2019}', "'");
+        let lower = sentence
+            .to_lowercase()
+            .replace('\u{2019}', "'")
+            .replace("'ll", " will");
+        if advises_reading(&lower) {
+            continue;
+        }
         let sentence_words = words(&lower);
         if sentence_words
             .iter()
@@ -376,28 +427,81 @@ fn claim<'a>(answer: &str, spans: &'a [ReadSpan]) -> Option<Claim<'a>> {
 
 /// The words of lowercase `text` as the structural checks read them: runs of
 /// letters, digits, `'` and `-`, the `'` dropped, so that "security-relevant"
-/// and "1-100" are one word each.
+/// and "1-100" are one word each. A word that names a file (a name with a `.`,
+/// `/` or `_` in it, or in backticks) is one [`FILE_TOKEN`], whatever it holds
+/// (`run_state.rs` is not the word "run"), so that it is one noun of a clause
+/// and one step of a verb's reach, however long its path.
 fn tokens(text: &str) -> Vec<String> {
-    text.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '-'))
-        .map(|word| word.replace('\'', "").trim_matches('-').to_string())
-        .filter(|word| !word.is_empty())
-        .collect()
+    let mut found = Vec::new();
+    for piece in text.split_whitespace() {
+        if names_a_file(piece) {
+            found.push(FILE_TOKEN.to_string());
+            continue;
+        }
+        found.extend(
+            piece
+                .split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '-'))
+                .map(|word| word.replace('\'', "").trim_matches('-').to_string())
+                .filter(|word| !word.is_empty()),
+        );
+    }
+    found
 }
 
-/// Whether the word at `at` is a verb of reading. "Went" and "walked" are one
-/// only in "went through": "the refactor went smoothly" reads nothing.
+/// Whether the whitespace-separated `piece` names a file: a `.`, `/` or `_`
+/// inside letters, or backticks around anything but a verb of reading.
+fn names_a_file(piece: &str) -> bool {
+    let core = piece.trim_matches(|c: char| !c.is_alphanumeric());
+    if piece.contains('`') {
+        return !(READ_VERBS.contains(&core) || NOT_READING.contains(&core));
+    }
+    core.contains(['.', '/', '_']) && core.chars().any(char::is_alphabetic)
+}
+
+/// Whether the sentence is advice or a plan about reading, not a report of
+/// it: a lead-in and an imperative after the comma ("To confirm, read
+/// policy.rs in full."). A reading verb that follows "to", a modal, "you" or
+/// "please" is [`is_advice`].
+fn advises_reading(lower: &str) -> bool {
+    let Some((lead, rest)) = lower.split_once(',') else {
+        return false;
+    };
+    let lead = words(lead);
+    let lead_in = lead.first().is_some_and(|word| word == "to")
+        || (lead.len() == 1 && LEAD_INS.contains(&lead[0].as_str()));
+    let verb = rest
+        .split_whitespace()
+        .find(|word| !matches!(*word, "please" | "also" | "then" | "now"));
+    lead_in && verb.is_some_and(|word| matches!(word, "read" | "re-read" | "reread"))
+}
+
+/// Whether the verb at `at` is said as advice or a plan: "you should read",
+/// "to read", "I will also read", "please read".
+fn is_advice(tokens: &[String], at: usize) -> bool {
+    let mut before = at;
+    while before > 0 && ADVICE_SKIPS.contains(&tokens[before - 1].as_str()) {
+        before -= 1;
+    }
+    before > 0 && ADVICE_BEFORE.contains(&tokens[before - 1].as_str())
+}
+
+/// Whether the word at `at` is a verb of reading, said of something done.
+/// "Went" and "walked" are one only in "went through": "the refactor went
+/// smoothly" reads nothing. Nor is one that is advice ([`is_advice`]).
 fn is_reading(tokens: &[String], at: usize) -> bool {
     let word = tokens[at].as_str();
-    if !READ_VERBS.contains(&word) {
+    if !READ_VERBS.contains(&word) || is_advice(tokens, at) {
         return false;
     }
     !matches!(word, "went" | "walked") || tokens.get(at + 1).is_some_and(|next| next == "through")
 }
 
-/// Whether the word at `at` is a noun for files.
+/// Whether the word at `at` is a noun for files, or names one.
 fn is_file_noun(tokens: &[String], at: usize) -> bool {
     tokens.get(at).is_some_and(|word| {
-        QUANTIFIED_NOUNS.contains(&word.as_str()) || FILE_NOUNS.contains(&word.as_str())
+        word == FILE_TOKEN
+            || QUANTIFIED_NOUNS.contains(&word.as_str())
+            || FILE_NOUNS.contains(&word.as_str())
     })
 }
 
@@ -903,6 +1007,47 @@ mod tests {
             "I went through the code file by file.",
         ] {
             assert!(r13_feedback(answer, &reads).is_some(), "{answer}");
+        }
+        // A name with a dot, a path or an underscore is one noun of the
+        // clause, and a long path is one step of the verb's reach.
+        let mut reads = reads;
+        reads.extend(self::reads());
+        reads.push(span("sdk/agent/src/runtime/run_state.rs", &[(1, 50)], 400));
+        for (answer, file) in [
+            ("I read policy.rs and runner.rs in full.", "policy.rs"),
+            (
+                "I read `AGENTS.md`, `Cargo.toml` and `capability.rs` in full.",
+                "Cargo.toml",
+            ),
+            ("I read run_state.rs in full.", "run_state.rs"),
+            ("I re-read policy.rs in full.", "policy.rs"),
+            ("I've re-read all the files.", "policy.rs"),
+            (
+                "I read capabilities/permission/src/policy.rs, \
+                 capabilities/plugins/src/runner.rs in full",
+                "runner.rs",
+            ),
+        ] {
+            let said = r13_feedback(answer, &reads)
+                .unwrap_or_else(|| panic!("a claim expected: {answer}"));
+            assert!(said.contains(file), "{answer}: {said}");
+        }
+    }
+
+    /// Advice and plans use the words of a claim and report nothing.
+    #[test]
+    fn advice_and_a_plan_to_read_are_no_claim() {
+        let reads = session_reads();
+        for answer in [
+            "You should read every file in full before merging.",
+            "To confirm, read policy.rs in full.",
+            "Next, I'll read the rest of the files in full.",
+            "I will also read all the files in depth.",
+            "Please read every file in full.",
+            "We could read each file line by line.",
+        ] {
+            assert_eq!(r13_feedback(answer, &reads), None, "{answer}");
+            assert_eq!(r13_note(answer, &reads), None, "{answer}");
         }
     }
 

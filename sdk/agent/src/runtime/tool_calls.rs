@@ -342,8 +342,9 @@ where
             // arguments the call runs with: a call the caller was shown as a
             // `read` (a deferred call lists the rerouted one) comes back
             // edited as a `read`, with a `path` and no `command`, and runs as
-            // one; one edited as a `bash` line is served by `read` again
-            // only if the edit still is a plain read.
+            // one; one edited as a `bash` line runs as `bash`: edits only
+            // arrive on resume, where no request offered `read`, so
+            // `shell_read` finds none to reroute to.
             let mut served_by_read = false;
             let mut rerouted_args_str = None;
             let name = if edited_args.is_some()
