@@ -284,7 +284,20 @@ const FILE_TOKEN: &str = "\u{1}file";
 
 /// Words that say who did what the answer reports: with one before it, a "to"
 /// before a reading verb is no advice.
-const FIRST_PERSON: &[&str] = &["i", "ive", "we", "weve", "im", "id"];
+const FIRST_PERSON: &[&str] = &["i", "ive", "we", "weve", "im"];
+
+/// Words right before "to" that make what follows an intent, a duty or a plan:
+/// "I'm going to read", "we need to read", "I'd have to read".
+const INTENT_BEFORE_TO: &[&str] = &[
+    "need", "needs", "have", "has", "had", "want", "wants", "going", "plan", "plans", "like",
+    "try", "tries", "intend", "hope", "ought", "about",
+];
+
+/// Words anywhere before "to" that make the sentence a conditional or a
+/// plan: "I'd read it to confirm", "I should read policy.rs to confirm".
+const ADVICE_BEFORE_MODALS: &[&str] = &[
+    "id", "should", "will", "can", "could", "would", "must", "might", "may", "shall",
+];
 
 /// Words that make a reading verb after them advice or a plan, not a report:
 /// "you should read", "to read", "I will read", "please read".
@@ -493,9 +506,16 @@ fn is_advice(tokens: &[String], at: usize) -> bool {
     }
     let word = tokens[before - 1].as_str();
     if word == "to" {
-        return !tokens[..before - 1]
-            .iter()
-            .any(|word| FIRST_PERSON.contains(&word.as_str()));
+        let earlier = &tokens[..before - 1];
+        let said = |list: &[&str]| earlier.iter().any(|word| list.contains(&word.as_str()));
+        // "I'm going to read", "I'd have to read", "I'd read ... to confirm":
+        // an intent, a duty or a plan. Else "to" is advice only when no first
+        // person said it ("I made sure to read" reports).
+        return earlier
+            .last()
+            .is_some_and(|prev| INTENT_BEFORE_TO.contains(&prev.as_str()))
+            || said(ADVICE_BEFORE_MODALS)
+            || !said(FIRST_PERSON);
     }
     ADVICE_BEFORE.contains(&word)
 }
@@ -1072,6 +1092,9 @@ mod tests {
             "Please read every file in full.",
             "We could read each file line by line.",
             "To be sure, you should read every file in full.",
+            "I'm going to read the remaining files in full.",
+            "I'd have to read policy.rs in full to confirm.",
+            "We need to read every file in full.",
         ] {
             assert_eq!(r13_feedback(answer, &reads), None, "{answer}");
             assert_eq!(r13_note(answer, &reads), None, "{answer}");
