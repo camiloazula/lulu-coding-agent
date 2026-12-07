@@ -956,3 +956,52 @@ fn an_unmarked_start_with_no_turn_open_is_counted_not_yours() {
     };
     assert_eq!(counts.as_slice(), [(Unplaced::OutsideTurn, 2)]);
 }
+
+/// A note a capability adds under the accepted answer (`finish_note`) streams
+/// as text after the last request has ended: it is the end of the answer, in
+/// the one block and the one trace node, not a block of its own.
+#[test]
+fn text_after_the_last_request_extends_the_answer() {
+    let note = "\n\nNote from lulu: this answer speaks of files read in full.";
+    let mut held = Held::new();
+    held.begin(0, "go");
+    held.on(10, &request_start(1));
+    held.on(20, &text_delta("I read all the files in depth."));
+    held.on(30, &request_end(1, 100, 5, 0, 5));
+    held.on(35, &text_delta(note));
+    held.on(40, &done());
+    held.on(45, &idle());
+
+    // The block is the answer and the note together, still one.
+    let blocks: Vec<&Block> = held
+        .t
+        .transcript_cells
+        .iter()
+        .map(|cell| &cell.block)
+        .chain(held.t.pending_blocks.iter())
+        .collect();
+    let texts: Vec<&str> = blocks
+        .iter()
+        .filter_map(|block| match block {
+            Block::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    let answer = format!("I read all the files in depth.{note}");
+    assert_eq!(
+        texts.iter().map(|text| text.trim_end()).collect::<Vec<_>>(),
+        [answer.as_str()],
+        "{blocks:?}"
+    );
+    // `/copy` takes the same answer.
+    assert_eq!(held.t.last_response.trim_end(), answer);
+    // The trace has one answer, the request's text, and no second part.
+    let trace = held.trace(100);
+    let turn = &trace.turns[0];
+    let answers = all(turn, |node| {
+        matches!(node.kind, NodeKind::Text { answer: true })
+    });
+    assert_eq!(answers.len(), 1);
+    let texts = all(turn, |node| matches!(node.kind, NodeKind::Text { .. }));
+    assert_eq!(texts.len(), 1, "one text node, not two");
+}

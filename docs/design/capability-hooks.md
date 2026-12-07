@@ -14,6 +14,12 @@ the dispatcher.
   `after_finish` run in registration order.
   - `before_request`, `after_tool` and `after_finish` are pipelines.
   - The first `before_turn` error wins; the first `before_finish` retry wins.
+- `finish_note` runs in registration order after every `after_finish`, on the
+  answer they left. Each note it returns is added under the accepted answer on
+  a paragraph of its own, as text the answer streams (the screen, the saved
+  answer and the output are the same), so no tidy pass or plugin can rewrite
+  it. It cannot veto or change the answer; a structured answer never reaches
+  it. A panicking one is no note.
 - `after_turn` runs in **reverse** registration order, exactly once on every
   exit path.
 - `reset_session` and `shutdown` run concurrently, each under its own deadline.

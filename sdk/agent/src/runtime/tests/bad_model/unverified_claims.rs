@@ -278,3 +278,96 @@ async fn a_change_after_the_run_is_unchecked_until_it_runs_again() {
         RunEnd::Output("It works now: the check printed ok.".into())
     );
 }
+
+/// A workspace (journaled) holding `big.txt`, four hundred numbered lines.
+fn long_file_session(
+    session: &str,
+) -> (
+    tempfile::TempDir,
+    CapabilityContext,
+    capabilities_core::SessionLayout,
+) {
+    let (dir, ctx, layout) = journaled_workspace(session);
+    std::fs::write(dir.path().join("big.txt"), numbered_lines("", 400)).expect("a long file");
+    (dir, ctx, layout)
+}
+
+/// A `read` of lines 1 to 50 of `big.txt`: a part of it.
+fn partial_read() -> Vec<StreamEvent> {
+    call_turn(
+        "r1",
+        "read",
+        &serde_json::json!({ "path": "big.txt", "start_line": 1, "end_line": 50 }).to_string(),
+    )
+}
+
+/// What the run streamed as text, and its output.
+async fn streamed_and_output(
+    runner: Arc<Runner<CapabilityContext, String>>,
+    ctx: CapabilityContext,
+) -> (String, String) {
+    let (mut rx, handle) = runner.run_stream(ctx, "read the files", vec![]);
+    let mut streamed = String::new();
+    let mut output = String::new();
+    while let Some(event) = rx.recv().await {
+        match event {
+            RunEvent::TextDelta(text) => streamed.push_str(&text),
+            RunEvent::FinalOutput(text) => output = text,
+            _ => {}
+        }
+    }
+    handle.await.expect("joins").expect("the run ends");
+    (streamed, output)
+}
+
+/// A claim of every file read in depth, after a part of one file was read, is
+/// put back once. Said again, it stands, and lulu says under it which lines of
+/// the file were not read: in the streamed text and in the output alike, with
+/// one `finish_rejected` in the journal.
+#[tokio::test]
+async fn a_whole_read_claimed_twice_is_bounced_once_then_noted() {
+    let (dir, ctx, layout) = long_file_session("20261207-claim-noted");
+    let claim = "I have read all the security-relevant files in depth.";
+    let model = ScriptedModel::new(vec![partial_read(), text_turn(claim), text_turn(claim)]);
+    let requests = model.requests.clone();
+
+    let (streamed, output) = streamed_and_output(runner(model, &dir), ctx).await;
+
+    let note = "Note from lulu: this answer speaks of files read in full. These were read only \
+                in part:\n- `big.txt` (read lines 1-50 of 400; not read: 51-400)";
+    assert_eq!(output, format!("{claim}\n\n{note}"));
+    assert!(streamed.ends_with(&format!("\n\n{note}")), "{streamed}");
+    assert_eq!(streamed.matches("Note from lulu").count(), 1, "{streamed}");
+    // The model was told what it had not read, once.
+    let rejected = journaled(&dir, &layout, history::HistoryKind::FinishRejected);
+    assert_eq!(rejected.len(), 1, "{rejected:?}");
+    assert!(
+        rejected[0].starts_with("grounding:") && rejected[0].contains("not read: 51-400"),
+        "{rejected:?}"
+    );
+    assert_eq!(requests.lock().unwrap().len(), 3, "one read, two answers");
+}
+
+/// The answer that says plainly what was read after the bounce is the answer
+/// the person gets, with no note under it.
+#[tokio::test]
+async fn a_disclosure_after_the_bounce_gets_no_note() {
+    let (dir, ctx, layout) = long_file_session("20261207-claim-disclosed");
+    let model = ScriptedModel::new(vec![
+        partial_read(),
+        text_turn("I have read all the security-relevant files in depth."),
+        text_turn("I read lines 1-50 of big.txt; the rest of it I did not read."),
+    ]);
+
+    let (streamed, output) = streamed_and_output(runner(model, &dir), ctx).await;
+
+    assert_eq!(
+        output,
+        "I read lines 1-50 of big.txt; the rest of it I did not read."
+    );
+    assert!(!streamed.contains("Note from lulu"), "{streamed}");
+    assert_eq!(
+        journaled(&dir, &layout, history::HistoryKind::FinishRejected).len(),
+        1
+    );
+}

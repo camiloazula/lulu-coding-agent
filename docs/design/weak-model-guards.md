@@ -976,20 +976,45 @@ file`, `all the files`, `file by file`), with a verb of reading in the same
 sentence, bounces once a turn when the reads on record cover part of a file:
 
 ```
-Your answer says you read files in full, but the reads on record show only part of these files: `{path}` (lines {ranges} of {total}); … Read the rest with `read` (`start_line` and `end_line`), or say which lines you saw instead of claiming the whole file.
+Your answer says you read files in full, but the reads on record show only part of these files: `{path}` (read lines {ranges} of {total}; not read: {gaps}); … Read those lines with `read` (`start_line` and `end_line`), or say plainly in your answer which files you read only in part.
 ```
 
 (`you looked at every file` for the second kind; up to 6 files, then `and N
 more`.) A claim that names a file (by its path or file name) is held to that
 file alone; one that names none is held to every partial read, and needs a
 word for files (`file`, `source`, `code`, `module`…) so that "I read the test
-output in full" is left alone. A sentence is no claim when it denies, hedges
-or limits (`not`, `never`, `only`, `first`, `head`, `partial`, `skimmed`,
-`if`…), is a question, or says `every file` of the files `changed`, `listed`,
-`mentioned` and the like. The reads are this turn's and those of the last turn
-that read anything: the ledger resets each turn, and a follow-up like "but did
-you look file by file?" makes no call, so it was never checked. The check runs
-whether or not the turn worked.
+output in full" is left alone. The claim of every file may put words between
+the quantifier and the noun: `all`, `every` or `each` with `file`, `files`,
+`sources`, `modules` or `docs` within four words (`all the security-relevant
+files`), unless the words after say what is true of the files and not what was
+read (`changed`, `listed`, `pass`, `compile`, `fail`…: `all the test files
+pass`). `in depth`, `in-depth` and `thoroughly` claim the whole of a file as
+`in full` does, with a verb of reading and a word for files in the sentence;
+`in detail` is not one, being said of honest partial reads. A sentence is no
+claim when it denies, hedges or limits (`not`, `never`, `only`, `first`,
+`head`, `partial`, `skimmed`, `if`…), is a question, says `every file` of the
+files `changed`, `listed`, `mentioned` and the like, or names the lines it saw
+(`lines 270-340`): that is the disclosure the bounce asks for. The reads are
+this turn's and those of the last turn that read anything: the ledger resets
+each turn, and a follow-up like "but did you look file by file?" makes no call,
+so it was never checked. The check runs whether or not the turn worked.
+
+The bounce is once a turn and shares the finish retries with the other
+`before_finish` checks. An answer that still makes the claim once it is
+accepted (the second time, or when the retries went to other checks) gets a
+note under it, from the capability's `finish_note` hook, in lulu's own words:
+
+```
+Note from lulu: this answer speaks of files read in full. These were read only in part:
+- `{path}` (read lines {ranges} of {total}; not read: {gaps})
+```
+
+(up to 6 files, then `and N more`). The note is answer text: it streams as the
+end of the answer, after the tidy pass, so a sanitizer or a plugin cannot
+rewrite it, and the saved answer and the screen are the same. It does not
+depend on the bounce, and an answer that discloses what it read gets none. A
+read through a `bash` line that is not rerouted to `read` leaves no span, so a
+file read only so is neither listed nor counted.
 
 The shell hint (a `bash` line whose only job is a read or a search is told
 once a turn that `read` and `text_search` do it, and that `| head -N` hides

@@ -1743,3 +1743,32 @@ fn the_wait_that_sees_a_job_end_is_the_end_of_its_command() {
     assert!(lookup(&[failed], LookupQuery::LastFailedCommand).contains("cargo test --workspace"));
     assert!(lookup(&[passed], LookupQuery::LastSuccessfulTest).contains("cargo test --workspace"));
 }
+
+#[test]
+fn gaps_are_what_the_ranges_leave_out() {
+    let coverage = |ranges: &[(usize, usize)], total: usize| ReadCoverage {
+        ranges: ranges.to_vec(),
+        total,
+    };
+    // A whole file has none, nor has an empty one.
+    assert!(coverage(&[(1, 40)], 40).gaps().is_empty());
+    assert!(coverage(&[(1, 10), (11, 40)], 40).gaps().is_empty());
+    assert!(coverage(&[], 0).gaps().is_empty());
+    // A head and a tail leave the middle; one middle range leaves both ends.
+    let head_and_tail = coverage(&[(1, 100), (214, 263)], 263);
+    assert_eq!(head_and_tail.gaps(), [(101, 213)]);
+    assert_eq!(head_and_tail.gaps_text(4), "101-213");
+    let middle = coverage(&[(270, 340)], 911);
+    assert_eq!(middle.gaps(), [(1, 269), (341, 911)]);
+    assert_eq!(middle.gaps_text(4), "1-269, 341-911");
+    // Unsorted, overlapping and past-the-end ranges still add up.
+    let tangled = coverage(&[(50, 60), (1, 10), (5, 20), (900, 999)], 100);
+    assert_eq!(tangled.gaps(), [(21, 49), (61, 100)]);
+    // A read of nothing leaves the whole file; one line is shown as one.
+    assert_eq!(coverage(&[], 7).gaps(), [(1, 7)]);
+    assert_eq!(coverage(&[(1, 4), (6, 7)], 7).gaps_text(4), "5");
+    // The cap is the ranges' own: `max` of them and `…`.
+    let many = coverage(&[(2, 2), (4, 4), (6, 6), (8, 8)], 10);
+    assert_eq!(many.gaps_text(3), "1, 3, 5, …");
+    assert_eq!(many.gaps_text(9), "1, 3, 5, 7, 9-10");
+}

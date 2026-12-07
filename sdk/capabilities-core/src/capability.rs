@@ -431,6 +431,7 @@ impl std::error::Error for SettingInputError {}
 /// | [`after_tool`](Self::after_tool) | registration | pipeline over the same result | no-op |
 /// | [`before_finish`](Self::before_finish) | registration | first `Retry` wins; later validators are not asked | `Accept` |
 /// | [`after_finish`](Self::after_finish) | registration | pipeline over the accepted text answer, after every `before_finish` | no-op |
+/// | [`finish_note`](Self::finish_note) | registration | each note is added under the accepted text answer, after every `after_finish`, as text the answer streams | no note |
 /// | [`after_turn`](Self::after_turn) | **reverse** registration | every capability runs exactly once, on every exit path | no-op |
 /// | [`reset_session`](Self::reset_session), [`shutdown`](Self::shutdown) | concurrent | each bounded by a 20 s deadline; a timeout cancels that hook only; `reset_session` is told its [`SessionSource`], `shutdown` its [`SessionEndReason`] | no-op |
 /// | [`slash_commands`](Self::slash_commands), [`dynamic_slash_commands`](Self::dynamic_slash_commands) | registration | concatenated, every static listing before every dynamic one; also consulted to route a verb | no commands |
@@ -765,6 +766,20 @@ pub trait Capability: Send + Sync + 'static {
     /// veto. A structured (`_return_output`) answer is data and never reaches
     /// it. Default: no-op.
     async fn after_finish(&self, _ctx: &CapabilityContext, _answer: &mut String) {}
+
+    /// A note the harness adds under the accepted text answer, in its own
+    /// words: `answer` is the answer as [`Capability::after_finish`] left it,
+    /// and what this returns goes after it, on a paragraph of its own, in the
+    /// streamed text and in the output the session saves, so the person reads
+    /// it where the answer ends. It runs after every `after_finish`, so no
+    /// tidy pass or plugin can rewrite it, and it cannot veto or change the
+    /// answer. For what the answer should not be left saying and that the
+    /// model has already been asked about (a check that bounces once and then
+    /// lets the answer stand). A structured answer never reaches it. Default:
+    /// no note.
+    async fn finish_note(&self, _ctx: &CapabilityContext, _answer: &str) -> Option<String> {
+        None
+    }
 
     /// Contribute a [`HistoryMaintainer`] that rewrites the durable
     /// conversation in the session-memory store when it grows too long — a

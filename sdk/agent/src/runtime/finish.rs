@@ -362,6 +362,17 @@ where
         let mut text = text;
         self.run_after_finish(deps, iteration_n, total_usage, &mut text, run_id)
             .await;
+        // What a capability adds under the answer, in its own words, after
+        // the tidy pass so that nothing can rewrite it. It is answer text: it
+        // streams as the end of the answer, and the output holds the same.
+        for note in self
+            .run_finish_notes(deps, iteration_n, total_usage, &text, run_id)
+            .await
+        {
+            let note = format!("\n\n{note}");
+            text.push_str(&note);
+            let _ = tx.send(RunEvent::TextDelta(note)).await;
+        }
 
         match serde_json::from_value::<O>(serde_json::Value::String(text)) {
             Ok(output) => {

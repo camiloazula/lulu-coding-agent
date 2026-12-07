@@ -408,6 +408,23 @@ impl CapabilitySet {
         }
     }
 
+    /// [`Capability::finish_note`] in registration order: the notes the
+    /// capabilities add under `answer` (the answer after every
+    /// `after_finish`), the empty ones left out. A panic is no note.
+    pub(crate) async fn finish_notes(&self, ctx: &CapabilityContext, answer: &str) -> Vec<String> {
+        let mut notes = Vec::new();
+        for cap in self.caps.iter() {
+            if let Some(Some(note)) =
+                catch_hook(cap.finish_note(ctx, answer), cap.name(), "finish_note").await
+            {
+                if !note.trim().is_empty() {
+                    notes.push(note);
+                }
+            }
+        }
+        notes
+    }
+
     /// [`Capability::after_turn`] in REVERSE registration order, so teardown
     /// mirrors `before_turn`. Every capability runs even if a later one
     /// panicked. Exactly-once delivery is the caller's job (`AfterTurnGuard`).

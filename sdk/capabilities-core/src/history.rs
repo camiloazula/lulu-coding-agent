@@ -192,23 +192,37 @@ impl ReadCoverage {
     /// complete line was returned.
     #[must_use]
     pub fn ranges_text(&self, max: usize) -> String {
-        let merged = merge_ranges(&self.ranges);
-        let mut text = merged
-            .iter()
-            .take(max)
-            .map(|&(from, to)| {
-                if from == to {
-                    from.to_string()
-                } else {
-                    format!("{from}-{to}")
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        if merged.len() > max {
-            text.push_str(", …");
+        ranges_text(&merge_ranges(&self.ranges), max)
+    }
+
+    /// The lines of `1..=total` that no range holds, in order: what a reader
+    /// of this file has not seen. Empty for a whole file, and for one with no
+    /// line count. A file with no range at all has one gap, all of it.
+    #[must_use]
+    pub fn gaps(&self) -> Vec<(usize, usize)> {
+        let mut gaps = Vec::new();
+        let mut next = 1;
+        for (from, to) in merge_ranges(&self.ranges) {
+            if from > next {
+                gaps.push((next, (from - 1).min(self.total)));
+            }
+            next = next.max(to + 1);
+            if next > self.total {
+                break;
+            }
         }
-        text
+        if next <= self.total {
+            gaps.push((next, self.total));
+        }
+        gaps.retain(|&(from, to)| from <= to);
+        gaps
+    }
+
+    /// [`Self::gaps`] as [`Self::ranges_text`] shows ranges: at most `max`,
+    /// and `…` after them when there are more.
+    #[must_use]
+    pub fn gaps_text(&self, max: usize) -> String {
+        ranges_text(&self.gaps(), max)
     }
 
     /// Whether the lines returned are one line, which a note then calls
@@ -217,6 +231,27 @@ impl ReadCoverage {
     pub fn is_one_line(&self) -> bool {
         matches!(merge_ranges(&self.ranges).as_slice(), [(from, to)] if from == to)
     }
+}
+
+/// `ranges` as `1-100, 214-263`, at most `max` of them and `…` after when
+/// there are more.
+fn ranges_text(ranges: &[(usize, usize)], max: usize) -> String {
+    let mut text = ranges
+        .iter()
+        .take(max)
+        .map(|&(from, to)| {
+            if from == to {
+                from.to_string()
+            } else {
+                format!("{from}-{to}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    if ranges.len() > max {
+        text.push_str(", …");
+    }
+    text
 }
 
 /// `ranges` sorted, with those that overlap or touch joined.

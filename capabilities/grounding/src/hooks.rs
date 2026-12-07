@@ -16,7 +16,7 @@ use super::claims::{
 use super::ledger::{Fingerprint, Observation, ReadCandidate, SearchHits, ShellEffect, ShellView};
 use super::r11::{manifest_entry_keys, norm_at, r11_feedback, TurnEvidence};
 use super::r12::{listed_folders, parse_not_found, r12_feedback, read_path};
-use super::read_claims::r13_feedback;
+use super::read_claims::{r13_feedback, r13_note};
 use super::result_parse::{
     envelope_ok, is_running_job, job_end_command, parse_bash, parse_bash_output,
     parse_read_coverage, parse_search_files, parse_search_hits,
@@ -578,6 +578,16 @@ impl Capability for GroundingCapability {
         }
 
         OutputVerdict::Accept
+    }
+
+    /// R13, the note: an answer that still says it read files in full, though
+    /// the reads on record cover part of them, is left standing (it was put
+    /// back once, or the finish budget was spent on other checks) and says
+    /// under it which files were read only in part. It does not depend on the
+    /// bounce, so it covers every way the claim got through.
+    async fn finish_note(&self, ctx: &CapabilityContext, answer: &str) -> Option<String> {
+        let spans = self.lock().read_spans(&ctx.session_state);
+        r13_note(answer, &spans)
     }
 }
 

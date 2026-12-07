@@ -83,6 +83,10 @@ impl Capability for OrderCap {
         answer.push_str(self.tag);
         answer.push(']');
     }
+    async fn finish_note(&self, _ctx: &CapabilityContext, answer: &str) -> Option<String> {
+        self.push("finish_note");
+        Some(format!("{} saw {answer}", self.tag))
+    }
 }
 
 fn system_text(messages: &[Message]) -> String {
@@ -145,8 +149,13 @@ async fn turn_hooks_run_forward_and_after_turn_runs_in_reverse() {
         .await
         .expect("run succeeds");
 
-    // `after_finish` is a pipeline: b sees the answer a left.
-    assert_eq!(result.end, RunEnd::Output("done [a] [b]".into()));
+    // `after_finish` is a pipeline: b sees the answer a left. `finish_note`
+    // follows it: each capability's note is about the tidied answer, and the
+    // notes go under it in registration order.
+    assert_eq!(
+        result.end,
+        RunEnd::Output("done [a] [b]\n\na saw done [a] [b]\n\nb saw done [a] [b]".into())
+    );
     assert_eq!(
         *log.lock().expect("log lock"),
         vec![
@@ -164,9 +173,39 @@ async fn turn_hooks_run_forward_and_after_turn_runs_in_reverse() {
             "b:before_finish",
             "a:after_finish",
             "b:after_finish",
+            "a:finish_note",
+            "b:finish_note",
             "b:after_turn",
             "a:after_turn",
         ]
+    );
+}
+
+#[tokio::test]
+async fn a_panicking_or_empty_finish_note_is_no_note_and_skips_no_peer() {
+    struct Notes(&'static str, Option<&'static str>, bool);
+    #[async_trait::async_trait]
+    impl Capability for Notes {
+        fn name(&self) -> &str {
+            self.0
+        }
+        async fn finish_note(&self, _ctx: &CapabilityContext, _answer: &str) -> Option<String> {
+            assert!(!self.2, "boom");
+            self.1.map(str::to_string)
+        }
+    }
+
+    let set = CapabilitySet::from(vec![
+        Arc::new(Notes("first", Some("one"), false)) as Arc<dyn Capability>,
+        Arc::new(Notes("panics", Some("never"), true)),
+        Arc::new(Notes("blank", Some("  \n"), false)),
+        Arc::new(Notes("none", None, false)),
+        Arc::new(Notes("last", Some("two"), false)),
+    ]);
+    assert_eq!(
+        set.finish_notes(&CapabilityContext::detached(), "answer")
+            .await,
+        ["one", "two"]
     );
 }
 

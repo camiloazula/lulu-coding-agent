@@ -230,4 +230,21 @@ where
             self.capabilities.after_finish(&ctx, answer).await;
         }
     }
+
+    /// Fire `finish_note` over every capability on an accepted text answer
+    /// (after [`Self::run_after_finish`] has tidied it): the notes to add
+    /// under it, in registration order.
+    pub(super) async fn run_finish_notes(
+        &self,
+        deps: &D,
+        step: u32,
+        usage: &Usage,
+        answer: &str,
+        run_id: &str,
+    ) -> Vec<String> {
+        match self.hook_ctx(deps, step, usage, run_id) {
+            Some(ctx) => self.capabilities.finish_notes(&ctx, answer).await,
+            None => Vec::new(),
+        }
+    }
 }
