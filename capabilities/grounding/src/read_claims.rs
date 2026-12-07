@@ -16,7 +16,9 @@
 //! `code`) so that "I read the test output in full" is left alone. A claim
 //! of every file may put words between the quantifier and the noun ("all the
 //! security-relevant files"), and "in depth" and "thoroughly" claim the whole
-//! of a file as "in full" does.
+//! of a file as "in full" does. Every such phrase counts only inside the
+//! clause of a verb of reading, with no other verb between ("I applied the fix
+//! to all the files and reviewed the diff" claims nothing).
 //!
 //! The bounce is once a turn. An answer that keeps the claim after it is
 //! accepted all the same, and then [`r13_note`] says under it, in lulu's own
@@ -148,15 +150,87 @@ const QUANTIFIER_REACH: usize = 4;
 /// files", "I looked at all of the important files".
 const VERB_REACH: usize = 6;
 
+/// How far before "in full" or "in depth" its reading verb may be: "I studied
+/// the security files in depth".
+const PHRASE_REACH: usize = 9;
+
 /// Words that make what is said about the files a thing done to them, not a
-/// reading: "I applied the fix to all the affected files". Between the verb of
-/// reading and the quantifier they end the claim, and next to the files they
-/// narrow it to files this check does not know.
+/// reading: "I applied the fix to all the files". Between the verb of reading
+/// and the claimed phrase they are another verb, and end the claim; right
+/// before a noun for files ("the changed files") they are an adjective and do
+/// not. Next to the files they narrow the claim to files this check does not
+/// know.
 const NOT_READING: &[&str] = &[
-    "fixed", "fixes", "fix", "applied", "updated", "changed", "modified", "edited", "renamed",
-    "added", "removed", "deleted", "wrote", "written", "created", "ran", "run", "tested",
-    "affected", "new", "failing", "broken",
+    "fixed",
+    "fixes",
+    "fix",
+    "applied",
+    "updated",
+    "changed",
+    "modified",
+    "edited",
+    "renamed",
+    "added",
+    "removed",
+    "deleted",
+    "wrote",
+    "written",
+    "created",
+    "ran",
+    "run",
+    "tested",
+    "explained",
+    "described",
+    "summarized",
+    "summarised",
+    "discussed",
+    "implemented",
+    "refactored",
+    "rewrote",
+    "built",
+    "compiled",
+    "deployed",
+    "migrated",
+    "documented",
+    "affected",
+    "new",
+    "failing",
+    "broken",
 ];
+
+/// Words that join a clause to the one before: after one of these a verb of
+/// the answer's own is a new clause, and the reading verb's reach ends there
+/// ("I reviewed the code and tested it thoroughly"). A noun after it ("the
+/// docs and all the files") continues the same clause.
+const CLAUSE_JOINERS: &[&str] = &[
+    "and", "but", "then", "so", "also", "while", "after", "before", "because", "since", "when",
+];
+
+/// Words that start a noun after a joiner, so that the clause goes on.
+const NOUN_STARTS: &[&str] = &[
+    "the",
+    "a",
+    "an",
+    "its",
+    "their",
+    "all",
+    "every",
+    "each",
+    "both",
+    "any",
+    "other",
+    "these",
+    "those",
+    "some",
+    "related",
+    "relevant",
+    "remaining",
+    "same",
+    "of",
+];
+
+/// Words that make a passive: "every file was reviewed".
+const PASSIVE_AUX: &[&str] = &["was", "were", "been", "is", "are", "got", "being"];
 
 /// Words that end the reach of "thoroughly" or "in depth" over a reading verb:
 /// it is said of something else ("the change is thoroughly tested", "a defense
@@ -255,29 +329,20 @@ fn claim<'a>(answer: &str, spans: &'a [ReadSpan]) -> Option<Claim<'a>> {
         {
             continue;
         }
+        let tokens = tokens(&lower);
         // A sentence that names the lines it saw says what was read: the
         // disclosure the bounce asks for, whatever else it says.
-        if names_lines(&sentence_words) {
+        if names_lines(&tokens) {
             continue;
         }
-        let reads = sentence_words
+        let whole = WHOLE_PHRASES
             .iter()
-            .any(|word| READ_VERBS.contains(&word.as_str()));
-        if !reads {
-            continue;
-        }
-        let whole = WHOLE_PHRASES.iter().any(|phrase| lower.contains(phrase))
-            || claims_depth(&sentence_words);
+            .any(|phrase| claims_phrase(&tokens, phrase, PHRASE_REACH, false))
+            || claims_depth(&tokens);
         let every = EVERY_FILE_PHRASES
             .iter()
-            .find_map(|phrase| lower.find(phrase).map(|at| &lower[at + phrase.len()..]))
-            .is_some_and(|after| {
-                !words(after)
-                    .iter()
-                    .take(3)
-                    .any(|word| NARROWING.contains(&word.as_str()))
-            })
-            || quantifies_files(&sentence_words);
+            .any(|phrase| claims_phrase(&tokens, phrase, VERB_REACH, true))
+            || quantifies_files(&tokens);
         if !whole && !every {
             continue;
         }
@@ -309,44 +374,130 @@ fn claim<'a>(answer: &str, spans: &'a [ReadSpan]) -> Option<Claim<'a>> {
     None
 }
 
+/// The words of lowercase `text` as the structural checks read them: runs of
+/// letters, digits, `'` and `-`, the `'` dropped, so that "security-relevant"
+/// and "1-100" are one word each.
+fn tokens(text: &str) -> Vec<String> {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '-'))
+        .map(|word| word.replace('\'', "").trim_matches('-').to_string())
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
 /// Whether the word at `at` is a verb of reading. "Went" and "walked" are one
 /// only in "went through": "the refactor went smoothly" reads nothing.
-fn is_reading(sentence_words: &[String], at: usize) -> bool {
-    let word = sentence_words[at].as_str();
+fn is_reading(tokens: &[String], at: usize) -> bool {
+    let word = tokens[at].as_str();
     if !READ_VERBS.contains(&word) {
         return false;
     }
-    !matches!(word, "went" | "walked")
-        || sentence_words
-            .get(at + 1)
-            .is_some_and(|next| next == "through")
+    !matches!(word, "went" | "walked") || tokens.get(at + 1).is_some_and(|next| next == "through")
+}
+
+/// Whether the word at `at` is a noun for files.
+fn is_file_noun(tokens: &[String], at: usize) -> bool {
+    tokens.get(at).is_some_and(|word| {
+        QUANTIFIED_NOUNS.contains(&word.as_str()) || FILE_NOUNS.contains(&word.as_str())
+    })
+}
+
+/// Whether the word at `at` ends the reach of the verb of reading before it:
+/// another verb ("applied", "explained"), a word that starts a clause about
+/// something else ("is", "which", "that"), or a joiner ("and", "then") that is
+/// followed by anything but a noun or another reading ("and tested it").
+fn ends_clause(tokens: &[String], at: usize) -> bool {
+    let word = tokens[at].as_str();
+    if NOT_READING.contains(&word) {
+        // "the changed files" is an adjective.
+        return !is_file_noun(tokens, at + 1);
+    }
+    if DEPTH_BREAKS.contains(&word) {
+        return true;
+    }
+    if CLAUSE_JOINERS.contains(&word) {
+        return match tokens.get(at + 1) {
+            None => false,
+            Some(next) => {
+                !(NOUN_STARTS.contains(&next.as_str())
+                    || is_file_noun(tokens, at + 1)
+                    || is_reading(tokens, at + 1)
+                    || next.starts_with(|c: char| c.is_ascii_digit()))
+            }
+        };
+    }
+    false
+}
+
+/// Whether the phrase at `tokens[start..end]` belongs to a clause of reading:
+/// it holds a verb of reading itself ("fully read"), or one comes within
+/// `reach` words before it with nothing in between that ends the clause
+/// ([`ends_clause`]), or the phrase is the subject of a passive of reading
+/// ("every file was reviewed"). `adverb`: a verb of reading right after it
+/// counts too ("I thoroughly reviewed the files").
+fn in_reading_clause(
+    tokens: &[String],
+    start: usize,
+    end: usize,
+    reach: usize,
+    adverb: bool,
+) -> bool {
+    if (start..end).any(|at| is_reading(tokens, at)) {
+        return true;
+    }
+    if let Some(verb) = (start.saturating_sub(reach)..start)
+        .rev()
+        .find(|&at| is_reading(tokens, at))
+    {
+        if !(verb + 1..start).any(|at| ends_clause(tokens, at)) {
+            return true;
+        }
+    }
+    if adverb {
+        let ahead = tokens.len().min(end + 3);
+        if let Some(verb) = (end..ahead).find(|&at| is_reading(tokens, at)) {
+            if !(end..verb).any(|at| CLAUSE_JOINERS.contains(&tokens[at].as_str())) {
+                return true;
+            }
+        }
+    }
+    let passive = tokens
+        .get(end)
+        .is_some_and(|word| PASSIVE_AUX.contains(&word.as_str()));
+    passive && (end + 1..tokens.len().min(end + 3)).any(|at| is_reading(tokens, at))
+}
+
+/// Whether `phrase` (one of [`WHOLE_PHRASES`] or [`EVERY_FILE_PHRASES`]) is in
+/// the words, in a clause of reading, and not narrowed to files this check
+/// does not know ("every file changed").
+fn claims_phrase(tokens: &[String], phrase: &str, reach: usize, narrows: bool) -> bool {
+    let wanted = self::tokens(phrase);
+    if wanted.is_empty() || tokens.len() < wanted.len() {
+        return false;
+    }
+    (0..=tokens.len() - wanted.len()).any(|start| {
+        let end = start + wanted.len();
+        tokens[start..end] == wanted[..]
+            && in_reading_clause(tokens, start, end, reach, false)
+            && !(narrows
+                && tokens[end..]
+                    .iter()
+                    .take(3)
+                    .any(|word| NARROWING.contains(&word.as_str())))
+    })
 }
 
 /// Whether the words say that `all`, `every` or `each` of some files was
-/// read, with words in between ("I read all the security-relevant files"). The
-/// verb of reading comes first, within [`VERB_REACH`] words, with nothing
-/// said of doing something else to the files in between; the noun is within
-/// [`QUANTIFIER_REACH`] words; and nothing narrows it to files this check
-/// does not know, before the noun or after it ("all the affected files", "all
-/// the test files pass").
-fn quantifies_files(sentence_words: &[String]) -> bool {
-    sentence_words.iter().enumerate().any(|(at, word)| {
+/// read, with words in between ("I read all of the security-relevant files").
+/// The quantifier and its noun are a clause of reading, the noun is within
+/// [`QUANTIFIER_REACH`] words, and nothing narrows it to files this check does
+/// not know, before the noun or after it ("all the affected files", "all the
+/// test files pass").
+fn quantifies_files(tokens: &[String]) -> bool {
+    tokens.iter().enumerate().any(|(at, word)| {
         if !QUANTIFIERS.contains(&word.as_str()) {
             return false;
         }
-        let Some(verb) = (at.saturating_sub(VERB_REACH)..at)
-            .rev()
-            .find(|&before| is_reading(sentence_words, before))
-        else {
-            return false;
-        };
-        if sentence_words[verb + 1..at]
-            .iter()
-            .any(|word| NOT_READING.contains(&word.as_str()))
-        {
-            return false;
-        }
-        let after = &sentence_words[at + 1..];
+        let after = &tokens[at + 1..];
         let Some(noun) = after
             .iter()
             .take(QUANTIFIER_REACH)
@@ -359,55 +510,45 @@ fn quantifies_files(sentence_words: &[String]) -> bool {
                 || NOT_READING.contains(&word.as_str())
                 || NOT_ABOUT_READING.contains(&word.as_str())
         };
-        !after[..noun].iter().any(narrowed) && !after[noun + 1..].iter().take(3).any(narrowed)
+        in_reading_clause(tokens, at, at + noun + 2, VERB_REACH, false)
+            && !after[..noun].iter().any(narrowed)
+            && !after[noun + 1..].iter().take(3).any(narrowed)
     })
 }
 
 /// Whether the words claim a thing was read in depth or thoroughly: the
-/// phrase sits next to a verb of reading, within nine words after it or three
-/// before it (an adverb of the verb), and is not said of something else ("a
-/// defense in depth approach", "the change is thoroughly tested").
-fn claims_depth(sentence_words: &[String]) -> bool {
-    (0..sentence_words.len()).any(|at| {
-        let width = match sentence_words[at].as_str() {
-            "thoroughly" => 1,
-            "in" if sentence_words
-                .get(at + 1)
-                .is_some_and(|next| next == "depth") =>
-            {
-                2
-            }
+/// phrase belongs to a clause of reading ([`in_reading_clause`]), as its
+/// adverb or after its object, and is not said of something else ("a defense
+/// in depth approach", "the change is thoroughly tested").
+fn claims_depth(tokens: &[String]) -> bool {
+    (0..tokens.len()).any(|at| {
+        let width = match tokens[at].as_str() {
+            "thoroughly" | "in-depth" => 1,
+            "in" if tokens.get(at + 1).is_some_and(|next| next == "depth") => 2,
             _ => return false,
         };
-        if sentence_words
+        // Said of the files, not of what was done to them: "thoroughly" next to
+        // a reading is the claim, "thoroughly tested" is not.
+        !tokens
             .get(at + width)
             .is_some_and(|next| DEPTH_OF_OTHERS.contains(&next.as_str()))
-        {
-            return false;
-        }
-        let after_verb = (at.saturating_sub(9)..at)
-            .rev()
-            .find(|&before| is_reading(sentence_words, before));
-        if let Some(verb) = after_verb {
-            return !sentence_words[verb + 1..at]
-                .iter()
-                .any(|word| DEPTH_BREAKS.contains(&word.as_str()));
-        }
-        // "I thoroughly reviewed the files".
-        (at + width..sentence_words.len().min(at + width + 3))
-            .any(|ahead| is_reading(sentence_words, ahead))
+            && in_reading_clause(tokens, at, at + width, PHRASE_REACH, true)
     })
 }
 
-/// Whether the words say which lines were read: a verb of reading, then `line`
-/// or `lines` and a number ("read lines 270-340", "looked at line 5 of
-/// a.rs"). A line cited for another reason ("the bug is at line 88") is no
+/// Whether the words say which lines were read: a verb of reading, then
+/// `line` or `lines` and a number, with nothing in between that ends the
+/// clause ("read lines 270-340", "read Cargo.toml in full, lines 1-100 and
+/// 214-263"). A line cited for another reason ("the bug is at line 88") is no
 /// disclosure.
-fn names_lines(sentence_words: &[String]) -> bool {
-    sentence_words.windows(2).enumerate().any(|(at, pair)| {
+fn names_lines(tokens: &[String]) -> bool {
+    tokens.windows(2).enumerate().any(|(at, pair)| {
         matches!(pair[0].as_str(), "line" | "lines")
             && pair[1].starts_with(|c: char| c.is_ascii_digit())
-            && (at.saturating_sub(4)..at).any(|before| is_reading(sentence_words, before))
+            && (at.saturating_sub(PHRASE_REACH)..at)
+                .rev()
+                .find(|&before| is_reading(tokens, before))
+                .is_some_and(|verb| !(verb + 1..at).any(|between| ends_clause(tokens, between)))
     })
 }
 
@@ -729,12 +870,39 @@ mod tests {
             "I reviewed the code; it is a defense in depth design.",
             "I read the relevant code and the change is thoroughly tested.",
             "I read the diff and updated all the files it listed.",
+            // The second review: the same shapes with another word.
+            "I reviewed the code and tested it thoroughly.",
+            "I read the docs and explained the architecture in depth.",
+            "I applied the fix to all the files and reviewed the diff.",
+            "The migration went smoothly for all the files.",
+            "I read the notes and then rewrote all the files in full.",
             // It names its lines.
             "I read lines 270-340 of runner.rs and all the relevant files around them.",
             "I read lines 1-291 of policy.rs in depth, and all the relevant files around it.",
         ] {
             assert_eq!(r13_feedback(answer, &reads), None, "{answer}");
             assert_eq!(r13_note(answer, &reads), None, "{answer}");
+        }
+    }
+
+    /// The claims the stricter rules must still catch: the verb, then the
+    /// quantifier or the phrase in its own clause.
+    #[test]
+    fn a_claim_in_the_clause_of_its_reading_verb_is_held() {
+        let reads = session_reads();
+        for answer in [
+            "I examined all of the security-relevant files.",
+            "I've now read all the security-relevant files in depth.",
+            "I read every file in full.",
+            "I read all the files in full.",
+            "I've read through each file.",
+            "Every file was reviewed.",
+            "I read the notes and all the files in full.",
+            "I read the docs and examined the files in depth.",
+            "I read the changed files in full.",
+            "I went through the code file by file.",
+        ] {
+            assert!(r13_feedback(answer, &reads).is_some(), "{answer}");
         }
     }
 
@@ -781,6 +949,7 @@ mod tests {
         assert!(r13_feedback("I read Cargo.toml in full.", &reads).is_some());
         for answer in [
             "I read lines 1-100 and 214-263 of Cargo.toml in full.",
+            "I read Cargo.toml in full, lines 1-100 and 214-263.",
             "I read line 5 of Cargo.toml in full.",
         ] {
             assert_eq!(r13_feedback(answer, &reads), None, "{answer}");
