@@ -282,6 +282,10 @@ const FILE_NOUNS: &[&str] = &[
 /// "`Makefile`") is made into by [`tokens`]: one noun, whatever the name holds.
 const FILE_TOKEN: &str = "\u{1}file";
 
+/// Words that say who did what the answer reports: with one before it, a "to"
+/// before a reading verb is no advice.
+const FIRST_PERSON: &[&str] = &["i", "ive", "we", "weve", "im", "id"];
+
 /// Words that make a reading verb after them advice or a plan, not a report:
 /// "you should read", "to read", "I will read", "please read".
 const ADVICE_BEFORE: &[&str] = &[
@@ -476,13 +480,24 @@ fn advises_reading(lower: &str) -> bool {
 }
 
 /// Whether the verb at `at` is said as advice or a plan: "you should read",
-/// "to read", "I will also read", "please read".
+/// "to read", "I will also read", "please read". A "to" is advice only when
+/// no first person came earlier in the sentence: "I made sure to read" and "I
+/// went back to read" say what was done, "To confirm, read" does not.
 fn is_advice(tokens: &[String], at: usize) -> bool {
     let mut before = at;
     while before > 0 && ADVICE_SKIPS.contains(&tokens[before - 1].as_str()) {
         before -= 1;
     }
-    before > 0 && ADVICE_BEFORE.contains(&tokens[before - 1].as_str())
+    if before == 0 {
+        return false;
+    }
+    let word = tokens[before - 1].as_str();
+    if word == "to" {
+        return !tokens[..before - 1]
+            .iter()
+            .any(|word| FIRST_PERSON.contains(&word.as_str()));
+    }
+    ADVICE_BEFORE.contains(&word)
 }
 
 /// Whether the word at `at` is a verb of reading, said of something done.
@@ -498,10 +513,14 @@ fn is_reading(tokens: &[String], at: usize) -> bool {
 
 /// Whether the word at `at` is a noun for files, or names one.
 fn is_file_noun(tokens: &[String], at: usize) -> bool {
+    tokens.get(at).is_some_and(|word| word == FILE_TOKEN) || is_generic_noun(tokens, at)
+}
+
+/// Whether the word at `at` is a noun for files in general ("files", "code"),
+/// not the name of one.
+fn is_generic_noun(tokens: &[String], at: usize) -> bool {
     tokens.get(at).is_some_and(|word| {
-        word == FILE_TOKEN
-            || QUANTIFIED_NOUNS.contains(&word.as_str())
-            || FILE_NOUNS.contains(&word.as_str())
+        QUANTIFIED_NOUNS.contains(&word.as_str()) || FILE_NOUNS.contains(&word.as_str())
     })
 }
 
@@ -512,8 +531,8 @@ fn is_file_noun(tokens: &[String], at: usize) -> bool {
 fn ends_clause(tokens: &[String], at: usize) -> bool {
     let word = tokens[at].as_str();
     if NOT_READING.contains(&word) {
-        // "the changed files" is an adjective.
-        return !is_file_noun(tokens, at + 1);
+        // "the changed files" is an adjective; "tested policy.rs" is a verb.
+        return !is_generic_noun(tokens, at + 1);
     }
     if DEPTH_BREAKS.contains(&word) {
         return true;
@@ -980,6 +999,9 @@ mod tests {
             "I applied the fix to all the files and reviewed the diff.",
             "The migration went smoothly for all the files.",
             "I read the notes and then rewrote all the files in full.",
+            // A verb right before the name of a file is a verb.
+            "Having read the issue, I tested policy.rs thoroughly.",
+            "Once I read the bug report, I refactored policy.rs in depth.",
             // It names its lines.
             "I read lines 270-340 of runner.rs and all the relevant files around them.",
             "I read lines 1-291 of policy.rs in depth, and all the relevant files around it.",
@@ -1005,6 +1027,10 @@ mod tests {
             "I read the docs and examined the files in depth.",
             "I read the changed files in full.",
             "I went through the code file by file.",
+            // "To" is advice only before any first person.
+            "I made sure to read every file in full.",
+            "I took the time to read all the security-relevant files in depth.",
+            "I went back to read policy.rs in full.",
         ] {
             assert!(r13_feedback(answer, &reads).is_some(), "{answer}");
         }
@@ -1045,6 +1071,7 @@ mod tests {
             "I will also read all the files in depth.",
             "Please read every file in full.",
             "We could read each file line by line.",
+            "To be sure, you should read every file in full.",
         ] {
             assert_eq!(r13_feedback(answer, &reads), None, "{answer}");
             assert_eq!(r13_note(answer, &reads), None, "{answer}");
