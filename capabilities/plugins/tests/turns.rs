@@ -424,6 +424,65 @@ async fn a_matcher_decides_which_tools_a_plugin_is_asked_about() {
     assert!(fx.file("ran.txt").exists(), "the plugin was asked anyway");
 }
 
+/// A plain file read sent to `bash` is served by `read`, which a hook that
+/// only matches `bash` never meets: with such a hook active the line stays a
+/// shell line, and the plugin refuses it as it would any other.
+#[tokio::test]
+async fn a_hook_on_bash_alone_keeps_a_file_read_a_shell_line() {
+    let fx = Fx::new();
+    std::fs::write(fx.file("notes.txt"), "alpha-marker\n").unwrap();
+    fx.plugin(
+        "bash-guard",
+        &json!({ "before_tool": entry_with(&["deny_tool", "bash"], &json!({"matcher": "bash"})) }),
+    );
+    let model = ScriptedModel::new(vec![
+        call("b1", "bash", &json!({"command": "cat notes.txt"})),
+        text("done"),
+    ]);
+    let requests = model.requests.clone();
+
+    fx.runner(model, vec![], &fx.capability())
+        .run(fx.context(), "read it", &[])
+        .await
+        .unwrap();
+
+    let results = tool_results(&requests.lock().unwrap());
+    assert!(
+        results[0].contains("bash is refused by the test plugin"),
+        "{}",
+        results[0]
+    );
+    assert!(!results[0].contains("alpha-marker"), "{}", results[0]);
+}
+
+/// A hook that asks about `read` as well as `bash` misses nothing in the
+/// reroute: the line is served by `read`, and the hook was asked about that.
+#[tokio::test]
+async fn a_hook_on_bash_and_read_leaves_the_reroute_on() {
+    let fx = Fx::new();
+    std::fs::write(fx.file("notes.txt"), "alpha-marker\n").unwrap();
+    fx.plugin(
+        "both",
+        &json!({ "before_tool": entry_with(&["record", "gate"], &json!({"matcher": "bash|read"})) }),
+    );
+    let model = ScriptedModel::new(vec![
+        call("b1", "bash", &json!({"command": "cat notes.txt"})),
+        text("done"),
+    ]);
+    let requests = model.requests.clone();
+
+    fx.runner(model, vec![], &fx.capability())
+        .run(fx.context(), "read it", &[])
+        .await
+        .unwrap();
+
+    let results = tool_results(&requests.lock().unwrap());
+    assert!(results[0].contains("served by `read`"), "{}", results[0]);
+    let asked: Vec<Value> = fx.recorded("both", "gate");
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0]["params"]["name"], "read", "{asked:?}");
+}
+
 #[tokio::test]
 async fn a_plugin_rewrites_a_writes_path_and_after_tool_sees_the_effective_arguments() {
     let fx = Fx::new();

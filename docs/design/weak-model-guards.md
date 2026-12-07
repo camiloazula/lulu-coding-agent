@@ -663,12 +663,20 @@ What follows from the outcome:
   | `sed -n 'Xp' F`, `sed -n 'X,Yp' F`, `sed -n 'X,$p' F` | X, X to Y, X to the end |
 
   `tail -n N` (the last N) is not in it: that needs the file's line count. The
-  file must be a regular file (not a link, not a folder) below a workspace
-  root, with every link of its path followed, and no larger than `read` returns
-  whole (`MAX_UNRANGED_READ_BYTES`): for a bigger one `read` answers with a
-  shell line to run, and rerouting that line would send the model back and
-  forth. Any other line, a `background` call, and a run with no `read` tool
-  stay shell lines (and get the hint above). A rerouted call is gated, shown,
+  file must be a regular file (not a link, not a folder) that
+  `workspace_fs::resolve_existing` places below a workspace root, with every
+  link of its path followed, valid UTF-8 (`read` refuses any other), and no
+  larger than `read` returns whole (`MAX_UNRANGED_READ_BYTES`): for a bigger
+  one `read` answers with a shell line to run, and rerouting that line would
+  send the model back and forth. It must not be a place the sandbox hides
+  (`/proc`, `/sys`, `/dev`, the Lulu home, a credential folder such as `.ssh`
+  or `.aws` wherever the home is: a workspace opened at `$HOME` holds them),
+  since `read` runs outside the sandbox. Any other line, a `background` call,
+  a run whose request did not offer `read` (a plugin may drop it), and a run
+  with an active plugin hook that is asked about `bash` and not about `read`
+  (`Capability::tool_hooks_skip`: a `matcher: "bash"` guard would never see
+  the call) stay shell lines (and get the hint above). The check runs on the
+  arguments the call runs with: a caller's edited approval is judged as edited. A rerouted call is gated, shown,
   journaled and counted as a `read` of the file and its lines (the grounding
   ledger has the span, and read-before-edit is satisfied), and its result
   carries a `note`, joined with any other the guards add: ``served by `read`,
@@ -683,7 +691,10 @@ What follows from the outcome:
   `find` without it, with the note that `-exec cat` was not run and these are
   the matching paths (`shell_read::find_exec_cat`, applied in io's `run_bash`).
   A `find` with another writing form (`-delete`, a second `-exec`) or behind a
-  `cd` or any other operator runs as written.
+  `cd` or any other operator runs as written. The cut is made before the job
+  check (a job started as the cut `find` is the job of the same line sent
+  again), and the note rides on whatever the call comes to: its output, a job
+  it started, the status of that job, a timeout.
 
 A `WritesFile` line run again and again is a change each time, and resets the
 guards each time, as it must: `echo x > f` repeated with a `cat f` between is
@@ -986,15 +997,25 @@ word for files (`file`, `source`, `code`, `module`…) so that "I read the test
 output in full" is left alone. The claim of every file may put words between
 the quantifier and the noun: `all`, `every` or `each` with `file`, `files`,
 `sources`, `modules` or `docs` within four words (`all the security-relevant
-files`), unless the words after say what is true of the files and not what was
-read (`changed`, `listed`, `pass`, `compile`, `fail`…: `all the test files
-pass`). `in depth`, `in-depth` and `thoroughly` claim the whole of a file as
-`in full` does, with a verb of reading and a word for files in the sentence;
-`in detail` is not one, being said of honest partial reads. A sentence is no
+files`), but only after a verb of reading within six words before the
+quantifier, with no verb of doing something else between them (`I applied the
+fix to all the affected files and reviewed the diff`, `the refactor went
+smoothly across all five modules` claim nothing), and unless the words around
+the noun say what is true of the files and not what was read (`changed`,
+`listed`, `pass`, `compile`, `fail`…: `all the test files pass`). `in depth`
+and `in-depth` claim the whole of a file as `in full` does, but only when the
+phrase sits next to the verb of reading (within nine words after it, or just
+before it as its adverb) with no word between that starts another clause or
+describes something (`is`, `which`, `that`, `approach`…), and not when it says
+how well something else was done (`thoroughly tested`, `defense in depth`,
+`documented in depth`); `thoroughly` and `in detail` are not claims, being
+said of honest partial reads and of changes. A sentence is no
 claim when it denies, hedges or limits (`not`, `never`, `only`, `first`,
 `head`, `partial`, `skimmed`, `if`…), is a question, says `every file` of the
 files `changed`, `listed`, `mentioned` and the like, or names the lines it saw
-(`lines 270-340`): that is the disclosure the bounce asks for. The reads are
+(`lines 270-340`, after a verb of reading within four words: a line number
+cited for another reason, `the bug is at line 214`, is no disclosure): that is
+the disclosure the bounce asks for. The reads are
 this turn's and those of the last turn that read anything: the ledger resets
 each turn, and a follow-up like "but did you look file by file?" makes no call,
 so it was never checked. The check runs whether or not the turn worked.

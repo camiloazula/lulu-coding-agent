@@ -429,6 +429,7 @@ impl std::error::Error for SettingInputError {}
 /// | [`before_request`](Self::before_request) | registration | pipeline: each edits the same working copy and sees earlier edits | no-op |
 /// | [`before_tool`](Self::before_tool), [`before_tool_interactive`](Self::before_tool_interactive), [`before_tool_egress`](Self::before_tool_egress) | phase, then registration | all capabilities finish one phase before the next starts; the first `Deny` or `Defer` wins and stops every phase (`Defer` ends the run with the call deferred; nothing after it in the batch runs or is gated, and each later call is listed with it, except one the caller denied, which gets its refusal); `Allow` authorizes; egress runs only for read-only or authorized calls; if nobody decides, read-only runs and writable is denied; when any `before_tool` gate changed the arguments, the whole `before_tool` phase runs once more on the new ones, and a change in that second pass denies the call | `Deny` (the gate failed; the call does not run) |
 /// | [`after_tool`](Self::after_tool) | registration | pipeline over the same result | no-op |
+/// | [`tool_hooks_skip`](Self::tool_hooks_skip) | registration | any `true` leaves a `bash` line that only reads a file as the model made it; asked once per such call, before it is rerouted to `read` | `true` (not rerouted) |
 /// | [`before_finish`](Self::before_finish) | registration | first `Retry` wins; later validators are not asked | `Accept` |
 /// | [`after_finish`](Self::after_finish) | registration | pipeline over the accepted text answer, after every `before_finish` | no-op |
 /// | [`finish_note`](Self::finish_note) | registration | each note is added under the accepted text answer, after every `after_finish`, as text the answer streams | no note |
@@ -732,6 +733,17 @@ pub trait Capability: Send + Sync + 'static {
         _args: &mut Value,
     ) -> ToolGate {
         ToolGate::Proceed
+    }
+
+    /// Whether a call the harness would send to the tool `to` in place of the
+    /// tool `from` (a `bash` line that only reads one file, served by `read`)
+    /// would miss a tool hook of this capability that the call as the model
+    /// made it would meet: a hook that is asked about `from` and not about
+    /// `to` (a plugin's `matcher: "bash"` guarding shell lines). The harness
+    /// then leaves the call as the model made it. Default: `false`, no tool
+    /// hook of this capability tells the two apart.
+    async fn tool_hooks_skip(&self, _ctx: &CapabilityContext, _from: &str, _to: &str) -> bool {
+        false
     }
 
     /// Transform or observe a tool's result before it enters history and the

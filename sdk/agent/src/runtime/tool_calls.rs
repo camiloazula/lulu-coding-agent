@@ -7,9 +7,10 @@ use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
-use capabilities_core::guard_paths::tool_home;
+use capabilities_core::guard_paths::{canonical, tool_home};
+use capabilities_core::sandbox::hides;
 use capabilities_core::shell_read::{plain_read, MAX_UNRANGED_READ_BYTES};
-use capabilities_core::workspace_fs::{tool_path, workspace_root_for, ToolSpelling};
+use capabilities_core::workspace_fs::{resolve_existing, tool_path, ToolSpelling};
 use capabilities_core::{history, ShellScope, ToolIdentity};
 use model::{Decision, DeferredCall, Message, Part, Role, Usage};
 
@@ -285,17 +286,8 @@ where
                 }
             };
 
-            // A `bash` line that only reads one file is the `read` of it,
-            // before any guard or gate looks at the call: the gate judges a
-            // read of the path, the journal and the grounding ledger record
-            // the lines read, and the guards count a read. Like `cat` borrowed
-            // as a tool name, it is call normalisation: the model's own call
-            // stays in its history as it made it.
-            let shell_read = self.shell_read(deps, iteration_n, total_usage, run_id, name, &args);
-
             // The caller's edited arguments replace the model's, before any
-            // guard or gate looks at the call. A call shown as a `read` is
-            // edited as one.
+            // guard or gate looks at the call.
             let decision = decisions.get(id);
             let edited_args = match decision {
                 Some(Decision::ApproveWith { args: edited }) => {
@@ -304,22 +296,57 @@ where
                 }
                 _ => None,
             };
+
+            // A `bash` line that only reads one file is the `read` of it,
+            // before any guard or gate looks at the call: the gate judges a
+            // read of the path, the journal and the grounding ledger record
+            // the lines read, and the guards count a read. Like `cat` borrowed
+            // as a tool name, it is call normalisation: the model's own call
+            // stays in its history as it made it. It is judged on the
+            // arguments the call runs with: a call the caller was shown as a
+            // `read` (a deferred call lists the rerouted one) comes back
+            // edited as a `read`, with a `path` and no `command`, and runs as
+            // one; one edited as a `bash` line is served by `read` again
+            // only if the edit still is a plain read.
             let mut served_by_read = false;
-            let mut read_args_str = None;
-            let name = match shell_read {
-                Some(read) => {
-                    served_by_read = true;
-                    if edited_args.is_none() {
-                        read_args_str = Some(read.args.to_string());
-                        args = read.args;
+            let mut rerouted_args_str = None;
+            let name = if edited_args.is_some()
+                && ToolIdentity::parse(name) == Some(ToolIdentity::Bash)
+                && args.get("path").is_some()
+                && args.get("command").is_none()
+            {
+                match self.read_tool(advertised) {
+                    Some(read) => {
+                        served_by_read = true;
+                        read
                     }
-                    read.tool
+                    None => name,
                 }
-                None => name,
+            } else {
+                match self
+                    .shell_read(
+                        deps,
+                        iteration_n,
+                        total_usage,
+                        run_id,
+                        advertised,
+                        name,
+                        &args,
+                    )
+                    .await
+                {
+                    Some(read) => {
+                        served_by_read = true;
+                        rerouted_args_str = Some(read.args.to_string());
+                        args = read.args;
+                        read.tool
+                    }
+                    None => name,
+                }
             };
-            let args_str = edited_args
+            let args_str = rerouted_args_str
                 .as_deref()
-                .or(read_args_str.as_deref())
+                .or(edited_args.as_deref())
                 .unwrap_or(args_str);
 
             // Behind a deferred call nothing runs and no gate is asked. A
@@ -801,21 +828,39 @@ where
         }
     }
 
+    /// The registered name of the `read` tool, when the request offered it.
+    fn read_tool(&self, advertised: &Advertised) -> Option<&str> {
+        self.tools
+            .iter()
+            .map(|tool| tool.def.name.as_str())
+            .find(|name| {
+                ToolIdentity::parse(name) == Some(ToolIdentity::Read) && advertised.offers(name)
+            })
+    }
+
     /// The `read` that serves a `bash` call that only reads one file
-    /// ([`plain_read`]), when it can: the call is a foreground `bash` line, a
-    /// `read` tool is registered, and the file is a regular file (no link, no
-    /// folder) that this process can place inside a workspace root and that
-    /// `read` returns whole, or by range, without asking for a range. Any
-    /// other line, a file outside the workspace, a link and a file `read`
-    /// would refuse for its size keep running in the sandboxed shell: `read`
-    /// is in-process and answers an oversize file with a shell line to run,
-    /// which this would send back to `read`.
-    fn shell_read(
+    /// ([`plain_read`]), when it can: the call is a foreground `bash` line,
+    /// the request offered `read` (a plugin may drop it), and no plugin hook
+    /// that guards `bash` would miss the call as a `read`. The file is a
+    /// regular file (no link, no folder) that [`resolve_existing`] places
+    /// inside a workspace root, that the sandbox would not hide (`/proc`, a
+    /// credential folder), that `read` returns whole, or by range, without
+    /// asking for a range, and that is valid UTF-8 (`read` refuses any
+    /// other). Any other line, a file outside the workspace, a link, a file
+    /// `read` would refuse for its size (it answers with a shell line to run,
+    /// which this would send back to `read`) and a file the in-process read
+    /// has no business serving keep running in the sandboxed shell.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the run's context, the request's tools and the call, threaded explicitly like run_tool_calls"
+    )]
+    async fn shell_read(
         &self,
         deps: &D,
         iteration_n: u32,
         total_usage: &Usage,
         run_id: &str,
+        advertised: &Advertised,
         name: &str,
         args: &serde_json::Value,
     ) -> Option<ShellRead<'_>> {
@@ -825,10 +870,10 @@ where
             return None;
         }
         let read = plain_read(args.get("command")?.as_str()?)?;
-        let tool = self
-            .tools
-            .iter()
-            .find(|tool| ToolIdentity::parse(&tool.def.name) == Some(ToolIdentity::Read))?;
+        let tool = self.tools.iter().find(|tool| {
+            ToolIdentity::parse(&tool.def.name) == Some(ToolIdentity::Read)
+                && advertised.offers(&tool.def.name)
+        })?;
         let (roots, cwd) = self.workspace_place(deps, iteration_n, total_usage, run_id);
         let first = roots.first()?;
         let place = tool_path(
@@ -836,15 +881,34 @@ where
             tool_home().as_deref(),
             Path::new(&read.path),
         );
-        // A folder of the path that is a link may lead out of the workspace:
-        // the real place must be inside a real root.
-        let real_roots: Vec<PathBuf> = roots
-            .iter()
-            .filter_map(|root| std::fs::canonicalize(root).ok())
-            .collect();
-        workspace_root_for(&real_roots, &std::fs::canonicalize(&place).ok()?).ok()?;
-        let file = std::fs::symlink_metadata(&place).ok()?;
+        // The real place: inside a root, no link as the last part, and the
+        // folders' links resolved. The shell's folder may be spelled as the
+        // disk names it (`/private/var/…` for a root `/var/…`), so each root
+        // is offered in both spellings.
+        let mut spelled = roots.clone();
+        for root in &roots {
+            let real = canonical(root);
+            if !spelled.contains(&real) {
+                spelled.push(real);
+            }
+        }
+        let resolved = resolve_existing(&spelled, Some(&place)).ok()?;
+        let lulu_home = config::StorageDirs::lulu_home().root().to_path_buf();
+        if hides(&resolved.path, Some(&canonical(&lulu_home))) {
+            return None;
+        }
+        let file = std::fs::metadata(&resolved.path).ok()?;
         if !file.is_file() || file.len() > MAX_UNRANGED_READ_BYTES {
+            return None;
+        }
+        // `read` answers a file that is not text with an error, which would
+        // cost the model a call the shell does not.
+        std::str::from_utf8(&std::fs::read(&resolved.path).ok()?).ok()?;
+        // A hook of a plugin on `bash` that `read` does not meet.
+        if self
+            .tool_hooks_skip(deps, iteration_n, total_usage, run_id, name, &tool.def.name)
+            .await
+        {
             return None;
         }
         let mut read_args = serde_json::json!({ "path": ToolSpelling::new(first).of(&place) });

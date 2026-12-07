@@ -231,6 +231,25 @@ where
         }
     }
 
+    /// Ask every capability whether a call sent to the tool `to` in place of
+    /// the tool `from` would miss a tool hook the call as made would meet
+    /// ([`Capability::tool_hooks_skip`](capabilities_core::Capability::tool_hooks_skip)).
+    /// With no capabilities there is no hook to miss.
+    pub(super) async fn tool_hooks_skip(
+        &self,
+        deps: &D,
+        step: u32,
+        usage: &Usage,
+        run_id: &str,
+        from: &str,
+        to: &str,
+    ) -> bool {
+        match self.hook_ctx(deps, step, usage, run_id) {
+            Some(ctx) => self.capabilities.tool_hooks_skip(&ctx, from, to).await,
+            None => false,
+        }
+    }
+
     /// Fire `finish_note` over every capability on an accepted text answer
     /// (after [`Self::run_after_finish`] has tidied it): the notes to add
     /// under it, in registration order.

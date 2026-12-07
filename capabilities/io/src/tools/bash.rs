@@ -60,20 +60,6 @@ pub(crate) async fn run_bash(
             hard: shell_limit(timeout_secs),
         },
     };
-    // The same command sent again while its job runs is that job: its status,
-    // not a second run. The user's own shell is never redirected. A command
-    // asked to run in the background while a job runs is not started: there
-    // is one job, and the model is told which.
-    if matches!(mode, Mode::Model { .. }) {
-        if let Some(job) = JobBoard::of(&ctx.session_state).running() {
-            if bash_guard::is_the_jobs(&job.command, &command) {
-                return jobs::status_again(ctx, &job);
-            }
-            if matches!(mode, Mode::Model { background: true }) {
-                return background_refused(&job);
-            }
-        }
-    }
     // `find … -exec cat {} \;` prints every file the find reaches, which is a
     // read the model cannot range or count. The model's call runs as the
     // `find` alone and says so: it lists the paths, and `read` takes the one
@@ -85,19 +71,38 @@ pub(crate) async fn run_bash(
         Some(listing) => (listing, true),
         None => (command, false),
     };
+    // The same command sent again while its job runs is that job: its status,
+    // not a second run. The user's own shell is never redirected. A command
+    // asked to run in the background while a job runs is not started: there
+    // is one job, and the model is told which.
+    if matches!(mode, Mode::Model { .. }) {
+        if let Some(job) = JobBoard::of(&ctx.session_state).running() {
+            if bash_guard::is_the_jobs(&job.command, &command) {
+                return cut_note(jobs::status_again(ctx, &job), exec_cat_cut);
+            }
+            if matches!(mode, Mode::Model { background: true }) {
+                return cut_note(background_refused(&job), exec_cat_cut);
+            }
+        }
+    }
     // Where the line starts: the shell may end the command somewhere else.
     let started_in =
         capabilities_core::shell_cwd_now(ctx).or_else(|| inner.workspace.first().cloned());
     let (output, left, beside) = match inner.bash_with(ctx, &command, limits).await {
         Ok(BashEnd::Done { out, left, beside }) => (out, left, beside),
-        Ok(BashEnd::Running { job, partial }) => return running(&job, &partial, timing.soft),
+        Ok(BashEnd::Running { job, partial }) => {
+            return cut_note(running(&job, &partial, timing.soft), exec_cat_cut)
+        }
         Ok(BashEnd::TimedOut {
             limit,
             partial,
             beside,
         }) => {
             let own_shell = matches!(mode, Mode::Shell { .. });
-            return timed_out(&command, limit, &partial, beside.as_ref(), own_shell);
+            return cut_note(
+                timed_out(&command, limit, &partial, beside.as_ref(), own_shell),
+                exec_cat_cut,
+            );
         }
         Err(SandboxError::SandboxUnavailable(reason)) => return sandbox_unavailable(&reason),
         Err(e) => return ToolResponse::error("shell error", e.to_string()),
@@ -115,10 +120,8 @@ pub(crate) async fn run_bash(
         started_in.as_deref(),
         &inner.workspace,
     );
+    response = cut_note(response, exec_cat_cut);
     if let Some(data) = response.data.as_mut() {
-        if exec_cat_cut {
-            data.notes.push(EXEC_CAT_NOTE.to_string());
-        }
         match &left {
             Left::Nothing => {}
             Left::Job(job) => {
@@ -186,6 +189,18 @@ pub(crate) async fn run_bash(
 /// What a `find … -exec cat` that ran as its listing says of itself.
 const EXEC_CAT_NOTE: &str = "`-exec cat` was not run: these are the matching paths. Read the one \
                              you need with `read`.";
+
+/// `response` with the note a `find … -exec cat` cut says of itself, when `cut`
+/// is set, on whatever the call came to: its output, a job it started, a
+/// timeout, the status of the job it already was.
+fn cut_note(mut response: ToolResponse<BashData>, cut: bool) -> ToolResponse<BashData> {
+    if cut {
+        if let Some(data) = response.data.as_mut() {
+            data.notes.push(EXEC_CAT_NOTE.to_string());
+        }
+    }
+    response
+}
 
 /// The cautions a result carries beyond its exit code and output
 /// ([`bash_notes`]): a pipeline whose earlier stage failed behind a last stage
@@ -817,6 +832,49 @@ mod tests {
             "{:?}",
             data.notes
         );
+    }
+
+    /// The note travels with the cut call whatever the call came to: a listing
+    /// that outlived its budget (a job), or one killed at the limit.
+    #[test]
+    fn the_exec_cat_note_stays_on_a_cut_call_that_runs_on_or_is_killed() {
+        let job = JobInfo {
+            id: 3,
+            command: "find . -name 'a.rs'".to_string(),
+            origin: JobOrigin::SoftLimit,
+            elapsed: Duration::from_secs(61),
+            waited: false,
+        };
+        let partial = Partial {
+            stdout: String::new(),
+            stderr: String::new(),
+        };
+        for (call, how) in [
+            (running(&job, &partial, Duration::from_secs(60)), "a job"),
+            (
+                timed_out(
+                    "find . -name 'a.rs'",
+                    Duration::from_secs(300),
+                    &partial,
+                    None,
+                    false,
+                ),
+                "killed",
+            ),
+        ] {
+            let said = cut_note(call, true).data.expect("data").notes;
+            assert!(
+                said.iter().any(|n| n.contains("`-exec cat` was not run")),
+                "{how}: {said:?}"
+            );
+        }
+        let plain = cut_note(running(&job, &partial, Duration::from_secs(60)), false);
+        assert!(!plain
+            .data
+            .expect("data")
+            .notes
+            .iter()
+            .any(|n| n.contains("-exec cat")));
     }
 
     #[tokio::test]

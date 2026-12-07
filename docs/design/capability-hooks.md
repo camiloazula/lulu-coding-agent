@@ -20,6 +20,11 @@ the dispatcher.
   answer and the output are the same), so no tidy pass or plugin can rewrite
   it. It cannot veto or change the answer; a structured answer never reaches
   it. A panicking one is no note.
+- `tool_hooks_skip` is asked once for a `bash` line that only reads one file,
+  before the run loop serves it with `read`: any capability that answers `true`
+  (a tool hook of its own that `bash` meets and `read` does not, as a plugin's
+  `matcher: "bash"`) leaves the line as the model wrote it. A panic counts as
+  `true`. The plugins capability answers it from its active hooks' matchers.
 - `after_turn` runs in **reverse** registration order, exactly once on every
   exit path.
 - `reset_session` and `shutdown` run concurrently, each under its own deadline.

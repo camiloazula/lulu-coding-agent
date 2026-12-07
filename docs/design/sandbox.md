@@ -228,9 +228,15 @@ program a plugin runs starts in the sandbox, through the same launcher as a
 A `bash` line that only reads one file inside the workspace (`cat f`, `sed -n
 '1,80p' f`) does not reach the shell: the run loop runs it as the `read` tool,
 which runs in the lulu process and outside the sandbox. That is why the
-rerouting is limited to a regular file (no link on the path) below a workspace
-root; any other path keeps running in the sandboxed shell
-([weak-model guards](weak-model-guards.md)).
+rerouting is limited to what the shell would have read the same way: a regular
+file (not a link itself; a folder link that resolves inside a workspace root is
+fine) whose real path is below a workspace root, valid UTF-8 and within the
+size `read` returns whole. A path the sandbox hides, or that is not a file of
+the workspace, is not rerouted, whatever the root is: `/proc`, `/sys` and
+`/dev`, the Lulu home, and any path with a credential folder of the list below
+among its folders (`.ssh`, `.aws`, `.config/gcloud`…, wherever the home is: a
+workspace opened at `$HOME` or at `/` holds them). Any other path keeps running
+in the sandboxed shell ([weak-model guards](weak-model-guards.md)).
 
 ## Credentials
 

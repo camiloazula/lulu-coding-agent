@@ -5,6 +5,7 @@
 //! that through the real run loop and the real io tools.
 
 use super::*;
+use crate::CallDecision;
 use capabilities_core::SessionLayout;
 
 /// The calls that started, as `(tool, arguments)`, and the results the model
@@ -204,31 +205,248 @@ async fn without_a_read_tool_nothing_is_rerouted() {
     assert_eq!(starts, ["bash"]);
 }
 
-/// A key file inside the workspace runs unasked through `bash` in the manual
-/// mode and through `read`: the guard's list of secrets is places under the
-/// home folder. The rerouted line is judged as the `read` it is, so nothing
-/// about it changes, and a key under the home folder is never rerouted (it is
-/// beyond the workspace) and is still asked about.
+/// A line that only reads a file in the workspace is the `read` of it (the
+/// first call starts as `read` and returns its result with the note). One
+/// beyond the workspace is not: it stays the `bash` line the model wrote, and
+/// the gate judges it as it always did (a read-only line runs unasked in the
+/// manual mode). That a rerouted call goes through the gates as a `read` is
+/// the next tests' ground: a gate that asks about every `read` defers it.
 #[tokio::test]
-async fn a_rerouted_read_is_judged_as_a_read_is() {
+async fn a_rerouted_read_is_the_read_tool_and_a_read_beyond_the_workspace_is_not() {
     let (dir, ctx) = workspace(&[("id_ed25519", "key-marker\n")]);
+    let outside = tempfile::tempdir().expect("a folder beyond the workspace");
+    let far = outside.path().join("id_ed25519");
+    std::fs::write(&far, "far-key-marker\n").expect("a key beyond the workspace");
     let model = ScriptedModel::new(vec![
         call_turn("b1", "bash", &bash_args("cat id_ed25519")),
-        call_turn("b2", "bash", &bash_args("cat ~/.ssh/id_ed25519")),
+        call_turn("b2", "bash", &bash_args(&format!("cat {}", far.display()))),
         text_turn("done"),
     ]);
 
+    let (tx, mut rx) = mpsc::channel(64);
     let result = runner(model, &dir)
-        .run(ctx, "show the keys", &[])
+        .run_with_events(ctx, "show the keys", &[], Some(tx))
         .await
         .expect("the run ends");
+    let mut starts = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        if let RunEvent::ToolStart { name, .. } = event {
+            starts.push(name);
+        }
+    }
 
+    // The first call was rerouted, and ran as a read does.
+    assert_eq!(starts, ["read", "bash"], "{starts:?}");
     let results = tool_results(&result.new_messages);
-    assert_eq!(results.len(), 1, "only the first ran: {results:?}");
+    assert_eq!(results.len(), 2, "{results:?}");
+    assert!(results[0].contains("served by `read`"), "{}", results[0]);
     assert!(results[0].contains("key-marker"), "{}", results[0]);
-    let RunEnd::Deferred(calls) = &result.end else {
-        panic!("the key under the home folder asks: {:?}", result.end);
-    };
-    assert_eq!(calls.len(), 1, "{calls:?}");
-    assert_eq!(calls[0].tool_name, "bash", "beyond the workspace it stays");
+    // The second is a shell line beyond the workspace: it stays one.
+    assert!(results[1].contains("\"exit\":0"), "{}", results[1]);
+    assert!(results[1].contains("far-key-marker"), "{}", results[1]);
+    assert!(!results[1].contains("served by"), "{}", results[1]);
+}
+
+/// A capability with a tool hook for `bash` lines that `read` does not meet
+/// (a plugin's `matcher: "bash"`): the harness leaves the call as made.
+struct GuardsBashLines;
+
+#[async_trait::async_trait]
+impl Capability for GuardsBashLines {
+    fn name(&self) -> &'static str {
+        "guards-bash-lines"
+    }
+
+    async fn tool_hooks_skip(&self, _ctx: &CapabilityContext, from: &str, to: &str) -> bool {
+        from == "bash" && to != "bash"
+    }
+}
+
+/// A capability that takes `read` off the tools a request offers, as a
+/// plugin's `drop_tools` does.
+struct DropsRead;
+
+#[async_trait::async_trait]
+impl Capability for DropsRead {
+    fn name(&self) -> &'static str {
+        "drops-read"
+    }
+
+    async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        edit.tool_defs.retain(|tool| tool.name != "read");
+    }
+}
+
+/// A hook that guards `bash` would not see the `read`, and a `read` the
+/// request did not offer is not one the model can call: either way the line
+/// stays the shell line the model wrote.
+#[tokio::test]
+async fn a_guarded_bash_line_and_a_dropped_read_keep_the_line_in_bash() {
+    for (extra, why) in [
+        (
+            Arc::new(GuardsBashLines) as Arc<dyn Capability>,
+            "a hook on bash",
+        ),
+        (Arc::new(DropsRead) as Arc<dyn Capability>, "read dropped"),
+    ] {
+        let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+        set_session_mode(&ctx, Mode::Bypass);
+        let model = ScriptedModel::new(vec![
+            call_turn("b1", "bash", &bash_args("cat notes.md")),
+            text_turn("done"),
+        ]);
+        let requests = model.requests.clone();
+
+        let (starts, results) =
+            run_and_see(runner_with(model, &dir, vec![extra]), ctx, &requests).await;
+
+        assert_eq!(starts[0].0, "bash", "{why}: {starts:?}");
+        assert!(
+            results[0].to_string().contains("alpha-marker"),
+            "{why}: {}",
+            results[0]
+        );
+        assert!(results[0]["note"].is_null(), "{why}: {}", results[0]);
+    }
+}
+
+/// A file that is not text fails through `read`, so it is left to the shell;
+/// so is a file the sandbox hides from a command (a credential folder), which
+/// a workspace rooted at the home folder holds.
+#[tokio::test]
+async fn a_binary_file_and_a_credential_file_stay_in_bash() {
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    set_session_mode(&ctx, Mode::Bypass);
+    std::fs::write(dir.path().join("blob.bin"), [0xff_u8, 0xfe, 0x00, b'\n']).expect("a blob");
+    std::fs::create_dir(dir.path().join(".ssh")).expect("a credential folder");
+    std::fs::write(dir.path().join(".ssh/id_rsa"), "key-marker\n").expect("a key");
+    let model = ScriptedModel::new(vec![
+        call_turn("b1", "bash", &bash_args("cat blob.bin")),
+        call_turn("b2", "bash", &bash_args("cat .ssh/id_rsa")),
+        call_turn("b3", "bash", &bash_args("cat notes.md")),
+        text_turn("done"),
+    ]);
+    let requests = model.requests.clone();
+
+    let (starts, _) = run_and_see(runner(model, &dir), ctx, &requests).await;
+
+    let tools: Vec<&str> = starts.iter().map(|(tool, _)| tool.as_str()).collect();
+    assert_eq!(tools, ["bash", "bash", "read"], "{starts:?}");
+}
+
+/// A bad model reads every file of a search through `find … -exec cat`. The
+/// run loop leaves the line to `bash`, which runs the `find` alone: the paths
+/// come back, no file body does, and the result says what was done.
+#[tokio::test]
+async fn find_exec_cat_through_the_loop_returns_the_listing_not_the_files() {
+    let (dir, ctx) = workspace(&[("guard.rs", "SECRET-BODY\n")]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let model = ScriptedModel::new(vec![
+        call_turn(
+            "b1",
+            "bash",
+            &bash_args(r"find . -name 'guard.rs' -exec cat {} \;"),
+        ),
+        text_turn("done"),
+    ]);
+    let requests = model.requests.clone();
+
+    let (starts, results) = run_and_see(runner(model, &dir), ctx, &requests).await;
+
+    assert_eq!(starts[0].0, "bash", "{starts:?}");
+    assert_eq!(results.len(), 1, "{results:?}");
+    let seen = results[0].to_string();
+    assert!(seen.contains("guard.rs"), "{seen}");
+    assert!(!seen.contains("SECRET-BODY"), "{seen}");
+    assert!(seen.contains("`-exec cat` was not run"), "{seen}");
+}
+
+/// A capability that asks about every `read`, so the call is deferred.
+struct AsksAboutReads;
+
+#[async_trait::async_trait]
+impl Capability for AsksAboutReads {
+    fn name(&self) -> &'static str {
+        "asks-about-reads"
+    }
+
+    async fn before_tool_interactive(
+        &self,
+        ctx: &CapabilityContext,
+        name: &str,
+        _read_only: bool,
+        _args: &mut serde_json::Value,
+    ) -> ToolGate {
+        if name == "read" && ctx.call_decision.is_none() {
+            ToolGate::Defer(Vec::new())
+        } else {
+            ToolGate::Proceed
+        }
+    }
+}
+
+/// The caller is shown a rerouted call as the `read` it is, and edits it as
+/// one (`path`). The edit runs as the tool it is written for: a `read` edit as
+/// a `read`, and an edit that turns the call into another command as `bash`,
+/// never the `read` tool with a `command` it has no use for.
+#[tokio::test]
+async fn an_edited_approval_runs_as_the_tool_its_arguments_are_for() {
+    for (edit, tool, marker) in [
+        (
+            serde_json::json!({ "path": "other.md" }),
+            "read",
+            "other-marker",
+        ),
+        (
+            serde_json::json!({ "command": "printf edited-marker" }),
+            "bash",
+            "edited-marker",
+        ),
+    ] {
+        let (dir, ctx) = workspace(&[
+            ("notes.md", "alpha-marker\n"),
+            ("other.md", "other-marker\n"),
+        ]);
+        set_session_mode(&ctx, Mode::Bypass);
+        let model = ScriptedModel::new(vec![
+            call_turn("b1", "bash", &bash_args("cat notes.md")),
+            text_turn("done"),
+        ]);
+        let runner = runner_with(model, &dir, vec![Arc::new(AsksAboutReads)]);
+
+        let first = runner
+            .run(ctx.clone(), "look", &[])
+            .await
+            .expect("the run ends");
+        let RunEnd::Deferred(calls) = &first.end else {
+            panic!("the read asks: {:?}", first.end);
+        };
+        assert_eq!(calls[0].tool_name, "read", "shown as the read it is");
+        assert_eq!(calls[0].args, serde_json::json!({ "path": "notes.md" }));
+
+        let (tx, mut rx) = mpsc::channel(64);
+        let second = runner
+            .resume_with_events(
+                ctx,
+                vec![CallDecision {
+                    call_id: "b1".into(),
+                    decision: Decision::ApproveWith { args: edit.clone() },
+                }],
+                &first.messages,
+                Some(tx),
+            )
+            .await
+            .expect("the resume ends");
+        let mut starts = Vec::new();
+        while let Ok(event) = rx.try_recv() {
+            if let RunEvent::ToolStart { name, .. } = event {
+                starts.push(name);
+            }
+        }
+        assert_eq!(starts, [tool], "{edit}");
+        let results = tool_results(&second.new_messages);
+        assert!(!results.is_empty(), "{edit}: {:?}", second.end);
+        assert!(results[0].contains(marker), "{edit}: {}", results[0]);
+        assert!(!results[0].contains("error"), "{edit}: {}", results[0]);
+    }
 }

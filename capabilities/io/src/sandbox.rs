@@ -22,6 +22,8 @@
 
 use std::path::PathBuf;
 
+use capabilities_core::sandbox::HIDDEN_IN_HOME;
+
 use serde::{Deserialize, Serialize};
 
 /// The environment variable that carries the [`Plan`] to the launcher. The
@@ -764,42 +766,6 @@ fn owned_by_root(meta: &std::fs::Metadata) -> bool {
 fn owned_by_root(_meta: &std::fs::Metadata) -> bool {
     false
 }
-
-/// Credentials under the home folder a command may not read when
-/// `sandbox_secrets` is on (`docs/design/sandbox.md`, "Credentials"): keys,
-/// tokens and cloud logins. Not `~/.docker` as a whole (its socket lives
-/// there), only its config; not `~/.npmrc`, which holds settings every
-/// `npm install` reads (a token kept there stays readable).
-pub(crate) const HIDDEN_IN_HOME: &[&str] = &[
-    ".ssh",
-    ".gnupg",
-    ".aws",
-    ".azure",
-    ".config/gcloud",
-    ".gcloud",
-    ".kube",
-    ".docker/config.json",
-    ".git-credentials",
-    ".netrc",
-    ".config/gh",
-    ".config/hub",
-    ".config/op",
-    ".config/rclone",
-    ".cargo/credentials.toml",
-    ".cargo/credentials",
-    ".pypirc",
-    ".gem/credentials",
-    ".pgpass",
-    ".s3cfg",
-    ".claude/.credentials.json",
-    ".codex/auth.json",
-    ".vault-token",
-    ".terraform.d/credentials.tfrc.json",
-    ".password-store",
-    ".local/share/keyrings",
-    #[cfg(target_os = "macos")]
-    "Library/Keychains",
-];
 
 /// Files inside a hidden folder a command still reads: what `ssh` checks a
 /// server against and how it reaches it, so `git push` over SSH works (the
