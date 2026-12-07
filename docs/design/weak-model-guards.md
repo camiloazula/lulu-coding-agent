@@ -671,12 +671,20 @@ What follows from the outcome:
   send the model back and forth. It must not be a place the sandbox hides
   (`/proc`, `/sys`, `/dev`, the Lulu home, a credential folder such as `.ssh`
   or `.aws` wherever the home is: a workspace opened at `$HOME` holds them),
-  since `read` runs outside the sandbox. Any other line, a `background` call,
+  since `read` runs outside the sandbox. The real path is judged as well as
+  the one the line spells, so a folder link in the workspace to `.ssh` or
+  `/proc` is no way round. The disk work runs off the run loop's thread
+  (`spawn_blocking`) and only after the plugin and advertised checks, so a
+  refused reroute reads nothing. Any other line, a `background` call,
   a run whose request did not offer `read` (a plugin may drop it), and a run
   with an active plugin hook that is asked about `bash` and not about `read`
   (`Capability::tool_hooks_skip`: a `matcher: "bash"` guard would never see
   the call) stay shell lines (and get the hint above). The check runs on the
-  arguments the call runs with: a caller's edited approval is judged as edited. A rerouted call is gated, shown,
+  arguments the call runs with: a caller's edited approval is judged as edited.
+  A resumed run makes no request, so what a plugin took off the request the
+  call was deferred under is unknown: an approved call is not rerouted on
+  resume and runs as the `bash` line the model wrote (an edit with a `path`
+  and no `command` still runs as `read`, the tool the caller was shown). A rerouted call is gated, shown,
   journaled and counted as a `read` of the file and its lines (the grounding
   ledger has the span, and read-before-edit is satisfied), and its result
   carries a `note`, joined with any other the guards add: ``served by `read`,
@@ -994,27 +1002,35 @@ Your answer says you read files in full, but the reads on record show only part 
 more`.) A claim that names a file (by its path or file name) is held to that
 file alone; one that names none is held to every partial read, and needs a
 word for files (`file`, `source`, `code`, `module`…) so that "I read the test
-output in full" is left alone. The claim of every file may put words between
-the quantifier and the noun: `all`, `every` or `each` with `file`, `files`,
-`sources`, `modules` or `docs` within four words (`all the security-relevant
-files`), but only after a verb of reading within six words before the
-quantifier, with no verb of doing something else between them (`I applied the
-fix to all the affected files and reviewed the diff`, `the refactor went
-smoothly across all five modules` claim nothing), and unless the words around
-the noun say what is true of the files and not what was read (`changed`,
-`listed`, `pass`, `compile`, `fail`…: `all the test files pass`). `in depth`
-and `in-depth` claim the whole of a file as `in full` does, but only when the
-phrase sits next to the verb of reading (within nine words after it, or just
-before it as its adverb) with no word between that starts another clause or
-describes something (`is`, `which`, `that`, `approach`…), and not when it says
-how well something else was done (`thoroughly tested`, `defense in depth`,
-`documented in depth`); `thoroughly` and `in detail` are not claims, being
-said of honest partial reads and of changes. A sentence is no
+output in full" is left alone. Every phrase of a claim counts
+only when it belongs to the clause of a verb of reading: the verb (`read`,
+`reviewed`, `examined`, `looked`, `went through`…), then, with no other verb
+in between, the object and the phrase. That holds for the whole phrases (`in
+full`, `every line`…), for `in depth`, `in-depth` and `thoroughly`, for the
+contiguous every-file phrases (`every file`, `file by file`…) and for the
+quantifier with words before its noun (`all`, `every` or `each` with `file`,
+`files`, `sources`, `modules` or `docs` within four words, a hyphenated
+adjective being one word: `all of the security-relevant files`). Another
+verb (`applied`, `fixed`, `tested`, `explained`, `wrote`…), a copula or
+relative (`is`, `which`, `that`), or an `and` or `then` followed by anything
+but a noun or another reading ends the verb's reach: `I applied the fix to all
+the files and reviewed the diff`, `the migration went smoothly for all the
+files`, `I reviewed the code and tested it thoroughly` and `I read the docs
+and explained the architecture in depth` claim nothing. The verb reaches six
+words before a quantifier or an every-file phrase and nine before the others;
+`thoroughly` also counts as the adverb of a verb after it (`I thoroughly
+reviewed the files`), and a passive counts (`every file was reviewed`). Not a
+claim either: the words around the noun say what is true of the files and not
+what was read (`changed`, `listed`, `pass`, `compile`, `fail`…: `all the test
+files pass`); `in depth` said of something else (`defense in depth`,
+`thoroughly tested`, `documented in depth`); `in detail`, said of honest
+partial reads. A sentence is no
 claim when it denies, hedges or limits (`not`, `never`, `only`, `first`,
 `head`, `partial`, `skimmed`, `if`…), is a question, says `every file` of the
 files `changed`, `listed`, `mentioned` and the like, or names the lines it saw
-(`lines 270-340`, after a verb of reading within four words: a line number
-cited for another reason, `the bug is at line 214`, is no disclosure): that is
+(`lines 270-340`, after a verb of reading in the same clause, so `I read
+Cargo.toml in full, lines 1-100 and 214-263` is one: a line number cited for
+another reason, `the bug is at line 214`, is no disclosure): that is
 the disclosure the bounce asks for. The reads are
 this turn's and those of the last turn that read anything: the ledger resets
 each turn, and a follow-up like "but did you look file by file?" makes no call,

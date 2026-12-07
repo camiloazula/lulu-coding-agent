@@ -89,6 +89,42 @@ fn with_note(result: String, note: &str) -> String {
     }
 }
 
+/// Whether `read` may serve a plain read of `place`, a path made absolute
+/// against the shell's folder: the real file is a regular file that
+/// [`resolve_existing`] places inside a root (given in both spellings, since
+/// the shell's folder may be spelled as the disk names it, `/private/var/…`
+/// for a root `/var/…`), that the sandbox would not hide from a command (the
+/// real path and the path as spelled are both judged, so a folder link in the
+/// workspace to `.ssh` or `/proc` is no way round), that `read` returns whole
+/// without a range, and that is valid UTF-8, which `read` refuses to return
+/// otherwise. Blocking: run off the async runtime.
+fn servable_by_read(roots: &[PathBuf], place: &Path) -> bool {
+    let mut spelled = roots.to_vec();
+    for root in roots {
+        let real = canonical(root);
+        if !spelled.contains(&real) {
+            spelled.push(real);
+        }
+    }
+    let Ok(resolved) = resolve_existing(&spelled, Some(place)) else {
+        return false;
+    };
+    let lulu_home = config::StorageDirs::lulu_home().root().to_path_buf();
+    let homes = [lulu_home.clone(), canonical(&lulu_home)];
+    let homes: Vec<&Path> = homes.iter().map(PathBuf::as_path).collect();
+    let real = canonical(&resolved.path);
+    if hides(&resolved.path, &homes) || hides(&real, &homes) {
+        return false;
+    }
+    let Ok(file) = std::fs::metadata(&real) else {
+        return false;
+    };
+    if !file.is_file() || file.len() > MAX_UNRANGED_READ_BYTES {
+        return false;
+    }
+    std::fs::read(&real).is_ok_and(|bytes| std::str::from_utf8(&bytes).is_ok())
+}
+
 /// A `bash` call that only reads one file, as the `read` call that serves it.
 struct ShellRead<'a> {
     /// The `read` tool's registered name.
@@ -870,10 +906,21 @@ where
             return None;
         }
         let read = plain_read(args.get("command")?.as_str()?)?;
+        // A request that did offer `read` (a resumed run has no such request,
+        // and a plugin may have dropped the tool from the one the deferred
+        // calls were made under).
         let tool = self.tools.iter().find(|tool| {
             ToolIdentity::parse(&tool.def.name) == Some(ToolIdentity::Read)
-                && advertised.offers(&tool.def.name)
+                && advertised.confirms(&tool.def.name)
         })?;
+        // A hook of a plugin on `bash` that `read` does not meet. Asked before
+        // anything is looked at on the disk, so a refused reroute reads nothing.
+        if self
+            .tool_hooks_skip(deps, iteration_n, total_usage, run_id, name, &tool.def.name)
+            .await
+        {
+            return None;
+        }
         let (roots, cwd) = self.workspace_place(deps, iteration_n, total_usage, run_id);
         let first = roots.first()?;
         let place = tool_path(
@@ -881,36 +928,6 @@ where
             tool_home().as_deref(),
             Path::new(&read.path),
         );
-        // The real place: inside a root, no link as the last part, and the
-        // folders' links resolved. The shell's folder may be spelled as the
-        // disk names it (`/private/var/…` for a root `/var/…`), so each root
-        // is offered in both spellings.
-        let mut spelled = roots.clone();
-        for root in &roots {
-            let real = canonical(root);
-            if !spelled.contains(&real) {
-                spelled.push(real);
-            }
-        }
-        let resolved = resolve_existing(&spelled, Some(&place)).ok()?;
-        let lulu_home = config::StorageDirs::lulu_home().root().to_path_buf();
-        if hides(&resolved.path, Some(&canonical(&lulu_home))) {
-            return None;
-        }
-        let file = std::fs::metadata(&resolved.path).ok()?;
-        if !file.is_file() || file.len() > MAX_UNRANGED_READ_BYTES {
-            return None;
-        }
-        // `read` answers a file that is not text with an error, which would
-        // cost the model a call the shell does not.
-        std::str::from_utf8(&std::fs::read(&resolved.path).ok()?).ok()?;
-        // A hook of a plugin on `bash` that `read` does not meet.
-        if self
-            .tool_hooks_skip(deps, iteration_n, total_usage, run_id, name, &tool.def.name)
-            .await
-        {
-            return None;
-        }
         let mut read_args = serde_json::json!({ "path": ToolSpelling::new(first).of(&place) });
         if let Some(start) = read.start_line {
             read_args["start_line"] = start.into();
@@ -919,6 +936,12 @@ where
             read_args["end_line"] = end.into();
         }
         tool.check_args(&read_args).ok()?;
+        // The file work is blocking I/O, off the run loop's thread.
+        let roots = roots.clone();
+        tokio::task::spawn_blocking(move || servable_by_read(&roots, &place))
+            .await
+            .ok()
+            .filter(|servable| *servable)?;
         Some(ShellRead {
             tool: tool.def.name.as_str(),
             args: read_args,

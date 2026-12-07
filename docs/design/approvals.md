@@ -91,6 +91,9 @@ run waits.
   shown as a `read` (a deferred call lists the rerouted one), the edit runs as
   the tool its arguments are for: `path` and no `command` is a `read`; a
   `command` is a `bash` line, rerouted again only if it still is a plain read.
+  A call approved as it was shown is not rerouted on resume (the run has made
+  no request, so it cannot know `read` was offered): it runs as the `bash`
+  line the model wrote.
 
   **The disk check.** The guard places each read by how it is spelled, so a
   symlink in the workspace that points out of it (`link -> /etc`) would make

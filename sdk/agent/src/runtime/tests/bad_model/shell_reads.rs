@@ -450,3 +450,73 @@ async fn an_edited_approval_runs_as_the_tool_its_arguments_are_for() {
         assert!(!results[0].contains("error"), "{edit}: {}", results[0]);
     }
 }
+
+/// A folder link in the workspace to a credential folder is no way round the
+/// sandbox's hidden paths: the real path is judged, not the one as spelled.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_folder_link_to_a_hidden_folder_stays_in_bash() {
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    set_session_mode(&ctx, Mode::Bypass);
+    std::fs::create_dir(dir.path().join(".ssh")).expect("a credential folder");
+    std::fs::write(dir.path().join(".ssh/id_rsa"), "key-marker\n").expect("a key");
+    std::os::unix::fs::symlink(".ssh", dir.path().join("k")).expect("a folder link");
+    let model = ScriptedModel::new(vec![
+        call_turn("b1", "bash", &bash_args("cat k/id_rsa")),
+        call_turn("b2", "bash", &bash_args("cat notes.md")),
+        text_turn("done"),
+    ]);
+    let requests = model.requests.clone();
+
+    let (starts, _) = run_and_see(runner(model, &dir), ctx, &requests).await;
+
+    let tools: Vec<&str> = starts.iter().map(|(tool, _)| tool.as_str()).collect();
+    assert_eq!(tools, ["bash", "read"], "{starts:?}");
+}
+
+/// A resumed run has made no request, and the one the call was deferred under
+/// may have left `read` out: an approved call runs as the model wrote it, a
+/// `bash` line, and is not served by a tool nobody knows was offered.
+#[tokio::test]
+async fn an_approved_call_on_resume_is_not_rerouted() {
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let model = ScriptedModel::new(vec![
+        call_turn("b1", "bash", &bash_args("cat notes.md")),
+        text_turn("done"),
+    ]);
+    let runner = runner_with(model, &dir, vec![Arc::new(AsksAboutReads)]);
+    let first = runner
+        .run(ctx.clone(), "look", &[])
+        .await
+        .expect("the run ends");
+    let RunEnd::Deferred(calls) = &first.end else {
+        panic!("the read asks: {:?}", first.end);
+    };
+    assert_eq!(calls[0].tool_name, "read", "the first pass reroutes it");
+
+    let (tx, mut rx) = mpsc::channel(64);
+    let second = runner
+        .resume_with_events(
+            ctx,
+            vec![CallDecision {
+                call_id: "b1".into(),
+                decision: Decision::Approve,
+            }],
+            &first.messages,
+            Some(tx),
+        )
+        .await
+        .expect("the resume ends");
+
+    let mut starts = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        if let RunEvent::ToolStart { name, .. } = event {
+            starts.push(name);
+        }
+    }
+    assert_eq!(starts, ["bash"]);
+    let results = tool_results(&second.new_messages);
+    assert!(results[0].contains("alpha-marker"), "{}", results[0]);
+    assert!(!results[0].contains("served by"), "{}", results[0]);
+}

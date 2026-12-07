@@ -128,7 +128,8 @@ pub const HIDDEN_IN_HOME: &[&str] = &[
 /// Whether a command in the sandbox could not read `place` (a real path, links
 /// resolved) as the sandbox is set up: it lies under `/proc`, `/sys` or `/dev`
 /// (what the kernel serves about this process and the machine, which the
-/// workspace does not hold), under the Lulu home, or has a [`HIDDEN_IN_HOME`]
+/// workspace does not hold), under the Lulu home (as many spellings of it as
+/// `lulu_homes` gives), or has a [`HIDDEN_IN_HOME`]
 /// entry as consecutive folders of its path, wherever the home is (a
 /// workspace rooted at `$HOME`, or at `/`, holds `.ssh` and `.aws`; so does a
 /// home the tool was started with and an account's own). A conservative
@@ -136,12 +137,12 @@ pub const HIDDEN_IN_HOME: &[&str] = &[
 /// too. Used to leave such a file to the sandboxed shell, which refuses it,
 /// instead of serving it in-process.
 #[must_use]
-pub fn hides(place: &std::path::Path, lulu_home: Option<&std::path::Path>) -> bool {
+pub fn hides(place: &std::path::Path, lulu_homes: &[&std::path::Path]) -> bool {
     use std::path::Component;
     if ["/proc", "/sys", "/dev"]
         .iter()
         .any(|folder| place.starts_with(folder))
-        || lulu_home.is_some_and(|home| place.starts_with(home))
+        || lulu_homes.iter().any(|home| place.starts_with(home))
     {
         return true;
     }
@@ -506,10 +507,15 @@ mod tests {
             "/work/lulu/.lulu/sessions/a.json",
         ] {
             assert!(
-                hides(Path::new(hidden), Some(Path::new("/work/lulu/.lulu"))),
+                hides(Path::new(hidden), &[Path::new("/work/lulu/.lulu")]),
                 "{hidden}"
             );
         }
+        // A Lulu home spelled either way.
+        assert!(hides(
+            Path::new("/data/home/.lulu/keys"),
+            &[Path::new("/home/.lulu"), Path::new("/data/home/.lulu")]
+        ));
         for seen in [
             "/work/app/src/main.rs",
             "/Users/ana/.config/starship.toml",
@@ -518,7 +524,7 @@ mod tests {
             "/Users/ana/.sshd/notes.md",
             "/devices/list.txt",
         ] {
-            assert!(!hides(Path::new(seen), None), "{seen}");
+            assert!(!hides(Path::new(seen), &[]), "{seen}");
         }
     }
 
