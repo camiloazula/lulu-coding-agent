@@ -24,6 +24,9 @@ const SHOWN_KEY: &str = "shown-lines";
 /// signature to its end, a `grep -n` hit a few lines above a read.
 pub(super) const SHOWN_SLACK: usize = 15;
 
+/// How many spans of one file are kept before the touching ones are joined.
+const MAX_SPANS: usize = 256;
+
 /// The lines shown of each file, by the path as the ledger keys it
 /// (absolute, normalized). `None` is the whole file.
 #[derive(Clone, Debug, Default)]
@@ -64,6 +67,19 @@ impl Shown {
             .or_insert_with(|| Some(Vec::new()));
         if let Some(ranges) = entry {
             ranges.push((from, to));
+            // A long session greps the same file again and again: the spans
+            // are kept joined where they touch, so the record stays small.
+            if ranges.len() > MAX_SPANS {
+                ranges.sort_unstable();
+                let mut joined: Vec<(usize, usize)> = Vec::new();
+                for &(from, to) in ranges.iter() {
+                    match joined.last_mut() {
+                        Some(last) if from <= last.1 + 1 => last.1 = last.1.max(to),
+                        _ => joined.push((from, to)),
+                    }
+                }
+                *ranges = joined;
+            }
         }
     }
 
@@ -272,6 +288,12 @@ mod tests {
         assert!(shown.covers(hooks, 69, 73));
         assert!(!shown.covers(hooks, 200, 210));
         assert!(!shown.covers("/ws/other.rs", 1, 1));
+        // Many hits of one file are joined, and still cover what they did.
+        for line in 1..=300 {
+            shown.add("/ws/many.rs", line * 2, line * 2);
+        }
+        assert!(shown.covers("/ws/many.rs", 2, 600));
+        assert!(!shown.covers("/ws/many.rs", 700, 700));
         shown.add_whole("/ws/report.md");
         assert!(shown.covers("/ws/report.md", 1, 9999));
         // By the end of the path, a whole component at a time.
