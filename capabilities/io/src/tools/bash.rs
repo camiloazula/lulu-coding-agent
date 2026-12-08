@@ -205,9 +205,10 @@ fn cut_note(mut response: ToolResponse<BashData>, cut: bool) -> ToolResponse<Bas
 /// The cautions a result carries beyond its exit code and output
 /// ([`bash_notes`]): a pipeline whose earlier stage failed behind a last stage
 /// that did not, an exit of 0 with a failure in stderr, a `head -N` that ended
-/// the output, and a search that listed the `target/` build folder. They go in
-/// `data.notes`; the pipeline failure is also in the summary, which is what a
-/// model reads first.
+/// the output of a pipeline, and a search that listed the `target/` build
+/// folder. They go in `data.notes`; the pipeline failure is also in the
+/// summary, which is what a model reads first, and a search stage that failed
+/// (exit 2 or more) makes the call an error: its output is no list of matches.
 pub(crate) fn add_notes(
     response: &mut ToolResponse<BashData>,
     command: &str,
@@ -218,7 +219,8 @@ pub(crate) fn add_notes(
     let Some(data) = response.data.as_mut() else {
         return;
     };
-    if let Some(failure) = bash_notes::pipe_failure(&output.pipe_status) {
+    let searches = bash_notes::search_stages(command, output.pipe_status.len());
+    if let Some(failure) = bash_notes::pipe_failure(&output.pipe_status, &searches) {
         data.pipe_status.clone_from(&failure.stages);
         // Only an exit of 0 hides it: a non-zero exit is already a failure.
         if output.exit_code == 0 {
@@ -234,13 +236,20 @@ pub(crate) fn add_notes(
                 summary.push(ch);
             }
             response.summary = summary;
+            // A search that failed printed no matches and found none: the
+            // call is an error, not an empty result.
+            if let Some(error) = failure.search_error() {
+                response.code = capabilities_core::ToolCode::Error;
+                response.next = None;
+                response.error = Some(error);
+            }
         }
     } else if output.exit_code == 0 {
         data.notes
             .extend(bash_notes::failed_with_exit_zero(&output.stderr));
     }
     data.notes
-        .extend(bash_notes::head_cap_note(command, &output.stdout));
+        .extend(bash_notes::head_cap_notes(command, &output.stdout));
     data.notes.extend(bash_notes::target_note(
         command,
         &output.stdout,
@@ -712,6 +721,30 @@ mod tests {
         assert!(data.notes[0].contains("last stage's"), "{:?}", data.notes);
         // The printed output is the command's, with nothing of the bookkeeping.
         assert_eq!(data.output.trim(), "partial");
+    }
+
+    /// A search that could not run is an error, not zero matches; a search
+    /// that matched nothing is no failure to name.
+    #[tokio::test]
+    async fn a_failed_search_stage_makes_the_call_an_error() {
+        let out = ran("grep -E 'eval(' /dev/null | grep -v target | head -3").await;
+        assert_eq!(out.code, ToolCode::Error, "{out:?}");
+        let error = out.error.as_deref().unwrap_or_default();
+        assert!(
+            error.starts_with("search failed (exit 2), not zero matches"),
+            "{error}"
+        );
+        let data = out.data.expect("ran");
+        assert_eq!(data.pipe_status, [2, 1, 0], "{data:?}");
+        assert!(
+            out.summary.starts_with("exit=0 (pipe: stage 1 exited 2)"),
+            "{}",
+            out.summary
+        );
+        // `grep -v` that saw no line exits 1: not named.
+        let quiet = ran("printf 'a\\n' | grep zzz | head -3").await;
+        assert_eq!(quiet.code, ToolCode::Ok, "{quiet:?}");
+        assert!(quiet.data.expect("ran").pipe_status.is_empty());
     }
 
     /// A command that sets `IFS` does not change what the trailer prints: a

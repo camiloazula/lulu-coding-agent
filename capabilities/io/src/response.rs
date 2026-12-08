@@ -87,16 +87,18 @@ pub(crate) struct BashData {
     #[field(
         description = "Present only when a stage of the command's last pipeline, before the \
                        last, exited non-zero (`SIGPIPE`, 141, from `grep … | head`, is not \
-                       counted): the exit code of each stage in order. `exit` is the last \
-                       stage's, so a failure here did not change it: `notes` says so when it \
-                       hid one."
+                       counted, nor a search's 1, which matched nothing): the exit code of each \
+                       stage in order. `exit` is the last stage's, so a failure here did not \
+                       change it: `notes` says so when it hid one, and a search stage that \
+                       exited 2 or more makes the call an `error`."
     )]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pipe_status: Vec<i32>,
     #[field(
         description = "Present only when the result needs a caution the exit code and the output \
                        do not give: an exit of 0 that hid a failed stage or a failed program, \
-                       output cut by the line's own `head -N` (counts from it are floors), a \
+                       output cut by the line's own `head -N`, one note for each pipeline it \
+                       cut (counts from it are floors), a \
                        search that listed the ignored `target/` build folder, or a command that \
                        runs in the background or was killed. One sentence each."
     )]
