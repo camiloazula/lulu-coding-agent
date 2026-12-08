@@ -25,7 +25,10 @@ use super::result_parse::{
     parse_read_coverage, parse_search_files, parse_search_hits, parse_tool_response,
 };
 use super::shell_search::{names_pattern, shell_search_counts};
-use super::shown::{key_at, note_shown, places, printed_file, shown_in};
+use super::shown::{
+    key_at, note_shown, numbered_lines, numbered_search_file, places, printed_file,
+    repo_map_places, shown_in,
+};
 use super::spill_evidence::{read_excerpt_evidence, shell_output_evidence};
 use super::{truncate, GroundingCapability, MAX_LISTED_READS, MAX_TARGET_LEN};
 
@@ -244,10 +247,11 @@ impl Capability for GroundingCapability {
                     .extend(excerpts);
             }
             // The prose this call wrote: a `write` or `edit` that landed, or
-            // a shell line that only writes files.
+            // a shell line that only writes the model's own text to files.
             if let Some(command) = command.as_deref().filter(|_| shell) {
+                let own_text = wrote_shell && writes_own_text(command);
                 for file in ledger.take_shell_prose(command) {
-                    if wrote_shell {
+                    if own_text {
                         ledger.note_prose_written(&file);
                     }
                 }
@@ -495,14 +499,18 @@ impl Capability for GroundingCapability {
 
         // The claims pass — R13 in the prose the turn wrote, R10's cut, R14:
         // each problem once a turn.
+        // A problem only the footer names (a file no call on record showed)
+        // is not sent back.
         let input = self.pass_input(ctx, output);
         let issues = run_pass(input).await;
         let fresh: Vec<&claims_pass::Issue> = {
             let mut l = self.lock();
-            issues
+            let fresh = issues
                 .iter()
-                .filter(|issue| l.claims_bounced.insert(issue.key.clone()))
-                .collect()
+                .filter(|issue| issue.bounces && l.claims_bounced.insert(issue.key.clone()))
+                .collect();
+            l.last_pass = Some((output.to_string(), issues.clone()));
+            fresh
         };
         problems.extend(claims_pass::feedback(&fresh));
 
@@ -522,7 +530,15 @@ impl Capability for GroundingCapability {
         let spans = input.spans.clone();
         let cut_searches = input.cut.len();
         let stands = r13_stands(answer, &spans);
-        let issues = run_pass(input).await;
+        let last = self
+            .lock()
+            .last_pass
+            .take()
+            .filter(|(read, _)| read == answer);
+        let issues = match last {
+            Some((_, issues)) => issues,
+            None => run_pass(input).await,
+        };
         claims_pass::footer(&spans, cut_searches, stands, &issues)
     }
 }
@@ -627,13 +643,20 @@ impl GroundingCapability {
         shell: bool,
         result: &str,
     ) {
-        if !envelope_ok(result) {
+        // What the claims pass found no longer holds once a call ran.
+        self.lock().last_pass = None;
+        // A shell line's output was shown whatever its exit: a search that
+        // printed its hits and then failed on a missing folder showed them.
+        if !shell && !envelope_ok(result) {
             return;
         }
         let workspace = ctx.workspace_dirs.first().cloned().unwrap_or_default();
-        let target = parse_tool_response(result)
-            .and_then(|envelope| envelope.data)
-            .and_then(|data| data.get("path").and_then(Value::as_str).map(str::to_string));
+        let data = parse_tool_response(result).and_then(|envelope| envelope.data);
+        let field = |name: &str| {
+            data.as_ref()
+                .and_then(|data| data.get(name).and_then(Value::as_str).map(str::to_string))
+        };
+        let target = field("path");
         match tool {
             Some(ToolIdentity::Read) => {
                 let (Some(coverage), Some(path)) = (parse_read_coverage(result), target) else {
@@ -650,15 +673,22 @@ impl GroundingCapability {
                 // The model's own text: all of the file it wrote.
                 if let Some(path) = target {
                     let key = key_at(&path, &workspace);
-                    note_shown(&ctx.session_state, |shown| shown.add_whole(&key));
+                    note_shown(&ctx.session_state, |shown| {
+                        shown.add_whole(&key);
+                        shown.mark_written(&key);
+                    });
                 }
             }
             Some(tool) if tool.is_search() => {
-                let hits = parse_tool_response(result)
-                    .and_then(|envelope| envelope.data)
-                    .and_then(|data| data.get("hits").and_then(Value::as_str).map(str::to_string))
-                    .unwrap_or_default();
-                note_places(ctx, &hits, &workspace);
+                note_places(ctx, &field("hits").unwrap_or_default(), &workspace);
+            }
+            Some(ToolIdentity::RepoMap) => {
+                let found = repo_map_places(&field("map").unwrap_or_default());
+                note_shown(&ctx.session_state, |shown| {
+                    for (file, line) in &found {
+                        shown.add(&key_at(file, &workspace), *line, *line);
+                    }
+                });
             }
             _ if shell => {
                 let Some(command) = command else {
@@ -669,7 +699,19 @@ impl GroundingCapability {
                 };
                 let stdout = stdout_of(&output);
                 let cwd = shell_cwd_now(ctx).unwrap_or_else(|| workspace.clone());
+                note_written_by_shell(ctx, command, &cwd);
                 note_places(ctx, &output, &cwd);
+                if let Some(file) = numbered_search_file(command).filter(|_| !clamped) {
+                    let key = key_at(&file, &cwd);
+                    let lines = numbered_lines(stdout);
+                    if !lines.is_empty() && Path::new(&key).is_file() {
+                        note_shown(&ctx.session_state, |shown| {
+                            for line in lines {
+                                shown.add(&key, line, line);
+                            }
+                        });
+                    }
+                }
                 if let Some((file, lines)) = printed_file(command).filter(|_| !clamped) {
                     let key = key_at(&file, &cwd);
                     note_shown(&ctx.session_state, |shown| match lines {
@@ -695,6 +737,38 @@ fn stdout_of(output: &str) -> &str {
     output
         .split_once("\n[stderr]\n")
         .map_or(output, |(stdout, _)| stdout)
+}
+
+/// Note the files the shell line `command` writes (its redirects and `tee`s)
+/// or edits in place (the operands of a `sed -i`) as written. A `patch` or
+/// `git apply` names its files inside the patch: every file is then taken as
+/// written.
+fn note_written_by_shell(ctx: &CapabilityContext, command: &str, cwd: &Path) {
+    let line = ShellLine::parse(command);
+    let mut files: Vec<String> = line.output_files().to_vec();
+    let mut all = false;
+    if edits_in_place(command) == Some(true) {
+        for words in &line.commands {
+            match program_of(words) {
+                Some(("sed", args)) => {
+                    files.extend(args.iter().filter(|arg| !arg.starts_with('-')).cloned());
+                }
+                Some(("cd" | "true" | ":", _)) | None => {}
+                Some(_) => all = true,
+            }
+        }
+    }
+    if files.is_empty() && !all {
+        return;
+    }
+    note_shown(&ctx.session_state, |shown| {
+        if all {
+            shown.mark_all_written();
+        }
+        for file in &files {
+            shown.mark_written(&key_at(file, cwd));
+        }
+    });
 }
 
 /// Note the `path:N` places `text` printed as shown, the paths relative to
@@ -958,6 +1032,24 @@ fn only_writes_files(command: &str) -> bool {
         && line.commands.iter().all(|words| {
             program_of(words).is_some_and(|(program, _)| FILE_WRITERS.contains(&program))
         })
+}
+
+/// Whether the shell line `command`, which only writes files, writes the
+/// model's own text: an `echo` or a `printf` (into a `tee` too), or a `cat`
+/// or `tee` of a heredoc (`cat > f << 'EOF'`). A `cat a.log b.log > out.txt` copies files
+/// the model did not write.
+fn writes_own_text(command: &str) -> bool {
+    let line = ShellLine::parse(command);
+    let heredoc = command.contains("<<");
+    let echoes = line
+        .commands
+        .iter()
+        .any(|words| matches!(program_of(words), Some(("echo" | "printf", _))));
+    line.commands.iter().all(|words| match program_of(words) {
+        Some(("cat", args)) => heredoc && args.iter().all(|arg| arg.starts_with('-')),
+        Some(("tee", _)) => heredoc || echoes,
+        Some(_) | None => true,
+    })
 }
 
 /// What a line without an inspection program is, by its programs alone:

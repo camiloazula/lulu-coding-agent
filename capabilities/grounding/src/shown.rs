@@ -2,19 +2,24 @@
 //! session: what R14 holds a citation (`sandbox.rs:95-151`) to.
 //!
 //! A `read` shows the lines of its excerpt, a search the lines it hit, a
-//! `bash` line the `path:N` it printed (`grep -n`, a compiler's `--> a.rs:3:5`)
-//! and the lines of a file it printed whole or in a range (`cat f`, `sed -n
-//! '10,40p' f`, `head -n 30 f`), and a `write` or `edit` the file the model
-//! wrote. The record is the session's, not the turn's: a report written in
-//! the second turn cites what the first turn read.
+//! `repo_map` the line of each name it lists, a `bash` line the `path:N` it
+//! printed (`grep -rn`, a compiler's `--> a.rs:3:5`), the `N:` lines of a
+//! search of one file (`grep -n name a.rs`) and the lines of a file it
+//! printed whole or in a range (`cat f`, `sed -n '10,40p' f`, `head -n 30
+//! f`), and a `write` or `edit` the file the model wrote. The record is the
+//! session's, not the turn's: a report written in the second turn cites what
+//! the first turn read. It is kept in memory only: a resumed session starts
+//! it empty, so what it lacks is not proof that nothing was shown.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use capabilities_core::{SessionState, ShellLine};
 
+use super::hooks::program_of;
 use super::r11::norm_at;
+use super::shell_search::parse_search;
 
 const STATE_OWNER: &str = "grounding";
 const SHOWN_KEY: &str = "shown-lines";
@@ -32,6 +37,12 @@ const MAX_SPANS: usize = 256;
 #[derive(Clone, Debug, Default)]
 pub(super) struct Shown {
     files: HashMap<String, Option<Vec<(usize, usize)>>>,
+    /// The files written or edited this session: what their lines hold now
+    /// may not be what a sentence about them describes.
+    written: HashSet<String>,
+    /// A line edited files it does not name (`patch`, `git apply`): any
+    /// file may have been.
+    all_written: bool,
 }
 
 type ShownStore = Arc<Mutex<Shown>>;
@@ -86,6 +97,22 @@ impl Shown {
     /// Note that the whole file at `normalized` was shown.
     pub(super) fn add_whole(&mut self, normalized: &str) {
         self.files.insert(normalized.to_string(), None);
+    }
+
+    /// Note that the file at `normalized` was written or edited.
+    pub(super) fn mark_written(&mut self, normalized: &str) {
+        self.written.insert(normalized.to_string());
+    }
+
+    /// Note that files the record cannot name were edited.
+    pub(super) fn mark_all_written(&mut self) {
+        self.all_written = true;
+    }
+
+    /// Whether the file at `normalized` was written or edited this session,
+    /// as far as the record can tell.
+    pub(super) fn was_written(&self, normalized: &str) -> bool {
+        self.all_written || self.written.contains(normalized)
     }
 
     /// The files shown whose path is `cited` or ends with it, by whole
@@ -192,6 +219,77 @@ pub(super) fn places(text: &str) -> Vec<(String, usize)> {
             }
             if path.contains(['.', '/']) && path.chars().any(char::is_alphabetic) {
                 found.push((path.to_string(), number));
+            }
+        }
+    }
+    found
+}
+
+/// The line numbers of the `12:text` lines of `text`: what a search of one
+/// file with `-n` prints, with no path before the number.
+pub(super) fn numbered_lines(text: &str) -> Vec<usize> {
+    text.lines()
+        .filter_map(|line| {
+            let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+            if digits == 0 || line.as_bytes().get(digits) != Some(&b':') {
+                return None;
+            }
+            line[..digits].parse().ok().filter(|&n: &usize| n > 0)
+        })
+        .collect()
+}
+
+/// The one file the `bash` line `command` searched with line numbers on and
+/// no file names (`grep -n name src/a.rs`, `rg -n name a.rs | head -20`), as
+/// it spelled it: its output lines are `12:text`. The line must be one
+/// pipeline whose first command is that search and whose others only keep
+/// or drop lines (`head`, `tail`, a search with no `-n`, `-c` or `-o`).
+pub(super) fn numbered_search_file(command: &str) -> Option<String> {
+    let line = ShellLine::parse(command);
+    if line.redirects_to_file() {
+        return None;
+    }
+    let pipelines = line.pipelines()?;
+    let [pipeline] = pipelines.as_slice() else {
+        return None;
+    };
+    let (first, rest) = pipeline.split_first()?;
+    let (program, args) = program_of(first)?;
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let file = parse_search(program, &args)?.numbered_file()?.to_string();
+    // A filter keeps a line whole: no number, count or part of it in its
+    // place (`-n`, `-c`, `-o`, or their long names).
+    let keeps_lines = |words: &Vec<String>| {
+        program_of(words).is_some_and(|(program, args)| match program {
+            "head" | "tail" => true,
+            "grep" | "egrep" | "fgrep" | "rg" => {
+                args.iter().all(|arg| match arg.strip_prefix("--") {
+                    Some(long) => !["line-number", "count", "only-matching"]
+                        .iter()
+                        .any(|name| long.starts_with(name)),
+                    None => !(arg.starts_with('-') && arg.contains(['n', 'c', 'o'])),
+                })
+            }
+            _ => false,
+        })
+    };
+    (!file.starts_with('-') && rest.iter().all(keeps_lines)).then_some(file)
+}
+
+/// The `name:line` places of a `repo_map`'s `map`, one row per file (`file:
+/// name:line, name:line`), the file as it wrote it.
+pub(super) fn repo_map_places(map: &str) -> Vec<(String, usize)> {
+    let mut found = Vec::new();
+    for row in map.lines() {
+        let Some((file, symbols)) = row.split_once(": ") else {
+            continue;
+        };
+        for symbol in symbols.split(", ") {
+            let Some((_, number)) = symbol.rsplit_once(':') else {
+                continue;
+            };
+            if let Ok(number) = number.trim().parse::<usize>() {
+                found.push((file.to_string(), number));
             }
         }
     }
@@ -344,5 +442,45 @@ mod tests {
         ] {
             assert_eq!(printed_file(command), None, "{command}");
         }
+    }
+
+    #[test]
+    fn a_search_of_one_file_with_numbers_prints_its_lines() {
+        for (command, file) in [
+            ("grep -n 'fn connect' src/egress.rs", "src/egress.rs"),
+            ("rg -n connect a.rs | head -5", "a.rs"),
+            ("LANG=C grep -n -F x a.rs | grep -v test | tail -3", "a.rs"),
+        ] {
+            assert_eq!(
+                numbered_search_file(command).as_deref(),
+                Some(file),
+                "{command}"
+            );
+        }
+        for command in [
+            "grep -n x a.rs b.rs",
+            "grep -rn x src",
+            "grep -c x a.rs",
+            "grep x a.rs",
+            "grep -n x a.rs | sort | uniq -c",
+            "grep -n x a.rs | grep -n y",
+            "cd sub && grep -n x a.rs",
+            "cat a.rs | grep -n x",
+            "grep -n x a.rs > hits.txt",
+        ] {
+            assert_eq!(numbered_search_file(command), None, "{command}");
+        }
+        assert_eq!(
+            numbered_lines("12:    let a = 1;\n13-context\nsrc/a.rs:4:x\n0:no\n 7:indented"),
+            vec![12]
+        );
+        assert_eq!(
+            repo_map_places("src/a.rs: Foo:3, Bar::baz:40\nb.rs: main:1"),
+            vec![
+                ("src/a.rs".to_string(), 3),
+                ("src/a.rs".to_string(), 40),
+                ("b.rs".to_string(), 1)
+            ]
+        );
     }
 }

@@ -19,8 +19,8 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use super::citations::{
-    calls, citations, claims_non_test, file_lines, is_test_line, named_lines, quote_windows,
-    quoted_calls, Citation, Resolved, Resolver,
+    calls, citations, claims_non_test, is_test_line, named_lines, quote_windows, quoted_calls,
+    Citation, Resolved, Resolver,
 };
 use super::claims::claims_zero;
 use super::cut_claims::claims_only_in_tests;
@@ -79,6 +79,10 @@ pub(super) struct Issue {
     pub(super) feedback: String,
     /// One line for the footer under the answer.
     pub(super) short: String,
+    /// Whether it goes back to the model, or is only said in the footer: a
+    /// citation of a file no tool showed this session may rest on a read
+    /// before a resume, which the record does not keep.
+    pub(super) bounces: bool,
 }
 
 /// Where a sentence is: the answer, or a line of a prose file.
@@ -152,7 +156,15 @@ pub(super) fn run(input: &PassInput) -> Vec<Issue> {
         for (citation, resolved) in cited.iter().zip(&resolved) {
             citation_issue(&mut issues, &resolver, input, place, citation, resolved);
         }
-        quote_issue(&mut issues, place, sentence, &cited, &resolved);
+        quote_issue(
+            &mut issues,
+            &mut resolver,
+            input,
+            place,
+            sentence,
+            &cited,
+            &resolved,
+        );
     }
     issues
 }
@@ -191,6 +203,7 @@ fn coverage_in_prose(
                 "{} line {line} says {} (\"{quoted}\")",
                 file.shown, found.what
             ),
+            bounces: true,
         });
         return;
     }
@@ -243,6 +256,7 @@ fn cut_claim(issues: &mut Vec<Issue>, input: &PassInput, place: &Place, sentence
             "{}: `{name}` {claim}, from a search cut by `| head`",
             place.short()
         ),
+        bounces: true,
     });
 }
 
@@ -255,6 +269,7 @@ fn citation_issue(
     citation: &Citation,
     resolved: &Resolved,
 ) {
+    let mut bounces = true;
     let problem = match resolved {
         Resolved::Shown(candidates) => {
             let covered = candidates.iter().any(|candidate| {
@@ -279,12 +294,13 @@ fn citation_issue(
             format!("the tools showed you only {}", lines.join(", and "))
         }
         Resolved::Unshown(found) => {
+            bounces = false;
             let files: Vec<String> = found
                 .iter()
                 .take(3)
                 .map(|file| format!("`{}`", resolver.relative(file)))
                 .collect();
-            format!("no tool this session showed you {}", files.join(" or "))
+            format!("no tool call on record showed {}", files.join(" or "))
         }
         Resolved::Missing(nearest) => match nearest {
             Some(nearest) => format!(
@@ -305,6 +321,7 @@ fn citation_issue(
             if problem.ends_with('?') { "" } else { "." }
         ),
         short: format!("`{}` ({}): {problem}", citation.text, place.short()),
+        bounces,
     });
 }
 
@@ -312,6 +329,8 @@ fn citation_issue(
 /// cites, or what it calls non-test (or only tests) is the other.
 fn quote_issue(
     issues: &mut Vec<Issue>,
+    resolver: &mut Resolver<'_>,
+    input: &PassInput,
     place: &Place,
     sentence: &str,
     cited: &[Citation],
@@ -329,10 +348,17 @@ fn quote_issue(
     if files.len() != resolved.len() || files.windows(2).any(|pair| pair[0] != pair[1]) {
         return;
     }
-    let Some(file) = files.first() else {
+    let Some(&file) = files.first() else {
         return;
     };
-    let Some(lines) = file_lines(file) else {
+    // A file the model wrote or edited this session is not the file the
+    // sentence may describe: "removed the `clone()` at `lib.rs:88`" is true
+    // of the file before the edit.
+    if input.shown.was_written(file) {
+        return;
+    }
+    let relative = resolver.relative(file);
+    let Some(lines) = resolver.lines(file) else {
         return;
     };
     let lower = sentence.to_lowercase();
@@ -347,7 +373,7 @@ fn quote_issue(
     if claims_non_test(&lower) && !claims_only_in_tests(&lower) {
         if let Some(&(line, _)) = ranges
             .iter()
-            .find(|&&(from, _)| is_test_line(file, &lines, from))
+            .find(|&&(from, _)| is_test_line(&relative, lines, from))
         {
             issues.push(Issue {
                 key: format!("test:{}:{first}", place.key()),
@@ -362,6 +388,7 @@ fn quote_issue(
                     "`{first}` ({}) is test code, called non-test",
                     place.short()
                 ),
+                bounces: true,
             });
             return;
         }
@@ -395,6 +422,7 @@ fn quote_issue(
             "`{first}` ({}) does not hold `{span}`; line {from} is `{held}`",
             place.short()
         ),
+        bounces: true,
     });
 }
 

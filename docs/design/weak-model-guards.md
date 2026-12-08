@@ -690,8 +690,9 @@ What follows from the outcome:
   carries a `note`, joined with any other the guards add: ``served by `read`,
   not run in the shell: this line only reads a file``. The model's own call stays in its history as `bash`. Without a
   range `read` returns the first 100 and last 50 lines of a file over 250
-  lines, which is less than `cat` printed, with the lines still to ask for
-  named in its result.
+  lines (fewer when long lines fill the character budget, and the head's
+  label then says how many), which is less than `cat` printed, with the
+  lines still to ask for named in its result.
 
 - `find … -exec cat {} \;` (or `+`) cannot be a `read`, since the files are
   not known before the `find` runs. In the model's `bash` (not the user's own
@@ -1062,17 +1063,28 @@ so it was never checked. The check runs whether or not the turn worked.
 **R14, a citation the tools did not show.** Every `path:N`, `path:a-b` or
 `path:a-b, c-d` in the answer, or in the prose the turn wrote, must fall in
 lines a tool showed this session: a `read`'s `excerpt_ranges`, a search's
-hits, a `path:N` a `bash` line printed (`grep -n`, a compiler's `-->`), a
-`cat`, `sed -n 'a,bp'` or `head -n N` of the file, a file the model wrote or
-edited (all of it). A gap of up to 15 lines between two shown spans, and 15
-lines past either end, are allowed. What was shown is kept in the session's
-state, so a report written in the second turn is held to what the first
-read. A path resolves by its last components among the files shown (`lib.rs`
-matches each shown `…/lib.rs`, and any one that covers the lines will do),
-then on disk (a bounded no-follow walk; one that does not finish abstains).
-A path no file has bounces with the nearest name: a file whose folder or
-stem is the cited stem (`secure-storage.rs` → `sdk/secure-storage/src/lib.rs`).
-On session 1ead766d's report it flags `sandbox.rs:1-1211`, `egress.rs:1-878`,
+hits, the line of each name a `repo_map` lists, a `path:N` a `bash` line
+printed (`grep -rn`, a compiler's `-->`), the `12:text` lines of a `grep -n`
+or `rg -n` of one file (the line is that one search, then only `head`,
+`tail` or a search with no `-n`, `-c` or `-o`), a `cat`, `sed -n 'a,bp'` or
+`head -n N` of the file, a file the model wrote or edited (all of it). A
+`bash` line's output counts whatever its exit: a search that printed its hits
+and then failed on a missing folder showed them. A gap of up to 15 lines
+between two shown spans, and 15 lines past either end, are allowed. What was
+shown is kept in the session's state, so a report written in the second turn
+is held to what the first read. That state is in memory only: a resumed
+session starts it empty, so a citation of a file that is in the workspace
+but that no call on record showed is not sent back; the footer names it
+("no tool call on record showed …"). A citation of lines no call showed of
+a file that one did show is sent back. A path resolves by its last
+components among the files shown (`lib.rs` matches each shown `…/lib.rs`,
+and any one that covers the lines will do), then on disk (a bounded
+no-follow walk; one that does not finish abstains). A path the walk with the
+ignore rules does not find is looked for again with none (hidden, ignored,
+vendored and generated files: `.github/workflows/ci.yml`), and only a path
+neither finds bounces, with the nearest name: a file whose folder or stem is
+the cited stem (`secure-storage.rs` → `sdk/secure-storage/src/lib.rs`). On
+session 1ead766d's report it flags `sandbox.rs:1-1211`, `egress.rs:1-878`,
 `workspace_fs.rs:1-539` and `secure-storage.rs:66-93`, and nothing else.
 
 In a sentence with citations of one file, a call quoted in backticks
@@ -1081,13 +1093,18 @@ must be on the cited lines, two either side, or on a line the sentence names
 (`at line 87`); a range wider than 40 lines says too little and is not
 checked. Session 1ead766d cited `withheld_key.rs:80` for `unwrap()`, and line
 80 holds `.unwrap_or_else(`. A sentence that calls cited code non-test is
-held to `#[cfg(test)]` and test file names as the io capability's search
-tags test code.
+held to `#[cfg(test)]` and test file names (by the path in the workspace, so
+a workspace under a `tests` folder is not all tests) as the io capability's
+search tags test code. A file written or edited this session (by `write`,
+`edit`, a redirect or `tee`, a `sed -i`; any file after a `patch` or `git
+apply`) is not checked: "removed the `clone()` at `lib.rs:88`" is true of the
+file before the edit.
 
 **The claims pass.** R13, R10's cut and R14 read the answer and the lines this
 turn added to the `.md`, `.markdown`, `.txt` and `.rst` files it wrote with
-`write`, `edit` or a shell line that only writes files (`cat > f << 'EOF'`,
-`tee f`). What a file held is kept before the first such call of the turn, so
+`write`, `edit` or a shell line that only writes the model's own text to
+files (`cat > f << 'EOF'`, `echo … > f`, `echo … | tee f`; not `cat a.log >
+f`, which copies). What a file held is kept before the first such call of the turn, so
 only the added lines count: the rest is the user's text. A bounce names the
 file, the line and the sentence; the harness never writes into the file.
 Each problem is put to the model once a turn.
@@ -1449,8 +1466,9 @@ as before. R6b, R6c and the test-file refusal read the outstanding failure:
   token limit), R10 (a count a search this turn contradicts, from a
   `text_search`, an `ast_search` or a `bash` search line, or none / only in
   tests from a search `| head` cut), R13 (a whole claimed of a file read in
-  part, once a turn) and R14 (a citation of lines no tool showed, of no
-  file, or of lines that do not hold the call it quotes) are bounces of the
+  part, once a turn) and R14 (a citation of lines no tool showed of a file
+  one did show, of no file, or of lines that do not hold the call it
+  quotes) are bounces of the
   same kind, all sent back in one message, and R13 and R14 read the prose
   the turn wrote as well as the answer.
 

@@ -376,6 +376,10 @@ pub(super) struct Ledger {
     /// The keys of the claims-pass problems put to the model this turn: each
     /// goes back once ([`super::claims_pass::Issue::key`]).
     pub(super) claims_bounced: std::collections::HashSet<String>,
+    /// The answer the claims pass last read and what it found, until the
+    /// next tool call: the finish note reuses it rather than run the pass
+    /// again on the same answer.
+    pub(super) last_pass: Option<(String, Vec<super::claims_pass::Issue>)>,
 }
 
 impl Ledger {

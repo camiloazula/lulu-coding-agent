@@ -48,6 +48,8 @@ pub(super) struct Search {
     /// `-m N`: each file stops at N matches, so the count is a floor.
     capped: bool,
     files: usize,
+    /// The file operand, when there is one alone.
+    file: Option<String>,
 }
 
 /// The counts a search line made, one per pattern it can be told apart by:
@@ -405,8 +407,21 @@ pub(super) fn parse_search(program: &str, args: &[&str]) -> Option<Search> {
     if search.pattern.is_none() {
         search.pattern = operands.next().map(str::to_string);
     }
-    search.files = operands.count();
+    let files: Vec<&str> = operands.collect();
+    search.files = files.len();
+    if let [file] = files.as_slice() {
+        search.file = Some((*file).to_string());
+    }
     Some(search)
+}
+
+impl Search {
+    /// The one file a search with line numbers and no file names reads: its
+    /// output lines are `12:text`.
+    pub(super) fn numbered_file(&self) -> Option<&str> {
+        let alone = self.numbers && !self.count && !self.recursive && !self.names;
+        self.file.as_deref().filter(|file| alone && *file != "-")
+    }
 }
 
 /// The literal words `pattern` is, one per alternative, or `None` when it is

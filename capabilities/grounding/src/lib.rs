@@ -113,17 +113,22 @@
 //! - **R14 — a citation the tools did not show.** Every `path:N`,
 //!   `path:a-b` or `path:a-b, c-d` in the answer or the prose the turn wrote
 //!   must fall within lines a tool showed this session (a read's excerpt, a
-//!   search hit, a `path:N` a `bash` line printed, a `cat`/`sed -n`/`head` of
+//!   search hit, a `repo_map` row, a `path:N` a `bash` line printed, the
+//!   `12:text` lines of a `grep -n` of one file, a `cat`/`sed -n`/`head` of
 //!   the file, a file the model wrote), give or take 15 lines; a path is
-//!   resolved by its last components, and one no file has gets the nearest
-//!   name (`secure-storage.rs` → `sdk/secure-storage/src/lib.rs`). A call the
-//!   sentence quotes in backticks (`unwrap()`) must be on the cited lines (or
-//!   a line the sentence names), and cited code called non-test must not be
-//!   test code (a test file, or after the file's `#[cfg(test)]`).
+//!   resolved by its last components, and one no file has, ignored and hidden
+//!   ones included, gets the nearest name (`secure-storage.rs` →
+//!   `sdk/secure-storage/src/lib.rs`). A file that is there but no call on
+//!   record showed is only named in the footer: the record is in memory and a
+//!   resumed session starts it empty. A call the sentence quotes in backticks
+//!   (`unwrap()`) must be on the cited lines (or a line the sentence names),
+//!   and cited code called non-test must not be test code (a test file, or
+//!   after the file's `#[cfg(test)]`); a file written or edited this session
+//!   is not checked so.
 //!
 //! **The claims pass** reads the answer and the lines this turn added to the
 //! `.md`, `.markdown`, `.txt` and `.rst` files it wrote (`write`, `edit`, or a
-//! shell line that only writes files): R13, R10's cut and R14, each problem
+//! shell line that only writes its own text to files): R13, R10's cut and R14, each problem
 //! put to the model once a turn. The harness never writes into such a file.
 //! Every problem every rule finds goes back in one bounce (R8 alone first).
 //! An answer that still stands on a claim the tools did not back gets a

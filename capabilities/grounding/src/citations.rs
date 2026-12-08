@@ -13,6 +13,7 @@
 //! showed and the workspace walk could not finish, a quote with more than one
 //! candidate file, a range too wide to say where a call is.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use capabilities_core::workspace_fs::{self, WalkEntryKind, WalkOptions};
@@ -135,7 +136,8 @@ pub(super) enum Resolved {
     Shown(Vec<String>),
     /// Files in the workspace the tools never showed.
     Unshown(Vec<String>),
-    /// No file in the workspace has that path; the nearest name, if any.
+    /// No file in the workspace has that path, ignored, hidden or not; the
+    /// nearest name, if any.
     Missing(Option<String>),
     /// It cannot be told: the walk did not finish.
     Unknown,
@@ -146,8 +148,14 @@ pub(super) enum Resolved {
 pub(super) struct Resolver<'a> {
     shown: &'a Shown,
     roots: &'a [PathBuf],
-    /// Every file of the workspace, relative to its root and absolute.
+    /// Every file of the workspace the standard filters keep, relative to
+    /// its root and absolute.
     files: Walked,
+    /// Every file, ignored and hidden ones too: walked only when a cited
+    /// path is not among `files`, before saying it is not there.
+    all_files: Walked,
+    /// The lines of each file read, read once.
+    lines: HashMap<String, Option<Vec<String>>>,
 }
 
 impl<'a> Resolver<'a> {
@@ -156,7 +164,17 @@ impl<'a> Resolver<'a> {
             shown,
             roots,
             files: Walked::NotYet,
+            all_files: Walked::NotYet,
+            lines: HashMap::new(),
         }
+    }
+
+    /// The lines of the file at `path`, read once.
+    pub(super) fn lines(&mut self, path: &str) -> Option<&[String]> {
+        self.lines
+            .entry(path.to_string())
+            .or_insert_with(|| file_lines(path))
+            .as_deref()
     }
 
     pub(super) fn resolve(&mut self, path: &str) -> Resolved {
@@ -191,6 +209,22 @@ impl<'a> Resolver<'a> {
             .filter(|(relative, _)| ends_with_components(relative, path))
             .map(|(_, absolute)| absolute.clone())
             .collect();
+        if !found.is_empty() {
+            return Resolved::Unshown(found);
+        }
+        // `.github/workflows/ci.yml`, a vendored or generated file: there,
+        // though the filtered walk skips it.
+        if matches!(self.all_files, Walked::NotYet) {
+            self.all_files = walk(self.roots, false).map_or(Walked::Unfinished, Walked::Files);
+        }
+        let Walked::Files(all) = &self.all_files else {
+            return Resolved::Unknown;
+        };
+        let found: Vec<String> = all
+            .iter()
+            .filter(|(relative, _)| ends_with_components(relative, path))
+            .map(|(_, absolute)| absolute.clone())
+            .collect();
         if found.is_empty() {
             Resolved::Missing(self.nearest(path))
         } else {
@@ -201,7 +235,7 @@ impl<'a> Resolver<'a> {
     /// The workspace's files, walked once.
     fn files(&mut self) -> Option<&Vec<(String, String)>> {
         if matches!(self.files, Walked::NotYet) {
-            self.files = walk(self.roots).map_or(Walked::Unfinished, Walked::Files);
+            self.files = walk(self.roots, true).map_or(Walked::Unfinished, Walked::Files);
         }
         match &self.files {
             Walked::Files(files) => Some(files),
@@ -261,11 +295,22 @@ enum Walked {
 }
 
 /// Every file under `roots`, relative and absolute; `None` when a walk
-/// failed or stopped at [`MAX_WALK`].
-fn walk(roots: &[PathBuf]) -> Option<Vec<(String, String)>> {
-    let options = WalkOptions {
-        max_entries: Some(MAX_WALK),
-        ..WalkOptions::default()
+/// failed or stopped at [`MAX_WALK`]. `filtered` keeps the standard filters
+/// (ignore files, hidden names); without them only `.git` is skipped.
+fn walk(roots: &[PathBuf], filtered: bool) -> Option<Vec<(String, String)>> {
+    let options = if filtered {
+        WalkOptions {
+            max_entries: Some(MAX_WALK),
+            ..WalkOptions::default()
+        }
+    } else {
+        WalkOptions {
+            max_entries: Some(MAX_WALK),
+            standard_filters: false,
+            include_hidden: true,
+            skip_names: vec![".git".to_string()],
+            ..WalkOptions::default()
+        }
     };
     let mut files = Vec::new();
     let mut entries = 0;
