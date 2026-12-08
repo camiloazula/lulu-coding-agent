@@ -119,8 +119,14 @@
 //!   resolved by its last components, and one no file has, ignored and hidden
 //!   ones included, gets the nearest name (`secure-storage.rs` →
 //!   `sdk/secure-storage/src/lib.rs`). A file that is there but no call on
-//!   record showed is only named in the footer: the record is in memory and a
-//!   resumed session starts it empty. A call the sentence quotes in backticks
+//!   record showed is only named in the footer. The record is the session's
+//!   state; a session resumed in a new process rebuilds it from its journal
+//!   at its first turn: the lines each `read` returned and the files written,
+//!   exactly, and where each search, `repo_map` and shell line looked, whose
+//!   output the journal does not keep. Lines one of those may have shown (in
+//!   the folder a search was given; for a shell line, by its programs: none
+//!   for `git status` or `ls`, the files `cat` or `sed -n` named or a `grep`
+//!   searched, any file for `cargo test` or a script) are not sent back. A call the sentence quotes in backticks
 //!   (`unwrap()`) must be on the cited lines (or a line the sentence names),
 //!   and cited code called non-test must not be test code (a test file, or
 //!   after the file's `#[cfg(test)]`); a file written or edited this session
@@ -160,6 +166,7 @@ mod r12;
 mod read_claims;
 mod registry;
 mod result_parse;
+mod shell_looked;
 mod shell_search;
 mod shown;
 mod spill_evidence;

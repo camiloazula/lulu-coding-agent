@@ -1075,11 +1075,37 @@ pipeline had a stage exit 2 or more (`grep -rn x src nothere | wc -l`
 printing `0`) is not taken. A gap of up to 15 lines
 between two shown spans, and 15 lines past either end, are allowed. What was
 shown is kept in the session's state, so a report written in the second turn
-is held to what the first read. That state is in memory only: a resumed
-session starts it empty, so a citation of a file that is in the workspace
-but that no call on record showed is not sent back; the footer names it
-("no tool call on record showed …"). A citation of lines no call showed of
-a file that one did show is sent back. A path resolves by its last
+is held to what the first read. A session resumed in a new process starts
+without that state, and its first turn there rebuilds it from the session's
+journal (`events.jsonl`): the journal says exactly which lines each `read`
+returned (its `excerpt_ranges`) and which files a `write`, an `edit` or a
+shell line wrote, but it keeps no output of a search, a `repo_map` or a shell
+line. So the rebuilt record notes where those looked: a search or a
+`repo_map` the folder or file it was given, and a shell line (or `wait`,
+`stop`) what its programs print. One that prints no file's text (`git
+status`, `git log`, `git commit`, `ls`, `mkdir`, `cp`, `rm`, `cargo fmt`,
+`wc`, `echo`, `cd`, a `find` with no `-exec`) looked nowhere, unless a `git`
+one prints changes (`log -p`, `log -U3`, `status -v`, `add -p`); one that
+prints the files it names (`cat`, `sed -n`, `head`, `tail`, `nl`) looked at
+those, and any line looked at a file it feeds a program (`head -80 < a.rs`);
+a search (`grep`, `rg`, `git grep`) looked under the paths it searched, the
+root `/` included; anything else (`cargo build`, `cargo test`, `git diff`,
+`git show`, a script, a program it does not know, a path with a variable in
+it) may have shown any file, and so may a journal that could not be read or
+that holds as many lines as its bound keeps (it may have lost its oldest).
+A relative path is taken in the folders the shell may have been in: it
+starts in the workspace and starts there again at each request of the person
+(a resumed process's shell does), a `cd` moves it unless its line failed or
+the `cd` may be in a subshell or after a `||` (then it may be either side),
+a `wait` or `stop` does not move it again, and a `cd` to where its letters do
+not say (`cd $DIR`, `cd -`) leaves every relative path any file. A citation of lines the record lacks in a file one
+of those may have shown is not sent back. Session 1ead766d, resumed, cited
+`source.rs:200-270`, read before the resume, and was sent back because a
+search after it had shown line 493; the rebuilt record has 200-270. A
+citation of a file that is in the workspace but that no call on record
+showed is not sent back either; the footer names it ("no tool call on record
+showed …"). A citation of lines no call showed of a file that one did show,
+and that nothing before a resume may have shown, is sent back. A path resolves by its last
 components among the files shown (`lib.rs` matches each shown `…/lib.rs`,
 and any one that covers the lines will do), then on disk (a bounded
 no-follow walk; one that does not finish abstains). A path the walk with the

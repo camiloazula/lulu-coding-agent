@@ -935,7 +935,16 @@ outside a fenced code block and not a table row, said a third time. A block of
 lines each too short to count alone (the smallest block that repeats, in at
 least five different words, no table row) three times running when it says 60
 characters; a lighter block, a log line, or a line and a blank, takes twelve
-copies, since it is also a log, a list or a refrain. And a line that never
+copies, since it is also a log, a list or a refrain. A block in fewer than five
+different words (a bullet of one name, a `}`, a rule; not a table row, not
+only blank lines) takes a hundred copies back to back, a thousand in a
+fence (a table of 512 zeros, one to a line, is not cut): on 2026-12-08
+(session 1ead766d, `Tiel-Coder-35B-A3B` on oMLX) the thinking listed names
+to search for and then said ``- `eval` `` again and
+again, 40,960 tokens over 226 seconds, until the length limit, which no shape
+above reads. A list of one item asked for thirty times, the braces that close
+deeply nested code, a table of empty rows, a test run's output for many crates
+and a fixture of zeros are its look-alikes. And a line that never
 ends, whose tail is a unit of that size said five times (searched every 16
 bytes in its last 8 KB, a unit of up to a fifth of it (a fiftieth in a fence), so the verdict does not depend on how the stream is cut
 into pieces; a line that is encoded data, one that starts with `{`, `[` or `|`
