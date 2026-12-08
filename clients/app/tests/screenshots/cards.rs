@@ -751,7 +751,20 @@ fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
     );
     assert!(has(&mut cx, agent.handle, "save-shell"));
     assert!(has(&mut cx, agent.handle, "skip-shell"));
-    // Between turns the run's row is in the conversation already.
+    // Between turns the run's row is in the conversation already, and the card
+    // still shows the output the choice is made on: a printed step is one row
+    // without it.
+    assert!(has(&mut cx, agent.handle, "shell-output"));
+    assert_eq!(
+        label_of(&mut cx, agent.handle, ("shell-output-row", 0_usize)).as_deref(),
+        Some("one")
+    );
+    assert_eq!(
+        label_of(&mut cx, agent.handle, ("shell-output-row", 1_usize)).as_deref(),
+        Some("two")
+    );
+    assert!(!has(&mut cx, agent.handle, ("shell-output-row", 2_usize)));
+    // The run's row is in the conversation.
     let block = cx.update(|cx| ws.read(cx).shell_runs().asking()[0].block.clone());
     assert!(agent.blocks(&mut cx).iter().any(|b| matches!(
         b,
