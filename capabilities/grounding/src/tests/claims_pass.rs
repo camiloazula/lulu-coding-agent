@@ -706,3 +706,66 @@ async fn a_file_copied_by_cat_is_not_the_models_prose() {
         OutputVerdict::Accept
     ));
 }
+
+/// `sed -n '1,60p' src/fake.rs` failed (exit 1): no file, so nothing was
+/// shown, and `fake.rs:20` is still a file that is not there.
+#[tokio::test]
+async fn a_failed_print_of_a_missing_file_shows_nothing() {
+    let dir = workspace();
+    let ctx = context(dir.path());
+    let cap = GroundingCapability::new();
+    cap.before_turn(&ctx).await.unwrap();
+    for command in ["sed -n '1,60p' src/fake.rs", "cat src/fake.rs"] {
+        shell_failed(
+            &cap,
+            &ctx,
+            command,
+            "[stderr]\nsed: src/fake.rs: No such file or directory",
+            1,
+        )
+        .await;
+    }
+    let msg = retry(
+        cap.before_finish(&ctx, "The fake handler starts at `fake.rs:20`.")
+            .await,
+    );
+    assert!(
+        msg.contains("no file `fake.rs` is in the workspace"),
+        "{msg}"
+    );
+}
+
+/// The finish note reuses what the pass found on the same answer in
+/// `before_finish`, until a tool call runs: then it reads again.
+#[tokio::test]
+async fn the_finish_note_reuses_the_pass_until_a_call_runs() {
+    let dir = workspace();
+    let ctx = context(dir.path());
+    let cap = GroundingCapability::new();
+    cap.before_turn(&ctx).await.unwrap();
+    let answer = "The pool is sized in `pool.rs:12`.";
+    let _ = retry(cap.before_finish(&ctx, answer).await);
+    // The file appears with no call: the note is the pass already run.
+    std::fs::write(dir.path().join("pool.rs"), "// pool\n".repeat(20)).unwrap();
+    let note = cap.finish_note(&ctx, answer).await.expect("a footer");
+    assert!(
+        note.contains("no file `pool.rs` is in the workspace"),
+        "{note}"
+    );
+    // Another answer is read afresh.
+    let other = "The pool is sized in `pool.rs:12` still.";
+    let note = cap.finish_note(&ctx, other).await.expect("a footer");
+    assert!(
+        note.contains("no tool call on record showed `pool.rs`"),
+        "{note}"
+    );
+    // A call runs: the same answer is read again.
+    let _ = cap.before_finish(&ctx, answer).await;
+    shell(&cap, &ctx, "ls", "pool.rs").await;
+    std::fs::remove_file(dir.path().join("pool.rs")).unwrap();
+    let note = cap.finish_note(&ctx, answer).await.expect("a footer");
+    assert!(
+        note.contains("no file `pool.rs` is in the workspace"),
+        "{note}"
+    );
+}

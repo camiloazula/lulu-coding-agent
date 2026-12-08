@@ -21,7 +21,7 @@ use super::r11::{manifest_entry_keys, norm_at, r11_feedback, TurnEvidence};
 use super::r12::{listed_folders, parse_not_found, r12_feedback, read_path};
 use super::read_claims::{r13_feedback, r13_stands};
 use super::result_parse::{
-    envelope_ok, is_running_job, job_end_command, parse_bash, parse_bash_output,
+    a_stage_failed, envelope_ok, is_running_job, job_end_command, parse_bash, parse_bash_output,
     parse_read_coverage, parse_search_files, parse_search_hits, parse_tool_response,
 };
 use super::shell_search::{names_pattern, shell_search_counts};
@@ -135,8 +135,10 @@ impl Capability for GroundingCapability {
             _ => (ShellEffect::Nothing, Vec::new()),
         };
         let ok = envelope_ok(result);
+        // A stage that failed (exit 2 or more: a search that could not read
+        // a path) makes no count complete, whatever the output shows.
         let shell_hits = match (shell, ok, command.as_deref()) {
-            (true, true, Some(command)) => parse_bash_output(result)
+            (true, true, Some(command)) if !a_stage_failed(result) => parse_bash_output(result)
                 .map(|(output, clamped)| shell_search_counts(command, &output, clamped))
                 .unwrap_or_default(),
             _ => Vec::new(),
@@ -712,8 +714,13 @@ impl GroundingCapability {
                         });
                     }
                 }
-                if let Some((file, lines)) = printed_file(command).filter(|_| !clamped) {
-                    let key = key_at(&file, &cwd);
+                // A file that is not there printed nothing: `sed -n '1,60p'
+                // src/fake.rs` failed, and `fake.rs` stays missing.
+                let printed = printed_file(command)
+                    .filter(|_| !clamped)
+                    .map(|(file, lines)| (key_at(&file, &cwd), lines))
+                    .filter(|(key, _)| Path::new(key).is_file());
+                if let Some((key, lines)) = printed {
                     note_shown(&ctx.session_state, |shown| match lines {
                         Some((from, to)) => shown.add(&key, from, to),
                         None => shown.add_whole(&key),

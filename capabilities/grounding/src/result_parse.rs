@@ -64,6 +64,25 @@ pub(super) fn parse_bash_output(result: &str) -> Option<(String, bool)> {
     Some((output, truncated))
 }
 
+/// Whether a `bash` result's `data.pipe_status` names a stage before the last
+/// that exited 2 or more and not on `SIGPIPE` (141): a search that failed
+/// behind a last stage that did not (`grep -rn x src nothere | wc -l`).
+pub(super) fn a_stage_failed(result: &str) -> bool {
+    parse_tool_response(result)
+        .and_then(|envelope| envelope.data)
+        .and_then(|data| {
+            let stages: Vec<i64> = data
+                .get("pipe_status")?
+                .as_array()?
+                .iter()
+                .filter_map(Value::as_i64)
+                .collect();
+            let (_, earlier) = stages.split_last()?;
+            Some(earlier.iter().any(|&code| code >= 2 && code != 141))
+        })
+        .unwrap_or(false)
+}
+
 /// Pull `(exit, diagnostic)` from a `bash` result envelope's `data` payload
 /// (`{exit, output, …}`). The diagnostic is the end of the output, where a
 /// build or a test run prints its failure and its summary.

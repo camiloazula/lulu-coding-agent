@@ -1183,6 +1183,25 @@ async fn r10_holds_a_count_to_what_a_shell_search_printed() {
     assert!(is_retry(&verdict(&cap, "I found 5 todo comments.").await));
 }
 
+/// `grep -rn TODO src nothere 2>/dev/null | wc -l` printed `0` and its search
+/// failed (exit 2): the count is of a search that did not run through, so it
+/// proves nothing.
+#[tokio::test]
+async fn r10_takes_no_count_from_a_search_that_failed_behind_its_pipe() {
+    let command = "grep -rn TODO src nothere 2>/dev/null | wc -l";
+    let cap = GroundingCapability::new();
+    printed(&cap, command, "0", false).await;
+    assert!(is_retry(&verdict(&cap, "I found 3 todo comments.").await));
+    let cap = GroundingCapability::new();
+    let result = json!({
+        "code": "ok",
+        "data": {"exit": 0, "output": "0", "truncated": false, "pipe_status": [2, 0]}
+    })
+    .to_string();
+    heard(&cap, "bash", json!({ "command": command }), &result).await;
+    assert!(!is_retry(&verdict(&cap, "I found 3 todo comments.").await));
+}
+
 /// Output that stopped at `| head -N` is a floor: it contradicts a smaller
 /// claim and never a larger one, and a zero for a word it does not show is not
 /// proven by it.

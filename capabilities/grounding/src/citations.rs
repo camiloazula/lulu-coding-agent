@@ -32,6 +32,29 @@ const CITED_EXTENSIONS: &[&str] = &[
 /// The most workspace entries walked to find a cited file.
 const MAX_WALK: usize = 50_000;
 
+/// The folders the walk without ignore rules leaves out: version control and
+/// what builds and package managers make, which would fill [`MAX_WALK`] in a
+/// built workspace and hold no file a citation means.
+const UNWALKED: &[&str] = &[
+    ".git",
+    ".hg",
+    ".svn",
+    "target",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".tox",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".gradle",
+    ".next",
+    ".nuxt",
+    ".turbo",
+    ".cache",
+];
+
 /// The largest file read to see what its cited lines hold.
 const MAX_CITED_BYTES: u64 = 2 * 1024 * 1024;
 
@@ -156,6 +179,8 @@ pub(super) struct Resolver<'a> {
     all_files: Walked,
     /// The lines of each file read, read once.
     lines: HashMap<String, Option<Vec<String>>>,
+    /// The most entries a walk goes through ([`MAX_WALK`]).
+    max_walk: usize,
 }
 
 impl<'a> Resolver<'a> {
@@ -166,7 +191,14 @@ impl<'a> Resolver<'a> {
             files: Walked::NotYet,
             all_files: Walked::NotYet,
             lines: HashMap::new(),
+            max_walk: MAX_WALK,
         }
+    }
+
+    #[cfg(test)]
+    fn with_max_walk(mut self, max_walk: usize) -> Self {
+        self.max_walk = max_walk;
+        self
     }
 
     /// The lines of the file at `path`, read once.
@@ -215,30 +247,36 @@ impl<'a> Resolver<'a> {
         // `.github/workflows/ci.yml`, a vendored or generated file: there,
         // though the filtered walk skips it.
         if matches!(self.all_files, Walked::NotYet) {
-            self.all_files = walk(self.roots, false).map_or(Walked::Unfinished, Walked::Files);
+            self.all_files = walk(self.roots, false, self.max_walk);
         }
-        let Walked::Files(all) = &self.all_files else {
+        let Walked::Files(all, complete) = &self.all_files else {
             return Resolved::Unknown;
         };
+        let complete = *complete;
         let found: Vec<String> = all
             .iter()
             .filter(|(relative, _)| ends_with_components(relative, path))
             .map(|(_, absolute)| absolute.clone())
             .collect();
-        if found.is_empty() {
-            Resolved::Missing(self.nearest(path))
-        } else {
-            Resolved::Unshown(found)
+        if !found.is_empty() {
+            return Resolved::Unshown(found);
         }
+        // An entry the walk could not read, or a path into a folder it
+        // leaves out (`node_modules/x/index.js`), may hold it.
+        let unwalked = path.split('/').any(|part| UNWALKED.contains(&part));
+        if !complete || unwalked {
+            return Resolved::Unknown;
+        }
+        Resolved::Missing(self.nearest(path))
     }
 
     /// The workspace's files, walked once.
     fn files(&mut self) -> Option<&Vec<(String, String)>> {
         if matches!(self.files, Walked::NotYet) {
-            self.files = walk(self.roots, true).map_or(Walked::Unfinished, Walked::Files);
+            self.files = walk(self.roots, true, self.max_walk);
         }
         match &self.files {
-            Walked::Files(files) => Some(files),
+            Walked::Files(files, _) => Some(files),
             Walked::NotYet | Walked::Unfinished => None,
         }
     }
@@ -289,35 +327,46 @@ impl<'a> Resolver<'a> {
 /// What the walk of the workspace found.
 enum Walked {
     NotYet,
-    /// It failed, or stopped at [`MAX_WALK`].
+    /// It failed, or stopped at its cap ([`MAX_WALK`]).
     Unfinished,
-    Files(Vec<(String, String)>),
+    /// The files found, and whether every entry could be read.
+    Files(Vec<(String, String)>, bool),
 }
 
-/// Every file under `roots`, relative and absolute; `None` when a walk
-/// failed or stopped at [`MAX_WALK`]. `filtered` keeps the standard filters
-/// (ignore files, hidden names); without them only `.git` is skipped.
-fn walk(roots: &[PathBuf], filtered: bool) -> Option<Vec<(String, String)>> {
+/// Every file under `roots`, relative and absolute, going through at most
+/// `max` entries: [`Walked::Unfinished`] when a root could not be walked or
+/// the cap was reached. An entry that cannot be read is passed over, and the
+/// walk then says it is not complete. `filtered` keeps the standard filters
+/// (ignore files, hidden names); without them the [`UNWALKED`] folders are
+/// still left out.
+fn walk(roots: &[PathBuf], filtered: bool, max: usize) -> Walked {
     let options = if filtered {
         WalkOptions {
-            max_entries: Some(MAX_WALK),
+            max_entries: Some(max),
             ..WalkOptions::default()
         }
     } else {
         WalkOptions {
-            max_entries: Some(MAX_WALK),
+            max_entries: Some(max),
             standard_filters: false,
             include_hidden: true,
-            skip_names: vec![".git".to_string()],
+            skip_names: UNWALKED.iter().map(ToString::to_string).collect(),
             ..WalkOptions::default()
         }
     };
     let mut files = Vec::new();
     let mut entries = 0;
+    let mut complete = true;
     for root in roots {
-        for entry in workspace_fs::walk_nofollow(root, &options).ok()? {
-            let entry = entry.ok()?;
+        let Ok(walker) = workspace_fs::walk_nofollow(root, &options) else {
+            return Walked::Unfinished;
+        };
+        for entry in walker {
             entries += 1;
+            let Ok(entry) = entry else {
+                complete = false;
+                continue;
+            };
             if entry.kind == WalkEntryKind::File {
                 files.push((
                     entry.relative.to_string_lossy().into_owned(),
@@ -325,11 +374,11 @@ fn walk(roots: &[PathBuf], filtered: bool) -> Option<Vec<(String, String)>> {
                 ));
             }
         }
-        if entries >= MAX_WALK {
-            return None;
+        if entries >= max {
+            return Walked::Unfinished;
         }
     }
-    Some(files)
+    Walked::Files(files, complete)
 }
 
 /// The lines of the file at `path`, if it can be read.
@@ -562,5 +611,40 @@ mod tests {
             resolver.resolve("nothing-like-it.rs"),
             Resolved::Missing(None)
         );
+    }
+
+    /// A built workspace: `target/` and `node_modules/` hold more entries
+    /// than the walk's cap. The walk without ignore rules leaves them out, so
+    /// a made-up path is still called missing; a walk that reaches its cap
+    /// says nothing.
+    #[test]
+    fn a_build_folder_does_not_stop_a_missing_file_from_being_named() {
+        let dir = tempfile::tempdir().expect("temp workspace");
+        let root = dir.path().to_path_buf();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::write(root.join(".gitignore"), "target/\nnode_modules/\n").unwrap();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
+        for folder in ["target/debug/deps", "node_modules/left-pad"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+            for n in 0..60 {
+                std::fs::write(root.join(folder).join(format!("f{n}.rs")), "").unwrap();
+            }
+        }
+        let shown = Shown::default();
+        let roots = [root.clone()];
+        let mut resolver = Resolver::new(&shown, &roots).with_max_walk(40);
+        assert_eq!(resolver.resolve("made_up.rs"), Resolved::Missing(None));
+        // A path into a folder the walk leaves out is not called missing.
+        assert_eq!(
+            resolver.resolve("left-pad/node_modules/gone.js"),
+            Resolved::Unknown
+        );
+        // Files the walk sees past its cap: it did not finish, so no verdict.
+        for n in 0..60 {
+            std::fs::write(root.join("src").join(format!("m{n}.rs")), "").unwrap();
+        }
+        let mut resolver = Resolver::new(&shown, &roots).with_max_walk(40);
+        assert_eq!(resolver.resolve("made_up.rs"), Resolved::Unknown);
     }
 }

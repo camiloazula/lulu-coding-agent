@@ -1067,9 +1067,12 @@ hits, the line of each name a `repo_map` lists, a `path:N` a `bash` line
 printed (`grep -rn`, a compiler's `-->`), the `12:text` lines of a `grep -n`
 or `rg -n` of one file (the line is that one search, then only `head`,
 `tail` or a search with no `-n`, `-c` or `-o`), a `cat`, `sed -n 'a,bp'` or
-`head -n N` of the file, a file the model wrote or edited (all of it). A
-`bash` line's output counts whatever its exit: a search that printed its hits
-and then failed on a missing folder showed them. A gap of up to 15 lines
+`head -n N` of the file (one that is there: a `sed -n` of a missing file
+showed nothing), a file the model wrote or edited (all of it). A `bash`
+line's output counts whatever its exit: a search that printed its hits and
+then failed on a missing folder showed them. A count from a line whose
+pipeline had a stage exit 2 or more (`grep -rn x src nothere | wc -l`
+printing `0`) is not taken. A gap of up to 15 lines
 between two shown spans, and 15 lines past either end, are allowed. What was
 shown is kept in the session's state, so a report written in the second turn
 is held to what the first read. That state is in memory only: a resumed
@@ -1081,8 +1084,12 @@ components among the files shown (`lib.rs` matches each shown `…/lib.rs`,
 and any one that covers the lines will do), then on disk (a bounded
 no-follow walk; one that does not finish abstains). A path the walk with the
 ignore rules does not find is looked for again with none (hidden, ignored,
-vendored and generated files: `.github/workflows/ci.yml`), and only a path
-neither finds bounces, with the nearest name: a file whose folder or stem is
+vendored and generated files: `.github/workflows/ci.yml`), leaving out only
+version control and build and package folders (`.git`, `target`,
+`node_modules`, `.venv`, `__pycache__` and the like), which would fill the
+walk's cap in a built workspace. An entry the walk cannot read is passed
+over, and a miss is then no verdict; so is a path into one of the folders
+left out. Only a path neither walk finds bounces, with the nearest name: a file whose folder or stem is
 the cited stem (`secure-storage.rs` → `sdk/secure-storage/src/lib.rs`). On
 session 1ead766d's report it flags `sandbox.rs:1-1211`, `egress.rs:1-878`,
 `workspace_fs.rs:1-539` and `secure-storage.rs:66-93`, and nothing else.
