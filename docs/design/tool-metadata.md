@@ -46,7 +46,13 @@ enforces it.
   because it changed it: an edit of a 10 KB file cost the model about 5,500
   tokens and costs about 80 (Nemotron 3.5 Lightning's tokenizer,
   2026-11-06). The bad-model suite pins it
-  (`an_edits_diff_copies_reach_the_frontend_and_not_the_model`).
+  (`an_edits_diff_copies_reach_the_frontend_and_not_the_model`). What the
+  model does read of an edit of a prose file (`.md`, `.markdown`, `.txt`,
+  `.rst`) is `elsewhere`: up to 6 other lines of the file (`N: text`) that
+  name in backticks what the old or the new block names, so an edit that
+  turns a claim around sees the lines still saying the old one (session
+  1ead766d marked a finding UNVERIFIED at line 128 and left lines 11 and 149
+  saying it was mitigated).
 
 ## Closed sets of values
 
@@ -335,7 +341,11 @@ stays as the first line to the last shown, and so spans the gap when there are
 two ranges; read `excerpt_ranges` for what was seen. A line cut by the
 clamp's `…[N chars omitted` marker is not whole and is left out of its range,
 so a file of one very long line has no range (`[]`), as does a directory
-listing. The journal keeps the ranges (`HistoryEvent.coverage`), the task
+listing. A range over the budget is not clamped that way: it stops at the
+last line that fits (`lines 3-6 of 10; asked 3-10, stopped at 12000
+characters`), so what it shows has no hole. The summary of a head and tail
+names the ranges too (`FILE a.rs (showing 1-100, 1162-1211 of 1211 lines,
+50129 bytes)`). The journal keeps the ranges (`HistoryEvent.coverage`), the task
 state names them (`Cargo.toml (lines 1-100, 214-263 of 263)`), and grounding
 holds a claim of having read the whole to them (R13).
 | `use_skill` | skill body cut at load (`MAX_SKILL_BODY_BYTES`); support file over 64 KiB | `truncated` |
@@ -362,8 +372,8 @@ before `data`, and the system prompt names it once.
 | Tool | Cap | What `next` says |
 | --- | --- | --- |
 | `read` | a file too large to read whole | up to the 32 MiB ceiling, `start_line` 1 and `end_line` 250, and `grep -n` through `bash` to find a line (`text_search` skips a file over 1 MiB, so it is not named); over the ceiling a range is refused too, so `head -n 400 file \| tail -n 200` and `grep -n` through `bash` |
-| `read` | a long file's head and tail | the first range of the lines left out |
-| `read` | a range over the excerpt budget | the first half of the range; for one line, a piece of it through `bash`, `head -n N file \| tail -n 1 \| head -c to \| tail -c 3000` (`text_search` shows only the start of a line) |
+| `read` | a long file's head and tail | the first range of the lines left out, ending where its lines still fit the 12,000-character excerpt |
+| `read` | a range over the excerpt budget | the excerpt is the range's lines from its start that fit the budget, with no hole, and `next` starts at the line after them (`start_line` k+1, `end_line` where those lines fit); for one line, a piece of it through `bash`, `head -n N file \| tail -n 1 \| head -c to \| tail -c 3000` (`text_search` shows only the start of a line) |
 | `read` | a directory over 200 entries | a listing cannot be paged: `read` a subdirectory, or `text_search` in it |
 | `bash` | output clamped | only when running it twice changes nothing: the command again into a file to `read`, or through `grep`; otherwise not again |
 | `text_search` | more matches than it keeps | the same `pattern` with `path` set to one of the places the matches are in, each with its count |
@@ -740,7 +750,15 @@ status, and a shell line hides three things the result therefore says in
   When an earlier stage exited non-zero (141, `SIGPIPE`, is how `grep … | head`
   ends and is not counted) `data.pipe_status` lists every stage's code, and
   when the last stage still exited 0 the summary starts `exit=0 (pipe: stage 1
-  exited 2): …` and a note says `exit` is the last stage's. An exit of 0 whose
+  exited 2): …` and a note says `exit` is the last stage's. A search stage
+  (`grep`, `rg`, also behind `LANG=C`, `sudo` or `env`) that exited 1 matched
+  nothing and is not named; one that exited 2 or more makes the call an error
+  unless every stage after it passes lines on whole (`head`, `tail`, `cat`,
+  `sort`, a filter search with no `-c`, `-n`, `-o` or `-l`) and it printed
+  matches after the line's `echo` banners (its own `grep: …` error lines,
+  through a `2>&1`, are not matches); then a note says its matches may be
+  incomplete (`grep -rn x src tests | head` with no `tests`, `grep -s` on a
+  missing file). A `| wc -l` that printed `0` stays an error. An exit of 0 whose
   stderr says `command not found`, `no matches found` or `No such file or
   directory` gets a note too: part of the line failed behind the status.
 - **A `head -N` that ended the output.** When the line's last stage is

@@ -19,17 +19,17 @@ use capabilities_core::ShellLine;
 use super::ledger::SearchHits;
 
 /// The programs whose output is a list of matches or a count of them.
-const SEARCH_PROGRAMS: [&str; 4] = ["grep", "egrep", "fgrep", "rg"];
+pub(super) const SEARCH_PROGRAMS: [&str; 4] = ["grep", "egrep", "fgrep", "rg"];
 
 /// The most alternatives of one pattern that are counted apart.
 const MAX_ALTERNATIVES: usize = 12;
 
 /// What a search's flags say of its output.
 #[derive(Debug, Default)]
-struct Search {
-    pattern: Option<String>,
-    fixed: bool,
-    ere: bool,
+pub(super) struct Search {
+    pub(super) pattern: Option<String>,
+    pub(super) fixed: bool,
+    pub(super) ere: bool,
     ignore_case: bool,
     /// `-c`: the output is a count, per file or whole.
     count: bool,
@@ -48,6 +48,8 @@ struct Search {
     /// `-m N`: each file stops at N matches, so the count is a floor.
     capped: bool,
     files: usize,
+    /// The file operand, when there is one alone.
+    file: Option<String>,
 }
 
 /// The counts a search line made, one per pattern it can be told apart by:
@@ -173,7 +175,7 @@ fn read_counts(command: &str, output: &str, clamped: bool) -> Option<Vec<(String
 
 /// Words too common to take as the subject of a count: a grep for one of them
 /// finds what the sentence about "tests" or "errors" never meant.
-const COMMON_WORDS: [&str; 24] = [
+pub(super) const COMMON_WORDS: [&str; 24] = [
     "test", "tests", "error", "errors", "fail", "failed", "pass", "passed", "true", "false",
     "none", "null", "self", "name", "file", "files", "type", "data", "code", "list", "text",
     "line", "main", "call",
@@ -300,7 +302,7 @@ fn count_of(program: &str, args: &[&str]) -> Option<usize> {
 
 /// What a `grep` or `rg` command line asks for, or `None` for flags that make
 /// its output something other than matching lines or counts.
-fn parse_search(program: &str, args: &[&str]) -> Option<Search> {
+pub(super) fn parse_search(program: &str, args: &[&str]) -> Option<Search> {
     let mut search = Search {
         fixed: program == "fgrep",
         ere: matches!(program, "egrep" | "rg"),
@@ -405,15 +407,28 @@ fn parse_search(program: &str, args: &[&str]) -> Option<Search> {
     if search.pattern.is_none() {
         search.pattern = operands.next().map(str::to_string);
     }
-    search.files = operands.count();
+    let files: Vec<&str> = operands.collect();
+    search.files = files.len();
+    if let [file] = files.as_slice() {
+        search.file = Some((*file).to_string());
+    }
     Some(search)
+}
+
+impl Search {
+    /// The one file a search with line numbers and no file names reads: its
+    /// output lines are `12:text`.
+    pub(super) fn numbered_file(&self) -> Option<&str> {
+        let alone = self.numbers && !self.count && !self.recursive && !self.names;
+        self.file.as_deref().filter(|file| alone && *file != "-")
+    }
 }
 
 /// The literal words `pattern` is, one per alternative, or `None` when it is
 /// a regular expression (a `.`, a class, a repeat, an anchor, a group): a
 /// count of lines cannot be told apart by what they hold then. A fixed string
 /// is itself.
-fn literals(pattern: &str, fixed: bool, ere: bool) -> Option<Vec<String>> {
+pub(super) fn literals(pattern: &str, fixed: bool, ere: bool) -> Option<Vec<String>> {
     if fixed {
         return Some(vec![pattern.to_string()]);
     }

@@ -59,6 +59,12 @@ pub struct ShellLine {
     /// read and write at once, and [`Self::unmodelled`]); devices
     /// (`/dev/null`, `/dev/stderr`, …) are not files and are left out.
     file_outputs: Vec<String>,
+    /// For each of [`Self::commands`], whether a `|` or `|&` sends its output
+    /// to the next one.
+    pipes: Vec<bool>,
+    /// The line has a parenthesis (a subshell or a group), so which commands
+    /// make one pipeline is not read from the separators alone.
+    grouped: bool,
 }
 
 impl ShellLine {
@@ -86,10 +92,13 @@ impl ShellLine {
         unmodelled |= tokens
             .windows(3)
             .any(|window| matches!(window, [Token::Word(_), Token::Op("("), Token::Op(")")]));
-        let commands: Vec<Vec<String>> = simple_commands(&tokens)
+        let (commands, pipes): (Vec<Vec<String>>, Vec<bool>) = simple_commands(&tokens)
             .into_iter()
-            .filter(|words| !words.is_empty())
-            .collect();
+            .filter(|(words, _)| !words.is_empty())
+            .unzip();
+        let grouped = tokens
+            .iter()
+            .any(|token| matches!(token, Token::Op("(" | ")")));
         for words in &commands {
             file_outputs.extend(tee_files(words));
         }
@@ -106,7 +115,33 @@ impl ShellLine {
             moves,
             backgrounds,
             file_outputs,
+            pipes,
+            grouped,
         }
+    }
+
+    /// The line's pipelines in order, each the words of its commands: the
+    /// commands a `|` or `|&` joins are one pipeline, and `;`, `&&`, `||`,
+    /// `&` and a newline end one. `None` for a line whose pipelines are not
+    /// known from its separators: one the tokenizer does not model
+    /// ([`Self::unmodelled`]), or one with a subshell or a group.
+    #[must_use]
+    pub fn pipelines(&self) -> Option<Vec<&[Vec<String>]>> {
+        if self.unmodelled || self.grouped {
+            return None;
+        }
+        let mut found = Vec::new();
+        let mut start = 0;
+        for (at, pipes) in self.pipes.iter().enumerate() {
+            if !pipes {
+                found.push(&self.commands[start..=at]);
+                start = at + 1;
+            }
+        }
+        if start < self.commands.len() {
+            found.push(&self.commands[start..]);
+        }
+        Some(found)
     }
 
     /// Each command as its program and its arguments, the `NAME=value`
@@ -348,24 +383,28 @@ fn tee_files(words: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The words of each simple command, split at the separators. The word after
-/// a redirect operator is its target, not an argument, and is left out.
-fn simple_commands(tokens: &[Token]) -> Vec<Vec<String>> {
-    let mut commands: Vec<Vec<String>> = vec![Vec::new()];
+/// The words of each simple command, split at the separators, and whether a
+/// pipe (`|`, `|&`) ends it. The word after a redirect operator is its target,
+/// not an argument, and is left out.
+fn simple_commands(tokens: &[Token]) -> Vec<(Vec<String>, bool)> {
+    let mut commands: Vec<(Vec<String>, bool)> = vec![(Vec::new(), false)];
     let mut after_redirect = false;
     for token in tokens {
         match token {
             Token::Word(word) => {
                 if !std::mem::take(&mut after_redirect) {
-                    if let Some(current) = commands.last_mut() {
+                    if let Some((current, _)) = commands.last_mut() {
                         current.push(word.clone());
                     }
                 }
             }
             Token::Op(op) if is_redirect(op) => after_redirect = true,
-            Token::Op(_) => {
+            Token::Op(op) => {
                 after_redirect = false;
-                commands.push(Vec::new());
+                if let Some((_, pipes)) = commands.last_mut() {
+                    *pipes = matches!(*op, "|" | "|&");
+                }
+                commands.push((Vec::new(), false));
             }
         }
     }
@@ -717,6 +756,37 @@ mod tests {
     /// [`super::shell_line_writes_file`] with no workspace known.
     fn shell_line_writes_file(line: &str) -> bool {
         super::shell_line_writes_file(line, ShellScope::NONE)
+    }
+
+    /// The commands a pipe joins are one pipeline; any other separator ends
+    /// it, and a line with a group or a substitution has none to tell.
+    #[test]
+    fn pipelines_are_the_commands_a_pipe_joins() {
+        let programs = |line: &str| {
+            ShellLine::parse(line).pipelines().map(|pipelines| {
+                pipelines
+                    .iter()
+                    .map(|pipeline| {
+                        pipeline
+                            .iter()
+                            .map(|words| words[0].clone())
+                            .collect::<Vec<_>>()
+                            .join("|")
+                    })
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(
+            programs("cd x\necho '=== a ==='\ngrep -rn a . 2>/dev/null | grep -v t | head -20"),
+            Some(vec!["cd".into(), "echo".into(), "grep|grep|head".into()])
+        );
+        assert_eq!(
+            programs("a | b && c || d; e |& f &"),
+            Some(vec!["a|b".into(), "c".into(), "d".into(), "e|f".into()])
+        );
+        assert_eq!(programs("a |\n b"), Some(vec!["a|b".into()]));
+        assert_eq!(programs("(a | b); c"), None);
+        assert_eq!(programs("a $(b) | c"), None);
     }
 
     #[test]

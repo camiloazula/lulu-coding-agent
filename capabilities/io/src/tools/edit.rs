@@ -88,11 +88,17 @@ pub(crate) async fn run_edit(
     let truncated = before_truncated || after_truncated;
     let summary =
         format!("EDITED {path}: replaced {old_lines}-line block with {new_lines}-line block");
+    let elsewhere = if is_prose(&path) {
+        lines_naming_the_block(&after_str, &old_str, &new_str)
+    } else {
+        Vec::new()
+    };
     let data = EditData {
         path,
         bytes: bytes_after.len(),
         old_lines,
         new_lines,
+        elsewhere,
         before: before_capture,
         after: after_capture,
         truncated,
@@ -102,6 +108,107 @@ pub(crate) async fn run_edit(
     // (`display_only`), so the envelope is `ok`: a `truncated` would send it
     // to read a file whose edit is whole.
     ToolResponse::ok(summary, data)
+}
+
+/// The extensions of a file of prose, where an edit that changes a claim can
+/// leave other lines saying the opposite.
+const PROSE_EXTENSIONS: [&str; 4] = ["md", "markdown", "txt", "rst"];
+
+/// How many other lines an edit of prose names.
+const MAX_ELSEWHERE: usize = 6;
+
+/// How much of a line [`lines_naming_the_block`] repeats.
+const ELSEWHERE_LINE_CHARS: usize = 160;
+
+/// Whether `path` is a file of prose ([`PROSE_EXTENSIONS`]).
+pub(crate) fn is_prose(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| PROSE_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
+}
+
+/// The spans between backticks in `text`, at least three characters long.
+fn backticked(text: &str) -> Vec<&str> {
+    text.split('`')
+        .skip(1)
+        .step_by(2)
+        .map(str::trim)
+        .filter(|span| span.chars().count() >= 3)
+        .collect()
+}
+
+/// Whether the backticked `span` of another line names what the edited
+/// block's `named` does: the same text, or (for a name with a path or a
+/// module in it, `sdk/config` beside `sdk/config/src/schema/`) one inside
+/// the other.
+fn names_the_same(span: &str, named: &str) -> bool {
+    if span == named {
+        return true;
+    }
+    let (short, long) = if span.len() < named.len() {
+        (span, named)
+    } else {
+        (named, span)
+    };
+    short.chars().count() >= 6 && short.contains(['/', ':', '.', '_']) && long.contains(short)
+}
+
+/// The lines of the edited file `after` outside the blocks the edit put in
+/// it (every place `new_str` is, for a `replace_all` too) that name, in
+/// backticks, what the old or the new block names: as `N: text`, those that
+/// name the same thing first, at most [`MAX_ELSEWHERE`]. None when `new_str`
+/// is not in `after` as written: where the edit landed is not known. Session
+/// 1ead766d marked a finding of its report UNVERIFIED at line 128 and left
+/// lines 11 and 149 saying the opposite, each with the same
+/// `serde_yaml::from_str`.
+fn lines_naming_the_block(after: &str, old_str: &str, new_str: &str) -> Vec<String> {
+    let mut named: Vec<&str> = backticked(old_str);
+    named.extend(backticked(new_str));
+    named.sort_unstable();
+    named.dedup();
+    if named.is_empty() {
+        return Vec::new();
+    }
+    let new_lines = new_str.lines().count().max(1);
+    let blocks: Vec<std::ops::Range<usize>> = if new_str.is_empty() {
+        Vec::new()
+    } else {
+        after
+            .match_indices(new_str)
+            .map(|(at, _)| {
+                let first = after[..at].matches('\n').count() + 1;
+                first..first + new_lines
+            })
+            .collect()
+    };
+    if blocks.is_empty() && !new_str.is_empty() {
+        return Vec::new();
+    }
+    let mut exact = Vec::new();
+    let mut near = Vec::new();
+    for (index, line) in after.lines().enumerate() {
+        let number = index + 1;
+        if blocks.iter().any(|block| block.contains(&number)) {
+            continue;
+        }
+        let spans = backticked(line);
+        let shown = || {
+            let text: String = line.trim().chars().take(ELSEWHERE_LINE_CHARS).collect();
+            format!("{number}: {text}")
+        };
+        if spans.iter().any(|span| named.contains(span)) {
+            exact.push(shown());
+        } else if spans
+            .iter()
+            .any(|span| named.iter().any(|named| names_the_same(span, named)))
+        {
+            near.push(shown());
+        }
+    }
+    exact.extend(near);
+    exact.truncate(MAX_ELSEWHERE);
+    exact
 }
 
 /// Lines of the file that contain the first non-blank line of `old_str`,
@@ -132,7 +239,51 @@ fn nearest_lines_hint(text: &str, old_str: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::nearest_lines_hint;
+    use super::{is_prose, lines_naming_the_block, nearest_lines_hint};
+
+    /// The edit of session 1ead766d: line 128 of its report marked a finding
+    /// UNVERIFIED, and lines 11 and 149 kept saying it was mitigated, each
+    /// with the same name in backticks. The result names them.
+    #[test]
+    fn an_edit_of_prose_names_the_other_lines_that_name_its_subject() {
+        let after = [
+            "# Security Audit",
+            "The \"fishy\" signals (an `unsafe` block, `Command::new(\"sh\")`, `serde_yaml::from_str` on untrusted YAML) are all either test fixtures, correctly-guarded, or mitigated by surrounding logic.",
+            "### LOW — `serde_yaml::from_str` on untrusted project config — **UNVERIFIED**",
+            "`sdk/config/src/schema/` was grep-scanned (not read line-by-line).",
+            "- **`serde_yaml::from_str`** — untrusted YAML, but handled by typed schemas (see finding #2).",
+            "The two things worth action: add a depth limit to untrusted YAML parsing (`sdk/config`).",
+            "Nothing here names it.",
+        ]
+        .join("\n");
+        let old = "### LOW — `serde_yaml::from_str` on untrusted project config\n`sdk/config/src/schema/` parses untrusted YAML.";
+        let new = "### LOW — `serde_yaml::from_str` on untrusted project config — **UNVERIFIED**\n`sdk/config/src/schema/` was grep-scanned (not read line-by-line).";
+        let lines = lines_naming_the_block(&after, old, new);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(
+            lines[0].starts_with("2: The \"fishy\" signals"),
+            "{lines:?}"
+        );
+        assert!(
+            lines[1].starts_with("5: - **`serde_yaml::from_str`**"),
+            "{lines:?}"
+        );
+        assert!(lines[2].starts_with("6: The two things"), "{lines:?}");
+        // A block that names nothing in backticks, or nothing named elsewhere.
+        assert!(lines_naming_the_block(&after, "a", "b").is_empty());
+        assert!(lines_naming_the_block(&after, "`zzz_none`", "Nothing here names it.").is_empty());
+        // A `replace_all` put the block in two places: neither is elsewhere.
+        let twice = "`a_b` is safe.\nIntro.\n`a_b` is safe.\nSee `a_b` below.";
+        assert_eq!(
+            lines_naming_the_block(twice, "`a_b` is fine.", "`a_b` is safe."),
+            ["4: See `a_b` below."]
+        );
+        // The new block is not in the file as written (the edit matched
+        // loosely): where it landed is not known, so nothing is named.
+        assert!(lines_naming_the_block(twice, "`a_b` is fine.", "`a_b`  is  safe.").is_empty());
+        assert!(is_prose("SECURITY_AUDIT.md") && is_prose("notes.TXT"));
+        assert!(!is_prose("src/lib.rs") && !is_prose("README"));
+    }
 
     #[test]
     fn the_hint_points_at_the_lines_holding_the_pattern_start() {

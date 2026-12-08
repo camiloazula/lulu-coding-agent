@@ -22,14 +22,26 @@
 //! is one noun whatever it holds. Advice and plans ("you should read", "to
 //! confirm, read", "I'll read") report nothing and are no claim.
 //!
+//! A text that says which files it read only in part ("even those only in
+//! part", "never read 701-1008", "grep-scanned only": [`discloses_part`]) is
+//! held only to the files it names; so is a sentence about the part that was
+//! read ("the code I *did* read line-by-line is sound"). The noun "review"
+//! said of the work is a reading ("line-by-line review of every
+//! security-relevant surface").
+//!
 //! The bounce is once a turn. An answer that keeps the claim after it is
-//! accepted all the same, and then [`r13_note`] says under it, in lulu's own
-//! words, which files were read only in part (the `finish_note` hook).
+//! accepted all the same, and then the coverage footer says under it, in
+//! lulu's own words, which files were read only in part (the `finish_note`
+//! hook, [`r13_stands`]).
 
 use super::ledger::ReadSpan;
 
 /// How many files the feedback lists before it says how many more.
 const MAX_LISTED: usize = 6;
+
+/// How many unread lines make the feedback lead with saying what was read
+/// in part rather than with reading the rest.
+const MANY_UNREAD_LINES: usize = 300;
 
 /// Phrases that say a whole was read, with a verb of reading in the sentence.
 const WHOLE_PHRASES: &[&str] = &[
@@ -138,6 +150,8 @@ const QUANTIFIERS: &[&str] = &["all", "every", "each"];
 const QUANTIFIED_NOUNS: &[&str] = &[
     "file",
     "files",
+    "surface",
+    "surfaces",
     "sources",
     "module",
     "modules",
@@ -336,42 +350,72 @@ const LEAD_INS: &[&str] = &[
     "later",
 ];
 
+/// Phrases that say some files were read only in part: a text with one has
+/// told the reader what it did not read, and a claim in it that names no
+/// file ("the code I did read line-by-line is sound") is not held to every
+/// partial read. Session 1ead766d's last answer said "I read ~17 files
+/// line-by-line, and even those only in part" and listed them, and was
+/// still given lulu's note.
+const PART_DISCLOSURES: &[&str] = &[
+    "only in part",
+    "read in part",
+    "only partially",
+    "partially read",
+    "read partially",
+    "partial read",
+    "only part of",
+    "only parts of",
+    "only portions",
+    "never read",
+    "did not read every",
+    "didnt read every",
+    "not read every",
+    "not read line-by-line",
+    "not read line by line",
+    "grep-scanned",
+    "grep only",
+    "only grep",
+    "scanned only",
+    "only scanned",
+];
+
+/// Whether `text` says some files were read only in part
+/// ([`PART_DISCLOSURES`]).
+pub(super) fn discloses_part(text: &str) -> bool {
+    let lower = text
+        .to_lowercase()
+        .replace(['*', '_'], "")
+        .replace(['\u{2019}', '\''], "");
+    PART_DISCLOSURES.iter().any(|phrase| lower.contains(phrase))
+}
+
 /// A sentence of an answer that claims more than the reads cover.
-struct Claim<'a> {
+pub(super) struct Claim<'a> {
     /// What the answer says, as the feedback quotes it.
-    what: &'static str,
+    pub(super) what: &'static str,
     /// The files it is held to: the partial reads it is about.
-    held: Vec<&'a ReadSpan>,
+    pub(super) held: Vec<&'a ReadSpan>,
+    /// The sentence that says it, as written.
+    pub(super) sentence: String,
 }
 
 /// The feedback for the first sentence of `answer` that claims more than the
 /// reads in `spans` cover, or `None`.
 pub(super) fn r13_feedback(answer: &str, spans: &[ReadSpan]) -> Option<String> {
-    claim(answer, spans).map(|claim| feedback(claim.what, &claim.held))
+    claim(answer, spans, discloses_part(answer)).map(|claim| feedback(claim.what, &claim.held))
 }
 
-/// The note to put under `answer`, in lulu's own words, when it still claims
-/// more than the reads in `spans` cover: which files were read only in part.
-pub(super) fn r13_note(answer: &str, spans: &[ReadSpan]) -> Option<String> {
-    let claim = claim(answer, spans)?;
-    let mut lines: Vec<String> = claim
-        .held
-        .iter()
-        .take(MAX_LISTED)
-        .map(|span| format!("- {}", fact(span)))
-        .collect();
-    if claim.held.len() > MAX_LISTED {
-        lines.push(format!("- and {} more", claim.held.len() - MAX_LISTED));
-    }
-    Some(format!(
-        "Note from lulu: this answer speaks of files read in full. These were read only in part:\n{}",
-        lines.join("\n")
-    ))
+/// Whether `answer` still claims more than the reads in `spans` cover: what
+/// the coverage footer is put under it for.
+pub(super) fn r13_stands(answer: &str, spans: &[ReadSpan]) -> bool {
+    claim(answer, spans, discloses_part(answer)).is_some()
 }
 
-/// The first sentence of `answer` that claims more than the reads in `spans`
-/// cover, with the partial reads it is held to.
-fn claim<'a>(answer: &str, spans: &'a [ReadSpan]) -> Option<Claim<'a>> {
+/// The first sentence of `text` that claims more than the reads in `spans`
+/// cover, with the partial reads it is held to. When the text `disclosed`
+/// which files were read in part ([`discloses_part`]), a claim that names no
+/// file is not held.
+pub(super) fn claim<'a>(text: &str, spans: &'a [ReadSpan], disclosed: bool) -> Option<Claim<'a>> {
     let partial: Vec<&ReadSpan> = spans
         .iter()
         .filter(|span| !span.coverage.is_whole())
@@ -379,7 +423,7 @@ fn claim<'a>(answer: &str, spans: &'a [ReadSpan]) -> Option<Claim<'a>> {
     if partial.is_empty() {
         return None;
     }
-    for (sentence, question) in sentences(answer) {
+    for (sentence, question) in sentences(text) {
         if question {
             continue;
         }
@@ -420,6 +464,8 @@ fn claim<'a>(answer: &str, spans: &'a [ReadSpan]) -> Option<Claim<'a>> {
                 .into_iter()
                 .filter(|span| !span.coverage.is_whole())
                 .collect()
+        } else if disclosed || restricts_to_what_was_read(&tokens) {
+            continue;
         } else if every
             || sentence_words
                 .iter()
@@ -437,9 +483,40 @@ fn claim<'a>(answer: &str, spans: &'a [ReadSpan]) -> Option<Claim<'a>> {
         } else {
             "you read files in full"
         };
-        return Some(Claim { what, held });
+        return Some(Claim {
+            what,
+            held,
+            sentence: sentence.trim().to_string(),
+        });
     }
     None
+}
+
+/// Whether the words say something of the part that was read, not that all
+/// was: a noun for files and a reading said of it in a relative clause
+/// ("the code I *did* read line-by-line is sound", "the files we read in full
+/// hold no `unsafe`").
+fn restricts_to_what_was_read(tokens: &[String]) -> bool {
+    tokens.iter().enumerate().any(|(at, _)| {
+        if !is_generic_noun(tokens, at) {
+            return false;
+        }
+        let mut next = at + 1;
+        if !tokens
+            .get(next)
+            .is_some_and(|word| matches!(word.as_str(), "i" | "we"))
+        {
+            return false;
+        }
+        next += 1;
+        if tokens
+            .get(next)
+            .is_some_and(|word| matches!(word.as_str(), "did" | "have" | "had" | "actually"))
+        {
+            next += 1;
+        }
+        next < tokens.len() && is_reading(tokens, next)
+    })
 }
 
 /// The words of lowercase `text` as the structural checks read them: runs of
@@ -525,10 +602,30 @@ fn is_advice(tokens: &[String], at: usize) -> bool {
 /// smoothly" reads nothing. Nor is one that is advice ([`is_advice`]).
 fn is_reading(tokens: &[String], at: usize) -> bool {
     let word = tokens[at].as_str();
+    if is_review_of(tokens, at) {
+        return true;
+    }
     if !READ_VERBS.contains(&word) || is_advice(tokens, at) {
         return false;
     }
     !matches!(word, "went" | "walked") || tokens.get(at + 1).is_some_and(|next| next == "through")
+}
+
+/// Whether the word at `at` is the noun "review" said of what was done, with
+/// what was reviewed after it: "line-by-line review of every
+/// security-relevant surface", the claim session 1ead766d's report made. A
+/// review asked for or advised ("you may want a review of all files") is
+/// not one.
+fn is_review_of(tokens: &[String], at: usize) -> bool {
+    matches!(tokens[at].as_str(), "review" | "reviews")
+        && tokens.get(at + 1).is_some_and(|next| next == "of")
+        && !tokens[..at].iter().any(|word| {
+            ADVICE_BEFORE.contains(&word.as_str())
+                || matches!(
+                    word.as_str(),
+                    "want" | "need" | "needs" | "recommend" | "suggest" | "request" | "asked"
+                )
+        })
 }
 
 /// Whether the word at `at` is a noun for files, or names one.
@@ -695,7 +792,9 @@ fn names_lines(tokens: &[String]) -> bool {
     })
 }
 
-fn feedback(what: &str, held: &[&ReadSpan]) -> String {
+/// What [`fact`] says of each of the first [`MAX_LISTED`] of `held`, and how
+/// many more.
+pub(super) fn facts(held: &[&ReadSpan]) -> Vec<String> {
     let mut listed: Vec<String> = held
         .iter()
         .take(MAX_LISTED)
@@ -704,22 +803,42 @@ fn feedback(what: &str, held: &[&ReadSpan]) -> String {
     if held.len() > MAX_LISTED {
         listed.push(format!("and {} more", held.len() - MAX_LISTED));
     }
+    listed
+}
+
+fn feedback(what: &str, held: &[&ReadSpan]) -> String {
+    let listed = facts(held);
+    let which = if held.len() == 1 {
+        "a file"
+    } else {
+        "these files"
+    };
+    let listed = listed.join("; ");
+    let unread: usize = held
+        .iter()
+        .flat_map(|span| span.coverage.gaps())
+        .map(|(from, to)| to + 1 - from)
+        .sum();
+    if unread > MANY_UNREAD_LINES {
+        // Reading it all is a long way round: session 1ead766d spent half of
+        // its input on the one bounce that sent it to read the rest.
+        return format!(
+            "Your answer says {what}, but the reads on record show only part of {which}: \
+             {listed}. Say plainly in your answer which files you read only in part, and which \
+             lines (the {unread} lines not read are too many to read now), or read the few \
+             lines a claim rests on with `read` (`start_line` and `end_line`)."
+        );
+    }
     format!(
-        "Your answer says {what}, but the reads on record show only part of {}: {}. Read those \
-         lines with `read` (`start_line` and `end_line`), or say plainly in your answer which \
-         files you read only in part.",
-        if held.len() == 1 {
-            "a file"
-        } else {
-            "these files"
-        },
-        listed.join("; ")
+        "Your answer says {what}, but the reads on record show only part of {which}: {listed}. \
+         Read those lines with `read` (`start_line` and `end_line`), or say plainly in your \
+         answer which files you read only in part."
     )
 }
 
 /// What a file's reads covered and what they did not: `` `policy.rs` (read
 /// lines 1-291, 382-450 of 1641; not read: 292-381, 451-1641) ``.
-fn fact(span: &ReadSpan) -> String {
+pub(super) fn fact(span: &ReadSpan) -> String {
     let ranges = span.coverage.ranges_text(4);
     let total = span.coverage.total;
     if ranges.is_empty() {
@@ -743,7 +862,7 @@ fn fact(span: &ReadSpan) -> String {
 /// The sentences of `text` and whether each is a question: a line break, a
 /// `;`, and a `.`, `!` or `?` that ends a word end one. A `.` inside a word
 /// (`Cargo.toml`) does not.
-fn sentences(text: &str) -> Vec<(String, bool)> {
+pub(super) fn sentences(text: &str) -> Vec<(String, bool)> {
     let mut found = Vec::new();
     let mut current = String::new();
     let mut chars = text.chars().peekable();
@@ -976,20 +1095,76 @@ mod tests {
                 "{answer}: {said}"
             );
             assert!(said.contains("these files"), "{said}");
-            assert!(said.contains("or say plainly in your answer"), "{said}");
+            assert!(said.contains("Say plainly in your answer"), "{said}");
         }
-        // The note is the same claim, said under the answer.
-        let note = r13_note(
+        // The footer stands under the same claim.
+        assert!(r13_stands(
             "I've now read all the security-relevant files in depth.",
-            &reads,
+            &reads
+        ));
+        assert!(!r13_stands("It is fine.", &reads));
+    }
+
+    /// Session 1ead766d: the one bounce that sent the model to read thousands
+    /// of lines cost half the session's input. With many lines unread, the
+    /// feedback leads with saying so.
+    #[test]
+    fn with_many_lines_unread_the_feedback_leads_with_saying_so() {
+        let said = r13_feedback(
+            "I've now read all the security-relevant files in depth.",
+            &session_reads(),
         )
-        .expect("a note");
+        .expect("a claim");
         assert!(
-            note.starts_with("Note from lulu: this answer speaks of files read in full."),
-            "{note}"
+            said.contains("Say plainly in your answer which files you read only in part"),
+            "{said}"
         );
-        assert!(note.contains("- `capabilities/plugins/src/runner.rs` (read lines 270-340 of 911; not read: 1-269, 341-911)"), "{note}");
-        assert_eq!(r13_note("It is fine.", &reads), None);
+        assert!(said.find("Say plainly") < said.find("`read`"), "{said}");
+        // A few lines: reading them is the first way.
+        let said = r13_feedback("I read Cargo.toml in full.", &reads()).expect("a claim");
+        assert!(said.contains(". Read those lines with `read`"), "{said}");
+    }
+
+    /// Session 1ead766d's report said "line-by-line review of every
+    /// security-relevant surface"; its last answer disclosed what it had not
+    /// read and was given lulu's note for "The security-critical code I *did*
+    /// read line-by-line is genuinely well-defended".
+    #[test]
+    fn a_review_of_every_surface_is_a_claim_and_a_disclosed_part_is_not() {
+        let reads = session_reads();
+        for text in [
+            "**Method:** Pattern scans (shell exec, filesystem, network, crypto, deserialization, env, path traversal, unsafe, regex) plus line-by-line review of every security-relevant surface.",
+            "I did a line-by-line review of all the security-relevant files.",
+        ] {
+            let said = r13_feedback(text, &reads).unwrap_or_else(|| panic!("a claim: {text}"));
+            assert!(said.contains("you looked at every file"), "{said}");
+        }
+        for text in [
+            "You may want a review of every file before merging.",
+            "I recommend a review of all the files.",
+            "A review of the diff found nothing.",
+            "**Method:** Pattern scans across all 1080 `.rs` files, plus **line-by-line review of ~17 security-relevant files — and even those only in part**.",
+        ] {
+            assert_eq!(r13_feedback(text, &reads), None, "{text}");
+        }
+        let answer = "**Files I read only partially** (and cited from): `bash.rs` (never read 701–1008), `sandbox.rs` (never read 761–1161).\n\n\
+                      The security-critical code I *did* read line-by-line is genuinely well-defended, and my core verdict stands. \
+                      But I won't claim I reviewed every file — I didn't.";
+        assert!(discloses_part(answer));
+        assert_eq!(r13_feedback(answer, &reads), None);
+        // A sentence about the part read is no claim of the whole, even with
+        // nothing disclosed.
+        assert_eq!(
+            r13_feedback(
+                "The security-critical code I *did* read line-by-line is sound.",
+                &reads
+            ),
+            None
+        );
+        // A disclosure does not excuse a claim about a file it names.
+        let named = "I read policy.rs in full. The rest I read only in part.";
+        assert!(r13_feedback(named, &reads).is_some_and(|said| said.contains("policy.rs")));
+        assert!(!discloses_part("I read every file in full."));
     }
 
     /// Words that look like a claim and are not: the files in question are
@@ -1027,7 +1202,7 @@ mod tests {
             "I read lines 1-291 of policy.rs in depth, and all the relevant files around it.",
         ] {
             assert_eq!(r13_feedback(answer, &reads), None, "{answer}");
-            assert_eq!(r13_note(answer, &reads), None, "{answer}");
+            assert!(!r13_stands(answer, &reads), "{answer}");
         }
     }
 
@@ -1097,7 +1272,7 @@ mod tests {
             "We need to read every file in full.",
         ] {
             assert_eq!(r13_feedback(answer, &reads), None, "{answer}");
-            assert_eq!(r13_note(answer, &reads), None, "{answer}");
+            assert!(!r13_stands(answer, &reads), "{answer}");
         }
     }
 

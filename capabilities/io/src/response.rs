@@ -87,16 +87,20 @@ pub(crate) struct BashData {
     #[field(
         description = "Present only when a stage of the command's last pipeline, before the \
                        last, exited non-zero (`SIGPIPE`, 141, from `grep … | head`, is not \
-                       counted): the exit code of each stage in order. `exit` is the last \
-                       stage's, so a failure here did not change it: `notes` says so when it \
-                       hid one."
+                       counted, nor a search's 1, which matched nothing): the exit code of each \
+                       stage in order. `exit` is the last stage's, so a failure here did not \
+                       change it: `notes` says so when it hid one, and a search stage that \
+                       exited 2 or more makes the call an `error`, unless the stages after it \
+                       pass its lines on whole and it printed matches, which `notes` says may \
+                       be incomplete."
     )]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pipe_status: Vec<i32>,
     #[field(
         description = "Present only when the result needs a caution the exit code and the output \
                        do not give: an exit of 0 that hid a failed stage or a failed program, \
-                       output cut by the line's own `head -N` (counts from it are floors), a \
+                       output cut by the line's own `head -N`, one note for each pipeline it \
+                       cut (counts from it are floors), a \
                        search that listed the ignored `target/` build folder, or a command that \
                        runs in the background or was killed. One sentence each."
     )]
@@ -197,6 +201,14 @@ pub(crate) struct EditData {
     pub old_lines: usize,
     #[field(description = "Number of lines in `new_str`, the text that took its place.")]
     pub new_lines: usize,
+    #[field(
+        description = "Present only for an edit of a prose file (`.md`, `.markdown`, `.txt`, \
+                       `.rst`) whose block names something in backticks that other lines of \
+                       the file name too: those lines, as `N: text`, at most 6. Read them \
+                       before you answer: what they say may now contradict the edit."
+    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elsewhere: Vec<String>,
     #[field(
         description = "The file's content before the edit, for the frontend's diff. Shown to the \
                        person, never sent to the model (`display_only`)."

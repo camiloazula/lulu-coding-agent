@@ -90,10 +90,11 @@ async fn read_at(
                     format!("large file ({size} bytes); pass start_line/end_line"),
                     format!(
                         "Nothing was read: the file is too large to read whole. Call `read` \
-                         again with `start_line` and `end_line`, about \
-                         {MAX_FILE_PREVIEW_LINES} lines at a time, starting with `start_line` 1 \
-                         and `end_line` {MAX_FILE_PREVIEW_LINES}. To find a line first, run \
-                         `grep -n <word> {}` with `bash`.",
+                         again with `start_line` and `end_line`, at most \
+                         {MAX_FILE_PREVIEW_LINES} lines and {MAX_EXCERPT_CHARS} characters at a \
+                         time (a range over them stops early and says where to go on), starting \
+                         with `start_line` 1 and `end_line` {MAX_FILE_PREVIEW_LINES}. To find a \
+                         line first, run `grep -n <word> {}` with `bash`.",
                         shell_word(&on_disk)
                     ),
                 )
@@ -402,11 +403,54 @@ fn format_file(
             .collect::<Vec<_>>()
             .join("\n");
         let elided = total - LARGE_FILE_HEAD - LARGE_FILE_TAIL;
-        let excerpt = clamp_excerpt_chars(&format!(
-            "--- first {LARGE_FILE_HEAD} lines ---\n{head_str}\n--- ({elided} lines elided) ---\n--- last {LARGE_FILE_TAIL} lines ---\n{tail_str}"
-        ));
+        let body = format!(
+            "{head_str}\n--- ({elided} lines elided) ---\n--- last {LARGE_FILE_TAIL} lines ---\n{tail_str}"
+        );
+        let full_label = format!("--- first {LARGE_FILE_HEAD} lines ---");
+        // The head as shown: long lines leave fewer than LARGE_FILE_HEAD of
+        // them under the character budget, and the label says so.
+        let cut_label = |shown: usize| {
+            match shown {
+            0 => format!(
+                "--- first {LARGE_FILE_HEAD} lines: line 1 is over the budget ---"
+            ),
+            1 => format!("--- first line (of the first {LARGE_FILE_HEAD}; long lines cut the rest) ---"),
+            shown => format!(
+                "--- first {shown} lines (of the first {LARGE_FILE_HEAD}; long lines cut the rest) ---"
+            ),
+        }
+        };
+        let head_end_of = |excerpt: &str| match shown_ranges(excerpt).first() {
+            Some(&(1, end)) => end.min(LARGE_FILE_HEAD),
+            _ => 0,
+        };
+        let mut excerpt = clamp_excerpt_chars(&format!("{full_label}\n{body}"));
+        let mut head_end = head_end_of(&excerpt);
+        if head_end < LARGE_FILE_HEAD {
+            // Clamped again under the longer label, so the budget holds; the
+            // label is then set to the head that clamp left, which is no
+            // longer than the label it replaces and leaves the lines as they
+            // are.
+            let label = cut_label(head_end);
+            excerpt = clamp_excerpt_chars(&format!("{label}\n{body}"));
+            head_end = head_end_of(&excerpt);
+            excerpt = excerpt.replacen(&label, &cut_label(head_end), 1);
+        }
+        let excerpt_ranges = shown_ranges(&excerpt);
+        // The next range starts after the head as shown and ends where the
+        // lines that fit one excerpt end: a range over the character budget
+        // would be cut again.
+        let next_start = head_end + 1;
+        let next_end = fitting_end(
+            &lines,
+            next_start,
+            (head_end + MAX_FILE_PREVIEW_LINES).min(total - LARGE_FILE_TAIL),
+        );
         return ToolResponse::truncated(
-            format!("FILE {path} ({total} lines, {size} bytes)"),
+            format!(
+                "FILE {path} (showing {} of {total} lines, {size} bytes)",
+                ranges_text(&excerpt_ranges)
+            ),
             ReadData {
                 path,
                 lines: total,
@@ -415,7 +459,7 @@ fn format_file(
                 // between the head and the tail are not in it, and
                 // `excerpt_ranges` says which are.
                 excerpt_range: (1, total),
-                excerpt_ranges: shown_ranges(&excerpt),
+                excerpt_ranges,
                 excerpt,
             },
             // "At most": the excerpt is clamped by characters as well, so
@@ -423,11 +467,9 @@ fn format_file(
             format!(
                 "The excerpt holds at most the first {LARGE_FILE_HEAD} and the last \
                  {LARGE_FILE_TAIL} of the file's {total} lines. Call `read` again with \
-                 `start_line` and `end_line` for the part you need, about \
-                 {MAX_FILE_PREVIEW_LINES} lines at a time, starting with `start_line` {} and \
-                 `end_line` {}.",
-                LARGE_FILE_HEAD + 1,
-                (LARGE_FILE_HEAD + MAX_FILE_PREVIEW_LINES).min(total - LARGE_FILE_TAIL),
+                 `start_line` and `end_line` for the part you need, at most \
+                 {MAX_FILE_PREVIEW_LINES} lines and {MAX_EXCERPT_CHARS} characters at a time, \
+                 starting with `start_line` {next_start} and `end_line` {next_end}."
             ),
         );
     }
@@ -439,59 +481,126 @@ fn format_file(
     let lo = s.saturating_sub(1).min(total);
     let hi = e.min(total).max(lo);
     let sliced = lines.get(lo..hi).unwrap_or(&[]);
-    let numbered = sliced
+    let numbered: Vec<String> = sliced
         .iter()
         .enumerate()
         .map(|(i, l)| format!("{}: {l}", s + i))
-        .collect::<Vec<_>>()
-        .join("\n");
-    // A range whose text is over the excerpt budget is clamped, so the call
-    // is `truncated` like every other capped payload.
-    let capped = numbered.chars().count() > MAX_EXCERPT_CHARS;
-    let body = clamp_excerpt_chars(&numbered);
-    let summary = if capped {
-        format!("FILE {path} (lines {s}-{e} of {total}; excerpt capped, narrow the range)")
-    } else {
-        format!("FILE {path} (lines {s}-{e} of {total})")
-    };
+        .collect();
+    let whole = numbered.join("\n");
+    // A range whose text is over the excerpt budget stops at the last line
+    // that fits: the excerpt is lines `s` to `k`, with no hole in them, and
+    // the next call starts at `k + 1`. One line over the budget alone is
+    // clamped, and says how to get it.
+    if whole.chars().count() <= MAX_EXCERPT_CHARS {
+        let data = ReadData {
+            path: path.clone(),
+            lines: total,
+            bytes: size,
+            excerpt_ranges: shown_ranges(&whole),
+            excerpt: whole,
+            excerpt_range: (s, e),
+        };
+        return ToolResponse::ok(format!("FILE {path} (lines {s}-{e} of {total})"), data);
+    }
+    let fits = fitting_count(&numbered);
+    if fits > 0 {
+        let k = s + fits - 1;
+        let excerpt = numbered[..fits].join("\n");
+        let next_end = fitting_end(&lines, k + 1, e);
+        let data = ReadData {
+            path: path.clone(),
+            lines: total,
+            bytes: size,
+            excerpt_ranges: shown_ranges(&excerpt),
+            excerpt,
+            excerpt_range: (s, k),
+        };
+        return ToolResponse::truncated(
+            format!(
+                "FILE {path} (lines {s}-{k} of {total}; asked {s}-{e}, stopped at \
+                 {MAX_EXCERPT_CHARS} characters)"
+            ),
+            data,
+            format!(
+                "Lines {s} to {e} are more than {MAX_EXCERPT_CHARS} characters, so the excerpt \
+                 stops at line {k}; lines {} to {e} were not shown. Call `read` again with \
+                 `start_line` {} and `end_line` {next_end}.",
+                k + 1,
+                k + 1
+            ),
+        );
+    }
+    // Line `s` alone is over the budget. `text_search` shows the start of a
+    // matching line and no more, so the rest of one long line is cut out with
+    // the shell, a piece small enough to come back whole and not as a spill.
+    // With `head` and `tail` alone: the manual mode runs those without a
+    // question, and asks about `sed` and `cut`.
+    let body = clamp_excerpt_chars(&whole);
     let data = ReadData {
-        path,
+        path: path.clone(),
         lines: total,
         bytes: size,
         excerpt_ranges: shown_ranges(&body),
         excerpt: body,
         excerpt_range: (s, e),
     };
-    if capped {
-        // Half the range is the next thing to ask for; one line that is over
-        // the budget alone has no smaller range, and says so.
-        let next = if e > s {
-            format!(
-                "Lines {s} to {e} are more than {MAX_EXCERPT_CHARS} characters, so the middle of \
-                 the excerpt was left out. Ask for fewer lines: call `read` again with \
-                 `start_line` {s} and `end_line` {}, then go on from there.",
-                s + (e - s) / 2
-            )
-        } else {
-            // `text_search` shows the start of a matching line and no more,
-            // so the rest of one long line is cut out with the shell, a
-            // piece small enough to come back whole and not as a spill. With
-            // `head` and `tail` alone: the manual mode runs those without a
-            // question, and asks about `sed` and `cut`.
-            let upto = EXCERPT_HEAD_CHARS - 100 + LONG_LINE_PIECE_BYTES;
-            format!(
-                "Line {s} alone is more than {MAX_EXCERPT_CHARS} characters, so `read` cannot \
-                 show it whole and a narrower range does not exist. For the next part of it, \
-                 run `head -n {s} {} | tail -n 1 | head -c {upto} | tail -c \
-                 {LONG_LINE_PIECE_BYTES}` with `bash`, then raise the `head -c` number by \
-                 {LONG_LINE_PIECE_BYTES} each time.",
-                shell_word(on_disk)
-            )
-        };
-        ToolResponse::truncated(summary, data, next)
-    } else {
-        ToolResponse::ok(summary, data)
+    let upto = EXCERPT_HEAD_CHARS - 100 + LONG_LINE_PIECE_BYTES;
+    let next = format!(
+        "Line {s} alone is more than {MAX_EXCERPT_CHARS} characters, so `read` cannot show it \
+         whole and a narrower range does not exist. For the next part of it, run `head -n {s} \
+         {} | tail -n 1 | head -c {upto} | tail -c {LONG_LINE_PIECE_BYTES}` with `bash`, then \
+         raise the `head -c` number by {LONG_LINE_PIECE_BYTES} each time.",
+        shell_word(on_disk)
+    );
+    ToolResponse::truncated(
+        format!("FILE {path} (lines {s}-{e} of {total}; excerpt capped, narrow the range)"),
+        data,
+        next,
+    )
+}
+
+/// How many of the `numbered` lines (`N: text`), from the first, fit one
+/// excerpt together: joined by line ends, at most [`MAX_EXCERPT_CHARS`].
+fn fitting_count(numbered: &[String]) -> usize {
+    let mut used = 0;
+    for (count, line) in numbered.iter().enumerate() {
+        used += line.chars().count() + usize::from(count > 0);
+        if used > MAX_EXCERPT_CHARS {
+            return count;
+        }
     }
+    numbered.len()
+}
+
+/// The last line of `start..=end` (1-based, of `lines`) a range from `start`
+/// can end at and still fit one excerpt; `start` itself when even it does not
+/// fit (its own remedy says how to get it), and `end` when all of it fits.
+fn fitting_end(lines: &[&str], start: usize, end: usize) -> usize {
+    let end = end.min(lines.len());
+    if start > end {
+        return end;
+    }
+    let numbered: Vec<String> = lines[start - 1..end]
+        .iter()
+        .enumerate()
+        .map(|(i, l)| format!("{}: {l}", start + i))
+        .collect();
+    start + fitting_count(&numbered).max(1) - 1
+}
+
+/// `ranges` as a summary shows them: `1-100, 1162-1211`.
+fn ranges_text(ranges: &[(usize, usize)]) -> String {
+    ranges
+        .iter()
+        .map(|&(from, to)| {
+            if from == to {
+                from.to_string()
+            } else {
+                format!("{from}-{to}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 #[cfg(test)]
@@ -645,6 +754,15 @@ mod tests {
         )
         .await;
         assert_eq!(out.code, ToolCode::Truncated);
+        // The summary says which lines it shows, not only how many there are.
+        assert!(
+            out.summary.starts_with(&format!(
+                "FILE long.txt (showing 1-{LARGE_FILE_HEAD}, {}-{n} of {n} lines, ",
+                n - LARGE_FILE_TAIL + 1
+            )),
+            "{}",
+            out.summary
+        );
         // The remedy is the next call, with the first range to ask for.
         let next = out
             .next
@@ -685,6 +803,72 @@ mod tests {
         )
         .await;
         assert_eq!(ranged.code, ToolCode::Ok);
+    }
+
+    /// Lines of about 150 characters: the character budget cuts the head
+    /// short of 100 lines. The label and the next range say where it ends.
+    #[tokio::test]
+    async fn a_long_file_of_long_lines_names_the_head_it_shows() {
+        let (inner, dir) = workspace();
+        let n = MAX_FILE_PREVIEW_LINES + 40;
+        use std::fmt::Write as _;
+        let text = (1..=n).fold(String::new(), |mut text, i| {
+            let _ = writeln!(text, "line {i} {}", "w".repeat(140));
+            text
+        });
+        std::fs::write(dir.0.join("wide.txt"), text).unwrap();
+        let out = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "wide.txt".into(),
+            None,
+            None,
+        )
+        .await;
+        let next = out.next.clone().expect("a next range");
+        let data = out.data.unwrap();
+        let head_end = data.excerpt_ranges[0].1;
+        assert_eq!(data.excerpt_ranges[0].0, 1);
+        assert!(head_end < LARGE_FILE_HEAD, "{:?}", data.excerpt_ranges);
+        assert!(
+            data.excerpt.starts_with(&format!(
+                "--- first {head_end} lines (of the first {LARGE_FILE_HEAD}; long lines cut the rest) ---"
+            )),
+            "{}",
+            &data.excerpt[..120]
+        );
+        assert!(
+            next.contains(&format!("`start_line` {} and", head_end + 1)),
+            "{next}"
+        );
+        // The relabelled excerpt is no longer than the clamp allows.
+        let budget = clamp_excerpt_chars(&"x".repeat(MAX_EXCERPT_CHARS * 2))
+            .chars()
+            .count();
+        assert!(data.excerpt.chars().count() <= budget);
+
+        // A first line over the whole budget: no head line is shown, and the
+        // label and the next range say so.
+        let text = format!("{}\n{}", "z".repeat(MAX_EXCERPT_CHARS * 2), lines(n - 1));
+        std::fs::write(dir.0.join("wider.txt"), text).unwrap();
+        let out = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "wider.txt".into(),
+            None,
+            None,
+        )
+        .await;
+        let next = out.next.clone().expect("a next range");
+        let data = out.data.unwrap();
+        assert!(
+            data.excerpt.starts_with(&format!(
+                "--- first {LARGE_FILE_HEAD} lines: line 1 is over the budget ---"
+            )),
+            "{}",
+            &data.excerpt[..80]
+        );
+        assert!(next.contains("`start_line` 1 and"), "{next}");
     }
 
     #[tokio::test]
@@ -807,22 +991,25 @@ mod tests {
 
     /// The ranges are read from what the excerpt holds after the size clamp:
     /// the lines at each side of the gap were cut through, so they are not
-    /// counted, and every line of a range is in the excerpt whole.
+    /// counted, and every line of a range is in the excerpt whole. A head
+    /// and a tail of wide lines is clamped so (a range stops before the
+    /// budget instead), and the summary names the ranges it shows.
     #[tokio::test]
     async fn the_ranges_of_a_clamped_excerpt_are_the_lines_it_holds_whole() {
         let (inner, dir) = workspace();
-        let line = "y".repeat(MAX_EXCERPT_CHARS / 5);
+        let n = MAX_FILE_PREVIEW_LINES + 50;
+        let line = "y".repeat(200);
         std::fs::write(
             dir.0.join("wide_lines.txt"),
-            vec![line.clone(); 10].join("\n"),
+            vec![line.clone(); n].join("\n"),
         )
         .unwrap();
         let out = run_read(
             &inner,
             &ChangeRecord::default(),
             "wide_lines.txt".into(),
-            Some(1),
-            Some(10),
+            None,
+            None,
         )
         .await;
         let data = out.data.unwrap();
@@ -830,7 +1017,15 @@ mod tests {
             panic!("a head and a tail: {:?}", data.excerpt_ranges);
         };
         assert_eq!(head.0, 1);
-        assert_eq!(tail.1, 10);
+        assert_eq!(tail.1, n);
+        assert!(
+            out.summary.starts_with(&format!(
+                "FILE wide_lines.txt (showing 1-{}, {}-{n} of {n} lines",
+                head.1, tail.0
+            )),
+            "{}",
+            out.summary
+        );
         assert!(head.1 < tail.0 - 1, "a gap lies between: {head:?} {tail:?}");
         for n in (head.0..=head.1).chain(tail.0..=tail.1) {
             assert!(data.excerpt.contains(&format!("{n}: {line}")), "line {n}");
@@ -870,10 +1065,13 @@ mod tests {
         assert!(lead.len() + through_the_shell(&long).len() <= 400);
     }
 
+    /// Ten lines over the excerpt budget together: the excerpt is the lines
+    /// from the start that fit, with no hole, and the next call starts after
+    /// them. Session 1ead766d read five ranges of 270 to 390 lines, and the
+    /// clamp left a hole in the middle of each; the next call it named was
+    /// the first half of the range, lines it had already shown.
     #[tokio::test]
-    async fn a_clamped_range_of_several_lines_names_half_of_it() {
-        // Ten lines over the excerpt budget together: the next call is the
-        // first half of the range, which a model can send as it stands.
+    async fn a_clamped_range_of_several_lines_stops_at_the_last_line_that_fits() {
         let (inner, dir) = workspace();
         let line = "y".repeat(MAX_EXCERPT_CHARS / 5);
         std::fs::write(dir.0.join("wide_lines.txt"), vec![line; 10].join("\n")).unwrap();
@@ -886,8 +1084,21 @@ mod tests {
         )
         .await;
         assert_eq!(out.code, ToolCode::Truncated, "{}", out.summary);
+        assert_eq!(
+            out.summary,
+            "FILE wide_lines.txt (lines 3-6 of 10; asked 3-10, stopped at 12000 characters)"
+        );
         let next = out.next.expect("a clamped read says what to do next");
-        assert!(next.contains("`start_line` 3 and `end_line` 6"), "{next}");
+        assert!(next.contains("lines 7 to 10 were not shown"), "{next}");
+        assert!(next.contains("`start_line` 7 and `end_line` 10"), "{next}");
+        let data = out.data.unwrap();
+        assert_eq!(data.excerpt_range, (3, 6));
+        assert_eq!(data.excerpt_ranges, [(3, 6)]);
+        assert!(
+            !data.excerpt.contains("omitted"),
+            "no hole: {}",
+            data.excerpt
+        );
     }
 
     #[tokio::test]

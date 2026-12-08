@@ -13,15 +13,22 @@ use super::claims::{
     claimed_counts, claims_code_change, claims_success, claims_zero, discloses_unverified,
     verify_hints,
 };
+use super::claims_pass::{self, PassInput};
+use super::cut_claims::cut_search_names;
 use super::ledger::{Fingerprint, Observation, ReadCandidate, SearchHits, ShellEffect, ShellView};
+use super::prose::{is_prose, snapshot};
 use super::r11::{manifest_entry_keys, norm_at, r11_feedback, TurnEvidence};
 use super::r12::{listed_folders, parse_not_found, r12_feedback, read_path};
-use super::read_claims::{r13_feedback, r13_note};
+use super::read_claims::{r13_feedback, r13_stands};
 use super::result_parse::{
-    envelope_ok, is_running_job, job_end_command, parse_bash, parse_bash_output,
-    parse_read_coverage, parse_search_files, parse_search_hits,
+    a_stage_failed, envelope_ok, is_running_job, job_end_command, parse_bash, parse_bash_output,
+    parse_read_coverage, parse_search_files, parse_search_hits, parse_tool_response,
 };
 use super::shell_search::{names_pattern, shell_search_counts};
+use super::shown::{
+    key_at, note_shown, numbered_lines, numbered_search_file, places, printed_file,
+    repo_map_places, shown_in,
+};
 use super::spill_evidence::{read_excerpt_evidence, shell_output_evidence};
 use super::{truncate, GroundingCapability, MAX_LISTED_READS, MAX_TARGET_LEN};
 
@@ -128,8 +135,10 @@ impl Capability for GroundingCapability {
             _ => (ShellEffect::Nothing, Vec::new()),
         };
         let ok = envelope_ok(result);
+        // A stage that failed (exit 2 or more: a search that could not read
+        // a path) makes no count complete, whatever the output shows.
         let shell_hits = match (shell, ok, command.as_deref()) {
-            (true, true, Some(command)) => parse_bash_output(result)
+            (true, true, Some(command)) if !a_stage_failed(result) => parse_bash_output(result)
                 .map(|(output, clamped)| shell_search_counts(command, &output, clamped))
                 .unwrap_or_default(),
             _ => Vec::new(),
@@ -137,6 +146,7 @@ impl Capability for GroundingCapability {
         let coverage = (tool == Some(ToolIdentity::Read) && ok)
             .then(|| parse_read_coverage(result))
             .flatten();
+        let wrote_shell = effect == ShellEffect::Wrote;
         let workspace = ctx.workspace_dirs.first().cloned().unwrap_or_default();
         let asked = extract_target(tool, args);
         // A read that landed on another file (a missing module's twin) read
@@ -198,6 +208,11 @@ impl Capability for GroundingCapability {
         let read_path = (tool == Some(ToolIdentity::Read) && obs.ok)
             .then(|| obs.target.clone())
             .flatten();
+        let landed_prose =
+            (obs.ok && !obs.unchanged && tool.is_some_and(ToolIdentity::writes_file))
+                .then(|| obs.target.clone())
+                .flatten()
+                .filter(|path| is_prose(path));
         let searched = (obs.ok && tool.is_some_and(ToolIdentity::is_search))
             .then(|| args.get("path").and_then(Value::as_str).map(str::to_string));
         let listed = (obs.ok && obs.exit == Some(0) && shell)
@@ -233,8 +248,23 @@ impl Capability for GroundingCapability {
                     .or_default()
                     .extend(excerpts);
             }
+            // The prose this call wrote: a `write` or `edit` that landed, or
+            // a shell line that only writes the model's own text to files.
+            if let Some(command) = command.as_deref().filter(|_| shell) {
+                let own_text = wrote_shell && writes_own_text(command);
+                for file in ledger.take_shell_prose(command) {
+                    if own_text {
+                        ledger.note_prose_written(&file);
+                    }
+                }
+            }
+            if let Some(path) = landed_prose {
+                let normalized = ledger.normalize(&path);
+                ledger.note_prose_written(&normalized);
+            }
             read_path.map(|path| ledger.normalize(&path))
         };
+        self.note_claims_evidence(ctx, tool, command.as_deref(), shell, result);
         // What the file looks like as it was read: examined off the async
         // worker and outside the ledger's lock.
         if let Some(key) = read_key {
@@ -255,6 +285,7 @@ impl Capability for GroundingCapability {
         _read_only: bool,
         args: &mut Value,
     ) -> ToolGate {
+        self.snapshot_prose(ctx, name, args).await;
         match ToolIdentity::parse(name) {
             Some(tool) if tool.writes_file() => self.gate_write(
                 tool,
@@ -302,9 +333,12 @@ impl Capability for GroundingCapability {
         }
     }
 
-    /// R8 + R5 + R6: gate the final answer against truncation, fabricated edits,
-    /// and unverified success claims. First applicable issue wins; bounded by
-    /// the run loop's `FINISH_RETRY_LIMIT`.
+    /// R8, R9, R5, R6, R10-R14: gate the final answer against truncation,
+    /// fabricated edits, unverified success claims and claims the tools do not
+    /// back. R8 sends the answer back alone (a cut answer is not one to
+    /// judge); every other rule that finds a problem adds it to one bounce
+    /// (`one_bounce`), so that a model is not sent back once per problem.
+    /// Bounded by the run loop's `FINISH_RETRY_LIMIT`.
     async fn before_finish(&self, ctx: &CapabilityContext, output: &str) -> OutputVerdict {
         // R8 — the previous generation was cut off; finishing now would accept a
         // half-written answer. Send it back to complete.
@@ -340,6 +374,7 @@ impl Capability for GroundingCapability {
             )
         };
         let discloses = discloses_unverified(&lower);
+        let mut problems: Vec<String> = Vec::new();
 
         // R9 — the last verify-like command this turn did not actually execute
         // (shell-level "command not found"/"not executable", or the dispatch
@@ -354,14 +389,14 @@ impl Capability for GroundingCapability {
             let cmd = shown_command(v.target.as_deref().unwrap_or("the verify command"));
             match v.exit {
                 Some(code @ (126 | 127)) => {
-                    return OutputVerdict::Retry(format!(
+                    problems.push(format!(
                         "`{cmd}` did not run (exit {code}: the command was not found or could \
                          not start), so it checked nothing. Run a check that exists and say \
                          what the result was, or say in your answer that you did not verify it."
                     ));
                 }
                 None => {
-                    return OutputVerdict::Retry(format!(
+                    problems.push(format!(
                         "`{cmd}` did not finish (it was denied, timed out or could not start), \
                          so it checked nothing. Run a check that can finish and say what the \
                          result was, or say in your answer that you did not verify it."
@@ -374,7 +409,7 @@ impl Capability for GroundingCapability {
         // R5 — worked this turn (without bash) and claims a code change, but
         // nothing was written via the write/edit tools.
         if did_work && !wrote && !ran_bash && claims_code_change(&lower) {
-            return OutputVerdict::Retry(
+            problems.push(
                 "You described making a code change, but no `write` or `edit` succeeded \
                  this turn. Either apply the change with the edit/write tool now, or \
                  correct your answer to say it has not been made yet."
@@ -382,61 +417,14 @@ impl Capability for GroundingCapability {
             );
         }
 
-        // R6 — claims success without a check to back it.
-        if claims_success(&lower) {
-            // R6c — a check failed, no check of its kind has passed since, and
-            // the code changed after it. No other command can pass a failed
-            // check (`echo ok`, `python3 main.py`, a passing `cargo build` for
-            // a failed `cargo test`): only that kind of check, run again. R6a
-            // would take such a command for a run, and R6b stands down because
-            // the code changed, so this comes first. An answer that says it
-            // did not verify makes no claim to check.
-            if let Some((v, true)) = &failure {
-                if !discloses {
-                    let cmd = shown_command(v.target.as_deref().unwrap_or("the build/test"));
-                    return OutputVerdict::Retry(format!(
-                        "You said it works, but `{cmd}` failed and has not been run since your \
-                         last change. Run it again and say what the result was, or say in your \
-                         answer that you did not verify it."
-                    ));
-                }
-            }
-            // R6a — the code was changed this turn and nothing ran after the
-            // last change (a command that ran before it checked the code as it
-            // was), yet the answer says it works. Any command that completed
-            // and gathered nothing is a run, whatever it is (`python3
-            // benchmark.py`, not only a known test runner). Gated on an actual
-            // change, not any tool work, so read-only / docs / config turns
-            // aren't pestered for a run. An answer that says it did not verify
-            // makes the claim R6a is asking for.
-            if unchecked && !discloses {
-                return OutputVerdict::Retry(
-                    "You said it works, but nothing was run after your last change. Run it \
-                     (the test, the build or the program) and say what the result was, or say \
-                     in your answer that you did not verify it."
-                        .to_string(),
-                );
-            }
-            // R6b — a check failed, no check of its kind has passed since, and
-            // the code has not changed since: a failure of code that was
-            // changed after it says nothing about the code now (R6c and R6a
-            // are the gates that apply then).
-            if let Some((v, false)) = &failure {
-                let diag = v
-                    .diagnostic
-                    .as_deref()
-                    .unwrap_or("(no diagnostic captured)");
-                let cmd = shown_command(v.target.as_deref().unwrap_or("the build/test"));
-                let code = v
-                    .exit
-                    .map_or_else(|| "non-zero".to_string(), |c| c.to_string());
-                return OutputVerdict::Retry(format!(
-                    "You said it works, but `{cmd}` failed with exit {code} and no check of its \
-                     kind has passed since. Fix the code, run it again and say what the result \
-                     was. Do not change the test to make it pass.\n\nDiagnostic:\n{diag}"
-                ));
-            }
-        }
+        // R6 — claims success without a check to back it: one of R6c, R6a
+        // and R6b, the first that applies.
+        problems.extend(r6_feedback(
+            claims_success(&lower),
+            discloses,
+            unchecked,
+            failure.as_ref(),
+        ));
 
         // R10 — a count the answer claims for a pattern that a
         // text_search/ast_search THIS TURN contradicts: zero/none when it found
@@ -446,7 +434,7 @@ impl Capability for GroundingCapability {
         // an unrelated count elsewhere in the same report can't be blamed on a
         // different pattern's search. A claim stands if any search for the
         // pattern supports it; a capped search supports any claim at or above
-        // its floor.
+        // its floor. One problem per pattern, the first sentence that has it.
         let searches: Vec<(String, SearchHits, bool)> = {
             let l = self.lock();
             l.searches()
@@ -454,73 +442,7 @@ impl Capability for GroundingCapability {
                 .map(|(p, h, shell)| (p.to_ascii_lowercase(), h, shell))
                 .collect()
         };
-        let mut patterns: Vec<&String> = searches.iter().map(|(p, _, _)| p).collect();
-        patterns.sort();
-        patterns.dedup();
-        for pattern in patterns {
-            let found: Vec<SearchHits> = searches
-                .iter()
-                .filter(|(p, _, _)| p == pattern)
-                .map(|(_, h, _)| *h)
-                .collect();
-            // A pattern only a shell line searched for is a string typed into
-            // a command (`grep -rn test src`), often a common word: a
-            // sentence is held to it only when it names the pattern.
-            let shell_only = searches
-                .iter()
-                .filter(|(p, _, _)| p == pattern)
-                .all(|(_, _, shell)| *shell);
-            let supports = |n: usize| {
-                found
-                    .iter()
-                    .any(|h| n == h.count || (!h.complete && n > h.count))
-            };
-            let real = found
-                .iter()
-                .map(|h| {
-                    if h.complete {
-                        h.count.to_string()
-                    } else {
-                        format!("at least {}", h.count)
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(" / ");
-            for sentence in lower.split(['.', '\n', ';']) {
-                if !sentence.contains(pattern.as_str()) {
-                    continue;
-                }
-                if shell_only && !names_pattern(sentence, pattern) {
-                    continue;
-                }
-                let zero_contradicted = claims_zero(sentence) && found.iter().any(|h| h.count > 0);
-                // A zero from a line that cut its output says nothing of the
-                // matches it cut, unless the sentence says it was cut.
-                let zero_unproven = claims_zero(sentence)
-                    && found.iter().all(|h| h.cut_output)
-                    && !discloses_cut(sentence);
-                let wrong_count = claimed_counts(sentence, pattern)
-                    .into_iter()
-                    .find(|n| !supports(*n));
-                if zero_unproven && !zero_contradicted && wrong_count.is_none() {
-                    return OutputVerdict::Retry(format!(
-                        "Your answer claims zero/none for `{pattern}`, but the command that \
-                         searched for it this turn printed only part of its matches (`| head`, \
-                         or a cut output), so what it shows says nothing of the rest. Search \
-                         again without the cut, or say the result was only the first matches."
-                    ));
-                }
-                if zero_contradicted || wrong_count.is_some() {
-                    let claim =
-                        wrong_count.map_or_else(|| "zero/none".to_string(), |n| n.to_string());
-                    return OutputVerdict::Retry(format!(
-                        "Your answer claims {claim} for `{pattern}`, but a search for that \
-                         pattern this turn found {real} hit(s). Don't report a count that \
-                         contradicts your own tool result from this turn — report the real count."
-                    ));
-                }
-            }
-        }
+        problems.extend(r10_feedback(&lower, &searches));
 
         // R11 — the answer leans on spilled output it never read: it names a
         // spill file from this turn without a `read`, or quotes content that
@@ -546,7 +468,7 @@ impl Capability for GroundingCapability {
                 shell_views: &shell_views,
             };
             if let Some(feedback) = r11_feedback(output, &evidence, layout, &run_id, ws).await {
-                return OutputVerdict::Retry(feedback);
+                problems.push(feedback);
             }
         }
 
@@ -559,7 +481,7 @@ impl Capability for GroundingCapability {
             if let Some(bounce) = r12_feedback(output, &misses, &workspace).await {
                 let (path, part) = &bounce.bounced;
                 self.lock().mark_bounced(path, *part);
-                return OutputVerdict::Retry(bounce.feedback);
+                problems.push(bounce.feedback);
             }
         }
 
@@ -574,26 +496,471 @@ impl Capability for GroundingCapability {
         };
         if let Some(feedback) = spans.and_then(|spans| r13_feedback(output, &spans)) {
             self.lock().coverage_bounced = true;
-            return OutputVerdict::Retry(feedback);
+            problems.push(feedback);
         }
 
-        OutputVerdict::Accept
+        // The claims pass — R13 in the prose the turn wrote, R10's cut, R14:
+        // each problem once a turn.
+        // A problem only the footer names (a file no call on record showed)
+        // is not sent back.
+        let input = self.pass_input(ctx, output);
+        let issues = run_pass(input).await;
+        let fresh: Vec<&claims_pass::Issue> = {
+            let mut l = self.lock();
+            let fresh = issues
+                .iter()
+                .filter(|issue| issue.bounces && l.claims_bounced.insert(issue.key.clone()))
+                .collect();
+            l.last_pass = Some((output.to_string(), issues.clone()));
+            fresh
+        };
+        problems.extend(claims_pass::feedback(&fresh));
+
+        one_bounce(problems)
     }
 
-    /// R13, the note: an answer that still says it read files in full, though
-    /// the reads on record cover part of them, is left standing (it was put
-    /// back once, or the finish budget was spent on other checks) and says
-    /// under it which files were read only in part. It does not depend on the
-    /// bounce, so it covers every way the claim got through.
+    /// The coverage footer: an answer that still says it read files in full
+    /// though the reads on record cover part of them (R13), or that still
+    /// stands on what the tools did not show (the claims pass), is left
+    /// standing (it was put back once, or the finish budget was spent) and
+    /// says under it, in lulu's words, how many files were read in full and
+    /// in part, how many searches `| head` cut, which files were read in part
+    /// and what is not backed. It does not depend on a bounce, so it covers
+    /// every way a claim got through.
     async fn finish_note(&self, ctx: &CapabilityContext, answer: &str) -> Option<String> {
-        let spans = self.lock().read_spans(&ctx.session_state);
-        r13_note(answer, &spans)
+        let input = self.pass_input(ctx, answer);
+        let spans = input.spans.clone();
+        let cut_searches = input.cut.len();
+        let stands = r13_stands(answer, &spans);
+        let last = self
+            .lock()
+            .last_pass
+            .take()
+            .filter(|(read, _)| read == answer);
+        let issues = match last {
+            Some((_, issues)) => issues,
+            None => run_pass(input).await,
+        };
+        claims_pass::footer(&spans, cut_searches, stands, &issues)
     }
+}
+
+/// [`claims_pass::run`] off the async worker; a lost thread finds nothing.
+async fn run_pass(input: PassInput) -> Vec<claims_pass::Issue> {
+    tokio::task::spawn_blocking(move || claims_pass::run(&input))
+        .await
+        .unwrap_or_default()
+}
+
+impl GroundingCapability {
+    /// What the claims pass reads for `answer`: the prose this turn wrote,
+    /// the reads, what the tools showed this session, the searches.
+    fn pass_input(&self, ctx: &CapabilityContext, answer: &str) -> PassInput {
+        let l = self.lock();
+        let mut counted = Vec::new();
+        let mut complete = Vec::new();
+        for (pattern, hits, _) in l.searches() {
+            let pattern = pattern.to_lowercase();
+            if pattern.is_empty() {
+                continue;
+            }
+            if hits.complete && !hits.cut_output {
+                complete.push(pattern.clone());
+            }
+            counted.push(pattern);
+        }
+        PassInput {
+            answer: answer.to_string(),
+            prose: l.prose_written(),
+            spans: l.read_spans(&ctx.session_state),
+            shown: shown_in(&ctx.session_state),
+            cut: l.cut_searches.clone(),
+            counted,
+            complete,
+            roots: if l.roots.is_empty() {
+                ctx.workspace_dirs.to_vec()
+            } else {
+                l.roots.clone()
+            },
+        }
+    }
+
+    /// Before a `write`, an `edit` or a `bash` line that writes prose files:
+    /// keep what each file holds now, so that the claims pass reads only
+    /// what the turn added ([`super::prose`]).
+    async fn snapshot_prose(&self, ctx: &CapabilityContext, name: &str, args: &Value) {
+        let workspace = ctx.workspace_dirs.first().cloned().unwrap_or_default();
+        let (targets, command): (Vec<(String, String)>, Option<&str>) =
+            match ToolIdentity::parse(name) {
+                Some(tool) if tool.writes_file() => {
+                    let targets = args
+                        .get("path")
+                        .and_then(Value::as_str)
+                        .filter(|path| is_prose(path))
+                        .map(|path| vec![(path.to_string(), norm_at(path, &workspace))])
+                        .unwrap_or_default();
+                    (targets, None)
+                }
+                Some(ToolIdentity::Bash) => {
+                    let Some(command) = args.get("command").and_then(Value::as_str) else {
+                        return;
+                    };
+                    let cwd = shell_cwd_now(ctx).unwrap_or_else(|| workspace.clone());
+                    let targets = ShellLine::parse(command)
+                        .output_files()
+                        .iter()
+                        .filter(|file| is_prose(file))
+                        .map(|file| (file.clone(), key_at(file, &cwd)))
+                        .collect();
+                    (targets, Some(command))
+                }
+                _ => return,
+            };
+        if targets.is_empty() {
+            return;
+        }
+        if let Some(command) = command {
+            let files = targets.iter().map(|(_, key)| key.clone()).collect();
+            self.lock().note_shell_prose(command, files);
+        }
+        for (shown, normalized) in targets {
+            if self.lock().has_prose_before(&normalized) {
+                continue;
+            }
+            let path = PathBuf::from(&normalized);
+            let before = tokio::task::spawn_blocking(move || snapshot(&path))
+                .await
+                .unwrap_or(super::prose::Before::Unknown);
+            self.lock().note_prose_before(&shown, &normalized, before);
+        }
+    }
+
+    /// Note what the call showed of which files (for R14), and the names the
+    /// searches it cut with `| head` looked for (for R10's cut).
+    fn note_claims_evidence(
+        &self,
+        ctx: &CapabilityContext,
+        tool: Option<ToolIdentity>,
+        command: Option<&str>,
+        shell: bool,
+        result: &str,
+    ) {
+        // What the claims pass found no longer holds once a call ran.
+        self.lock().last_pass = None;
+        // A shell line's output was shown whatever its exit: a search that
+        // printed its hits and then failed on a missing folder showed them.
+        if !shell && !envelope_ok(result) {
+            return;
+        }
+        let workspace = ctx.workspace_dirs.first().cloned().unwrap_or_default();
+        let data = parse_tool_response(result).and_then(|envelope| envelope.data);
+        let field = |name: &str| {
+            data.as_ref()
+                .and_then(|data| data.get(name).and_then(Value::as_str).map(str::to_string))
+        };
+        let target = field("path");
+        match tool {
+            Some(ToolIdentity::Read) => {
+                let (Some(coverage), Some(path)) = (parse_read_coverage(result), target) else {
+                    return;
+                };
+                let key = key_at(&path, &workspace);
+                note_shown(&ctx.session_state, |shown| {
+                    for &(from, to) in &coverage.ranges {
+                        shown.add(&key, from, to);
+                    }
+                });
+            }
+            Some(tool) if tool.writes_file() => {
+                // The model's own text: all of the file it wrote.
+                if let Some(path) = target {
+                    let key = key_at(&path, &workspace);
+                    note_shown(&ctx.session_state, |shown| {
+                        shown.add_whole(&key);
+                        shown.mark_written(&key);
+                    });
+                }
+            }
+            Some(tool) if tool.is_search() => {
+                note_places(ctx, &field("hits").unwrap_or_default(), &workspace);
+            }
+            Some(ToolIdentity::RepoMap) => {
+                let found = repo_map_places(&field("map").unwrap_or_default());
+                note_shown(&ctx.session_state, |shown| {
+                    for (file, line) in &found {
+                        shown.add(&key_at(file, &workspace), *line, *line);
+                    }
+                });
+            }
+            _ if shell => {
+                let Some(command) = command else {
+                    return;
+                };
+                let Some((output, clamped)) = parse_bash_output(result) else {
+                    return;
+                };
+                let stdout = stdout_of(&output);
+                let cwd = shell_cwd_now(ctx).unwrap_or_else(|| workspace.clone());
+                note_written_by_shell(ctx, command, &cwd);
+                note_places(ctx, &output, &cwd);
+                if let Some(file) = numbered_search_file(command).filter(|_| !clamped) {
+                    let key = key_at(&file, &cwd);
+                    let lines = numbered_lines(stdout);
+                    if !lines.is_empty() && Path::new(&key).is_file() {
+                        note_shown(&ctx.session_state, |shown| {
+                            for line in lines {
+                                shown.add(&key, line, line);
+                            }
+                        });
+                    }
+                }
+                // A file that is not there printed nothing: `sed -n '1,60p'
+                // src/fake.rs` failed, and `fake.rs` stays missing.
+                let printed = printed_file(command)
+                    .filter(|_| !clamped)
+                    .map(|(file, lines)| (key_at(&file, &cwd), lines))
+                    .filter(|(key, _)| Path::new(key).is_file());
+                if let Some((key, lines)) = printed {
+                    note_shown(&ctx.session_state, |shown| match lines {
+                        Some((from, to)) => shown.add(&key, from, to),
+                        None => shown.add_whole(&key),
+                    });
+                }
+                if !clamped {
+                    let cut = cut_search_names(command, stdout);
+                    if !cut.is_empty() {
+                        self.lock().cut_searches.extend(cut);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The part of a `bash` result's output its command printed to stdout: up
+/// to the `[stderr]` line.
+fn stdout_of(output: &str) -> &str {
+    output
+        .split_once("\n[stderr]\n")
+        .map_or(output, |(stdout, _)| stdout)
+}
+
+/// Note the files the shell line `command` writes (its redirects and `tee`s)
+/// or edits in place (the operands of a `sed -i`) as written. A `patch` or
+/// `git apply` names its files inside the patch: every file is then taken as
+/// written.
+fn note_written_by_shell(ctx: &CapabilityContext, command: &str, cwd: &Path) {
+    let line = ShellLine::parse(command);
+    let mut files: Vec<String> = line.output_files().to_vec();
+    let mut all = false;
+    if edits_in_place(command) == Some(true) {
+        for words in &line.commands {
+            match program_of(words) {
+                Some(("sed", args)) => {
+                    files.extend(args.iter().filter(|arg| !arg.starts_with('-')).cloned());
+                }
+                Some(("cd" | "true" | ":", _)) | None => {}
+                Some(_) => all = true,
+            }
+        }
+    }
+    if files.is_empty() && !all {
+        return;
+    }
+    note_shown(&ctx.session_state, |shown| {
+        if all {
+            shown.mark_all_written();
+        }
+        for file in &files {
+            shown.mark_written(&key_at(file, cwd));
+        }
+    });
+}
+
+/// Note the `path:N` places `text` printed as shown, the paths relative to
+/// `base`.
+fn note_places(ctx: &CapabilityContext, text: &str, base: &Path) {
+    let found = places(text);
+    if found.is_empty() {
+        return;
+    }
+    note_shown(&ctx.session_state, |shown| {
+        for (path, line) in &found {
+            shown.add(&key_at(path, base), *line, *line);
+        }
+    });
+}
+
+/// The verdict on an answer with `problems`: accepted with none, sent back
+/// with the one, or with all of them numbered in one message. Session
+/// 1ead766d was sent back once for each problem, each time with the whole
+/// context again; one message lets the model fix them in one revision.
+fn one_bounce(problems: Vec<String>) -> OutputVerdict {
+    match problems.len() {
+        0 => OutputVerdict::Accept,
+        1 => OutputVerdict::Retry(problems.into_iter().next().unwrap_or_default()),
+        count => {
+            let listed: Vec<String> = problems
+                .iter()
+                .enumerate()
+                .map(|(at, problem)| format!("{}. {problem}", at + 1))
+                .collect();
+            OutputVerdict::Retry(format!(
+                "Your answer has {count} problems. Fix all of them in one revision:\n\n{}",
+                listed.join("\n\n")
+            ))
+        }
+    }
+}
+
+/// R6: an answer that `claims` it works, held to the checks of the turn. One
+/// problem at most: R6c, else R6a, else R6b, the first that applies.
+/// `failure` is the outstanding failed check and whether the code changed
+/// after it; `unchecked`, whether the code changed and nothing ran since.
+fn r6_feedback(
+    claims: bool,
+    discloses: bool,
+    unchecked: bool,
+    failure: Option<&(Observation, bool)>,
+) -> Option<String> {
+    if !claims {
+        return None;
+    }
+    // R6c — a check failed, no check of its kind has passed since, and
+    // the code changed after it. No other command can pass a failed
+    // check (`echo ok`, `python3 main.py`, a passing `cargo build` for
+    // a failed `cargo test`): only that kind of check, run again. R6a
+    // would take such a command for a run, and R6b stands down because
+    // the code changed, so this comes first. An answer that says it
+    // did not verify makes no claim to check.
+    if let Some((v, true)) = failure {
+        if !discloses {
+            let cmd = shown_command(v.target.as_deref().unwrap_or("the build/test"));
+            return Some(format!(
+                "You said it works, but `{cmd}` failed and has not been run since your \
+                 last change. Run it again and say what the result was, or say in your \
+                 answer that you did not verify it."
+            ));
+        }
+    }
+    // R6a — the code was changed this turn and nothing ran after the
+    // last change (a command that ran before it checked the code as it
+    // was), yet the answer says it works. Any command that completed
+    // and gathered nothing is a run, whatever it is (`python3
+    // benchmark.py`, not only a known test runner). Gated on an actual
+    // change, not any tool work, so read-only / docs / config turns
+    // aren't pestered for a run. An answer that says it did not verify
+    // makes the claim R6a is asking for.
+    if unchecked && !discloses {
+        return Some(
+            "You said it works, but nothing was run after your last change. Run it \
+             (the test, the build or the program) and say what the result was, or say \
+             in your answer that you did not verify it."
+                .to_string(),
+        );
+    }
+    // R6b — a check failed, no check of its kind has passed since, and
+    // the code has not changed since: a failure of code that was
+    // changed after it says nothing about the code now (R6c and R6a
+    // are the gates that apply then).
+    if let Some((v, false)) = failure {
+        let diag = v
+            .diagnostic
+            .as_deref()
+            .unwrap_or("(no diagnostic captured)");
+        let cmd = shown_command(v.target.as_deref().unwrap_or("the build/test"));
+        let code = v
+            .exit
+            .map_or_else(|| "non-zero".to_string(), |c| c.to_string());
+        return Some(format!(
+            "You said it works, but `{cmd}` failed with exit {code} and no check of its \
+             kind has passed since. Fix the code, run it again and say what the result \
+             was. Do not change the test to make it pass.\n\nDiagnostic:\n{diag}"
+        ));
+    }
+    None
+}
+
+/// R10 over the lowercase answer `lower`: for each pattern of `searches`
+/// (`(pattern, hits, from_shell)`), the first sentence whose count the
+/// searches for it contradict, or whose zero rests on a cut output.
+fn r10_feedback(lower: &str, searches: &[(String, SearchHits, bool)]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut patterns: Vec<&String> = searches.iter().map(|(p, _, _)| p).collect();
+    patterns.sort();
+    patterns.dedup();
+    for pattern in patterns {
+        let found: Vec<SearchHits> = searches
+            .iter()
+            .filter(|(p, _, _)| p == pattern)
+            .map(|(_, h, _)| *h)
+            .collect();
+        // A pattern only a shell line searched for is a string typed into
+        // a command (`grep -rn test src`), often a common word: a
+        // sentence is held to it only when it names the pattern.
+        let shell_only = searches
+            .iter()
+            .filter(|(p, _, _)| p == pattern)
+            .all(|(_, _, shell)| *shell);
+        let supports = |n: usize| {
+            found
+                .iter()
+                .any(|h| n == h.count || (!h.complete && n > h.count))
+        };
+        let real = found
+            .iter()
+            .map(|h| {
+                if h.complete {
+                    h.count.to_string()
+                } else {
+                    format!("at least {}", h.count)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" / ");
+        for sentence in lower.split(['.', '\n', ';']) {
+            if !sentence.contains(pattern.as_str()) {
+                continue;
+            }
+            if shell_only && !names_pattern(sentence, pattern) {
+                continue;
+            }
+            let zero_contradicted = claims_zero(sentence) && found.iter().any(|h| h.count > 0);
+            // A zero from a line that cut its output says nothing of the
+            // matches it cut, unless the sentence says it was cut.
+            let zero_unproven = claims_zero(sentence)
+                && found.iter().all(|h| h.cut_output)
+                && !discloses_cut(sentence);
+            let wrong_count = claimed_counts(sentence, pattern)
+                .into_iter()
+                .find(|n| !supports(*n));
+            if zero_unproven && !zero_contradicted && wrong_count.is_none() {
+                problems.push(format!(
+                    "Your answer claims zero/none for `{pattern}`, but the command that \
+                     searched for it this turn printed only part of its matches (`| head`, \
+                     or a cut output), so what it shows says nothing of the rest. Search \
+                     again without the cut, or say the result was only the first matches."
+                ));
+                break;
+            }
+            if zero_contradicted || wrong_count.is_some() {
+                let claim = wrong_count.map_or_else(|| "zero/none".to_string(), |n| n.to_string());
+                problems.push(format!(
+                    "Your answer claims {claim} for `{pattern}`, but a search for that \
+                     pattern this turn found {real} hit(s). Don't report a count that \
+                     contradicts your own tool result from this turn — report the real count."
+                ));
+                break;
+            }
+        }
+    }
+    problems
 }
 
 /// Whether `sentence` (lowercase) says what it counted was only part of the
 /// matches: it names the cut, a limit or a floor.
-fn discloses_cut(sentence: &str) -> bool {
+pub(super) fn discloses_cut(sentence: &str) -> bool {
     [
         "head", "first", "shown", "visible", "truncat", "limit", "capped", "at least", "not all",
         "partial", "cut",
@@ -674,6 +1041,24 @@ fn only_writes_files(command: &str) -> bool {
         })
 }
 
+/// Whether the shell line `command`, which only writes files, writes the
+/// model's own text: an `echo` or a `printf` (into a `tee` too), or a `cat`
+/// or `tee` of a heredoc (`cat > f << 'EOF'`). A `cat a.log b.log > out.txt` copies files
+/// the model did not write.
+fn writes_own_text(command: &str) -> bool {
+    let line = ShellLine::parse(command);
+    let heredoc = command.contains("<<");
+    let echoes = line
+        .commands
+        .iter()
+        .any(|words| matches!(program_of(words), Some(("echo" | "printf", _))));
+    line.commands.iter().all(|words| match program_of(words) {
+        Some(("cat", args)) => heredoc && args.iter().all(|arg| arg.starts_with('-')),
+        Some(("tee", _)) => heredoc || echoes,
+        Some(_) | None => true,
+    })
+}
+
 /// What a line without an inspection program is, by its programs alone:
 /// `Some(true)` when it edits files in place and does nothing else (every
 /// command is `sed` with an in-place flag (`-i`, `-i.bak`, `--in-place`, a
@@ -719,8 +1104,9 @@ fn edits_in_place(command: &str) -> Option<bool> {
     Some(edits)
 }
 
-/// The files read this turn and unchanged since, for the end of the request;
-/// `None` with nothing to list.
+/// The files read this turn and unchanged since, for the end of the request,
+/// each with the lines read when that was not all of it
+/// ([`ReadCandidate::listed`]); `None` with nothing to list.
 pub(super) fn render_reads(reads: &[String]) -> Option<String> {
     if reads.is_empty() {
         return None;

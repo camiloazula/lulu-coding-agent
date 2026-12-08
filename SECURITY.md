@@ -18,17 +18,30 @@ web pages, calls MCP servers and sends what it gathers to
 the model endpoint you configure. A report is in scope when a file in the
 workspace, a web page, an MCP server, a skill, or the model's own output
 can make the program do something the user did not ask for: run a command
-the permission gate did not show in the mode the user chose, read or write
+the permission gate did not show in the mode the user chose, let a command
+write or connect where the sandbox the user has on does not let it, read or write
 a file with a tool such as `read`, `write` or `edit` that the gate did not
 let through in that mode, reach an address the fetch gate blocks, leak a key or a token, write
 escape sequences to the terminal, or hang or exhaust the machine on
 crafted input. The README section "What to know before pointing it at a
 workspace" lists what is by design.
 
-A shell command is not confined to the workspace. It runs as you, starts
-in the workspace, and can reach any file you can by its absolute path;
-nothing isolates it. The permission gate is what stands between the model
-and that shell: in the default mode a command runs without a question only
+A shell command runs as you and starts in the workspace. On macOS
+(Seatbelt) and Linux (Landlock, through the `nono` crate) it runs in an OS
+sandbox: it may read the whole disk, but write only the workspace, the temp
+folders, the build caches and the folders you add, never a `.lulu` folder,
+the Lulu home or a source's `.git/config` and hooks; the network, the
+credential files and signals to other processes are settings of their own.
+A sandbox that cannot be applied runs no command. The sandbox is a setting
+(`sandbox`, on by default, which a project's config cannot change) and you
+can turn it off; Windows has none (#712), and there a command can reach any
+file you can. Your own `!cmd` and the MCP servers your config names run
+outside it. What it does not stop is listed in
+[docs/design/sandbox.md](docs/design/sandbox.md#limits).
+
+Reading is not confined to the workspace, sandbox or not, and writing is
+not where the sandbox is off. The permission gate is what stands between
+the model and the shell: in the default mode a command runs without a question only
 when the shell guard reads it in full, finds nothing risky in it, and finds
 that it only reads and everything it reads is inside the workspace or in a
 temporary file (`ls`, `git status`, `rg TODO src`, `cat src/main.rs`); any other
@@ -38,8 +51,8 @@ the guard cannot read in full). Auto mode runs a command or a file write the
 guards find safe and asks about a risky one, and uses a classifier only for a
 tool no guard reads, falling back to asking you; bypass runs it.
 
-The file tools reach as far as the shell does, and the same gate decides
-where. They place a path as the gate judges it (relative to the workspace,
+The file tools run in lulu's own process, outside the sandbox, and reach as
+far as an unsandboxed shell would; the same gate decides where. They place a path as the gate judges it (relative to the workspace,
 `~` the home folder) and refuse only a symlink as its last part. In the
 default mode a write or an edit is always shown, and a `read` or a search is
 shown when it lands beyond the workspace on the disk (`read /etc/hosts`),

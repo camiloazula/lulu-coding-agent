@@ -10,8 +10,6 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::tools::bash_guard::split_pipes;
-
 /// A stage of a pipeline that exited non-zero while a later one hid it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PipeFailure {
@@ -19,6 +17,10 @@ pub(crate) struct PipeFailure {
     pub(crate) stages: Vec<i32>,
     /// The 1-based numbers of the stages that failed before the last.
     pub(crate) failed: Vec<usize>,
+    /// Of those, the stages that are a search (`grep`, `rg`) and exited 2 or
+    /// more: the search itself failed (a pattern it could not read, a file
+    /// that is not there), which is no answer of zero matches.
+    pub(crate) failed_searches: Vec<usize>,
 }
 
 /// The exit code a stage gets when the next one stopped reading and the
@@ -26,21 +28,165 @@ pub(crate) struct PipeFailure {
 /// failure.
 const SIGPIPE_EXIT: i32 = 141;
 
+/// The programs whose exit of 1 means "no line matched", not a failure.
+const SEARCH_PROGRAMS: [&str; 5] = ["grep", "egrep", "fgrep", "rg", "ag"];
+
 /// The stages before the last that failed, from the shell's list of each
-/// stage's exit code (`PIPESTATUS`). `None` for a command that is no
-/// pipeline, or whose earlier stages all succeeded or ended on `SIGPIPE`.
-pub(crate) fn pipe_failure(stages: &[i32]) -> Option<PipeFailure> {
+/// stage's exit code (`PIPESTATUS`). `searches` says which stages are a
+/// search (see [`search_stages`]): a search that exited 1 found nothing,
+/// which is no failure. `None` for a command that is no pipeline, or whose
+/// earlier stages all succeeded, ended on `SIGPIPE` or were searches that
+/// matched nothing.
+pub(crate) fn pipe_failure(stages: &[i32], searches: &[bool]) -> Option<PipeFailure> {
     let (_, earlier) = stages.split_last()?;
+    let search = |at: usize| searches.get(at).copied().unwrap_or(false);
     let failed: Vec<usize> = earlier
         .iter()
         .enumerate()
-        .filter(|(_, code)| **code != 0 && **code != SIGPIPE_EXIT)
+        .filter(|&(at, code)| *code != 0 && *code != SIGPIPE_EXIT && !(search(at) && *code == 1))
         .map(|(at, _)| at + 1)
+        .collect();
+    let failed_searches = failed
+        .iter()
+        .copied()
+        .filter(|stage| search(stage - 1))
         .collect();
     (!failed.is_empty()).then(|| PipeFailure {
         stages: stages.to_vec(),
         failed,
+        failed_searches,
     })
+}
+
+/// Which of the `count` stages of the last pipeline of `command` are a search
+/// ([`SEARCH_PROGRAMS`]): what `PIPESTATUS` reports on. All `false` when the
+/// line's last pipeline is not known or has another number of stages.
+pub(crate) fn search_stages(command: &str, count: usize) -> Vec<bool> {
+    let line = capabilities_core::ShellLine::parse(command);
+    let last = line
+        .pipelines()
+        .and_then(|pipelines| pipelines.last().map(|pipeline| pipeline.to_vec()));
+    match last {
+        Some(pipeline) if pipeline.len() == count => pipeline
+            .iter()
+            .map(|words| program_of(words).is_some_and(|(program, _)| is_search(program)))
+            .collect(),
+        _ => vec![false; count],
+    }
+}
+
+/// Whether `program` (a base name) is a search ([`SEARCH_PROGRAMS`]).
+fn is_search(program: &str) -> bool {
+    SEARCH_PROGRAMS.contains(&program)
+}
+
+/// The program of a command's `words`, by its base name, and the words after
+/// it: `LANG=C grep`, `sudo -u x grep`, `env -i grep` are `grep`. The
+/// assignments, and `sudo` or `env` with their flags (and the value of a
+/// flag that takes one), are passed over.
+fn program_of(words: &[String]) -> Option<(&str, &[String])> {
+    let mut at = 0;
+    while at < words.len() {
+        let word = words[at].as_str();
+        at += 1;
+        if word.contains('=') && !word.starts_with('-') {
+            continue;
+        }
+        let takes_value: &[&str] = match word {
+            "sudo" => &[
+                "-u", "-g", "-p", "-U", "-C", "-D", "-R", "-T", "-r", "-t", "-h",
+            ],
+            "env" => &["-u", "-C", "-P", "-S"],
+            _ => {
+                let program = word.rsplit('/').next().unwrap_or(word);
+                return Some((program, &words[at..]));
+            }
+        };
+        while let Some(flag) = words.get(at).map(String::as_str) {
+            if flag == "--" {
+                at += 1;
+                break;
+            }
+            if !flag.starts_with('-') {
+                break;
+            }
+            at += 1;
+            if takes_value.contains(&flag) {
+                at += 1;
+            }
+        }
+    }
+    None
+}
+
+/// Whether the search at stage `stage` (from 1) of the last pipeline of
+/// `command`, which failed (exit 2), printed matches before it did (`grep -rn
+/// x src tests` with no `tests`, `grep -s` on a missing file, `rg` that could
+/// not read one file). Told only when every stage after it passes lines on
+/// whole (`head`, `tail`, `cat`, `sort`, a filter search with no `-c`, `-n`,
+/// `-o`, `-l`): a `| wc -l` prints `0` for no match. The lines are those after
+/// the last banner an `echo` or `printf` of the line printed (`echo "=====
+/// CONFIG ====="`), or all of them with none, less a search's own error lines
+/// (`grep: nothere: No such file or directory`, through a `2>&1`).
+pub(crate) fn search_printed(command: &str, stage: usize, stdout: &str) -> bool {
+    let line = capabilities_core::ShellLine::parse(command);
+    let Some(pipeline) = line
+        .pipelines()
+        .and_then(|pipelines| pipelines.last().map(|pipeline| pipeline.to_vec()))
+    else {
+        return false;
+    };
+    let passes_lines = |words: &Vec<String>| {
+        program_of(words).is_some_and(|(program, args)| match program {
+            "head" | "tail" | "cat" | "sort" => true,
+            program if is_search(program) => args.iter().all(|arg| match arg.strip_prefix("--") {
+                Some(long) => ![
+                    "count",
+                    "line-number",
+                    "only-matching",
+                    "files-with",
+                    "files-without",
+                ]
+                .iter()
+                .any(|name| long.starts_with(name)),
+                None => !(arg.starts_with('-') && arg.contains(['c', 'n', 'o', 'l', 'L'])),
+            }),
+            _ => false,
+        })
+    };
+    if pipeline
+        .get(stage..)
+        .is_none_or(|after| !after.iter().all(passes_lines))
+    {
+        return false;
+    }
+    let banners: Vec<String> = line
+        .programs()
+        .into_iter()
+        .filter(|(program, _)| matches!(*program, "echo" | "printf"))
+        .map(|(_, args)| {
+            args.iter()
+                .filter(|arg| !arg.starts_with('-'))
+                .copied()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .trim()
+                .to_string()
+        })
+        .filter(|banner| !banner.is_empty())
+        .collect();
+    let lines: Vec<&str> = stdout.lines().map(str::trim).collect();
+    let after = lines
+        .iter()
+        .rposition(|line| banners.iter().any(|banner| banner == line))
+        .map_or(0, |at| at + 1);
+    let search_error = |line: &str| {
+        line.split_once(": ")
+            .is_some_and(|(program, _)| is_search(program.rsplit('/').next().unwrap_or(program)))
+    };
+    lines[after..]
+        .iter()
+        .any(|line| !line.is_empty() && !search_error(line))
 }
 
 impl PipeFailure {
@@ -69,6 +215,31 @@ impl PipeFailure {
             self.short().trim_start_matches("pipe: "),
         )
     }
+
+    /// The note of a pipeline whose search failed after it printed matches:
+    /// what it printed is real, and may not be all there is.
+    pub(crate) fn partial_search_note(&self) -> Option<String> {
+        let first = *self.failed_searches.first()?;
+        let code = self.stages[first - 1];
+        Some(format!(
+            "stage {first} of the pipeline is a search that exited {code} after printing \
+             matches: it could not read a path or a pattern (stderr says which). The matches \
+             shown are real, but there may be more where it failed."
+        ))
+    }
+
+    /// The error of a pipeline whose search failed, or `None` when no search
+    /// stage did: what the call is, since its output is no list of matches.
+    pub(crate) fn search_error(&self) -> Option<String> {
+        let first = *self.failed_searches.first()?;
+        let code = self.stages[first - 1];
+        Some(format!(
+            "search failed (exit {code}), not zero matches: stage {first} of the pipeline could \
+             not run its search (a pattern it could not read, or a path that is not there; \
+             stderr says which), so the output says nothing of what it would find. Fix that \
+             stage and run it again."
+        ))
+    }
 }
 
 /// What stderr says of a failure the exit code of `0` hid, or `None`: the
@@ -87,53 +258,46 @@ pub(crate) fn failed_with_exit_zero(stderr: &str) -> Option<String> {
     ))
 }
 
-/// The number the last stage of `command` limits its output to, when that
-/// stage is `head -n N`, `head -nN`, `head -N` or `head --lines=N`.
-fn head_limit(command: &str) -> Option<usize> {
-    let command = command.replace("2>&1", " ");
-    let stages = split_pipes(&command);
-    if stages.len() < 2 {
-        return None;
-    }
-    let last = stages.last()?.trim();
-    // A list after the pipe (`| head -5; echo done`) makes `head` not the last
-    // thing that wrote.
-    if last.contains([';', '&', '\n', '|']) {
-        return None;
-    }
-    let words: Vec<&str> = last.split_whitespace().collect();
-    if words.first().map(|word| word.rsplit('/').next()) != Some(Some("head")) {
-        return None;
-    }
-    let mut limit = None;
-    let mut rest = words[1..].iter();
-    while let Some(word) = rest.next() {
-        if *word == "-n" {
-            limit = rest.next().and_then(|n| n.parse().ok());
-        } else if let Some(n) = word.strip_prefix("-n") {
-            limit = n.parse().ok();
-        } else if let Some(n) = word.strip_prefix("--lines=") {
-            limit = n.parse().ok();
-        } else if let Some(n) = word.strip_prefix('-') {
-            if n.chars().all(|c| c.is_ascii_digit()) && !n.is_empty() {
-                limit = n.parse().ok();
-            }
-        }
-    }
-    limit.filter(|limit| *limit > 0)
+/// The notes for the pipelines of `command` whose output stopped at their own
+/// `head -N` ([`capabilities_core::head_cuts`]): the command ended them, not
+/// the data. A line of one pipeline gets the plain note; in a line of several,
+/// each note names the part it is about, by the banner the line printed before
+/// it or by its first command.
+pub(crate) fn head_cap_notes(command: &str, stdout: &str) -> Vec<String> {
+    capabilities_core::head_cuts(command, stdout)
+        .into_iter()
+        .map(|cut| {
+            let limit = cut.limit;
+            let what = if cut.alone {
+                "output".to_string()
+            } else if let Some(banner) = cut.after.filter(|banner| !banner.trim().is_empty()) {
+                format!("the output after `{}`", shown_words(&banner))
+            } else {
+                let first = cut.commands.first().map(|words| words.join(" "));
+                format!(
+                    "the output of `{}`",
+                    shown_words(&first.unwrap_or_default())
+                )
+            };
+            format!(
+                "{what} stopped at `head -{limit}`; counts from it are floors, not totals; use \
+                 `text_search` for complete results."
+            )
+        })
+        .collect()
 }
 
-/// The note for a line whose last stage is `head -N` and whose output has
-/// exactly `N` lines: the command ended it, not the data.
-pub(crate) fn head_cap_note(command: &str, stdout: &str) -> Option<String> {
-    let limit = head_limit(command)?;
-    let lines = stdout.trim_end_matches('\n').lines().count();
-    (lines == limit).then(|| {
-        format!(
-            "output stopped at `head -{limit}`; counts from it are floors, not totals; use \
-             `text_search` for complete results."
-        )
-    })
+/// How many characters of a banner or a command a note repeats.
+const NOTE_WORDS_CHARS: usize = 60;
+
+/// `text` as a note repeats it: whole up to [`NOTE_WORDS_CHARS`], else its
+/// start and `…`.
+fn shown_words(text: &str) -> String {
+    if text.chars().count() <= NOTE_WORDS_CHARS {
+        return text.to_string();
+    }
+    let start: String = text.chars().take(NOTE_WORDS_CHARS).collect();
+    format!("{start}…")
 }
 
 /// Whether the words of `command` are a search that goes through folders:
@@ -226,15 +390,20 @@ mod tests {
 
     #[test]
     fn a_failing_early_stage_is_found_and_sigpipe_is_not() {
-        assert_eq!(pipe_failure(&[0, 0, 0]), None);
-        assert_eq!(pipe_failure(&[7]), None, "no pipeline, no hidden stage");
-        assert_eq!(pipe_failure(&[]), None);
+        assert_eq!(pipe_failure(&[0, 0, 0], &[]), None);
+        assert_eq!(
+            pipe_failure(&[7], &[]),
+            None,
+            "no pipeline, no hidden stage"
+        );
+        assert_eq!(pipe_failure(&[], &[]), None);
         // `grep … | head`: grep ends on SIGPIPE when head has enough.
-        assert_eq!(pipe_failure(&[141, 0]), None);
-        let failure = pipe_failure(&[2, 0, 0]).expect("stage 1 failed");
+        assert_eq!(pipe_failure(&[141, 0], &[true, false]), None);
+        let failure = pipe_failure(&[2, 0, 0], &[]).expect("stage 1 failed");
         assert_eq!(failure.failed, [1]);
         assert_eq!(failure.short(), "pipe: stage 1 exited 2");
-        let two = pipe_failure(&[1, 141, 3, 0]).expect("stages 1 and 3 failed");
+        assert_eq!(failure.search_error(), None, "not a search");
+        let two = pipe_failure(&[1, 141, 3, 0], &[]).expect("stages 1 and 3 failed");
         assert_eq!(two.failed, [1, 3]);
         assert_eq!(two.short(), "pipe: stage 1 exited 1, stage 3 exited 3");
         let note = failure.note();
@@ -242,6 +411,40 @@ mod tests {
             note.contains("last stage's") && note.contains("2 0 0"),
             "{note}"
         );
+    }
+
+    /// Turn 2 of session 1ead766d: `grep -E "…eval(" | grep -v … | grep -v …
+    /// | grep -v … | head -30` printed only its banner. The first grep could
+    /// not read its pattern (exit 2), and the three `grep -v` after it
+    /// matched nothing in no input (exit 1), and the result said `exit=0
+    /// (pipe: stage 1 exited 2, stage 2 exited 1, …)`: an `ok` that read as
+    /// no matches. A search that exits 2 fails the call; one that exits 1
+    /// found nothing, which is no failure to name.
+    #[test]
+    fn a_search_that_failed_is_an_error_and_one_that_matched_nothing_is_not() {
+        let command = "cd /Users/camilo/Development/lulu-coding-agent\n\
+             echo \"===== EVAL / RUNTIME / DYNAMIC =====\"\n\
+             grep -rn --include=*.rs -E \"eval|eval\\(|eval_command|eval(\" . | grep -v '/target/' | grep -v '/tests/' | grep -v '\\.rs:.*//' | head -30";
+        let searches = search_stages(command, 5);
+        assert_eq!(searches, [true, true, true, true, false]);
+        let failure = pipe_failure(&[2, 1, 1, 1, 0], &searches).expect("a failed search");
+        assert_eq!(failure.failed, [1]);
+        assert_eq!(failure.short(), "pipe: stage 1 exited 2");
+        let error = failure.search_error().expect("a search error");
+        assert!(
+            error.starts_with("search failed (exit 2), not zero matches"),
+            "{error}"
+        );
+        // Matching nothing is the answer of a search, not a failure.
+        assert_eq!(
+            pipe_failure(&[1, 1, 0], &search_stages("grep a . | grep -v b | head", 3)),
+            None
+        );
+        // Not a search: the exit of 1 is a failure, and not a search's.
+        let other = pipe_failure(&[1, 0], &search_stages("false | cat", 2)).expect("failed");
+        assert_eq!(other.search_error(), None);
+        // A line whose last pipeline is not the one the codes are of.
+        assert_eq!(search_stages("grep a . | head", 3), [false, false, false]);
     }
 
     #[test]
@@ -259,34 +462,61 @@ mod tests {
     }
 
     #[test]
-    fn head_limits_in_every_spelling() {
-        for (command, limit) in [
-            ("grep -rn x . | head -30", Some(30)),
-            ("grep -rn x . | head -n 30", Some(30)),
-            ("grep -rn x . | head -n30", Some(30)),
-            ("grep -rn x . | head --lines=30", Some(30)),
-            ("grep -rn x . 2>&1 | head -5", Some(5)),
-            ("a | b | head -n 2", Some(2)),
-            ("grep -rn x .", None),
-            ("head -5 file.txt", None),
-            ("grep x . | head -5; echo done", None),
-            ("grep x . | head -n 0", None),
-            ("grep x . | tail -5", None),
-        ] {
-            assert_eq!(head_limit(command), limit, "{command}");
-        }
-    }
-
-    #[test]
     fn the_head_note_is_said_only_at_exactly_the_limit() {
         let thirty = "hit\n".repeat(30);
-        let note = head_cap_note("grep -rn x . | head -30", &thirty).expect("a note");
-        assert!(note.contains("stopped at `head -30`"), "{note}");
+        let notes = head_cap_notes("grep -rn x . | head -30", &thirty);
+        let [note] = notes.as_slice() else {
+            panic!("one note: {notes:?}");
+        };
+        assert!(note.starts_with("output stopped at `head -30`"), "{note}");
         assert!(note.contains("floors, not totals"), "{note}");
         assert!(note.contains("`text_search`"), "{note}");
         // The cap was not reached: the output is whole.
-        assert_eq!(head_cap_note("grep -rn x . | head -30", "hit\n"), None);
-        assert_eq!(head_cap_note("grep -rn x .", &thirty), None);
+        assert!(head_cap_notes("grep -rn x . | head -30", "hit\n").is_empty());
+        assert!(head_cap_notes("grep -rn x .", &thirty).is_empty());
+    }
+
+    /// Turn 2 of session 1ead766d ran five scans like this one, each behind
+    /// an `echo` banner, cut at 60 of 319, 60 of 1603, 40 of 1591, 40 of 853
+    /// and 40 of 2984 lines, and none got the note: the banner made the
+    /// output one line longer than the limit. In a line of two searches each
+    /// cut search is named by its banner.
+    #[test]
+    fn a_search_behind_a_banner_or_beside_another_gets_its_own_note() {
+        let banner = "===== FILESYSTEM / PATH =====";
+        let command = format!(
+            "cd /Users/camilo/Development/lulu-coding-agent\necho \"{banner}\"\ngrep -rn \
+             --include=*.rs -E \"fs::read|fs::write|fs::remove\" . | grep -v '/target/' | \
+             grep -v '/tests/' | grep -v '\\.rs:.*//' | head -60"
+        );
+        let stdout = format!("{banner}\n{}", "./a.rs:1: fs::read\n".repeat(60));
+        let notes = head_cap_notes(&command, &stdout);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(
+            notes[0].starts_with(&format!(
+                "the output after `{banner}` stopped at `head -60`"
+            )),
+            "{notes:?}"
+        );
+        let two = "echo '== env =='; grep -rn env . | head -40; echo '== net =='; \
+                   grep -rn net . | head -40";
+        let stdout = format!(
+            "== env ==\n{}== net ==\n{}",
+            "x\n".repeat(40),
+            "y\n".repeat(40)
+        );
+        let notes = head_cap_notes(two, &stdout);
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        assert!(notes[1].contains("after `== net ==`"), "{notes:?}");
+        // A search before any banner is named by its command.
+        let notes = head_cap_notes(
+            "grep -rn env . | head -2; echo '== net =='",
+            "x\nx\n== net ==\n",
+        );
+        assert!(
+            notes[0].starts_with("the output of `grep -rn env .`"),
+            "{notes:?}"
+        );
     }
 
     #[test]

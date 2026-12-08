@@ -49,6 +49,7 @@ fn bash_obs(cmd: &str, exit: i32, diag: &str) -> Observation {
     }
 }
 
+mod claims_pass;
 mod edits_and_install;
 mod finish_gates;
 mod private_registries;

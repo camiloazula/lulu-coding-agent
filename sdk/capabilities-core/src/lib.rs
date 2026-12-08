@@ -38,6 +38,7 @@ mod secret_from_store;
 mod session_rule;
 mod session_state;
 mod shell;
+mod shell_cut;
 mod shell_line;
 pub mod shell_read;
 pub mod skill_md;
@@ -107,6 +108,7 @@ pub use secret_from_store::{SecretDeclaration, SecretFromStore, ServerSecrets, M
 pub use session_rule::{SessionRule, OUTSIDE_WRITE_REASON, READ_OUTSIDE_RULE, WRITE_OUTSIDE_RULE};
 pub use session_state::SessionState;
 pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell, ShellFlavor};
+pub use shell_cut::{head_cuts, HeadCut};
 pub use shell_line::{
     shell_line_redirects_to_file, shell_line_words, shell_line_writes_file, sole_plain_command,
     ShellLine, ShellScope,

@@ -1183,6 +1183,25 @@ async fn r10_holds_a_count_to_what_a_shell_search_printed() {
     assert!(is_retry(&verdict(&cap, "I found 5 todo comments.").await));
 }
 
+/// `grep -rn TODO src nothere 2>/dev/null | wc -l` printed `0` and its search
+/// failed (exit 2): the count is of a search that did not run through, so it
+/// proves nothing.
+#[tokio::test]
+async fn r10_takes_no_count_from_a_search_that_failed_behind_its_pipe() {
+    let command = "grep -rn TODO src nothere 2>/dev/null | wc -l";
+    let cap = GroundingCapability::new();
+    printed(&cap, command, "0", false).await;
+    assert!(is_retry(&verdict(&cap, "I found 3 todo comments.").await));
+    let cap = GroundingCapability::new();
+    let result = json!({
+        "code": "ok",
+        "data": {"exit": 0, "output": "0", "truncated": false, "pipe_status": [2, 0]}
+    })
+    .to_string();
+    heard(&cap, "bash", json!({ "command": command }), &result).await;
+    assert!(!is_retry(&verdict(&cap, "I found 3 todo comments.").await));
+}
+
 /// Output that stopped at `| head -N` is a floor: it contradicts a smaller
 /// claim and never a larger one, and a zero for a word it does not show is not
 /// proven by it.
@@ -1400,7 +1419,7 @@ async fn r13_names_the_lines_that_were_not_read() {
     );
     assert!(msg.contains("`start_line` and `end_line`"), "{msg}");
     assert!(
-        msg.contains("say plainly in your answer which files you read only in part"),
+        msg.contains("Say plainly in your answer which files you read only in part"),
         "{msg}"
     );
 }
@@ -1417,7 +1436,10 @@ async fn r13_notes_an_answer_that_keeps_the_claim() {
     assert!(matches!(verdict(&cap, answer).await, OutputVerdict::Accept));
     let note = note_for(&cap, answer).await.expect("a note");
     assert!(
-        note.starts_with("Note from lulu: this answer speaks of files read in full."),
+        note.starts_with(
+            "Note from lulu (its record of the tool calls): Read in full: 1 file; in part: 1; \
+             searches cut by head: 0.\nRead only in part:"
+        ),
         "{note}"
     );
     assert!(
@@ -1425,7 +1447,7 @@ async fn r13_notes_an_answer_that_keeps_the_claim() {
         "{note}"
     );
     assert!(
-        !note.contains("lib.rs"),
+        !note.contains("`lib.rs`"),
         "a whole read is not listed: {note}"
     );
 }
@@ -1529,5 +1551,48 @@ async fn r13_does_not_carry_one_sessions_reads_into_another() {
     cap.before_turn(&a).await.unwrap();
     assert!(is_retry(
         &verdict_in(&cap, &a, "Yes, I read every file in full, file by file.").await
+    ));
+}
+
+/// Session 1ead766d's answer had a claim of every file read and a count its
+/// own search contradicted: it was sent back for one, then for the other.
+/// Every problem goes in one bounce, numbered, and the rules that bounce once
+/// a turn count it as theirs.
+#[tokio::test]
+async fn every_problem_goes_back_in_one_bounce() {
+    let cap = searched("text_search", "unwrap(", 3, false).await;
+    read_in(
+        &cap,
+        "policy.rs",
+        1641,
+        &[(1, 291), (382, 450), (1592, 1641)],
+    )
+    .await;
+    let answer = "I've now read all the security-relevant files in depth. There are 0 \
+                  `unwrap(` calls.";
+    let OutputVerdict::Retry(msg) = verdict(&cap, answer).await else {
+        panic!("two problems are put back");
+    };
+    assert!(
+        msg.starts_with("Your answer has 2 problems. Fix all of them in one revision:"),
+        "{msg}"
+    );
+    assert!(
+        msg.contains("\n\n1. Your answer claims 0 for `unwrap(`"),
+        "{msg}"
+    );
+    assert!(
+        msg.contains("\n\n2. Your answer says you read files in full"),
+        "{msg}"
+    );
+    // R13 counted it as its bounce: the same answer now has R10's alone.
+    let OutputVerdict::Retry(msg) = verdict(&cap, answer).await else {
+        panic!("the count is still contradicted");
+    };
+    assert!(msg.starts_with("Your answer claims 0 for"), "{msg}");
+    // One problem is sent as it is, and none is accepted.
+    assert!(matches!(
+        verdict(&cap, "There are 3 `unwrap(` calls.").await,
+        OutputVerdict::Accept
     ));
 }
