@@ -335,7 +335,11 @@ stays as the first line to the last shown, and so spans the gap when there are
 two ranges; read `excerpt_ranges` for what was seen. A line cut by the
 clamp's `…[N chars omitted` marker is not whole and is left out of its range,
 so a file of one very long line has no range (`[]`), as does a directory
-listing. The journal keeps the ranges (`HistoryEvent.coverage`), the task
+listing. A range over the budget is not clamped that way: it stops at the
+last line that fits (`lines 3-6 of 10; asked 3-10, stopped at 12000
+characters`), so what it shows has no hole. The summary of a head and tail
+names the ranges too (`FILE a.rs (showing 1-100, 1162-1211 of 1211 lines,
+50129 bytes)`). The journal keeps the ranges (`HistoryEvent.coverage`), the task
 state names them (`Cargo.toml (lines 1-100, 214-263 of 263)`), and grounding
 holds a claim of having read the whole to them (R13).
 | `use_skill` | skill body cut at load (`MAX_SKILL_BODY_BYTES`); support file over 64 KiB | `truncated` |
@@ -362,8 +366,8 @@ before `data`, and the system prompt names it once.
 | Tool | Cap | What `next` says |
 | --- | --- | --- |
 | `read` | a file too large to read whole | up to the 32 MiB ceiling, `start_line` 1 and `end_line` 250, and `grep -n` through `bash` to find a line (`text_search` skips a file over 1 MiB, so it is not named); over the ceiling a range is refused too, so `head -n 400 file \| tail -n 200` and `grep -n` through `bash` |
-| `read` | a long file's head and tail | the first range of the lines left out |
-| `read` | a range over the excerpt budget | the first half of the range; for one line, a piece of it through `bash`, `head -n N file \| tail -n 1 \| head -c to \| tail -c 3000` (`text_search` shows only the start of a line) |
+| `read` | a long file's head and tail | the first range of the lines left out, ending where its lines still fit the 12,000-character excerpt |
+| `read` | a range over the excerpt budget | the excerpt is the range's lines from its start that fit the budget, with no hole, and `next` starts at the line after them (`start_line` k+1, `end_line` where those lines fit); for one line, a piece of it through `bash`, `head -n N file \| tail -n 1 \| head -c to \| tail -c 3000` (`text_search` shows only the start of a line) |
 | `read` | a directory over 200 entries | a listing cannot be paged: `read` a subdirectory, or `text_search` in it |
 | `bash` | output clamped | only when running it twice changes nothing: the command again into a file to `read`, or through `grep`; otherwise not again |
 | `text_search` | more matches than it keeps | the same `pattern` with `path` set to one of the places the matches are in, each with its count |
