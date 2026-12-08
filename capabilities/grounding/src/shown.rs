@@ -528,7 +528,8 @@ pub(super) fn printed_file(command: &str) -> Option<(String, Option<(usize, usiz
     found
 }
 
-/// The most folders the shell of a journal is taken to be in at once.
+/// The most folders the shell of a journal is taken to be in at once; past
+/// it, where it is is not known (dropping one would hold a path to too few).
 const MAX_SHELL_FOLDERS: usize = 8;
 
 /// The folders the shell of a session may be in, as its journal is read: the
@@ -570,7 +571,7 @@ impl ShellFolders {
             self.folders.push(folder);
         }
         if self.folders.len() > MAX_SHELL_FOLDERS {
-            self.folders.remove(0);
+            self.folders.clear();
         }
     }
 
@@ -621,7 +622,9 @@ impl ShellFolders {
         // subshell, after a `||`, or on a line the tokenizer does not model.
         let unsure = failed || line.unmodelled || command.contains('(') || command.contains("||");
         self.folders = if unsure { ran.clone() } else { moved };
-        self.folders.truncate(MAX_SHELL_FOLDERS);
+        if self.folders.len() > MAX_SHELL_FOLDERS {
+            self.folders.clear();
+        }
         ran
     }
 }
@@ -922,6 +925,13 @@ mod tests {
         assert!(from_lines(&["cd $TARGET", "cat a.rs"]).may_have_shown_before("/ws/src/b.rs"));
         assert!(!from_lines(&["cd -", "git status"]).may_have_shown_before("/ws/src/b.rs"));
         assert!(from_lines(&["cd ~", "echo hi > x"]).was_written("/ws/src/b.rs"));
+        // A shell that may be in more folders than it keeps is in none known.
+        let many: Vec<String> = (0..=MAX_SHELL_FOLDERS)
+            .map(|n| format!("(cd d{n} && make)"))
+            .collect();
+        let mut lines: Vec<&str> = many.iter().map(String::as_str).collect();
+        lines.push("cat a.rs");
+        assert!(from_lines(&lines).may_have_shown_before("/ws/src/b.rs"));
     }
 
     #[test]
