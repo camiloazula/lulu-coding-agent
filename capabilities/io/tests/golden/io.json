@@ -165,6 +165,13 @@
               "minimum": 0,
               "type": "integer"
             },
+            "elsewhere": {
+              "description": "Present only for an edit of a prose file (`.md`, `.markdown`, `.txt`, `.rst`) whose block names something in backticks that other lines of the file name too: those lines, as `N: text`, at most 6. Read them before you answer: what they say may now contradict the edit.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
             "new_lines": {
               "description": "Number of lines in `new_str`, the text that took its place.",
               "minimum": 0,

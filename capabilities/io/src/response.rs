@@ -200,6 +200,14 @@ pub(crate) struct EditData {
     #[field(description = "Number of lines in `new_str`, the text that took its place.")]
     pub new_lines: usize,
     #[field(
+        description = "Present only for an edit of a prose file (`.md`, `.markdown`, `.txt`, \
+                       `.rst`) whose block names something in backticks that other lines of \
+                       the file name too: those lines, as `N: text`, at most 6. Read them \
+                       before you answer: what they say may now contradict the edit."
+    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elsewhere: Vec<String>,
+    #[field(
         description = "The file's content before the edit, for the frontend's diff. Shown to the \
                        person, never sent to the model (`display_only`)."
     )]
