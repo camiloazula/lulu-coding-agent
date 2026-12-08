@@ -11,9 +11,13 @@
 //!    other the model can have meant. A twin with a hidden part (a name that
 //!    starts with `.`) below the workspace root is not read in its place; it
 //!    is named, as the old error did (see below).
-//! 2. Failing that, at most [`MAX_NAMES`] close names in the folder the asked
-//!    path would be in ([`rank`]).
-//! 3. Failing that, what the folder holds: the asked path's folder, or the
+//! 2. The same path in another folder of the project: the asked path, below
+//!    the primary root, is looked for under each of the other roots, and a
+//!    file there is named by its absolute path ([`elsewhere`]).
+//! 3. Failing that, at most [`MAX_NAMES`] close names in the folder the asked
+//!    path would be in ([`rank`]), and then in the same folder of each of the
+//!    project's other folders.
+//! 4. Failing that, what the folder holds: the asked path's folder, or the
 //!    nearest one above it that is there, as many names as fit an error.
 //!
 //! Only the workspace is looked in and no symlink is followed. The lists of
@@ -86,9 +90,25 @@ pub(crate) fn near(workspace: &[PathBuf], asked: &Path) -> Option<Near> {
             return Some(Near::Said(said));
         }
     }
-    let names = close_names(workspace, asked)
-        .unwrap_or_default()
-        .into_iter()
+    // The same path in another folder of the project, if a file is there.
+    let others = elsewhere(workspace, asked);
+    if let Some(found) = others
+        .iter()
+        .find(|place| is_file(workspace, place) && !hidden_below_root(workspace, place))
+    {
+        if let Some(said) = fit(&[spelling.of(found)], |names| {
+            format!(
+                "No file at that path, but {names} is in another folder of this project. Read \
+                 that."
+            )
+        }) {
+            return Some(Near::Said(said));
+        }
+    }
+    let names = std::iter::once(asked)
+        .chain(others.iter().map(PathBuf::as_path))
+        .flat_map(|place| close_names(workspace, place).unwrap_or_default())
+        .take(MAX_NAMES)
         .map(|(place, directory)| {
             let name = spelling.of(&place);
             if directory {
@@ -108,6 +128,23 @@ pub(crate) fn near(workspace: &[PathBuf], asked: &Path) -> Option<Near> {
     close
         .or_else(|| listing(workspace, asked, &spelling))
         .map(Near::Said)
+}
+
+/// Where `asked`, a path below the primary root, would be in each of the
+/// project's other folders: the same path below them. Empty for a path that is
+/// not below the primary root, and for a project of one folder.
+fn elsewhere(workspace: &[PathBuf], asked: &Path) -> Vec<PathBuf> {
+    let Some(primary) = workspace.first() else {
+        return Vec::new();
+    };
+    let Some(rest) = below_root(std::slice::from_ref(primary), asked) else {
+        return Vec::new();
+    };
+    workspace
+        .iter()
+        .skip(1)
+        .map(|root| root.join(&rest))
+        .collect()
 }
 
 /// The error of a `read` whose module twin is `twin` (an absolute path) that
@@ -593,5 +630,52 @@ mod tests {
         assert!(hidden("/home/me/.cache/work/src/.runtime.rs"));
         // Under no root, it is not one to read unasked.
         assert!(hidden("/elsewhere/src/runtime.rs"));
+    }
+
+    /// A read of a path that is only in another folder of the project names
+    /// that file by its absolute path; close names are looked for in the other
+    /// folders too; a project of one folder says what it did.
+    #[test]
+    fn the_hints_cover_every_folder_of_the_project() {
+        let (primary, source) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        for (root, file) in [
+            (&primary, "src/main.rs"),
+            (&source, "src/parser.rs"),
+            (&source, "docs/overview_guide.md"),
+        ] {
+            let path = root.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "x").unwrap();
+        }
+        let project = vec![primary.path().to_path_buf(), source.path().to_path_buf()];
+
+        // The same relative path, a file only in the source.
+        let asked = primary.path().join("src/parser.rs");
+        let Some(Near::Said(said)) = near(&project, &asked) else {
+            panic!("a hint");
+        };
+        let there = source.path().join("src/parser.rs");
+        assert!(
+            said.contains(&format!("{:?}", there.display().to_string())),
+            "{said}"
+        );
+        assert!(said.contains("another folder of this project"), "{said}");
+
+        // A near miss of a name that is in the source's folder.
+        let asked = primary.path().join("docs/overview_guides.md");
+        let Some(Near::Said(said)) = near(&project, &asked) else {
+            panic!("a hint");
+        };
+        let near_name = source.path().join("docs/overview_guide.md");
+        assert!(said.contains(&near_name.display().to_string()), "{said}");
+
+        // A project of one folder is as it was: the folder's own listing.
+        let alone = vec![primary.path().to_path_buf()];
+        let asked = primary.path().join("src/parser.rs");
+        let Some(Near::Said(said)) = near(&alone, &asked) else {
+            panic!("a hint");
+        };
+        assert!(!said.contains("another folder"), "{said}");
+        assert!(said.contains("main.rs"), "{said}");
     }
 }

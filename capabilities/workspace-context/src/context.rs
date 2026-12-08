@@ -295,6 +295,13 @@ fn subfolder_line(name: &str) -> String {
     )
 }
 
+/// What the model is told about reaching the project's other folders, once
+/// there are any: its relative paths and commands start in the working
+/// directory, an absolute path reaches the others, and the two searches that
+/// look in every folder say so in their results. A project of one folder has no
+/// such line.
+pub(crate) const SOURCES_LINE: &str = "- Relative paths and commands start in the working directory; reach another source folder by its absolute path (`text_search` and `ast_search` search every folder when given no `path`)";
+
 /// How the model is told of a workspace folder after the first (a project's
 /// other source): its path, and its branch when it is in a repository.
 fn source_line(dir: &Path, branch: Option<&str>) -> String {
@@ -429,6 +436,9 @@ pub(crate) async fn render_context(
     // them by absolute path, so it is told each exists and where it stands.
     for (dir, branch) in workspace_dirs.iter().skip(1).zip(branches) {
         lines.push(source_line(dir, branch.await.ok().flatten().as_deref()));
+    }
+    if workspace_dirs.len() > 1 {
+        lines.push(SOURCES_LINE.to_string());
     }
     // The profile's own file is what a fallback names as missing.
     let wanted = project.subfolder_name;

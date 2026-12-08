@@ -343,11 +343,14 @@ mod round_trip {
         let excerpt = read_back(&tree.workspace, file_of(first)).await;
         assert!(excerpt.contains("marker_two"), "{excerpt}");
 
-        // At the root nothing changes.
+        // With no path the primary's lines are as they were, and the second
+        // root's follow them, by their absolute paths.
         let hits = text_search(&tree.workspace, None);
-        assert!(hits.contains("sdk/agent/lib.rs:1: "), "{hits}");
-        // The second root is searched only when it is named.
-        assert!(!hits.contains("other.rs"), "{hits}");
+        assert!(hits.starts_with("sdk/agent/lib.rs:1: "), "{hits}");
+        let other = hits.lines().find(|line| line.contains("other.rs")).unwrap();
+        assert!(Path::new(file_of(other)).is_absolute(), "{hits}");
+        let excerpt = read_back(&tree.workspace, file_of(other)).await;
+        assert!(excerpt.contains("marker_two"), "{excerpt}");
     }
 
     #[tokio::test]
