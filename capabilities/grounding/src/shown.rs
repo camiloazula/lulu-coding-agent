@@ -139,8 +139,9 @@ impl Shown {
         }
     }
 
-    /// The lines shown of the file at `normalized`, as `1-657, 692-760`;
-    /// `None` when all of it was.
+    /// The lines shown of the file at `normalized`, as a sentence says them:
+    /// `line 493`, `lines 1-100 and 1162-1211`, `lines 1-657, 692-760 and
+    /// 1112-1211`; `None` when all of it was.
     pub(super) fn ranges_text(&self, normalized: &str) -> Option<String> {
         let ranges = self.files.get(normalized)?.as_ref()?;
         let mut sorted = ranges.clone();
@@ -152,7 +153,7 @@ impl Shown {
                 _ => joined.push((from, to)),
             }
         }
-        let texts: Vec<String> = joined
+        let mut texts: Vec<String> = joined
             .iter()
             .map(|&(from, to)| {
                 if from == to {
@@ -162,7 +163,16 @@ impl Shown {
                 }
             })
             .collect();
-        Some(texts.join(", "))
+        let noun = match joined.as_slice() {
+            [(from, to)] if from == to => "line",
+            _ => "lines",
+        };
+        let last = texts.pop()?;
+        Some(if texts.is_empty() {
+            format!("{noun} {last}")
+        } else {
+            format!("{noun} {} and {last}", texts.join(", "))
+        })
     }
 
     /// Every file shown, by its normalized path.
@@ -394,10 +404,40 @@ mod tests {
         assert!(!shown.covers("/ws/many.rs", 700, 700));
         shown.add_whole("/ws/report.md");
         assert!(shown.covers("/ws/report.md", 1, 9999));
+        assert_eq!(shown.ranges_text("/ws/report.md"), None);
         // By the end of the path, a whole component at a time.
         assert_eq!(shown.candidates("sandbox.rs"), [sandbox]);
         assert_eq!(shown.candidates("io/src/sandbox.rs"), [sandbox]);
         assert!(shown.candidates("box.rs").is_empty());
+    }
+
+    /// Session 1ead766d was told "the tools showed you only lines 493 of
+    /// `source.rs`": one line is a line, and the last of several ranges
+    /// comes after an "and".
+    #[test]
+    fn the_lines_shown_are_said_as_a_sentence_says_them() {
+        let mut shown = Shown::default();
+        shown.add("/ws/one.rs", 493, 493);
+        assert_eq!(shown.ranges_text("/ws/one.rs").as_deref(), Some("line 493"));
+        shown.add("/ws/two.rs", 1162, 1211);
+        shown.add("/ws/two.rs", 1, 100);
+        assert_eq!(
+            shown.ranges_text("/ws/two.rs").as_deref(),
+            Some("lines 1-100 and 1162-1211")
+        );
+        shown.add("/ws/two.rs", 101, 101);
+        shown.add("/ws/two.rs", 300, 300);
+        assert_eq!(
+            shown.ranges_text("/ws/two.rs").as_deref(),
+            Some("lines 1-101, 300 and 1162-1211")
+        );
+        shown.add("/ws/three.rs", 5, 5);
+        shown.add("/ws/three.rs", 9, 9);
+        assert_eq!(
+            shown.ranges_text("/ws/three.rs").as_deref(),
+            Some("lines 5 and 9")
+        );
+        assert_eq!(shown.ranges_text("/ws/never.rs"), None);
     }
 
     #[test]

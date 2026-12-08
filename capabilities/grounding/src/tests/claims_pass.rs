@@ -191,7 +191,7 @@ async fn a_citation_of_lines_never_shown_or_of_no_file_is_bounced_once() {
                   - The key is withheld. (`withheld_key.rs:1-80`)";
     let msg = retry(cap.before_finish(&ctx, answer).await);
     assert!(
-        msg.contains("`sandbox.rs:1-1211` (the answer): the tools showed you only lines 1-657, 692-760, 1112-1211 of `capabilities/io/src/sandbox.rs`"),
+        msg.contains("`sandbox.rs:1-1211` (the answer): the tools showed you only lines 1-657, 692-760 and 1112-1211 of `capabilities/io/src/sandbox.rs`"),
         "{msg}"
     );
     assert!(msg.contains("`egress.rs:1-878`"), "{msg}");

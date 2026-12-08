@@ -286,7 +286,7 @@ fn citation_issue(
                 .map(|candidate| {
                     let file = resolver.relative(candidate);
                     match input.shown.ranges_text(candidate) {
-                        Some(ranges) => format!("lines {ranges} of `{file}`"),
+                        Some(ranges) => format!("{ranges} of `{file}`"),
                         None => format!("all of `{file}`"),
                     }
                 })
