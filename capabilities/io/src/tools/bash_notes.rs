@@ -69,29 +69,97 @@ pub(crate) fn search_stages(command: &str, count: usize) -> Vec<bool> {
     match last {
         Some(pipeline) if pipeline.len() == count => pipeline
             .iter()
-            .map(|words| {
-                // `LANG=C grep`, `sudo grep`, `env grep`: the program is the
-                // first word that is no assignment and no `sudo` or `env`.
-                words
-                    .iter()
-                    .find(|word| !word.contains('=') && !matches!(word.as_str(), "sudo" | "env"))
-                    .is_some_and(|program| {
-                        SEARCH_PROGRAMS.contains(&program.rsplit('/').next().unwrap_or(program))
-                    })
-            })
+            .map(|words| program_of(words).is_some_and(|(program, _)| is_search(program)))
             .collect(),
         _ => vec![false; count],
     }
 }
 
-/// Whether the last pipeline of `command` printed anything to `stdout`: the
-/// lines after the last banner an `echo` or `printf` of the line printed
-/// (`echo "===== CONFIG ====="`), or all of them with none. A search that
-/// failed (exit 2) after printing matches (`grep -rn x src tests` with no
-/// `tests`, `grep -s` on a missing file, `rg` that could not read one file)
-/// printed them.
-pub(crate) fn last_pipeline_printed(command: &str, stdout: &str) -> bool {
+/// Whether `program` (a base name) is a search ([`SEARCH_PROGRAMS`]).
+fn is_search(program: &str) -> bool {
+    SEARCH_PROGRAMS.contains(&program)
+}
+
+/// The program of a command's `words`, by its base name, and the words after
+/// it: `LANG=C grep`, `sudo -u x grep`, `env -i grep` are `grep`. The
+/// assignments, and `sudo` or `env` with their flags (and the value of a
+/// flag that takes one), are passed over.
+fn program_of(words: &[String]) -> Option<(&str, &[String])> {
+    let mut at = 0;
+    while at < words.len() {
+        let word = words[at].as_str();
+        at += 1;
+        if word.contains('=') && !word.starts_with('-') {
+            continue;
+        }
+        let takes_value: &[&str] = match word {
+            "sudo" => &[
+                "-u", "-g", "-p", "-U", "-C", "-D", "-R", "-T", "-r", "-t", "-h",
+            ],
+            "env" => &["-u", "-C", "-P", "-S"],
+            _ => {
+                let program = word.rsplit('/').next().unwrap_or(word);
+                return Some((program, &words[at..]));
+            }
+        };
+        while let Some(flag) = words.get(at).map(String::as_str) {
+            if flag == "--" {
+                at += 1;
+                break;
+            }
+            if !flag.starts_with('-') {
+                break;
+            }
+            at += 1;
+            if takes_value.contains(&flag) {
+                at += 1;
+            }
+        }
+    }
+    None
+}
+
+/// Whether the search at stage `stage` (from 1) of the last pipeline of
+/// `command`, which failed (exit 2), printed matches before it did (`grep -rn
+/// x src tests` with no `tests`, `grep -s` on a missing file, `rg` that could
+/// not read one file). Told only when every stage after it passes lines on
+/// whole (`head`, `tail`, `cat`, `sort`, a filter search with no `-c`, `-n`,
+/// `-o`, `-l`): a `| wc -l` prints `0` for no match. The lines are those after
+/// the last banner an `echo` or `printf` of the line printed (`echo "=====
+/// CONFIG ====="`), or all of them with none, less a search's own error lines
+/// (`grep: nothere: No such file or directory`, through a `2>&1`).
+pub(crate) fn search_printed(command: &str, stage: usize, stdout: &str) -> bool {
     let line = capabilities_core::ShellLine::parse(command);
+    let Some(pipeline) = line
+        .pipelines()
+        .and_then(|pipelines| pipelines.last().map(|pipeline| pipeline.to_vec()))
+    else {
+        return false;
+    };
+    let passes_lines = |words: &Vec<String>| {
+        program_of(words).is_some_and(|(program, args)| match program {
+            "head" | "tail" | "cat" | "sort" => true,
+            program if is_search(program) => args.iter().all(|arg| match arg.strip_prefix("--") {
+                Some(long) => ![
+                    "count",
+                    "line-number",
+                    "only-matching",
+                    "files-with",
+                    "files-without",
+                ]
+                .iter()
+                .any(|name| long.starts_with(name)),
+                None => !(arg.starts_with('-') && arg.contains(['c', 'n', 'o', 'l', 'L'])),
+            }),
+            _ => false,
+        })
+    };
+    if pipeline
+        .get(stage..)
+        .is_none_or(|after| !after.iter().all(passes_lines))
+    {
+        return false;
+    }
     let banners: Vec<String> = line
         .programs()
         .into_iter()
@@ -112,7 +180,13 @@ pub(crate) fn last_pipeline_printed(command: &str, stdout: &str) -> bool {
         .iter()
         .rposition(|line| banners.iter().any(|banner| banner == line))
         .map_or(0, |at| at + 1);
-    lines[after..].iter().any(|line| !line.is_empty())
+    let search_error = |line: &str| {
+        line.split_once(": ")
+            .is_some_and(|(program, _)| is_search(program.rsplit('/').next().unwrap_or(program)))
+    };
+    lines[after..]
+        .iter()
+        .any(|line| !line.is_empty() && !search_error(line))
 }
 
 impl PipeFailure {

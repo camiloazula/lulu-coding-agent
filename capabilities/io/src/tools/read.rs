@@ -403,28 +403,40 @@ fn format_file(
             .collect::<Vec<_>>()
             .join("\n");
         let elided = total - LARGE_FILE_HEAD - LARGE_FILE_TAIL;
-        let head_label = format!("--- first {LARGE_FILE_HEAD} lines ---");
-        let mut excerpt = clamp_excerpt_chars(&format!(
-            "{head_label}\n{head_str}\n--- ({elided} lines elided) ---\n--- last {LARGE_FILE_TAIL} lines ---\n{tail_str}"
-        ));
-        let mut excerpt_ranges = shown_ranges(&excerpt);
+        let body = format!(
+            "{head_str}\n--- ({elided} lines elided) ---\n--- last {LARGE_FILE_TAIL} lines ---\n{tail_str}"
+        );
+        let full_label = format!("--- first {LARGE_FILE_HEAD} lines ---");
         // The head as shown: long lines leave fewer than LARGE_FILE_HEAD of
         // them under the character budget, and the label says so.
-        let head_end = match excerpt_ranges.first() {
+        let cut_label = |shown: usize| {
+            match shown {
+            0 => format!(
+                "--- first {LARGE_FILE_HEAD} lines: line 1 is over the budget ---"
+            ),
+            1 => format!("--- first line (of the first {LARGE_FILE_HEAD}; long lines cut the rest) ---"),
+            shown => format!(
+                "--- first {shown} lines (of the first {LARGE_FILE_HEAD}; long lines cut the rest) ---"
+            ),
+        }
+        };
+        let head_end_of = |excerpt: &str| match shown_ranges(excerpt).first() {
             Some(&(1, end)) => end.min(LARGE_FILE_HEAD),
             _ => 0,
         };
+        let mut excerpt = clamp_excerpt_chars(&format!("{full_label}\n{body}"));
+        let mut head_end = head_end_of(&excerpt);
         if head_end < LARGE_FILE_HEAD {
-            excerpt = excerpt.replacen(
-                &head_label,
-                &format!(
-                    "--- first {head_end} lines (of the first {LARGE_FILE_HEAD}; long lines cut \
-                     the rest) ---"
-                ),
-                1,
-            );
-            excerpt_ranges = shown_ranges(&excerpt);
+            // Clamped again under the longer label, so the budget holds; the
+            // label is then set to the head that clamp left, which is no
+            // longer than the label it replaces and leaves the lines as they
+            // are.
+            let label = cut_label(head_end);
+            excerpt = clamp_excerpt_chars(&format!("{label}\n{body}"));
+            head_end = head_end_of(&excerpt);
+            excerpt = excerpt.replacen(&label, &cut_label(head_end), 1);
         }
+        let excerpt_ranges = shown_ranges(&excerpt);
         // The next range starts after the head as shown and ends where the
         // lines that fit one excerpt end: a range over the character budget
         // would be cut again.
@@ -829,6 +841,34 @@ mod tests {
             next.contains(&format!("`start_line` {} and", head_end + 1)),
             "{next}"
         );
+        // The relabelled excerpt is no longer than the clamp allows.
+        let budget = clamp_excerpt_chars(&"x".repeat(MAX_EXCERPT_CHARS * 2))
+            .chars()
+            .count();
+        assert!(data.excerpt.chars().count() <= budget);
+
+        // A first line over the whole budget: no head line is shown, and the
+        // label and the next range say so.
+        let text = format!("{}\n{}", "z".repeat(MAX_EXCERPT_CHARS * 2), lines(n - 1));
+        std::fs::write(dir.0.join("wider.txt"), text).unwrap();
+        let out = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "wider.txt".into(),
+            None,
+            None,
+        )
+        .await;
+        let next = out.next.clone().expect("a next range");
+        let data = out.data.unwrap();
+        assert!(
+            data.excerpt.starts_with(&format!(
+                "--- first {LARGE_FILE_HEAD} lines: line 1 is over the budget ---"
+            )),
+            "{}",
+            &data.excerpt[..80]
+        );
+        assert!(next.contains("`start_line` 1 and"), "{next}");
     }
 
     #[tokio::test]

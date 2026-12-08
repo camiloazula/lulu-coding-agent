@@ -90,7 +90,9 @@ pub(crate) struct BashData {
                        counted, nor a search's 1, which matched nothing): the exit code of each \
                        stage in order. `exit` is the last stage's, so a failure here did not \
                        change it: `notes` says so when it hid one, and a search stage that \
-                       exited 2 or more makes the call an `error`."
+                       exited 2 or more makes the call an `error`, unless the stages after it \
+                       pass its lines on whole and it printed matches, which `notes` says may \
+                       be incomplete."
     )]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pipe_status: Vec<i32>,

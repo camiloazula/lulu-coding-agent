@@ -242,7 +242,11 @@ pub(crate) fn add_notes(
             // call is an error, not an empty result. One that printed
             // matches before it failed showed them: a note says there may
             // be more.
-            if bash_notes::last_pipeline_printed(command, &output.stdout) {
+            let printed = failure
+                .failed_searches
+                .first()
+                .is_some_and(|&stage| bash_notes::search_printed(command, stage, &output.stdout));
+            if printed {
                 data.notes.extend(failure.partial_search_note());
             } else if let Some(error) = failure.search_error() {
                 response.code = capabilities_core::ToolCode::Error;
@@ -773,17 +777,34 @@ mod tests {
             "{:?}",
             data.notes
         );
-        // Behind a banner, a search that printed nothing still failed.
-        let out = ran("echo '== scan =='; grep -rn foo nothere 2>/dev/null | head -5").await;
-        assert_eq!(out.code, ToolCode::Error, "{out:?}");
+        // Behind a banner, a search that printed nothing still failed; so
+        // does one whose count `wc -l` printed, or whose only output is its
+        // own error through `2>&1`.
+        for command in [
+            "echo '== scan =='; grep -rn foo nothere 2>/dev/null | head -5",
+            "mkdir -p src && grep -rn foo src nothere 2>/dev/null | wc -l",
+            "grep -rn foo nothere 2>&1 | head -5",
+        ] {
+            let out = ran(command).await;
+            assert_eq!(out.code, ToolCode::Error, "{command}: {out:?}");
+        }
     }
 
     /// `LANG=C grep` is a search: matching nothing (exit 1) is no failure.
     #[tokio::test]
     async fn a_search_behind_an_assignment_or_sudo_is_a_search() {
-        let quiet = ran("LANG=C grep zzz /dev/null | head -3").await;
-        assert_eq!(quiet.code, ToolCode::Ok, "{quiet:?}");
-        assert!(quiet.data.expect("ran").pipe_status.is_empty());
+        for command in [
+            "LANG=C grep zzz /dev/null | head -3",
+            "env -i grep zzz /dev/null | head -3",
+        ] {
+            let quiet = ran(command).await;
+            assert_eq!(quiet.code, ToolCode::Ok, "{command}: {quiet:?}");
+            assert!(quiet.data.expect("ran").pipe_status.is_empty(), "{command}");
+        }
+        assert_eq!(
+            bash_notes::search_stages("sudo -u build grep x . | head", 2),
+            [true, false]
+        );
     }
 
     /// A command that sets `IFS` does not change what the trailer prints: a
