@@ -1668,6 +1668,9 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
         AgentEvent::HookRunning {
             label: Some("Checking the call".into()),
         },
+        AgentEvent::StreamQuiet {
+            quiet_ms: Some(12_000),
+        },
         AgentEvent::ToolProgress {
             call_id: "c1".into(),
             chunk: "line\n".into(),
@@ -1806,6 +1809,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
                 AgentEvent::ToolArgsRewritten { .. } => "ToolArgsRewritten",
                 AgentEvent::ToolCalling { .. } => "ToolCalling",
                 AgentEvent::HookRunning { .. } => "HookRunning",
+                AgentEvent::StreamQuiet { .. } => "StreamQuiet",
                 AgentEvent::ToolProgress { .. } => "ToolProgress",
                 AgentEvent::ToolEnd { .. } => "ToolEnd",
                 AgentEvent::DraftRejected { .. } => "DraftRejected",

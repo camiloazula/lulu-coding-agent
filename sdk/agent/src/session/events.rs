@@ -46,6 +46,14 @@ pub enum AgentEvent {
     ToolCalling {
         verb: Option<String>,
     },
+    /// The open stream is quiet: `Some(ms)` says it has delivered no output
+    /// for `ms` milliseconds (sent once per quiet stretch, past
+    /// [`crate::runtime::QUIET_NOTICE_AFTER`]); `None` says output resumed,
+    /// sent before that output's own event. [`crate::turn`] shows it as the
+    /// live line's phase; a frontend that does not follow it ignores it.
+    StreamQuiet {
+        quiet_ms: Option<u64>,
+    },
     /// A capability's hook has run past 300 ms: `label` is the word it gives
     /// for it (a plugin's `status_message`, else `<plugin> · <hook>`), which
     /// [`crate::turn`] shows as the live line's phase word until a `None` says

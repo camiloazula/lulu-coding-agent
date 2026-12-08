@@ -138,6 +138,9 @@ impl Phase {
             // the call's start did.
             | AgentEvent::ToolProgress { .. }
             | AgentEvent::UsageUpdate { .. }
+            // The stream is quiet: shown as a phase once the live line
+            // follows it (#889); until then the phase stands.
+            | AgentEvent::StreamQuiet { .. }
             // A request's boundaries say nothing the events around them do
             // not: the read before a reply, the call it ends on.
             | AgentEvent::RequestStart { .. }

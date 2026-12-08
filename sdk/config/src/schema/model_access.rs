@@ -299,6 +299,19 @@ impl Config {
             .unwrap_or_default()
     }
 
+    /// The provider section's `stream_watchdog`: how long to wait on a silent
+    /// stream, as written (`None` when the section sets none). The resolver
+    /// folds it under each model's own.
+    #[must_use]
+    pub fn provider_stream_watchdog(
+        &self,
+        provider: &ProviderName,
+    ) -> Option<model::StreamWatchdog> {
+        self.providers
+            .get(provider)
+            .and_then(|config| config.stream_watchdog)
+    }
+
     #[must_use]
     pub fn provider_extra_body(
         &self,

@@ -38,7 +38,10 @@ pub use limits::{Limit, LimitSource, ModelLimits};
 pub use messages::{Message, Part, Role, NO_OUTPUT};
 pub use provider::{BackendProtocol, BackendProtocolParseError, ModelRef, ModelRefParseError};
 pub use provider_name::{ProviderName, ProviderNameError, PROVIDER_NAME_MAX};
-pub use settings::ModelSettings;
+pub use settings::{
+    ModelSettings, StreamWatchdog, DEFAULT_HARD_LIMIT_SECS, DEFAULT_SILENCE_SECS,
+    FIRST_OUTPUT_SECS_PER_1K_TOKENS,
+};
 pub use stream::{StreamEvent, Usage};
 pub use tool::{
     coerce_loose_args, slim_schema, with_object_properties, GuardedArg, GuardedKind, Tool, ToolDef,

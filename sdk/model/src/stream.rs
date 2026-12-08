@@ -61,3 +61,65 @@ pub enum StreamEvent {
         stop: Option<StopReason>,
     },
 }
+
+impl StreamEvent {
+    /// Whether this event is the model producing output: a non-empty text,
+    /// reasoning or signature fragment, a tool call's start, or a non-empty
+    /// piece of its arguments. Bookkeeping (usage, a call's end, the stream's
+    /// end) and empty fragments are not output. The silent-stream watchdog and
+    /// the first-token timer both read the stream through this one test.
+    #[must_use]
+    pub fn is_output(&self) -> bool {
+        match self {
+            Self::TextDelta(s) | Self::ThinkingDelta(s) | Self::SignatureDelta(s) => !s.is_empty(),
+            Self::ToolCallArgsDelta { fragment, .. } => !fragment.is_empty(),
+            Self::ToolCallStart { .. } => true,
+            Self::ToolCallEnd { .. } | Self::UsageUpdate { .. } | Self::Done { .. } => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn non_empty_deltas_and_call_starts_are_output() {
+        assert!(StreamEvent::TextDelta("a".into()).is_output());
+        assert!(StreamEvent::ThinkingDelta("a".into()).is_output());
+        assert!(StreamEvent::SignatureDelta("a".into()).is_output());
+        assert!(StreamEvent::ToolCallArgsDelta {
+            id: "c".into(),
+            fragment: "{".into()
+        }
+        .is_output());
+        assert!(StreamEvent::ToolCallStart {
+            id: "c".into(),
+            name: "read".into()
+        }
+        .is_output());
+    }
+
+    #[test]
+    fn empty_fragments_and_bookkeeping_are_not_output() {
+        assert!(!StreamEvent::TextDelta(String::new()).is_output());
+        assert!(!StreamEvent::ThinkingDelta(String::new()).is_output());
+        assert!(!StreamEvent::SignatureDelta(String::new()).is_output());
+        assert!(!StreamEvent::ToolCallArgsDelta {
+            id: "c".into(),
+            fragment: String::new()
+        }
+        .is_output());
+        assert!(!StreamEvent::ToolCallEnd { id: "c".into() }.is_output());
+        assert!(!StreamEvent::UsageUpdate {
+            input: 1,
+            output: 0
+        }
+        .is_output());
+        assert!(!StreamEvent::Done {
+            usage: Usage::default(),
+            stop: None
+        }
+        .is_output());
+    }
+}

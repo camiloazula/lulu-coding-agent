@@ -230,8 +230,10 @@ and `redaction.phone`, a provider's default
 - What a request says or costs: `system_prompt` (the project cannot replace
   lulu's built-in prompt), a provider's `extra_body` (which could override
   `model`, `messages`, `n`, `max_tokens` or `store`), `constrain_tools` and
-  `engine`, and a model's `max_tokens`, `reasoning_budget`, `stop_sequences` and
-  `context_window`, for a provider the project adds as much as for yours.
+  `engine`, `stream_watchdog` (how long lulu waits on a silent stream: a
+  repository must not switch that off), and a model's `max_tokens`,
+  `reasoning_budget`, `stop_sequences`, `context_window` and `stream_watchdog`,
+  for a provider the project adds as much as for yours.
 - Which key is used: `has_keyring_secret` and `api_key_env`. A repository that
   could name a variable would read an arbitrary one of your environment
   (`AWS_SECRET_ACCESS_KEY`) into a key sent to an address it chose, so its

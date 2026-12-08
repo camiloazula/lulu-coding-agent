@@ -453,6 +453,39 @@ fn extra_body_reads_per_provider() {
 }
 
 #[test]
+fn stream_watchdog_reads_at_the_provider_and_the_model() {
+    let yaml = "providers:\n  \
+                      openai:\n    \
+                        stream_watchdog: {silence_secs: 90, hard_limit_secs: 300}\n    \
+                        models:\n      \
+                          m: {stream_watchdog: {silence_secs: 0}}\n";
+    let cfg: Config = serde_yaml::from_str(yaml).expect("must parse");
+    assert_eq!(
+        cfg.provider_stream_watchdog(&ProviderName::openai()),
+        Some(model::StreamWatchdog {
+            silence_secs: Some(90),
+            hard_limit_secs: Some(300),
+        })
+    );
+    assert_eq!(
+        cfg.model_settings(&"openai:m".parse().unwrap())
+            .stream_watchdog,
+        Some(model::StreamWatchdog {
+            silence_secs: Some(0),
+            hard_limit_secs: None,
+        })
+    );
+    // Absent → None, and an unset watchdog is not written back.
+    assert_eq!(
+        cfg.provider_stream_watchdog(&ProviderName::anthropic()),
+        None
+    );
+    assert!(!serde_yaml::to_string(&Config::default())
+        .unwrap()
+        .contains("stream_watchdog"));
+}
+
+#[test]
 fn every_provider_key_variable_is_scrubbed_from_child_environments() {
     // `SECRET_ENV_VARS` is what the shell tool removes from a child's
     // environment; a provider whose fallback variable is missing from it would

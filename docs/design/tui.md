@@ -733,9 +733,9 @@ address, so it was not used. Enter it again in /provider.` (`… is not in a for
 lulu can read …` for the other; `… was written by a newer lulu … Update lulu, or
 enter the key again in /provider.` for an entry a newer lulu wrote). Never the key
 or what the entry holds.
-A project file that sets a provider's `extra_body`, `engine` or `constrain_tools`, or a model's
-`max_tokens`, `reasoning_budget`, `stop_sequences` or `context_window` (they change what a
-request says or costs) is named in the same notice as the capability settings, after them
+A project file that sets a provider's `extra_body`, `engine`, `stream_watchdog` or `constrain_tools`, or a model's
+`max_tokens`, `reasoning_budget`, `stop_sequences`, `context_window` or `stream_watchdog` (they change what a
+request says or costs, or how long lulu waits on it) is named in the same notice as the capability settings, after them
 (`→ … sets providers.Groq.extra_body, which lulu ignores: …`), never a value; the notice's
 eight-name limit is shared, so a long list of capability keys pushes these into "and N more".
 A project file that sets `system_prompt` (a full replacement of lulu's built-in text: only the

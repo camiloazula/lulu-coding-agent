@@ -148,6 +148,14 @@ pub enum RunEvent<O> {
     ToolCalling {
         verb: Option<String>,
     },
+    /// The open stream is quiet. `Some(ms)`: it has delivered no output
+    /// ([`model::StreamEvent::is_output`]) for `ms` milliseconds, past
+    /// [`QUIET_NOTICE_AFTER`]; sent once per quiet stretch. `None`: output
+    /// resumed, sent before that output's own event. A run that stops waiting
+    /// on the stream ends the stretch with its own events.
+    StreamQuiet {
+        quiet_ms: Option<u64>,
+    },
     /// A capability's hook is slow: while `label` is `Some`, it names what
     /// the run is waiting on (a plugin's `status_message`), shown as the
     /// phase word; `None` says the hook ended. Sent only for a hook that has
@@ -468,6 +476,10 @@ const MAX_TOKENS_CONTINUE_LIMIT: u32 = 1;
 /// naming a tool the request offered). Once: a stream that
 /// breaks again ends the turn [`RunEnd::Incomplete`].
 const TRUNCATED_RESEND_LIMIT: u32 = 1;
+
+/// How long an open stream may deliver no output before the run says so
+/// ([`RunEvent::StreamQuiet`]).
+pub const QUIET_NOTICE_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// The name a draft notice carries when the run loop itself, not a
 /// capability, set the streamed text aside ([`RunEvent::FinishRejected`]).

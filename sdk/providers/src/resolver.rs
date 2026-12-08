@@ -36,6 +36,22 @@ fn with_agent_defaults(mut settings: ModelSettings) -> ModelSettings {
     settings
 }
 
+/// The settings a model runs with: its own, with the provider's
+/// `stream_watchdog` folded in under the model's field by field (the model's
+/// set fields win), and lulu's agentic defaults on top. The agent reads the
+/// stream watchdog from the model's settings alone.
+fn effective_settings(reference: &ModelRef, cfg: &Config) -> ModelSettings {
+    let mut settings = cfg.model_settings(reference);
+    settings.stream_watchdog = match (
+        settings.stream_watchdog,
+        cfg.provider_stream_watchdog(&reference.provider),
+    ) {
+        (Some(model), Some(provider)) => Some(model.or(provider)),
+        (model, provider) => model.or(provider),
+    };
+    with_agent_defaults(settings)
+}
+
 /// The wire protocol the provider named `provider` speaks, or why it cannot be
 /// resolved: the name has no entry (and is not one of the legacy names), or its
 /// entry carries no `protocol`. The error names what to do, and for an unknown
@@ -567,7 +583,7 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
                     .with_provider_name(provider.clone())
                     .with_keyring_unavailable(cfg.keyring_unavailable())
                     .with_declared_effort_levels(cfg.provider_effort_levels(provider))
-                    .with_settings(with_agent_defaults(cfg.model_settings(reference))),
+                    .with_settings(effective_settings(reference, cfg)),
             )
         }
         BackendProtocol::OpenAi => {
@@ -588,7 +604,7 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
             );
             let model = OpenAIProvider::with_optional_api_key(base_url, api_key, official_cloud)
                 .model(model_name);
-            let settings = with_agent_defaults(cfg.model_settings(reference));
+            let settings = effective_settings(reference, cfg);
             wrap(
                 model
                     .with_provider_name(provider.clone())
@@ -836,6 +852,89 @@ mod tests {
                 ..ModelSettings::default()
             }
         );
+    }
+
+    /// The provider's `stream_watchdog` reaches the model under the model's
+    /// own, field by field: the model's set fields win, its unset ones take
+    /// the provider's, and a bare `0` stays a value.
+    #[test]
+    fn the_providers_stream_watchdog_sits_under_the_models_own() {
+        use model::StreamWatchdog;
+        let dog = |silence_secs, hard_limit_secs| {
+            Some(StreamWatchdog {
+                silence_secs,
+                hard_limit_secs,
+            })
+        };
+        let section = |stream_watchdog, models: Vec<(&str, Option<StreamWatchdog>)>| {
+            config::schema::ProviderConfig {
+                protocol: Some(BackendProtocol::OpenAi),
+                base_url: Some("http://127.0.0.1:9/v1".into()),
+                stream_watchdog,
+                models: models
+                    .into_iter()
+                    .map(|(name, stream_watchdog)| {
+                        (
+                            name.to_string(),
+                            ModelSettings {
+                                stream_watchdog,
+                                ..ModelSettings::default()
+                            },
+                        )
+                    })
+                    .collect(),
+                ..Default::default()
+            }
+        };
+        let mut cfg = Config::default();
+        cfg.providers.insert(
+            ProviderName::new("wire").unwrap(),
+            section(
+                dog(Some(90), Some(300)),
+                vec![
+                    ("quiet", dog(Some(0), None)),
+                    ("capped", dog(None, Some(120))),
+                ],
+            ),
+        );
+        cfg.providers.insert(
+            ProviderName::new("bare").unwrap(),
+            section(None, vec![("m", dog(Some(30), None))]),
+        );
+        let watchdog = |reference: &str| {
+            resolve_model(&reference.parse().unwrap(), &cfg)
+                .settings()
+                .stream_watchdog
+        };
+        assert_eq!(
+            watchdog("wire:plain"),
+            dog(Some(90), Some(300)),
+            "a model with none takes the provider's"
+        );
+        assert_eq!(
+            watchdog("wire:quiet"),
+            Some(StreamWatchdog {
+                silence_secs: Some(0),
+                hard_limit_secs: Some(300)
+            }),
+            "a model's 0 turns the silence limit off and keeps the provider's ceiling"
+        );
+        assert_eq!(
+            watchdog("wire:capped"),
+            Some(StreamWatchdog {
+                silence_secs: Some(90),
+                hard_limit_secs: Some(120)
+            })
+        );
+        assert_eq!(
+            watchdog("bare:m"),
+            Some(StreamWatchdog {
+                silence_secs: Some(30),
+                hard_limit_secs: None
+            }),
+            "no provider setting leaves the model's as written"
+        );
+        assert_eq!(watchdog("bare:other"), None, "nothing set stays unset");
     }
 
     /// A provider section that names its engine skips detection: the name

@@ -186,17 +186,6 @@ fn log_request(model: &str, usage: &Usage, first_token: Option<Duration>, total:
     );
 }
 
-/// Whether `event` is the model starting to answer (text, reasoning or a
-/// tool call), as opposed to bookkeeping such as a usage update.
-fn is_first_output(event: &StreamEvent) -> bool {
-    matches!(
-        event,
-        StreamEvent::TextDelta(_)
-            | StreamEvent::ThinkingDelta(_)
-            | StreamEvent::ToolCallStart { .. }
-    )
-}
-
 impl<M: Model> InstrumentedModel<M> {
     /// Construct the `gen_ai.call` span with all OTel-GenAI semantic
     /// fields populated and (when payloads are enabled) the full request
@@ -376,7 +365,7 @@ impl Stream for InstrumentedStream {
 
         if let Poll::Ready(Some(Ok(ref event))) = polled {
             this.acc.push(event.clone());
-            if this.first_token.is_none() && is_first_output(event) {
+            if this.first_token.is_none() && event.is_output() {
                 this.first_token = Some(this.started.elapsed());
             }
             match event {
@@ -553,22 +542,6 @@ mod tests {
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert_eq!(lines[0].get("input_tokens").map(String::as_str), Some("3"));
         assert!(!lines[0].contains_key("first_token_ms"), "{:?}", lines[0]);
-    }
-
-    /// Usage bookkeeping is not the model answering: the first token is the
-    /// first text, reasoning or tool call.
-    #[test]
-    fn only_text_reasoning_and_tool_calls_count_as_the_first_output() {
-        assert!(!is_first_output(&StreamEvent::UsageUpdate {
-            input: 1,
-            output: 0
-        }));
-        assert!(is_first_output(&StreamEvent::TextDelta("a".into())));
-        assert!(is_first_output(&StreamEvent::ThinkingDelta("a".into())));
-        assert!(is_first_output(&StreamEvent::ToolCallStart {
-            id: "c".into(),
-            name: "read".into()
-        }));
     }
 
     #[test]

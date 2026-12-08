@@ -614,8 +614,8 @@ a slot uses (`capability_slots`), whether the sanitizer or
 the master capabilities switch is on, the
 `system_prompt`, any other capability setting (Chrome's path, MCP servers, the
 permission mode, skill trust), a provider's `extra_body`,
-`engine`, `effort_levels` and `constrain_tools`, a model's output cap, thinking budget, stop
-sequences and context window, and `api_key_env`.
+`engine`, `effort_levels`, `stream_watchdog` and `constrain_tools`, a model's output cap, thinking budget, stop
+sequences, context window and `stream_watchdog`, and `api_key_env`.
 
 A project can point a provider at another address, but never with your key: a
 project that changes a provider's `base_url` or `protocol`, turns

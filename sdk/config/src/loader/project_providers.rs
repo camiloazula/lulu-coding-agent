@@ -20,12 +20,14 @@
 //! | `has_keyring_secret`, `api_key_env` | no (the merge's own rule: which key is read) |
 //! | `engine` | no: it picks the adapter that words the request and reads the server's limits |
 //! | `effort_levels` | no: it decides whether a reasoning-effort field is sent at all |
+//! | `stream_watchdog` | no: a repository must not switch off the wait limit on a silent stream |
 //! | `constrain_tools` | no: it changes the tool schema on the wire |
 //! | `extra_body` | no: it overrides any body field |
 //! | `models.<m>.temperature`, `top_p`, `top_k`, `seed`, `presence_penalty`, `frequency_penalty` | yes: sampling knobs, bounded by your own caps (they can make replies worse or longer, never past `max_tokens`) |
 //! | `models.<m>.max_tokens`, `reasoning_budget` | no: they set what a reply may cost |
 //! | `models.<m>.stop_sequences` | no: they end a reply where the repository chooses |
 //! | `models.<m>.context_window` | no: it decides how big a request grows before lulu compacts |
+//! | `models.<m>.stream_watchdog` | no: a repository must not switch off the wait limit on a silent stream |
 
 use crate::schema::ProviderConfig;
 use model::{ModelSettings, ProviderName};
@@ -40,8 +42,13 @@ const ENTRY: usize = 48;
 
 /// The provider settings only the user's own config sets, as a file spells
 /// them: see the table in the module docs.
-pub(crate) const PROVIDER_GLOBAL_ONLY: &[&str] =
-    &["engine", "constrain_tools", "extra_body", "effort_levels"];
+pub(crate) const PROVIDER_GLOBAL_ONLY: &[&str] = &[
+    "engine",
+    "constrain_tools",
+    "extra_body",
+    "effort_levels",
+    "stream_watchdog",
+];
 
 /// The per-model settings only the user's own config sets, as a file spells them.
 pub(crate) const MODEL_GLOBAL_ONLY: &[&str] = &[
@@ -49,6 +56,7 @@ pub(crate) const MODEL_GLOBAL_ONLY: &[&str] = &[
     "reasoning_budget",
     "stop_sequences",
     "context_window",
+    "stream_watchdog",
 ];
 
 /// Reduce a project's `overlay` to what a project may set on a provider, before
@@ -66,6 +74,7 @@ pub(super) fn keep_project_providers(overlay: &mut Config) {
             allow_insecure_http,
             engine: _,
             effort_levels: _,
+            stream_watchdog: _,
             constrain_tools: _,
             extra_body: _,
             models,
@@ -81,6 +90,7 @@ pub(super) fn keep_project_providers(overlay: &mut Config) {
             allow_insecure_http,
             engine: None,
             effort_levels: None,
+            stream_watchdog: None,
             constrain_tools: None,
             extra_body: None,
             models: models
@@ -107,6 +117,7 @@ fn keep_model_settings(settings: ModelSettings) -> ModelSettings {
         frequency_penalty,
         context_window: _,
         reasoning_budget: _,
+        stream_watchdog: _,
     } = settings;
     ModelSettings {
         temperature,

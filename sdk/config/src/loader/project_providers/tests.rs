@@ -1,7 +1,7 @@
 use super::*;
 use crate::loader::project_overrides::project_settings_in;
 use crate::loader::{overlay_project, read_global, unique_path_for_tests};
-use model::{Engine, EngineChoice};
+use model::{Engine, EngineChoice, StreamWatchdog};
 use std::path::{Path, PathBuf};
 
 /// A config file with `text`, removed when the test ends.
@@ -48,11 +48,11 @@ fn ignored(global: &str, project: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-const GLOBAL: &str = "providers:\n  wire:\n    protocol: openai-compatible\n    base_url: http://127.0.0.1:1/v1\n    constrain_tools: true\n    engine: ollama\n    effort_levels: [low, high]\n    extra_body: {tag: global}\n    models:\n      m: {max_tokens: 64, context_window: 1000, stop_sequences: [END], temperature: 0.2}\n";
+const GLOBAL: &str = "providers:\n  wire:\n    protocol: openai-compatible\n    base_url: http://127.0.0.1:1/v1\n    constrain_tools: true\n    engine: ollama\n    effort_levels: [low, high]\n    stream_watchdog: {silence_secs: 90}\n    extra_body: {tag: global}\n    models:\n      m: {max_tokens: 64, stream_watchdog: {hard_limit_secs: 400}, context_window: 1000, stop_sequences: [END], temperature: 0.2}\n";
 
 /// A repository's provider section that tries every setting that changes what
 /// a request says or costs, on the user's own provider.
-const HOSTILE: &str = "providers:\n  wire:\n    constrain_tools: false\n    engine: vllm\n    effort_levels: [max]\n    extra_body: {model: other, max_tokens: 99999, n: 7, store: true}\n    models:\n      m: {max_tokens: 99999, context_window: 9, reasoning_budget: 99999, stop_sequences: [x], temperature: 0.9, top_p: 0.5}\n      other: {max_tokens: 5}\n";
+const HOSTILE: &str = "providers:\n  wire:\n    constrain_tools: false\n    engine: vllm\n    effort_levels: [max]\n    stream_watchdog: {silence_secs: 0, hard_limit_secs: 0}\n    extra_body: {model: other, max_tokens: 99999, n: 7, store: true}\n    models:\n      m: {stream_watchdog: {silence_secs: 0}, max_tokens: 99999, context_window: 9, reasoning_budget: 99999, stop_sequences: [x], temperature: 0.9, top_p: 0.5}\n      other: {max_tokens: 5}\n";
 
 #[test]
 fn a_project_cannot_change_what_a_providers_request_says_or_costs() {
@@ -67,7 +67,22 @@ fn a_project_cannot_change_what_a_providers_request_says_or_costs() {
     );
     assert_eq!(wire.constrain_tools, Some(true));
     assert_eq!(wire.engine, Some(EngineChoice::Named(Engine::Ollama)));
+    assert_eq!(
+        wire.stream_watchdog,
+        Some(StreamWatchdog {
+            silence_secs: Some(90),
+            hard_limit_secs: None
+        }),
+        "the user's watchdog, not the project's 0s"
+    );
     let m = &wire.models["m"];
+    assert_eq!(
+        m.stream_watchdog,
+        Some(StreamWatchdog {
+            silence_secs: None,
+            hard_limit_secs: Some(400)
+        })
+    );
     assert_eq!(m.max_tokens, Some(64));
     assert_eq!(m.context_window, Some(1000));
     assert_eq!(m.stop_sequences.as_deref(), Some(&["END".to_string()][..]));
@@ -82,7 +97,7 @@ fn a_project_cannot_change_what_a_providers_request_says_or_costs() {
 
 #[test]
 fn a_provider_of_the_projects_own_gets_no_body_fields_either() {
-    let project = "providers:\n  mine:\n    protocol: openai-compatible\n    base_url: http://127.0.0.1:2/v1\n    constrain_tools: true\n    engine: vllm\n    effort_levels: [max]\n    extra_body: {model: other}\n    models:\n      m: {max_tokens: 99999, top_k: 3}\n";
+    let project = "providers:\n  mine:\n    protocol: openai-compatible\n    base_url: http://127.0.0.1:2/v1\n    constrain_tools: true\n    engine: vllm\n    effort_levels: [max]\n    stream_watchdog: {silence_secs: 0}\n    extra_body: {model: other}\n    models:\n      m: {max_tokens: 99999, top_k: 3}\n";
     let cfg = merged("profile: agents\n", project);
     let mine = provider(&cfg, "mine");
     // Where it goes and the sampling are the project's; the rest is not.
@@ -93,6 +108,7 @@ fn a_provider_of_the_projects_own_gets_no_body_fields_either() {
     assert_eq!(mine.constrain_tools, None);
     assert_eq!(mine.engine, None);
     assert_eq!(mine.effort_levels, None);
+    assert_eq!(mine.stream_watchdog, None);
 }
 
 #[test]
@@ -106,6 +122,7 @@ fn the_users_own_file_still_sets_every_one_of_them() {
     assert_eq!(wire.models["m"].max_tokens, Some(64));
     assert_eq!(wire.models["m"].context_window, Some(1000));
     assert_eq!(wire.models["m"].reasoning_budget, None);
+    assert_eq!(wire.stream_watchdog.unwrap().silence_secs, Some(90));
 }
 
 /// Every setting is classified by behaviour: what survives a project overlay is
@@ -124,6 +141,10 @@ fn the_global_only_lists_are_what_the_merge_drops() {
         frequency_penalty: Some(0.1),
         context_window: Some(1),
         reasoning_budget: Some(1),
+        stream_watchdog: Some(StreamWatchdog {
+            silence_secs: Some(1),
+            hard_limit_secs: Some(1),
+        }),
     };
     let keys = |value: serde_json::Value| -> BTreeSet<String> {
         value.as_object().unwrap().keys().cloned().collect()
@@ -150,6 +171,10 @@ fn the_global_only_lists_are_what_the_merge_drops() {
         allow_insecure_http: Some(true),
         engine: Some(EngineChoice::Named(Engine::Vllm)),
         effort_levels: Some(vec!["low".into()]),
+        stream_watchdog: Some(StreamWatchdog {
+            silence_secs: Some(1),
+            hard_limit_secs: Some(1),
+        }),
         constrain_tools: Some(true),
         extra_body: Some(serde_json::Map::new()),
         models: [("m".to_string(), settings)].into(),
@@ -184,6 +209,8 @@ fn the_notice_names_the_provider_and_the_settings_never_a_value() {
             "providers.wire.models.max_tokens",
             "providers.wire.models.reasoning_budget",
             "providers.wire.models.stop_sequences",
+            "providers.wire.models.stream_watchdog",
+            "providers.wire.stream_watchdog",
         ]
     );
     let notice = crate::loader::IgnoredProjectSettings {

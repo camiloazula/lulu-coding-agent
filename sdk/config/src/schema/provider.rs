@@ -75,6 +75,14 @@ pub struct ProviderConfig {
     /// value counts: it changes what a request says, so a repository cannot set it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort_levels: Option<Vec<String>>,
+    /// How long lulu waits on a stream of this provider's that delivers no
+    /// output (`silence_secs`, `hard_limit_secs`; `0` turns a limit off). Each
+    /// model's own `stream_watchdog` overrides it field by field
+    /// ([`Config::provider_stream_watchdog`](super::Config::provider_stream_watchdog)).
+    /// Never sent on the wire. Only the user-global file's value counts: a
+    /// repository must not switch the watchdog off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_watchdog: Option<model::StreamWatchdog>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub constrain_tools: Option<bool>,
     /// Extra JSON fields merged verbatim into each chat-completions request body
