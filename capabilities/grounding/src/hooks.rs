@@ -302,9 +302,12 @@ impl Capability for GroundingCapability {
         }
     }
 
-    /// R8 + R5 + R6: gate the final answer against truncation, fabricated edits,
-    /// and unverified success claims. First applicable issue wins; bounded by
-    /// the run loop's `FINISH_RETRY_LIMIT`.
+    /// R8, R9, R5, R6, R10-R14: gate the final answer against truncation,
+    /// fabricated edits, unverified success claims and claims the tools do not
+    /// back. R8 sends the answer back alone (a cut answer is not one to
+    /// judge); every other rule that finds a problem adds it to one bounce
+    /// ([`one_bounce`]), so that a model is not sent back once per problem.
+    /// Bounded by the run loop's `FINISH_RETRY_LIMIT`.
     async fn before_finish(&self, ctx: &CapabilityContext, output: &str) -> OutputVerdict {
         // R8 — the previous generation was cut off; finishing now would accept a
         // half-written answer. Send it back to complete.
@@ -340,6 +343,7 @@ impl Capability for GroundingCapability {
             )
         };
         let discloses = discloses_unverified(&lower);
+        let mut problems: Vec<String> = Vec::new();
 
         // R9 — the last verify-like command this turn did not actually execute
         // (shell-level "command not found"/"not executable", or the dispatch
@@ -354,14 +358,14 @@ impl Capability for GroundingCapability {
             let cmd = shown_command(v.target.as_deref().unwrap_or("the verify command"));
             match v.exit {
                 Some(code @ (126 | 127)) => {
-                    return OutputVerdict::Retry(format!(
+                    problems.push(format!(
                         "`{cmd}` did not run (exit {code}: the command was not found or could \
                          not start), so it checked nothing. Run a check that exists and say \
                          what the result was, or say in your answer that you did not verify it."
                     ));
                 }
                 None => {
-                    return OutputVerdict::Retry(format!(
+                    problems.push(format!(
                         "`{cmd}` did not finish (it was denied, timed out or could not start), \
                          so it checked nothing. Run a check that can finish and say what the \
                          result was, or say in your answer that you did not verify it."
@@ -374,7 +378,7 @@ impl Capability for GroundingCapability {
         // R5 — worked this turn (without bash) and claims a code change, but
         // nothing was written via the write/edit tools.
         if did_work && !wrote && !ran_bash && claims_code_change(&lower) {
-            return OutputVerdict::Retry(
+            problems.push(
                 "You described making a code change, but no `write` or `edit` succeeded \
                  this turn. Either apply the change with the edit/write tool now, or \
                  correct your answer to say it has not been made yet."
@@ -382,61 +386,14 @@ impl Capability for GroundingCapability {
             );
         }
 
-        // R6 — claims success without a check to back it.
-        if claims_success(&lower) {
-            // R6c — a check failed, no check of its kind has passed since, and
-            // the code changed after it. No other command can pass a failed
-            // check (`echo ok`, `python3 main.py`, a passing `cargo build` for
-            // a failed `cargo test`): only that kind of check, run again. R6a
-            // would take such a command for a run, and R6b stands down because
-            // the code changed, so this comes first. An answer that says it
-            // did not verify makes no claim to check.
-            if let Some((v, true)) = &failure {
-                if !discloses {
-                    let cmd = shown_command(v.target.as_deref().unwrap_or("the build/test"));
-                    return OutputVerdict::Retry(format!(
-                        "You said it works, but `{cmd}` failed and has not been run since your \
-                         last change. Run it again and say what the result was, or say in your \
-                         answer that you did not verify it."
-                    ));
-                }
-            }
-            // R6a — the code was changed this turn and nothing ran after the
-            // last change (a command that ran before it checked the code as it
-            // was), yet the answer says it works. Any command that completed
-            // and gathered nothing is a run, whatever it is (`python3
-            // benchmark.py`, not only a known test runner). Gated on an actual
-            // change, not any tool work, so read-only / docs / config turns
-            // aren't pestered for a run. An answer that says it did not verify
-            // makes the claim R6a is asking for.
-            if unchecked && !discloses {
-                return OutputVerdict::Retry(
-                    "You said it works, but nothing was run after your last change. Run it \
-                     (the test, the build or the program) and say what the result was, or say \
-                     in your answer that you did not verify it."
-                        .to_string(),
-                );
-            }
-            // R6b — a check failed, no check of its kind has passed since, and
-            // the code has not changed since: a failure of code that was
-            // changed after it says nothing about the code now (R6c and R6a
-            // are the gates that apply then).
-            if let Some((v, false)) = &failure {
-                let diag = v
-                    .diagnostic
-                    .as_deref()
-                    .unwrap_or("(no diagnostic captured)");
-                let cmd = shown_command(v.target.as_deref().unwrap_or("the build/test"));
-                let code = v
-                    .exit
-                    .map_or_else(|| "non-zero".to_string(), |c| c.to_string());
-                return OutputVerdict::Retry(format!(
-                    "You said it works, but `{cmd}` failed with exit {code} and no check of its \
-                     kind has passed since. Fix the code, run it again and say what the result \
-                     was. Do not change the test to make it pass.\n\nDiagnostic:\n{diag}"
-                ));
-            }
-        }
+        // R6 — claims success without a check to back it: one of R6c, R6a
+        // and R6b, the first that applies.
+        problems.extend(r6_feedback(
+            claims_success(&lower),
+            discloses,
+            unchecked,
+            failure.as_ref(),
+        ));
 
         // R10 — a count the answer claims for a pattern that a
         // text_search/ast_search THIS TURN contradicts: zero/none when it found
@@ -446,7 +403,7 @@ impl Capability for GroundingCapability {
         // an unrelated count elsewhere in the same report can't be blamed on a
         // different pattern's search. A claim stands if any search for the
         // pattern supports it; a capped search supports any claim at or above
-        // its floor.
+        // its floor. One problem per pattern, the first sentence that has it.
         let searches: Vec<(String, SearchHits, bool)> = {
             let l = self.lock();
             l.searches()
@@ -454,73 +411,7 @@ impl Capability for GroundingCapability {
                 .map(|(p, h, shell)| (p.to_ascii_lowercase(), h, shell))
                 .collect()
         };
-        let mut patterns: Vec<&String> = searches.iter().map(|(p, _, _)| p).collect();
-        patterns.sort();
-        patterns.dedup();
-        for pattern in patterns {
-            let found: Vec<SearchHits> = searches
-                .iter()
-                .filter(|(p, _, _)| p == pattern)
-                .map(|(_, h, _)| *h)
-                .collect();
-            // A pattern only a shell line searched for is a string typed into
-            // a command (`grep -rn test src`), often a common word: a
-            // sentence is held to it only when it names the pattern.
-            let shell_only = searches
-                .iter()
-                .filter(|(p, _, _)| p == pattern)
-                .all(|(_, _, shell)| *shell);
-            let supports = |n: usize| {
-                found
-                    .iter()
-                    .any(|h| n == h.count || (!h.complete && n > h.count))
-            };
-            let real = found
-                .iter()
-                .map(|h| {
-                    if h.complete {
-                        h.count.to_string()
-                    } else {
-                        format!("at least {}", h.count)
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(" / ");
-            for sentence in lower.split(['.', '\n', ';']) {
-                if !sentence.contains(pattern.as_str()) {
-                    continue;
-                }
-                if shell_only && !names_pattern(sentence, pattern) {
-                    continue;
-                }
-                let zero_contradicted = claims_zero(sentence) && found.iter().any(|h| h.count > 0);
-                // A zero from a line that cut its output says nothing of the
-                // matches it cut, unless the sentence says it was cut.
-                let zero_unproven = claims_zero(sentence)
-                    && found.iter().all(|h| h.cut_output)
-                    && !discloses_cut(sentence);
-                let wrong_count = claimed_counts(sentence, pattern)
-                    .into_iter()
-                    .find(|n| !supports(*n));
-                if zero_unproven && !zero_contradicted && wrong_count.is_none() {
-                    return OutputVerdict::Retry(format!(
-                        "Your answer claims zero/none for `{pattern}`, but the command that \
-                         searched for it this turn printed only part of its matches (`| head`, \
-                         or a cut output), so what it shows says nothing of the rest. Search \
-                         again without the cut, or say the result was only the first matches."
-                    ));
-                }
-                if zero_contradicted || wrong_count.is_some() {
-                    let claim =
-                        wrong_count.map_or_else(|| "zero/none".to_string(), |n| n.to_string());
-                    return OutputVerdict::Retry(format!(
-                        "Your answer claims {claim} for `{pattern}`, but a search for that \
-                         pattern this turn found {real} hit(s). Don't report a count that \
-                         contradicts your own tool result from this turn — report the real count."
-                    ));
-                }
-            }
-        }
+        problems.extend(r10_feedback(&lower, &searches));
 
         // R11 — the answer leans on spilled output it never read: it names a
         // spill file from this turn without a `read`, or quotes content that
@@ -546,7 +437,7 @@ impl Capability for GroundingCapability {
                 shell_views: &shell_views,
             };
             if let Some(feedback) = r11_feedback(output, &evidence, layout, &run_id, ws).await {
-                return OutputVerdict::Retry(feedback);
+                problems.push(feedback);
             }
         }
 
@@ -559,7 +450,7 @@ impl Capability for GroundingCapability {
             if let Some(bounce) = r12_feedback(output, &misses, &workspace).await {
                 let (path, part) = &bounce.bounced;
                 self.lock().mark_bounced(path, *part);
-                return OutputVerdict::Retry(bounce.feedback);
+                problems.push(bounce.feedback);
             }
         }
 
@@ -574,10 +465,10 @@ impl Capability for GroundingCapability {
         };
         if let Some(feedback) = spans.and_then(|spans| r13_feedback(output, &spans)) {
             self.lock().coverage_bounced = true;
-            return OutputVerdict::Retry(feedback);
+            problems.push(feedback);
         }
 
-        OutputVerdict::Accept
+        one_bounce(problems)
     }
 
     /// R13, the note: an answer that still says it read files in full, though
@@ -589,6 +480,172 @@ impl Capability for GroundingCapability {
         let spans = self.lock().read_spans(&ctx.session_state);
         r13_note(answer, &spans)
     }
+}
+
+/// The verdict on an answer with `problems`: accepted with none, sent back
+/// with the one, or with all of them numbered in one message. Session
+/// 1ead766d was sent back once for each problem, each time with the whole
+/// context again; one message lets the model fix them in one revision.
+fn one_bounce(problems: Vec<String>) -> OutputVerdict {
+    match problems.len() {
+        0 => OutputVerdict::Accept,
+        1 => OutputVerdict::Retry(problems.into_iter().next().unwrap_or_default()),
+        count => {
+            let listed: Vec<String> = problems
+                .iter()
+                .enumerate()
+                .map(|(at, problem)| format!("{}. {problem}", at + 1))
+                .collect();
+            OutputVerdict::Retry(format!(
+                "Your answer has {count} problems. Fix all of them in one revision:\n\n{}",
+                listed.join("\n\n")
+            ))
+        }
+    }
+}
+
+/// R6: an answer that `claims` it works, held to the checks of the turn. One
+/// problem at most: R6c, else R6a, else R6b, the first that applies.
+/// `failure` is the outstanding failed check and whether the code changed
+/// after it; `unchecked`, whether the code changed and nothing ran since.
+fn r6_feedback(
+    claims: bool,
+    discloses: bool,
+    unchecked: bool,
+    failure: Option<&(Observation, bool)>,
+) -> Option<String> {
+    if !claims {
+        return None;
+    }
+    // R6c — a check failed, no check of its kind has passed since, and
+    // the code changed after it. No other command can pass a failed
+    // check (`echo ok`, `python3 main.py`, a passing `cargo build` for
+    // a failed `cargo test`): only that kind of check, run again. R6a
+    // would take such a command for a run, and R6b stands down because
+    // the code changed, so this comes first. An answer that says it
+    // did not verify makes no claim to check.
+    if let Some((v, true)) = failure {
+        if !discloses {
+            let cmd = shown_command(v.target.as_deref().unwrap_or("the build/test"));
+            return Some(format!(
+                "You said it works, but `{cmd}` failed and has not been run since your \
+                 last change. Run it again and say what the result was, or say in your \
+                 answer that you did not verify it."
+            ));
+        }
+    }
+    // R6a — the code was changed this turn and nothing ran after the
+    // last change (a command that ran before it checked the code as it
+    // was), yet the answer says it works. Any command that completed
+    // and gathered nothing is a run, whatever it is (`python3
+    // benchmark.py`, not only a known test runner). Gated on an actual
+    // change, not any tool work, so read-only / docs / config turns
+    // aren't pestered for a run. An answer that says it did not verify
+    // makes the claim R6a is asking for.
+    if unchecked && !discloses {
+        return Some(
+            "You said it works, but nothing was run after your last change. Run it \
+             (the test, the build or the program) and say what the result was, or say \
+             in your answer that you did not verify it."
+                .to_string(),
+        );
+    }
+    // R6b — a check failed, no check of its kind has passed since, and
+    // the code has not changed since: a failure of code that was
+    // changed after it says nothing about the code now (R6c and R6a
+    // are the gates that apply then).
+    if let Some((v, false)) = failure {
+        let diag = v
+            .diagnostic
+            .as_deref()
+            .unwrap_or("(no diagnostic captured)");
+        let cmd = shown_command(v.target.as_deref().unwrap_or("the build/test"));
+        let code = v
+            .exit
+            .map_or_else(|| "non-zero".to_string(), |c| c.to_string());
+        return Some(format!(
+            "You said it works, but `{cmd}` failed with exit {code} and no check of its \
+             kind has passed since. Fix the code, run it again and say what the result \
+             was. Do not change the test to make it pass.\n\nDiagnostic:\n{diag}"
+        ));
+    }
+    None
+}
+
+/// R10 over the lowercase answer `lower`: for each pattern of `searches`
+/// (`(pattern, hits, from_shell)`), the first sentence whose count the
+/// searches for it contradict, or whose zero rests on a cut output.
+fn r10_feedback(lower: &str, searches: &[(String, SearchHits, bool)]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut patterns: Vec<&String> = searches.iter().map(|(p, _, _)| p).collect();
+    patterns.sort();
+    patterns.dedup();
+    for pattern in patterns {
+        let found: Vec<SearchHits> = searches
+            .iter()
+            .filter(|(p, _, _)| p == pattern)
+            .map(|(_, h, _)| *h)
+            .collect();
+        // A pattern only a shell line searched for is a string typed into
+        // a command (`grep -rn test src`), often a common word: a
+        // sentence is held to it only when it names the pattern.
+        let shell_only = searches
+            .iter()
+            .filter(|(p, _, _)| p == pattern)
+            .all(|(_, _, shell)| *shell);
+        let supports = |n: usize| {
+            found
+                .iter()
+                .any(|h| n == h.count || (!h.complete && n > h.count))
+        };
+        let real = found
+            .iter()
+            .map(|h| {
+                if h.complete {
+                    h.count.to_string()
+                } else {
+                    format!("at least {}", h.count)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" / ");
+        for sentence in lower.split(['.', '\n', ';']) {
+            if !sentence.contains(pattern.as_str()) {
+                continue;
+            }
+            if shell_only && !names_pattern(sentence, pattern) {
+                continue;
+            }
+            let zero_contradicted = claims_zero(sentence) && found.iter().any(|h| h.count > 0);
+            // A zero from a line that cut its output says nothing of the
+            // matches it cut, unless the sentence says it was cut.
+            let zero_unproven = claims_zero(sentence)
+                && found.iter().all(|h| h.cut_output)
+                && !discloses_cut(sentence);
+            let wrong_count = claimed_counts(sentence, pattern)
+                .into_iter()
+                .find(|n| !supports(*n));
+            if zero_unproven && !zero_contradicted && wrong_count.is_none() {
+                problems.push(format!(
+                    "Your answer claims zero/none for `{pattern}`, but the command that \
+                     searched for it this turn printed only part of its matches (`| head`, \
+                     or a cut output), so what it shows says nothing of the rest. Search \
+                     again without the cut, or say the result was only the first matches."
+                ));
+                break;
+            }
+            if zero_contradicted || wrong_count.is_some() {
+                let claim = wrong_count.map_or_else(|| "zero/none".to_string(), |n| n.to_string());
+                problems.push(format!(
+                    "Your answer claims {claim} for `{pattern}`, but a search for that \
+                     pattern this turn found {real} hit(s). Don't report a count that \
+                     contradicts your own tool result from this turn — report the real count."
+                ));
+                break;
+            }
+        }
+    }
+    problems
 }
 
 /// Whether `sentence` (lowercase) says what it counted was only part of the

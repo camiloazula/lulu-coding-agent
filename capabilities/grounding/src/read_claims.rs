@@ -31,6 +31,10 @@ use super::ledger::ReadSpan;
 /// How many files the feedback lists before it says how many more.
 const MAX_LISTED: usize = 6;
 
+/// How many unread lines make the feedback lead with saying what was read
+/// in part rather than with reading the rest.
+const MANY_UNREAD_LINES: usize = 300;
+
 /// Phrases that say a whole was read, with a verb of reading in the sentence.
 const WHOLE_PHRASES: &[&str] = &[
     "in full",
@@ -704,16 +708,31 @@ fn feedback(what: &str, held: &[&ReadSpan]) -> String {
     if held.len() > MAX_LISTED {
         listed.push(format!("and {} more", held.len() - MAX_LISTED));
     }
+    let which = if held.len() == 1 {
+        "a file"
+    } else {
+        "these files"
+    };
+    let listed = listed.join("; ");
+    let unread: usize = held
+        .iter()
+        .flat_map(|span| span.coverage.gaps())
+        .map(|(from, to)| to + 1 - from)
+        .sum();
+    if unread > MANY_UNREAD_LINES {
+        // Reading it all is a long way round: session 1ead766d spent half of
+        // its input on the one bounce that sent it to read the rest.
+        return format!(
+            "Your answer says {what}, but the reads on record show only part of {which}: \
+             {listed}. Say plainly in your answer which files you read only in part, and which \
+             lines (the {unread} lines not read are too many to read now), or read the few \
+             lines a claim rests on with `read` (`start_line` and `end_line`)."
+        );
+    }
     format!(
-        "Your answer says {what}, but the reads on record show only part of {}: {}. Read those \
-         lines with `read` (`start_line` and `end_line`), or say plainly in your answer which \
-         files you read only in part.",
-        if held.len() == 1 {
-            "a file"
-        } else {
-            "these files"
-        },
-        listed.join("; ")
+        "Your answer says {what}, but the reads on record show only part of {which}: {listed}. \
+         Read those lines with `read` (`start_line` and `end_line`), or say plainly in your \
+         answer which files you read only in part."
     )
 }
 
@@ -976,7 +995,7 @@ mod tests {
                 "{answer}: {said}"
             );
             assert!(said.contains("these files"), "{said}");
-            assert!(said.contains("or say plainly in your answer"), "{said}");
+            assert!(said.contains("Say plainly in your answer"), "{said}");
         }
         // The note is the same claim, said under the answer.
         let note = r13_note(
@@ -990,6 +1009,26 @@ mod tests {
         );
         assert!(note.contains("- `capabilities/plugins/src/runner.rs` (read lines 270-340 of 911; not read: 1-269, 341-911)"), "{note}");
         assert_eq!(r13_note("It is fine.", &reads), None);
+    }
+
+    /// Session 1ead766d: the one bounce that sent the model to read thousands
+    /// of lines cost half the session's input. With many lines unread, the
+    /// feedback leads with saying so.
+    #[test]
+    fn with_many_lines_unread_the_feedback_leads_with_saying_so() {
+        let said = r13_feedback(
+            "I've now read all the security-relevant files in depth.",
+            &session_reads(),
+        )
+        .expect("a claim");
+        assert!(
+            said.contains("Say plainly in your answer which files you read only in part"),
+            "{said}"
+        );
+        assert!(said.find("Say plainly") < said.find("`read`"), "{said}");
+        // A few lines: reading them is the first way.
+        let said = r13_feedback("I read Cargo.toml in full.", &reads()).expect("a claim");
+        assert!(said.contains(". Read those lines with `read`"), "{said}");
     }
 
     /// Words that look like a claim and are not: the files in question are

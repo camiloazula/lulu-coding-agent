@@ -1400,7 +1400,7 @@ async fn r13_names_the_lines_that_were_not_read() {
     );
     assert!(msg.contains("`start_line` and `end_line`"), "{msg}");
     assert!(
-        msg.contains("say plainly in your answer which files you read only in part"),
+        msg.contains("Say plainly in your answer which files you read only in part"),
         "{msg}"
     );
 }
@@ -1529,5 +1529,48 @@ async fn r13_does_not_carry_one_sessions_reads_into_another() {
     cap.before_turn(&a).await.unwrap();
     assert!(is_retry(
         &verdict_in(&cap, &a, "Yes, I read every file in full, file by file.").await
+    ));
+}
+
+/// Session 1ead766d's answer had a claim of every file read and a count its
+/// own search contradicted: it was sent back for one, then for the other.
+/// Every problem goes in one bounce, numbered, and the rules that bounce once
+/// a turn count it as theirs.
+#[tokio::test]
+async fn every_problem_goes_back_in_one_bounce() {
+    let cap = searched("text_search", "unwrap(", 3, false).await;
+    read_in(
+        &cap,
+        "policy.rs",
+        1641,
+        &[(1, 291), (382, 450), (1592, 1641)],
+    )
+    .await;
+    let answer = "I've now read all the security-relevant files in depth. There are 0 \
+                  `unwrap(` calls.";
+    let OutputVerdict::Retry(msg) = verdict(&cap, answer).await else {
+        panic!("two problems are put back");
+    };
+    assert!(
+        msg.starts_with("Your answer has 2 problems. Fix all of them in one revision:"),
+        "{msg}"
+    );
+    assert!(
+        msg.contains("\n\n1. Your answer claims 0 for `unwrap(`"),
+        "{msg}"
+    );
+    assert!(
+        msg.contains("\n\n2. Your answer says you read files in full"),
+        "{msg}"
+    );
+    // R13 counted it as its bounce: the same answer now has R10's alone.
+    let OutputVerdict::Retry(msg) = verdict(&cap, answer).await else {
+        panic!("the count is still contradicted");
+    };
+    assert!(msg.starts_with("Your answer claims 0 for"), "{msg}");
+    // One problem is sent as it is, and none is accepted.
+    assert!(matches!(
+        verdict(&cap, "There are 3 `unwrap(` calls.").await,
+        OutputVerdict::Accept
     ));
 }
