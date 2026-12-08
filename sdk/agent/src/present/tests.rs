@@ -413,7 +413,7 @@ fn a_steps_meta_is_its_size_then_its_time() {
         with_meta("Read src/main.rs", "112 lines · 12ms"),
         "Read src/main.rs · 112 lines · 12ms"
     );
-    assert_eq!(with_meta("Map workspace", ""), "Map workspace");
+    assert_eq!(with_meta("Map project", ""), "Map project");
 }
 
 /// A problem as plain text (§9.10): glyph and title, the cause as a
@@ -1108,7 +1108,7 @@ fn the_context_page_words_say_where_it_compacts_and_what_blank_gives() {
     assert_eq!(super::turns_carried(3), "3 turns");
     assert_eq!(
         super::workspace_share(300),
-        "~300 of it is the workspace and skills"
+        "~300 of it is the project and skills"
     );
     assert_eq!(
         super::limit_words(Some(Limit::new(32_768, LimitSource::Engine))),

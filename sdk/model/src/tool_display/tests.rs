@@ -17,7 +17,7 @@ fn a_tool_name_is_made_readable() {
     assert_eq!(humanize(""), "");
 }
 
-/// The root is `workspace`, whether it is `.`, `./` or empty; a folder
+/// The root is `project`, whether it is `.`, `./` or empty; a folder
 /// left out is the root too, a file left out shows nothing. Any other path
 /// is kept for the frontend to shorten.
 #[test]
@@ -33,10 +33,10 @@ fn a_path_target_names_the_workspace_root_in_words() {
             read.label(&args).target,
             LabelTarget::Text(WORKSPACE.into())
         );
-        assert_eq!(label(&read, &args), "Read workspace");
-        assert_eq!(label(&map, &args), "Map workspace");
+        assert_eq!(label(&read, &args), "Read project");
+        assert_eq!(label(&map, &args), "Map project");
     }
-    assert_eq!(label(&map, &json!({})), "Map workspace");
+    assert_eq!(label(&map, &json!({})), "Map project");
     assert_eq!(label(&read, &json!({})), "Read");
     for display in [&read, &map] {
         assert_eq!(

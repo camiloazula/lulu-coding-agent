@@ -32,16 +32,16 @@ fn each_target_says_what_the_step_acted_on() {
         "web: ratatui inline viewport"
     );
     let args = serde_json::json!({ "path": "." });
-    assert_eq!(target_of("read", &args, 40, WidthTier::Full), "workspace");
+    assert_eq!(target_of("read", &args, 40, WidthTier::Full), "project");
     assert_eq!(
         target_of("repo_map", &Value::Null, 40, WidthTier::Full),
-        "workspace"
+        "project"
     );
     let cwd = std::env::current_dir().unwrap();
     let args = serde_json::json!({ "path": cwd.to_string_lossy() });
     assert_eq!(
         target_of("read", &args, 40, WidthTier::Full),
-        "workspace",
+        "project",
         "the workspace by its absolute path too"
     );
     let args = serde_json::json!({ "depth": 2, "path": "clients" });

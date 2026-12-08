@@ -82,7 +82,7 @@ async fn status_report_contains_workspace_model_and_checks() {
     )
     .await;
 
-    assert!(text.contains("## Workspace"));
+    assert!(text.contains("## Project"));
     assert!(text.contains("| capabilities | 7 |"));
     // Where the config, sessions and logs live is part of the report.
     assert!(text.contains("| home |"), "{text}");
@@ -492,7 +492,7 @@ fn the_groups_come_in_the_order_every_sheet_lists_them() {
     assert_eq!(
         heads,
         [
-            "Workspace",
+            "Project",
             "Model",
             "Limits",
             "OpenAI",

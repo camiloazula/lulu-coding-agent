@@ -1862,10 +1862,10 @@ pub fn shell_folder_gone(folder: &str) -> String {
 }
 
 /// A saved session ran in a worktree whose folder is gone: it runs in the
-/// workspace's folder now.
+/// project's folder now.
 #[must_use]
 pub fn worktree_gone(folder: &str) -> String {
-    format!("The worktree of this session is gone ({folder}); it runs in the workspace's folder.")
+    format!("The worktree of this session is gone ({folder}); it runs in the project's folder.")
 }
 
 /// A session's worktree was removed; its branch stays.
@@ -2198,10 +2198,7 @@ pub const NOTHING_TO_COMPACT: &str = "Nothing to compact yet.";
 /// the skills add to every request.
 #[must_use]
 pub fn workspace_share(tokens: usize) -> String {
-    format!(
-        "{} of it is the workspace and skills",
-        approx_tokens(tokens)
-    )
+    format!("{} of it is the project and skills", approx_tokens(tokens))
 }
 
 /// The note under the messages' count: the turns the conversation carries.

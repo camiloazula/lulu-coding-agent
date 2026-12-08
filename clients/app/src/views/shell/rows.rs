@@ -122,7 +122,7 @@ impl Item {
             Self::NewSession => "New session",
             Self::NewWorktree => "New session in a worktree",
             Self::ArchiveAll => "Archive all done",
-            Self::CloseWorkspace => "Close workspace",
+            Self::CloseWorkspace => "Close project",
             Self::ViewWorkspaces => View::Workspaces.words(),
             Self::ViewTime => View::Time.words(),
             Self::ViewArchived => View::Archived.words(),

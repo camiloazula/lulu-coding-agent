@@ -2838,7 +2838,7 @@ pub(crate) fn the_workspace_header_swaps_its_branch_for_a_menu(mut cx: HeadlessA
             "Reveal folder",
             "Edit project…",
             "Archive all done",
-            "Close workspace"
+            "Close project"
         ]
     );
     let (header, sheet) = (
@@ -3213,7 +3213,7 @@ pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     click(&mut cx, handle, "view-menu");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menu_words()),
-        ["By workspace", "By time", "Archived"]
+        ["By project", "By time", "Archived"]
     );
     let (button, sheet) = (
         bounds_of(&mut cx, handle, "view-menu"),
@@ -3732,7 +3732,7 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     press(&mut cx, handle, "enter");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menu_words()),
-        ["By workspace", "By time", "Archived"]
+        ["By project", "By time", "Archived"]
     );
     press(&mut cx, handle, "escape");
     assert!(!cx.update(|cx| rig.shell.read(cx).is_menu_open()));
@@ -4082,7 +4082,7 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     click(&mut cx, handle, "view-menu");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menu_words()),
-        ["By workspace", "By time", "Archived"]
+        ["By project", "By time", "Archived"]
     );
     click(&mut cx, handle, ("menu-item", 1_usize));
     assert!(!cx.update(|cx| rig.shell.read(cx).is_menu_open()));
@@ -4358,7 +4358,7 @@ pub(crate) fn switching_to_by_time_and_back(mut cx: HeadlessAppContext) {
     click(&mut cx, handle, "view-menu");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menu_words()),
-        ["By workspace", "By time", "Archived"]
+        ["By project", "By time", "Archived"]
     );
     click(&mut cx, handle, ("menu-item", 0_usize));
     assert_eq!(view(&mut cx), View::Workspaces);

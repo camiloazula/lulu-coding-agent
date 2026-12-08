@@ -681,7 +681,7 @@ fn the_corner_opens_settings_and_help(mut cx: HeadlessAppContext) {
     assert_eq!(
         label(&mut cx, "open-workspace-button"),
         Act::OpenWorkspace.name(),
-        "Open workspace on the sidebar's search row"
+        "Open project on the sidebar's search row"
     );
     let corner_has_it = cx
         .update_window(rig.handle.into(), |_, window, _| {
@@ -690,7 +690,7 @@ fn the_corner_opens_settings_and_help(mut cx: HeadlessAppContext) {
             corner.intersects(&button)
         })
         .unwrap();
-    assert!(!corner_has_it, "Open workspace is not in the corner");
+    assert!(!corner_has_it, "Open project is not in the corner");
     assert_eq!(label(&mut cx, "settings-button"), "Settings");
     assert_eq!(label(&mut cx, "help-button"), "Help");
 

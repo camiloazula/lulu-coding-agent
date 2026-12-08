@@ -652,7 +652,7 @@ async fn a_tool_start_carries_the_label_its_tool_declares() {
         }
     }
     let _ = handle.await;
-    assert_eq!(labels, ["Map workspace", "Frob nicate"]);
+    assert_eq!(labels, ["Map project", "Frob nicate"]);
 }
 
 /// A call the model starts writing is named at once, before its arguments

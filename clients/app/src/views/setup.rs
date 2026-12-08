@@ -192,7 +192,7 @@ pub(super) fn render(
                 }))
         })
         .when(open, |button| button.bg(raised))
-        .aria_label(SharedString::from(format!("Workspace {}", folder.name)))
+        .aria_label(SharedString::from(format!("Project {}", folder.name)))
         .aria_expanded(open)
         .child(
             gpui_kit::canvas(

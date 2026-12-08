@@ -333,7 +333,7 @@ impl Shell {
             what: Closing::Workspace(key),
             title: format!("Close {name}?"),
             body,
-            yes: "Close workspace",
+            yes: "Close project",
             no: "Keep open",
         };
         self.put_up(ask, window, cx);

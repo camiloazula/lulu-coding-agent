@@ -2040,7 +2040,7 @@ fn nothing_open(t: &theme::Tokens) -> impl IntoElement {
         .gap(gpui_kit::px(8.))
         .slot(theme::Slot::Ui, t)
         .text_color(t.muted)
-        .child("No workspace is open")
+        .child("No project is open")
         .child({
             use gpui_kit::StatefulInteractiveElement as _;
             let (raised, text) = (t.raised, t.text);

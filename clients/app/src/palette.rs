@@ -380,8 +380,8 @@ pub fn find_settings(settings: &[Setting], query: &str) -> Vec<SettingHit> {
 /// The sidebar's views as the Settings group lists them, `Sidebar › Archived`.
 fn view_entries() -> Vec<Entry> {
     [
-        (View::Workspaces, "List each workspace's sessions"),
-        (View::Time, "List every workspace's sessions by time"),
+        (View::Workspaces, "List each project's sessions"),
+        (View::Time, "List every project's sessions by time"),
         (View::Archived, "List the archived sessions, by time"),
     ]
     .into_iter()
@@ -438,7 +438,7 @@ fn act_entries(front_pinned: Option<bool>) -> Vec<Entry> {
         ),
         (
             Act::EditProject,
-            "The name and folders of this workspace's project",
+            "The name and folders of this project",
             "project folders sources rename",
         ),
     ]
@@ -846,7 +846,7 @@ mod tests {
         assert_eq!(
             views,
             [
-                ("Sidebar › By workspace", Group::Settings),
+                ("Sidebar › By project", Group::Settings),
                 ("Sidebar › By time", Group::Settings),
                 ("Sidebar › Archived", Group::Settings)
             ]

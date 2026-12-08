@@ -594,7 +594,7 @@ impl View {
     #[must_use]
     pub const fn words(self) -> &'static str {
         match self {
-            Self::Workspaces => "By workspace",
+            Self::Workspaces => "By project",
             Self::Time => "By time",
             Self::Archived => "Archived",
         }
@@ -1409,7 +1409,7 @@ mod tests {
         assert_eq!(View::default(), View::Workspaces);
         assert_eq!(
             [View::Workspaces, View::Time, View::Archived].map(View::words),
-            ["By workspace", "By time", "Archived"]
+            ["By project", "By time", "Archived"]
         );
     }
 

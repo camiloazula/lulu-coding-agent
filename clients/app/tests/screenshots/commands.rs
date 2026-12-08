@@ -186,7 +186,7 @@ fn status(mut cx: HeadlessAppContext) {
         cx.update(|cx| ws.update(cx, |ws, cx| ws.show_status_report(&report, cx)));
         frame(&mut cx, handle);
         for row in [
-            "Workspace/cwd",
+            "Project/cwd",
             "Model/max tokens",
             "Limits/context window",
             "Capabilities/changed files",

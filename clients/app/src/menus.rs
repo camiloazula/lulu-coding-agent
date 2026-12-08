@@ -245,7 +245,7 @@ mod tests {
         };
         assert!(items("File").contains(&"Archive session".to_string()));
         let view = items("View");
-        assert!(view.contains(&"By workspace".to_string()));
+        assert!(view.contains(&"By project".to_string()));
         assert!(view.contains(&"By time".to_string()));
         assert!(view.contains(&"Archived".to_string()));
         assert!(acts().contains(&Act::View(View::Archived)));

@@ -246,7 +246,7 @@ pub(super) async fn connect_client(
 /// A stdio server was to start in the folder of its workspace, and it is gone.
 fn workspace_folder_gone(command: &str, folder: &Path) -> String {
     format!(
-        "the folder of this workspace is gone ({}); MCP stdio server `{command}` was not started",
+        "the folder of this project is gone ({}); MCP stdio server `{command}` was not started",
         folder.display()
     )
 }

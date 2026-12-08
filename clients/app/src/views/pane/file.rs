@@ -60,7 +60,7 @@ pub fn read(workspace: &Path, path: &str) -> Read {
         return if std::fs::symlink_metadata(&spelled).is_err() {
             problem("it is not there", false)
         } else {
-            problem("it is not a file of the workspace", false)
+            problem("it is not a file of the project", false)
         };
     };
     // Opened without following a link, and only a regular file: what was
@@ -793,7 +793,7 @@ mod tests {
         );
         assert_eq!(
             why("src"),
-            ("it is not a file of the workspace".to_string(), false)
+            ("it is not a file of the project".to_string(), false)
         );
         assert_eq!(why("../outside.rs"), ("it is not there".to_string(), false));
         #[cfg(unix)]

@@ -373,7 +373,7 @@ fn picked_spelling(path: &Path, place: &Place<'_>) -> Result<String, String> {
     let (spelled, kind, at) = match (inside, workspace) {
         (Some(relative), _) if relative.as_os_str().is_empty() => {
             return Err(format!(
-                "{} is the workspace itself; choose a folder inside it, or one outside.",
+                "{} is the project itself; choose a folder inside it, or one outside.",
                 path.display()
             ));
         }
@@ -489,7 +489,7 @@ pub(crate) fn folder_add(path: &str, place: &Place<'_>) -> Result<(Change, Strin
             format!("Reading skills from {spelled}: always trusted, in every project.")
         }
         SkillRoot::Project => format!(
-            "Reading skills from {spelled} in each workspace: its skills ask before they load."
+            "Reading skills from {spelled} in each project: its skills ask before they load."
         ),
     };
     Ok((
@@ -634,7 +634,7 @@ pub(crate) fn create(name: &str, project: bool, place: &Place<'_>) -> Result<Cre
         let workspace = place
             .workspace_dirs
             .first()
-            .ok_or("No workspace to put a project skill in.")?;
+            .ok_or("No project to put a project skill in.")?;
         (workspace.clone(), LULU_PROJECT_RELATIVE)
     } else {
         (
@@ -772,7 +772,7 @@ pub(crate) fn trust(name: &str, trust: bool, found: &[Entry]) -> Result<(Change,
     }
     let change = entry
         .trust_change(trust)
-        .ok_or_else(|| format!("{name} has no workspace to keep its trust in."))?;
+        .ok_or_else(|| format!("{name} has no project to keep its trust in."))?;
     let words = if trust {
         format!("Trusted skill {name}: it loads without asking.")
     } else {
@@ -1141,7 +1141,7 @@ mod tests {
         .words;
         assert_eq!(
             words,
-            "Reading skills from .github/skills in each workspace: its skills ask before they load."
+            "Reading skills from .github/skills in each project: its skills ask before they load."
         );
         saved(
             run(add("~/my-skills"), &place_with(&cfg, &dirs, roots)),
@@ -1333,7 +1333,7 @@ mod tests {
         );
         assert_eq!(
             words,
-            "Reading skills from tools/ai/skills in each workspace: its skills ask before they load."
+            "Reading skills from tools/ai/skills in each project: its skills ask before they load."
         );
 
         let outside = elsewhere.path().join("skills");
@@ -1377,7 +1377,7 @@ mod tests {
         // The workspace itself is no skills folder, and a path that leaves it
         // is no project folder.
         let itself = refused(pick(workspace.path(), &place(&cfg, Profile::Agents, &dirs)));
-        assert!(itself.contains("the workspace itself"), "{itself}");
+        assert!(itself.contains("the project itself"), "{itself}");
         let leaving = workspace.path().join("../outside");
         let words = refused(pick(&leaving, &place(&cfg, Profile::Agents, &dirs)));
         assert!(words.contains("`..` is not allowed"), "{words}");
@@ -1441,7 +1441,7 @@ mod tests {
             assert!(words.contains("ask before they load"), "{words}");
         }
         let words = refused(pick(&to_itself, &place(&cfg, Profile::Agents, &dirs)));
-        assert!(words.contains("the workspace itself"), "{words}");
+        assert!(words.contains("the project itself"), "{words}");
     }
 
     /// A folder in another of the project's workspace folders is refused, by

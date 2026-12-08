@@ -571,7 +571,7 @@ sentence case and the rule that takes its target from the call's arguments.
 | `mcp_*` | `List MCP tools on <server>`, `Read <uri> on <server>`, `Get prompt <name> on <server>` |
 | an MCP server's tool | its name made readable (`search_issues` → `Search issues`) + `<server>: <main argument>` |
 
-The workspace root (a path of `.` or nothing) reads `workspace`; other paths
+The project root (a path of `.` or nothing) reads `project`; other paths
 follow §8. A URL drops its scheme. A tool that declares nothing (a call to a
 tool that does not exist) shows its name made readable. Meta is the
 result's size and time (`112 lines · 12ms`, `4 matches · 8ms`, a failed
@@ -1227,7 +1227,7 @@ box in the status row's place (§7); the moves act on it and the box stays
 
 ### 9.14 File picker
 
-A sheet titled `Files`, scoped `in ~/…` (the workspace), opened by `@`.
+A sheet titled `Files`, scoped `in ~/…` (the project), opened by `@`.
 Folders end in `/` with `folder` on the right; a path's folder in muted,
 the typed part bold. Keys: `↑↓ move · tab insert · enter insert and keep
 typing · ctrl+c clear · esc close` (`ctrl+c` clears the input, which closes
@@ -1317,7 +1317,7 @@ after the neuron; no width tier changes them.
 - **Who**: `lulu` (accent bold), the version and, only when the whole row
   fits in the room, `coding agent for local LLMs` (hint); the tagline is
   never cut, so a narrower row is `lulu  0.1.0` alone.
-- **The folder**: the workspace in muted, shortened from the left behind `…/`
+- **The folder**: the project in muted, shortened from the left behind `…/`
   to the width of the row, never past its own name. In a defined project's
   primary (or a worktree of it, [projects.md](projects.md)) the project's
   name leads it, in text, then ` · ` in hint and the path (`lulu ·
@@ -1343,7 +1343,7 @@ after the neuron; no width tier changes them.
 worktree, `app.md` §7): before anything reads the working directory `lulu`
 makes `<folder>/.lulu/worktrees/<name>` on a new branch `lulu/<name>` from
 `HEAD` and moves into it, so the session's tools, shell, project config and
-saved `cwd` are the worktree's and the welcome's workspace and branch are its
+saved `cwd` are the worktree's and the welcome's project and branch are its
 own (`lulu: worktree lulu/ab12cd34 at <path>` is printed first, on stderr).
 `/title` renames the branch to `lulu/<title-slug>` while it has no commit of its
 own and is not pushed. Outside a repository, without git or with no commit it

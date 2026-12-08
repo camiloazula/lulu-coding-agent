@@ -866,7 +866,7 @@ impl SettingsSheet {
         let mut choices = vec![kit::choice(
             (WHERE_ID, 0usize),
             "Global",
-            "Every workspace; always trusted",
+            "Every project; always trusted",
             !project,
             t,
             cx.listener(|settings, _, _, cx| {
@@ -878,7 +878,7 @@ impl SettingsSheet {
             choices.push(kit::choice(
                 (WHERE_ID, 1usize),
                 "Project",
-                "This workspace only; asks before it loads",
+                "This project only; asks before it loads",
                 project,
                 t,
                 cx.listener(|settings, _, _, cx| {

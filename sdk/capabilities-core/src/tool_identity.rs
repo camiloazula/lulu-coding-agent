@@ -1009,7 +1009,7 @@ mod tests {
         use serde_json::json;
         for (name, args, shown) in [
             ("read", json!({ "path": "src/main.rs" }), "Read src/main.rs"),
-            ("read", json!({ "path": "." }), "Read workspace"),
+            ("read", json!({ "path": "." }), "Read project"),
             ("write", json!({ "path": "new.rs" }), "Create new.rs"),
             ("edit", json!({ "path": "lib.rs" }), "Edit lib.rs"),
             (
@@ -1027,7 +1027,7 @@ mod tests {
                 json!({ "pattern": "fn $N", "language": "rust" }),
                 "Search \"fn $N\"",
             ),
-            ("repo_map", json!({}), "Map workspace"),
+            ("repo_map", json!({}), "Map project"),
             ("repo_map", json!({ "path": "sdk" }), "Map sdk"),
             ("detect_languages", json!({}), "Detect languages"),
             (

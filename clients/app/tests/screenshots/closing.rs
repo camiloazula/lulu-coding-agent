@@ -336,7 +336,7 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
             "Reveal folder",
             "Edit project…",
             "Archive all done",
-            "Close workspace"
+            "Close project"
         ]
     );
     click(&mut cx, rig.handle, ("menu-item", 5_usize));

@@ -833,7 +833,7 @@ async fn a_stdio_server_does_not_start_when_the_workspace_folder_is_gone() {
     assert_eq!(
         statuses[0].status,
         format!(
-            "error: the folder of this workspace is gone ({}); MCP stdio server `{}` was not started",
+            "error: the folder of this project is gone ({}); MCP stdio server `{}` was not started",
             gone.display(),
             std::env::current_exe().unwrap().display()
         )
@@ -875,7 +875,7 @@ async fn testing_a_server_that_cannot_start_gives_the_error() {
         .await
         .unwrap_err();
     assert!(
-        error.starts_with("the folder of this workspace is gone"),
+        error.starts_with("the folder of this project is gone"),
         "{error}"
     );
 

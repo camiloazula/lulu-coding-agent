@@ -288,7 +288,7 @@ pub fn workspaces(rows: &[(String, String, Option<String>)], at: Option<usize>) 
             .value(&key)
             .in_group(OPEN_FOLDER),
     );
-    Sheet::new("Workspace", Scope::Saved, Filter::None, list)
+    Sheet::new("Project", Scope::Saved, Filter::None, list)
 }
 
 /// The composer's Add menu: files or photos (with their key), a folder, the
@@ -682,13 +682,13 @@ mod tests {
         // Opens on the first fact; no row has a detail of its own, so the
         // line under the list is the note.
         let sheet = status(&report(&[]));
-        assert_eq!(sheet.focused().unwrap().id, "Workspace/cwd");
+        assert_eq!(sheet.focused().unwrap().id, "Project/cwd");
         assert_eq!(sheet.detail(), Some(agent::status_report::NO_WARNINGS_NOTE));
         let ids: Vec<_> = sheet.rows().iter().map(|row| row.id.as_str()).collect();
         assert_eq!(
             ids,
             [
-                "Workspace/cwd",
+                "Project/cwd",
                 "Limits/context window",
                 "Capabilities/changed files"
             ]

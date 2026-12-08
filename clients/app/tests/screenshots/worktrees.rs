@@ -193,7 +193,7 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
             "Reveal folder",
             "Edit project…",
             "Archive all done",
-            "Close workspace"
+            "Close project"
         ]
     );
     // The key is not in this menu (it would not fit in the sidebar); the File

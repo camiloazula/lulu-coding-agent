@@ -4949,7 +4949,7 @@ async fn skills_folder_forms_save_the_folder_and_refuse_in_words() {
     let text = all_agent_text(&client);
     assert!(
         text.contains(
-            "Reading skills from tools in each workspace: its skills ask before they load."
+            "Reading skills from tools in each project: its skills ask before they load."
         ),
         "{text}"
     );

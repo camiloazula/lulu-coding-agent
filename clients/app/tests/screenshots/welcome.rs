@@ -319,7 +319,7 @@ pub(crate) fn the_setup_row_tells_where_the_session_is(mut cx: HeadlessAppContex
     };
     assert_eq!(
         label(&mut cx, "setup-workspace").as_deref(),
-        Some("Workspace lulu-coding-agent")
+        Some("Project lulu-coding-agent")
     );
     assert_eq!(label(&mut cx, "setup-branch").as_deref(), Some("main"));
     let selected = |cx: &mut HeadlessAppContext| {
