@@ -309,7 +309,7 @@ fn the_title_row_names_the_step_in_words() {
     // The view opens on the last step; `←` goes back to the first.
     for (back, title) in [
         (false, "  ✓ List issues github"),
-        (true, "  ✓ Map     workspace"),
+        (true, "  ✓ Map     project"),
     ] {
         if back {
             app.step_detail(false);
