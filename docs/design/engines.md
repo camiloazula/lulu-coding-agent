@@ -1073,6 +1073,87 @@ fenced block stands that block down): the call is the point of that reply, and i
 not undo the cut of that loop. What the cut stream spent is counted as for the
 thinking cut-off, text and thinking together.
 
+### The silent-stream watchdog (#889)
+
+A request has no wall-clock limit of its own. The transport times out a stream
+after two minutes with no bytes at all (`StreamErrorKind::Timeout`), but a
+server that sends a keepalive comment every ten seconds never trips it. On
+2026-12-08 (session 1ead766d, a model on oMLX 0.7.3 with MTP decoding) a
+model opened `<tool_call><function=bash><parameter=command>grep -rn
+--include=*.rs -E "` and looped inside the argument without closing it; the
+server withholds a call's text until its envelope closes, so lulu saw only
+keepalives for 409 s and 421 s, about 81,500 characters each, then a length
+cut it read as a dropped stream and sent again. Nothing here is that server's:
+the watchdog reads the stream's events and no more.
+
+**What counts as output** is `StreamEvent::is_output`: a non-empty text,
+thinking or signature piece, a call's start, or a non-empty piece of a call's
+arguments. A comment line, an empty delta (`{"delta":{}}`,
+`{"delta":{"content":""}}`), a usage update, a call's end and the stream's
+`Done` do not. The decoders yield nothing for the first two, so a server's
+keepalive of either kind never reaches the clock.
+
+**The budget** (`runtime/stream_watch.rs`, `StreamBudget::of`):
+
+| | Default | Setting |
+|---|---|---|
+| Silence once output has begun | 180 s | `silence_secs`; `0` turns the watchdog off for the model |
+| Before the first output | 180 s plus 15 s per started 1,000 tokens of the request, capped at the hard limit (never under the silence limit) | |
+| Hard limit | 600 s | `hard_limit_secs`; `0` sets no ceiling |
+
+The size is lulu's own count of the request (the session's corrected
+estimate), so a 4,000-token prompt may wait 240 s for its first token, a
+16,000-token one 420 s, and 28,000 or more 600 s. The hard limit caps any
+*silent* wait; a stream that keeps delivering output (a model reasoning for
+fifteen minutes, a long answer) is never cut for its length. 600 s matches the
+shell's own hard limit (`capabilities/io/src/state.rs`). The deadline is
+re-armed by each output event.
+
+```yaml
+providers:
+  local:
+    stream_watchdog: {silence_secs: 300}       # every model of the provider
+    models:
+      slow-reasoner:
+        stream_watchdog: {silence_secs: 0}      # this model is never cut
+```
+
+The model's fields override the provider's one at a time. The setting is read
+from the global config only (a repository's config cannot turn the watchdog
+off), is never sent to the server, and there is no field for it in `/model`.
+Lengthen or turn it off for a server that hides its reasoning instead of
+streaming it, or whose first token takes longer than the allowance.
+
+**When the clock runs out** the stream is dropped (which closes the
+connection) and the request ends `Stopped`. The reply is read as a cut one
+([weak-model-guards.md](weak-model-guards.md), "A reply cut while a call was
+written"): the calls that arrived whole run, the rest are dropped, and the
+model is told, so the next request is not the one that was cut. Two cuts in a
+row end the turn incomplete (`cut_off`). The transport's own `Timeout` while
+the watchdog is on reads the same way (a silence cut, same recovery); with the
+watchdog off for the model the transport's error ends the turn as before.
+
+**Quiet stretches are shown.** Once output has begun, ten seconds without any
+(`QUIET_NOTICE_AFTER`) sends `RunEvent::StreamQuiet { quiet_ms: Some(ms) }`
+once; `None` is sent before the output that ends the stretch. Nothing is sent
+while the request is still waiting for its first output (the engine reading its
+prompt), where the row already says so.
+
+**Looping arguments.** The text watch above is off once a call has begun. The
+arguments of a call have a watch of their own (`runtime/args_repeat.rs`): they
+end in one unit said at least eight times back to back over at least 512
+bytes. It is not applied to a call that writes a file (`write`, `edit`), to a
+`bash` call that holds a here-document (`<<`), or to a tool lulu does not know
+by identity.
+
+**Length cuts reach the run.** Both decoders end a stream that the server
+stopped at its length limit (`finish_reason: length`, `stop_reason:
+max_tokens`) in `Done { stop: Some(MaxTokens) }` even with calls begun. An end
+of stream with a call open and no stop reason is still `Truncated`.
+
+Not covered: `Model::complete` (a capability's own call, the compaction's
+summary) has no watchdog.
+
 ### Counting (PR 3, PR 10)
 
 After the first response, a request's count is the reported

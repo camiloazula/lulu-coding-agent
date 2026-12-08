@@ -277,6 +277,9 @@ pub(super) struct RetryBudgets {
     pub(super) max_tokens_continues: u32,
     /// Times a request was sent again after its stream broke in a tool call.
     pub(super) truncated_resends: u32,
+    /// Replies in a row cut while a call was being written and gone on from
+    /// ([`super::cut_reply`]); reset by a request that ended uncut.
+    pub(super) cuts_in_a_row: u32,
 }
 
 impl RetryBudgets {

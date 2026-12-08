@@ -128,8 +128,21 @@ where
                 sent: std::sync::Arc::new(what_sent),
             })
             .await;
+        // How long the stream may be silent: the model's setting, the first
+        // output's allowance growing with what the engine has to read.
+        let budget = super::stream_watch::StreamBudget::of(
+            &self.model.settings(),
+            state.request_count.count(self.model.name(), sent),
+        );
         let mut stream = self
-            .consume_stream(request, think_limit, &state.continued_text, &span, tx)
+            .consume_stream(
+                request,
+                think_limit,
+                budget,
+                &state.continued_text,
+                &span,
+                tx,
+            )
             .await;
         // What a broken stream held is read before anything is restored: the
         // trace keeps the evidence of a stream the run goes on to read as an
@@ -139,7 +152,8 @@ where
             &stream.tc_order,
             &stream.tc_starts,
             &stream.tc_args,
-        );
+        )
+        .or_else(|| stream.held_cut());
         // The server took quoted text for a call (`quoted_call`): its text is
         // the answer, the calls it delivered put back in it, and the request
         // ended well, as the rest of this method and the run loop read it.

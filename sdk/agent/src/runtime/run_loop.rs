@@ -5,6 +5,7 @@ use tokio::sync::mpsc;
 use capabilities_core::history;
 use model::{CallDecision, Message, Part};
 
+use super::cut_reply::{CutCall, CutKind};
 use super::final_report::{held_results, ReportFor, REPORT_REQUEST_LIMIT};
 use super::finish::{ReturnAction, TerminalAction};
 use super::incomplete::{IncompleteReason, TurnIncomplete};
@@ -18,7 +19,8 @@ use super::tool_recovery::recover_tool_call;
 use super::turn_history::{backfill_placeholder, RunMessages};
 use super::turn_start::{TurnOpening, TurnStart};
 use super::{
-    AgentError, RunEvent, Runner, RECOVERED_CALL_LIMIT, RUN_LOOP_NAME, TRUNCATED_RESEND_LIMIT,
+    AgentError, RunEvent, Runner, CUT_REPLY_LIMIT, RECOVERED_CALL_LIMIT, RUN_LOOP_NAME,
+    TRUNCATED_RESEND_LIMIT,
 };
 
 /// Whether a stream ended because it broke in the middle of a tool call: it
@@ -238,13 +240,14 @@ where
             // accumulated buffers + usage/stop bookkeeping (see
             // [`consume_stream`]).
             let StreamOutcome {
-                result: stream_result,
+                result: mut stream_result,
                 text_buf,
                 think_blocks,
                 mut tc_starts,
                 mut tc_args,
                 mut tc_order,
                 tc_text_at: _tc_text_at,
+                tc_ended,
                 saw_done: _saw_done,
                 last_stream_usage: _last_stream_usage,
                 usage_reported: _usage_reported,
@@ -253,6 +256,7 @@ where
                 thinking_cut,
                 thinking_repeat,
                 repeat_cut,
+                cut: run_cut,
                 first_token: _first_token,
             } = stream;
 
@@ -390,6 +394,98 @@ where
                 self.end_with_summary(&mut state, &mut history, why, &tx)
                     .await;
                 break;
+            }
+
+            // The reply was cut while a call was being written (the length
+            // limit, a connection that dropped, a silent stream, a call whose
+            // arguments looped): the calls that arrived whole are kept and
+            // the rest never ran. The same request is never sent again for
+            // it, since it would be cut the same way (`cut_reply`).
+            let mut cut_ending = None;
+            let cut_kind = CutKind::of(
+                &stream_result,
+                last_stop.as_ref(),
+                run_cut.as_ref(),
+                !tc_order.is_empty(),
+            );
+            match cut_kind {
+                None => state.budgets.cuts_in_a_row = 0,
+                Some(kind) => {
+                    let looped = match &kind {
+                        CutKind::Looped { id } => Some(id.clone()),
+                        _ => None,
+                    };
+                    let (whole, lost) = self.split_whole_calls(
+                        &state,
+                        &CutCall {
+                            order: &tc_order,
+                            starts: &tc_starts,
+                            args: &tc_args,
+                            ended: &tc_ended,
+                        },
+                        looped.as_deref(),
+                    );
+                    // A connection that dropped with nothing whole to keep is
+                    // not the model's doing: the request is sent again, once
+                    // (just below).
+                    if kind != CutKind::Dropped || !whole.is_empty() {
+                        state.budgets.cuts_in_a_row += 1;
+                        let spent = state.budgets.cuts_in_a_row >= CUT_REPLY_LIMIT;
+                        let looped_tool = looped
+                            .as_ref()
+                            .and_then(|id| tc_starts.get(id))
+                            .map(String::as_str);
+                        let note = kind.note(whole.len(), &lost, looped_tool);
+                        tracing::warn!(
+                            run_id = %state.run_id,
+                            step = iteration_n,
+                            kept = whole.len(),
+                            dropped = %lost.join(", "),
+                            cut = ?kind,
+                            "the reply was cut while a tool call was being written; going on without that call"
+                        );
+                        tc_order.retain(|id| whole.contains(id));
+                        tc_starts.retain(|id, _| whole.contains(id));
+                        tc_args.retain(|id, _| whole.contains(id));
+                        stream_result = Ok(());
+                        let ending = TurnIncomplete {
+                            reason: kind.reason(),
+                            promised: lost.join(", "),
+                            recovery_spent: state.recovering,
+                        };
+                        if tc_order.is_empty() {
+                            // Nothing to run: what it wrote stays, with no
+                            // call, and it is told.
+                            history.push(build_assistant_message(
+                                think_blocks,
+                                text_buf,
+                                &[],
+                                &tc_starts,
+                                &tc_args,
+                            ));
+                            backfill_placeholder(&mut history);
+                            if spent {
+                                state.terminal_history_event =
+                                    Some((history::HistoryKind::TurnIncomplete, ending.summary()));
+                                self.end_incomplete(&tx, &state.total_usage, &state.run_id, ending)
+                                    .await;
+                                break;
+                            }
+                            // The next request is this one's again, told.
+                            state.next_tool_choice = state.last_tool_choice;
+                            state.answer_without_reasoning = state.last_answer_without_reasoning;
+                            super::finish::nudge(
+                                &tx,
+                                &mut history,
+                                crate::NudgeKind::CallCut,
+                                note,
+                            )
+                            .await;
+                            continue;
+                        }
+                        cut_ending = Some((ending, note, spent));
+                    }
+                }
             }
 
             // The stream broke in the middle of a tool call, so the call's
@@ -674,6 +770,22 @@ where
                 .is_break()
             {
                 break;
+            }
+
+            // The calls that arrived whole have run and their results are in:
+            // now the model is told what was cut, or, for the second cut in a
+            // row, the turn ends incomplete with those results kept.
+            if let Some((ending, note, spent)) = cut_ending {
+                if spent {
+                    state.terminal_history_event =
+                        Some((history::HistoryKind::TurnIncomplete, ending.summary()));
+                    self.end_incomplete(&tx, &state.total_usage, &state.run_id, ending)
+                        .await;
+                    break;
+                }
+                if state.reporting.is_none() {
+                    super::finish::nudge(&tx, &mut history, crate::NudgeKind::CallCut, note).await;
+                }
             }
         }
 

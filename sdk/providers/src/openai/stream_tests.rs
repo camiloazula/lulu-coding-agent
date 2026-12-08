@@ -605,3 +605,153 @@ async fn a_stream_that_ends_with_no_usage_and_no_done_still_decodes() {
     );
     assert_eq!(response.usage.input_tokens, 0, "no usage was sent");
 }
+
+/// One `tool_calls` chunk of a chat-completions stream.
+fn call_chunk(index: u32, id: &str, name: &str, arguments: &str) -> String {
+    let delta = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [{
+        "index": index,
+        "id": id,
+        "type": "function",
+        "function": {"name": name, "arguments": arguments},
+    }]}}]});
+    format!("data: {delta}\n\n")
+}
+
+/// A chunk that only continues the arguments of call `index`.
+fn args_chunk(index: u32, arguments: &str) -> String {
+    let delta = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [{
+        "index": index,
+        "function": {"arguments": arguments},
+    }]}}]});
+    format!("data: {delta}\n\n")
+}
+
+fn finish_chunk(reason: &str) -> String {
+    format!(
+        "data: {{\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"{reason}\"}}]}}\n\n"
+    )
+}
+
+async fn events_of(body: String) -> Vec<Result<StreamEvent, model::ModelError>> {
+    let base_url = crate::http::serve_sse_once(body).await;
+    let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
+    model.stream(request()).collect().await
+}
+
+fn arguments_of(events: &[Result<StreamEvent, model::ModelError>], id: &str) -> String {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            Ok(StreamEvent::ToolCallArgsDelta { id: of, fragment }) if of == id => {
+                Some(fragment.as_str())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// #889: a reply the server cut at its length limit after two whole calls
+/// keeps both, and `Done` says `MaxTokens`. It is not a dropped connection.
+#[tokio::test]
+async fn a_length_cut_after_whole_calls_keeps_them_and_ends_in_max_tokens() {
+    let body = [
+        call_chunk(0, "c1", "read", "{\"path\":\"a\"}"),
+        call_chunk(1, "c2", "bash", "{\"command\":\"ls\"}"),
+        finish_chunk("length"),
+        "data: [DONE]\n\n".to_string(),
+    ]
+    .concat();
+    let events = events_of(body).await;
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+    assert_eq!(arguments_of(&events, "c1"), "{\"path\":\"a\"}");
+    assert_eq!(arguments_of(&events, "c2"), "{\"command\":\"ls\"}");
+    assert!(
+        matches!(
+            events.last(),
+            Some(Ok(StreamEvent::Done {
+                stop: Some(StopReason::MaxTokens),
+                ..
+            }))
+        ),
+        "{events:?}"
+    );
+}
+
+/// #889: a third call the server was still writing when it cut the reply
+/// arrives as far as it got, and the stream still ends in `MaxTokens`.
+#[tokio::test]
+async fn a_length_cut_inside_a_call_delivers_the_partial_arguments() {
+    let body = [
+        call_chunk(0, "c1", "read", "{\"path\":\"a\"}"),
+        call_chunk(1, "c2", "bash", "{\"command\":\"ls\"}"),
+        call_chunk(2, "c3", "bash", "{\"command\":\"grep -E \\\""),
+        args_chunk(2, "(a|b"),
+        finish_chunk("length"),
+    ]
+    .concat();
+    let events = events_of(body).await;
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+    assert_eq!(
+        arguments_of(&events, "c3"),
+        "{\"command\":\"grep -E \\\"(a|b"
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Ok(StreamEvent::ToolCallEnd { id }) if id == "c3")),
+        "a cut call is never ended"
+    );
+    assert!(matches!(
+        events.last(),
+        Some(Ok(StreamEvent::Done {
+            stop: Some(StopReason::MaxTokens),
+            ..
+        }))
+    ));
+}
+
+/// #889: an end of stream that gave no reason, in the middle of a call, is a
+/// dropped connection and stays `Truncated`.
+#[tokio::test]
+async fn an_end_inside_a_call_with_no_finish_reason_is_still_truncated() {
+    let body = [call_chunk(0, "c1", "bash", "{\"command\":\"ls")].concat();
+    let events = events_of(body).await;
+    assert!(
+        matches!(
+            events.last(),
+            Some(Err(model::ModelError::Stream {
+                kind: model::StreamErrorKind::Truncated,
+                ..
+            }))
+        ),
+        "{events:?}"
+    );
+}
+
+/// #889: what a server sends while it works and has nothing to show (comment
+/// lines, empty deltas) is not output, so the watchdog's clock is not reset
+/// by it. Judged by what the events say, never by who sent them.
+#[tokio::test]
+async fn keepalives_and_empty_deltas_are_not_output() {
+    let body = concat!(
+        ": keep-alive\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{}}]}\n\n",
+        ": keep-alive\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"}}]}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"\"}}]}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[]}}]}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+    )
+    .to_string();
+    let events = events_of(body).await;
+    let output: Vec<_> = events
+        .iter()
+        .filter_map(|event| event.as_ref().ok())
+        .filter(|event| event.is_output())
+        .collect();
+    assert!(
+        matches!(output.as_slice(), [StreamEvent::TextDelta(text)] if text == "hi"),
+        "only the one real delta counts: {output:?}"
+    );
+}

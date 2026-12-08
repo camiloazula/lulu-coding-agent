@@ -168,6 +168,50 @@ async fn a_stream_broken_during_a_call_says_resent_with_the_call() {
     );
 }
 
+/// A reply cut while a call was being written says `CallCut`, with the words the
+/// model reads, once the calls that arrived whole have run; nothing is said of
+/// the call it discards but in the note (a resend names its calls, this does
+/// not send the request again).
+#[tokio::test]
+async fn a_reply_cut_while_a_call_was_written_says_call_cut() {
+    let said = run_said(ScriptedModel::new(vec![
+        vec![
+            StreamEvent::ToolCallStart {
+                id: "r1".into(),
+                name: "read".into(),
+            },
+            StreamEvent::ToolCallArgsDelta {
+                id: "r1".into(),
+                fragment: read_args("notes.md"),
+            },
+            StreamEvent::ToolCallEnd { id: "r1".into() },
+            StreamEvent::ToolCallStart {
+                id: "r2".into(),
+                name: "read".into(),
+            },
+            StreamEvent::ToolCallArgsDelta {
+                id: "r2".into(),
+                fragment: r#"{"path": "no"#.into(),
+            },
+            StreamEvent::Done {
+                usage: Usage::default(),
+                stop: Some(StopReason::MaxTokens),
+            },
+        ],
+        text_turn("notes.md says alpha-marker."),
+    ]))
+    .await;
+    assert_eq!(
+        said,
+        one(
+            NudgeKind::CallCut,
+            "Your last reply was cut off at the length limit while it was writing a tool call, \
+             and none of that call arrived. The calls before it ran: their results are above. \
+             Make that call again if you still need it, and keep it short."
+        )
+    );
+}
+
 /// The gathering notice is said once, after the calls of the request that
 /// made two thirds of the limit of calls with nothing new.
 #[tokio::test]

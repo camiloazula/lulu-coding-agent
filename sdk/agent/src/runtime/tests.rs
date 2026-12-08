@@ -170,6 +170,19 @@ struct ScriptedModel {
     /// fails as before.
     completion: Option<String>,
     completions: Arc<Mutex<Vec<CompletionRequest>>>,
+    /// The pause before each frame of a call (0-based), in order; a frame past
+    /// the list arrives at once. Needs the test's clock paused, or real time.
+    frame_delays: Vec<(u32, Vec<std::time::Duration>)>,
+    /// The calls (0-based) whose stream says nothing more after its frames
+    /// (and never ends): a server that withholds what it is writing.
+    silent_after: Vec<u32>,
+    /// The settings it reports ([`Model::settings`]).
+    settings: model::ModelSettings,
+    /// The calls (0-based) whose stream ends, after its frames, in the
+    /// transport's own idle timeout.
+    timing_out_calls: Vec<u32>,
+    /// How many frames the run has pulled from any stream of this model.
+    pulled: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl ScriptedModel {
@@ -194,7 +207,38 @@ impl ScriptedModel {
             profile: None,
             completion: None,
             completions: Arc::new(Mutex::new(Vec::new())),
+            frame_delays: Vec::new(),
+            silent_after: Vec::new(),
+            settings: model::ModelSettings::default(),
+            timing_out_calls: Vec::new(),
+            pulled: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         }
+    }
+
+    /// Call `call` (0-based) ends, after its frames, in the transport's idle
+    /// timeout (the stream gave no bytes for too long).
+    fn timing_out(mut self, call: u32) -> Self {
+        self.timing_out_calls.push(call);
+        self
+    }
+
+    /// Pause `delays` before the frames of call `call` (0-based), one each.
+    fn with_frame_delays(mut self, call: u32, delays: Vec<std::time::Duration>) -> Self {
+        self.frame_delays.push((call, delays));
+        self
+    }
+
+    /// After the frames of call `call` (0-based) the stream says nothing and
+    /// never ends.
+    fn silent_after(mut self, call: u32) -> Self {
+        self.silent_after.push(call);
+        self
+    }
+
+    /// Report the stream watchdog `watchdog` among its settings.
+    fn with_stream_watchdog(mut self, watchdog: model::StreamWatchdog) -> Self {
+        self.settings.stream_watchdog = Some(watchdog);
+        self
     }
 
     /// Answer every `complete` call with `text`, recording each request.
@@ -325,6 +369,9 @@ impl Model for ScriptedModel {
         }
         limits
     }
+    fn settings(&self) -> model::ModelSettings {
+        self.settings.clone()
+    }
     fn memory_limit(&self, tokens: Option<usize>) {
         #[allow(
             clippy::expect_used,
@@ -449,6 +496,13 @@ impl Model for ScriptedModel {
             })
             .map(Ok)
             .collect();
+        if self.timing_out_calls.contains(&call) {
+            events.push(Err(model::ModelError::stream(
+                model::StreamErrorKind::Timeout,
+                "stream idle timeout",
+                true,
+            )));
+        }
         if truncated {
             events.push(Err(match self.truncation {
                 Some((code, message)) => {
@@ -462,7 +516,33 @@ impl Model for ScriptedModel {
                 ),
             }));
         }
-        Box::pin(futures::stream::iter(events))
+        let delays = self
+            .frame_delays
+            .iter()
+            .find(|(at, _)| *at == call)
+            .map(|(_, delays)| delays.clone())
+            .unwrap_or_default();
+        let silent = self.silent_after.contains(&call);
+        let pulled = self.pulled.clone();
+        let paced = futures::StreamExt::then(
+            futures::stream::iter(events.into_iter().enumerate()),
+            move |(n, event)| {
+                let delay = delays.get(n).copied().unwrap_or_default();
+                let pulled = pulled.clone();
+                async move {
+                    if !delay.is_zero() {
+                        tokio::time::sleep(delay).await;
+                    }
+                    pulled.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    event
+                }
+            },
+        );
+        if silent {
+            Box::pin(futures::StreamExt::chain(paced, futures::stream::pending()))
+        } else {
+            Box::pin(paced)
+        }
     }
 }
 
@@ -672,6 +752,7 @@ impl Capability for RecordingCap {
     }
 }
 
+mod args_repeat;
 mod auxiliary_model;
 mod bad_model;
 mod deferred_approvals;
@@ -697,6 +778,7 @@ mod request_sent;
 mod run_limits;
 mod sanitizer;
 mod sent_back;
+mod silent_stream;
 mod streamed_tool_output;
 mod strict_server;
 mod structured_output;

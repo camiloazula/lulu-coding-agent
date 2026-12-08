@@ -84,6 +84,14 @@ where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
 {
+    /// Whether a call to `name` is a real one: it names a tool the run has
+    /// (one dispatch would run, loaded or not), after the alias resolution
+    /// dispatch applies.
+    pub(super) fn names_a_real_tool(&self, state: &RunState, name: &str) -> bool {
+        let name = self.resolve_tool_name(name);
+        state.valid_tool_names.contains(name) || state.advertised.offers(name)
+    }
+
     /// Whether `stream` ended in the server's broken-call error (never a
     /// stream that just ended with a call open) after the model wrote text,
     /// and none of the calls the server delivered names a tool lulu has: the
@@ -94,10 +102,7 @@ where
     /// keeps a broken real call's text back, and a preamble with nothing after
     /// it looks the same. Once the resend is spent, the text is the answer.
     pub(super) fn took_text_for_a_call(&self, stream: &StreamOutcome, state: &RunState) -> bool {
-        let real = |name: &str| {
-            let name = self.resolve_tool_name(name);
-            state.valid_tool_names.contains(name) || state.advertised.offers(name)
-        };
+        let real = |name: &str| self.names_a_real_tool(state, name);
         matches!(
             &stream.result,
             Err(AgentError::Model(model::ModelError::Stream {
@@ -173,6 +178,8 @@ mod tests {
             thinking_cut: None,
             thinking_repeat: None,
             repeat_cut: None,
+            cut: None,
+            tc_ended: std::collections::HashSet::new(),
             first_token: None,
         };
         for (n, (at, name, args)) in calls.iter().enumerate() {

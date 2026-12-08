@@ -193,3 +193,145 @@ async fn an_omlx_abort_mid_prefill_is_out_of_memory() {
         "{events:?}"
     );
 }
+
+fn sse(value: &serde_json::Value) -> String {
+    format!("data: {value}\n\n")
+}
+
+fn tool_start(index: u32, id: &str, name: &str) -> String {
+    sse(
+        &serde_json::json!({"type": "content_block_start", "index": index,
+        "content_block": {"type": "tool_use", "id": id, "name": name, "input": {}}}),
+    )
+}
+
+fn tool_args(index: u32, fragment: &str) -> String {
+    sse(
+        &serde_json::json!({"type": "content_block_delta", "index": index,
+        "delta": {"type": "input_json_delta", "partial_json": fragment}}),
+    )
+}
+
+fn block_stop(index: u32) -> String {
+    sse(&serde_json::json!({"type": "content_block_stop", "index": index}))
+}
+
+fn stop_with(reason: &str) -> String {
+    sse(&serde_json::json!({"type": "message_delta",
+        "delta": {"stop_reason": reason}, "usage": {"output_tokens": 9}}))
+}
+
+async fn events_of(body: String) -> Vec<Result<StreamEvent, model::ModelError>> {
+    let base_url = crate::http::serve_sse_once(body).await;
+    let model = AnthropicProvider::with_base_url(base_url, "k").model("m");
+    model.stream(request()).collect().await
+}
+
+fn args_of(events: &[Result<StreamEvent, model::ModelError>], id: &str) -> String {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            Ok(StreamEvent::ToolCallArgsDelta { id: of, fragment }) if of == id => {
+                Some(fragment.as_str())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// #889: a reply cut at `max_tokens` inside a third call keeps the two whole
+/// calls and the partial arguments, and ends in `MaxTokens`, not `Truncated`.
+#[tokio::test]
+async fn a_max_tokens_cut_inside_a_call_keeps_the_whole_calls_and_ends_in_max_tokens() {
+    let body = [
+        tool_start(0, "t1", "read"),
+        tool_args(0, "{\"path\":\"a\"}"),
+        block_stop(0),
+        tool_start(1, "t2", "bash"),
+        tool_args(1, "{\"command\":\"ls\"}"),
+        block_stop(1),
+        tool_start(2, "t3", "bash"),
+        tool_args(2, "{\"command\":\"grep -E \\\"(a|b"),
+        stop_with("max_tokens"),
+        sse(&serde_json::json!({"type": "message_stop"})),
+    ]
+    .concat();
+    let events = events_of(body).await;
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+    assert_eq!(args_of(&events, "t1"), "{\"path\":\"a\"}");
+    assert_eq!(args_of(&events, "t2"), "{\"command\":\"ls\"}");
+    assert_eq!(args_of(&events, "t3"), "{\"command\":\"grep -E \\\"(a|b");
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Ok(StreamEvent::ToolCallEnd { id }) if id == "t3")),
+        "a cut call is never ended"
+    );
+    assert!(matches!(
+        events.last(),
+        Some(Ok(StreamEvent::Done {
+            stop: Some(StopReason::MaxTokens),
+            ..
+        }))
+    ));
+}
+
+/// #889: an end inside a call with no stop reason is a dropped connection.
+#[tokio::test]
+async fn an_end_inside_a_call_with_no_stop_reason_is_still_truncated() {
+    let body = [
+        tool_start(0, "t1", "bash"),
+        tool_args(0, "{\"command\":\"l"),
+    ]
+    .concat();
+    let events = events_of(body).await;
+    assert!(
+        matches!(
+            events.last(),
+            Some(Err(model::ModelError::Stream {
+                kind: model::StreamErrorKind::Truncated,
+                ..
+            }))
+        ),
+        "{events:?}"
+    );
+}
+
+/// #889: pings and empty deltas are not output.
+#[tokio::test]
+async fn pings_and_empty_deltas_are_not_output() {
+    let body = [
+        ": keep-alive\n\n".to_string(),
+        "event: ping\ndata: {\"type\":\"ping\"}\n\n".to_string(),
+        sse(
+            &serde_json::json!({"type": "content_block_start", "index": 0,
+            "content_block": {"type": "text", "text": ""}}),
+        ),
+        sse(
+            &serde_json::json!({"type": "content_block_delta", "index": 0,
+            "delta": {"type": "text_delta", "text": ""}}),
+        ),
+        sse(
+            &serde_json::json!({"type": "content_block_delta", "index": 0,
+            "delta": {"type": "thinking_delta", "thinking": ""}}),
+        ),
+        "event: ping\ndata: {\"type\":\"ping\"}\n\n".to_string(),
+        sse(
+            &serde_json::json!({"type": "content_block_delta", "index": 0,
+            "delta": {"type": "text_delta", "text": "hi"}}),
+        ),
+        block_stop(0),
+        stop_with("end_turn"),
+    ]
+    .concat();
+    let events = events_of(body).await;
+    let output: Vec<_> = events
+        .iter()
+        .filter_map(|event| event.as_ref().ok())
+        .filter(|event| event.is_output())
+        .collect();
+    assert!(
+        matches!(output.as_slice(), [StreamEvent::TextDelta(text)] if text == "hi"),
+        "only the one real delta counts: {output:?}"
+    );
+}

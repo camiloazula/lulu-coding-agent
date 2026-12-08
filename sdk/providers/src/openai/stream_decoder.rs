@@ -226,7 +226,12 @@ pub(super) fn decode(
             }
         }
 
-        if !tool_calls.is_empty() && !tool_calls_terminated {
+        // A reply the server cut at its length limit is not a dropped
+        // connection: the server said why it stopped, so the calls it did
+        // finish are kept and `Done` carries `MaxTokens` for the run to act
+        // on. Only an end of stream that gave no reason is `Truncated`.
+        let cut_at_length = finish_reason == Some(StopReason::MaxTokens);
+        if !tool_calls.is_empty() && !tool_calls_terminated && !cut_at_length {
             Err(ModelError::stream(
                 StreamErrorKind::Truncated,
                 "model stream ended before finishing its tool call(s); arguments truncated",
