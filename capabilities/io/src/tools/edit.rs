@@ -89,10 +89,7 @@ pub(crate) async fn run_edit(
     let summary =
         format!("EDITED {path}: replaced {old_lines}-line block with {new_lines}-line block");
     let elsewhere = if is_prose(&path) {
-        let at_line = before_str
-            .find(&old_str)
-            .map_or(0, |at| before_str[..at].matches('\n').count() + 1);
-        lines_naming_the_block(&after_str, &old_str, &new_str, at_line, new_lines)
+        lines_naming_the_block(&after_str, &old_str, &new_str)
     } else {
         Vec::new()
     };
@@ -157,19 +154,15 @@ fn names_the_same(span: &str, named: &str) -> bool {
     short.chars().count() >= 6 && short.contains(['/', ':', '.', '_']) && long.contains(short)
 }
 
-/// The lines of the edited file `after` outside the block the edit put at
-/// line `at_line` (`new_lines` long) that name, in backticks, what the old or
-/// the new block names: as `N: text`, those that name the same thing first,
-/// at most [`MAX_ELSEWHERE`]. Session 1ead766d marked a finding of its report
-/// UNVERIFIED at line 128 and left lines 11 and 149 saying the opposite,
-/// each with the same `serde_yaml::from_str`.
-fn lines_naming_the_block(
-    after: &str,
-    old_str: &str,
-    new_str: &str,
-    at_line: usize,
-    new_lines: usize,
-) -> Vec<String> {
+/// The lines of the edited file `after` outside the blocks the edit put in
+/// it (every place `new_str` is, for a `replace_all` too) that name, in
+/// backticks, what the old or the new block names: as `N: text`, those that
+/// name the same thing first, at most [`MAX_ELSEWHERE`]. None when `new_str`
+/// is not in `after` as written: where the edit landed is not known. Session
+/// 1ead766d marked a finding of its report UNVERIFIED at line 128 and left
+/// lines 11 and 149 saying the opposite, each with the same
+/// `serde_yaml::from_str`.
+fn lines_naming_the_block(after: &str, old_str: &str, new_str: &str) -> Vec<String> {
     let mut named: Vec<&str> = backticked(old_str);
     named.extend(backticked(new_str));
     named.sort_unstable();
@@ -177,12 +170,26 @@ fn lines_naming_the_block(
     if named.is_empty() {
         return Vec::new();
     }
-    let block = at_line..at_line + new_lines;
+    let new_lines = new_str.lines().count().max(1);
+    let blocks: Vec<std::ops::Range<usize>> = if new_str.is_empty() {
+        Vec::new()
+    } else {
+        after
+            .match_indices(new_str)
+            .map(|(at, _)| {
+                let first = after[..at].matches('\n').count() + 1;
+                first..first + new_lines
+            })
+            .collect()
+    };
+    if blocks.is_empty() && !new_str.is_empty() {
+        return Vec::new();
+    }
     let mut exact = Vec::new();
     let mut near = Vec::new();
     for (index, line) in after.lines().enumerate() {
         let number = index + 1;
-        if block.contains(&number) {
+        if blocks.iter().any(|block| block.contains(&number)) {
             continue;
         }
         let spans = backticked(line);
@@ -251,7 +258,7 @@ mod tests {
         .join("\n");
         let old = "### LOW — `serde_yaml::from_str` on untrusted project config\n`sdk/config/src/schema/` parses untrusted YAML.";
         let new = "### LOW — `serde_yaml::from_str` on untrusted project config — **UNVERIFIED**\n`sdk/config/src/schema/` was grep-scanned (not read line-by-line).";
-        let lines = lines_naming_the_block(&after, old, new, 3, 2);
+        let lines = lines_naming_the_block(&after, old, new);
         assert_eq!(lines.len(), 3, "{lines:?}");
         assert!(
             lines[0].starts_with("2: The \"fishy\" signals"),
@@ -263,8 +270,17 @@ mod tests {
         );
         assert!(lines[2].starts_with("6: The two things"), "{lines:?}");
         // A block that names nothing in backticks, or nothing named elsewhere.
-        assert!(lines_naming_the_block(&after, "a", "b", 7, 1).is_empty());
-        assert!(lines_naming_the_block(&after, "`zzz_none`", "`yyy_none`", 7, 1).is_empty());
+        assert!(lines_naming_the_block(&after, "a", "b").is_empty());
+        assert!(lines_naming_the_block(&after, "`zzz_none`", "Nothing here names it.").is_empty());
+        // A `replace_all` put the block in two places: neither is elsewhere.
+        let twice = "`a_b` is safe.\nIntro.\n`a_b` is safe.\nSee `a_b` below.";
+        assert_eq!(
+            lines_naming_the_block(twice, "`a_b` is fine.", "`a_b` is safe."),
+            ["4: See `a_b` below."]
+        );
+        // The new block is not in the file as written (the edit matched
+        // loosely): where it landed is not known, so nothing is named.
+        assert!(lines_naming_the_block(twice, "`a_b` is fine.", "`a_b`  is  safe.").is_empty());
         assert!(is_prose("SECURITY_AUDIT.md") && is_prose("notes.TXT"));
         assert!(!is_prose("src/lib.rs") && !is_prose("README"));
     }
