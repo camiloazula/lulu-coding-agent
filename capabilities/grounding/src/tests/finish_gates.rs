@@ -1417,7 +1417,10 @@ async fn r13_notes_an_answer_that_keeps_the_claim() {
     assert!(matches!(verdict(&cap, answer).await, OutputVerdict::Accept));
     let note = note_for(&cap, answer).await.expect("a note");
     assert!(
-        note.starts_with("Note from lulu: this answer speaks of files read in full."),
+        note.starts_with(
+            "Note from lulu (its record of the tool calls): Read in full: 1 file; in part: 1; \
+             searches cut by head: 0.\nRead only in part:"
+        ),
         "{note}"
     );
     assert!(
@@ -1425,7 +1428,7 @@ async fn r13_notes_an_answer_that_keeps_the_claim() {
         "{note}"
     );
     assert!(
-        !note.contains("lib.rs"),
+        !note.contains("`lib.rs`"),
         "a whole read is not listed: {note}"
     );
 }

@@ -333,8 +333,9 @@ async fn a_whole_read_claimed_twice_is_bounced_once_then_noted() {
 
     let (streamed, output) = streamed_and_output(runner(model, &dir), ctx).await;
 
-    let note = "Note from lulu: this answer speaks of files read in full. These were read only \
-                in part:\n- `big.txt` (read lines 1-50 of 400; not read: 51-400)";
+    let note = "Note from lulu (its record of the tool calls): Read in full: 0 files; in part: \
+                1; searches cut by head: 0.\nRead only in part:\n- `big.txt` (read lines 1-50 of \
+                400; not read: 51-400)";
     assert_eq!(output, format!("{claim}\n\n{note}"));
     assert!(streamed.ends_with(&format!("\n\n{note}")), "{streamed}");
     assert_eq!(streamed.matches("Note from lulu").count(), 1, "{streamed}");

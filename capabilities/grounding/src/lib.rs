@@ -114,17 +114,22 @@ use capabilities_core::{
 };
 use serde_json::Value;
 
+mod citations;
 mod claims;
+mod claims_pass;
+mod cut_claims;
 mod hooks;
 mod install;
 mod ledger;
 mod private_registry;
+mod prose;
 mod r11;
 mod r12;
 mod read_claims;
 mod registry;
 mod result_parse;
 mod shell_search;
+mod shown;
 mod spill_evidence;
 
 use claims::is_test_path;

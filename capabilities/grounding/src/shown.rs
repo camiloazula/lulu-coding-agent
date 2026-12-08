@@ -1,0 +1,326 @@
+//! Which lines of which files the tools put in front of the model this
+//! session: what R14 holds a citation (`sandbox.rs:95-151`) to.
+//!
+//! A `read` shows the lines of its excerpt, a search the lines it hit, a
+//! `bash` line the `path:N` it printed (`grep -n`, a compiler's `--> a.rs:3:5`)
+//! and the lines of a file it printed whole or in a range (`cat f`, `sed -n
+//! '10,40p' f`, `head -n 30 f`), and a `write` or `edit` the file the model
+//! wrote. The record is the session's, not the turn's: a report written in
+//! the second turn cites what the first turn read.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use capabilities_core::{SessionState, ShellLine};
+
+use super::r11::norm_at;
+
+const STATE_OWNER: &str = "grounding";
+const SHOWN_KEY: &str = "shown-lines";
+
+/// How far a cited range may reach past the lines shown, and how wide a gap
+/// between two shown spans a citation may bridge: a function cited from its
+/// signature to its end, a `grep -n` hit a few lines above a read.
+pub(super) const SHOWN_SLACK: usize = 15;
+
+/// The lines shown of each file, by the path as the ledger keys it
+/// (absolute, normalized). `None` is the whole file.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Shown {
+    files: HashMap<String, Option<Vec<(usize, usize)>>>,
+}
+
+type ShownStore = Arc<Mutex<Shown>>;
+
+fn store(session: &SessionState) -> ShownStore {
+    session.get_or_insert_with(STATE_OWNER, SHOWN_KEY, Default::default)
+}
+
+/// What the tools of `session` have shown so far.
+pub(super) fn shown_in(session: &SessionState) -> Shown {
+    store(session)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+/// Add what `note` notes to the record of `session`.
+pub(super) fn note_shown(session: &SessionState, note: impl FnOnce(&mut Shown)) {
+    let store = store(session);
+    let mut shown = store.lock().unwrap_or_else(PoisonError::into_inner);
+    note(&mut shown);
+}
+
+impl Shown {
+    /// Note that lines `from..=to` of the file at `normalized` were shown.
+    pub(super) fn add(&mut self, normalized: &str, from: usize, to: usize) {
+        if from == 0 || to < from {
+            return;
+        }
+        let entry = self
+            .files
+            .entry(normalized.to_string())
+            .or_insert_with(|| Some(Vec::new()));
+        if let Some(ranges) = entry {
+            ranges.push((from, to));
+        }
+    }
+
+    /// Note that the whole file at `normalized` was shown.
+    pub(super) fn add_whole(&mut self, normalized: &str) {
+        self.files.insert(normalized.to_string(), None);
+    }
+
+    /// The files shown whose path is `cited` or ends with it, by whole
+    /// components: `withheld_key.rs` and `schema/withheld_key.rs` are
+    /// `sdk/config/src/schema/withheld_key.rs`; `key.rs` is not.
+    pub(super) fn candidates(&self, cited: &str) -> Vec<&str> {
+        let cited = cited.trim_start_matches("./");
+        self.files
+            .keys()
+            .filter(|path| ends_with_components(path, cited))
+            .map(String::as_str)
+            .collect()
+    }
+
+    /// Whether lines `from..=to` of the file at `normalized` were shown, give
+    /// or take [`SHOWN_SLACK`] lines at each end and between two spans.
+    pub(super) fn covers(&self, normalized: &str, from: usize, to: usize) -> bool {
+        match self.files.get(normalized) {
+            Some(None) => true,
+            Some(Some(ranges)) => bridged(ranges).iter().any(|&(start, end)| {
+                from + SHOWN_SLACK >= start && to <= end.saturating_add(SHOWN_SLACK)
+            }),
+            None => false,
+        }
+    }
+
+    /// The lines shown of the file at `normalized`, as `1-657, 692-760`;
+    /// `None` when all of it was.
+    pub(super) fn ranges_text(&self, normalized: &str) -> Option<String> {
+        let ranges = self.files.get(normalized)?.as_ref()?;
+        let mut sorted = ranges.clone();
+        sorted.sort_unstable();
+        let mut joined: Vec<(usize, usize)> = Vec::new();
+        for (from, to) in sorted {
+            match joined.last_mut() {
+                Some(last) if from <= last.1 + 1 => last.1 = last.1.max(to),
+                _ => joined.push((from, to)),
+            }
+        }
+        let texts: Vec<String> = joined
+            .iter()
+            .map(|&(from, to)| {
+                if from == to {
+                    from.to_string()
+                } else {
+                    format!("{from}-{to}")
+                }
+            })
+            .collect();
+        Some(texts.join(", "))
+    }
+
+    /// Every file shown, by its normalized path.
+    pub(super) fn paths(&self) -> impl Iterator<Item = &str> {
+        self.files.keys().map(String::as_str)
+    }
+}
+
+/// Whether `path` is `tail` or ends with `/` and `tail`.
+pub(super) fn ends_with_components(path: &str, tail: &str) -> bool {
+    !tail.is_empty()
+        && (path == tail
+            || path
+                .strip_suffix(tail)
+                .is_some_and(|head| head.ends_with('/')))
+}
+
+/// `ranges` sorted and joined where they touch or the gap between them is at
+/// most [`SHOWN_SLACK`] lines.
+fn bridged(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let mut sorted = ranges.to_vec();
+    sorted.sort_unstable();
+    let mut joined: Vec<(usize, usize)> = Vec::new();
+    for (from, to) in sorted {
+        match joined.last_mut() {
+            Some(last) if from <= last.1 + SHOWN_SLACK + 1 => last.1 = last.1.max(to),
+            _ => joined.push((from, to)),
+        }
+    }
+    joined
+}
+
+/// The `path:N` places `text` names: each whitespace-separated word that is
+/// a path with a `.` or a `/`, a `:`, and a line number (`src/a.rs:12:5:`,
+/// `--> src/a.rs:3:5`, `a.rs:7`). What a `grep -n`, a search and a
+/// compiler print.
+pub(super) fn places(text: &str) -> Vec<(String, usize)> {
+    let mut found = Vec::new();
+    for line in text.lines() {
+        // A `grep -n` line's text may hold spaces: its place is its start.
+        let words = line.split_whitespace();
+        for word in words {
+            let word = word.trim_start_matches(['(', '[', '`', '\'', '"']);
+            let Some((path, rest)) = word.split_once(':') else {
+                continue;
+            };
+            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+            let Ok(number) = digits.parse::<usize>() else {
+                continue;
+            };
+            let after = rest[digits.len()..].chars().next();
+            if !after.is_none_or(|c| matches!(c, ':' | '-' | ')' | ']' | ',' | '`')) {
+                continue;
+            }
+            if path.contains(['.', '/']) && path.chars().any(char::is_alphabetic) {
+                found.push((path.to_string(), number));
+            }
+        }
+    }
+    found
+}
+
+/// What the `bash` line `command` showed of a file by printing it, with the
+/// file as it spelled it: all of it (`cat f`, `cat -n f`), a range (`sed -n
+/// '10,40p' f`, `sed -n 12p f`) or its head (`head -n 30 f`, `head -30 f`).
+/// `None` for any other line, or one with more than one such command.
+pub(super) fn printed_file(command: &str) -> Option<(String, Option<(usize, usize)>)> {
+    let line = ShellLine::parse(command);
+    if line.unmodelled || line.redirects_to_file() {
+        return None;
+    }
+    let mut found = None;
+    for (program, args) in line.programs() {
+        let printed = match program {
+            "cd" | "true" | ":" => continue,
+            "cat" => match args.as_slice() {
+                [file] | ["-n", file] if !file.starts_with('-') => ((*file).to_string(), None),
+                _ => return None,
+            },
+            "sed" => match args.as_slice() {
+                ["-n", script, file] if !file.starts_with('-') => {
+                    ((*file).to_string(), Some(sed_range(script)?))
+                }
+                _ => return None,
+            },
+            "head" => {
+                let (count, file) = match args.as_slice() {
+                    ["-n", count, file] => (count.parse().ok()?, *file),
+                    [flag, file] => (flag.strip_prefix('-')?.parse().ok()?, *file),
+                    _ => return None,
+                };
+                if file.starts_with('-') {
+                    return None;
+                }
+                (file.to_string(), Some((1, count)))
+            }
+            _ => return None,
+        };
+        if found.is_some() {
+            return None;
+        }
+        found = Some(printed);
+    }
+    found
+}
+
+/// The lines a `sed -n` script prints: `10,40p` or `12p`.
+fn sed_range(script: &str) -> Option<(usize, usize)> {
+    let body = script.strip_suffix('p')?;
+    let (from, to) = body.split_once(',').unwrap_or((body, body));
+    Some((from.parse().ok()?, to.parse().ok()?))
+}
+
+/// `path` as the ledger keys it, relative to `base` when it is not absolute.
+pub(super) fn key_at(path: &str, base: &Path) -> String {
+    norm_at(path, base)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_citation_is_covered_by_the_lines_shown_with_a_little_slack() {
+        let mut shown = Shown::default();
+        // Session 1ead766d's reads of sandbox.rs, and a `grep -n` hit of
+        // plugins/src/hooks.rs at line 28 with a read of 40-120.
+        let sandbox = "/ws/capabilities/io/src/sandbox.rs";
+        for (from, to) in [
+            (1, 100),
+            (1112, 1211),
+            (100, 320),
+            (120, 291),
+            (471, 657),
+            (692, 760),
+            (1162, 1211),
+        ] {
+            shown.add(sandbox, from, to);
+        }
+        let hooks = "/ws/capabilities/plugins/src/hooks.rs";
+        shown.add(hooks, 28, 28);
+        shown.add(hooks, 40, 120);
+        assert!(shown.covers(sandbox, 95, 151));
+        assert!(shown.covers(sandbox, 1174, 1208));
+        assert!(
+            !shown.covers(sandbox, 1, 1211),
+            "658-691 and 761-1111 were not shown"
+        );
+        assert!(shown.covers(hooks, 28, 73), "a gap of 11 lines is bridged");
+        assert!(shown.covers(hooks, 69, 73));
+        assert!(!shown.covers(hooks, 200, 210));
+        assert!(!shown.covers("/ws/other.rs", 1, 1));
+        shown.add_whole("/ws/report.md");
+        assert!(shown.covers("/ws/report.md", 1, 9999));
+        // By the end of the path, a whole component at a time.
+        assert_eq!(shown.candidates("sandbox.rs"), [sandbox]);
+        assert_eq!(shown.candidates("io/src/sandbox.rs"), [sandbox]);
+        assert!(shown.candidates("box.rs").is_empty());
+    }
+
+    #[test]
+    fn the_places_a_search_or_a_compiler_printed_are_read() {
+        let out = "sdk/config/src/schema/tests.rs:110:    let cfg: Config = serde_yaml::from_str(yaml).expect(\"nested\");\n\
+                   error[E0425]: cannot find value\n  --> src/main.rs:3:5\n\
+                   ===== CONFIG SDK =====\nnot a place: 12\nhttp://host:80/x";
+        assert_eq!(
+            places(out),
+            [
+                ("sdk/config/src/schema/tests.rs".to_string(), 110),
+                ("src/main.rs".to_string(), 3)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_file_printed_by_cat_sed_or_head_is_shown() {
+        assert_eq!(
+            printed_file("cat src/a.rs"),
+            Some(("src/a.rs".into(), None))
+        );
+        assert_eq!(
+            printed_file("cd /ws && sed -n '10,40p' src/a.rs"),
+            Some(("src/a.rs".into(), Some((10, 40))))
+        );
+        assert_eq!(
+            printed_file("head -n 30 src/a.rs"),
+            Some(("src/a.rs".into(), Some((1, 30))))
+        );
+        assert_eq!(
+            printed_file("head -30 a.rs"),
+            Some(("a.rs".into(), Some((1, 30))))
+        );
+        for command in [
+            "cat a.rs b.rs",
+            "cat a.rs | grep x",
+            "sed -i 's/a/b/' a.rs",
+            "cat a.rs > b.rs",
+            "head -c 10 a.rs",
+            "ls",
+        ] {
+            assert_eq!(printed_file(command), None, "{command}");
+        }
+    }
+}

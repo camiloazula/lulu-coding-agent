@@ -253,8 +253,14 @@ mod tests {
         let new = "### LOW — `serde_yaml::from_str` on untrusted project config — **UNVERIFIED**\n`sdk/config/src/schema/` was grep-scanned (not read line-by-line).";
         let lines = lines_naming_the_block(&after, old, new, 3, 2);
         assert_eq!(lines.len(), 3, "{lines:?}");
-        assert!(lines[0].starts_with("2: The \"fishy\" signals"), "{lines:?}");
-        assert!(lines[1].starts_with("5: - **`serde_yaml::from_str`**"), "{lines:?}");
+        assert!(
+            lines[0].starts_with("2: The \"fishy\" signals"),
+            "{lines:?}"
+        );
+        assert!(
+            lines[1].starts_with("5: - **`serde_yaml::from_str`**"),
+            "{lines:?}"
+        );
         assert!(lines[2].starts_with("6: The two things"), "{lines:?}");
         // A block that names nothing in backticks, or nothing named elsewhere.
         assert!(lines_naming_the_block(&after, "a", "b", 7, 1).is_empty());

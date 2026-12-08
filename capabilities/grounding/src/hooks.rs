@@ -13,15 +13,19 @@ use super::claims::{
     claimed_counts, claims_code_change, claims_success, claims_zero, discloses_unverified,
     verify_hints,
 };
+use super::claims_pass::{self, PassInput};
+use super::cut_claims::cut_search_names;
 use super::ledger::{Fingerprint, Observation, ReadCandidate, SearchHits, ShellEffect, ShellView};
+use super::prose::{is_prose, snapshot};
 use super::r11::{manifest_entry_keys, norm_at, r11_feedback, TurnEvidence};
 use super::r12::{listed_folders, parse_not_found, r12_feedback, read_path};
-use super::read_claims::{r13_feedback, r13_note};
+use super::read_claims::{r13_feedback, r13_stands};
 use super::result_parse::{
     envelope_ok, is_running_job, job_end_command, parse_bash, parse_bash_output,
-    parse_read_coverage, parse_search_files, parse_search_hits,
+    parse_read_coverage, parse_search_files, parse_search_hits, parse_tool_response,
 };
 use super::shell_search::{names_pattern, shell_search_counts};
+use super::shown::{key_at, note_shown, places, printed_file, shown_in};
 use super::spill_evidence::{read_excerpt_evidence, shell_output_evidence};
 use super::{truncate, GroundingCapability, MAX_LISTED_READS, MAX_TARGET_LEN};
 
@@ -137,6 +141,7 @@ impl Capability for GroundingCapability {
         let coverage = (tool == Some(ToolIdentity::Read) && ok)
             .then(|| parse_read_coverage(result))
             .flatten();
+        let wrote_shell = effect == ShellEffect::Wrote;
         let workspace = ctx.workspace_dirs.first().cloned().unwrap_or_default();
         let asked = extract_target(tool, args);
         // A read that landed on another file (a missing module's twin) read
@@ -198,6 +203,11 @@ impl Capability for GroundingCapability {
         let read_path = (tool == Some(ToolIdentity::Read) && obs.ok)
             .then(|| obs.target.clone())
             .flatten();
+        let landed_prose =
+            (obs.ok && !obs.unchanged && tool.is_some_and(ToolIdentity::writes_file))
+                .then(|| obs.target.clone())
+                .flatten()
+                .filter(|path| is_prose(path));
         let searched = (obs.ok && tool.is_some_and(ToolIdentity::is_search))
             .then(|| args.get("path").and_then(Value::as_str).map(str::to_string));
         let listed = (obs.ok && obs.exit == Some(0) && shell)
@@ -233,8 +243,22 @@ impl Capability for GroundingCapability {
                     .or_default()
                     .extend(excerpts);
             }
+            // The prose this call wrote: a `write` or `edit` that landed, or
+            // a shell line that only writes files.
+            if let Some(command) = command.as_deref().filter(|_| shell) {
+                for file in ledger.take_shell_prose(command) {
+                    if wrote_shell {
+                        ledger.note_prose_written(&file);
+                    }
+                }
+            }
+            if let Some(path) = landed_prose {
+                let normalized = ledger.normalize(&path);
+                ledger.note_prose_written(&normalized);
+            }
             read_path.map(|path| ledger.normalize(&path))
         };
+        self.note_claims_evidence(ctx, tool, command.as_deref(), shell, result);
         // What the file looks like as it was read: examined off the async
         // worker and outside the ledger's lock.
         if let Some(key) = read_key {
@@ -255,6 +279,7 @@ impl Capability for GroundingCapability {
         _read_only: bool,
         args: &mut Value,
     ) -> ToolGate {
+        self.snapshot_prose(ctx, name, args).await;
         match ToolIdentity::parse(name) {
             Some(tool) if tool.writes_file() => self.gate_write(
                 tool,
@@ -468,18 +493,222 @@ impl Capability for GroundingCapability {
             problems.push(feedback);
         }
 
+        // The claims pass — R13 in the prose the turn wrote, R10's cut, R14:
+        // each problem once a turn.
+        let input = self.pass_input(ctx, output);
+        let issues = run_pass(input).await;
+        let fresh: Vec<&claims_pass::Issue> = {
+            let mut l = self.lock();
+            issues
+                .iter()
+                .filter(|issue| l.claims_bounced.insert(issue.key.clone()))
+                .collect()
+        };
+        problems.extend(claims_pass::feedback(&fresh));
+
         one_bounce(problems)
     }
 
-    /// R13, the note: an answer that still says it read files in full, though
-    /// the reads on record cover part of them, is left standing (it was put
-    /// back once, or the finish budget was spent on other checks) and says
-    /// under it which files were read only in part. It does not depend on the
-    /// bounce, so it covers every way the claim got through.
+    /// The coverage footer: an answer that still says it read files in full
+    /// though the reads on record cover part of them (R13), or that still
+    /// stands on what the tools did not show (the claims pass), is left
+    /// standing (it was put back once, or the finish budget was spent) and
+    /// says under it, in lulu's words, how many files were read in full and
+    /// in part, how many searches `| head` cut, which files were read in part
+    /// and what is not backed. It does not depend on a bounce, so it covers
+    /// every way a claim got through.
     async fn finish_note(&self, ctx: &CapabilityContext, answer: &str) -> Option<String> {
-        let spans = self.lock().read_spans(&ctx.session_state);
-        r13_note(answer, &spans)
+        let input = self.pass_input(ctx, answer);
+        let spans = input.spans.clone();
+        let cut_searches = input.cut.len();
+        let stands = r13_stands(answer, &spans);
+        let issues = run_pass(input).await;
+        claims_pass::footer(&spans, cut_searches, stands, &issues)
     }
+}
+
+/// [`claims_pass::run`] off the async worker; a lost thread finds nothing.
+async fn run_pass(input: PassInput) -> Vec<claims_pass::Issue> {
+    tokio::task::spawn_blocking(move || claims_pass::run(&input))
+        .await
+        .unwrap_or_default()
+}
+
+impl GroundingCapability {
+    /// What the claims pass reads for `answer`: the prose this turn wrote,
+    /// the reads, what the tools showed this session, the searches.
+    fn pass_input(&self, ctx: &CapabilityContext, answer: &str) -> PassInput {
+        let l = self.lock();
+        let mut counted = Vec::new();
+        let mut complete = Vec::new();
+        for (pattern, hits, _) in l.searches() {
+            let pattern = pattern.to_lowercase();
+            if pattern.is_empty() {
+                continue;
+            }
+            if hits.complete && !hits.cut_output {
+                complete.push(pattern.clone());
+            }
+            counted.push(pattern);
+        }
+        PassInput {
+            answer: answer.to_string(),
+            prose: l.prose_written(),
+            spans: l.read_spans(&ctx.session_state),
+            shown: shown_in(&ctx.session_state),
+            cut: l.cut_searches.clone(),
+            counted,
+            complete,
+            roots: if l.roots.is_empty() {
+                ctx.workspace_dirs.to_vec()
+            } else {
+                l.roots.clone()
+            },
+        }
+    }
+
+    /// Before a `write`, an `edit` or a `bash` line that writes prose files:
+    /// keep what each file holds now, so that the claims pass reads only
+    /// what the turn added ([`super::prose`]).
+    async fn snapshot_prose(&self, ctx: &CapabilityContext, name: &str, args: &Value) {
+        let workspace = ctx.workspace_dirs.first().cloned().unwrap_or_default();
+        let (targets, command): (Vec<(String, String)>, Option<&str>) =
+            match ToolIdentity::parse(name) {
+                Some(tool) if tool.writes_file() => {
+                    let targets = args
+                        .get("path")
+                        .and_then(Value::as_str)
+                        .filter(|path| is_prose(path))
+                        .map(|path| vec![(path.to_string(), norm_at(path, &workspace))])
+                        .unwrap_or_default();
+                    (targets, None)
+                }
+                Some(ToolIdentity::Bash) => {
+                    let Some(command) = args.get("command").and_then(Value::as_str) else {
+                        return;
+                    };
+                    let cwd = shell_cwd_now(ctx).unwrap_or_else(|| workspace.clone());
+                    let targets = ShellLine::parse(command)
+                        .output_files()
+                        .iter()
+                        .filter(|file| is_prose(file))
+                        .map(|file| (file.clone(), key_at(file, &cwd)))
+                        .collect();
+                    (targets, Some(command))
+                }
+                _ => return,
+            };
+        if targets.is_empty() {
+            return;
+        }
+        if let Some(command) = command {
+            let files = targets.iter().map(|(_, key)| key.clone()).collect();
+            self.lock().note_shell_prose(command, files);
+        }
+        for (shown, normalized) in targets {
+            if self.lock().has_prose_before(&normalized) {
+                continue;
+            }
+            let path = PathBuf::from(&normalized);
+            let before = tokio::task::spawn_blocking(move || snapshot(&path))
+                .await
+                .unwrap_or(super::prose::Before::Unknown);
+            self.lock().note_prose_before(&shown, &normalized, before);
+        }
+    }
+
+    /// Note what the call showed of which files (for R14), and the names the
+    /// searches it cut with `| head` looked for (for R10's cut).
+    fn note_claims_evidence(
+        &self,
+        ctx: &CapabilityContext,
+        tool: Option<ToolIdentity>,
+        command: Option<&str>,
+        shell: bool,
+        result: &str,
+    ) {
+        if !envelope_ok(result) {
+            return;
+        }
+        let workspace = ctx.workspace_dirs.first().cloned().unwrap_or_default();
+        let target = parse_tool_response(result)
+            .and_then(|envelope| envelope.data)
+            .and_then(|data| data.get("path").and_then(Value::as_str).map(str::to_string));
+        match tool {
+            Some(ToolIdentity::Read) => {
+                let (Some(coverage), Some(path)) = (parse_read_coverage(result), target) else {
+                    return;
+                };
+                let key = key_at(&path, &workspace);
+                note_shown(&ctx.session_state, |shown| {
+                    for &(from, to) in &coverage.ranges {
+                        shown.add(&key, from, to);
+                    }
+                });
+            }
+            Some(tool) if tool.writes_file() => {
+                // The model's own text: all of the file it wrote.
+                if let Some(path) = target {
+                    let key = key_at(&path, &workspace);
+                    note_shown(&ctx.session_state, |shown| shown.add_whole(&key));
+                }
+            }
+            Some(tool) if tool.is_search() => {
+                let hits = parse_tool_response(result)
+                    .and_then(|envelope| envelope.data)
+                    .and_then(|data| data.get("hits").and_then(Value::as_str).map(str::to_string))
+                    .unwrap_or_default();
+                note_places(ctx, &hits, &workspace);
+            }
+            _ if shell => {
+                let Some(command) = command else {
+                    return;
+                };
+                let Some((output, clamped)) = parse_bash_output(result) else {
+                    return;
+                };
+                let stdout = stdout_of(&output);
+                let cwd = shell_cwd_now(ctx).unwrap_or_else(|| workspace.clone());
+                note_places(ctx, &output, &cwd);
+                if let Some((file, lines)) = printed_file(command).filter(|_| !clamped) {
+                    let key = key_at(&file, &cwd);
+                    note_shown(&ctx.session_state, |shown| match lines {
+                        Some((from, to)) => shown.add(&key, from, to),
+                        None => shown.add_whole(&key),
+                    });
+                }
+                if !clamped {
+                    let cut = cut_search_names(command, stdout);
+                    if !cut.is_empty() {
+                        self.lock().cut_searches.extend(cut);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The part of a `bash` result's output its command printed to stdout: up
+/// to the `[stderr]` line.
+fn stdout_of(output: &str) -> &str {
+    output
+        .split_once("\n[stderr]\n")
+        .map_or(output, |(stdout, _)| stdout)
+}
+
+/// Note the `path:N` places `text` printed as shown, the paths relative to
+/// `base`.
+fn note_places(ctx: &CapabilityContext, text: &str, base: &Path) {
+    let found = places(text);
+    if found.is_empty() {
+        return;
+    }
+    note_shown(&ctx.session_state, |shown| {
+        for (path, line) in &found {
+            shown.add(&key_at(path, base), *line, *line);
+        }
+    });
 }
 
 /// The verdict on an answer with `problems`: accepted with none, sent back
@@ -650,7 +879,7 @@ fn r10_feedback(lower: &str, searches: &[(String, SearchHits, bool)]) -> Vec<Str
 
 /// Whether `sentence` (lowercase) says what it counted was only part of the
 /// matches: it names the cut, a limit or a floor.
-fn discloses_cut(sentence: &str) -> bool {
+pub(super) fn discloses_cut(sentence: &str) -> bool {
     [
         "head", "first", "shown", "visible", "truncat", "limit", "capped", "at least", "not all",
         "partial", "cut",

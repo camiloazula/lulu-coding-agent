@@ -1,3 +1,5 @@
+use super::claims_pass::ProseFile;
+use super::prose::Before;
 use super::r11::norm_at;
 use super::r12::Listed;
 use capabilities_core::history::ReadCoverage;
@@ -359,6 +361,21 @@ pub(super) struct Ledger {
     carry_to: Option<CarriedStore>,
     /// Whether R13 has bounced an answer this turn.
     pub(super) coverage_bounced: bool,
+    /// What each prose file a `write`, an `edit` or a shell line was about to
+    /// write held before this turn's first such call ([`ProseFile`]), first
+    /// call first.
+    prose_before: Vec<ProseFile>,
+    /// The prose files (normalized) a call this turn wrote.
+    prose_written: std::collections::HashSet<String>,
+    /// The prose files (normalized) each `bash` line about to run writes to,
+    /// by its command: a line that turns out to only write files wrote them.
+    pending_shell_prose: Vec<(String, Vec<String>)>,
+    /// The names each search this turn cut with `| head` looked for
+    /// ([`super::cut_claims::cut_search_names`]).
+    pub(super) cut_searches: Vec<Vec<String>>,
+    /// The keys of the claims-pass problems put to the model this turn: each
+    /// goes back once ([`super::claims_pass::Issue::key`]).
+    pub(super) claims_bounced: std::collections::HashSet<String>,
 }
 
 impl Ledger {
@@ -655,6 +672,58 @@ impl Ledger {
                     .map(|span| span.coverage.clone())
                     .filter(|coverage| !coverage.is_whole()),
             })
+            .collect()
+    }
+
+    /// Whether the prose file at `normalized` has a snapshot this turn.
+    pub(super) fn has_prose_before(&self, normalized: &str) -> bool {
+        self.prose_before
+            .iter()
+            .any(|file| file.normalized == normalized)
+    }
+
+    /// Keep what the prose file at `normalized` held before the turn wrote
+    /// it, unless an earlier call this turn kept it.
+    pub(super) fn note_prose_before(&mut self, shown: &str, normalized: &str, before: Before) {
+        if !self.has_prose_before(normalized) {
+            self.prose_before.push(ProseFile {
+                shown: shown.to_string(),
+                normalized: normalized.to_string(),
+                before,
+            });
+        }
+    }
+
+    /// Note that a call wrote the prose file at `normalized`.
+    pub(super) fn note_prose_written(&mut self, normalized: &str) {
+        self.prose_written.insert(normalized.to_string());
+    }
+
+    /// Note the prose files the `bash` line `command` is about to write to.
+    pub(super) fn note_shell_prose(&mut self, command: &str, files: Vec<String>) {
+        self.pending_shell_prose.push((command.to_string(), files));
+    }
+
+    /// The prose files the `bash` line `command` was about to write to, no
+    /// longer pending.
+    pub(super) fn take_shell_prose(&mut self, command: &str) -> Vec<String> {
+        match self
+            .pending_shell_prose
+            .iter()
+            .position(|(pending, _)| pending == command)
+        {
+            Some(at) => self.pending_shell_prose.remove(at).1,
+            None => Vec::new(),
+        }
+    }
+
+    /// The prose files this turn wrote, with what they held before; a file
+    /// with no snapshot is left out.
+    pub(super) fn prose_written(&self) -> Vec<ProseFile> {
+        self.prose_before
+            .iter()
+            .filter(|file| self.prose_written.contains(&file.normalized))
+            .cloned()
             .collect()
     }
 
