@@ -39,14 +39,20 @@ projects:
   primary an earlier entry already has) is skipped, and the frontend says so
   once at start, in `agent::project`'s words (`project::unusable`), as it says
   what a project file may not set. A folder that is not there today (a disk
-  not mounted) does not skip its entry. The app's dialog saves through
-  `project::set`, which adds an entry or replaces the first with the same
-  primary (dropping any later one, which was skipped), and `project::remove`;
-  `set` refuses, in the same words, an entry with no name, no folders, a
-  relative folder, or a folder that is not a folder on this machine. A
-  replaced entry keeps what the dialog does not edit (`guides`): `set` clones
-  the entry it replaces and sets the name and the folders, so saving from the
-  dialog never turns `guides: all` back to the default.
+  not mounted) does not skip its entry. The app's dialog and the terminal's
+  `/project` save through `project::set`, which adds an entry or replaces the
+  first with the same primary (dropping any later one, which was skipped), and
+  `project::remove`; `set` refuses, in the same words, an entry with no name,
+  no folders, a relative folder, a folder that is not a folder on this machine,
+  a folder listed twice, the primary listed again as a source, and a folder
+  inside, or containing, another one the project lists (a search would find each
+  hit in it twice). A replaced entry keeps every field it has but its name and
+  folders (`set` clones it and changes those two), so a field a later change
+  adds (`guides`, which the dialog and `/project` do not edit) is not lost by
+  a rename or a folder edit, so saving never turns `guides: all` back to the
+  default. `project::owning_primary(folder)`
+  is the folder a project is found by for a session in `folder`: the primary a
+  worktree is of, else the folder itself.
 
 ## A folder finds its project
 
@@ -85,16 +91,52 @@ shell start from; a project is what fills it with more than one.
 - **Workspace context** names the working directory and its branch as before
   (and the main checkout, when it is a linked worktree, and the other checkouts of the repository below it, [system prompt](system-prompt.md)), then each other source with its branch (`- Other source folder: <path>
   (branch <name>)`), so the model knows they exist and reaches them by
-  absolute path. It names no project: a capability reads the folders, never
-  `agent` ([system prompt](system-prompt.md)).
+  absolute path, and one line more that says so: relative paths and commands
+  start in the working directory, another source folder is reached by its
+  absolute path, and `text_search` and `ast_search` search every folder when
+  given no `path`. A project of one folder has neither the source lines nor
+  that one, so its prompt is what it was. It names no project: a capability
+  reads the folders, never `agent` ([system prompt](system-prompt.md)).
 - **The guide files** (`AGENTS.md`, `CLAUDE.md`) are the primary's by default,
   and each source's with `guides: all` ([Guide files](#guide-files)). The
   **project config** (`.lulu/config.yaml`) is the primary's only: one project,
   one voice, and a second repository's instructions would be a second
   untrusted author.
 - **The shell** starts in the first source; relative paths resolve there
-  (`io`'s rule). `@` (the file picker) scans the first source
-  ([backlog](../backlog.md)).
+  (`io`'s rule).
+- **`@`** (the file picker, `agent::file_picker`) scans every folder
+  (`scan_project`): the primary's files are listed as they always were, relative
+  to it, and a file of another folder is listed under that folder's name
+  (`lib/src/parser.rs`) and written into the text by its absolute path, which the
+  loader and the read tools take from anywhere. With nothing typed after the `@`
+  each other folder is a row of its own, and a query that begins with a folder's
+  path is inside that folder alone. The primary's rows come first within the
+  picker's limit.
+- **The search tools** cover every folder. With no `path`, `text_search` and
+  `ast_search` search the primary first and then each source with the hits the
+  limit has left (a source after a full limit is counted, not read, by
+  `text_search`, and not searched by `ast_search`). The hits keep the shape
+  `file:line: text`; a file in a source is named by its absolute path
+  (`result_paths`), so no heading says which folder it is in. A result of more
+  than one folder carries a total for each folder (`folders`, `<folder>: N`);
+  a capped one's `next` names the folders to narrow to, as values for `path`;
+  and a zero's scope (`zero_result_scope.folders`, with `scanned_root` still the
+  primary's) lists every folder searched, so a zero says nothing of one it does
+  not name. A `path` narrows the search to that folder and the result is the
+  single-folder one. `repo_map` keeps the primary's map with its whole budget
+  and adds `other_folders`, one row per source with its main languages (`<folder>:
+  Rust 90%, TOML 10%`); a `path` maps that folder alone. The tools' `path`
+  descriptions say so in generic words, with no text that depends on the
+  project (they are in the cached prompt prefix). The "did you mean" hints of a
+  `read` of a path nothing is at (`near_file`) look in every folder: the same
+  path below another folder is named by its absolute path, and close names are
+  looked for in each.
+- **What stays the primary's alone:** `detect_languages` and the welcome's
+  language line, the status probe (`status_report`'s project row), memory
+  recall (it keys on the session's folder), the project's skills and plugins,
+  and the project's `.lulu/config.yaml` (the guide files are the primary's by
+  default, [above](#guide-files)). Each is one voice or one
+  fact about the folder lulu started in, and a source's would be a second author.
 - **Sessions** record the folder they ran in, as before (`SessionMeta::cwd`);
   the memory capability knows no project. A frontend that groups sessions by
   folder groups them by primary, and a worktree's under its primary, as it
@@ -177,13 +219,27 @@ What counts is a rule of the project, not of the file system:
 
 - **The terminal** resolves the project for the folder it starts in (after
   `--worktree` has moved it) and builds the io capability on the sources. The
-  welcome names the project when it is defined. There is no command to define
-  one: the record is edited in `config.yaml`, or in the desktop app.
+  welcome names the project when it is defined. `/project` shows it, and
+  `/project add <path>`, `remove <path>` and `new <name>` edit the record
+  (`agent::project::command`, in the SDK's words and refusals), saved to the
+  user's `config.yaml`; a running session keeps the folders it started with, so
+  a save says to restart lulu, and `/project` says which folders are in effect
+  while they differ from the saved ones. The name is reserved: a skill or plugin
+  command called `project` is hidden, and the start says so once
+  (`project::hidden_command_notice`). The record can still be edited in
+  `config.yaml` or in the desktop app.
 - **ACP** changes nothing on the wire: `session/new` and `session/load` carry
   one folder, as the protocol has them, and the agent's folder finds the
-  project.
+  project. It does not list `/project` (`CommandScope::TuiAndApp`): an editor
+  has its own way to name the folders it works in.
 - **The desktop app**'s sidebar workspace is a project: its header shows the
-  project's name (the folder's, for an implicit one) and the primary's branch,
-  Open workspace (`⌘O`) still opens a folder, and **Create project** (name and
-  folders) and the header's **Edit project…** write the record
-  ([app.md](app.md) §7).
+  project's name (the folder's, for an implicit one) and the primary's branch.
+  **Open project…** (`⌘O`, the sidebar's button) is the same dialog as **Create
+  project** and **Edit project…** (name and folders) in its Open mode: only the
+  primary is required, a folder picked and opened with nothing else changed is
+  an implicit project and writes nothing, and a record is written only when the
+  project is named or given folders; a primary that has a record opens the dialog
+  filled in. `/project` opens the dialog from the composer. The session header's
+  chip shows the project's name and how many folders it has beyond the primary
+  (`lulu +1 folder`) and is a menu: Switch project (before the session's first
+  message only), Edit project… and Reveal folder ([app.md](app.md) §7, §9.20).

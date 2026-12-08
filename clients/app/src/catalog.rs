@@ -3,7 +3,7 @@
 //! "What each tool does" section describes. Read from the started agent
 //! once (`Catalog::of`) and kept as a global the palette and Help read.
 
-use agent::capabilities_core::{CommandScope, SlashCommandSpec};
+use agent::capabilities_core::SlashCommandSpec;
 use agent::commands::Builtin;
 use agent::model::ToolDef;
 use agent::AgentBundle;
@@ -51,9 +51,7 @@ impl Catalog {
     pub fn new(commands: Vec<SlashCommandSpec>, defs: Vec<ToolDef>) -> Self {
         let skills = commands
             .into_iter()
-            .filter(|command| {
-                command.scope != CommandScope::Tui && Builtin::for_verb(&command.name).is_none()
-            })
+            .filter(|command| command.scope.in_app() && Builtin::for_verb(&command.name).is_none())
             .map(|command| SkillRow {
                 name: command.name,
                 description: command.description,

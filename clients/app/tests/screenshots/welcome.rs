@@ -248,7 +248,7 @@ fn two_workspaces(cx: &mut HeadlessAppContext, folders: (&Path, &Path)) -> super
 }
 
 /// The workspace menu (a board): every workspace open in the sidebar with its
-/// branch on the right, the one the session is in ticked, and Open folder…
+/// branch on the right, the one the session is in ticked, and Open project…
 /// with its key under a rule.
 pub(crate) fn workspace_menu_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
@@ -338,7 +338,7 @@ pub(crate) fn the_setup_row_tells_where_the_session_is(mut cx: HeadlessAppContex
 
 /// Choosing another workspace in the menu: on a real repository and store,
 /// the empty session goes there with what was typed, the one left behind is
-/// closed (no stray `New session`), and Open folder… is the `⌘O` act.
+/// closed (no stray `New session`), and Open project… is the `⌘O` act.
 pub(crate) fn choosing_another_workspace_moves_the_empty_session(mut cx: HeadlessAppContext) {
     let fx = fixture("welcome-move");
     let other = folder("welcome-other");
@@ -807,4 +807,134 @@ pub(crate) fn the_slash_list_keeps_its_side_while_typed_to(mut cx: HeadlessAppCo
         sides.iter().all(|above| *above == sides[0]),
         "the list jumped sides while typed to: {sides:?}"
     );
+}
+
+/// The strip's project chip (§7): the project's name with `+N folders` when
+/// it has sources; its menu is Switch project, Edit project… and Reveal
+/// folder; Switch project works on a session that has said nothing and is
+/// disabled, with its reason, after the first message; Edit project… opens
+/// the dialog (Create project for an implicit project); Reveal folder shows
+/// the primary; and the session's own menu (its title) has no Reveal folder.
+pub(crate) fn the_project_chip_is_a_menu_of_the_project(mut cx: HeadlessAppContext) {
+    use super::sidebar::label_of;
+
+    let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
+    let rig = two_workspaces(&mut cx, (&lulu, &coco));
+    let handle = rig.handle;
+    let words = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).menu_words());
+    let chip = |cx: &mut HeadlessAppContext| label_of(cx, handle, "strip-project");
+
+    // The name alone for a project with the primary only, then with its
+    // folders counted.
+    assert_eq!(chip(&mut cx), "lulu-coding-agent");
+    for (extra, said) in [
+        (1, "lulu-coding-agent +1 folder"),
+        (2, "lulu-coding-agent +2 folders"),
+    ] {
+        cx.update(|cx| {
+            rig.shell
+                .update(cx, |shell, _| shell.set_project_extra(&lulu, extra));
+        });
+        render(&mut cx, handle);
+        assert_eq!(chip(&mut cx), said);
+    }
+    cx.update(|cx| {
+        rig.shell
+            .update(cx, |shell, _| shell.set_project_extra(&lulu, 0))
+    });
+    render(&mut cx, handle);
+    assert_eq!(
+        chip(&mut cx),
+        "lulu-coding-agent",
+        "back to the primary alone"
+    );
+
+    // The menu: three items, none disabled on a session that said nothing.
+    click(&mut cx, handle, "strip-project");
+    assert!(cx.update(|cx| rig.shell.read(cx).is_project_menu_open()));
+    assert_eq!(
+        words(&mut cx),
+        ["Switch project", "Edit project…", "Reveal folder"]
+    );
+    assert!(cx
+        .update(|cx| rig.shell.read(cx).menu_disabled())
+        .is_empty());
+
+    // Switch project: the project list of the welcome's setup row, with Open
+    // project… in it (the dialog of `⌘O`).
+    click(&mut cx, handle, ("menu-item", 0_usize));
+    assert!(!cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    assert!(has(&mut cx, handle, "popover"), "the project list is up");
+    assert!(has(&mut cx, handle, row_of(&lulu)));
+    assert!(has(&mut cx, handle, row_of(&coco)));
+    click(&mut cx, handle, "popover-row-open-folder");
+    assert!(
+        cx.update(|cx| rig.shell.read(cx).opening_project()),
+        "Open project… is the dialog of ⌘O"
+    );
+    press(&mut cx, handle, "escape");
+    assert!(cx
+        .update(|cx| rig.shell.read(cx).project_draft(cx))
+        .is_none());
+
+    // Edit project…: Create project, for a folder no project has.
+    click(&mut cx, handle, "strip-project");
+    click(&mut cx, handle, ("menu-item", 1_usize));
+    let draft = cx
+        .update(|cx| rig.shell.read(cx).project_draft(cx))
+        .expect("the dialog is up");
+    assert_eq!(
+        (draft.title(), draft.confirm()),
+        ("Create project", "Create")
+    );
+    assert_eq!(draft.folders, std::slice::from_ref(&lulu));
+    press(&mut cx, handle, "escape");
+
+    // Reveal folder: the primary, in Finder.
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).revealed().map(Path::to_path_buf)),
+        None
+    );
+    click(&mut cx, handle, "strip-project");
+    click(&mut cx, handle, ("menu-item", 2_usize));
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).revealed().map(Path::to_path_buf)),
+        Some(lulu.clone())
+    );
+
+    // The session's own menu, at its title: no Reveal folder, but Close.
+    click(&mut cx, handle, "strip-title");
+    let session_menu = words(&mut cx);
+    assert!(
+        !session_menu.iter().any(|word| word == "Reveal folder"),
+        "the folder is the chip's to reveal: {session_menu:?}"
+    );
+    assert!(
+        session_menu.iter().any(|word| word == "Close"),
+        "{session_menu:?}"
+    );
+    press(&mut cx, handle, "escape");
+
+    // After the first message the session is in its project for good: Switch
+    // project is disabled, says why, and does nothing; the others work.
+    cx.update(|cx| rig.sessions[0].update(cx, |ws, cx| ws.begin_turn("hello", cx)));
+    render(&mut cx, handle);
+    click(&mut cx, handle, "strip-project");
+    assert_eq!(
+        words(&mut cx),
+        ["Switch project", "Edit project…", "Reveal folder"]
+    );
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).menu_disabled()),
+        [(
+            "Switch project".to_string(),
+            "only before the first message".to_string()
+        )]
+    );
+    click(&mut cx, handle, ("menu-item", 0_usize));
+    assert!(
+        cx.update(|cx| rig.shell.read(cx).is_project_menu_open()),
+        "a disabled item leaves the menu up"
+    );
+    assert!(!has(&mut cx, handle, "popover"), "and opens no list");
 }

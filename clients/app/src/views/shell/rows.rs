@@ -51,6 +51,9 @@ const WORDS: f32 = 127.;
 /// A workspace header's menu holds `New session in a worktree` (about 162 px
 /// at the default size): 219 px wide.
 const HEADER_WORDS: f32 = 166.;
+/// The project chip's menu holds `Switch project` and, when it is disabled,
+/// why (`only before the first message`): 300 px wide.
+const CHIP_WORDS: f32 = 247.;
 /// The separator's height and the sheet's padding; an item is a control tall
 /// (`space::control`).
 const SEPARATOR: f32 = 11.;
@@ -81,9 +84,12 @@ pub(in crate::views) enum Item {
     NewSession,
     /// A workspace header's menu: a session in a worktree of its own.
     NewWorktree,
-    /// A workspace header's menu: the dialog of its project, to edit it (or
-    /// create it, for a folder no project has).
+    /// A workspace header's menu, and the strip's project chip's: the dialog
+    /// of its project, to edit it (or create it, for a folder no project has).
     EditProject,
+    /// The strip's project chip's menu: another project for the session, which
+    /// has said nothing yet; the popover of the welcome's setup row.
+    SwitchProject,
     /// A workspace header's menu: archive the workspace's idle sessions.
     ArchiveAll,
     /// A workspace header's menu: close the workspace and its sessions.
@@ -114,6 +120,7 @@ impl Item {
             Self::Unpin => "Unpin",
             Self::Reveal => "Reveal folder",
             Self::EditProject => "Edit project…",
+            Self::SwitchProject => "Switch project",
             Self::CopyId => "Copy session id",
             Self::Archive => "Archive",
             Self::Restore => "Restore",
@@ -170,6 +177,7 @@ impl Item {
             Self::Unpin => Chrome::Unpin,
             Self::Reveal => Chrome::Folder,
             Self::EditProject => Chrome::Edit,
+            Self::SwitchProject => Chrome::FolderOpen,
             Self::CopyId => Chrome::Copy,
             Self::Archive | Self::ArchiveAll | Self::ViewArchived | Self::ArchiveSelected => {
                 Chrome::Archive
@@ -219,6 +227,10 @@ pub(in crate::views) struct Target {
     archived: bool,
     /// The target is the view menu at the search field.
     view: bool,
+    /// The menu is the strip's project chip's: Switch project, Edit project…
+    /// and Reveal folder, of the session in front's project. It says why
+    /// Switch project is disabled, when it is.
+    chip: Option<Chip>,
     /// The row is a mirror of a session (in Needs you): its title is edited
     /// in the session's own row, so the menu offers no Rename.
     mirror: Option<Mirror>,
@@ -232,6 +244,18 @@ pub(in crate::views) struct Target {
     key: Option<u64>,
     pub(in crate::views) title: String,
 }
+
+/// What the strip's project chip's menu knows besides its project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::views) struct Chip {
+    /// Why Switch project is disabled; `None` while the session has said
+    /// nothing, when it works.
+    pub(in crate::views) why_not: Option<&'static str>,
+}
+
+/// Said by the chip's menu once the session's first message is sent: a
+/// session works in the folders it started with, and cannot change them.
+pub(in crate::views) const SWITCH_AFTER_FIRST: &str = "only before the first message";
 
 /// The menu while it is open.
 pub(in crate::views) struct Menu {
@@ -336,6 +360,9 @@ pub(in crate::views) struct Drawn {
 /// The key the strip's title's bounds are kept under.
 pub(in crate::views) const STRIP_TITLE: &str = "strip-title";
 
+/// The key the strip's project chip's bounds are kept under.
+pub(in crate::views) const STRIP_PROJECT: &str = "strip-project";
+
 /// The key a workspace header's handle and bounds are kept under.
 pub(in crate::views) fn group_key(at: usize) -> String {
     format!("group-{at}")
@@ -369,6 +396,9 @@ enum Step {
 /// closed and nothing more, since there is no session on disk to name,
 /// copy, archive or delete yet.
 fn items(target: &Target) -> Vec<Item> {
+    if target.chip.is_some() {
+        return vec![Item::SwitchProject, Item::EditProject, Item::Reveal];
+    }
     if target.view {
         return vec![Item::ViewWorkspaces, Item::ViewTime, Item::ViewArchived];
     }
@@ -410,6 +440,11 @@ fn items(target: &Target) -> Vec<Item> {
         );
     } else {
         out.push(Item::Reveal);
+    }
+    // The strip's title menu is about the session; the folder is the project
+    // chip's to reveal.
+    if target.strip {
+        out.retain(|item| *item != Item::Reveal);
     }
     if target.key.is_some() {
         out.push(Item::Close);
@@ -513,6 +548,7 @@ impl Shell {
             strip: false,
             archived: false,
             view: false,
+            chip: None,
             mirror: None,
             pinned: entry.pinned.is_some(),
             selection: None,
@@ -551,6 +587,7 @@ impl Shell {
             strip: false,
             archived: false,
             view: true,
+            chip: None,
             mirror: None,
             pinned: false,
             selection: None,
@@ -576,6 +613,7 @@ impl Shell {
             strip: false,
             archived: true,
             view: false,
+            chip: None,
             mirror: None,
             pinned: false,
             selection: None,
@@ -603,6 +641,66 @@ impl Shell {
         self.show_menu(target, STRIP_TITLE.to_string(), None, window, cx);
     }
 
+    /// The folder Reveal folder showed in Finder last, if it has.
+    #[must_use]
+    pub fn revealed(&self) -> Option<&std::path::Path> {
+        self.revealed.as_deref()
+    }
+
+    /// Whether the strip's project chip's menu is the open one.
+    #[must_use]
+    pub fn is_project_menu_open(&self) -> bool {
+        self.menu
+            .as_ref()
+            .is_some_and(|menu| menu.target.chip.is_some())
+    }
+
+    /// Open the menu of the project chip in the strip, hung from it: Switch
+    /// project (disabled, with its reason, once the session in front has said
+    /// something), Edit project… and Reveal folder, all of the session in
+    /// front's project.
+    pub fn open_project_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(slot) = self.open.get(self.front) else {
+            return;
+        };
+        let (group, key) = (slot.group, slot.key);
+        let Some(found) = self.groups.get(group) else {
+            return;
+        };
+        let why_not = (!self.still_empty(key, cx)).then_some(SWITCH_AFTER_FIRST);
+        let target = Target {
+            group,
+            workspace: false,
+            strip: false,
+            archived: false,
+            view: false,
+            chip: Some(Chip { why_not }),
+            mirror: None,
+            pinned: false,
+            selection: None,
+            id: None,
+            key: None,
+            title: found.name.clone(),
+        };
+        self.show_menu(target, STRIP_PROJECT.to_string(), None, window, cx);
+    }
+
+    /// The words of the open menu's disabled items, each with its reason:
+    /// what a test reads of Switch project after the first message.
+    #[must_use]
+    pub fn menu_disabled(&self) -> Vec<(String, String)> {
+        self.menu
+            .as_ref()
+            .and_then(|menu| {
+                let why = menu.target.chip.as_ref()?.why_not?;
+                Some(vec![(
+                    Item::SwitchProject.words().to_string(),
+                    why.to_string(),
+                )])
+            })
+            .unwrap_or_default()
+    }
+
     /// Whether the open menu is the one of the workspace at `at`.
     pub(in crate::views) fn menu_is_for_group(&self, at: usize) -> bool {
         self.menu
@@ -628,6 +726,7 @@ impl Shell {
             strip: false,
             archived: false,
             view: false,
+            chip: None,
             mirror: None,
             pinned: false,
             selection: None,
@@ -673,8 +772,9 @@ impl Shell {
                 self.row_bounds.borrow().get(&key).map_or(
                     (point(px(EDGE), px(EDGE)), false),
                     |row| {
-                        // The strip's title: the sheet starts at its left.
-                        if key == STRIP_TITLE {
+                        // The strip's title and project chip: the sheet
+                        // starts at their left.
+                        if key == STRIP_TITLE || key == STRIP_PROJECT {
                             return (point(row.left(), row.bottom() + px(4.)), false);
                         }
                         // The view menu's button: the sheet ends where it does.
@@ -773,8 +873,18 @@ impl Shell {
         let Some(target) = self.menu.as_ref().map(|menu| menu.target.clone()) else {
             return;
         };
+        // A disabled item says why and leaves the menu up.
+        if item == Item::SwitchProject
+            && target
+                .chip
+                .as_ref()
+                .is_some_and(|chip| chip.why_not.is_some())
+        {
+            return;
+        }
         self.close_menu(cx);
         match (item, target.id.as_deref()) {
+            (Item::SwitchProject, _) => self.switch_front_project(window, cx),
             (Item::Rename, Some(id)) if target.strip => {
                 self.rename_session_in_strip(id, window, cx);
             }
@@ -782,6 +892,7 @@ impl Shell {
             (Item::Reveal, _) => {
                 if let Some(group) = self.groups.get(target.group) {
                     cx.reveal_path(&group.path);
+                    self.revealed = Some(group.path.clone());
                 }
             }
             (Item::CopyId, Some(id)) => {
@@ -1326,7 +1437,9 @@ impl Shell {
 /// The menu's width at the text `size`: its frame, and its words' room grown
 /// as far as `Ui` text has, so the longest item stays inside the sheet.
 fn menu_width(target: &Target, size: TextSize) -> f32 {
-    let words = if target.workspace {
+    let words = if target.chip.is_some() {
+        CHIP_WORDS
+    } else if target.workspace {
         HEADER_WORDS
     } else {
         WORDS
@@ -1417,6 +1530,9 @@ pub(in crate::views) fn layer(
             label: item.label(&menu.target),
             current: at == cur,
             checked,
+            why_not: (item == Item::SwitchProject)
+                .then(|| menu.target.chip.as_ref().and_then(|chip| chip.why_not))
+                .flatten(),
         };
         sheet = sheet.child(menu_item(at, line, &t, cx));
     }
@@ -1436,6 +1552,8 @@ struct Line {
     current: bool,
     /// It is the view the column shows.
     checked: bool,
+    /// It is disabled, for this reason.
+    why_not: Option<&'static str>,
 }
 
 fn menu_item(at: usize, line: Line, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
@@ -1444,19 +1562,29 @@ fn menu_item(at: usize, line: Line, t: &Tokens, cx: &mut Context<Shell>) -> impl
         label,
         current,
         checked,
+        why_not,
     } = line;
-    let (raised, err, muted, text) = (t.raised, t.err, t.muted, t.text);
-    let paint = if item.danger() { err } else { text };
+    let (raised, err, muted, text, hint) = (t.raised, t.err, t.muted, t.text, t.hint);
+    let paint = if why_not.is_some() {
+        muted
+    } else if item.danger() {
+        err
+    } else {
+        text
+    };
     h_flex()
         .id(("menu-item", at))
         .test_support()
-        .aria_label(SharedString::from(label.clone()))
+        .aria_label(SharedString::from(match why_not {
+            Some(why) => format!("{label}, disabled: {why}"),
+            None => label.clone(),
+        }))
         .h(px(space::control(t.size)))
         .px(px(9.))
         .gap(px(9.))
         .items_center()
         .rounded(px(5.))
-        .cursor_pointer()
+        .when(why_not.is_none(), |row| row.cursor_pointer())
         .text_color(paint)
         .when(current, |row| row.bg(raised))
         .hover(move |row| row.bg(raised))
@@ -1471,6 +1599,14 @@ fn menu_item(at: usize, line: Line, t: &Tokens, cx: &mut Context<Shell>) -> impl
                 .flex_1()
                 .child(label),
         )
+        .children(why_not.map(|why| {
+            div()
+                .id(("menu-why", at))
+                .test_support()
+                .slot(Slot::Meta, t)
+                .text_color(hint)
+                .child(why)
+        }))
         .when(checked, |row| row.child(Chrome::Checked.painted(t.accent)))
         .on_click(cx.listener(move |shell, _, window, cx| {
             cx.stop_propagation();
@@ -1489,6 +1625,7 @@ mod tests {
             strip: false,
             archived: false,
             view: false,
+            chip: None,
             mirror: None,
             pinned: false,
             selection: None,

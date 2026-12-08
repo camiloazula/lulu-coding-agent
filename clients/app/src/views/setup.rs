@@ -37,6 +37,9 @@ const HEIGHT: f32 = 28.;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folder {
     pub name: String,
+    /// What it says of the project's other folders (`+1 folder`), if it has
+    /// any.
+    pub extra: Option<String>,
     pub path: PathBuf,
     pub branch: Option<String>,
 }
@@ -83,7 +86,7 @@ impl Setup {
 }
 
 impl Workspace {
-    /// A row of the workspace menu was chosen: Open folder… does what `⌘O`
+    /// A row of the workspace menu was chosen: Open project… does what `⌘O`
     /// does, another workspace takes the empty session.
     pub(super) fn workspace_chosen(
         &mut self,
@@ -213,6 +216,14 @@ pub(super) fn render(
                 .text_color(if busy { t.hint } else { t.text })
                 .child(SharedString::from(folder.name.clone())),
         )
+        .children(folder.extra.clone().map(|extra| {
+            div()
+                .id("setup-workspace-extra")
+                .test_support()
+                .flex_none()
+                .text_color(t.hint)
+                .child(SharedString::from(extra))
+        }))
         .child(Glyph::Unfolded.icon(&t));
     let branch = setup.branch.clone().map(|branch| {
         h_flex()
@@ -310,6 +321,7 @@ mod tests {
     fn folder(name: &str, branch: Option<&str>) -> Folder {
         Folder {
             name: name.to_string(),
+            extra: None,
             path: PathBuf::from(format!("/w/{name}")),
             branch: branch.map(str::to_string),
         }

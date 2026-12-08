@@ -29,7 +29,10 @@
   the start of a request does not move inside a turn, then, for a
   project with more than one
   source ([projects](projects.md)), one `Other source folder` line per other
-  source with its branch when it has one. The block names no project: the
+  source with its branch when it has one, then one line that says relative
+  paths and commands start in the working directory and another source
+  folder is reached by its absolute path (a project of one folder has none of
+  these lines). The block names no project: the
   capability reads the folders, not the record. The root guide of the primary
   folder (and with the project's `guides: all`, of each source) is named, never
   inlined, and one fixed line says that subfolders may have their own

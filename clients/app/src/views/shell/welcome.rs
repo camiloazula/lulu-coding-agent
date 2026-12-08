@@ -42,6 +42,7 @@ impl Shell {
                 .iter()
                 .map(|group| Folder {
                     name: group.name.clone(),
+                    extra: group.extra_words(),
                     path: group.path.clone(),
                     branch: group.branch.clone(),
                 })
@@ -53,6 +54,27 @@ impl Shell {
                 .is_some_and(|group| group.branch.is_some() || self.git.contains_key(&group.path)),
             pending: slot.is_some_and(|slot| self.moving(slot.key)),
         }
+    }
+
+    /// Switch project, from the strip's chip: the project menu of the welcome's
+    /// setup row over the session in front, which is to have said nothing
+    /// (the chip's menu disables the item otherwise). Another project is
+    /// chosen from it, or one opened through the project dialog; both move
+    /// the empty session.
+    pub(in crate::views) fn switch_front_project(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(slot) = self.open.get(self.front) else {
+            return;
+        };
+        if !self.still_empty(slot.key, cx) {
+            return;
+        }
+        slot.ws.clone().update(cx, |ws, cx| {
+            ws.open_popover(crate::views::composer::Which::Workspace, window, cx);
+        });
     }
 
     /// Whether a move of the empty session `key` is on its way: a new session
@@ -158,7 +180,7 @@ impl Shell {
 
     /// Whether the open session `key` is still the empty one it was: it has
     /// said nothing and nothing was saved from it.
-    fn still_empty(&self, key: u64, cx: &Context<Self>) -> bool {
+    pub(super) fn still_empty(&self, key: u64, cx: &Context<Self>) -> bool {
         self.slot_of_key(key).is_some_and(|at| {
             let behind = self.open[at].ws.read(cx);
             crate::views::empty::applies(behind) && behind.current.is_none()

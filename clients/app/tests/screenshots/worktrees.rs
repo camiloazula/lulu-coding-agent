@@ -165,8 +165,8 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
     );
     // The strip names the workspace, not the worktree's folder.
     assert_eq!(
-        label_of(&mut cx, handle, "strip-folder").as_deref(),
-        Some("Reveal lulu-coding-agent")
+        label_of(&mut cx, handle, "strip-project").as_deref(),
+        Some("lulu-coding-agent")
     );
 
     // A turn that runs puts no ring in the slot: the git icon stays, and the

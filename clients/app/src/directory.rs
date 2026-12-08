@@ -87,6 +87,9 @@ pub struct Group {
     /// has. Set when the group is made and again as the lists are read, so a
     /// saved project renames it.
     pub name: String,
+    /// How many other folders its project has besides the primary (its
+    /// sources): the strip's chip says `+1 folder`. Set with [`Self::name`].
+    pub extra: usize,
     /// The folder resolved, read once: what two spellings of it are compared
     /// by.
     pub key: PathBuf,
@@ -109,9 +112,11 @@ impl Group {
     /// The workspace of `path`, named as `config`'s projects name it.
     #[must_use]
     pub fn new(path: PathBuf, config: &agent::Config) -> Self {
+        let project = agent::project::Project::find(config, &path);
         Self {
             key: resolve(&path),
-            name: project_name(config, &path),
+            name: project.name,
+            extra: project.folders.len().saturating_sub(1),
             path,
             branch: None,
             saved: Vec::new(),
@@ -121,8 +126,20 @@ impl Group {
         }
     }
 
-    /// The folder's own name, whatever its project is called: what the strip
-    /// shows beside the session's title.
+    /// What the strip's chip says of the project's other folders: `+1 folder`,
+    /// `+2 folders`; none for a project with the primary alone.
+    #[must_use]
+    pub fn extra_words(&self) -> Option<String> {
+        (self.extra > 0).then(|| {
+            format!(
+                "+{} {}",
+                self.extra,
+                if self.extra == 1 { "folder" } else { "folders" }
+            )
+        })
+    }
+
+    /// The folder's own name, whatever its project is called.
     #[must_use]
     pub fn folder_name(&self) -> String {
         self.path.file_name().map_or_else(

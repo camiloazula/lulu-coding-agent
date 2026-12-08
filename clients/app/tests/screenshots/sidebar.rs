@@ -2966,7 +2966,7 @@ pub(crate) fn the_strip_says_where_you_are(mut cx: HeadlessAppContext) {
         label_of(&mut cx, handle, "strip-title"),
         "Chips take syn_* colours"
     );
-    assert!(has(&mut cx, handle, "strip-folder"));
+    assert!(has(&mut cx, handle, "strip-project"));
     assert_eq!(label_of(&mut cx, handle, "strip-branch"), "main");
     assert!(
         !has(&mut cx, handle, "strip-changes"),
@@ -3013,7 +3013,6 @@ pub(crate) fn the_strip_says_where_you_are(mut cx: HeadlessAppContext) {
         [
             "Rename",
             "Pin",
-            "Reveal folder",
             "Copy session id",
             "Archive",
             "Close",

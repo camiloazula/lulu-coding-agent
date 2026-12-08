@@ -16,6 +16,10 @@ pub struct Draft {
     /// The user's config has a project with this primary: Save replaces it.
     /// Otherwise Create adds one.
     pub editing: bool,
+    /// The dialog is Open project's (`⌘O`): it opens the primary as a
+    /// project and writes a record only when something was changed
+    /// ([`Self::writes_record`]).
+    pub opening: bool,
     /// The name as typed.
     pub name: String,
     /// The folders, the primary first.
@@ -25,6 +29,9 @@ pub struct Draft {
     /// The folders a session in the primary works in now, before a save:
     /// the record's, or the folder alone; none for a dialog with no folder.
     pub before: Vec<PathBuf>,
+    /// The name the primary's project has before a save: the record's, or the
+    /// folder's own; empty for a dialog with no folder.
+    pub before_name: String,
 }
 
 impl Draft {
@@ -41,6 +48,8 @@ impl Draft {
         };
         Self {
             editing: project.defined,
+            opening: false,
+            before_name: project.name.clone(),
             name: project.name,
             before: folders.clone(),
             folders,
@@ -48,10 +57,34 @@ impl Draft {
         }
     }
 
+    /// Open project's dialog (`⌘O`, the sidebar's button): nothing in it
+    /// until the primary is chosen, which fills it in as a folder with a
+    /// project of its own, or with none, is.
+    #[must_use]
+    pub fn opening() -> Self {
+        Self {
+            opening: true,
+            ..Self::default()
+        }
+    }
+
+    /// Whether pressing the dialog's button writes the user's record. Create
+    /// project and Edit project always do; Open project only when the name or
+    /// the folders differ from what the primary has already, so a folder
+    /// picked and opened as it is stays an implicit project, with nothing
+    /// written, and a project with a record opened as it is is not saved
+    /// again.
+    #[must_use]
+    pub fn writes_record(&self) -> bool {
+        !self.opening || self.folders != self.before || self.name.trim() != self.before_name.trim()
+    }
+
     /// The dialog's title.
     #[must_use]
     pub const fn title(&self) -> &'static str {
-        if self.editing {
+        if self.opening {
+            "Open project"
+        } else if self.editing {
             "Edit project"
         } else {
             "Create project"
@@ -61,7 +94,9 @@ impl Draft {
     /// What the button that saves says.
     #[must_use]
     pub const fn confirm(&self) -> &'static str {
-        if self.editing {
+        if self.opening {
+            "Open"
+        } else if self.editing {
             "Save"
         } else {
             "Create"
@@ -76,7 +111,9 @@ impl Draft {
         self.error = None;
         if self.folders.is_empty() {
             let typed = std::mem::take(&mut self.name);
+            let opening = self.opening;
             *self = Self::of(config, &folder);
+            self.opening = opening;
             if !self.editing && !typed.trim().is_empty() {
                 self.name = typed;
             }

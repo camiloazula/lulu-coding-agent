@@ -679,6 +679,27 @@ fn block_on<F: std::future::Future>(work: F) -> F::Output {
 /// kept and marked, the view is cleared as `/clear` clears it, and the tray says
 /// what the SDK says. A turn that runs refuses it, and with nothing saved yet
 /// it says to send a message first.
+/// `/project` is the Edit project dialog (Create project for an implicit
+/// one) by every route: the composer, the palette and the menu act; `esc`
+/// closes it and saves nothing.
+fn project(mut cx: HeadlessAppContext) {
+    let (handle, ws) = window(&mut cx, PathBuf::from("/Users/you/lulu"));
+    assert!(
+        Builtin::Project.scope().in_app(),
+        "the app lists it, as the TUI does"
+    );
+    for route in ROUTES {
+        assert!(!has(&mut cx, handle, "project-dialog"));
+        ask(&mut cx, handle, &ws, Builtin::Project, route);
+        assert!(
+            has(&mut cx, handle, "project-dialog"),
+            "{route:?} opens the project dialog"
+        );
+        press(&mut cx, handle, "escape");
+        assert!(!has(&mut cx, handle, "project-dialog"), "esc closes it");
+    }
+}
+
 fn archive(mut cx: HeadlessAppContext) {
     let (link, log, _dir) = stand_in(true, Ok(None));
     let memory = Arc::clone(&link.memory);
@@ -755,6 +776,7 @@ fn archive(mut cx: HeadlessAppContext) {
 }
 
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
+    project(context());
     status(context());
     copy(context());
     copy_each_part(context());

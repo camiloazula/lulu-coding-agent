@@ -269,7 +269,7 @@ pub fn workspace_of(id: &str) -> Option<&str> {
 
 /// The welcome's workspace menu: each workspace open in the sidebar with its
 /// branch on the right (`rows` are name, folder and branch), the one the
-/// session is in chosen, and under a rule Open folder… with its key.
+/// session is in chosen, and under a rule Open project… with its key.
 pub fn workspaces(rows: &[(String, String, Option<String>)], at: Option<usize>) -> Sheet {
     let mut list: Vec<Row> = rows
         .iter()
@@ -284,7 +284,7 @@ pub fn workspaces(rows: &[(String, String, Option<String>)], at: Option<usize>) 
         .map(crate::keymap::Binding::label)
         .unwrap_or_default();
     list.push(
-        Row::choice(OPEN_FOLDER, "Open folder…", false)
+        Row::choice(OPEN_FOLDER, "Open project…", false)
             .value(&key)
             .in_group(OPEN_FOLDER),
     );
@@ -789,7 +789,7 @@ mod tests {
         assert_eq!(all[1].kind, Kind::Choice { chosen: true });
         assert_eq!(all[0].kind, Kind::Choice { chosen: false });
         assert_eq!(all[2].id, OPEN_FOLDER);
-        assert_eq!(all[2].label, "Open folder…");
+        assert_eq!(all[2].label, "Open project…");
         assert_eq!(all[2].value, "⌘O");
         assert_ne!(all[2].group, all[0].group, "a rule above it");
         assert_eq!(workspace_of(&all[1].id), Some("/w/coco"));

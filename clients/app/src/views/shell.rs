@@ -33,7 +33,7 @@ mod welcome;
 
 pub(super) use rows::{
     archived_key, group_key, layer as menu_layer, mirror_key, Mirror, Renaming, BACK, NEW_BUTTON,
-    PINNED_HEADER, STRIP_TITLE, VIEW_MENU,
+    PINNED_HEADER, STRIP_PROJECT, STRIP_TITLE, VIEW_MENU,
 };
 pub(super) use sheet::{
     help_up, in_main_window, open_help, open_settings, search_field, settings_up, Close,
@@ -54,9 +54,8 @@ use gpui_kit::component::TITLE_BAR_HEIGHT;
 use gpui_kit::{
     div, App, AppContext as _, Bounds, ClickEvent, Context, Div, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, ModifiersChangedEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement as _, PathPromptOptions, Pixels, Render, Stateful,
-    StyleRefinement, Styled as _, Subscription, Task, TestSupportExt as _, WeakEntity, Window,
-    WindowControlArea,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Render, Stateful, StyleRefinement,
+    Styled as _, Subscription, Task, TestSupportExt as _, WeakEntity, Window, WindowControlArea,
 };
 
 use self::trees::Place;
@@ -69,6 +68,7 @@ use crate::history::{History, Way};
 use crate::keymap::{self, Act, Do};
 use crate::notify::{self, Action, Notice, Poster};
 use crate::platform::Platform;
+use crate::project_dialog::Draft;
 use crate::sessions::{self, SessionRow, Tree};
 use crate::settings::Saver;
 use crate::starters;
@@ -341,14 +341,14 @@ pub struct Shell {
     /// The row the pointer is on (its key, as [`rows::row_key`] says): its meta
     /// gives way to its actions.
     hovered_row: Option<String>,
+    /// The folder last shown in Finder (Reveal folder), for a test to read.
+    revealed: Option<PathBuf>,
     pub(super) search: Search,
     clock: Clock,
     /// The window is in front.
     active: bool,
     /// The front session's composer takes the keyboard at the next frame.
     refocus: bool,
-    /// The platform's folder chooser is up (`⌘O`): another waits for it.
-    choosing: bool,
     /// The keyboard when nothing in the window has it, as when every
     /// workspace is closed: the window's keys still reach the shell.
     keys: FocusHandle,
@@ -449,6 +449,7 @@ impl Shell {
             row_order: Vec::new(),
             row_bounds: Rc::default(),
             hovered_row: None,
+            revealed: None,
             size: kept.size,
             env,
             groups,
@@ -491,7 +492,6 @@ impl Shell {
             clock: Clock::default(),
             active: window.is_window_active(),
             refocus: false,
-            choosing: false,
             keys: cx.focus_handle(),
             keeping: None,
             line: cx.new(|_| super::run_line::RunLine::new()),
@@ -1503,38 +1503,19 @@ impl Shell {
         .detach();
     }
 
-    /// Open another folder as a workspace (`⌘O`), through the platform's
-    /// chooser.
+    /// Open another folder as a project (`⌘O`, the sidebar's Open project…):
+    /// the project dialog (`project.rs`) with the platform's folder chooser
+    /// up over it, so the quick path is a folder picked and Open pressed.
+    /// With the dialog already up, the chooser alone.
     pub fn choose_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.choosing {
-            return;
+        if !self
+            .project
+            .as_ref()
+            .is_some_and(|dialog| dialog.draft.opening)
+        {
+            self.open_project_dialog(Draft::opening(), window, cx);
         }
-        self.choosing = true;
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("Open".into()),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let path = match chosen.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                _ => None,
-            };
-            let _ = this.update_in(cx, |shell, window, cx| {
-                shell.choosing = false;
-                if let Some(path) = path {
-                    shell.open_workspace(path, window, cx);
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// The folder chooser is up.
-    #[must_use]
-    pub fn choosing(&self) -> bool {
-        self.choosing
+        self.choose_project_folder(window, cx);
     }
 
     /// Add `path` to the sidebar and put a session in it in front.
