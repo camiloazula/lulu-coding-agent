@@ -165,6 +165,8 @@ pub(super) struct RunState {
     /// for a call, not an attempt at one.
     pub(super) call_text_restored: bool,
     pub(super) budgets: RetryBudgets,
+    /// The answers checks sent back this run, to judge the rewrite against.
+    pub(super) sent_back: super::bounce::SentBack,
     pub(super) gathering: Gathering,
     /// Consecutive iterations in which every tool call was refused by the
     /// repeat guard (see [`super::REFUSED_CALL_STREAK_LIMIT`]).
@@ -225,6 +227,7 @@ impl RunState {
             } else {
                 0
             }),
+            sent_back: super::bounce::SentBack::default(),
             gathering: Gathering::default(),
             refused_streak: 0,
             edit_streaks: EditStreaks::default(),

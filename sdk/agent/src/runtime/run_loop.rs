@@ -567,8 +567,11 @@ where
                 }
             }
             // The model moved on to a tool call: text cut off at the length
-            // limit before it is no longer the start of an answer.
+            // limit before it is no longer the start of an answer, and an
+            // answer it gives next comes after more work than a sent-back
+            // one's rewrite (`bounce`).
             state.continued_text.clear();
+            state.sent_back.moved_on();
 
             // `_return_output` is terminal: when the model calls it (possibly
             // alongside real tools in the same assistant turn), the structured

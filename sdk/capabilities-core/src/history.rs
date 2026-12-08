@@ -44,7 +44,9 @@ pub enum HistoryKind {
     /// A run resumed deferred tool calls with the caller's decisions.
     TurnResumed,
     /// A capability's `before_finish` rejected the final answer and sent the
-    /// model back for another pass. The summary is `"<capability>: <reason>"`.
+    /// model back for another pass, or the run sent back a rewrite that left
+    /// the rejected answer out (`<capability>` is `lulu`). The summary is
+    /// `"<capability>: <reason>"`.
     FinishRejected,
     /// A reply announced an action but made no tool call (or stopped to call
     /// a tool and carried none), and the run nudged the model once with a

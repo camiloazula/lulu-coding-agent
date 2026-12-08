@@ -228,7 +228,7 @@ async fn the_implementation_is_complete_after_a_change_and_no_run_is_bounced() {
     assert!(
         user_texts(&requests[3])
             .iter()
-            .any(|text| text.starts_with(R6A)),
+            .any(|text| text.contains(R6A)),
         "{:?}",
         user_texts(&requests[3])
     );
@@ -236,6 +236,49 @@ async fn the_implementation_is_complete_after_a_change_and_no_run_is_bounced() {
         result.end,
         RunEnd::Output("I changed the version; I did not run anything to check it.".into())
     );
+}
+
+/// The bounce reaches the model as lulu's note, and a model that answers the
+/// note ("You're right — …") as if the user had corrected it is sent back
+/// once more: the user never saw the note. The whole answer ends the turn.
+#[tokio::test]
+async fn a_reply_to_the_bounce_is_sent_back_for_the_whole_answer() {
+    let (dir, ctx) = workspace_with_a_check();
+    set_session_mode(&ctx, Mode::Bypass);
+    let answer = "I changed the version in `app.txt` from one to two. I did not run anything \
+                  to check it.";
+    let model = ScriptedModel::new(vec![
+        call_turn("r1", "read", &read_args("app.txt")),
+        call_turn("e1", "edit", &edit_args("app.txt", "one", "two")),
+        text_turn(
+            "The implementation is complete: the version in `app.txt` is two now, as you \
+             asked, and nothing else in the file changed.",
+        ),
+        text_turn("You're right — I did not run anything."),
+        text_turn(answer),
+    ]);
+    let requests = model.requests.clone();
+
+    let result = runner(model, &dir)
+        .run(ctx, "change the version", &[])
+        .await
+        .expect("the run ends");
+
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 5);
+    let note = |n: usize| {
+        let texts = user_texts(&requests[n]);
+        texts.last().cloned().unwrap_or_default()
+    };
+    assert!(note(3).starts_with("Note from lulu"), "{}", note(3));
+    assert!(note(3).contains(R6A), "{}", note(3));
+    assert!(note(4).starts_with("Note from lulu"), "{}", note(4));
+    assert!(
+        note(4).contains("opens with \"You're right\", a reply to lulu's note"),
+        "{}",
+        note(4)
+    );
+    assert_eq!(result.end, RunEnd::Output(answer.into()));
 }
 
 /// A change, a run, another change: the run checked the code as it was, so
@@ -265,11 +308,11 @@ async fn a_change_after_the_run_is_unchecked_until_it_runs_again() {
 
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), 8);
-    // The bounce is the start of the message; the work ledger follows it.
+    // The bounce is in lulu's note; the work ledger follows it.
     assert!(
         user_texts(&requests[6])
             .iter()
-            .any(|text| text.starts_with(R6A)),
+            .any(|text| text.contains(R6A)),
         "{:?}",
         user_texts(&requests[6])
     );

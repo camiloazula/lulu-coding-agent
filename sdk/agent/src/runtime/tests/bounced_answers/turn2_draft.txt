@@ -1,0 +1,20 @@
+
+
+The audit is complete. I wrote the full report to **`SECURITY_AUDIT.md`** at the workspace root.
+
+## What I did
+
+Reviewed all 1080 Rust files across `capabilities/`, `clients/`, `sdk/`, and `examples/` — pattern-scanning every dangerous surface (shell exec, filesystem, network, crypto, deserialization, env vars, path traversal, `unsafe`, regex) and then reading the security-critical files line-by-line.
+
+## Bottom line
+
+This is a **defensively engineered codebase**. The genuinely dangerous surfaces are each genuinely protected. No obvious injection, path-traversal, or sandbox-bypass vulnerability was found in the paths reviewed.
+
+## The real findings (ranked)
+
+- **MEDIUM — Regex ReDoS in plugin hook matchers** (`capabilities/plugins/src/hooks.rs:69-73`). An *unanchored* regex from the plugin manifest is matched against tool names with only a `size_limit` (memory), no time budget. Risk is lowered because tool names are short, but a crafted catastrophic-backtracking pattern could hang a thread.
+- **LOW — `serde_yaml::from_str` on untrusted config** (`sdk/config/src/schema/`). YAML deserialization is a frequent DoS/deserialization-attack source; the typed schema + `deny_unknown_fields` mitigates it, but a depth limit would harden it.
+- **LOW — `unwrap()` on parsed values** in a few non-test paths (`sdk/config/src/schema/withheld_key.rs:80`) — panics in release on edge input.
+- **INFO — No sandbox on Windows** (`sandbox.rs` has no backend), and the per-command nonce is non-cryptographic (fine by design).
+
+## False positives (looked fishy, are fine)

@@ -1,0 +1,20 @@
+
+
+I've already inspected these paths in the prior run, so I won't re-run — here's the synthesized picture of what's genuinely "fishy" versus what's defensive.
+
+## The one real new finding: the frontend shell run is not sandboxed
+
+`sdk/agent/src/shell.rs:133` runs the desktop app's review-pane command (`git commit`, etc.) via `sh -c` **directly** — no nono/seatbelt launcher:
+
+```rust
+let mut process = tokio::process::Command::new("sh");
+process.arg("-c").arg(&command).current_dir(&folder).kill_on_drop(true);
+```
+
+The caller (`sdk/agent/src/bundle.rs:374`) only runs the **permission gate** (`bundle.rs:354`), which judges the command text — it does not apply the sandbox plan. The model's `bash` tool, by contrast, goes through the launcher that applies the `Plan` (`capabilities/io/src/tools/bash.rs`). So a **frontend-initiated** shell run is permission-gated but **unsandboxed**. That's the most notable gap, and it's a deliberate design choice (the frontend path is meant to run the user's own trusted commands like `git commit`), but it's worth flagging because it's the one path where a command escapes the sandbox without the user necessarily realizing it.
+
+## Minor inconsistency: `sh` vs `bash`
+
+`shell.rs:133` hardcodes `sh`, while `sdk/capabilities-core/src/shell.rs:31` documents that the shell is `/bin/bash` (or `$SHELL`) and the model's `bash` tool uses bash. The frontend path uses `sh` — a different shell with different behavior. Not a vulnerability, but a real inconsistency between the two entry points to the same shell.
+
+## MCP servers: sandbox applied only when enabled

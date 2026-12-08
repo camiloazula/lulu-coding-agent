@@ -696,6 +696,7 @@ mod request_history;
 mod request_sent;
 mod run_limits;
 mod sanitizer;
+mod sent_back;
 mod streamed_tool_output;
 mod strict_server;
 mod structured_output;

@@ -1,0 +1,9 @@
+You're right — I cited the wrong line. The `Command::new(program)` call is on **line 115**, not 112:
+
+```rust
+115:             let cmd = tokio::process::Command::new(program).configure(|cmd| {
+```
+
+Line 112 (`|| std::ffi::OsString::from(command),`) is the `map_or_else` arm that computes `program` when there is no launcher. The actual spawn is at line 115.
+
+Corrected statement: `capabilities/mcp/src/transport.rs:115` spawns the MCP stdio server via `Command::new(program)`, and the sandbox plan is applied through `launched` only when `keys.for_spawn(...)` returns a launcher (lines 96–114). When sandbox is disabled, that server runs unsandboxed — same caveat as the bash tool.

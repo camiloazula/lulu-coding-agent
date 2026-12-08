@@ -14,6 +14,8 @@ the dispatcher.
   `after_finish` run in registration order.
   - `before_request`, `after_tool` and `after_finish` are pipelines.
   - The first `before_turn` error wins; the first `before_finish` retry wins.
+    Its feedback reaches the model inside lulu's note, never as the user's
+    words ([weak-model-guards.md](weak-model-guards.md#a-sent-back-answer-is-lulus-note)).
 - `finish_note` runs in registration order after every `after_finish`, on the
   answer they left. Each note it returns is added under the accepted answer on
   a paragraph of its own, as text the answer streams (the screen, the saved

@@ -5,6 +5,7 @@ use tokio::sync::mpsc;
 use capabilities_core::history;
 use model::{Message, StopReason, ToolChoice, Usage};
 
+use super::bounce;
 use super::capability_set::FinishVeto;
 use super::incomplete::{first_line, promised_action, IncompleteReason, TurnIncomplete};
 use super::lifecycle::{append_history_event, truncate_for_history};
@@ -13,7 +14,7 @@ use super::tool_recovery::{announces_action, looks_like_tool_call, StallSignal};
 use super::turn_history::{backfill_placeholder, pair_superseded, TurnHistory};
 use super::{
     AgentError, RunEvent, Runner, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT,
-    MAX_TOKENS_CONTINUE_LIMIT, STALL_NUDGE_LIMIT, STALL_PROGRESS_CALLS,
+    MAX_TOKENS_CONTINUE_LIMIT, RUN_LOOP_NAME, STALL_NUDGE_LIMIT, STALL_PROGRESS_CALLS,
 };
 
 /// What the model is told when its reply stopped at the length limit.
@@ -320,6 +321,38 @@ where
             }
         }
 
+        // The rewrite of an answer a check sent back: one that answers the
+        // note, or straight after it leaves most of the answer out, goes
+        // back once more (`bounce`). Once a run, and none of the finish
+        // retries: the checks still judge every answer they judged before.
+        // One that still answers the note after that is accepted with a line
+        // saying so.
+        let shortfall = state.sent_back.judge(&text);
+        if let Some(shortfall) = &shortfall {
+            if state.sent_back.may_ask_again() {
+                state.sent_back.asked_again();
+                let veto = FinishVeto {
+                    capability: RUN_LOOP_NAME.to_string(),
+                    feedback: shortfall.feedback(),
+                };
+                self.record_finish_veto(
+                    deps,
+                    iteration_n,
+                    total_usage,
+                    run_id,
+                    tx,
+                    &veto,
+                    None,
+                    "text",
+                )
+                .await;
+                backfill_placeholder(history);
+                history.push(veto.message(bounce::Rewrite::Text));
+                return TerminalAction::Continue;
+            }
+        }
+        let left_out = matches!(shortfall, Some(bounce::Shortfall::RepliesToNote { .. }));
+
         // Capability before_finish: let a capability veto the final
         // answer and send the model back for another pass. Bounded by
         // FINISH_RETRY_LIMIT so a validator can't loop the turn forever.
@@ -329,6 +362,7 @@ where
                 .await
             {
                 budgets.finish_retries += 1;
+                state.sent_back.record(&text);
                 self.record_finish_veto(
                     deps,
                     iteration_n,
@@ -336,7 +370,7 @@ where
                     run_id,
                     tx,
                     &veto,
-                    budgets.finish_retries,
+                    Some(budgets.finish_retries),
                     "text",
                 )
                 .await;
@@ -349,7 +383,7 @@ where
                 // normal terminal turn carries answer text, so this is a
                 // no-op there.)
                 backfill_placeholder(history);
-                history.push(Message::user(veto.feedback));
+                history.push(veto.message(bounce::Rewrite::Text));
                 return TerminalAction::Continue;
             }
         } else {
@@ -365,10 +399,17 @@ where
         // What a capability adds under the answer, in its own words, after
         // the tidy pass so that nothing can rewrite it. It is answer text: it
         // streams as the end of the answer, and the output holds the same.
-        for note in self
-            .run_finish_notes(deps, iteration_n, total_usage, &text, run_id)
-            .await
-        {
+        // The run's own line about a rewrite that left the answer out comes
+        // first: it is about the answer itself.
+        let mut notes = Vec::new();
+        if left_out {
+            notes.push(bounce::LEFT_OUT_NOTE.to_string());
+        }
+        notes.extend(
+            self.run_finish_notes(deps, iteration_n, total_usage, &text, run_id)
+                .await,
+        );
+        for note in notes {
             let note = format!("\n\n{note}");
             text.push_str(&note);
             let _ = tx.send(RunEvent::TextDelta(note)).await;
@@ -475,7 +516,7 @@ where
                             run_id,
                             tx,
                             &veto,
-                            budgets.finish_retries,
+                            Some(budgets.finish_retries),
                             "structured",
                         )
                         .await;
@@ -485,7 +526,7 @@ where
                             &format!("output rejected: {}", veto.feedback),
                             finish_tool,
                         ));
-                        history.push(Message::user(veto.feedback));
+                        history.push(veto.message(bounce::Rewrite::Call(finish_tool)));
                         return ReturnAction::Continue;
                     }
                 } else {
@@ -545,12 +586,14 @@ where
         }
     }
 
-    /// Make a `before_finish` rejection visible: log which capability sent the
-    /// answer back and why, journal it as
+    /// Make a rejection of the final answer visible: log which capability
+    /// sent the answer back and why, journal it as
     /// [`history::HistoryKind::FinishRejected`], and tell the frontend with
     /// [`RunEvent::FinishRejected`] that the streamed answer was a draft.
-    /// `retry` is this rejection's count against [`FINISH_RETRY_LIMIT`];
-    /// `path` names the terminal path (`"text"` or `"structured"`).
+    /// `retry` is a `before_finish` rejection's count against
+    /// [`FINISH_RETRY_LIMIT`], and `None` for the run's own bounce of a
+    /// rewrite (`bounce`), which counts against none; `path` names the
+    /// terminal path (`"text"` or `"structured"`).
     #[allow(
         clippy::too_many_arguments,
         reason = "veto context threaded from the two terminal paths, its only callers"
@@ -563,20 +606,31 @@ where
         run_id: &str,
         tx: &mpsc::Sender<RunEvent<O>>,
         veto: &FinishVeto,
-        retry: u32,
+        retry: Option<u32>,
         path: &'static str,
     ) {
         let reason = first_line(&veto.feedback);
-        tracing::info!(
-            capability = %veto.capability,
-            run_id,
-            step = iteration_n,
-            retry,
-            limit = FINISH_RETRY_LIMIT,
-            path,
-            reason = %reason,
-            "before_finish rejected the final answer; retrying"
-        );
+        if let Some(retry) = retry {
+            tracing::info!(
+                capability = %veto.capability,
+                run_id,
+                step = iteration_n,
+                retry,
+                limit = FINISH_RETRY_LIMIT,
+                path,
+                reason = %reason,
+                "before_finish rejected the final answer; retrying"
+            );
+        } else {
+            tracing::info!(
+                capability = %veto.capability,
+                run_id,
+                step = iteration_n,
+                path,
+                reason = %reason,
+                "the rewrite of a rejected answer left that answer out; sending it back once"
+            );
+        }
         let _ = tx
             .send(RunEvent::FinishRejected {
                 capability: veto.capability.clone(),

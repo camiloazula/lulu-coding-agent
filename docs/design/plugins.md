@@ -852,7 +852,7 @@ Runs on the model's final answer before the turn may end.
 |---|---|
 | Input | the common fields and the `draft` answer |
 | Reply | `{"protocol":1,"action":"accept"}` or `{"protocol":1,"action":"retry","feedback":"..."}` |
-| Combines | registration order; the first `retry` wins and later validators are not asked. The run loop's retry budget bounds it, shared with the in-tree validators |
+| Combines | registration order; the first `retry` wins and later validators are not asked. The run loop's retry budget bounds it, shared with the in-tree validators. The model reads the feedback inside lulu's note: not the user's words, the user has not seen the draft, and the next answer replaces it whole ([weak-model-guards.md](weak-model-guards.md#a-sent-back-answer-is-lulus-note)) |
 | Fail-safe | `accept` |
 | Default timeout | 5 s |
 
