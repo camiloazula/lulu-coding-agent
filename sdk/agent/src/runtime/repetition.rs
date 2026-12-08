@@ -22,6 +22,14 @@
 //!   [`UNBROKEN_COPIES`] times running (a loop with no newline in it); a line
 //!   that is encoded data (JSON, with an escape in it) is not searched.
 //!
+//! A block in fewer different words than that (one bullet, a `}`, a rule)
+//! says too little to be a thought said again, and a list of one item or a
+//! refrain may be what the person asked for; but said [`LIGHT_COPIES`] times
+//! back to back it is a loop all the same. Session 1ead766d's model thought
+//! ``- `eval` `` again and again for 40,960 tokens, 226 seconds, until the
+//! length limit, and the shapes above, which want five different words, never
+//! saw it.
+//!
 //! A fourth shape is not a block coming round but says nothing at all: a run
 //! of [`MAX_BLANK_RUN`] bytes of whitespace back to back, in a fence or out of
 //! one (#780). Nemotron on oMLX once wrote 163,624 newlines and nothing else,
@@ -32,7 +40,7 @@
 //!
 //! Inside a fenced code block lines repeat for good reasons (a fixture, a
 //! table of cases, a requested log), so every shape needs [`COPIES_IN_FENCE`]
-//! copies there, and so does a block with a line of fenced code in it and no
+//! copies there (a light block [`LIGHT_COPIES_IN_FENCE`]), and so does a block with a line of fenced code in it and no
 //! line of prose long enough to count of its own (three identical short code
 //! blocks in a row are not a loop; a block with such a line is found by it at
 //! three copies, a code block in it or not). A fence is opened (on a list item's
@@ -111,6 +119,21 @@ const COPIES_IN_FENCE: usize = 50;
 /// Copies of one short line, back to back, that make a loop outside a fenced
 /// code block.
 const SINGLE_LINE_COPIES: usize = 12;
+
+/// Copies of a light block (a line, or a few, in fewer than
+/// [`MIN_UNIT_WORDS`] different words: a bullet of one name, a `}`, a rule),
+/// back to back, that make a loop outside a fenced code block. A list of one
+/// item thirty times is a refrain someone asked for, and code closes no more
+/// than a few dozen braces in a row (and differently indented: the words are
+/// compared, so not quite the same); a hundred copies of one short line is a
+/// kilobyte or so, a few hundred tokens, where session 1ead766d's loop ran to
+/// 40,960.
+const LIGHT_COPIES: usize = 100;
+
+/// [`LIGHT_COPIES`] inside a fenced code block, where a fixture or a quoted
+/// log may hold the same short row a few hundred times; five hundred copies
+/// of a ten-byte row is still only a few kilobytes.
+const LIGHT_COPIES_IN_FENCE: usize = 500;
 
 /// Bytes of whitespace back to back that make a loop wherever they stand:
 /// blank lines, spaces, tabs. Code keeps a few blank lines between blocks and
@@ -551,12 +574,14 @@ impl RepeatWatch {
 
     /// A block of up to [`MAX_BLOCK_LINES`] lines that has just come round,
     /// however short its lines: a block (the smallest that repeats, not a
-    /// smaller one said several times) of at least [`MIN_UNIT_WORDS`] different
-    /// words and no table row. A block that says [`MIN_LINE_CHARS`] characters
-    /// needs the copies a loop takes; a lighter one (a line, or a line and a
-    /// blank, of a log or a refrain) needs [`SINGLE_LINE_COPIES`]. (A paragraph
-    /// that has a line of its own to count is found before this by its third
-    /// copy.) The cut is at the block's second copy.
+    /// smaller one said several times) with no table row and not all blank. A
+    /// block of at least [`MIN_UNIT_WORDS`] different words that says
+    /// [`MIN_LINE_CHARS`] characters needs the copies a loop takes; a lighter
+    /// one (a line, or a line and a blank, of a log or a refrain) needs
+    /// [`SINGLE_LINE_COPIES`]; one in fewer words (a bullet of one name)
+    /// needs [`LIGHT_COPIES`]. (A paragraph that has a line of its own to
+    /// count is found before this by its third copy; a run of blank lines is
+    /// the blank-run shape.) The cut is at the block's second copy.
     fn short_block_loop(&self) -> Option<usize> {
         let end = self.lines.len();
         let same = |from: usize, period: usize| {
@@ -573,19 +598,20 @@ impl RepeatWatch {
                 return None;
             }
             let (chars, words) = size_of(last.iter().map(|line| line.words.as_str()));
-            if words < MIN_UNIT_WORDS || last.iter().any(|line| line.words.starts_with('|')) {
+            if words == 0 || last.iter().any(|line| line.words.starts_with('|')) {
                 return None;
             }
             // A block with a line of fenced code in it (a fence marker is one,
             // whichever way the fence is open when this copy of it comes) is
             // fenced code, whole or in part: three identical short code blocks
             // in a row are not three copies of prose.
-            let needed = if last.iter().any(|line| line.fenced) {
-                COPIES_IN_FENCE
-            } else if chars >= MIN_LINE_CHARS {
-                COPIES
-            } else {
-                SINGLE_LINE_COPIES
+            let fenced = last.iter().any(|line| line.fenced);
+            let needed = match (words < MIN_UNIT_WORDS, fenced) {
+                (true, true) => LIGHT_COPIES_IN_FENCE,
+                (true, false) => LIGHT_COPIES,
+                (false, true) => COPIES_IN_FENCE,
+                (false, false) if chars >= MIN_LINE_CHARS => COPIES,
+                (false, false) => SINGLE_LINE_COPIES,
             };
             let first = end.checked_sub(needed * block)?;
             if !same(first, block) {
@@ -1480,6 +1506,78 @@ mod tests {
             for step in [7, 1_000] {
                 assert_eq!(loops_at(&reply, step), None, "{what}, pieces of {step}");
             }
+        }
+    }
+
+    /// The start of session 1ead766d's looping thought, as the trace kept it.
+    const FISHY: &str = "Let me think about what \"fishy\" patterns to look for:\n\
+        - `eval`, `eval_command`, `eval_string`\n- `Command::new` with shell\n\
+        - `unsafe` blocks\n- `process::Command`\n- `system()`\n";
+
+    /// Session 1ead766d's model thought ``- `eval` `` again and again until
+    /// the length limit: one name is too few words for a block of prose, but
+    /// a hundred copies back to back are a loop, and what is kept has the
+    /// bullet once. Two such bullets taking turns are one block.
+    #[test]
+    fn a_bullet_of_one_name_said_a_hundred_times_is_a_loop() {
+        let looped = format!("{FISHY}{}", "- `eval`\n".repeat(2_000));
+        assert_eq!(kept_of(&looped), format!("{FISHY}- `eval`\n"));
+        let said = |unit: &str, copies: usize| format!("{FISHY}{}", unit.repeat(copies));
+        for unit in ["- `eval`\n", "- `eval`\n- `exec`\n", "}\n", "---\n\n"] {
+            assert_eq!(loops_at(&said(unit, LIGHT_COPIES - 1), 7), None, "{unit:?}");
+            assert!(loops_at(&said(unit, LIGHT_COPIES), 7).is_some(), "{unit:?}");
+        }
+        // A fixture's row in a fence takes five hundred.
+        let fixture = |copies: usize| {
+            format!(
+                "```rust\nconst ZEROS: [u8; 512] = [\n{}",
+                "    0,\n".repeat(copies)
+            )
+        };
+        assert_eq!(loops_at(&fixture(LIGHT_COPIES_IN_FENCE - 1), 7), None);
+        assert!(loops_at(&fixture(LIGHT_COPIES_IN_FENCE), 7).is_some());
+    }
+
+    /// Light lines that repeat for good reasons are left alone: a table of
+    /// empty rows, the braces that close deeply nested code (in a fence or
+    /// not), a test run's output for many crates, a list of one item asked
+    /// for thirty times, a lookup table of zeros.
+    #[test]
+    fn light_lines_that_repeat_for_good_reasons_are_not_a_loop() {
+        let table = format!("| Day | Hours |\n|---|---|\n{}", "|  |  |\n".repeat(300));
+        use std::fmt::Write as _;
+        let mut closing = String::new();
+        for depth in (0..80).rev() {
+            let _ = writeln!(closing, "{}}}", "    ".repeat(depth));
+        }
+        let fenced_closing = format!("```rust\n{closing}```\n");
+        let mut crates = String::new();
+        for n in 0..150 {
+            let _ = write!(
+                crates,
+                "     Running unittests src/lib.rs (target/debug/deps/crate_{n}-0123abcd)\n\n\
+                 running 0 tests\n\n\
+                 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"
+            );
+        }
+        let fenced_crates = format!("```\n{crates}```\n");
+        let dots = format!("```\n{}```\n", ".\n".repeat(400));
+        let refrain = "- one item\n".repeat(LIGHT_COPIES - 1);
+        let zeros = format!(
+            "```\n{}```\n",
+            "0 0 0 0\n".repeat(LIGHT_COPIES_IN_FENCE - 1)
+        );
+        for (what, reply) in [
+            ("a table of empty rows", table),
+            ("closing braces", closing),
+            ("closing braces in a fence", fenced_closing),
+            ("a test run", crates),
+            ("a test run in a fence", fenced_crates),
+            ("dots in a fence", dots),
+            ("a refrain", refrain),
+            ("zeros in a fence", zeros),
+        ] {
+            assert_eq!(loops_at(&reply, 7), None, "{what}");
         }
     }
 

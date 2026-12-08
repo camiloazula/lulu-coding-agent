@@ -282,3 +282,54 @@ async fn one_long_line_said_three_times_is_a_loop_in_a_thought_as_in_an_answer()
         "the same line is cut from an answer"
     );
 }
+
+/// Session 1ead766d's thought: a list of names to search for whose last
+/// bullet, ``- `eval` ``, came round until the length limit (40,960 tokens,
+/// 226 seconds). It is stopped at its hundredth copy, well before the
+/// thinking limit, and the step asked again without reasoning; the same
+/// bullet in an answer is cut back to its first copy.
+#[tokio::test]
+async fn a_short_bullet_said_again_and_again_is_stopped_in_a_thought_or_an_answer() {
+    let list = "Let me think about what \"fishy\" patterns to look for:\n\
+                - `eval`, `eval_command`, `eval_string`\n- `system()`\n";
+    let mut thought = vec![StreamEvent::ThinkingDelta(list.to_string())];
+    thought.extend((0..5_000).map(|_| StreamEvent::ThinkingDelta("- `eval`\n".to_string())));
+    thought.extend(text_turn("never read"));
+    let run = run_on(
+        off_switch_profile(),
+        vec![thought, text_turn("alpha-marker")],
+    )
+    .await;
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    assert_eq!(run.requests.len(), 2);
+    assert_eq!(run.requests[1].reasoning, Some(Reasoning::Off));
+    let repeats = repeats(&run);
+    assert_eq!(repeats.len(), 1, "{repeats:?}");
+    assert!(repeats[0].0 < ALLOWANCE_TOKENS, "{repeats:?}");
+    assert_eq!(thinking_cuts(&run), 0, "the limit was not reached");
+    assert_eq!(
+        streamed_thinking(&run),
+        101,
+        "stopped on the hundredth copy"
+    );
+
+    let mut answer = vec![StreamEvent::TextDelta(list.to_string())];
+    answer.extend((0..5_000).map(|_| StreamEvent::TextDelta("- `eval`\n".to_string())));
+    answer.push(StreamEvent::Done {
+        usage: Usage::default(),
+        stop: Some(StopReason::MaxTokens),
+    });
+    let run = run_on(off_switch_profile(), vec![answer]).await;
+    let RunEnd::Output(text) = &run.result.end else {
+        panic!("the reply is the answer: {:?}", run.result.end);
+    };
+    assert_eq!(text, &format!("{list}- `eval`\n"));
+    assert_eq!(run.requests.len(), 1, "a cut reply is a finished one");
+    assert!(
+        run.events
+            .iter()
+            .any(|event| matches!(event, RunEvent::RepeatCut { .. })),
+        "{:?}",
+        run.events.len()
+    );
+}
