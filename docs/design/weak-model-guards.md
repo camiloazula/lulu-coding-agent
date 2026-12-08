@@ -1084,8 +1084,10 @@ line. So the rebuilt record notes where those looked: a search or a
 `repo_map` the folder or file it was given, and a shell line (or `wait`,
 `stop`) what its programs print. One that prints no file's text (`git
 status`, `git log`, `git commit`, `ls`, `mkdir`, `cp`, `rm`, `cargo fmt`,
-`wc`, `echo`, `cd`, a `find` with no `-exec`) looked nowhere; one that prints
-the files it names (`cat`, `sed -n`, `head`, `tail`, `nl`) looked at those;
+`wc`, `echo`, `cd`, a `find` with no `-exec`) looked nowhere, unless a `git`
+one prints changes (`log -p`, `log -U3`, `status -v`, `add -p`); one that
+prints the files it names (`cat`, `sed -n`, `head`, `tail`, `nl`) looked at
+those, and any line looked at a file it feeds a program (`head -80 < a.rs`);
 a search (`grep`, `rg`, `git grep`) looked under the paths it searched, the
 root `/` included; anything else (`cargo build`, `cargo test`, `git diff`,
 `git show`, a script, a program it does not know, a path with a variable in

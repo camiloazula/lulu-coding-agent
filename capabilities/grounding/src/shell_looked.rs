@@ -13,7 +13,10 @@
 //! program this does not know, a word with a variable in it, a line the
 //! tokenizer does not model) may have printed any file. A filter that reads
 //! its input (`grep x` after a `|`, `sort`, `head` with no file) shows only
-//! what the line printed before it.
+//! what the line printed before it, and a file fed to a program's input (`cat
+//! < a.rs`, `wc -l < a.rs`) may have been shown whatever the program. A `git`
+//! subcommand that prints changes (`log -p`, `status -v`, `add -p`) may have
+//! printed any file.
 
 use capabilities_core::ShellLine;
 
@@ -120,7 +123,15 @@ pub(super) fn shell_looked(command: &str) -> Looked {
     if line.unmodelled {
         return Looked::Anywhere;
     }
+    // A file the line feeds a program on its input (`cat < a.rs`, `jq . <
+    // cfg.json`) may be printed whatever the program.
     let mut paths = Vec::new();
+    for path in line.input_files() {
+        match spelled_path(path) {
+            Some(path) => paths.push(path),
+            None => return Looked::Anywhere,
+        }
+    }
     for words in &line.commands {
         let Some((program, args)) = program_of(words) else {
             continue;
@@ -178,7 +189,9 @@ fn looked_by<'a>(program: &str, args: &[&'a str]) -> Option<Vec<&'a str>> {
             let rest = &args[1..];
             match args[0] {
                 "grep" => Some(searched("git-grep", rest)),
-                "log" if rest.iter().any(|arg| is_patch_flag(arg)) => None,
+                sub if git_prints_changes(sub, rest) => None,
+                // A hook that `commit` or `push` runs may print anything; what
+                // the repository's hooks do is not read here.
                 sub if GIT_SHOW_NOTHING.contains(&sub) => Some(Vec::new()),
                 _ => None,
             }
@@ -190,9 +203,40 @@ fn looked_by<'a>(program: &str, args: &[&'a str]) -> Option<Vec<&'a str>> {
     }
 }
 
-/// Whether `arg` makes `git log` print what each commit changed.
-fn is_patch_flag(arg: &str) -> bool {
-    matches!(arg, "-p" | "-u" | "--patch" | "-L") || arg.starts_with("-L")
+/// Whether the `git` subcommand `sub` with the flags in `rest` prints lines
+/// of files: a `log` or `reflog` with a patch (`-p`, `-U3`, `--cc`,
+/// `--word-diff`, `-L`), a `status -v`, or an `add`, `checkout`, `commit`,
+/// `restore` or `reset` that walks the hunks (`-p`, `--interactive`). A
+/// cluster of short flags counts when it holds one of those letters.
+fn git_prints_changes(sub: &str, rest: &[&str]) -> bool {
+    let flags = rest
+        .iter()
+        .take_while(|arg| **arg != "--")
+        .filter(|arg| arg.starts_with('-'));
+    let short_has =
+        |arg: &str, letters: &[char]| !arg.starts_with("--") && arg[1..].contains(letters);
+    match sub {
+        "log" | "reflog" => flags.into_iter().any(|arg| {
+            short_has(arg, &['p', 'u', 'c', 'L', 'U'])
+                || [
+                    "--patch",
+                    "--unified",
+                    "--cc",
+                    "--word-diff",
+                    "--color-words",
+                ]
+                .iter()
+                .any(|long| arg.starts_with(long))
+                || arg.starts_with("--patch-with-")
+        }),
+        "status" => flags
+            .into_iter()
+            .any(|arg| arg.starts_with("--verbose") || short_has(arg, &['v'])),
+        "add" | "checkout" | "commit" | "restore" | "reset" => flags
+            .into_iter()
+            .any(|arg| matches!(*arg, "--patch" | "--interactive") || short_has(arg, &['p'])),
+        _ => false,
+    }
 }
 
 /// The paths a search searched: its operands after the pattern, or the
@@ -263,6 +307,9 @@ mod tests {
     fn a_line_that_prints_no_file_shows_nothing() {
         for command in [
             "git status && git log --oneline -20",
+            "git status -sb && git log --stat --graph -5",
+            "git commit -am 'fix: the parser' && git push",
+            "git add src/a.rs && git reflog -10",
             "git add -A && git commit -m 'x'",
             "ls -la src && mkdir -p out && cp a.rs out/ && mv b c && rm -f d",
             "cargo fmt --all",
@@ -292,6 +339,19 @@ mod tests {
         assert_eq!(shell_looked("cat a.rs | sort | head -3"), at(&["a.rs"]));
         // A heredoc is the model's own text.
         assert_eq!(shell_looked("cat > notes.md << 'EOF'\nhi\nEOF"), at(&[]));
+        assert_eq!(shell_looked("grep -c x <<< 'a x'"), at(&[]));
+        // A file fed to a program's input, whatever the program.
+        for (command, files) in [
+            ("cat < src/a.rs", &["src/a.rs"][..]),
+            ("head -80 < src/a.rs", &["src/a.rs"]),
+            ("sort < a.rs", &["a.rs"]),
+            ("jq . < cfg.json", &["cfg.json", "."]),
+            ("grep -n x < a.rs", &["a.rs"]),
+            ("wc -l < a.rs", &["a.rs"]),
+        ] {
+            assert_eq!(shell_looked(command), at(files), "{command}");
+        }
+        assert_eq!(shell_looked("cat < /dev/null"), at(&[]));
     }
 
     #[test]
@@ -321,6 +381,24 @@ mod tests {
             "git show HEAD",
             "git log -p src/a.rs",
             "git -C other status",
+            "git log -p -3",
+            "git log -U5 src/a.rs",
+            "git log --unified=0",
+            "git log --cc",
+            "git log -c",
+            "git log --word-diff",
+            "git log --patch-with-stat",
+            "git log -L 10,20:src/a.rs",
+            "git log --oneline -1p",
+            "git reflog -p",
+            "git status -v",
+            "git status --verbose",
+            "git add -p src/a.rs",
+            "git checkout --patch",
+            "git commit -pm 'x'",
+            "git reset -p",
+            "git restore -p .",
+            "diff <(sort a) <(sort b)",
             "python3 scripts/check.py",
             "cat $FILE",
             "cat ~/notes.md",

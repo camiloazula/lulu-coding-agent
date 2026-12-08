@@ -219,6 +219,7 @@ async fn lines_a_call_before_the_resume_may_have_shown_are_not_sent_back() {
 #[tokio::test]
 async fn a_shell_line_before_the_resume_counts_for_what_it_may_have_printed() {
     let unread = "A fallback runs the source's build script (`source.rs:400-420`).";
+    let head = "The file opens with the source's imports (`source.rs:40`).";
     for (command, may_have_shown) in [
         ("git status --short && git log --oneline -3", false),
         (
@@ -227,7 +228,14 @@ async fn a_shell_line_before_the_resume_counts_for_what_it_may_have_printed() {
         ),
         ("sed -n '1,120p' clients/app/src/review.rs", false),
         ("grep -rn 'Command::new' clients", false),
+        ("sort < clients/app/src/review.rs | uniq -c", false),
+        ("git status -sb && git log --stat -3", false),
         ("cat capabilities/plugins/src/source.rs", true),
+        ("head -80 < capabilities/plugins/src/source.rs", true),
+        ("grep -n Command < capabilities/plugins/src/source.rs", true),
+        ("git log -p -3", true),
+        ("git status -v", true),
+        ("git add -p", true),
         ("cargo test -p plugins 2>&1 | tail -40", true),
     ] {
         let dir = workspace();
@@ -238,11 +246,13 @@ async fn a_shell_line_before_the_resume_counts_for_what_it_may_have_printed() {
         let ctx = context(dir.path());
         let cap = GroundingCapability::new();
         the_resumed_search(&cap, &ctx).await;
-        let verdict = cap.before_finish(&ctx, unread).await;
-        if may_have_shown {
-            assert!(matches!(verdict, OutputVerdict::Accept), "{command}");
-        } else {
-            assert!(matches!(verdict, OutputVerdict::Retry(_)), "{command}");
+        for answer in [unread, head] {
+            let verdict = cap.before_finish(&ctx, answer).await;
+            if may_have_shown {
+                assert!(matches!(verdict, OutputVerdict::Accept), "{command}");
+            } else {
+                assert!(matches!(verdict, OutputVerdict::Retry(_)), "{command}");
+            }
         }
     }
 }

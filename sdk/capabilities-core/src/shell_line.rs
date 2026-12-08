@@ -1,6 +1,6 @@
 //! What a `bash` command line is made of, read the way a shell reads it: its
-//! words with the quotes taken off, its simple commands, and the files its
-//! redirects and `tee`s send output to. A substring test cannot tell `echo
+//! words with the quotes taken off, its simple commands, the files its
+//! redirects and `tee`s send output to, and the files its `<` redirects read. A substring test cannot tell `echo
 //! ">"` from `echo >`, or a heredoc's body from the commands around it; this
 //! does, and the run loop's guards and the io capability's hint rest on it.
 //!
@@ -59,6 +59,10 @@ pub struct ShellLine {
     /// read and write at once, and [`Self::unmodelled`]); devices
     /// (`/dev/null`, `/dev/stderr`, …) are not files and are left out.
     file_outputs: Vec<String>,
+    /// The files the line reads its input from: the targets of `<`, `<&file`
+    /// and `<>`, devices left out. A heredoc (`<<`) or a here-string (`<<<`)
+    /// is the line's own text, no file.
+    file_inputs: Vec<String>,
     /// For each of [`Self::commands`], whether a `|` or `|&` sends its output
     /// to the next one.
     pipes: Vec<bool>,
@@ -72,10 +76,21 @@ impl ShellLine {
     pub fn parse(command: &str) -> Self {
         let (tokens, mut unmodelled) = tokenize(command);
         let mut file_outputs = Vec::new();
+        let mut file_inputs = Vec::new();
         for (index, token) in tokens.iter().enumerate() {
             let Token::Op(op) = token else {
                 continue;
             };
+            if matches!(*op, "<" | "<&" | "<>") {
+                match tokens.get(index + 1) {
+                    Some(Token::Word(source)) if *op == "<&" && is_descriptor(source) => {}
+                    Some(Token::Word(source)) if is_device(source) => {}
+                    Some(Token::Word(source)) => file_inputs.push(source.clone()),
+                    // `< <(cmd)` and a redirect with nothing after it.
+                    _ => unmodelled = true,
+                }
+                continue;
+            }
             if !(FILE_OUTPUT_OPS.contains(op) || *op == ">&") {
                 continue;
             }
@@ -115,6 +130,7 @@ impl ShellLine {
             moves,
             backgrounds,
             file_outputs,
+            file_inputs,
             pipes,
             grouped,
         }
@@ -166,6 +182,13 @@ impl ShellLine {
     #[must_use]
     pub fn output_files(&self) -> &[String] {
         &self.file_outputs
+    }
+
+    /// The files the line reads input from, as it spells them: the targets of
+    /// its `<`, `<&file` and `<>` redirects, devices left out.
+    #[must_use]
+    pub fn input_files(&self) -> &[String] {
+        &self.file_inputs
     }
 
     /// The line sends output to a file that is not a device (scratch folders
@@ -800,6 +823,29 @@ mod tests {
                 ("sort", vec![]),
             ]
         );
+    }
+
+    #[test]
+    fn a_redirect_from_a_file_is_an_input() {
+        let inputs = |line: &str| ShellLine::parse(line).input_files().to_vec();
+        assert_eq!(inputs("cat < src/a.rs"), ["src/a.rs"]);
+        assert_eq!(inputs("head -80 <src/a.rs | nl"), ["src/a.rs"]);
+        assert_eq!(inputs("jq . < cfg.json > out.json"), ["cfg.json"]);
+        assert_eq!(inputs("sort 0<a.rs"), ["a.rs"]);
+        assert_eq!(inputs("cat <&3 <&- <&file.txt"), ["file.txt"]);
+        // Its target is no argument of the command.
+        assert_eq!(ShellLine::parse("cat < a.rs").commands, [["cat"]]);
+        for line in [
+            "cat << 'EOF'\nbody\nEOF",
+            "grep x <<< 'a x'",
+            "cat < /dev/null",
+            "cat a.rs",
+        ] {
+            assert!(inputs(line).is_empty(), "{line}");
+        }
+        // Read and write at once, and a process substitution: not modelled.
+        assert!(ShellLine::parse("cat <> a.rs").unmodelled);
+        assert!(ShellLine::parse("diff <(sort a) b").unmodelled);
     }
 
     #[test]
