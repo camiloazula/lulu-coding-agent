@@ -80,8 +80,8 @@ pub(super) struct Issue {
     /// One line for the footer under the answer.
     pub(super) short: String,
     /// Whether it goes back to the model, or is only said in the footer: a
-    /// citation of a file no tool showed this session may rest on a read
-    /// before a resume, which the record does not keep.
+    /// citation of a file no tool showed this session may rest on a call
+    /// before a resume whose output the journal does not keep.
     pub(super) bounces: bool,
 }
 
@@ -278,7 +278,13 @@ fn citation_issue(
                     .iter()
                     .all(|&(from, to)| input.shown.covers(candidate, from, to))
             });
-            if covered {
+            // A call before the session was resumed may have shown them: the
+            // journal keeps no output of a search or a shell line.
+            if covered
+                || candidates
+                    .iter()
+                    .any(|candidate| input.shown.may_have_shown_before(candidate))
+            {
                 return;
             }
             let lines: Vec<String> = candidates

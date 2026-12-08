@@ -27,7 +27,7 @@ use super::result_parse::{
 use super::shell_search::{names_pattern, shell_search_counts};
 use super::shown::{
     key_at, note_shown, numbered_lines, numbered_search_file, places, printed_file,
-    repo_map_places, shown_in,
+    rebuild as rebuild_shown, repo_map_places, shown_in,
 };
 use super::spill_evidence::{read_excerpt_evidence, shell_output_evidence};
 use super::{truncate, GroundingCapability, MAX_LISTED_READS, MAX_TARGET_LEN};
@@ -65,6 +65,9 @@ impl Capability for GroundingCapability {
     /// `after_turn`) sidesteps the documented `after_turn`/`before_turn`
     /// cancel-overlap: `before_turn` is the only writer of the reset.
     async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), String> {
+        // A session resumed in this process starts its record of what the
+        // tools showed from its journal (R14).
+        rebuild_shown(ctx).await;
         // Snapshot stable manifest identities BEFORE resetting, so R11 can
         // attribute entries to this turn even if an append prunes old lines.
         // Best-effort: no workspace or unreadable manifest is an empty set.
@@ -746,11 +749,29 @@ fn stdout_of(output: &str) -> &str {
         .map_or(output, |(stdout, _)| stdout)
 }
 
-/// Note the files the shell line `command` writes (its redirects and `tee`s)
-/// or edits in place (the operands of a `sed -i`) as written. A `patch` or
-/// `git apply` names its files inside the patch: every file is then taken as
-/// written.
+/// Note the files the shell line `command` writes as written
+/// ([`written_by_shell`]).
 fn note_written_by_shell(ctx: &CapabilityContext, command: &str, cwd: &Path) {
+    let (files, all) = written_by_shell(command, cwd);
+    if files.is_empty() && !all {
+        return;
+    }
+    note_shown(&ctx.session_state, |shown| {
+        if all {
+            shown.mark_all_written();
+        }
+        for file in &files {
+            shown.mark_written(file);
+        }
+    });
+}
+
+/// The files the shell line `command` writes (its redirects and `tee`s) or
+/// edits in place (the operands of a `sed -i`), as the ledger keys them
+/// relative to `cwd`; and whether it edits files it does not name: a `patch`
+/// or `git apply` names its files inside the patch, so every file is then
+/// taken as written.
+pub(super) fn written_by_shell(command: &str, cwd: &Path) -> (Vec<String>, bool) {
     let line = ShellLine::parse(command);
     let mut files: Vec<String> = line.output_files().to_vec();
     let mut all = false;
@@ -765,17 +786,8 @@ fn note_written_by_shell(ctx: &CapabilityContext, command: &str, cwd: &Path) {
             }
         }
     }
-    if files.is_empty() && !all {
-        return;
-    }
-    note_shown(&ctx.session_state, |shown| {
-        if all {
-            shown.mark_all_written();
-        }
-        for file in &files {
-            shown.mark_written(&key_at(file, cwd));
-        }
-    });
+    let files = files.iter().map(|file| key_at(file, cwd)).collect();
+    (files, all)
 }
 
 /// Note the `path:N` places `text` printed as shown, the paths relative to

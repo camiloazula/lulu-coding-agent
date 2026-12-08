@@ -453,9 +453,9 @@ async fn shell_failed(
     .await;
 }
 
-/// A file no call on record showed may have been read before a resume: the
-/// record is in memory only. Its citation is said in the footer, not sent
-/// back. A file no walk finds, hidden and ignored ones included, still is.
+/// A file no call on record showed may have been shown before a resume by a
+/// call whose output the journal does not keep. Its citation is said in the
+/// footer, not sent back. A file no walk finds, hidden and ignored ones included, still is.
 #[tokio::test]
 async fn a_citation_of_a_file_no_call_showed_is_only_in_the_footer() {
     let dir = workspace();

@@ -621,6 +621,15 @@ pub fn append_event_nofollow(
     append_history_event_locked(&journal, event)
 }
 
+/// Whether a journal read as `events` may have lost its oldest lines to its
+/// bound: past its size limit it is cut back to its newest
+/// `JOURNAL_KEEP_LINES` lines, and appends only add to them, so one that
+/// holds fewer lost none. One that holds that many may also have lost none.
+#[must_use]
+pub fn journal_may_have_dropped(events: &[HistoryEvent]) -> bool {
+    events.len() >= JOURNAL_KEEP_LINES
+}
+
 /// Read `layout`'s journal through the no-follow workspace boundary.
 pub fn read_events_nofollow(
     workspace: &Path,

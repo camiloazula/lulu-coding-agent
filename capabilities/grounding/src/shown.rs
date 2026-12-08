@@ -8,16 +8,24 @@
 //! printed whole or in a range (`cat f`, `sed -n '10,40p' f`, `head -n 30
 //! f`), and a `write` or `edit` the file the model wrote. The record is the
 //! session's, not the turn's: a report written in the second turn cites what
-//! the first turn read. It is kept in memory only: a resumed session starts
-//! it empty, so what it lacks is not proof that nothing was shown.
+//! the first turn read.
+//!
+//! It is kept in the session's state, so a session resumed in another
+//! process starts without it: the first turn of a session in this process
+//! rebuilds it from the session's journal ([`rebuild`]). The journal says
+//! exactly which lines each `read` returned and which files were written; it
+//! keeps no output of a search, a `repo_map` or a shell line, so for those the
+//! record notes only where they looked, and R14 says nothing of lines it
+//! cannot rule out ([`Shown::may_have_shown_before`]).
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use capabilities_core::{SessionState, ShellLine};
+use capabilities_core::history::{self, HistoryEvent, HistoryKind};
+use capabilities_core::{CapabilityContext, SessionState, ShellLine, ToolIdentity};
 
-use super::hooks::program_of;
+use super::hooks::{program_of, written_by_shell};
 use super::r11::norm_at;
 use super::shell_search::parse_search;
 
@@ -43,6 +51,15 @@ pub(super) struct Shown {
     /// A line edited files it does not name (`patch`, `git apply`): any
     /// file may have been.
     all_written: bool,
+    /// Where the calls of the session before this process (a resumed
+    /// session, [`rebuild`]) looked whose output its journal does not keep:
+    /// the files and folders a search or a `repo_map` was given, by the path
+    /// the ledger keys them by. What they showed there is not in `files`.
+    looked_before: Vec<String>,
+    /// One such call may have shown any file: a shell line (whose output
+    /// the journal does not keep), or a journal that could not be read, or
+    /// may have lost its oldest lines.
+    looked_anywhere_before: bool,
 }
 
 type ShownStore = Arc<Mutex<Shown>>;
@@ -59,6 +76,40 @@ pub(super) fn shown_in(session: &SessionState) -> Shown {
         .clone()
 }
 
+/// Rebuild the record of `ctx`'s session from its journal the first time a
+/// turn of it runs in this process, before any call of the turn: a session
+/// resumed in a new process starts with what its calls showed before, as far
+/// as the journal says ([`Shown::from_journal`]). A session that has a record
+/// already, or no journal (a detached context), is left as it is; a new
+/// session's journal holds no call yet.
+pub(super) async fn rebuild(ctx: &CapabilityContext) {
+    if ctx
+        .session_state
+        .get::<Mutex<Shown>>(STATE_OWNER, SHOWN_KEY)
+        .is_some()
+    {
+        return;
+    }
+    let (Some(layout), Some(workspace)) =
+        (ctx.session_layout(), ctx.workspace_dirs.first().cloned())
+    else {
+        return;
+    };
+    let shown = tokio::task::spawn_blocking(move || {
+        let events = match history::read_events_nofollow(&workspace, &layout) {
+            Ok(events) => Some(events),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Vec::new()),
+            Err(_) => None,
+        };
+        Shown::from_journal(events.as_deref(), &workspace)
+    })
+    .await
+    .unwrap_or_else(|_| Shown::from_journal(None, Path::new("")));
+    let _ = ctx
+        .session_state
+        .get_or_insert_with(STATE_OWNER, SHOWN_KEY, || Mutex::new(shown));
+}
+
 /// Add what `note` notes to the record of `session`.
 pub(super) fn note_shown(session: &SessionState, note: impl FnOnce(&mut Shown)) {
     let store = store(session);
@@ -67,6 +118,84 @@ pub(super) fn note_shown(session: &SessionState, note: impl FnOnce(&mut Shown)) 
 }
 
 impl Shown {
+    /// The record the journal `events` of a session give, keyed relative to
+    /// `workspace`: the lines each `read` returned (its `excerpt_ranges`) and
+    /// the files a `write`, an `edit` or a shell line wrote, which the journal
+    /// says exactly; and where each search, `repo_map` and shell line looked,
+    /// whose output it does not keep. A shell line may print any file, so one
+    /// in the journal leaves every file unsure; so does a journal that could
+    /// not be read (`None`) or may have lost its oldest lines.
+    pub(super) fn from_journal(events: Option<&[HistoryEvent]>, workspace: &Path) -> Self {
+        let mut shown = Self::default();
+        let Some(events) = events else {
+            shown.looked_anywhere_before = true;
+            return shown;
+        };
+        shown.looked_anywhere_before = history::journal_may_have_dropped(events);
+        // Where the shell is: a line's files are its own `cd`'s.
+        let mut cwd = workspace.to_path_buf();
+        for event in events {
+            let Some(tool) = event
+                .tool
+                .as_deref()
+                .filter(|_| event.kind == HistoryKind::ToolCompleted)
+            else {
+                continue;
+            };
+            let ok = event.status.as_deref() != Some("error");
+            let key = |path: &str| key_at(path, workspace);
+            match ToolIdentity::parse(tool) {
+                Some(ToolIdentity::Read) => {
+                    if let (true, Some(path), Some(coverage)) = (ok, &event.path, &event.coverage) {
+                        let key = key(path);
+                        for &(from, to) in &coverage.ranges {
+                            shown.add(&key, from, to);
+                        }
+                    }
+                }
+                Some(tool) if tool.writes_file() => {
+                    if let (true, Some(path)) = (ok, &event.path) {
+                        let key = key(path);
+                        shown.add_whole(&key);
+                        shown.mark_written(&key);
+                    }
+                }
+                Some(tool) if tool.is_search() || tool == ToolIdentity::RepoMap => {
+                    let looked = event.path.as_deref().unwrap_or(".");
+                    shown.looked_before.push(key(looked));
+                }
+                Some(ToolIdentity::Bash | ToolIdentity::Wait | ToolIdentity::Stop) => {
+                    shown.looked_anywhere_before = true;
+                    let Some(command) = &event.command else {
+                        continue;
+                    };
+                    cwd = cwd_after(command, &cwd);
+                    let (files, all) = written_by_shell(command, &cwd);
+                    if all {
+                        shown.mark_all_written();
+                    }
+                    for file in &files {
+                        shown.mark_written(file);
+                    }
+                }
+                _ => {}
+            }
+        }
+        shown
+    }
+
+    /// Whether a call before the session was resumed may have shown lines of
+    /// the file at `normalized` that the record does not hold: a search or a
+    /// `repo_map` of it or of a folder it is in, or any shell line.
+    pub(super) fn may_have_shown_before(&self, normalized: &str) -> bool {
+        self.looked_anywhere_before
+            || self.looked_before.iter().any(|looked| {
+                normalized
+                    .strip_prefix(looked.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            })
+    }
+
     /// Note that lines `from..=to` of the file at `normalized` were shown.
     pub(super) fn add(&mut self, normalized: &str, from: usize, to: usize) {
         if from == 0 || to < from {
@@ -350,6 +479,20 @@ pub(super) fn printed_file(command: &str) -> Option<(String, Option<(usize, usiz
     found
 }
 
+/// Where the shell is after the line `command`, run in `cwd`: the folder its
+/// last `cd` with a path went to.
+fn cwd_after(command: &str, cwd: &Path) -> PathBuf {
+    let mut cwd = cwd.to_path_buf();
+    for (program, args) in ShellLine::parse(command).programs() {
+        if let ("cd", [folder]) = (program, args.as_slice()) {
+            if *folder != "-" {
+                cwd = PathBuf::from(key_at(folder, &cwd));
+            }
+        }
+    }
+    cwd
+}
+
 /// The lines a `sed -n` script prints: `10,40p` or `12p`.
 fn sed_range(script: &str) -> Option<(usize, usize)> {
     let body = script.strip_suffix('p')?;
@@ -438,6 +581,68 @@ mod tests {
             Some("lines 5 and 9")
         );
         assert_eq!(shown.ranges_text("/ws/never.rs"), None);
+    }
+
+    #[test]
+    fn the_journal_gives_the_reads_and_the_writes_and_where_the_rest_looked() {
+        let ws = Path::new("/ws");
+        let event = |tool: &str, status: &str| {
+            let mut event = HistoryEvent::new("s", "r", 1, HistoryKind::ToolCompleted);
+            event.tool = Some(tool.to_string());
+            event.status = Some(status.to_string());
+            event
+        };
+        let read = |path: &str, status: &str, ranges: &[(usize, usize)]| {
+            let mut read = event("read", status);
+            read.path = Some(path.to_string());
+            read.coverage = Some(history::ReadCoverage {
+                ranges: ranges.to_vec(),
+                total: 529,
+            });
+            read
+        };
+        let mut write = event("write", "ok");
+        write.path = Some("notes.md".to_string());
+        let mut search = event("text_search", "ok");
+        search.path = Some("clients/app".to_string());
+        let events = vec![
+            HistoryEvent::new("s", "r", 0, HistoryKind::UserRequest),
+            read("src/source.rs", "ok", &[(200, 270)]),
+            read("src/head.rs", "truncated", &[(1, 100), (430, 529)]),
+            read("src/gone.rs", "error", &[(1, 10)]),
+            write,
+            search,
+        ];
+        let shown = Shown::from_journal(Some(&events), ws);
+        assert!(shown.covers("/ws/src/source.rs", 200, 270));
+        assert!(!shown.covers("/ws/src/source.rs", 400, 420));
+        assert!(shown.covers("/ws/src/head.rs", 440, 500));
+        assert!(!shown.covers("/ws/src/gone.rs", 1, 10));
+        assert!(shown.covers("/ws/notes.md", 1, 999) && shown.was_written("/ws/notes.md"));
+        assert!(!shown.was_written("/ws/src/source.rs"));
+        assert!(shown.may_have_shown_before("/ws/clients/app/src/review.rs"));
+        assert!(!shown.may_have_shown_before("/ws/clients/application.rs"));
+        assert!(!shown.may_have_shown_before("/ws/src/source.rs"));
+
+        // A shell line may have printed anything; it wrote what it names,
+        // in the folder its `cd` went to.
+        let mut shell = event("bash", "ok");
+        shell.command = Some("cd sub && sed -i 's/a/b/' x.rs".to_string());
+        let shown = Shown::from_journal(Some(&[shell.clone()]), ws);
+        assert!(shown.may_have_shown_before("/ws/src/source.rs"));
+        assert!(shown.was_written("/ws/sub/x.rs"));
+        assert!(!shown.was_written("/ws/x.rs"));
+        shell.command = Some("git apply fix.patch".to_string());
+        assert!(Shown::from_journal(Some(&[shell]), ws).was_written("/ws/any.rs"));
+
+        // A journal that could not be read, or may have lost its oldest
+        // lines, may have held anything.
+        assert!(Shown::from_journal(None, ws).may_have_shown_before("/ws/a.rs"));
+        let long: Vec<HistoryEvent> = (0..400)
+            .map(|_| read("src/source.rs", "ok", &[(1, 1)]))
+            .collect();
+        assert!(Shown::from_journal(Some(&long), ws).may_have_shown_before("/ws/a.rs"));
+        assert!(!Shown::from_journal(Some(&long[..399]), ws).may_have_shown_before("/ws/a.rs"));
     }
 
     #[test]

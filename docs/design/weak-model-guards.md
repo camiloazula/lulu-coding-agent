@@ -1075,11 +1075,22 @@ pipeline had a stage exit 2 or more (`grep -rn x src nothere | wc -l`
 printing `0`) is not taken. A gap of up to 15 lines
 between two shown spans, and 15 lines past either end, are allowed. What was
 shown is kept in the session's state, so a report written in the second turn
-is held to what the first read. That state is in memory only: a resumed
-session starts it empty, so a citation of a file that is in the workspace
-but that no call on record showed is not sent back; the footer names it
-("no tool call on record showed …"). A citation of lines no call showed of
-a file that one did show is sent back. A path resolves by its last
+is held to what the first read. A session resumed in a new process starts
+without that state, and its first turn there rebuilds it from the session's
+journal (`events.jsonl`): the journal says exactly which lines each `read`
+returned (its `excerpt_ranges`) and which files a `write`, an `edit` or a
+shell line wrote, but it keeps no output of a search, a `repo_map` or a shell
+line. So the rebuilt record notes where those looked: a search or a
+`repo_map` the folder or file it was given, a shell line (or `wait`, `stop`)
+any file, and so does a journal that could not be read or may have lost its
+oldest lines to its bound. A citation of lines the record lacks in a file one
+of those may have shown is not sent back. Session 1ead766d, resumed, cited
+`source.rs:200-270`, read before the resume, and was sent back because a
+search after it had shown line 493; the rebuilt record has 200-270. A
+citation of a file that is in the workspace but that no call on record
+showed is not sent back either; the footer names it ("no tool call on record
+showed …"). A citation of lines no call showed of a file that one did show,
+and that nothing before a resume may have shown, is sent back. A path resolves by its last
 components among the files shown (`lib.rs` matches each shown `…/lib.rs`,
 and any one that covers the lines will do), then on disk (a bounded
 no-follow walk; one that does not finish abstains). A path the walk with the
