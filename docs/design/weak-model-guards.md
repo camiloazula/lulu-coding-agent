@@ -987,24 +987,42 @@ words (no regex), and a line the output cannot be read for (a second search,
 `sort`, `uniq`, `awk`, context lines, `-v`, `-l`, a heredoc, a redirect)
 abstains: an unread line is never a contradicted one.
 
+A line R10 cannot count can still be one whose search `| head` certainly cut:
+`capabilities_core::head_cuts` splits a line's output at the banners it
+echoed, and a pipeline whose stretch of output is exactly its `head`'s N
+lines was cut (the io capability's `bash` result says so too, one note per
+pipeline). The names such a search looked for (its literal words, or the runs
+of letters of a regex: `from_str|…|yaml` names `from_str` and `yaml`) hold a
+sentence that says none, or only in tests (`only surfaced
+`serde_yaml::from_str` in **test files**`), unless it says it was cut or a
+search printed all its matches. Session 1ead766d's YAML scan stopped at its
+twentieth line, and the loader past the cut was never seen.
+
 **R13, a whole claimed of a file that was read in part.** A `read` of a large
 file returns its head and tail and says so (`data.excerpt_ranges`). An answer
 that says a file was read in full (`in full`, `in its entirety`, `line by
 line`, `every line`, `entire file`) or that every file was looked at (`every
-file`, `all the files`, `file by file`), with a verb of reading in the same
-sentence, bounces once a turn when the reads on record cover part of a file:
+file`, `all the files`, `file by file`, `review of every security-relevant
+surface`), with a verb of reading in the same sentence, bounces once a turn
+when the reads on record cover part of a file:
 
 ```
 Your answer says you read files in full, but the reads on record show only part of these files: `{path}` (read lines {ranges} of {total}; not read: {gaps}); … Read those lines with `read` (`start_line` and `end_line`), or say plainly in your answer which files you read only in part.
 ```
 
 (`you looked at every file` for the second kind; up to 6 files, then `and N
-more`.) A claim that names a file (by its path or file name) is held to that
+more`.) With more than 300 lines unread the feedback leads with the other way
+out: "Say plainly in your answer which files you read only in part, and which
+lines (the N lines not read are too many to read now), or read the few lines a
+claim rests on". Session 1ead766d's one R13 bounce sent the model to read
+thousands of lines and cost half the session's input. A claim that names a file (by its path or file name) is held to that
 file alone; one that names none is held to every partial read, and needs a
 word for files (`file`, `source`, `code`, `module`…) so that "I read the test
 output in full" is left alone. Every phrase of a claim counts
 only when it belongs to the clause of a verb of reading: the verb (`read`,
-`reviewed`, `examined`, `looked`, `went through`…), then, with no other verb
+`reviewed`, `examined`, `looked`, `went through`…, and the noun `review`
+said of the work with `of` after it, not one asked for: `you may want a
+review of all files` claims nothing), then, with no other verb
 in between, the object and the phrase. That holds for the whole phrases (`in
 full`, `every line`…), for `in depth`, `in-depth` and `thoroughly`, for the
 contiguous every-file phrases (`every file`, `file by file`…) and for the
@@ -1031,22 +1049,69 @@ files `changed`, `listed`, `mentioned` and the like, or names the lines it saw
 (`lines 270-340`, after a verb of reading in the same clause, so `I read
 Cargo.toml in full, lines 1-100 and 214-263` is one: a line number cited for
 another reason, `the bug is at line 214`, is no disclosure): that is
-the disclosure the bounce asks for. The reads are
+the disclosure the bounce asks for. A text that says anywhere which files it
+read only in part (`only in part`, `only partially`, `never read`,
+`grep-scanned`, `did not read every`) is held only to the files it names, and
+so is a sentence about the part that was read (`the code I *did* read
+line-by-line is sound`): session 1ead766d's last answer listed what it had
+not read and still got lulu's note for that sentence. The reads are
 this turn's and those of the last turn that read anything: the ledger resets
 each turn, and a follow-up like "but did you look file by file?" makes no call,
 so it was never checked. The check runs whether or not the turn worked.
 
+**R14, a citation the tools did not show.** Every `path:N`, `path:a-b` or
+`path:a-b, c-d` in the answer, or in the prose the turn wrote, must fall in
+lines a tool showed this session: a `read`'s `excerpt_ranges`, a search's
+hits, a `path:N` a `bash` line printed (`grep -n`, a compiler's `-->`), a
+`cat`, `sed -n 'a,bp'` or `head -n N` of the file, a file the model wrote or
+edited (all of it). A gap of up to 15 lines between two shown spans, and 15
+lines past either end, are allowed. What was shown is kept in the session's
+state, so a report written in the second turn is held to what the first
+read. A path resolves by its last components among the files shown (`lib.rs`
+matches each shown `…/lib.rs`, and any one that covers the lines will do),
+then on disk (a bounded no-follow walk; one that does not finish abstains).
+A path no file has bounces with the nearest name: a file whose folder or
+stem is the cited stem (`secure-storage.rs` → `sdk/secure-storage/src/lib.rs`).
+On session 1ead766d's report it flags `sandbox.rs:1-1211`, `egress.rs:1-878`,
+`workspace_fs.rs:1-539` and `secure-storage.rs:66-93`, and nothing else.
+
+In a sentence with citations of one file, a call quoted in backticks
+(`unwrap()`, `Foo::bar(`, `pattern.is_match(tool)`, by the last name called)
+must be on the cited lines, two either side, or on a line the sentence names
+(`at line 87`); a range wider than 40 lines says too little and is not
+checked. Session 1ead766d cited `withheld_key.rs:80` for `unwrap()`, and line
+80 holds `.unwrap_or_else(`. A sentence that calls cited code non-test is
+held to `#[cfg(test)]` and test file names as the io capability's search
+tags test code.
+
+**The claims pass.** R13, R10's cut and R14 read the answer and the lines this
+turn added to the `.md`, `.markdown`, `.txt` and `.rst` files it wrote with
+`write`, `edit` or a shell line that only writes files (`cat > f << 'EOF'`,
+`tee f`). What a file held is kept before the first such call of the turn, so
+only the added lines count: the rest is the user's text. A bounce names the
+file, the line and the sentence; the harness never writes into the file.
+Each problem is put to the model once a turn.
+
+**One bounce.** Every problem the finish rules find goes back in one message,
+numbered ("Your answer has N problems. Fix all of them in one revision"); R8
+(a cut-off answer) alone goes back first. The finish retry limit is
+unchanged.
+
 The bounce is once a turn and shares the finish retries with the other
 `before_finish` checks. An answer that still makes the claim once it is
-accepted (the second time, or when the retries went to other checks) gets a
-note under it, from the capability's `finish_note` hook, in lulu's own words:
+accepted (the second time, or when the retries went to other checks), or
+that still stands on what the claims pass found, gets a footer under it, from
+the capability's `finish_note` hook, in lulu's own words:
 
 ```
-Note from lulu: this answer speaks of files read in full. These were read only in part:
+Note from lulu (its record of the tool calls): Read in full: {N} files; in part: {M}; searches cut by head: {K}.
+Read only in part:
 - `{path}` (read lines {ranges} of {total}; not read: {gaps})
+Not backed by what the tools showed:
+- `{citation}` ({where}): {what the tools showed}
 ```
 
-(up to 6 files, then `and N more`). The note is answer text: it streams as the
+(up to 6 files, then `and N more`). The footer is answer text: it streams as the
 end of the answer, after the tidy pass, so a sanitizer or a plugin cannot
 rewrite it, and the saved answer and the screen are the same. It does not
 depend on the bounce, and an answer that discloses what it read gets none. A
@@ -1382,8 +1447,12 @@ as before. R6b, R6c and the test-file refusal read the outstanding failure:
   turns away an honest answer is worse than none.
 - R5 (a change claimed with no `write` or `edit`), R8 (an answer cut at the
   token limit), R10 (a count a search this turn contradicts, from a
-  `text_search`, an `ast_search` or a `bash` search line) and R13 (a whole
-  claimed of a file read in part, once a turn) are bounces of the same kind.
+  `text_search`, an `ast_search` or a `bash` search line, or none / only in
+  tests from a search `| head` cut), R13 (a whole claimed of a file read in
+  part, once a turn) and R14 (a citation of lines no tool showed, of no
+  file, or of lines that do not hold the call it quotes) are bounces of the
+  same kind, all sent back in one message, and R13 and R14 read the prose
+  the turn wrote as well as the answer.
 
 A refusal that reaches the model as a tool result (the test file and the
 package refusals) is later cut to its first 199 bytes, `denied: ` prefix

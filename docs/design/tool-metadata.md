@@ -46,7 +46,13 @@ enforces it.
   because it changed it: an edit of a 10 KB file cost the model about 5,500
   tokens and costs about 80 (Nemotron 3.5 Lightning's tokenizer,
   2026-11-06). The bad-model suite pins it
-  (`an_edits_diff_copies_reach_the_frontend_and_not_the_model`).
+  (`an_edits_diff_copies_reach_the_frontend_and_not_the_model`). What the
+  model does read of an edit of a prose file (`.md`, `.markdown`, `.txt`,
+  `.rst`) is `elsewhere`: up to 6 other lines of the file (`N: text`) that
+  name in backticks what the old or the new block names, so an edit that
+  turns a claim around sees the lines still saying the old one (session
+  1ead766d marked a finding UNVERIFIED at line 128 and left lines 11 and 149
+  saying it was mitigated).
 
 ## Closed sets of values
 

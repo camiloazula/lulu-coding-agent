@@ -11,7 +11,8 @@
 //!
 //! - **R1 — read-before-claim discipline.** [`Capability::instructions`] states
 //!   the rule once; [`Capability::before_request`] re-injects the files read
-//!   this turn and not changed since, every iteration.
+//!   this turn and not changed since, every iteration, each read only in part
+//!   with the lines read (`a.rs (lines 1-100, 1162-1211 of 1211)`).
 //! - **R2 — evidence ledger.** [`Capability::after_tool`] accumulates a
 //!   turn-scoped record of what each call observed (read paths, write/edit
 //!   targets, a command + its exit code + diagnostic). [`Capability::before_turn`]
@@ -47,7 +48,11 @@
 //!   `shell_search`): output that stopped at `| head -N` or was clamped is a
 //!   floor, and a zero claimed from it is bounced unless the sentence says
 //!   the output was cut. A line the output cannot be read for (a second
-//!   search, `sort`, context lines, a regex pattern) is not read. Only fires on a direct
+//!   search, `sort`, context lines, a regex pattern) is not counted; but a
+//!   search pipeline its `| head` certainly cut (`capabilities_core::head_cuts`,
+//!   a `grep -v` stage or a regex included) is held to all the same, for a
+//!   sentence that says none, or only in tests, of a name it looked for, in
+//!   the answer or in the prose the turn wrote (the claims pass, below). Only fires on a direct
 //!   contradiction against this turn's own tool result, never on an unverified
 //!   claim with no matching search to check it against (that would be a much
 //!   fuzzier, higher-false-positive check).
@@ -98,10 +103,32 @@
 //!   other verb ("I applied the fix to all the affected files", "I reviewed
 //!   the code and tested it thoroughly") and no "is"/"which" between, and
 //!   not said of something else ("defense in depth", "thoroughly tested").
-//!   The feedback gives the lines each
-//!   file's reads returned and the lines they did not. An answer that keeps
-//!   the claim once it is accepted gets a note under it
-//!   ([`Capability::finish_note`]) listing the files read only in part.
+//!   The noun "review" said of the work is a reading ("line-by-line review of
+//!   every security-relevant surface"). A text that says which files it read
+//!   only in part ("only in part", "never read", "grep-scanned") is held only
+//!   to the files it names, and a sentence about the part read ("the code I
+//!   *did* read line-by-line is sound") is no claim. The feedback gives the
+//!   lines each file's reads returned and the lines they did not, and leads
+//!   with saying so when too many are unread to read now.
+//! - **R14 — a citation the tools did not show.** Every `path:N`,
+//!   `path:a-b` or `path:a-b, c-d` in the answer or the prose the turn wrote
+//!   must fall within lines a tool showed this session (a read's excerpt, a
+//!   search hit, a `path:N` a `bash` line printed, a `cat`/`sed -n`/`head` of
+//!   the file, a file the model wrote), give or take 15 lines; a path is
+//!   resolved by its last components, and one no file has gets the nearest
+//!   name (`secure-storage.rs` → `sdk/secure-storage/src/lib.rs`). A call the
+//!   sentence quotes in backticks (`unwrap()`) must be on the cited lines (or
+//!   a line the sentence names), and cited code called non-test must not be
+//!   test code (a test file, or after the file's `#[cfg(test)]`).
+//!
+//! **The claims pass** reads the answer and the lines this turn added to the
+//! `.md`, `.markdown`, `.txt` and `.rst` files it wrote (`write`, `edit`, or a
+//! shell line that only writes files): R13, R10's cut and R14, each problem
+//! put to the model once a turn. The harness never writes into such a file.
+//! Every problem every rule finds goes back in one bounce (R8 alone first).
+//! An answer that still stands on a claim the tools did not back gets a
+//! footer ([`Capability::finish_note`]): the files read in full and in part,
+//! the searches `| head` cut, and what is not backed.
 //!
 //! `Open` capability (default-on, toggle at runtime via `/capabilities`).
 

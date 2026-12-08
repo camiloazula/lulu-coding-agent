@@ -331,7 +331,7 @@ impl Capability for GroundingCapability {
     /// fabricated edits, unverified success claims and claims the tools do not
     /// back. R8 sends the answer back alone (a cut answer is not one to
     /// judge); every other rule that finds a problem adds it to one bounce
-    /// ([`one_bounce`]), so that a model is not sent back once per problem.
+    /// (`one_bounce`), so that a model is not sent back once per problem.
     /// Bounded by the run loop's `FINISH_RETRY_LIMIT`.
     async fn before_finish(&self, ctx: &CapabilityContext, output: &str) -> OutputVerdict {
         // R8 — the previous generation was cut off; finishing now would accept a

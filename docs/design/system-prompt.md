@@ -200,7 +200,10 @@ characters.
 
 Grounding (`capabilities/grounding`) adds `Files you read this turn, unchanged
 since: a.rs, b.rs`, in the order first read, at most 20, and omits the line when
-there is nothing to list. A file is listed while two things hold:
+there is nothing to list. A file the turn's reads returned only part of is
+listed with the lines they returned (`a.rs (lines 1-100, 1162-1211 of 1211),
+b.rs`): a bare name said a head and a tail were the whole file. A file is
+listed while two things hold:
 
 - no successful `write` or `edit` has changed it since its last read this turn
   (a failed change changes nothing, and a file the turn only wrote was never
