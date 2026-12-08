@@ -95,7 +95,7 @@ pub(crate) struct ComposerState {
     /// The `@` picker's state (`agent::file_picker`): the files read, the
     /// mention it follows and its rows.
     pub(crate) picker: file_picker::Picker,
-    pub(crate) file_index_rx: Option<std::sync::mpsc::Receiver<Vec<file_picker::FileEntry>>>,
+    pub(crate) file_index_rx: Option<std::sync::mpsc::Receiver<file_picker::Scan>>,
     /// The folder the file picker lists from, named on its title row.
     pub(crate) fp_root: PathBuf,
     /// The input text `esc` closed the command list or the file picker at:
@@ -468,8 +468,11 @@ impl App {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let fp_root = file_picker::resolve_scan_root(&workspace_dirs, &cwd);
         let scan_root = fp_root.clone();
+        // The folders the session works in: the picker lists the project's
+        // other folders too.
+        let folders = workspace_dirs.to_vec();
         std::thread::spawn(move || {
-            let _ = file_index_tx.send(file_picker::scan_files(&scan_root));
+            let _ = file_index_tx.send(file_picker::scan_project(&scan_root, &folders));
         });
         let config_stamp = file_stamp(&watched_config_file());
 

@@ -598,3 +598,55 @@ fn clearing_the_input_drops_the_chip_but_a_sent_one_keeps_its_text() {
     assert_eq!(app.composer.input_buf, sent);
     assert_eq!(app.expand_pastes(&sent), trace(9));
 }
+
+/// `@` lists the files of every folder the session works in: one only in a
+/// source folder is found, listed under the folder's name, and written by its
+/// absolute path, which the mention loader reads from the primary's folder.
+#[test]
+fn the_at_picker_lists_the_files_of_the_projects_other_folders() {
+    let parent = tempfile::tempdir().unwrap();
+    let (primary, library) = (parent.path().join("app"), parent.path().join("lib"));
+    std::fs::create_dir_all(&primary).unwrap();
+    std::fs::write(primary.join("main.rs"), "fn main() {}").unwrap();
+    std::fs::create_dir_all(library.join("src")).unwrap();
+    std::fs::write(library.join("src/parser.rs"), "pub fn parse() {}").unwrap();
+    let (primary, library) = (
+        primary.canonicalize().unwrap(),
+        library.canonicalize().unwrap(),
+    );
+    let mut app = App::new_with_workspace_dirs(
+        Some(agent::ModelRef::new(ProviderName::openai(), "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        Vec::new(),
+        Arc::from(vec![primary.clone(), library.clone()]),
+    );
+    app.composer.input_buf = "@pars".to_string();
+    app.composer.cursor_pos = 5;
+    let started = std::time::Instant::now();
+    while !app.composer.picker.has_index() {
+        app.refresh_file_picker();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "the scan finished"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    app.composer.cursor_pos = 5;
+    app.composer.picker.follow("@pars", 5);
+    let rows: Vec<&str> = app
+        .composer
+        .picker
+        .rows()
+        .iter()
+        .map(|row| row.label.as_str())
+        .collect();
+    assert_eq!(rows, ["lib/src/parser.rs"]);
+    let wanted = library.join("src/parser.rs");
+    assert_eq!(app.composer.picker.focused(), wanted.to_str());
+    let done = app.composer.picker.choose("@pars", 5, true).unwrap();
+    assert_eq!(done.text, format!("@{} ", wanted.display()));
+    let (expanded, _) = agent::at_expand::expand_at_refs(&done.text, &primary);
+    assert!(expanded.contains("pub fn parse() {}"), "{expanded}");
+}

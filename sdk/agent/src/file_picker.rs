@@ -10,6 +10,12 @@
 //! The walk goes through `workspace_fs::walk_nofollow`, the one place the
 //! workspace's files are traversed; a frontend keeps the result for as long
 //! as it likes and scans again when it wants fresh files.
+//!
+//! A project with sources (`docs/design/projects.md`) is scanned in every
+//! folder ([`scan_project`]): the primary's entries are relative to it, as
+//! always, and a file in a source is listed under the source's name and
+//! written into the text by its absolute path, which the loader and the read
+//! tools resolve from anywhere.
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
@@ -55,6 +61,16 @@ pub struct FileEntry {
     /// A file's size in bytes (0 for a folder): the right of its row in a
     /// frontend that shows it.
     pub len: u64,
+}
+
+/// The files of a project as [`scan_project`] read them: the primary's, and
+/// each source folder's with the folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Scan {
+    /// The primary's entries, relative to it.
+    pub files: Vec<FileEntry>,
+    /// Each other folder of the project and its entries, relative to it.
+    pub sources: Vec<(PathBuf, Vec<FileEntry>)>,
 }
 
 /// Directories sort before files; ties fall through to `tiebreak`. The
@@ -115,6 +131,24 @@ pub fn scan_files(root: &Path) -> Vec<FileEntry> {
         .collect::<Vec<_>>();
     out.sort_by(|a, b| dir_then(a, b, |a, b| a.rel_path.cmp(&b.rel_path)));
     out
+}
+
+/// [`scan_files`] of the primary, and of each of the project's other folders
+/// (`folders` are the folders the session works in, the primary first; one
+/// that is the primary again is read once).
+#[must_use]
+pub fn scan_project(primary: &Path, folders: &[PathBuf]) -> Scan {
+    let mut sources: Vec<(PathBuf, Vec<FileEntry>)> = Vec::new();
+    for folder in folders {
+        let known = folder == primary || sources.iter().any(|(known, _)| known == folder);
+        if !known && folder.is_absolute() {
+            sources.push((folder.clone(), scan_files(folder)));
+        }
+    }
+    Scan {
+        files: scan_files(primary),
+        sources,
+    }
 }
 
 /// Three query modes:
@@ -368,6 +402,57 @@ pub fn complete(
     }
 }
 
+/// How a row in one of the project's other folders is shown: under the
+/// folder's name, the entry's own path after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Shown {
+    /// The folder's name and the entry's path in it.
+    path: String,
+    /// What the row's matched letters are looked for with (after the folder's
+    /// path, when the query named it).
+    query: String,
+}
+
+impl Shown {
+    fn of(root: &Path, entry: &FileEntry, query: &str) -> Self {
+        Self {
+            path: format!("{}/{}", folder_name(root), entry.rel_path),
+            query: query.to_string(),
+        }
+    }
+
+    /// The row of `entry`, whose path is the absolute one the text takes.
+    fn pick(&self, entry: &FileEntry) -> Pick {
+        let shown = FileEntry {
+            rel_path: self.path.clone(),
+            name: entry.name.clone(),
+            is_dir: entry.is_dir,
+            len: entry.len,
+        };
+        Pick {
+            path: entry.rel_path.clone(),
+            ..pick(&shown, &self.query)
+        }
+    }
+}
+
+/// The folder's own name: what a row of it is listed under.
+fn folder_name(folder: &Path) -> String {
+    folder.file_name().map_or_else(
+        || folder.to_string_lossy().into_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+/// `entry`, a file of the folder `root`, by its absolute path: what a mention
+/// of it carries.
+fn absolute(root: &Path, entry: &FileEntry) -> FileEntry {
+    FileEntry {
+        rel_path: root.join(&entry.rel_path).to_string_lossy().into_owned(),
+        ..entry.clone()
+    }
+}
+
 /// The `@…` a picker is narrowing on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Mention {
@@ -399,6 +484,10 @@ pub enum Follow {
 #[derive(Default)]
 pub struct Picker {
     index: Option<Arc<Vec<FileEntry>>>,
+    /// The project's other folders, with their entries.
+    sources: Arc<Vec<(PathBuf, Vec<FileEntry>)>>,
+    /// For each of `entries`, what it is shown as when it is in a source.
+    shown: Vec<Option<Shown>>,
     /// The text and caret the rows were made for, so a call that changed
     /// neither does no work.
     seen: Option<(String, usize)>,
@@ -430,7 +519,17 @@ impl Picker {
 
     /// Hand over the files a scan found; the rows are made again.
     pub fn set_index(&mut self, files: Vec<FileEntry>) {
-        self.index = Some(Arc::new(files));
+        self.set_scan(Scan {
+            files,
+            sources: Vec::new(),
+        });
+    }
+
+    /// Hand over the files of a project's folders ([`scan_project`]); the
+    /// rows are made again.
+    pub fn set_scan(&mut self, scan: Scan) {
+        self.index = Some(Arc::new(scan.files));
+        self.sources = Arc::new(scan.sources);
         self.seen = None;
     }
 
@@ -463,15 +562,15 @@ impl Picker {
         let Some((at, query)) = found else {
             self.mention = None;
             self.entries.clear();
+            self.shown.clear();
             self.picks.clear();
             self.focus = 0;
             return Follow::Same;
         };
         let mention = Mention { at, query };
-        self.entries = self
-            .index
-            .as_deref()
-            .map_or_else(Vec::new, |index| query_files(index, &mention.query, LIMIT));
+        let (entries, shown) = self.find(&mention.query);
+        self.entries = entries;
+        self.shown = shown;
         // Moving through the list is not a new query; typing is.
         if self.mention.as_ref() == Some(&mention) {
             self.focus = self.focus.min(self.entries.len().saturating_sub(1));
@@ -487,12 +586,87 @@ impl Picker {
         }
     }
 
+    /// The rows `query` leaves: the primary's, then the other folders'. A
+    /// query that starts with one of their paths is inside that folder
+    /// alone, and the rest of it is the query there. Otherwise, with no
+    /// folder named in the query, the empty query adds a row for each other
+    /// folder, and a query that names no folder (no `/`) is looked for in
+    /// each of them too, in what the primary's rows leave of [`LIMIT`].
+    fn find(&self, query: &str) -> (Vec<FileEntry>, Vec<Option<Shown>>) {
+        let empty = Vec::new();
+        let index = self.index.as_deref().unwrap_or(&empty);
+        if let Some((root, files, rest)) = self.inside(query) {
+            let found = query_files(files, rest, LIMIT);
+            let shown = found
+                .iter()
+                .map(|entry| Some(Shown::of(root, entry, rest)))
+                .collect();
+            return (
+                found.iter().map(|entry| absolute(root, entry)).collect(),
+                shown,
+            );
+        }
+        let mut found = query_files(index, query, LIMIT);
+        let mut shown: Vec<Option<Shown>> = vec![None; found.len()];
+        if query.is_empty() {
+            for (root, _) in self.sources.iter() {
+                if found.len() >= LIMIT {
+                    break;
+                }
+                found.push(FileEntry {
+                    rel_path: root.to_string_lossy().into_owned(),
+                    name: folder_name(root),
+                    is_dir: true,
+                    len: 0,
+                });
+                shown.push(Some(Shown {
+                    path: folder_name(root),
+                    query: String::new(),
+                }));
+            }
+        } else if !query.contains('/') {
+            for (root, files) in self.sources.iter() {
+                let room = LIMIT.saturating_sub(found.len());
+                if room == 0 {
+                    break;
+                }
+                for entry in query_files(files, query, room) {
+                    shown.push(Some(Shown::of(root, &entry, query)));
+                    found.push(absolute(root, &entry));
+                }
+            }
+        }
+        (found, shown)
+    }
+
+    /// The other folder `query` is inside, with its entries and the rest of
+    /// the query there: it names the folder's path, whole or followed by a
+    /// `/` and more.
+    fn inside<'a>(&'a self, query: &'a str) -> Option<(&'a Path, &'a [FileEntry], &'a str)> {
+        self.sources.iter().find_map(|(root, files)| {
+            let root_text = root.to_str()?;
+            let rest = query.strip_prefix(root_text)?;
+            let rest = match rest.strip_prefix('/') {
+                Some(rest) => rest,
+                None if rest.is_empty() => rest,
+                None => return None,
+            };
+            Some((root.as_path(), files.as_slice(), rest))
+        })
+    }
+
     fn make_picks(&mut self) {
         let query = self.query();
         self.picks = self
             .entries
             .iter()
-            .map(|entry| pick(entry, query))
+            .enumerate()
+            .map(
+                |(at, entry)| match self.shown.get(at).and_then(Option::as_ref) {
+                    Some(shown) => shown.pick(entry),
+                    None => pick(entry, query),
+                },
+            )
             .collect();
     }
 
@@ -555,6 +729,7 @@ impl Picker {
         self.closed_for = Some(text.to_string());
         self.mention = None;
         self.entries.clear();
+        self.shown.clear();
         self.picks.clear();
         self.focus = 0;
         self.seen = None;

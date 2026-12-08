@@ -54,6 +54,13 @@ impl Workspace {
         cx.notify();
     }
 
+    /// [`Self::set_file_index`] with the files of the project's other folders.
+    pub fn set_file_scan(&mut self, scan: file_picker::Scan, cx: &mut Context<Self>) {
+        self.composer.files.set_scan(scan);
+        self.files_follow(cx);
+        cx.notify();
+    }
+
     /// The text and the caret, in chars, as the picker counts it.
     fn text_and_caret(&self, cx: &gpui_kit::App) -> (String, usize) {
         let editor = self.composer.editor.read(cx);
@@ -89,18 +96,33 @@ impl Workspace {
         }
     }
 
-    /// Read the workspace's files off the window's thread (the SDK's walk, the
-    /// one place files are listed) and hand them to the list.
+    /// Read the files of the workspace and of the other folders of its
+    /// project off the window's thread (the SDK's walk, the one place files
+    /// are listed) and hand them to the list.
     fn scan_files(&mut self, cx: &mut Context<Self>) {
         let root: PathBuf = self.workspace.clone();
+        let folders = self.project_folders();
         cx.spawn(async move |this, cx| {
-            let files = cx
+            let scan = cx
                 .background_executor()
-                .spawn(async move { file_picker::scan_files(&root) })
+                .spawn(async move { file_picker::scan_project(&root, &folders) })
                 .await;
-            let _ = this.update(cx, |ws, cx| ws.set_file_index(files, cx));
+            let _ = this.update(cx, |ws, cx| ws.set_file_scan(scan, cx));
         })
         .detach();
+    }
+
+    /// The folders the session works in: its workspace and the other folders
+    /// of its project (`agent::project`); the workspace alone for a window
+    /// with no agent behind it.
+    fn project_folders(&self) -> Vec<PathBuf> {
+        self.link.as_ref().map_or_else(
+            || vec![self.workspace.clone()],
+            |link| {
+                agent::project::Project::find(&link.saver.global(), &self.workspace)
+                    .sources(&self.workspace)
+            },
+        )
     }
 
     /// `↑` (negative) or `↓` while the list is up.

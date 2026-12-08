@@ -12,8 +12,8 @@ impl App {
     fn ensure_file_index(&mut self) {
         if !self.composer.picker.has_index() {
             if let Some(rx) = &self.composer.file_index_rx {
-                if let Ok(entries) = rx.try_recv() {
-                    self.composer.picker.set_index(entries);
+                if let Ok(scan) = rx.try_recv() {
+                    self.composer.picker.set_scan(scan);
                     self.composer.file_index_rx = None;
                 }
             }

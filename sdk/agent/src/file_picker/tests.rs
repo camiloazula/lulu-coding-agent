@@ -383,3 +383,138 @@ fn a_picker_made_for_drawing_lists_what_it_was_given() {
         "nothing typed after the slash"
     );
 }
+
+/// A project of two folders on disk: the primary with `src/main.rs`, the
+/// library beside it with `src/parser.rs` and `notes.md`.
+fn two_folders() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let parent = tempfile::tempdir().unwrap();
+    let primary = parent.path().join("app");
+    let library = parent.path().join("lib");
+    for (folder, file, text) in [
+        (&primary, "src/main.rs", "fn main() {}"),
+        (&library, "src/parser.rs", "pub fn parse() {}"),
+        (&library, "notes.md", "the library's notes"),
+    ] {
+        let path = folder.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let primary = primary.canonicalize().unwrap();
+    let library = library.canonicalize().unwrap();
+    (parent, primary, library)
+}
+
+fn project_picker(primary: &Path, library: &Path) -> Picker {
+    let mut picker = Picker::default();
+    picker.set_scan(scan_project(
+        primary,
+        &[primary.to_path_buf(), library.to_path_buf()],
+    ));
+    picker
+}
+
+#[test]
+fn a_project_is_scanned_in_each_folder_and_the_primary_once() {
+    let (_parent, primary, library) = two_folders();
+    let scan = scan_project(
+        &primary,
+        &[primary.clone(), library.clone(), library.clone()],
+    );
+    assert_eq!(paths(&scan.files), ["src", "src/main.rs"]);
+    assert_eq!(scan.sources.len(), 1, "the library once, not the primary");
+    assert_eq!(scan.sources[0].0, library);
+    assert_eq!(
+        paths(&scan.sources[0].1),
+        ["src", "notes.md", "src/parser.rs"]
+    );
+    assert_eq!(scan_project(&primary, &[primary.clone()]).sources, []);
+}
+
+#[test]
+fn a_file_only_in_another_folder_is_found_and_written_by_its_absolute_path() {
+    let (_parent, primary, library) = two_folders();
+    let mut picker = project_picker(&primary, &library);
+    picker.follow("see @pars", 9);
+    assert!(picker.is_open());
+    // Listed under the folder's name, the primary's rows first (none here).
+    assert_eq!(labels(&picker), ["lib/src/parser.rs"]);
+    let wanted = library.join("src/parser.rs");
+    assert_eq!(picker.focused(), wanted.to_str());
+    assert_eq!(
+        picker.rows()[0].lead,
+        "lib/src/".chars().count(),
+        "its folders are the muted part"
+    );
+    let done = picker.choose("see @pars", 9, true).unwrap();
+    assert_eq!(done.text, format!("see @{} ", wanted.display()));
+
+    // What the text then holds is what the loader reads: the file, from
+    // wherever the session runs.
+    let (expanded, _) = crate::at_expand::expand_at_refs(&done.text, &primary);
+    assert!(expanded.contains("pub fn parse() {}"), "{expanded}");
+}
+
+#[test]
+fn the_primary_comes_first_and_each_other_folder_is_a_row_with_no_query() {
+    let (_parent, primary, library) = two_folders();
+    let mut picker = project_picker(&primary, &library);
+    picker.follow("@", 1);
+    assert_eq!(labels(&picker), ["src/", "lib/"]);
+    // A name both folders have: the primary's rows come before the library's.
+    picker.follow("@src", 4);
+    assert_eq!(
+        labels(&picker),
+        ["src/", "src/main.rs", "lib/src/", "lib/src/parser.rs"]
+    );
+
+    // The folder's row goes into the folder, and lists it.
+    picker.follow("@", 1);
+    picker.move_focus(1);
+    let done = picker.choose("@", 1, true).unwrap();
+    assert!(done.reopens);
+    assert_eq!(done.text, format!("@{}/", library.display()));
+    picker.follow(&done.text, done.cursor);
+    assert_eq!(labels(&picker), ["lib/src/", "lib/notes.md"]);
+    // And inside its folders, by the path as written.
+    let inside = format!("@{}/src/", library.display());
+    picker.follow(&inside, inside.chars().count());
+    assert_eq!(labels(&picker), ["lib/src/parser.rs"]);
+}
+
+#[test]
+fn rows_of_another_folder_leave_room_in_the_limit_after_the_primarys() {
+    let parent = tempfile::tempdir().unwrap();
+    let (primary, library) = (parent.path().join("a"), parent.path().join("b"));
+    std::fs::create_dir_all(&primary).unwrap();
+    std::fs::create_dir_all(&library).unwrap();
+    for n in 0..LIMIT + 5 {
+        std::fs::write(primary.join(format!("note{n:02}.md")), "").unwrap();
+    }
+    std::fs::write(library.join("note-lib.md"), "").unwrap();
+    let (primary, library) = (
+        primary.canonicalize().unwrap(),
+        library.canonicalize().unwrap(),
+    );
+    let mut picker = project_picker(&primary, &library);
+    picker.follow("@note", 5);
+    assert_eq!(picker.rows().len(), LIMIT, "the limit holds");
+    assert!(
+        picker.rows().iter().all(|row| !row.label.starts_with("b/")),
+        "the primary's rows filled it"
+    );
+}
+
+#[test]
+fn a_project_of_one_folder_lists_what_it_did() {
+    let (_parent, primary, _library) = two_folders();
+    let mut one = Picker::default();
+    one.set_scan(scan_project(&primary, &[primary.clone()]));
+    let mut before = Picker::default();
+    before.set_index(scan_files(&primary));
+    for query in ["@", "@m", "@src/", "@main"] {
+        let end = query.chars().count();
+        one.follow(query, end);
+        before.follow(query, end);
+        assert_eq!(one.rows(), before.rows(), "{query}");
+    }
+}
