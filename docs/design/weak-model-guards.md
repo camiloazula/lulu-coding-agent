@@ -989,35 +989,59 @@ Note from lulu (the program running you), not from the user. A check sent your a
 The user has not seen that answer and will see only your next one, in its place. Make any tool calls you need, then write the complete answer again with this fixed: everything it should say, not only the fix. Do not reply to this note.
 ```
 
+A structured run's answer is a call, so its note ends "then call
+`{finish_tool}` again with the whole answer, with this fixed: one call
+carries all of it, not a continuation and not only the fix." That also
+answers grounding's R8, the one check that says "continue": an output cut at
+the length limit comes back as one whole call.
+
 The answer stays in the history as the assistant message just before the
 note, so the note points at it and does not copy it. What the user and the
 journal see keeps the check's own words: `FinishRejected`'s `reason` (the
 rejected-draft row) and the `finish_rejected` event's summary are the
 feedback without the frame, which is the same fixed text around every one.
 
-The rewrite of a free-text answer is then judged against the longest answer
-sent back this run (`SentBack::judge`). It goes back once more when it opens
-by answering the note (`You're right`, `You are right`, `You're absolutely
-right`, `You're correct`, `Good catch`, `I cited the wrong`, `Corrected
-statement`, past whitespace and markdown marks, either apostrophe, unless
-the answer sent back opened the same way and so answers the user), or when
-it comes straight after the note, with no tool call between, and keeps less
-than 40% (`SHORT_SHARE_PERCENT`) of an answer of 600 characters or more
-(`SUBSTANTIAL_CHARS`). A rewrite after a tool call may be short by right (the
-edit made, then a line that says so), and a short answer has little to lose.
-This bounce is the run's own (`FinishRejected` from `lulu`, its feedback
-naming the opener or the two lengths), in the same note, once a run, and from
-the same `FINISH_RETRY_LIMIT` as the checks, so it never loops.
+The rewrite of a free-text answer is then judged (`SentBack::judge`) against
+the longest answer sent back since the model last made a tool call (a
+rewrite that was itself sent back does not lower the bar; an answer after
+more work sets it anew). It goes back once more when:
 
-A rewrite the run cannot send back (that once is spent, or the retries are)
-is accepted. When it is shorter than the answer sent back, a line in lulu's
-words goes under it, before any capability's footer: `Note from lulu: this
-answer replaces a longer one that a check sent back (shown as a rejected
-draft), and may leave part of it out.` The longer answer is not put back in
-its place or under it: a check found a problem in it, the user would get it
-as the answer unchecked, and every frontend already shows it as a rejected
-draft. Turn 6's texts, and turns 2 and 4's rewrites, which stand, are the
-fixtures (`runtime/tests/bounced_answers/`).
+- it opens by answering the note (`You're right`, `You are right`, `You're
+  absolutely right`, `You're correct`, `Good catch`, `I cited the wrong`,
+  `Corrected statement`, past whitespace and markdown marks, either
+  apostrophe) and keeps under 60% of that answer (`REPLY_SHARE_PERCENT`;
+  more is the whole answer with an unlucky first line). Not when the answer
+  it follows opened the same way: that one answers the user, who may have
+  said "that's wrong".
+- or it comes straight after the note, with no tool call between, and keeps
+  under 40% (`SHORT_SHARE_PERCENT`) of an answer of 600 characters or more
+  (`SUBSTANTIAL_CHARS`). A rewrite after a tool call may be short by right
+  (the edit made, then a line that says so), and a short answer has little
+  to lose.
+
+This bounce is the run's own (`FinishRejected` from `lulu`, its feedback
+naming the opener or the two lengths; its log line says it is the run's, not
+`before_finish`'s), in the same note, once a run. It takes none of the
+`FINISH_RETRY_LIMIT` retries, so every answer the checks judged before they
+still judge, and it never loops.
+
+Some checks ask for a shorter answer: R12's `Say in your answer that {path}
+is not there; do not describe it`, R11's `or take it out`. The right rewrite
+then keeps far less than 40%. So the length bounce says: `If what you left
+out is what the check asked you to take out, send your answer above again as
+it is. Otherwise write the rest of it again.` Sent again, it cannot go back a
+second time, and it is the answer, with nothing under it.
+
+A rewrite that still answers the note when it can no longer be sent back is
+accepted with a line in lulu's words under it, before any capability's
+footer: `Note from lulu: this answer replaces a longer one that a check sent
+back (shown as a rejected draft), and may leave part of it out.` A short one
+that does not answer the note gets no line: it may be exactly what the check
+asked for. The longer answer is not put back in its place or under it: a
+check found a problem in it, the user would get it as the answer unchecked,
+and every frontend already shows it as a rejected draft. Turn 6's texts, and
+turns 2 and 4's rewrites, which stand, are the fixtures
+(`runtime/tests/bounced_answers/`).
 
 ## Grounding
 

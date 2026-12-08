@@ -31,7 +31,6 @@ fn turn_6s_reply_to_the_feedback_is_sent_back() {
             opener: "You're right".to_string()
         })
     );
-    assert!(sent.shorter(TURN6_REWRITE));
 }
 
 /// Turn 6's rewrite without its first sentence is 642 characters; the trace
@@ -94,12 +93,29 @@ fn honest_rewrites_from_the_session_stand() {
     // Even had it come straight after the note: 1,118 of 1,330 characters.
     assert_eq!(sent_back(TURN4_DRAFT, false).judge(TURN4_REWRITE), None);
     assert_eq!(sent_back(TURN2_DRAFT, true).judge(TURN2_REWRITE), None);
-    assert!(!sent_back(TURN2_DRAFT, true).shorter(TURN2_REWRITE));
+}
+
+/// A rewrite that opens "You're right" but keeps most of the answer is the
+/// whole answer with an unlucky first line: it stands. Under 60% it is a
+/// reply to the note, whatever the length of the answer sent back.
+#[test]
+fn an_opener_on_a_whole_answer_stands() {
+    let whole = format!("You're right — the call is on line 115.\n\n{TURN6_DRAFT}");
+    assert_eq!(sent_back(TURN6_DRAFT, false).judge(&whole), None);
+    let draft = "The implementation is complete: the version in `app.txt` is two now.";
+    assert!(matches!(
+        sent_back(draft, true).judge("You're right — I ran nothing."),
+        Some(Shortfall::RepliesToNote { .. })
+    ));
+    assert_eq!(
+        sent_back(draft, true).judge("You're right — I ran nothing to check that change."),
+        None
+    );
 }
 
 /// A short draft has little to lose: a much shorter fix of it stands. So does
-/// a draft that answered the user with the same words ("that's wrong" —
-/// "You're right, …"): its rewrite answers the user too.
+/// a reply-like opener when the answer sent back opened so too: it answers the
+/// user ("that's wrong" — "You're right, …").
 #[test]
 fn a_short_draft_or_one_that_opened_so_is_not_judged_by_it() {
     let draft = "The tests pass: I ran `cargo test` and all 42 passed, and the change to \
@@ -125,10 +141,27 @@ fn a_short_draft_or_one_that_opened_so_is_not_judged_by_it() {
     );
 }
 
-/// The bar is the longest answer sent back: a stub that was itself sent back
-/// does not lower it, and nothing sent back judges nothing.
+/// Whether the opener is the user's is read from the last answer sent back,
+/// the one the rewrite follows, not from the longest.
 #[test]
-fn the_longest_answer_sent_back_is_the_bar() {
+fn the_opener_is_judged_by_the_answer_the_rewrite_follows() {
+    let mut sent = SentBack::default();
+    sent.record(&format!(
+        "You're right, it is in tests. {}",
+        "finding. ".repeat(100)
+    ));
+    sent.record(&"finding. ".repeat(80));
+    assert!(matches!(
+        sent.judge("You're right — sorry."),
+        Some(Shortfall::RepliesToNote { .. })
+    ));
+}
+
+/// The bar is the longest answer sent back since the last tool call: a stub
+/// that was itself sent back does not lower it, an answer after more work
+/// sets it anew, and nothing sent back judges nothing.
+#[test]
+fn the_bar_is_the_longest_answer_sent_back_since_the_work() {
     let mut sent = SentBack::default();
     assert_eq!(sent.judge("anything"), None);
     let long = "finding. ".repeat(100);
@@ -141,19 +174,58 @@ fn the_longest_answer_sent_back_is_the_bar() {
     assert!(sent.may_ask_again());
     sent.asked_again();
     assert!(!sent.may_ask_again());
+
+    let mut sent = SentBack::default();
+    sent.record(&long);
+    sent.moved_on();
+    let after_work = "finding. ".repeat(70);
+    sent.record(&after_work);
+    assert!(matches!(
+        sent.judge("A stub."),
+        Some(Shortfall::Short { draft, .. }) if draft == after_work.trim().chars().count()
+    ));
 }
 
 /// The note says whose words these are, that the user has not seen the
 /// answer, and that the next answer replaces it whole; the check's feedback
-/// is in it as written.
+/// is in it as written. A structured answer is a call of the finish tool,
+/// whole, even when the check said "continue".
 #[test]
 fn the_note_frames_the_feedback_as_lulus() {
     let feedback = "Your answer quotes `Command::new(program)` at \
                     `capabilities/mcp/src/transport.rs:112`, but no call of it is on those lines.";
-    let note = note(feedback);
+    let note = note(feedback, Rewrite::Text);
     assert!(note.starts_with("Note from lulu (the program running you), not from the user."));
     assert!(note.contains(&format!("\n\n{feedback}\n\n")));
     assert!(note.contains("The user has not seen that answer"));
     assert!(note.contains("write the complete answer again"));
     assert!(note.ends_with("Do not reply to this note."));
+
+    let cut = super::note(
+        "Your previous answer was cut off at the token limit — it is incomplete. Continue and \
+         finish it; do not claim completion until it is done.",
+        Rewrite::Call("_return_output"),
+    );
+    assert!(
+        cut.contains(
+            "call `_return_output` again with the whole answer, with this fixed: one call \
+             carries all of it, not a continuation and not only the fix."
+        ),
+        "{cut}"
+    );
+    assert!(!cut.contains("write the complete answer"));
+}
+
+/// A short rewrite is told it may stand: a check can ask for less.
+#[test]
+fn the_short_feedback_lets_a_rewrite_that_took_out_what_was_asked_stand() {
+    let feedback = Shortfall::Short {
+        rewrite: 40,
+        draft: 700,
+    }
+    .feedback();
+    assert!(feedback.contains(
+        "If what you left out is what the check asked you to take out, send your answer above \
+         again as it is."
+    ));
 }

@@ -250,7 +250,10 @@ async fn a_reply_to_the_bounce_is_sent_back_for_the_whole_answer() {
     let model = ScriptedModel::new(vec![
         call_turn("r1", "read", &read_args("app.txt")),
         call_turn("e1", "edit", &edit_args("app.txt", "one", "two")),
-        text_turn("The implementation is complete."),
+        text_turn(
+            "The implementation is complete: the version in `app.txt` is two now, as you \
+             asked, and nothing else in the file changed.",
+        ),
         text_turn("You're right — I did not run anything."),
         text_turn(answer),
     ]);

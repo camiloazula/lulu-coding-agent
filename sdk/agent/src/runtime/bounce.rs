@@ -14,14 +14,19 @@
 //!
 //! A weak model does not always heed the note, so a free-text rewrite is
 //! judged against the answer sent back ([`SentBack::judge`]): one that opens
-//! by answering the note, or that comes straight after it (no tool call
-//! between) and keeps under [`SHORT_SHARE_PERCENT`] of a substantial answer,
-//! is sent back once more, once a run, from the finish retries. When it
-//! cannot be sent back (that once is spent, or the retries are), it is
-//! accepted, with a line in lulu's words under it ([`LEFT_OUT_NOTE`]) when
-//! it is shorter than the answer it replaces. The longer answer is not put
-//! back: a check found a problem in it, the user would get it unchecked, and
-//! every frontend already shows it as a rejected draft.
+//! by answering the note and keeps under [`REPLY_SHARE_PERCENT`] of that
+//! answer, or that comes straight after it (no tool call between) and keeps
+//! under [`SHORT_SHARE_PERCENT`] of a substantial answer, is sent back once
+//! more, once a run. That bounce is the run's own and takes none of the
+//! finish retries, so the checks judge every answer they judged before. Some
+//! checks ask for a shorter answer ("say it is not there; do not describe
+//! it"), so a short rewrite is told to send itself again as it is when what
+//! it left out is what the check asked to take out; sent again, it stands,
+//! with nothing under it. A rewrite that still answers the note when it can
+//! no longer be sent back is accepted with a line in lulu's words under it
+//! ([`LEFT_OUT_NOTE`]). The longer answer is not put back: a check found a
+//! problem in it, the user would get it unchecked, and every frontend
+//! already shows it as a rejected draft.
 
 use model::Message;
 
@@ -35,6 +40,11 @@ pub(super) const SUBSTANTIAL_CHARS: usize = 600;
 /// share of a substantial answer (in percent of its characters) left the
 /// answer out. A fix takes a wrong line out, not most of the answer.
 pub(super) const SHORT_SHARE_PERCENT: usize = 40;
+
+/// A rewrite that opens by answering the note and keeps at least this share
+/// of the answer sent back (in percent of its characters) is taken for the
+/// whole answer with an unlucky first line, and stands.
+pub(super) const REPLY_SHARE_PERCENT: usize = 60;
 
 /// What a rewrite that answers the note opens with, lowercase, with a plain
 /// apostrophe: the words a model uses to the person who corrected it. Kept
@@ -51,29 +61,47 @@ const OPENERS: [&str; 9] = [
     "corrected statement",
 ];
 
-/// The line under an accepted rewrite that is shorter than the answer it
-/// replaces and could not be sent back again.
+/// The line under an accepted rewrite that still answers the note, and is
+/// short of the answer it replaces, when it could not be sent back again.
 pub(super) const LEFT_OUT_NOTE: &str = "Note from lulu: this answer replaces a longer one \
      that a check sent back (shown as a rejected draft), and may leave part of it out.";
+
+/// How the answer sent back is given again: as text, or as a call of the
+/// structured run's finish tool.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Rewrite<'a> {
+    Text,
+    Call(&'a str),
+}
 
 impl FinishVeto {
     /// The message the model is sent for this veto: [`note`]. Every
     /// sent-back answer, whatever check sent it, goes to the model through
     /// this.
-    pub(super) fn message(&self) -> Message {
-        Message::user(note(&self.feedback))
+    pub(super) fn message(&self, rewrite: Rewrite<'_>) -> Message {
+        Message::user(note(&self.feedback, rewrite))
     }
 }
 
 /// What the model reads when a check sends its answer back: `feedback`, the
-/// check's own words, in lulu's frame.
-pub(super) fn note(feedback: &str) -> String {
+/// check's own words, in lulu's frame. A structured answer is a call, and a
+/// call carries all of it: a check that says "continue" (an output cut at the
+/// length limit) is answered by a whole call, not a second part.
+pub(super) fn note(feedback: &str, rewrite: Rewrite<'_>) -> String {
+    let again = match rewrite {
+        Rewrite::Text => "write the complete answer again with this fixed: everything it \
+                          should say, not only the fix"
+            .to_string(),
+        Rewrite::Call(tool) => format!(
+            "call `{tool}` again with the whole answer, with this fixed: one call carries all \
+             of it, not a continuation and not only the fix"
+        ),
+    };
     format!(
         "Note from lulu (the program running you), not from the user. A check sent your \
          answer above back before the user saw it:\n\n{feedback}\n\nThe user has not seen \
          that answer and will see only your next one, in its place. Make any tool calls you \
-         need, then write the complete answer again with this fixed: everything it should \
-         say, not only the fix. Do not reply to this note."
+         need, then {again}. Do not reply to this note."
     )
 }
 
@@ -93,8 +121,9 @@ impl Shortfall {
         match self {
             Self::Short { rewrite, draft } => format!(
                 "Your answer above is {rewrite} characters long, and the answer it replaces \
-                 was {draft}: it leaves most of that answer out. The user never saw that \
-                 answer, so what it said is lost unless you write it again."
+                 was {draft}: it leaves most of that answer out, and the user never saw that \
+                 answer. If what you left out is what the check asked you to take out, send \
+                 your answer above again as it is. Otherwise write the rest of it again."
             ),
             Self::RepliesToNote { opener } => format!(
                 "Your answer above opens with \"{opener}\", a reply to lulu's note, but the \
@@ -104,24 +133,19 @@ impl Shortfall {
     }
 }
 
-/// The answer a check sent back this run, as far as its rewrite is judged
-/// against it.
-#[derive(Debug, Clone, Copy)]
-struct Draft {
-    /// Its length in characters, trimmed.
-    chars: usize,
-    /// It opened with one of [`OPENERS`] itself: the words answer the user
-    /// (who may have said "that's wrong"), not the note.
-    opened_so: bool,
-}
-
 /// What the run remembers of the answers checks sent back, to judge the
 /// rewrite ([`Self::judge`]).
 #[derive(Debug, Default)]
 pub(super) struct SentBack {
-    /// The longest answer a check sent back this run: a rewrite that was
-    /// itself sent back does not lower the bar.
-    draft: Option<Draft>,
+    /// The length in characters, trimmed, of the longest answer a check sent
+    /// back since the model last made a tool call: a rewrite that was itself
+    /// sent back does not lower the bar, and an answer after more work sets
+    /// it anew. `None` until a check sends one back.
+    bar: Option<usize>,
+    /// The last answer sent back opened with one of [`OPENERS`] itself: the
+    /// words answer the user (who may have said "that's wrong"), not the
+    /// note.
+    opened_so: bool,
     /// The model made a tool call since the last answer was sent back: its
     /// next answer comes after more work and may be shorter by right (an edit
     /// made, then a line that says so).
@@ -134,12 +158,10 @@ impl SentBack {
     /// A check sent back `answer`.
     pub(super) fn record(&mut self, answer: &str) {
         let chars = answer.trim().chars().count();
-        if self.draft.is_none_or(|draft| chars > draft.chars) {
-            self.draft = Some(Draft {
-                chars,
-                opened_so: opener(answer).is_some(),
-            });
+        if self.moved_on || self.bar.is_none_or(|bar| chars > bar) {
+            self.bar = Some(chars);
         }
+        self.opened_so = opener(answer).is_some();
         self.moved_on = false;
     }
 
@@ -162,28 +184,19 @@ impl SentBack {
     /// Whether `rewrite`, a final answer given after a check sent one back,
     /// leaves that answer out. `None` when nothing was sent back.
     pub(super) fn judge(&self, rewrite: &str) -> Option<Shortfall> {
-        let draft = self.draft?;
-        if !draft.opened_so {
+        let bar = self.bar?;
+        let chars = rewrite.trim().chars().count();
+        if !self.opened_so && chars * 100 < bar * REPLY_SHARE_PERCENT {
             if let Some(opener) = opener(rewrite) {
                 return Some(Shortfall::RepliesToNote { opener });
             }
         }
-        let chars = rewrite.trim().chars().count();
-        let short = !self.moved_on
-            && draft.chars >= SUBSTANTIAL_CHARS
-            && chars * 100 < draft.chars * SHORT_SHARE_PERCENT;
+        let short =
+            !self.moved_on && bar >= SUBSTANTIAL_CHARS && chars * 100 < bar * SHORT_SHARE_PERCENT;
         short.then_some(Shortfall::Short {
             rewrite: chars,
-            draft: draft.chars,
+            draft: bar,
         })
-    }
-
-    /// Whether `rewrite` is shorter than the answer a check sent back: what
-    /// [`LEFT_OUT_NOTE`] says of an accepted rewrite that [`Self::judge`]
-    /// found short of the answer.
-    pub(super) fn shorter(&self, rewrite: &str) -> bool {
-        self.draft
-            .is_some_and(|draft| rewrite.trim().chars().count() < draft.chars)
     }
 }
 

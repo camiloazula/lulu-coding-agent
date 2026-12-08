@@ -44,8 +44,15 @@ struct Ran {
     rejected: Vec<(String, String)>,
 }
 
-/// Run `turns` against a check that sends the first `vetoes` answers back.
+/// Run `turns` against a check that sends the first `vetoes` answers back
+/// with turn 6's reason.
 async fn run(vetoes: u32, turns: Vec<Vec<StreamEvent>>) -> Ran {
+    run_with(TURN6_REASON, vetoes, turns).await
+}
+
+/// Run `turns` against a check that sends the first `vetoes` answers back
+/// with `reason`.
+async fn run_with(reason: &'static str, vetoes: u32, turns: Vec<Vec<StreamEvent>>) -> Ran {
     let model = ScriptedModel::new(turns);
     let requests = model.requests.clone();
     let agent = Arc::new(
@@ -54,7 +61,7 @@ async fn run(vetoes: u32, turns: Vec<Vec<StreamEvent>>) -> Ran {
             .system_prompt("sys")
             .capabilities(vec![Arc::new(Vetoing {
                 vetoes: HookU32::new(vetoes),
-                reason: TURN6_REASON,
+                reason,
             })])
             .tool(recording_tool(Arc::new(HookMutex::new(None))))
             .build()
@@ -116,7 +123,10 @@ async fn turn_6_ends_on_the_whole_answer_not_on_the_reply_to_the_note() {
     assert_eq!(ran.requests.len(), 3);
 
     let second = &ran.requests[1].messages;
-    assert_eq!(last_text(&ran.requests[1]), bounce::note(TURN6_REASON));
+    assert_eq!(
+        last_text(&ran.requests[1]),
+        bounce::note(TURN6_REASON, bounce::Rewrite::Text)
+    );
     let draft = &second[second.len() - 2];
     assert_eq!(
         draft.role,
@@ -129,7 +139,10 @@ async fn turn_6_ends_on_the_whole_answer_not_on_the_reply_to_the_note() {
         opener: "You're right".to_string(),
     }
     .feedback();
-    assert_eq!(last_text(&ran.requests[2]), bounce::note(&again));
+    assert_eq!(
+        last_text(&ran.requests[2]),
+        bounce::note(&again, bounce::Rewrite::Text)
+    );
     assert_eq!(
         ran.rejected,
         [
@@ -160,27 +173,85 @@ async fn a_second_reply_to_the_note_is_accepted_with_lulus_line() {
     assert_eq!(ran.output, format!("{stub}\n\n{}", bounce::LEFT_OUT_NOTE));
 }
 
-/// The rewrite shares the finish retries: with them spent on the check's own
-/// vetoes there is nothing left to send it back with, and it is accepted with
-/// the line.
+/// The run's bounce takes none of the finish retries: the check still judges
+/// every answer it judged before. With the check's retries spent on the
+/// drafts, the reply to the note still goes back once, and the check still
+/// sends back the answer after it, which before the bounce would have been
+/// the third.
 #[tokio::test]
-async fn a_reply_to_the_note_after_the_retries_are_spent_is_accepted_with_the_line() {
+async fn the_runs_bounce_takes_no_finish_retry() {
+    let fixed = TURN6_DRAFT.replace("transport.rs:112", "transport.rs:115");
     let ran = run(
         FINISH_RETRY_LIMIT,
         vec![
             text_turn(TURN6_DRAFT),
             text_turn(TURN6_DRAFT),
-            text_turn(TURN6_DRAFT),
             text_turn(TURN6_REWRITE),
+            text_turn(TURN6_DRAFT),
+            text_turn(&fixed),
         ],
     )
     .await;
-    assert_eq!(ran.requests.len(), 4);
+    let names: Vec<&str> = ran.rejected.iter().map(|(cap, _)| cap.as_str()).collect();
     assert_eq!(
-        ran.output,
-        format!("{TURN6_REWRITE}\n\n{}", bounce::LEFT_OUT_NOTE)
+        names,
+        ["grounding", "grounding", RUN_LOOP_NAME, "grounding"]
     );
-    assert!(ran.rejected.iter().all(|(cap, _)| cap == "grounding"));
+    assert_eq!(ran.output, fixed);
+}
+
+/// A check that asks for less ("say it is not there; do not describe it"):
+/// the right answer is short. Straight after the note, the run sends it back
+/// once, saying it may stand; sent again as it was, it is the answer, with
+/// nothing under it.
+#[tokio::test]
+async fn a_short_answer_a_check_asked_for_stands_when_sent_again() {
+    const R12: &str = "`src/views.rs` was not found. Say in your answer that `src/views.rs` is \
+                       not there; do not describe it.";
+    let described = format!(
+        "`src/views.rs` renders the pages. {}",
+        "It builds each view from the model and its template. ".repeat(14)
+    );
+    let short = "`src/views.rs` is not in this repository.";
+    let ran = run_with(
+        R12,
+        1,
+        vec![
+            text_turn(&described),
+            text_turn(short),
+            text_turn(short),
+            text_turn("never requested"),
+        ],
+    )
+    .await;
+    assert_eq!(ran.requests.len(), 3);
+    assert_eq!(ran.output, short, "no line under it");
+    assert!(
+        last_text(&ran.requests[2]).contains("send your answer above again as it is"),
+        "{}",
+        last_text(&ran.requests[2])
+    );
+}
+
+/// Turn 6's reply without its opener, against a draft the length the real
+/// one likely had (the trace kept the first 1.6 KB; turn 4's findings stand
+/// in for the rest, as a block said three times would be cut as a loop):
+/// straight after the note it keeps too little and goes back.
+#[tokio::test]
+async fn turn_6s_reply_without_its_opener_is_caught_by_length() {
+    let draft = format!("{TURN6_DRAFT}{TURN4_DRAFT}");
+    let reply = TURN6_REWRITE.replacen("You're right — I cited the wrong line. ", "", 1);
+    let ran = run(
+        1,
+        vec![text_turn(&draft), text_turn(&reply), text_turn(&draft)],
+    )
+    .await;
+    assert_eq!(ran.requests.len(), 3);
+    assert!(matches!(
+        ran.rejected.last(),
+        Some((cap, reason)) if cap == RUN_LOOP_NAME && reason.contains("characters long")
+    ));
+    assert_eq!(ran.output, draft);
 }
 
 /// Turn 4's rewrite keeps most of the findings: it stands, with no line.
