@@ -1,7 +1,10 @@
 //! The shell card (`app.md` §9.18): the `!cmd` runs that ask whether to be
 //! saved into the conversation. A row for each run with its size and `open
-//! in the pane`, the tail of the output of the latest one the conversation
-//! does not hold yet, and Save into the conversation (primary) or Skip.
+//! in the pane`, the tail of the output of the latest one, and Save into the
+//! conversation (primary) or Skip. The tail is shown whether or not the run's
+//! row is in the conversation yet: a printed step is one row without its
+//! output in the app, so the card is where the output is in front of the
+//! choice (unlike the TUI, whose printed row shows the output in full).
 
 use agent::present;
 use agent::shell::{tail, Run, Runs, GOES_WITH};
@@ -23,7 +26,7 @@ pub(super) fn card(
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let t = *t;
-    let output = runs.unprinted().map(Run::output).unwrap_or_default();
+    let output = runs.asking().last().map(Run::output).unwrap_or_default();
     let shown = tail(&output);
     let output = (shown.more.is_some() || !shown.rows.is_empty()).then(|| {
         v_flex()
@@ -36,7 +39,13 @@ pub(super) fn card(
                     .more
                     .map(|more| div().child(format!("… {more} more lines"))),
             )
-            .children(shown.rows.iter().map(|row| div().child((*row).to_string())))
+            .children(shown.rows.iter().enumerate().map(|(at, row)| {
+                div()
+                    .id(("shell-output-row", at))
+                    .test_support()
+                    .aria_label((*row).to_string())
+                    .child((*row).to_string())
+            }))
     });
     v_flex()
         .id("shell-card")
