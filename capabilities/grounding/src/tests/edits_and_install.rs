@@ -941,6 +941,40 @@ async fn the_reads_line_drops_a_file_the_model_changed_and_returns_it_on_a_read(
     assert!(!tail.contains("new.rs"), "{tail}");
 }
 
+/// Session 1ead766d: the list named `sandbox.rs` after a head and a tail of
+/// it as if it had been read whole. A file read in part is listed with the
+/// lines read; one read whole stays a bare name.
+#[tokio::test]
+async fn the_reads_line_names_the_lines_of_a_file_read_in_part() {
+    let head_and_tail = r#"{"code":"truncated","summary":"FILE a.rs (showing 1-100, 1162-1211 of 1211 lines, 50129 bytes)","data":{"path":"a.rs","lines":1211,"excerpt_ranges":[[1,100],[1162,1211]]}}"#;
+    let whole = r#"{"code":"ok","summary":"FILE b.rs (lines 1-1 of 1)","data":{"path":"b.rs","lines":1,"excerpt_ranges":[[1,1]]}}"#;
+    let tail = tail_after(&[
+        Call("read", "a.rs", head_and_tail),
+        Call("read", "b.rs", whole),
+    ])
+    .await;
+    assert!(
+        tail.contains("unchanged since: a.rs (lines 1-100, 1162-1211 of 1211), b.rs"),
+        "{tail}"
+    );
+    // A later read of the rest makes it whole, and bare again.
+    let rest = r#"{"code":"ok","summary":"FILE a.rs (lines 101-1161 of 1211)","data":{"path":"a.rs","lines":1211,"excerpt_ranges":[[101,1161]]}}"#;
+    let tail = tail_after(&[
+        Call("read", "a.rs", head_and_tail),
+        Call("read", "a.rs", rest),
+    ])
+    .await;
+    assert!(tail.contains("unchanged since: a.rs"), "{tail}");
+    assert!(!tail.contains("1211"), "{tail}");
+    // One line.
+    let one = r#"{"code":"ok","summary":"FILE a.rs (lines 7-7 of 90)","data":{"path":"a.rs","lines":90,"excerpt_ranges":[[7,7]]}}"#;
+    let tail = tail_after(&[Call("read", "a.rs", one)]).await;
+    assert!(
+        tail.contains("unchanged since: a.rs (line 7 of 90)"),
+        "{tail}"
+    );
+}
+
 #[tokio::test]
 async fn a_file_changed_behind_the_ledgers_back_leaves_the_reads_line() {
     let ok = r#"{"code":"ok"}"#;

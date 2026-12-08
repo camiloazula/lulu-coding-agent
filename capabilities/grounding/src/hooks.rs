@@ -719,8 +719,9 @@ fn edits_in_place(command: &str) -> Option<bool> {
     Some(edits)
 }
 
-/// The files read this turn and unchanged since, for the end of the request;
-/// `None` with nothing to list.
+/// The files read this turn and unchanged since, for the end of the request,
+/// each with the lines read when that was not all of it
+/// ([`ReadCandidate::listed`]); `None` with nothing to list.
 pub(super) fn render_reads(reads: &[String]) -> Option<String> {
     if reads.is_empty() {
         return None;

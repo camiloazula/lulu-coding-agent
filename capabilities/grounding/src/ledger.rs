@@ -45,6 +45,9 @@ pub(super) struct ReadCandidate {
     /// The path as the ledger keys it: absolute and normalized.
     pub(super) normalized: String,
     pub(super) fingerprint: Option<Fingerprint>,
+    /// The lines this turn's reads of it returned, when they were not all of
+    /// it: what the list names beside the path.
+    pub(super) partial: Option<ReadCoverage>,
 }
 
 impl ReadCandidate {
@@ -55,15 +58,35 @@ impl ReadCandidate {
             .is_some_and(|read| Fingerprint::of(Path::new(&self.normalized)) == Some(read))
     }
 
-    /// The paths, as the model spelled them, of the `candidates` whose file is
-    /// still what it was when read. The files are examined together on one
+    /// The path as the model spelled it, and, for a file its reads returned
+    /// only part of, which lines: `a.rs (lines 1-100, 1162-1211 of 1211)`. A
+    /// list of bare names said a head and a tail were the file.
+    pub(super) fn listed(&self) -> String {
+        match &self.partial {
+            Some(coverage) => {
+                let ranges = coverage.ranges_text(4);
+                let total = coverage.total;
+                if ranges.is_empty() {
+                    format!("{} (no complete line of {total})", self.shown)
+                } else if coverage.is_one_line() {
+                    format!("{} (line {ranges} of {total})", self.shown)
+                } else {
+                    format!("{} (lines {ranges} of {total})", self.shown)
+                }
+            }
+            None => self.shown.clone(),
+        }
+    }
+
+    /// The `candidates` whose file is still what it was when read, as
+    /// [`Self::listed`] names them. The files are examined together on one
     /// blocking thread; a lost thread lists nothing.
     pub(super) async fn unchanged_shown(candidates: Vec<Self>) -> Vec<String> {
         tokio::task::spawn_blocking(move || {
             candidates
                 .into_iter()
                 .filter(Self::is_unchanged)
-                .map(|candidate| candidate.shown)
+                .map(|candidate| candidate.listed())
                 .collect()
         })
         .await
@@ -625,6 +648,12 @@ impl Ledger {
                 shown: shown.clone(),
                 normalized: normalized.clone(),
                 fingerprint: self.fingerprints.get(normalized).copied(),
+                partial: self
+                    .read_spans
+                    .iter()
+                    .find(|span| &span.normalized == normalized)
+                    .map(|span| span.coverage.clone())
+                    .filter(|coverage| !coverage.is_whole()),
             })
             .collect()
     }
