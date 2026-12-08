@@ -1,0 +1,11 @@
+Both `sh` invocations are test code — my earlier "real surface" call was wrong.
+
+**`capabilities/plugins/src/source.rs:493`** sits inside `#[test] fn a_run_past_its_limit_is_stopped()` (the `#[test]` is at line 484, per my read of lines 470–529). It runs `sh -c "echo said >&2; exit 3"` — a fixed string — just to check the timeout helper. Test code.
+
+**`clients/app/src/review.rs:277`** is `fn run_in(...)` (lines 276–295), a test helper that runs a fixed `git` command in a temp dir. It is not `#[test]` itself but it's test-support code, not production.
+
+So there is **no unsandboxed `sh` in production code**. The only real `unsafe` block remains the `ast_search.rs:336` test fixture. My prior "genuine surface" claim overstated both — I'll drop it.
+
+The remaining non-test `Command::new` hits worth a look are `plugins/src/bin/test_hook.rs:169` (runs a plugin-supplied `exe`, but it's a test harness) and the `grounding/src/tests/private_registries.rs:612` `mkfifo` (test fixture). None are production risks.
+
+I've now read `source.rs:470-529` and `review.rs:255-300`, so these citations are lines I actually saw.

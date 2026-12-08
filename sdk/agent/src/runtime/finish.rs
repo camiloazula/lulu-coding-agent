@@ -5,6 +5,7 @@ use tokio::sync::mpsc;
 use capabilities_core::history;
 use model::{Message, StopReason, ToolChoice, Usage};
 
+use super::bounce;
 use super::capability_set::FinishVeto;
 use super::incomplete::{first_line, promised_action, IncompleteReason, TurnIncomplete};
 use super::lifecycle::{append_history_event, truncate_for_history};
@@ -13,7 +14,7 @@ use super::tool_recovery::{announces_action, looks_like_tool_call, StallSignal};
 use super::turn_history::{backfill_placeholder, pair_superseded, TurnHistory};
 use super::{
     AgentError, RunEvent, Runner, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT,
-    MAX_TOKENS_CONTINUE_LIMIT, STALL_NUDGE_LIMIT, STALL_PROGRESS_CALLS,
+    MAX_TOKENS_CONTINUE_LIMIT, RUN_LOOP_NAME, STALL_NUDGE_LIMIT, STALL_PROGRESS_CALLS,
 };
 
 /// What the model is told when its reply stopped at the length limit.
@@ -320,6 +321,38 @@ where
             }
         }
 
+        // The rewrite of an answer a check sent back: one that answers the
+        // note, or straight after it leaves most of the answer out, goes
+        // back once more, from the same retries (`bounce`). When it cannot,
+        // a rewrite shorter than that answer is accepted with a line saying
+        // so.
+        let shortfall = state.sent_back.judge(&text);
+        if let Some(shortfall) = &shortfall {
+            if budgets.finish_retries < FINISH_RETRY_LIMIT && state.sent_back.may_ask_again() {
+                state.sent_back.asked_again();
+                budgets.finish_retries += 1;
+                let veto = FinishVeto {
+                    capability: RUN_LOOP_NAME.to_string(),
+                    feedback: shortfall.feedback(),
+                };
+                self.record_finish_veto(
+                    deps,
+                    iteration_n,
+                    total_usage,
+                    run_id,
+                    tx,
+                    &veto,
+                    budgets.finish_retries,
+                    "text",
+                )
+                .await;
+                backfill_placeholder(history);
+                history.push(veto.message());
+                return TerminalAction::Continue;
+            }
+        }
+        let left_out = shortfall.is_some() && state.sent_back.shorter(&text);
+
         // Capability before_finish: let a capability veto the final
         // answer and send the model back for another pass. Bounded by
         // FINISH_RETRY_LIMIT so a validator can't loop the turn forever.
@@ -329,6 +362,7 @@ where
                 .await
             {
                 budgets.finish_retries += 1;
+                state.sent_back.record(&text);
                 self.record_finish_veto(
                     deps,
                     iteration_n,
@@ -365,10 +399,17 @@ where
         // What a capability adds under the answer, in its own words, after
         // the tidy pass so that nothing can rewrite it. It is answer text: it
         // streams as the end of the answer, and the output holds the same.
-        for note in self
-            .run_finish_notes(deps, iteration_n, total_usage, &text, run_id)
-            .await
-        {
+        // The run's own line about a rewrite that left the answer out comes
+        // first: it is about the answer itself.
+        let mut notes = Vec::new();
+        if left_out {
+            notes.push(bounce::LEFT_OUT_NOTE.to_string());
+        }
+        notes.extend(
+            self.run_finish_notes(deps, iteration_n, total_usage, &text, run_id)
+                .await,
+        );
+        for note in notes {
             let note = format!("\n\n{note}");
             text.push_str(&note);
             let _ = tx.send(RunEvent::TextDelta(note)).await;

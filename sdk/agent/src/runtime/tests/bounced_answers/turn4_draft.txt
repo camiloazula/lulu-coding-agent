@@ -1,0 +1,20 @@
+
+
+Here's what the new scans surfaced, beyond what I already reported.
+
+## New findings
+
+**1. `source.rs:493` — a real `Command::new("sh")` in non-test code.**
+`capabilities/plugins/src/source.rs:493` runs `Command::new("sh")` to spawn a plugin source. Unlike the `bash` tool (sandboxed) and unlike the other `sh` hits (all in `tests/`), this is production code. I read `source.rs:200-270` but **not** the 493 region, so I can't confirm whether the argument is built from untrusted input or passed as a fixed string. This is the one genuine surface worth a targeted read — it's the only unsandboxed `sh` invocation in non-test code.
+
+**2. `clients/app/src/review.rs:277` — another `Command::new("sh")`.**
+Same pattern, in the app's review path. It's in `clients/app` which I never read line-by-line. Could be a fixed command or could take model/app input. Needs a read to judge.
+
+**3. `plugins/src/bin/test_hook.rs:169` — runs an arbitrary `exe`.**
+`std::process::Command::new(exe)` where `exe` is a plugin binary path. It's in a `bin/test_hook` (test harness), so lower risk, but it executes whatever path the plugin supplies.
+
+**4. `grounding/src/tests/private_registries.rs:612` — `mkfifo`.**
+Creates a named pipe in a test. Benign (test fixture), but worth noting since it's a real process spawn.
+
+## What's NOT fishy (confirmed)
+

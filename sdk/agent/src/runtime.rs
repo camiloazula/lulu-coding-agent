@@ -179,10 +179,12 @@ pub enum RunEvent<O> {
     /// run is going back for another pass: a capability's `before_finish`
     /// rejected it (`capability` names it, and `reason` is its feedback,
     /// which may run to several lines; the model receives it inside lulu's
-    /// note that the user has not seen the draft), or the stream broke
-    /// during a tool call, or was stopped for thinking too long, and the run
-    /// is sending the request again (`capability` is [`RUN_LOOP_NAME`]). A
-    /// thought after the text does not end the draft.
+    /// note that the user has not seen the draft), or the run's own check
+    /// found a rewrite of a rejected answer left that answer out, or the
+    /// stream broke during a tool call, or was stopped for thinking too
+    /// long, and the run is sending the request again (for these three
+    /// `capability` is [`RUN_LOOP_NAME`]). A thought after the text does not
+    /// end the draft.
     ///
     /// `draft_bytes` says how much of the text streamed the draft is. `None`:
     /// all of it since the last tool call (a `before_finish` rejection judges

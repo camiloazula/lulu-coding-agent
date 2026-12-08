@@ -995,6 +995,30 @@ journal see keeps the check's own words: `FinishRejected`'s `reason` (the
 rejected-draft row) and the `finish_rejected` event's summary are the
 feedback without the frame, which is the same fixed text around every one.
 
+The rewrite of a free-text answer is then judged against the longest answer
+sent back this run (`SentBack::judge`). It goes back once more when it opens
+by answering the note (`You're right`, `You are right`, `You're absolutely
+right`, `You're correct`, `Good catch`, `I cited the wrong`, `Corrected
+statement`, past whitespace and markdown marks, either apostrophe, unless
+the answer sent back opened the same way and so answers the user), or when
+it comes straight after the note, with no tool call between, and keeps less
+than 40% (`SHORT_SHARE_PERCENT`) of an answer of 600 characters or more
+(`SUBSTANTIAL_CHARS`). A rewrite after a tool call may be short by right (the
+edit made, then a line that says so), and a short answer has little to lose.
+This bounce is the run's own (`FinishRejected` from `lulu`, its feedback
+naming the opener or the two lengths), in the same note, once a run, and from
+the same `FINISH_RETRY_LIMIT` as the checks, so it never loops.
+
+A rewrite the run cannot send back (that once is spent, or the retries are)
+is accepted. When it is shorter than the answer sent back, a line in lulu's
+words goes under it, before any capability's footer: `Note from lulu: this
+answer replaces a longer one that a check sent back (shown as a rejected
+draft), and may leave part of it out.` The longer answer is not put back in
+its place or under it: a check found a problem in it, the user would get it
+as the answer unchecked, and every frontend already shows it as a rejected
+draft. Turn 6's texts, and turns 2 and 4's rewrites, which stand, are the
+fixtures (`runtime/tests/bounced_answers/`).
+
 ## Grounding
 
 Grounding keeps claims tied to what tools observed. Its checks are listed in
