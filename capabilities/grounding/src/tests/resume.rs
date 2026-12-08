@@ -212,6 +212,41 @@ async fn lines_a_call_before_the_resume_may_have_shown_are_not_sent_back() {
     ));
 }
 
+/// A shell line before the resume may have shown only what its programs
+/// print: one that prints no file, or other files, leaves the record's
+/// partial read of `source.rs` held to; one that may print any file (a test
+/// run) does not.
+#[tokio::test]
+async fn a_shell_line_before_the_resume_counts_for_what_it_may_have_printed() {
+    let unread = "A fallback runs the source's build script (`source.rs:400-420`).";
+    for (command, may_have_shown) in [
+        ("git status --short && git log --oneline -3", false),
+        (
+            "ls capabilities/plugins/src && wc -l capabilities/plugins/src/*.rs",
+            false,
+        ),
+        ("sed -n '1,120p' clients/app/src/review.rs", false),
+        ("grep -rn 'Command::new' clients", false),
+        ("cat capabilities/plugins/src/source.rs", true),
+        ("cargo test -p plugins 2>&1 | tail -40", true),
+    ] {
+        let dir = workspace();
+        the_earlier_turn(dir.path());
+        let mut shell = tool_event("bash");
+        shell.command = Some(command.to_string());
+        journal(dir.path(), &shell);
+        let ctx = context(dir.path());
+        let cap = GroundingCapability::new();
+        the_resumed_search(&cap, &ctx).await;
+        let verdict = cap.before_finish(&ctx, unread).await;
+        if may_have_shown {
+            assert!(matches!(verdict, OutputVerdict::Accept), "{command}");
+        } else {
+            assert!(matches!(verdict, OutputVerdict::Retry(_)), "{command}");
+        }
+    }
+}
+
 /// The record is rebuilt once, when the process first runs a turn of the
 /// session: a new session's journal holds no call, and what the journal
 /// gains afterwards is this process's own calls, which the record has.

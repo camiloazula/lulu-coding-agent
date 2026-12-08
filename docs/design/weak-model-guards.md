@@ -1081,9 +1081,22 @@ journal (`events.jsonl`): the journal says exactly which lines each `read`
 returned (its `excerpt_ranges`) and which files a `write`, an `edit` or a
 shell line wrote, but it keeps no output of a search, a `repo_map` or a shell
 line. So the rebuilt record notes where those looked: a search or a
-`repo_map` the folder or file it was given, a shell line (or `wait`, `stop`)
-any file, and so does a journal that could not be read or may have lost its
-oldest lines to its bound. A citation of lines the record lacks in a file one
+`repo_map` the folder or file it was given, and a shell line (or `wait`,
+`stop`) what its programs print. One that prints no file's text (`git
+status`, `git log`, `git commit`, `ls`, `mkdir`, `cp`, `rm`, `cargo fmt`,
+`wc`, `echo`, `cd`, a `find` with no `-exec`) looked nowhere; one that prints
+the files it names (`cat`, `sed -n`, `head`, `tail`, `nl`) looked at those;
+a search (`grep`, `rg`, `git grep`) looked under the paths it searched, the
+root `/` included; anything else (`cargo build`, `cargo test`, `git diff`,
+`git show`, a script, a program it does not know, a path with a variable in
+it) may have shown any file, and so may a journal that could not be read or
+that holds as many lines as its bound keeps (it may have lost its oldest).
+A relative path is taken in the folders the shell may have been in: it
+starts in the workspace and starts there again at each request of the person
+(a resumed process's shell does), a `cd` moves it unless its line failed or
+the `cd` may be in a subshell or after a `||` (then it may be either side),
+a `wait` or `stop` does not move it again, and a `cd` to where its letters do
+not say (`cd $DIR`, `cd -`) leaves every relative path any file. A citation of lines the record lacks in a file one
 of those may have shown is not sent back. Session 1ead766d, resumed, cited
 `source.rs:200-270`, read before the resume, and was sent back because a
 search after it had shown line 493; the rebuilt record has 200-270. A

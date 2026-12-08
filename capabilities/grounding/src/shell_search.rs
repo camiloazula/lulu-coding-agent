@@ -50,6 +50,8 @@ pub(super) struct Search {
     files: usize,
     /// The file operand, when there is one alone.
     file: Option<String>,
+    /// Every file or folder operand, as the line spelled it.
+    pub(super) paths: Vec<String>,
 }
 
 /// The counts a search line made, one per pattern it can be told apart by:
@@ -409,6 +411,7 @@ pub(super) fn parse_search(program: &str, args: &[&str]) -> Option<Search> {
     }
     let files: Vec<&str> = operands.collect();
     search.files = files.len();
+    search.paths = files.iter().map(|file| (*file).to_string()).collect();
     if let [file] = files.as_slice() {
         search.file = Some((*file).to_string());
     }

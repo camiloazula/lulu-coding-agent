@@ -124,8 +124,9 @@
 //!   at its first turn: the lines each `read` returned and the files written,
 //!   exactly, and where each search, `repo_map` and shell line looked, whose
 //!   output the journal does not keep. Lines one of those may have shown (in
-//!   the folder a search was given; in any file, for a shell line) are not
-//!   sent back. A call the sentence quotes in backticks
+//!   the folder a search was given; for a shell line, by its programs: none
+//!   for `git status` or `ls`, the files `cat` or `sed -n` named or a `grep`
+//!   searched, any file for `cargo test` or a script) are not sent back. A call the sentence quotes in backticks
 //!   (`unwrap()`) must be on the cited lines (or a line the sentence names),
 //!   and cited code called non-test must not be test code (a test file, or
 //!   after the file's `#[cfg(test)]`); a file written or edited this session
@@ -165,6 +166,7 @@ mod r12;
 mod read_claims;
 mod registry;
 mod result_parse;
+mod shell_looked;
 mod shell_search;
 mod shown;
 mod spill_evidence;

@@ -18,7 +18,8 @@ use crate::{spill, SessionLayout, ToolCode, ToolIdentity, ToolResponse};
 
 const JOURNAL_MAX_BYTES: u64 = 512 * 1024;
 const JOURNAL_READ_MAX_BYTES: u64 = 768 * 1024;
-const JOURNAL_KEEP_LINES: usize = 400;
+/// The newest lines a journal past its size limit is cut back to.
+pub const JOURNAL_KEEP_LINES: usize = 400;
 const JOURNAL_LOCK_TIMEOUT: Duration = Duration::from_millis(250);
 const JOURNAL_LOCK_RETRY: Duration = Duration::from_millis(10);
 const HISTORY_EVENT_VERSION: u32 = 2;
@@ -621,13 +622,23 @@ pub fn append_event_nofollow(
     append_history_event_locked(&journal, event)
 }
 
-/// Whether a journal read as `events` may have lost its oldest lines to its
-/// bound: past its size limit it is cut back to its newest
-/// `JOURNAL_KEEP_LINES` lines, and appends only add to them, so one that
-/// holds fewer lost none. One that holds that many may also have lost none.
-#[must_use]
-pub fn journal_may_have_dropped(events: &[HistoryEvent]) -> bool {
-    events.len() >= JOURNAL_KEEP_LINES
+/// A session's journal as read: its events, and how many lines it held (an
+/// unparseable line, or one of another session, is a line all the same).
+#[derive(Debug, Clone, Default)]
+pub struct Journal {
+    pub events: Vec<HistoryEvent>,
+    pub lines: usize,
+}
+
+impl Journal {
+    /// Whether the journal may have lost its oldest lines to its bound: past
+    /// its size limit it is cut back to its newest `JOURNAL_KEEP_LINES`
+    /// lines, and appends only add to them, so one that holds fewer lost
+    /// none. One that holds that many may also have lost none.
+    #[must_use]
+    pub fn may_have_dropped(&self) -> bool {
+        self.lines >= JOURNAL_KEEP_LINES
+    }
 }
 
 /// Read `layout`'s journal through the no-follow workspace boundary.
@@ -635,6 +646,11 @@ pub fn read_events_nofollow(
     workspace: &Path,
     layout: &SessionLayout,
 ) -> std::io::Result<Vec<HistoryEvent>> {
+    read_journal_nofollow(workspace, layout).map(|journal| journal.events)
+}
+
+/// [`read_events_nofollow`], with the count of the journal's lines.
+pub fn read_journal_nofollow(workspace: &Path, layout: &SessionLayout) -> std::io::Result<Journal> {
     let file = workspace_fs::open_file_nofollow(workspace, &layout.journal, "history-read")?;
     if file.metadata()?.len() > JOURNAL_READ_MAX_BYTES {
         return Err(std::io::Error::new(
@@ -645,7 +661,13 @@ pub fn read_events_nofollow(
     let mut contents = String::new();
     file.take(JOURNAL_READ_MAX_BYTES + 1)
         .read_to_string(&mut contents)?;
-    Ok(parse_events(&contents, &layout.session_id))
+    Ok(Journal {
+        events: parse_events(&contents, &layout.session_id),
+        lines: contents
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .count(),
+    })
 }
 
 #[must_use]

@@ -214,6 +214,32 @@ fn journal_round_trips() {
     assert_eq!(loaded[0].summary.as_deref(), Some("hello"));
 }
 
+#[test]
+fn a_journal_counts_its_lines_not_the_events_it_could_read() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let workspace = dir.path().canonicalize().unwrap();
+    let layout = layout("session-lines");
+    let event = HistoryEvent::new("session-lines", "run", 1, HistoryKind::UserRequest);
+    append_event_nofollow(&workspace, &layout, &event).unwrap();
+    // A line it cannot parse, and one of another session, are lines of the
+    // journal all the same: dropping the oldest drops them too.
+    let other = HistoryEvent::new("session-other", "run", 1, HistoryKind::UserRequest);
+    let mut text = std::fs::read_to_string(workspace.join(&layout.journal)).unwrap();
+    text.push_str("{not json\n\n");
+    text.push_str(&serde_json::to_string(&other).unwrap());
+    text.push('\n');
+    std::fs::write(workspace.join(&layout.journal), &text).unwrap();
+    let journal = read_journal_nofollow(&workspace, &layout).unwrap();
+    assert_eq!((journal.events.len(), journal.lines), (1, 3));
+    assert!(!journal.may_have_dropped());
+
+    let full = Journal {
+        events: Vec::new(),
+        lines: JOURNAL_KEEP_LINES,
+    };
+    assert!(full.may_have_dropped());
+}
+
 #[cfg(unix)]
 #[test]
 fn journal_rejects_symlinked_file_targets() {
