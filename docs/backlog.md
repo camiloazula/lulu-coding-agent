@@ -569,8 +569,8 @@ Decided against; listed so they are not proposed again.
   answer is the carried text); a fenced tool call that never closes keeps the
   watch off for the stream; and text the person asked to have repeated,
   said in full five times on one line, twelve times as a short line or a line
-  and a blank, a hundred times as a line of fewer than five words (five
-  hundred in a fence), or three times as a block of prose (fifty times in a
+  and a blank, a hundred times as a line of fewer than five words (a
+  thousand in a fence), or three times as a block of prose (fifty times in a
   fenced block, or as a block of short lines with a fence in it), is cut like
   a loop. A unit of fewer than five words on one unended line (`eval, eval,
   …` with no newline) is not read.

@@ -124,16 +124,17 @@ const SINGLE_LINE_COPIES: usize = 12;
 /// [`MIN_UNIT_WORDS`] different words: a bullet of one name, a `}`, a rule),
 /// back to back, that make a loop outside a fenced code block. A list of one
 /// item thirty times is a refrain someone asked for, and code closes no more
-/// than a few dozen braces in a row (and differently indented: the words are
-/// compared, so not quite the same); a hundred copies of one short line is a
-/// kilobyte or so, a few hundred tokens, where session 1ead766d's loop ran to
-/// 40,960.
+/// than a few dozen braces in a row (each differently indented, but the words
+/// are compared, not the spaces, so to this they are one `}` said again); a
+/// hundred copies of one short line is a kilobyte or so, a few hundred
+/// tokens, where session 1ead766d's loop ran to 40,960.
 const LIGHT_COPIES: usize = 100;
 
 /// [`LIGHT_COPIES`] inside a fenced code block, where a fixture or a quoted
-/// log may hold the same short row a few hundred times; five hundred copies
-/// of a ten-byte row is still only a few kilobytes.
-const LIGHT_COPIES_IN_FENCE: usize = 500;
+/// log may hold the same short row hundreds of times (a table of 512 zeros,
+/// one to a line); a thousand copies of a ten-byte row is still only ten
+/// kilobytes or so.
+const LIGHT_COPIES_IN_FENCE: usize = 1000;
 
 /// Bytes of whitespace back to back that make a loop wherever they stand:
 /// blank lines, spaces, tabs. Code keeps a few blank lines between blocks and
@@ -1527,7 +1528,7 @@ mod tests {
             assert_eq!(loops_at(&said(unit, LIGHT_COPIES - 1), 7), None, "{unit:?}");
             assert!(loops_at(&said(unit, LIGHT_COPIES), 7).is_some(), "{unit:?}");
         }
-        // A fixture's row in a fence takes five hundred.
+        // A fixture's row in a fence takes a thousand.
         let fixture = |copies: usize| {
             format!(
                 "```rust\nconst ZEROS: [u8; 512] = [\n{}",
@@ -1541,7 +1542,7 @@ mod tests {
     /// Light lines that repeat for good reasons are left alone: a table of
     /// empty rows, the braces that close deeply nested code (in a fence or
     /// not), a test run's output for many crates, a list of one item asked
-    /// for thirty times, a lookup table of zeros.
+    /// for thirty times, a lookup table of zeros (512 of them one to a line).
     #[test]
     fn light_lines_that_repeat_for_good_reasons_are_not_a_loop() {
         let table = format!("| Day | Hours |\n|---|---|\n{}", "|  |  |\n".repeat(300));
@@ -1567,6 +1568,11 @@ mod tests {
             "```\n{}```\n",
             "0 0 0 0\n".repeat(LIGHT_COPIES_IN_FENCE - 1)
         );
+        // A lookup table of 512 entries, one to a line.
+        let table_512 = format!(
+            "```rust\nconst ZEROS: [u8; 512] = [\n{}];\n```\n",
+            "    0,\n".repeat(512)
+        );
         for (what, reply) in [
             ("a table of empty rows", table),
             ("closing braces", closing),
@@ -1576,6 +1582,7 @@ mod tests {
             ("dots in a fence", dots),
             ("a refrain", refrain),
             ("zeros in a fence", zeros),
+            ("a table of 512 zeros, one to a line", table_512),
         ] {
             assert_eq!(loops_at(&reply, 7), None, "{what}");
         }
