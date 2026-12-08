@@ -750,7 +750,12 @@ status, and a shell line hides three things the result therefore says in
   When an earlier stage exited non-zero (141, `SIGPIPE`, is how `grep … | head`
   ends and is not counted) `data.pipe_status` lists every stage's code, and
   when the last stage still exited 0 the summary starts `exit=0 (pipe: stage 1
-  exited 2): …` and a note says `exit` is the last stage's. An exit of 0 whose
+  exited 2): …` and a note says `exit` is the last stage's. A search stage
+  (`grep`, `rg`, also behind `LANG=C`, `sudo` or `env`) that exited 1 matched
+  nothing and is not named; one that exited 2 or more makes the call an error
+  when the pipeline printed nothing after its `echo` banners, and gets a note
+  that its matches may be incomplete when it printed some (`grep -rn x src
+  tests | head` with no `tests`, `grep -s` on a missing file). An exit of 0 whose
   stderr says `command not found`, `no matches found` or `No such file or
   directory` gets a note too: part of the line failed behind the status.
 - **A `head -N` that ended the output.** When the line's last stage is

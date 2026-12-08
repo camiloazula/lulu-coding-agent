@@ -70,13 +70,49 @@ pub(crate) fn search_stages(command: &str, count: usize) -> Vec<bool> {
         Some(pipeline) if pipeline.len() == count => pipeline
             .iter()
             .map(|words| {
-                words.first().is_some_and(|program| {
-                    SEARCH_PROGRAMS.contains(&program.rsplit('/').next().unwrap_or(program))
-                })
+                // `LANG=C grep`, `sudo grep`, `env grep`: the program is the
+                // first word that is no assignment and no `sudo` or `env`.
+                words
+                    .iter()
+                    .find(|word| !word.contains('=') && !matches!(word.as_str(), "sudo" | "env"))
+                    .is_some_and(|program| {
+                        SEARCH_PROGRAMS.contains(&program.rsplit('/').next().unwrap_or(program))
+                    })
             })
             .collect(),
         _ => vec![false; count],
     }
+}
+
+/// Whether the last pipeline of `command` printed anything to `stdout`: the
+/// lines after the last banner an `echo` or `printf` of the line printed
+/// (`echo "===== CONFIG ====="`), or all of them with none. A search that
+/// failed (exit 2) after printing matches (`grep -rn x src tests` with no
+/// `tests`, `grep -s` on a missing file, `rg` that could not read one file)
+/// printed them.
+pub(crate) fn last_pipeline_printed(command: &str, stdout: &str) -> bool {
+    let line = capabilities_core::ShellLine::parse(command);
+    let banners: Vec<String> = line
+        .programs()
+        .into_iter()
+        .filter(|(program, _)| matches!(*program, "echo" | "printf"))
+        .map(|(_, args)| {
+            args.iter()
+                .filter(|arg| !arg.starts_with('-'))
+                .copied()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .trim()
+                .to_string()
+        })
+        .filter(|banner| !banner.is_empty())
+        .collect();
+    let lines: Vec<&str> = stdout.lines().map(str::trim).collect();
+    let after = lines
+        .iter()
+        .rposition(|line| banners.iter().any(|banner| banner == line))
+        .map_or(0, |at| at + 1);
+    lines[after..].iter().any(|line| !line.is_empty())
 }
 
 impl PipeFailure {
@@ -104,6 +140,18 @@ impl PipeFailure {
                 .join(" "),
             self.short().trim_start_matches("pipe: "),
         )
+    }
+
+    /// The note of a pipeline whose search failed after it printed matches:
+    /// what it printed is real, and may not be all there is.
+    pub(crate) fn partial_search_note(&self) -> Option<String> {
+        let first = *self.failed_searches.first()?;
+        let code = self.stages[first - 1];
+        Some(format!(
+            "stage {first} of the pipeline is a search that exited {code} after printing \
+             matches: it could not read a path or a pattern (stderr says which). The matches \
+             shown are real, but there may be more where it failed."
+        ))
     }
 
     /// The error of a pipeline whose search failed, or `None` when no search

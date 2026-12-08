@@ -208,7 +208,9 @@ fn cut_note(mut response: ToolResponse<BashData>, cut: bool) -> ToolResponse<Bas
 /// the output of a pipeline, and a search that listed the `target/` build
 /// folder. They go in `data.notes`; the pipeline failure is also in the
 /// summary, which is what a model reads first, and a search stage that failed
-/// (exit 2 or more) makes the call an error: its output is no list of matches.
+/// (exit 2 or more) makes the call an error when the pipeline printed nothing
+/// (after the banners of its `echo`s): its output is no list of matches. One
+/// that printed matches before it failed gets a note instead.
 pub(crate) fn add_notes(
     response: &mut ToolResponse<BashData>,
     command: &str,
@@ -236,9 +238,13 @@ pub(crate) fn add_notes(
                 summary.push(ch);
             }
             response.summary = summary;
-            // A search that failed printed no matches and found none: the
-            // call is an error, not an empty result.
-            if let Some(error) = failure.search_error() {
+            // A search that failed and printed nothing found nothing: the
+            // call is an error, not an empty result. One that printed
+            // matches before it failed showed them: a note says there may
+            // be more.
+            if bash_notes::last_pipeline_printed(command, &output.stdout) {
+                data.notes.extend(failure.partial_search_note());
+            } else if let Some(error) = failure.search_error() {
                 response.code = capabilities_core::ToolCode::Error;
                 response.next = None;
                 response.error = Some(error);
@@ -743,6 +749,39 @@ mod tests {
         );
         // `grep -v` that saw no line exits 1: not named.
         let quiet = ran("printf 'a\\n' | grep zzz | head -3").await;
+        assert_eq!(quiet.code, ToolCode::Ok, "{quiet:?}");
+        assert!(quiet.data.expect("ran").pipe_status.is_empty());
+    }
+
+    /// `grep -rn foo src tests 2>/dev/null | head` with no `tests` exits 2
+    /// after printing its hits: they are its answer, with a note that there
+    /// may be more, not an error that says it found nothing.
+    #[tokio::test]
+    async fn a_search_that_failed_after_printing_matches_is_no_error() {
+        let out = ran("mkdir -p src && printf 'let foo = 1;\\n' > src/a.rs\n\
+                       grep -rn foo src tests 2>/dev/null | head -5")
+        .await;
+        assert_eq!(out.code, ToolCode::Ok, "{out:?}");
+        assert_eq!(out.error, None);
+        let data = out.data.expect("ran");
+        assert_eq!(data.pipe_status, [2, 0], "{data:?}");
+        assert!(data.output.contains("src/a.rs:1:let foo = 1;"), "{data:?}");
+        assert!(
+            data.notes
+                .iter()
+                .any(|note| note.contains("exited 2 after printing matches")),
+            "{:?}",
+            data.notes
+        );
+        // Behind a banner, a search that printed nothing still failed.
+        let out = ran("echo '== scan =='; grep -rn foo nothere 2>/dev/null | head -5").await;
+        assert_eq!(out.code, ToolCode::Error, "{out:?}");
+    }
+
+    /// `LANG=C grep` is a search: matching nothing (exit 1) is no failure.
+    #[tokio::test]
+    async fn a_search_behind_an_assignment_or_sudo_is_a_search() {
+        let quiet = ran("LANG=C grep zzz /dev/null | head -3").await;
         assert_eq!(quiet.code, ToolCode::Ok, "{quiet:?}");
         assert!(quiet.data.expect("ran").pipe_status.is_empty());
     }
