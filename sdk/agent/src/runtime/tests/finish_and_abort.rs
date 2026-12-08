@@ -134,8 +134,8 @@ async fn a_rewrite_after_a_veto_drops_the_cut_off_prefix() {
     );
     let vetoed = &requests[2].messages;
     assert_eq!(
-        vetoed.last().map(Message::text_content).as_deref(),
-        Some("try again"),
+        vetoed.last().map(Message::text_content),
+        Some(bounce::note("try again")),
         "the third request carries the veto of the continued answer"
     );
 }

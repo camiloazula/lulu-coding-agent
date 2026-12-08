@@ -228,7 +228,7 @@ async fn the_implementation_is_complete_after_a_change_and_no_run_is_bounced() {
     assert!(
         user_texts(&requests[3])
             .iter()
-            .any(|text| text.starts_with(R6A)),
+            .any(|text| text.contains(R6A)),
         "{:?}",
         user_texts(&requests[3])
     );
@@ -265,11 +265,11 @@ async fn a_change_after_the_run_is_unchecked_until_it_runs_again() {
 
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), 8);
-    // The bounce is the start of the message; the work ledger follows it.
+    // The bounce is in lulu's note; the work ledger follows it.
     assert!(
         user_texts(&requests[6])
             .iter()
-            .any(|text| text.starts_with(R6A)),
+            .any(|text| text.contains(R6A)),
         "{:?}",
         user_texts(&requests[6])
     );

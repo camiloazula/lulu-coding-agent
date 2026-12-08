@@ -392,8 +392,10 @@ On the model's final answer, before the turn may end.
 | Input | the common fields and the `draft` answer |
 | Reply | `{"protocol":1,"action":"accept"}` or `{"protocol":1,"action":"retry","feedback":"..."}` |
 
-A `retry` sends the feedback to the model. lulu's retry budget bounds it, shared
-with the built-in checks, so a hook cannot loop a weak model forever.
+A `retry` sends the feedback to the model, inside a note that says it comes
+from lulu and not from the user, that the user has not seen the draft, and that
+the next answer must be the whole answer again. lulu's retry budget bounds it,
+shared with the built-in checks, so a hook cannot loop a weak model forever.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"hook/before_finish","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","draft":"Done."}}

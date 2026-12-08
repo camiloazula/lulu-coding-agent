@@ -349,7 +349,7 @@ where
                 // normal terminal turn carries answer text, so this is a
                 // no-op there.)
                 backfill_placeholder(history);
-                history.push(Message::user(veto.feedback));
+                history.push(veto.message());
                 return TerminalAction::Continue;
             }
         } else {
@@ -485,7 +485,7 @@ where
                             &format!("output rejected: {}", veto.feedback),
                             finish_tool,
                         ));
-                        history.push(Message::user(veto.feedback));
+                        history.push(veto.message());
                         return ReturnAction::Continue;
                     }
                 } else {

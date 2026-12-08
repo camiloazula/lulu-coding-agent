@@ -968,6 +968,33 @@ tools](plugins.md#canonical-tools). The guard needs a real server, which
 `a_model_calling_the_vendors_search_tool_is_told_to_call_web_search` in
 `capabilities/plugins/tests/web_search_alias.rs`.
 
+## A sent-back answer is lulu's note
+
+A check that sends the final answer back (a capability's `before_finish`
+`Retry`: grounding's bounces, a plugin's `retry`) reaches the model as a user
+message, the only kind a chat template has for it. A weak model took it for
+the user correcting it and answered the correction: in session 1ead766d, turn
+6, grounding sent a findings answer back for one wrong line number, and the
+reply, `You're right — I cited the wrong line. …`, became the answer, while
+the findings were lost (in turn 2 the first reply after the bounce opened the
+same way). So the run, not each check, frames every veto's feedback, in one
+place (`FinishVeto::message`, `runtime/bounce.rs`), on the text and the
+structured paths alike:
+
+```
+Note from lulu (the program running you), not from the user. A check sent your answer above back before the user saw it:
+
+{feedback}
+
+The user has not seen that answer and will see only your next one, in its place. Make any tool calls you need, then write the complete answer again with this fixed: everything it should say, not only the fix. Do not reply to this note.
+```
+
+The answer stays in the history as the assistant message just before the
+note, so the note points at it and does not copy it. What the user and the
+journal see keeps the check's own words: `FinishRejected`'s `reason` (the
+rejected-draft row) and the `finish_rejected` event's summary are the
+feedback without the frame, which is the same fixed text around every one.
+
 ## Grounding
 
 Grounding keeps claims tied to what tools observed. Its checks are listed in

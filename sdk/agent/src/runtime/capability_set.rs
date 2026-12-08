@@ -52,7 +52,7 @@ pub(crate) struct BeforeTurnAbort {
 
 /// A rejected final answer: the first capability whose
 /// [`Capability::before_finish`] answered `Retry`, and the feedback it sends
-/// the model.
+/// the model, which reads it in lulu's frame (`FinishVeto::message`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FinishVeto {
     pub(crate) capability: String,

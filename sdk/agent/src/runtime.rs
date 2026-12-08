@@ -26,6 +26,7 @@ use model::{Decision, DeferredCall, Message, Model, Tool, Usage};
 use thiserror::Error;
 
 mod api;
+mod bounce;
 mod builder;
 mod call_memory;
 mod capability_set;
@@ -176,8 +177,9 @@ pub enum RunEvent<O> {
     FinalOutput(O),
     /// The answer just streamed was a draft, not the final output, and the
     /// run is going back for another pass: a capability's `before_finish`
-    /// rejected it (`capability` names it, and `reason` is the feedback the
-    /// model receives, which may run to several lines), or the stream broke
+    /// rejected it (`capability` names it, and `reason` is its feedback,
+    /// which may run to several lines; the model receives it inside lulu's
+    /// note that the user has not seen the draft), or the stream broke
     /// during a tool call, or was stopped for thinking too long, and the run
     /// is sending the request again (`capability` is [`RUN_LOOP_NAME`]). A
     /// thought after the text does not end the draft.
