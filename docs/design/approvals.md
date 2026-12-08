@@ -80,6 +80,21 @@ run waits.
   the guard learns later (the match falls to the ask). Auto and Bypass do not
   read the effect.
 
+  **A rerouted read.** A `bash` line that only reads one regular file inside
+  a workspace (`cat f`, `head -n 20 f`, `tail -n +5 f`, `sed -n '1,80p' f`) is
+  run by the run loop as the `read` of it (`shell_read::plain_read`,
+  [weak-model guards](weak-model-guards.md)), so the gate judges a `read` of
+  the path (no question in Manual, as for the `bash` line before). A line outside this set, or a file beyond the workspace, a link,
+  a very large file, a file that is not text, a path the sandbox hides, or a
+  call where a plugin hook on `bash` would not see the `read`, is judged as the
+  shell line it is. When the caller edits the approval of a call that was
+  shown as a `read` (a deferred call lists the rerouted one), the edit runs as
+  the tool its arguments are for: `path` and no `command` is a `read`; a
+  `command` is a `bash` line and runs as one, never rerouted (the caller's
+  decisions arrive on resume, where the run has made no request and cannot
+  know `read` was offered). A call approved as it was shown is the same: it
+  runs as the `bash` line the model wrote.
+
   **The disk check.** The guard places each read by how it is spelled, so a
   symlink in the workspace that points out of it (`link -> /etc`) would make
   `cat link/hosts` a workspace read. Before Manual runs such a line, lulu asks

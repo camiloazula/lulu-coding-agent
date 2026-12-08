@@ -647,6 +647,63 @@ What follows from the outcome:
   prints, asks only for the first program (`runs_inspection_program`): `cat f
   | tee g` still prints `f` to the model.
 
+- A `bash` line that only reads one file is run as the `read` of it
+  (`capabilities_core::shell_read::plain_read`, applied by `run_tool_calls`
+  before any guard or gate looks at the call, as `tool_alias` is). The set is
+  one simple command with no operator of any kind (no pipe, `&&`, `;`,
+  redirect, heredoc or `&`, so `cat f 2>/dev/null` is not in it), a program
+  that is exactly `cat`, `head`, `tail` or `sed`, and one literal file word
+  (no `-` or `~` first, no glob, brace or `$`):
+
+  | Line | `read` |
+  |---|---|
+  | `cat F` | the file |
+  | `head F`, `head -n N F`, `head -N F`, `head -nN F`, `head --lines=N F` | lines 1 to 10, or 1 to N |
+  | `tail -n +K F`, `tail -n+K F` | line K to the end |
+  | `sed -n 'Xp' F`, `sed -n 'X,Yp' F`, `sed -n 'X,$p' F` | X, X to Y, X to the end |
+
+  `tail -n N` (the last N) is not in it: that needs the file's line count. The
+  file must be a regular file (not a link, not a folder) that
+  `workspace_fs::resolve_existing` places below a workspace root, with every
+  link of its path followed, valid UTF-8 (`read` refuses any other), and no
+  larger than `read` returns whole (`MAX_UNRANGED_READ_BYTES`): for a bigger
+  one `read` answers with a shell line to run, and rerouting that line would
+  send the model back and forth. It must not be a place the sandbox hides
+  (`/proc`, `/sys`, `/dev`, the Lulu home, a credential folder such as `.ssh`
+  or `.aws` wherever the home is: a workspace opened at `$HOME` holds them),
+  since `read` runs outside the sandbox. The real path is judged as well as
+  the one the line spells, so a folder link in the workspace to `.ssh` or
+  `/proc` is no way round. The disk work runs off the run loop's thread
+  (`spawn_blocking`) and only after the plugin and advertised checks, so a
+  refused reroute reads nothing. Any other line, a `background` call,
+  a run whose request did not offer `read` (a plugin may drop it), and a run
+  with an active plugin hook that is asked about `bash` and not about `read`
+  (`Capability::tool_hooks_skip`: a `matcher: "bash"` guard would never see
+  the call) stay shell lines (and get the hint above). The check runs on the
+  arguments the call runs with: a caller's edited approval is judged as edited.
+  A resumed run makes no request, so what a plugin took off the request the
+  call was deferred under is unknown: an approved call is not rerouted on
+  resume and runs as the `bash` line the model wrote (an edit with a `path`
+  and no `command` still runs as `read`, the tool the caller was shown). A rerouted call is gated, shown,
+  journaled and counted as a `read` of the file and its lines (the grounding
+  ledger has the span, and read-before-edit is satisfied), and its result
+  carries a `note`, joined with any other the guards add: ``served by `read`,
+  not run in the shell: this line only reads a file``. The model's own call stays in its history as `bash`. Without a
+  range `read` returns the first 100 and last 50 lines of a file over 250
+  lines, which is less than `cat` printed, with the lines still to ask for
+  named in its result.
+
+- `find … -exec cat {} \;` (or `+`) cannot be a `read`, since the files are
+  not known before the `find` runs. In the model's `bash` (not the user's own
+  shell) a line that is one `find` ending in `-exec cat {} \;` runs as the
+  `find` without it, with the note that `-exec cat` was not run and these are
+  the matching paths (`shell_read::find_exec_cat`, applied in io's `run_bash`).
+  A `find` with another writing form (`-delete`, a second `-exec`) or behind a
+  `cd` or any other operator runs as written. The cut is made before the job
+  check (a job started as the cut `find` is the job of the same line sent
+  again), and the note rides on whatever the call comes to: its output, a job
+  it started, the status of that job, a timeout.
+
 A `WritesFile` line run again and again is a change each time, and resets the
 guards each time, as it must: `echo x > f` repeated with a `cat f` between is
 not bounded by the repeat guard, which bounds only what changes nothing.
@@ -938,20 +995,63 @@ file`, `all the files`, `file by file`), with a verb of reading in the same
 sentence, bounces once a turn when the reads on record cover part of a file:
 
 ```
-Your answer says you read files in full, but the reads on record show only part of these files: `{path}` (lines {ranges} of {total}); … Read the rest with `read` (`start_line` and `end_line`), or say which lines you saw instead of claiming the whole file.
+Your answer says you read files in full, but the reads on record show only part of these files: `{path}` (read lines {ranges} of {total}; not read: {gaps}); … Read those lines with `read` (`start_line` and `end_line`), or say plainly in your answer which files you read only in part.
 ```
 
 (`you looked at every file` for the second kind; up to 6 files, then `and N
 more`.) A claim that names a file (by its path or file name) is held to that
 file alone; one that names none is held to every partial read, and needs a
 word for files (`file`, `source`, `code`, `module`…) so that "I read the test
-output in full" is left alone. A sentence is no claim when it denies, hedges
-or limits (`not`, `never`, `only`, `first`, `head`, `partial`, `skimmed`,
-`if`…), is a question, or says `every file` of the files `changed`, `listed`,
-`mentioned` and the like. The reads are this turn's and those of the last turn
-that read anything: the ledger resets each turn, and a follow-up like "but did
-you look file by file?" makes no call, so it was never checked. The check runs
-whether or not the turn worked.
+output in full" is left alone. Every phrase of a claim counts
+only when it belongs to the clause of a verb of reading: the verb (`read`,
+`reviewed`, `examined`, `looked`, `went through`…), then, with no other verb
+in between, the object and the phrase. That holds for the whole phrases (`in
+full`, `every line`…), for `in depth`, `in-depth` and `thoroughly`, for the
+contiguous every-file phrases (`every file`, `file by file`…) and for the
+quantifier with words before its noun (`all`, `every` or `each` with `file`,
+`files`, `sources`, `modules` or `docs` within four words, a hyphenated
+adjective being one word: `all of the security-relevant files`). Another
+verb (`applied`, `fixed`, `tested`, `explained`, `wrote`…), a copula or
+relative (`is`, `which`, `that`), or an `and` or `then` followed by anything
+but a noun or another reading ends the verb's reach: `I applied the fix to all
+the files and reviewed the diff`, `the migration went smoothly for all the
+files`, `I reviewed the code and tested it thoroughly` and `I read the docs
+and explained the architecture in depth` claim nothing. The verb reaches six
+words before a quantifier or an every-file phrase and nine before the others;
+`thoroughly` also counts as the adverb of a verb after it (`I thoroughly
+reviewed the files`), and a passive counts (`every file was reviewed`). Not a
+claim either: the words around the noun say what is true of the files and not
+what was read (`changed`, `listed`, `pass`, `compile`, `fail`…: `all the test
+files pass`); `in depth` said of something else (`defense in depth`,
+`thoroughly tested`, `documented in depth`); `in detail`, said of honest
+partial reads. A sentence is no
+claim when it denies, hedges or limits (`not`, `never`, `only`, `first`,
+`head`, `partial`, `skimmed`, `if`…), is a question, says `every file` of the
+files `changed`, `listed`, `mentioned` and the like, or names the lines it saw
+(`lines 270-340`, after a verb of reading in the same clause, so `I read
+Cargo.toml in full, lines 1-100 and 214-263` is one: a line number cited for
+another reason, `the bug is at line 214`, is no disclosure): that is
+the disclosure the bounce asks for. The reads are
+this turn's and those of the last turn that read anything: the ledger resets
+each turn, and a follow-up like "but did you look file by file?" makes no call,
+so it was never checked. The check runs whether or not the turn worked.
+
+The bounce is once a turn and shares the finish retries with the other
+`before_finish` checks. An answer that still makes the claim once it is
+accepted (the second time, or when the retries went to other checks) gets a
+note under it, from the capability's `finish_note` hook, in lulu's own words:
+
+```
+Note from lulu: this answer speaks of files read in full. These were read only in part:
+- `{path}` (read lines {ranges} of {total}; not read: {gaps})
+```
+
+(up to 6 files, then `and N more`). The note is answer text: it streams as the
+end of the answer, after the tidy pass, so a sanitizer or a plugin cannot
+rewrite it, and the saved answer and the screen are the same. It does not
+depend on the bounce, and an answer that discloses what it read gets none. A
+read through a `bash` line that is not rerouted to `read` leaves no span, so a
+file read only so is neither listed nor counted.
 
 The shell hint (a `bash` line whose only job is a read or a search is told
 once a turn that `read` and `text_search` do it, and that `| head -N` hides

@@ -91,8 +91,17 @@
 //!   on record are this turn's and those of the last turn that read anything
 //!   (the ledger resets each turn, and "but did you look file by file?" is a
 //!   turn with no call of its own), so it runs whether or not the turn
-//!   worked. A sentence that denies, hedges (`only`, `not`, `if`) or asks is
-//!   no claim. The feedback gives the lines each file's reads returned.
+//!   worked. A sentence that denies, hedges (`only`, `not`, `if`), asks, or
+//!   names the lines it saw is no claim. "All the security-relevant files"
+//!   is the claim of every file, and "in depth", "in full" and the like claim
+//!   the whole of a file, only inside the clause of a verb of reading: no
+//!   other verb ("I applied the fix to all the affected files", "I reviewed
+//!   the code and tested it thoroughly") and no "is"/"which" between, and
+//!   not said of something else ("defense in depth", "thoroughly tested").
+//!   The feedback gives the lines each
+//!   file's reads returned and the lines they did not. An answer that keeps
+//!   the claim once it is accepted gets a note under it
+//!   ([`Capability::finish_note`]) listing the files read only in part.
 //!
 //! `Open` capability (default-on, toggle at runtime via `/capabilities`).
 

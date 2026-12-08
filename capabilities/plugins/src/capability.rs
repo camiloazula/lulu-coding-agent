@@ -1093,6 +1093,27 @@ impl Capability for PluginsCapability {
         OutputVerdict::Accept
     }
 
+    /// A plugin hook on a tool point (`before_tool`, `before_tool_egress`,
+    /// `after_tool`) whose matcher names `from` and not `to` would be skipped
+    /// by a call sent to `to` in its place: a `matcher: "bash"` hook that
+    /// guards shell lines does not see the `read` the harness serves a plain
+    /// file read with.
+    async fn tool_hooks_skip(&self, ctx: &CapabilityContext, from: &str, to: &str) -> bool {
+        self.active().iter().any(|active| {
+            [
+                HookPoint::BeforeTool,
+                HookPoint::BeforeToolEgress,
+                HookPoint::AfterTool,
+            ]
+            .into_iter()
+            .filter_map(|point| active.spec(point))
+            .any(|spec| {
+                Self::asked_about(spec, ctx, &active.plugin.name, from)
+                    && !Self::asked_about(spec, ctx, &active.plugin.name, to)
+            })
+        })
+    }
+
     async fn after_finish(&self, ctx: &CapabilityContext, answer: &mut String) {
         for active in self.active().iter() {
             let Some(spec) = active.spec(HookPoint::AfterFinish) else {

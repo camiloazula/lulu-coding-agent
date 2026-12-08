@@ -567,7 +567,7 @@ pub const SHELL_FILTER_COMMANDS: &[&str] = &[
 /// Options after which an otherwise reading program writes a file or runs a
 /// program, by program: `find -delete`, `sort -o out`, `tree -o out`, `fd -x
 /// cmd`, `rg --pre cmd`.
-fn has_writing_form(program: &str, args: &[&str]) -> bool {
+pub(crate) fn has_writing_form(program: &str, args: &[&str]) -> bool {
     let has = |wanted: &[&str]| args.iter().any(|arg| wanted.contains(arg));
     let starts = |prefix: &str| args.iter().any(|arg| arg.starts_with(prefix));
     match program {

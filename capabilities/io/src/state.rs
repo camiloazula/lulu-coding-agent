@@ -16,10 +16,9 @@ use capabilities_core::{CapabilityContext, ShellFlavor, ShellLine};
 pub(crate) use capabilities_core::jobs::{CWD_MARKER, PIPE_MARKER};
 pub(crate) const STATE_OWNER: &str = "io-local";
 
-/// Largest file `read` returns whole when no line range is given. Above it
-/// the tool asks for a range instead of loading the file, so the check is
-/// made on the file's size before any byte is read.
-pub(crate) const MAX_UNRANGED_READ_BYTES: u64 = 1_000_000;
+/// Largest file `read` returns whole when no line range is given, one number
+/// with the run loop's rerouting of a plain `cat` to `read`.
+pub(crate) use capabilities_core::shell_read::MAX_UNRANGED_READ_BYTES;
 
 /// Hard ceiling on the bytes any single file read buffers, ranged reads and
 /// `edit`/`write` pre-reads included. A ranged read still needs the whole

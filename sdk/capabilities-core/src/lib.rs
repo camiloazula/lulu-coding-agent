@@ -39,6 +39,7 @@ mod session_rule;
 mod session_state;
 mod shell;
 mod shell_line;
+pub mod shell_read;
 pub mod skill_md;
 mod slash;
 pub mod spill;
@@ -107,7 +108,8 @@ pub use session_rule::{SessionRule, OUTSIDE_WRITE_REASON, READ_OUTSIDE_RULE, WRI
 pub use session_state::SessionState;
 pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell, ShellFlavor};
 pub use shell_line::{
-    shell_line_redirects_to_file, shell_line_words, shell_line_writes_file, ShellLine, ShellScope,
+    shell_line_redirects_to_file, shell_line_words, shell_line_writes_file, sole_plain_command,
+    ShellLine, ShellScope,
 };
 pub use slash::{CommandScope, SlashCmd, SlashCommandSpec, SlashOutcome};
 pub use status::StatusRow;

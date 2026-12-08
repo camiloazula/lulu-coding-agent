@@ -23,6 +23,10 @@ pub(super) struct Advertised {
     /// Tools the request leaves out can be loaded: some are deferred and
     /// `search_tools` is among the advertised.
     more_to_load: bool,
+    /// The list is what a request offered, not a guess made before one: a
+    /// resumed run has made no request, and the one its deferred calls were
+    /// made under may have left tools out.
+    from_request: bool,
 }
 
 impl Advertised {
@@ -37,6 +41,7 @@ impl Advertised {
         Self {
             names,
             more_to_load,
+            from_request: true,
         }
     }
 
@@ -44,12 +49,23 @@ impl Advertised {
     /// before it is built: the tools that are not deferred.
     pub(super) fn before_the_first_request(all: &[ToolDef]) -> Self {
         let advertised: Vec<ToolDef> = all.iter().filter(|tool| !tool.deferred).cloned().collect();
-        Self::of_request(&advertised, all)
+        Self {
+            from_request: false,
+            ..Self::of_request(&advertised, all)
+        }
     }
 
     /// Whether the request offered a tool called `name`.
     pub(super) fn offers(&self, name: &str) -> bool {
         self.names.iter().any(|offered| offered == name)
+    }
+
+    /// Whether a request offered a tool called `name`, known: [`Self::offers`]
+    /// for a list made from a request, and never for the guess made before the
+    /// first (a resumed run's), which cannot say what a plugin took off the
+    /// request the deferred calls were made under.
+    pub(super) fn confirms(&self, name: &str) -> bool {
+        self.from_request && self.offers(name)
     }
 
     /// The names, comma separated.

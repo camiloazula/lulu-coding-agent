@@ -89,6 +89,76 @@ pub const SECRETS: &str = "sandbox_secrets";
 pub const PROCESSES: &str = "sandbox_processes";
 pub const WRITABLE: &str = "sandbox_writable";
 
+/// Credentials under the home folder a command may not read when
+/// `sandbox_secrets` is on (`docs/design/sandbox.md`, "Credentials"): keys,
+/// tokens and cloud logins. Not `~/.docker` as a whole (its socket lives
+/// there), only its config; not `~/.npmrc`, which holds settings every
+/// `npm install` reads (a token kept there stays readable).
+pub const HIDDEN_IN_HOME: &[&str] = &[
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".azure",
+    ".config/gcloud",
+    ".gcloud",
+    ".kube",
+    ".docker/config.json",
+    ".git-credentials",
+    ".netrc",
+    ".config/gh",
+    ".config/hub",
+    ".config/op",
+    ".config/rclone",
+    ".cargo/credentials.toml",
+    ".cargo/credentials",
+    ".pypirc",
+    ".gem/credentials",
+    ".pgpass",
+    ".s3cfg",
+    ".claude/.credentials.json",
+    ".codex/auth.json",
+    ".vault-token",
+    ".terraform.d/credentials.tfrc.json",
+    ".password-store",
+    ".local/share/keyrings",
+    #[cfg(target_os = "macos")]
+    "Library/Keychains",
+];
+
+/// Whether a command in the sandbox could not read `place` (a real path, links
+/// resolved) as the sandbox is set up: it lies under `/proc`, `/sys` or `/dev`
+/// (what the kernel serves about this process and the machine, which the
+/// workspace does not hold), under the Lulu home (as many spellings of it as
+/// `lulu_homes` gives), or has a [`HIDDEN_IN_HOME`]
+/// entry as consecutive folders of its path, wherever the home is (a
+/// workspace rooted at `$HOME`, or at `/`, holds `.ssh` and `.aws`; so does a
+/// home the tool was started with and an account's own). A conservative
+/// answer: a file named like a credential folder out of any home is counted
+/// too. Used to leave such a file to the sandboxed shell, which refuses it,
+/// instead of serving it in-process.
+#[must_use]
+pub fn hides(place: &std::path::Path, lulu_homes: &[&std::path::Path]) -> bool {
+    use std::path::Component;
+    if ["/proc", "/sys", "/dev"]
+        .iter()
+        .any(|folder| place.starts_with(folder))
+        || lulu_homes.iter().any(|home| place.starts_with(home))
+    {
+        return true;
+    }
+    let parts: Vec<String> = place
+        .components()
+        .filter_map(|part| match part {
+            Component::Normal(name) => Some(name.to_string_lossy().to_ascii_lowercase()),
+            _ => None,
+        })
+        .collect();
+    HIDDEN_IN_HOME.iter().any(|hidden| {
+        let wanted: Vec<String> = hidden.split('/').map(str::to_ascii_lowercase).collect();
+        parts.windows(wanted.len()).any(|window| window == wanted)
+    })
+}
+
 /// How long a `bash` call stays on a command, in seconds, before the command
 /// carries on as the session's job: the setting beside the sandbox's, since
 /// it is the io capability's too (`docs/design/tool-metadata.md`, "Jobs").
@@ -421,6 +491,42 @@ pub fn foreground_secs(cfg: &config::Config) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_sandbox_hides_is_found_wherever_the_home_is() {
+        use std::path::Path;
+        for hidden in [
+            "/home/ana/.ssh/id_ed25519",
+            "/Users/ana/.aws/credentials",
+            "/Users/ana/.config/gcloud/credentials.db",
+            "/Users/ana/.docker/config.json",
+            "/Users/ana/.SSH/id_rsa",
+            "/proc/self/environ",
+            "/sys/kernel/notes",
+            "/dev/stdin",
+            "/work/lulu/.lulu/sessions/a.json",
+        ] {
+            assert!(
+                hides(Path::new(hidden), &[Path::new("/work/lulu/.lulu")]),
+                "{hidden}"
+            );
+        }
+        // A Lulu home spelled either way.
+        assert!(hides(
+            Path::new("/data/home/.lulu/keys"),
+            &[Path::new("/home/.lulu"), Path::new("/data/home/.lulu")]
+        ));
+        for seen in [
+            "/work/app/src/main.rs",
+            "/Users/ana/.config/starship.toml",
+            "/Users/ana/.docker/daemon.json",
+            "/Users/ana/projects/ssh/notes.md",
+            "/Users/ana/.sshd/notes.md",
+            "/devices/list.txt",
+        ] {
+            assert!(!hides(Path::new(seen), &[]), "{seen}");
+        }
+    }
 
     fn with(key: &str, value: serde_json::Value) -> Settings {
         let mut cfg = config::Config::default();

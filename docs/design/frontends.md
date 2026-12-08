@@ -37,6 +37,10 @@ a rule it wants changed is changed there (below).
   what the run keeps. A repeating reply is cut by the bytes the event names
   when all of its text is still waiting, by non-whitespace bytes when a client
   took (and trimmed) part of it.
+- A note a capability adds under the accepted answer (`finish_note`, R13's
+  list of the files read only in part) is answer text: it streams as one more
+  text delta after the last request has ended and extends the answer's block,
+  so no client draws or saves it differently (`text_after_the_last_request_extends_the_answer`).
 - An incomplete turn's words are narration, not the answer: the same count
   (`take_narration`) finds them, the problem block stands in their place, the
   reply is empty, and `enter` resumes the turn unless that was the second

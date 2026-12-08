@@ -753,6 +753,16 @@ after a read-only call has passed, or a writable call was authorized. The
 phase is in the input and in the method name. A plugin's `matcher` decides
 which tools it is asked about.
 
+A hook is asked about the tool a call runs as. lulu serves a `bash` line that
+only reads one file (`cat f`, `sed -n '1,80p' f`) with the `read` tool, so a
+`before_tool`, `before_tool_egress` or `after_tool` hook whose `matcher` names
+`bash` and not `read` (`"bash"`, say) would never see that line. So lulu does
+not reroute while any active plugin has such a hook: the line runs as `bash`,
+as the model wrote it, and the hook is asked as for any other shell line. A
+hook with no matcher, or one that matches both (`bash|read`, `*`), is asked
+about the `read` and the reroute stays on. The reroute is also off for a
+request that did not offer `read` (a plugin's `drop_tools` took it away).
+
 | | |
 |---|---|
 | Input | the common fields, `phase` (`before_tool` or `before_tool_egress`), the model's `call_id` for the call, the tool's `name`, its `read_only` flag and its `args` |

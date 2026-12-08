@@ -400,12 +400,53 @@ impl CapabilitySet {
         None
     }
 
+    /// [`Capability::tool_hooks_skip`]: whether any capability has a tool hook
+    /// that the call `from` meets and the call `to` would not. A panic counts
+    /// as `true`: the call is left as the model made it.
+    pub(crate) async fn tool_hooks_skip(
+        &self,
+        ctx: &CapabilityContext,
+        from: &str,
+        to: &str,
+    ) -> bool {
+        for cap in self.caps.iter() {
+            if catch_hook(
+                cap.tool_hooks_skip(ctx, from, to),
+                cap.name(),
+                "tool_hooks_skip",
+            )
+            .await
+            .unwrap_or(true)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
     /// [`Capability::after_finish`] in registration order; each capability
     /// sees the answer as the previous one left it. A panic is a no-op.
     pub(crate) async fn after_finish(&self, ctx: &CapabilityContext, answer: &mut String) {
         for cap in self.caps.iter() {
             catch_hook(cap.after_finish(ctx, answer), cap.name(), "after_finish").await;
         }
+    }
+
+    /// [`Capability::finish_note`] in registration order: the notes the
+    /// capabilities add under `answer` (the answer after every
+    /// `after_finish`), the empty ones left out. A panic is no note.
+    pub(crate) async fn finish_notes(&self, ctx: &CapabilityContext, answer: &str) -> Vec<String> {
+        let mut notes = Vec::new();
+        for cap in self.caps.iter() {
+            if let Some(Some(note)) =
+                catch_hook(cap.finish_note(ctx, answer), cap.name(), "finish_note").await
+            {
+                if !note.trim().is_empty() {
+                    notes.push(note);
+                }
+            }
+        }
+        notes
     }
 
     /// [`Capability::after_turn`] in REVERSE registration order, so teardown
