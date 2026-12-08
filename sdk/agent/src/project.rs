@@ -2,8 +2,8 @@
 //! (`docs/design/projects.md`): the user's record of projects
 //! ([`config::Config::projects`]), the one rule that finds a folder's project
 //! ([`Project::find`]), the folders a session in it works in
-//! ([`Project::sources`]), and the edits the app's dialog makes ([`set`],
-//! [`remove`]).
+//! ([`Project::sources`]), the edits the app's dialog makes ([`set`],
+//! [`remove`]) and the terminal's `/project` makes through them ([`command`]).
 //!
 //! A project is found by its primary folder, exactly, or by a worktree of it:
 //! being another project's source, or a folder inside a primary, finds
@@ -20,6 +20,8 @@ use config::{Config, GuideScope, ProjectConfig};
 
 use crate::present;
 use crate::worktree::{self, same_folder};
+
+pub mod command;
 
 /// A folder's project. One struct for both kinds, with [`Self::defined`]
 /// telling them apart, because every frontend reads a name and folders the
@@ -109,6 +111,18 @@ impl Project {
         }
         sources
     }
+}
+
+/// The folder a project is found by for a session that runs in `folder`: the
+/// primary the worktree `folder` is of, up to the one it was first made from,
+/// else `folder` itself. A frontend that names or edits the project of the
+/// folder it runs in does so by this, so a session in a worktree is the
+/// primary's session.
+#[must_use]
+pub fn owning_primary(folder: &Path) -> PathBuf {
+    worktree_owners(folder)
+        .last()
+        .unwrap_or_else(|| folder.to_path_buf())
 }
 
 /// The workspaces `folder` is a worktree of, nearest first: the one it was
@@ -205,6 +219,17 @@ pub fn unusable(config: &Config) -> Vec<String> {
         .collect()
 }
 
+/// The notice for a skill or plugin command named `project` (or with that
+/// alias) among `commands`, which a frontend that offers `/project` hides: the
+/// builtin keeps the name. `None` when no command takes it.
+#[must_use]
+pub fn hidden_command_notice(commands: &[capabilities_core::SlashCommandSpec]) -> Option<String> {
+    commands
+        .iter()
+        .any(|command| command.matches("project"))
+        .then(|| present::PROJECT_COMMAND_HIDDEN.to_string())
+}
+
 /// Why [`set`] or [`remove`] changed nothing. The words are
 /// [`unusable`]'s ([`present`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -219,6 +244,20 @@ pub enum ProjectError {
     NotAFolder(PathBuf),
     /// No project has this primary folder.
     NotFound(PathBuf),
+    /// A folder is listed twice.
+    DuplicateFolder(PathBuf),
+    /// The primary folder is listed again as a source.
+    PrimaryAsSource(PathBuf),
+    /// A folder is inside another folder of the project: a search would find
+    /// each hit in it twice.
+    NestedFolder { inner: PathBuf, outer: PathBuf },
+    /// The primary of a new project already is a project's: its name, as
+    /// [`present::project_entry`] gives it.
+    PrimaryTaken { folder: PathBuf, entry: String },
+    /// A folder to remove is not a source of the project.
+    NotASource(PathBuf),
+    /// The primary folder cannot be removed from its project.
+    RemovePrimary(PathBuf),
 }
 
 impl ProjectError {
@@ -235,6 +274,25 @@ impl ProjectError {
                 present::project_not_a_folder(&folder.display().to_string())
             }
             Self::NotFound(folder) => present::project_not_found(&folder.display().to_string()),
+            Self::DuplicateFolder(folder) => {
+                present::project_duplicate_folder(&folder.display().to_string())
+            }
+            Self::PrimaryAsSource(folder) => {
+                present::project_primary_as_source(&folder.display().to_string())
+            }
+            Self::NestedFolder { inner, outer } => present::project_nested_folder(
+                &inner.display().to_string(),
+                &outer.display().to_string(),
+            ),
+            Self::PrimaryTaken { folder, entry } => {
+                present::project_primary_taken(&folder.display().to_string(), entry)
+            }
+            Self::NotASource(folder) => {
+                present::project_not_a_source(&folder.display().to_string())
+            }
+            Self::RemovePrimary(folder) => {
+                present::project_remove_primary(&folder.display().to_string())
+            }
         }
     }
 }
@@ -262,18 +320,24 @@ impl std::error::Error for ProjectError {}
 /// Add `project` to the user's projects, or replace the entry that has its
 /// primary folder: the first such, in its place, and every later entry with
 /// the same primary goes (it was skipped, and would be said so at every
-/// start). Refused, with nothing changed, when it has no name, no folders, or
-/// a folder that is not an absolute path to a folder on this machine; its
-/// name is kept trimmed. A primary that another project lists as a source is
-/// allowed: only the primary finds a project. An entry whose primary is not
-/// absolute is never matched (it would be compared through the process's
-/// working directory).
+/// start). Refused, with nothing changed, when it has no name, no folders, a
+/// folder that is not an absolute path to a folder on this machine, a folder
+/// listed twice (the primary again included), or a folder inside another of
+/// its folders (a search would count each hit in it twice); its name is kept
+/// trimmed. The replaced entry keeps whatever else it holds: only its name
+/// and folders are the caller's. A primary that another project lists as a
+/// source is allowed: only the primary finds a project. An entry whose
+/// primary is not absolute is never matched (it would be compared through the
+/// process's working directory).
 pub fn set(config: &mut Config, project: ProjectConfig) -> Result<(), ProjectError> {
     if let Some(problem) = shape_problem(&project) {
         return Err(problem);
     }
     if let Some(folder) = project.folders.iter().find(|folder| !folder.is_dir()) {
         return Err(ProjectError::NotAFolder(folder.clone()));
+    }
+    if let Some(problem) = overlap_problem(&project.folders) {
+        return Err(problem);
     }
     let primary = project.folders[0].clone();
     let mut project = Some(project);
@@ -311,6 +375,46 @@ fn replacing(existing: ProjectConfig, incoming: ProjectConfig) -> ProjectConfig 
         kept.guides = incoming.guides;
     }
     kept
+}
+
+/// The first two folders of `folders` that overlap, as a refusal: the same
+/// folder twice (said of the primary when it is one of them), or one inside
+/// the other. Folders are compared as the file system names them.
+fn overlap_problem(folders: &[PathBuf]) -> Option<ProjectError> {
+    for (at, folder) in folders.iter().enumerate() {
+        for other in &folders[at + 1..] {
+            if same_folder(folder, other) {
+                return Some(if at == 0 {
+                    ProjectError::PrimaryAsSource(other.clone())
+                } else {
+                    ProjectError::DuplicateFolder(other.clone())
+                });
+            }
+            if inside(other, folder) {
+                return Some(ProjectError::NestedFolder {
+                    inner: other.clone(),
+                    outer: folder.clone(),
+                });
+            }
+            if inside(folder, other) {
+                return Some(ProjectError::NestedFolder {
+                    inner: folder.clone(),
+                    outer: other.clone(),
+                });
+            }
+        }
+    }
+    None
+}
+
+/// Whether `inner` is a folder below `outer` (not `outer` itself), as the
+/// file system names them where both can be resolved.
+fn inside(inner: &Path, outer: &Path) -> bool {
+    let (inner, outer) = match (inner.canonicalize(), outer.canonicalize()) {
+        (Ok(inner), Ok(outer)) => (inner, outer),
+        _ => (inner.to_path_buf(), outer.to_path_buf()),
+    };
+    inner != outer && inner.starts_with(&outer)
 }
 
 /// Remove the project whose primary folder is `primary` (every entry with it:

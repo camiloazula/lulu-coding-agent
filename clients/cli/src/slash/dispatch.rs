@@ -11,8 +11,8 @@ use crate::panels::SettingsTab;
 use super::catalog::{agent_command_for_verb, builtin_for_verb, is_builtin_verb, BuiltinHandler};
 use super::feedback::{error_msg, sys_msg};
 use super::{
-    aside, command_parts, compact, context, info, permissions, plugins, profile, sandbox, session,
-    skills, status,
+    aside, command_parts, compact, context, info, permissions, plugins, profile, project, sandbox,
+    session, skills, status,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,6 +146,7 @@ async fn dispatch_builtin(
         }
         BuiltinHandler::Mode => permissions::mode(app, op_tx, arg).await,
         BuiltinHandler::Profile => profile::profile(app, op_tx, arg).await,
+        BuiltinHandler::Project => project::project(app, arg),
         BuiltinHandler::Provider => info::providers(app),
         BuiltinHandler::Retry => session::retry(app, op_tx).await,
         BuiltinHandler::Resume => session::resume(app, op_tx, pending_tx, arg).await,

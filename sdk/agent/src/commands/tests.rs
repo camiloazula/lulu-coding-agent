@@ -30,6 +30,7 @@ fn all_lists_every_variant_once() {
             | Builtin::Model
             | Builtin::Plugins
             | Builtin::Profile
+            | Builtin::Project
             | Builtin::Provider
             | Builtin::Resume
             | Builtin::Retry
@@ -127,6 +128,13 @@ fn scope_and_waits_mark_the_commands_the_spec_names() {
         .map(|builtin| builtin.name())
         .collect();
     assert_eq!(tui_only, ["expand"]);
+    // `/project` is the terminal's and the app's, never an editor's.
+    let tui_and_app: Vec<&str> = Builtin::ALL
+        .iter()
+        .filter(|builtin| builtin.scope() == CommandScope::TuiAndApp)
+        .map(|builtin| builtin.name())
+        .collect();
+    assert_eq!(tui_and_app, ["project"]);
     let waits: Vec<&str> = Builtin::ALL
         .iter()
         .filter(|builtin| builtin.waits())
@@ -145,6 +153,11 @@ fn a_spec_carries_the_row() {
     assert_eq!(mode.input_hint.as_deref(), Some("manual | auto | bypass"));
     assert_eq!(mode.scope, CommandScope::Every);
     assert_eq!(Builtin::Expand.spec().scope, CommandScope::Tui);
+    assert_eq!(Builtin::Project.spec().scope, CommandScope::TuiAndApp);
+    assert_eq!(
+        Builtin::Project.spec().input_hint.as_deref(),
+        Some("[add <path> | remove <path> | new <name>]")
+    );
     assert_eq!(Builtin::Clear.spec().input_hint, None);
 }
 

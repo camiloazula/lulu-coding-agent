@@ -218,6 +218,20 @@ fn merge_command_lists_lists_the_table_once() {
     assert_eq!(mode.aliases, ["permissions"]);
 }
 
+/// `/project` is the terminal's and the app's (`CommandScope::TuiAndApp`): an
+/// editor manages its own folders, so ACP never lists it, and the name stays
+/// free for an agent's own command of that name.
+#[test]
+fn merge_command_lists_leaves_out_project() {
+    let merged = merge_command_lists(Vec::new());
+    assert!(merged.iter().all(|command| command.name != "project"));
+    assert!(!advertised_command_names(Vec::new()).contains(&"project".to_string()));
+    let with_skill = merge_command_lists(vec![SlashCommandSpec::new("project", "A skill")]);
+    assert!(with_skill
+        .iter()
+        .any(|command| command.name == "project" && command.description == "A skill"));
+}
+
 #[test]
 fn command_help_is_sectioned_not_a_table() {
     let help = format_command_help(&[
