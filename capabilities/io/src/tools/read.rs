@@ -403,18 +403,36 @@ fn format_file(
             .collect::<Vec<_>>()
             .join("\n");
         let elided = total - LARGE_FILE_HEAD - LARGE_FILE_TAIL;
-        let excerpt = clamp_excerpt_chars(&format!(
-            "--- first {LARGE_FILE_HEAD} lines ---\n{head_str}\n--- ({elided} lines elided) ---\n--- last {LARGE_FILE_TAIL} lines ---\n{tail_str}"
+        let head_label = format!("--- first {LARGE_FILE_HEAD} lines ---");
+        let mut excerpt = clamp_excerpt_chars(&format!(
+            "{head_label}\n{head_str}\n--- ({elided} lines elided) ---\n--- last {LARGE_FILE_TAIL} lines ---\n{tail_str}"
         ));
-        let excerpt_ranges = shown_ranges(&excerpt);
-        // The next range starts after the head and ends where the lines that
-        // fit one excerpt end: a range over the character budget would be
-        // cut again.
-        let next_start = LARGE_FILE_HEAD + 1;
+        let mut excerpt_ranges = shown_ranges(&excerpt);
+        // The head as shown: long lines leave fewer than LARGE_FILE_HEAD of
+        // them under the character budget, and the label says so.
+        let head_end = match excerpt_ranges.first() {
+            Some(&(1, end)) => end.min(LARGE_FILE_HEAD),
+            _ => 0,
+        };
+        if head_end < LARGE_FILE_HEAD {
+            excerpt = excerpt.replacen(
+                &head_label,
+                &format!(
+                    "--- first {head_end} lines (of the first {LARGE_FILE_HEAD}; long lines cut \
+                     the rest) ---"
+                ),
+                1,
+            );
+            excerpt_ranges = shown_ranges(&excerpt);
+        }
+        // The next range starts after the head as shown and ends where the
+        // lines that fit one excerpt end: a range over the character budget
+        // would be cut again.
+        let next_start = head_end + 1;
         let next_end = fitting_end(
             &lines,
             next_start,
-            (LARGE_FILE_HEAD + MAX_FILE_PREVIEW_LINES).min(total - LARGE_FILE_TAIL),
+            (head_end + MAX_FILE_PREVIEW_LINES).min(total - LARGE_FILE_TAIL),
         );
         return ToolResponse::truncated(
             format!(
@@ -773,6 +791,44 @@ mod tests {
         )
         .await;
         assert_eq!(ranged.code, ToolCode::Ok);
+    }
+
+    /// Lines of about 150 characters: the character budget cuts the head
+    /// short of 100 lines. The label and the next range say where it ends.
+    #[tokio::test]
+    async fn a_long_file_of_long_lines_names_the_head_it_shows() {
+        let (inner, dir) = workspace();
+        let n = MAX_FILE_PREVIEW_LINES + 40;
+        use std::fmt::Write as _;
+        let text = (1..=n).fold(String::new(), |mut text, i| {
+            let _ = writeln!(text, "line {i} {}", "w".repeat(140));
+            text
+        });
+        std::fs::write(dir.0.join("wide.txt"), text).unwrap();
+        let out = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "wide.txt".into(),
+            None,
+            None,
+        )
+        .await;
+        let next = out.next.clone().expect("a next range");
+        let data = out.data.unwrap();
+        let head_end = data.excerpt_ranges[0].1;
+        assert_eq!(data.excerpt_ranges[0].0, 1);
+        assert!(head_end < LARGE_FILE_HEAD, "{:?}", data.excerpt_ranges);
+        assert!(
+            data.excerpt.starts_with(&format!(
+                "--- first {head_end} lines (of the first {LARGE_FILE_HEAD}; long lines cut the rest) ---"
+            )),
+            "{}",
+            &data.excerpt[..120]
+        );
+        assert!(
+            next.contains(&format!("`start_line` {} and", head_end + 1)),
+            "{next}"
+        );
     }
 
     #[tokio::test]
