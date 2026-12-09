@@ -22,7 +22,9 @@ a rule it wants changed is changed there (below).
   thoughts and rejected drafts right after it, then the answer; both stop
   where the turn ended, `body`,
   so a `!cmd` printed after it is neither work nor one of its steps). The TUI, ACP and one-shot read the flat
-  stream of blocks; the app reads the turns.
+  stream of blocks as a turn runs; the app reads the turns, and so does the
+  TUI where it needs one whole (`/copy`, a loaded session's turns,
+  `Transcript::turn_view`).
 - What a turn's work came to is said in one set of words,
   `present::WorkFacts` (`TurnView::work_facts`: `3 steps · +4 −2 · 8.1s`,
   each fact only when there is one, nothing for a saved turn that kept
