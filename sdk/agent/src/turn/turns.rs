@@ -1,8 +1,8 @@
 //! The transcript as turns (design spec §9.4): the person's message, the
-//! steps and text and problems that followed, and what a turn that is done
-//! says of itself in one row. [`Transcript::begin`] opens a turn and
-//! [`Transcript::finish`] closes it, so nothing downstream decides where a turn
-//! starts or what ends it.
+//! steps and text and problems that followed, what a turn that is done says
+//! of itself, and where its work ends and its answer begins.
+//! [`Transcript::begin`] opens a turn and [`Transcript::finish`] closes it, so
+//! nothing downstream decides where a turn starts or what ends it.
 //!
 //! This is a view over the blocks the transcript holds (the ones a consumer
 //! took, the ones waiting, the ones running), in the order they are read.
@@ -39,8 +39,9 @@ pub struct TurnView<'a> {
     /// It was replayed from a saved session, which keeps your message and the
     /// answer only: no steps, no lines, no time.
     pub saved: bool,
-    /// What a folded turn says: the answer's first sentence, or the problem's
-    /// title when it ended in one.
+    /// What a turn that ended says in a line: the answer's first sentence, or
+    /// the problem's title when it ended in one. A frontend that has no list
+    /// of folded turns still words a notification with it.
     pub summary: String,
 }
 
