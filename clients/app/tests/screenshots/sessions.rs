@@ -1700,9 +1700,27 @@ pub(crate) fn then_two_workspaces(
     cx.update_window(handle, |_, window, cx| window.render_frame(cx))
         .unwrap();
     let with_turn_open = cx.update(|cx| found.read(cx).transcript.row_count());
-    // The other, opened from its row in the sidebar, has no turn opened for
-    // it. A saved turn kept no steps, so it has no work for the match to
-    // open: both draw the same rows.
+    // The match is in the second turn: its message is the fourth row (the
+    // saved-session notice, then each turn's message and answer) and the
+    // list scrolled to it, so it is in view whatever the window's height.
+    let at_match = {
+        let users = super::boards::rows_of(cx_ref(cx), handle_of(handle), "user", with_turn_open);
+        let top = cx.update(|cx| found.read(cx).transcript.list().read(cx).spot().0);
+        (users, top)
+    };
+    assert!(
+        at_match.0.contains(&3),
+        "the turn that holds the words is in view: its message among {:?}",
+        at_match.0
+    );
+    assert!(
+        at_match.1 <= 3,
+        "and it is not scrolled past: the list shows from row {}",
+        at_match.1
+    );
+    // The other, opened from its row in the sidebar, has no turn revealed
+    // for it. A saved turn kept no steps, so it has no work for the match to
+    // open: both draw the same rows, the one only scrolled to its turn.
     let other =
         if cx.update(|cx| found.read(cx).current.clone()).as_deref() == Some(ids[0].as_str()) {
             ids[1].clone()
