@@ -260,9 +260,14 @@ pub(crate) fn add_notes(
             // be more.
             if let Some(&stage) = failure.failed_searches.first() {
                 let printed = bash_notes::search_printed(command, stage, &output.stdout);
-                let why = search_failure::stage_of(command, stage).and_then(|stage| {
-                    search_failure::from_output(&stage, &output.stdout, &output.stderr)
-                });
+                // The call's stderr is one for every stage: its `grep:` line is
+                // this stage's only when no other search could have said it.
+                let why = search_failure::error_is_stage_s(command, stage, &output.pipe_status)
+                    .then(|| search_failure::stage_of(command, stage))
+                    .flatten()
+                    .and_then(|stage| {
+                        search_failure::from_output(&stage, &output.stdout, &output.stderr)
+                    });
                 if printed {
                     data.notes.extend(failure.partial_search_note(why.as_ref()));
                 } else if let Some(error) = failure.search_error(why.as_ref()) {
@@ -883,6 +888,24 @@ mod tests {
             error.contains("error output was discarded") && !error.contains("write `"),
             "{error}"
         );
+    }
+
+    /// The call's stderr is one for every stage: with a search in an earlier
+    /// pipeline, the first `grep:` line is that one's, and the failing stage
+    /// is run on its own to hear it.
+    #[tokio::test]
+    async fn another_searchs_error_line_is_not_quoted_for_the_failing_stage() {
+        let out = ran("grep -rn foo missing_dir; grep -E 'eval(' -rn . 2>/dev/null | head").await;
+        assert_eq!(out.code, ToolCode::Error, "{out:?}");
+        let error = out.error.as_deref().unwrap_or_default();
+        assert!(!error.contains("missing_dir"), "{error}");
+        assert!(error.contains("that stage said `grep: "), "{error}");
+        assert!(error.contains("write `eval\\(` or use `-F`"), "{error}");
+        // Two searches in one pipeline, where only the first failed: its line
+        // is quoted (the other exited 0 or 1 and printed none).
+        let out = ran("grep -E 'eval(' /dev/null | grep -v target | head -3").await;
+        let error = out.error.as_deref().unwrap_or_default();
+        assert!(error.contains("it said `grep: "), "{error}");
     }
 
     /// A path the stage names that is not there is named from its words,

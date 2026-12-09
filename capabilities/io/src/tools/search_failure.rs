@@ -543,6 +543,36 @@ fn fragment(fixed: &str, at: usize) -> String {
     )
 }
 
+/// Whether an error line of the call's output can be put to the failing
+/// search stage, the last pipeline's. The output of a call is one stderr (and
+/// one stdout) for every stage of the line, so a `grep: …` line is the failing
+/// stage's only when no other search could have said it: none runs in an
+/// earlier pipeline of the line (`grep a missing; grep -E 'eval(' …` has two
+/// errors in one stderr), and none of the others in the last pipeline failed
+/// itself (a search that exited 0 or 1 printed no error). A line whose
+/// pipelines are not known from its separators (a subshell, a group) is not
+/// attributed. When it is not, [`explain`] looks at the stage on its own.
+pub(crate) fn error_is_stage_s(command: &str, stage: usize, pipe_status: &[i32]) -> bool {
+    let line = ShellLine::parse(command);
+    let Some(pipelines) = line.pipelines() else {
+        return false;
+    };
+    let Some((last, earlier)) = pipelines.split_last() else {
+        return false;
+    };
+    let searches = |words: &Vec<String>| program_of(words).is_some_and(|(name, _)| is_search(name));
+    if last.len() != pipe_status.len()
+        || stage == 0
+        || earlier.iter().any(|pipeline| pipeline.iter().any(searches))
+    {
+        return false;
+    }
+    last.iter().enumerate().all(|(at, words)| {
+        // 141 is `SIGPIPE`: the stage was ended, it did not fail.
+        at + 1 == stage || !searches(words) || pipe_status[at] < 2 || pipe_status[at] == 141
+    })
+}
+
 /// The explanation the result holds on its own: the search's error line, with
 /// how to write the pattern. `None` when it holds none (its stderr was thrown
 /// away). A pure function of the words and the output, so a job's result gets
@@ -651,6 +681,20 @@ mod tests {
             own_error_line("rg", "", rg).as_deref(),
             Some("rg: regex parse error: error: unclosed group")
         );
+    }
+
+    #[test]
+    fn an_error_line_is_the_failing_stages_only_when_no_other_search_could_say_it() {
+        let own = error_is_stage_s;
+        assert!(own("grep -E 'a(' . | head", 1, &[2, 0]));
+        assert!(own("grep -E 'a(' . | grep -v b | head", 1, &[2, 1, 0]));
+        // Another search failed in the same pipeline, or ran before it.
+        assert!(!own("grep a . | grep -E 'b(' | head", 2, &[2, 2, 0]));
+        assert!(!own("grep a missing; grep -E 'b(' . | head", 1, &[2, 0]));
+        assert!(!own("grep a . && grep -E 'b(' . | head", 1, &[2, 0]));
+        // Not known which stage is which.
+        assert!(!own("(grep -E 'b(' . | head)", 1, &[2, 0]));
+        assert!(!own("grep -E 'b(' . | head", 1, &[2]));
     }
 
     #[test]
