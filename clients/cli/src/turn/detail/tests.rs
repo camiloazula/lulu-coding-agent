@@ -58,7 +58,7 @@ fn a_run_shows_its_whole_command_and_output() {
         4,
         "scrollback: the row and 3 lines"
     );
-    let body = body(&run, 80);
+    let body = body(&run, 80, None);
     let rows = texts(&body);
     assert_eq!(rows[0], "  $ cargo test");
     assert_eq!(rows[1], "    --workspace");
@@ -90,7 +90,7 @@ fn a_read_shows_its_excerpt_and_other_tools_their_data() {
         }),
     );
     assert_eq!(
-        texts(&body(&read, 80)),
+        texts(&body(&read, 80, None)),
         ["  Read 2 lines", "", "  1: a", "  2: b"]
     );
     let search = tool(
@@ -100,7 +100,7 @@ fn a_read_shows_its_excerpt_and_other_tools_their_data() {
         serde_json::json!({ "code": "ok", "data": { "count": 1 } }),
     );
     assert_eq!(
-        texts(&body(&search, 80)),
+        texts(&body(&search, 80, None)),
         ["  {", "    \"count\": 1", "  }"]
     );
     let hits = tool(
@@ -114,7 +114,7 @@ fn a_read_shows_its_excerpt_and_other_tools_their_data() {
         }),
     );
     assert_eq!(
-        texts(&body(&hits, 80)),
+        texts(&body(&hits, 80, None)),
         ["  2 hit(s)", "", "  a.rs:1: fn a", "  b.rs:2: fn b"]
     );
     let running = TurnBlock::ToolCall {
@@ -128,11 +128,43 @@ fn a_read_shows_its_excerpt_and_other_tools_their_data() {
         elapsed_ms: None,
     };
     assert_eq!(
-        texts(&body(&running, 80)),
+        texts(&body(&running, 80, None)),
         ["  $ sleep 9", "", "  No output yet"]
     );
     let plain = tool("mcp_x", Value::Null, ToolStatus::Done, Value::Null);
-    assert_eq!(texts(&body(&plain, 80)), ["  No output"]);
+    assert_eq!(texts(&body(&plain, 80, None)), ["  No output"]);
+}
+
+/// A running `wait` opens on the command of the job it waits for, then the
+/// lines the job has printed since; the terminal shows no link to the step that
+/// started it.
+#[test]
+fn a_running_wait_shows_its_jobs_command_and_the_lines_it_streams() {
+    let job = JobLink::About {
+        command: Some("just verify".to_string()),
+        started_by: None,
+    };
+    let waiting = |text: &str| TurnBlock::ToolCall {
+        label: crate::registration::label_of("wait", &serde_json::json!({})),
+        call_id: "w".to_string(),
+        name: "wait".to_string(),
+        args: serde_json::json!({}),
+        status: ToolStatus::Running,
+        result: None,
+        progress: agent::turn::Progress {
+            text: text.to_string(),
+            spent: false,
+        },
+        elapsed_ms: None,
+    };
+    assert_eq!(
+        texts(&body(&waiting(""), 80, Some(&job))),
+        ["  $ just verify", "", "  No output yet"]
+    );
+    assert_eq!(
+        texts(&body(&waiting("compiling\nlinking\n"), 80, Some(&job))),
+        ["  $ just verify", "", "  compiling", "  linking"]
+    );
 }
 
 /// A running command shows the lines it has printed so far, under its command
@@ -153,7 +185,7 @@ fn a_running_run_shows_the_lines_it_has_printed() {
         },
         elapsed_ms: None,
     };
-    let body = body(&running, 80);
+    let body = body(&running, 80, None);
     assert_eq!(
         texts(&body),
         ["  $ make", "", "  compiling a", "  compiling b"]
@@ -172,7 +204,7 @@ fn the_users_own_command_shows_what_it_printed() {
         "a.rs\nb.rs",
         Some(3),
     );
-    let body = body(&local, 80);
+    let body = body(&local, 80, None);
     assert_eq!(texts(&body), ["  $ ls", "", "  a.rs", "  b.rs"]);
     assert_eq!(body[2].spans[1].style.fg, Some(theme().text));
 }
@@ -204,7 +236,7 @@ fn an_edit_shows_its_whole_diff() {
             .ends_with("more lines  ctrl+o expand"),
         "{folded:#?}"
     );
-    let whole = texts(&body(&edit, 80));
+    let whole = texts(&body(&edit, 80, None));
     assert_eq!(whole.len(), 43, "{whole:#?}");
     assert!(text(&row(&edit, 80)).contains("+20 −20"));
 }
@@ -219,7 +251,7 @@ fn a_thought_shows_its_reasoning() {
     };
     assert_eq!(text(&row(&thought, 80)), "  ✻ Thought for 3s  ▾");
     assert_eq!(
-        texts(&body(&thought, 80)),
+        texts(&body(&thought, 80, None)),
         ["  First this.", "", "  Then that."]
     );
 }

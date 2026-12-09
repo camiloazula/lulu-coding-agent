@@ -20,6 +20,32 @@ use serde_json::Value;
 use super::trace::CallRef;
 use super::Block;
 
+/// What step number `at` of `steps`, a `wait` or a `stop`, says of its job,
+/// for a frontend that holds the conversation's steps as a list
+/// ([`super::detail::steps`]) and names them by place: the same tie as
+/// [`links`]. Nothing for any other step, and the steps are not read for one.
+#[must_use]
+pub fn about_at(steps: &[&Block], at: usize) -> Option<JobLink> {
+    let Block::ToolCall { name, .. } = steps.get(at)? else {
+        return None;
+    };
+    if !matches!(
+        ToolIdentity::parse(name),
+        Some(ToolIdentity::Wait | ToolIdentity::Stop)
+    ) {
+        return None;
+    }
+    let named = |place: usize| CallRef::new(0, place.to_string());
+    links(
+        steps
+            .iter()
+            .enumerate()
+            .map(|(place, block)| (named(place), *block)),
+    )
+    .by_call
+    .remove(&named(at))
+}
+
 /// What a step says of the background job it belongs to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JobLink {
