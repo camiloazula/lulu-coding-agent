@@ -374,7 +374,7 @@ fn a_turn_splits_into_its_work_and_what_follows_its_last_step() {
         "the message, the work and the rest are the whole turn"
     );
     assert_eq!(
-        crate::turn::work_end(&view.blocks),
+        crate::turn::work_end(&view.blocks[..view.body]),
         1 + work.len(),
         "the same place a frontend finds in the blocks it holds"
     );
@@ -459,6 +459,74 @@ fn a_command_printed_after_a_turn_is_not_its_work() {
         "and the run stays with the turn, after its footer"
     );
     assert_eq!(view.answer(), "Done: a is b.");
+    assert_eq!(
+        (view.steps, view.added, view.removed),
+        (1, 1, 1),
+        "the work's facts are the edit's: the run is not a step the turn took"
+    );
+    assert_eq!(view.body, view.blocks.len() - 1, "the run is past its end");
+}
+
+/// A turn that ended with no footer (nothing was counted: no tokens, no
+/// time) is still over where it ended: the `!cmd` printed after it is not its
+/// work, though no `Stats` block stands before it to say where the turn ended.
+#[test]
+fn a_command_after_a_turn_with_no_footer_is_not_its_work() {
+    let mut turn = idle();
+    ask(&mut turn, "edit it");
+    for event in edit("src/a.rs", "a\n", "b\n") {
+        turn.apply(&event);
+    }
+    turn.apply(&text_delta("Done."));
+    turn.apply(&AgentEvent::Done {
+        input_tokens: 0,
+        output_tokens: 0,
+    });
+    turn.apply(&AgentEvent::TurnIdle);
+    turn.push(Block::ToolCall {
+        call_id: "local-command-1".to_string(),
+        name: crate::turn::LOCAL_RUN.to_string(),
+        label: crate::shell::local_run_label("git status"),
+        args: serde_json::json!({ "value": "git status" }),
+        status: crate::turn::ToolStatus::Done,
+        result: Some(r#"{"code":"ok","summary":"clean"}"#.to_string()),
+        progress: crate::turn::Progress::default(),
+        elapsed_ms: Some(30),
+    });
+
+    let turns = turn.turns();
+    let view = &turns[0];
+    assert!(
+        !view
+            .blocks
+            .iter()
+            .any(|block| matches!(block, Block::Stats { .. })),
+        "no footer: {:?}",
+        view.blocks
+    );
+    assert!(
+        matches!(view.work(), [Block::ToolCall { name, .. }] if name == "edit"),
+        "the edit alone: {:?}",
+        view.work()
+    );
+    assert_eq!(view.steps, 1);
+    assert_eq!(view.body, view.blocks.len() - 1);
+    assert_eq!(view.answer(), "Done.");
+}
+
+/// A turn that runs has no end yet: every block it holds is its own.
+#[test]
+fn every_block_of_a_turn_that_runs_is_its_own() {
+    let mut turn = idle();
+    ask(&mut turn, "edit it");
+    for event in edit("src/a.rs", "a\n", "b\n") {
+        turn.apply(&event);
+    }
+    turn.apply(&text_delta("Done."));
+    let turns = turn.turns();
+    assert!(!turns[0].done);
+    assert_eq!(turns[0].body, turns[0].blocks.len());
+    assert_eq!(turns[0].steps, 1);
 }
 
 /// A turn replayed from a saved session holds your message and its answer and

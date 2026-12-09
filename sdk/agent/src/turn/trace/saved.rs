@@ -1418,11 +1418,13 @@ impl Transcript {
             _ => None,
         });
         self.pending_blocks.extend(blocks);
+        let closed_at = Some(self.stream_len());
         self.marks.push(super::super::transcript::Mark {
             start,
             message: message.filter(|_| body.message),
             began,
             ended: Some(began + Duration::from_millis(body.elapsed_ms)),
+            closed_at,
             saved: false,
             wall: SystemTime::UNIX_EPOCH + Duration::from_millis(body.wall_ms),
             log,

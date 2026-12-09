@@ -27,9 +27,14 @@ pub struct TurnView<'a> {
     /// The turn has ended (`finish`). The last turn of a running
     /// conversation is not.
     pub done: bool,
-    /// How many steps it ran, those folded into one block included.
+    /// How many of `blocks` are the turn's own: all of them while it runs,
+    /// and once it has ended the ones it held then. What follows (your
+    /// `!cmd`, printed once the turn is over) is kept with the turn but is
+    /// not part of it: it bounds the work ([`Self::work`]) and its facts.
+    pub body: usize,
+    /// How many steps its work ran, those folded into one block included.
     pub steps: usize,
-    /// The lines its edits and new files added and removed.
+    /// The lines its work's edits and new files added and removed.
     pub added: usize,
     pub removed: usize,
     /// How long it took, once it is done.
@@ -102,11 +107,16 @@ impl Transcript {
             .marks
             .get(turn + 1)
             .map_or(stream.len(), |next| at(next.start));
-        let blocks = stream[at(mark.start).min(end)..end].to_vec();
+        let from = at(mark.start).min(end);
+        let blocks = stream[from..end].to_vec();
+        let body = mark
+            .closed_at
+            .map_or(blocks.len(), |closed| at(closed).clamp(from, end) - from);
         view(
             turn,
             mark.message.as_deref(),
             blocks,
+            body,
             mark.ended.map(|ended| elapsed_ms(mark.began, ended)),
             mark.saved,
             &self.line_counts,
@@ -162,7 +172,7 @@ impl TurnView<'_> {
     /// that ran no step: its thoughts and text are what it says, not work.
     #[must_use]
     pub fn work(&self) -> &[&Block] {
-        let end = work_end(&self.blocks);
+        let end = self.work_end();
         &self.blocks[work_start(&self.blocks).min(end)..end]
     }
 
@@ -170,7 +180,12 @@ impl TurnView<'_> {
     /// whole turn after your message when it ran no step.
     #[must_use]
     pub fn after_work(&self) -> &[&Block] {
-        &self.blocks[work_end(&self.blocks).max(work_start(&self.blocks))..]
+        &self.blocks[self.work_end().max(work_start(&self.blocks))..]
+    }
+
+    /// Where the work ends in `blocks`: [`work_end`] over the turn's own.
+    fn work_end(&self) -> usize {
+        work_end(&self.blocks[..self.body.min(self.blocks.len())])
     }
 }
 
@@ -217,12 +232,17 @@ fn view<'a>(
     turn: usize,
     message: Option<&'a str>,
     blocks: Vec<&'a Block>,
+    body: usize,
     took: Option<u64>,
     saved: bool,
     counts: &super::transcript::LineCounts,
 ) -> TurnView<'a> {
     let mut steps = 0;
     let (mut added, mut removed) = (0, 0);
+    // The facts are the work's: a `!cmd` kept with the turn after it ended
+    // is not a step it ran.
+    let work_end = work_end(&blocks[..body.min(blocks.len())]);
+    let work_blocks = &blocks[work_start(&blocks).min(work_end)..work_end];
     // How many calls of the turn had each id so far: an id given again is
     // another call ([`super::trace::CallRef`]).
     let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
@@ -267,7 +287,7 @@ fn view<'a>(
             }
         }
     };
-    for block in blocks.iter().copied() {
+    for block in work_blocks.iter().copied() {
         match block {
             Block::Steps { steps } => steps.iter().for_each(&mut count),
             other => count(other),
@@ -287,6 +307,7 @@ fn view<'a>(
         message,
         blocks,
         done: took.is_some(),
+        body,
         steps,
         added,
         removed,
