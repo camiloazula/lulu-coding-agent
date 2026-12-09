@@ -112,17 +112,21 @@ impl Workspace {
         .detach();
     }
 
-    /// The folders the session works in: its workspace and the other folders
-    /// of its project (`agent::project`); the workspace alone for a window
-    /// with no agent behind it.
+    /// The folders the session works in, the ones its agent started with: a
+    /// project saved since (the dialog, `config.yaml`) applies to the next
+    /// session, and the agent could not read a file of a folder it does not
+    /// have. The workspace alone for a window with no agent behind it, and
+    /// for one whose folders were not handed over.
     fn project_folders(&self) -> Vec<PathBuf> {
-        self.link.as_ref().map_or_else(
-            || vec![self.workspace.clone()],
-            |link| {
-                agent::project::Project::find(&link.saver.global(), &self.workspace)
-                    .sources(&self.workspace)
-            },
-        )
+        if self.link.is_none() || self.run_folders.is_empty() {
+            return vec![self.workspace.clone()];
+        }
+        self.run_folders.clone()
+    }
+
+    /// The folders the session's agent started with, the workspace first.
+    pub fn set_run_folders(&mut self, folders: Vec<PathBuf>) {
+        self.run_folders = folders;
     }
 
     /// `↑` (negative) or `↓` while the list is up.

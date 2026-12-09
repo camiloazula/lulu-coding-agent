@@ -1381,6 +1381,7 @@ impl Shell {
             op_tx,
             events,
             workspace,
+            folders,
             facts,
             notices,
             ..
@@ -1405,6 +1406,7 @@ impl Shell {
             // What the folder's project config may not set, said once, as at
             // the TUI's start.
             ws.notices = notices;
+            ws.set_run_folders(folders);
             ws
         });
         self.adopt(ws.clone(), path.clone(), window, cx);

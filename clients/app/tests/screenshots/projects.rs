@@ -648,6 +648,12 @@ pub(crate) fn the_at_picker_lists_every_folder_of_the_project(mut cx: HeadlessAp
     let live = live(&mut cx, &lulu, &store, &file);
     let handle = live.handle;
     let front = cx.update(|cx| live.shell.read(cx).front().cloned().unwrap());
+    // The folders the agent started with (the fleet hands them over).
+    cx.update(|cx| {
+        front.update(cx, |ws, _| {
+            ws.set_run_folders(vec![lulu.clone(), guards.clone()]);
+        });
+    });
     let rows = |cx: &mut HeadlessAppContext| cx.update(|cx| front.read(cx).file_rows());
 
     // Typed, as a person does: the caret follows the text.

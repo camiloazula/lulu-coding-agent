@@ -53,6 +53,38 @@ impl Request {
     }
 }
 
+/// The path a user typed as a folder: without the quotes a pasted path comes
+/// in, spaces around it or a trailing `/`; an absolute one with its `.` and
+/// `..` resolved and, where it exists, as the file system names it (so the
+/// record holds the folder, not the spelling, and `remove` finds it by either).
+/// A relative path stays relative: it is refused, not placed.
+fn tidy(typed: &str) -> PathBuf {
+    let mut text = typed.trim();
+    for quote in ['"', '\''] {
+        if let Some(inner) = text
+            .strip_prefix(quote)
+            .and_then(|rest| rest.strip_suffix(quote))
+        {
+            text = inner.trim();
+        }
+    }
+    let path = Path::new(text);
+    if !path.is_absolute() {
+        return PathBuf::from(text.trim_end_matches('/'));
+    }
+    let mut lexical = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                lexical.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => lexical.push(other.as_os_str()),
+        }
+    }
+    lexical.canonicalize().unwrap_or(lexical)
+}
+
 /// What a request came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -91,7 +123,7 @@ pub fn run(
             ));
         }
         Request::Add(path) => {
-            folders.push(PathBuf::from(path));
+            folders.push(tidy(&path));
             // `guides` unset: `set` keeps the entry's own scope.
             ProjectConfig {
                 name: project.name,
@@ -100,7 +132,7 @@ pub fn run(
             }
         }
         Request::Remove(path) => {
-            let folder = PathBuf::from(path);
+            let folder = tidy(&path);
             if !folder.is_absolute() {
                 return refused(ProjectError::RelativeFolder(folder));
             }

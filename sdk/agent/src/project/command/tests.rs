@@ -13,7 +13,8 @@ impl Folders {
     fn at(&self, name: &str) -> PathBuf {
         let folder = self.0.path().join(name);
         std::fs::create_dir_all(&folder).unwrap();
-        folder
+        // As the file system names it: a typed path is placed that way.
+        folder.canonicalize().unwrap()
     }
 }
 
@@ -382,4 +383,36 @@ fn add_and_remove_keep_the_guide_scope_of_the_record() {
     );
     assert_eq!(cfg.projects[0].folders, [app]);
     assert_eq!(cfg.projects[0].guides, Some(GuideScope::All));
+}
+
+/// A path as a person types or pastes it: quoted, with a trailing `/`, or with
+/// `..` in it, is the folder, and the record holds the folder.
+#[test]
+fn a_typed_path_is_tidied_to_the_folder_it_names() {
+    let dirs = Folders::new();
+    let (app, lib) = (dirs.at("app"), dirs.at("lib"));
+    let _ = dirs.at("lib/src");
+    for typed in [
+        format!("\"{}\"", lib.display()),
+        format!("'{}'", lib.display()),
+        format!("{}/", lib.display()),
+        format!("{}/src/..", lib.display()),
+        format!("{}/../lib/.", app.display()),
+    ] {
+        let mut cfg = config(Vec::new());
+        let outcome = run(&mut cfg, &app, &[], None, Request::Add(typed.clone()));
+        assert!(
+            matches!(outcome, Outcome::Saved { .. }),
+            "{typed}: {outcome:?}"
+        );
+        assert_eq!(cfg.projects, [entry("app", &[&app, &lib])], "{typed}");
+        // And it is removed by any of the spellings.
+        let gone = run(&mut cfg, &app, &[], None, Request::Remove(typed.clone()));
+        assert!(matches!(gone, Outcome::Saved { .. }), "{typed}: {gone:?}");
+        assert_eq!(cfg.projects, [entry("app", &[&app])], "{typed}");
+    }
+    // A relative path is still refused, not placed.
+    let mut cfg = config(Vec::new());
+    let outcome = run(&mut cfg, &app, &[], None, Request::Add("lib/".to_string()));
+    assert!(matches!(outcome, Outcome::Refused(_)), "{outcome:?}");
 }

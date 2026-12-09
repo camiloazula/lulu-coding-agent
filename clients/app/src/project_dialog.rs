@@ -37,9 +37,12 @@ pub struct Draft {
 impl Draft {
     /// The project of `folder` as `config` has it: its record to edit, or,
     /// for a folder no project has, a new one with the folder as its primary
-    /// and the folder's name.
+    /// and the folder's name. A worktree is its primary's session: the dialog
+    /// is the primary's, never the worktree folder's own.
     #[must_use]
     pub fn of(config: &Config, folder: &Path) -> Self {
+        let owner = agent::project::owning_primary(folder);
+        let folder = owner.as_path();
         let project = Project::find(config, folder);
         let folders = if project.defined {
             project.folders
@@ -187,6 +190,21 @@ mod tests {
             (draft.title(), draft.confirm()),
             ("Create project", "Create")
         );
+    }
+
+    #[test]
+    fn a_worktree_of_the_primary_is_the_primarys_dialog_even_with_no_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let primary = dir.path().join("coco");
+        let tree = primary.join(".lulu/worktrees/3fa2c1d0");
+        std::fs::create_dir_all(&tree).unwrap();
+        let draft = Draft::of(&Config::default(), &tree);
+        assert_eq!(draft.folders, [primary.clone()]);
+        assert_eq!(
+            draft.name, "coco",
+            "named after the primary, not the worktree"
+        );
+        assert!(!draft.editing);
     }
 
     #[test]

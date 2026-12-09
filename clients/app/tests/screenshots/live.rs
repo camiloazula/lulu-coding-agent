@@ -219,6 +219,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
         fleet,
         memory,
         workspace: folder,
+        folders: _,
         facts,
         saver,
         integrations: _,

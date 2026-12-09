@@ -81,6 +81,9 @@ pub struct Started {
     pub events: mpsc::Receiver<AgentEvent>,
     /// The folder the agent works in.
     pub workspace: PathBuf,
+    /// Every folder it works in, the workspace first: the project's folders as
+    /// they were when it started, whatever the file says since.
+    pub folders: Vec<PathBuf>,
     /// The tray's facts at the configured defaults.
     pub facts: Facts,
     /// The skills and tools the palette and Help list.
@@ -341,11 +344,8 @@ impl Fleet {
                 )
             })?
             .map_err(|error| anyhow::anyhow!("cannot build the agent: {error}"))?;
-        let folder = bundle
-            .workspace_dirs()
-            .first()
-            .cloned()
-            .unwrap_or(workspace);
+        let folders = bundle.workspace_dirs().to_vec();
+        let folder = folders.first().cloned().unwrap_or(workspace);
         let facts = Facts::new((*bundle.config).clone(), bundle.model.clone());
         let catalog = Catalog::of(&bundle);
         let (op_tx, events, task) = Agent::new(bundle).start();
@@ -369,6 +369,7 @@ impl Fleet {
             op_tx,
             events,
             workspace: folder,
+            folders,
             facts,
             catalog,
             notices,

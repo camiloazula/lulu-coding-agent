@@ -78,7 +78,10 @@ fn add_saves_a_record_to_the_users_config_only_and_says_to_restart() {
     assert_eq!(projects.len(), 1);
     assert_eq!(
         projects[0].folders,
-        [app_dir.path().to_path_buf(), lib.path().to_path_buf()]
+        [
+            app_dir.path().to_path_buf(),
+            lib.path().canonicalize().unwrap()
+        ]
     );
     // The in-memory configs hold it too, and the repository's file is not made.
     assert_eq!(app.settings.global_config.projects, projects);
@@ -90,7 +93,10 @@ fn add_saves_a_record_to_the_users_config_only_and_says_to_restart() {
     project(&mut app, "");
     let (_, shown) = last(&app);
     assert!(
-        shown.contains(&format!("Source folders: {}", lib.path().display())),
+        shown.contains(&format!(
+            "Source folders: {}",
+            lib.path().canonicalize().unwrap().display()
+        )),
         "{shown}"
     );
     assert!(shown.contains("In effect in this session:"), "{shown}");
@@ -137,7 +143,7 @@ fn a_save_keeps_what_another_process_wrote_to_the_projects_meanwhile() {
         .iter()
         .find(|p| p.folders[0] == app_dir.path())
         .expect("this folder's record");
-    assert_eq!(mine.folders[1], lib.path());
+    assert_eq!(mine.folders[1], lib.path().canonicalize().unwrap());
 }
 
 #[test]
@@ -205,7 +211,10 @@ fn remove_keeps_the_project_and_its_other_folders() {
     assert_eq!(projects.len(), 1, "the project stays");
     assert_eq!(
         projects[0].folders,
-        [dirs[0].path().to_path_buf(), dirs[2].path().to_path_buf()]
+        [
+            dirs[0].path().to_path_buf(),
+            dirs[2].path().canonicalize().unwrap()
+        ]
     );
 }
 

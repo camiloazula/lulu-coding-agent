@@ -33,6 +33,8 @@ pub struct Booted {
     pub memory: Arc<dyn SessionMemory>,
     /// The folder the agent works in.
     pub workspace: PathBuf,
+    /// Every folder it works in, the workspace first ([`Started::folders`]).
+    pub folders: Vec<PathBuf>,
     /// The tray's facts at the configured defaults.
     pub facts: Facts,
     /// What saves a choice as the default (`⌘S` in a popover).
@@ -160,6 +162,7 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
         op_tx,
         events,
         workspace,
+        folders,
         facts,
         catalog,
         notices: _,
@@ -170,6 +173,7 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
         memory: fleet.sessions(),
         fleet,
         workspace,
+        folders,
         facts,
         saver,
         integrations,
