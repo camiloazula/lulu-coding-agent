@@ -105,23 +105,57 @@ pub(crate) fn near(workspace: &[PathBuf], asked: &Path) -> Option<Near> {
             return Some(Near::Said(said));
         }
     }
-    let names = std::iter::once(asked)
+    // Each name with the place it was found for: the asked path's own folder,
+    // or the same folder of another folder of the project.
+    let found = std::iter::once(asked)
         .chain(others.iter().map(PathBuf::as_path))
-        .flat_map(|place| close_names(workspace, place).unwrap_or_default())
+        .enumerate()
+        .flat_map(|(n, place)| {
+            close_names(workspace, place)
+                .unwrap_or_default()
+                .into_iter()
+                .map(move |name| (n == 0, place.parent().map(Path::to_path_buf), name))
+        })
         .take(MAX_NAMES)
-        .map(|(place, directory)| {
-            let name = spelling.of(&place);
-            if directory {
+        .collect::<Vec<_>>();
+    let names = found
+        .iter()
+        .map(|(_, _, (place, directory))| {
+            let name = spelling.of(place);
+            if *directory {
                 format!("{name}/")
             } else {
                 name
             }
         })
         .collect::<Vec<_>>();
+    // Where they are: that folder, when all are in it; else the folder they
+    // are in, named, so a path that is another folder's is not taken for the
+    // asked one's.
+    let whence = match found.iter().all(|(own, ..)| *own) {
+        true => "that folder".to_string(),
+        false => {
+            let mut folders: Vec<String> = Vec::new();
+            for (_, parent, _) in &found {
+                let Some(parent) = parent else { continue };
+                let text = spelling.of(parent);
+                if !folders.contains(&text) {
+                    folders.push(text);
+                }
+            }
+            match folders.len() {
+                0 => "that folder".to_string(),
+                _ => format!(
+                    "the same folder of the project's other folders ({})",
+                    folders.join(", ")
+                ),
+            }
+        }
+    };
     let close = (!names.is_empty())
         .then(|| {
             fit(&names, |names| {
-                format!("No file at that path. Similar names in that folder: {names}.")
+                format!("No file at that path. Similar names in {whence}: {names}.")
             })
         })
         .flatten();
@@ -668,6 +702,12 @@ mod tests {
         };
         let near_name = source.path().join("docs/overview_guide.md");
         assert!(said.contains(&near_name.display().to_string()), "{said}");
+        // It says which folder the name is in, not "that folder".
+        assert!(!said.contains("in that folder"), "{said}");
+        assert!(
+            said.contains(&source.path().join("docs").display().to_string()),
+            "{said}"
+        );
 
         // A project of one folder is as it was: the folder's own listing.
         let alone = vec![primary.path().to_path_buf()];
@@ -677,5 +717,12 @@ mod tests {
         };
         assert!(!said.contains("another folder"), "{said}");
         assert!(said.contains("main.rs"), "{said}");
+
+        // A near miss in the asked path's own folder keeps its words.
+        let asked = primary.path().join("src/mainn.rs");
+        let Some(Near::Said(said)) = near(&project, &asked) else {
+            panic!("a hint");
+        };
+        assert!(said.contains("Similar names in that folder"), "{said}");
     }
 }
