@@ -538,9 +538,17 @@ pub fn write_unchanged(result: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// What the live row says while the request has delivered no output for a
+/// while (`AgentEvent::StreamQuiet`): the model may be writing a call the
+/// engine sends whole when it is done, or be stuck. Said once, the same in
+/// every frontend; the time quiet goes beside it.
+pub const QUIET_CALL: &str = "writing a tool call, no output yet";
+
 /// The size a settled step reports, the first half of its meta: `112
 /// lines`, `4 matches` (`4+ matches` when the search was cut short), a
-/// failed run's `exit 101`, a `write` of what the file held `unchanged`.
+/// failed run's `exit 101` (the failing stage's code when an earlier stage
+/// of its pipeline failed, `search failed (exit 2)` when only a search did),
+/// a `write` of what the file held `unchanged`.
 /// `None` when the result says no size.
 #[must_use]
 pub fn size(step: Step, failed: bool, result: &str) -> Option<String> {
@@ -557,13 +565,39 @@ pub fn size(step: Step, failed: bool, result: &str) -> Option<String> {
             let noun = if n == 1 && !more { "match" } else { "matches" };
             format!("{n}{} {noun}", if more { "+" } else { "" })
         }),
-        (Kind::Run, true) => data
-            .get("exit")
-            .and_then(Value::as_i64)
-            .map(|code| format!("exit {code}")),
+        (Kind::Run, true) => {
+            let exit = data.get("exit").and_then(Value::as_i64);
+            let stage = data
+                .get("pipe_status")
+                .and_then(Value::as_array)
+                .and_then(|stages| failing_stage(stages.iter().filter_map(Value::as_i64)));
+            match (exit, stage) {
+                // The line ended well and a search in it did not: the row
+                // failed on that stage, and `exit 0` would say the opposite.
+                (Some(0), Some(code)) => Some(format!("search failed (exit {code})")),
+                (_, Some(code)) | (Some(code), None) => Some(format!("exit {code}")),
+                (None, None) => None,
+            }
+        }
         _ => None,
     }
 }
+
+/// The stage of a pipeline a failed row is about, from its stages' exit codes
+/// in order: the first that exited 2 or more (a program's own failure; a
+/// search's 1 only says it matched nothing), else the first non-zero one.
+/// A broken pipe (141, `grep … | head`) is neither.
+fn failing_stage(stages: impl Iterator<Item = i64> + Clone) -> Option<i64> {
+    let real = |code: &i64| *code != 0 && *code != BROKEN_PIPE;
+    stages
+        .clone()
+        .find(|code| *code >= 2 && real(code))
+        .or_else(|| stages.into_iter().find(real))
+}
+
+/// The exit code of a stage that wrote into a pipe nobody reads any more
+/// (`SIGPIPE`, 128 + 13).
+const BROKEN_PIPE: i64 = 141;
 
 fn plural(n: u64, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })

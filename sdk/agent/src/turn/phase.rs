@@ -3,7 +3,7 @@
 //! counts: each phase is the last event that proves it, and what no event
 //! proves reads `Working`.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::AgentEvent;
 
@@ -34,6 +34,12 @@ pub enum Phase {
     /// `label` is the word it gave for it (a plugin's `status_message`), and
     /// `resume` the phase the turn goes back to when the hook ends.
     Hook { label: String, resume: Box<Phase> },
+    /// The open request has delivered no output for a while
+    /// (`AgentEvent::StreamQuiet`, #889): `since` is when it last did, and
+    /// `resume` the phase the turn goes back to when output comes again.
+    /// Never entered from [`Phase::Reading`]: before the first output the
+    /// engine is reading the request, which is not a silence to report.
+    Quiet { since: Instant, resume: Box<Phase> },
     /// Anything no event names.
     #[default]
     Working,
@@ -46,7 +52,7 @@ impl Phase {
             Self::Reading => "Reading",
             Self::Thinking => "Thinking",
             Self::Writing => "Writing",
-            Self::Calling { .. } => "Calling",
+            Self::Calling { .. } | Self::Quiet { .. } => "Calling",
             Self::Running => "Running",
             Self::Compacting => "Compacting",
             Self::Hook { label, .. } => label,
@@ -95,6 +101,21 @@ impl Phase {
     }
 
     fn after_event(self, event: &AgentEvent, tools_running: bool) -> Self {
+        if let AgentEvent::StreamQuiet { quiet_ms } = event {
+            return match (quiet_ms, self) {
+                // Output is coming again: back to what the turn was doing.
+                (None, Self::Quiet { resume, .. }) => *resume,
+                (None, other) => other,
+                // Before the first output of a request the engine reads it,
+                // which `Reading` says (#889, D2).
+                (Some(_), Self::Reading) => Self::Reading,
+                (Some(ms), Self::Quiet { resume, .. }) => Self::quiet(*ms, *resume),
+                (Some(ms), other) => Self::quiet(*ms, other),
+            };
+        }
+        if let Self::Quiet { since, resume } = self {
+            return Self::after_quiet(since, resume, event, tools_running);
+        }
         match event {
             AgentEvent::HookRunning { .. } => self,
             // Whitespace alone shows nothing: it keeps an answer `Writing`,
@@ -138,8 +159,7 @@ impl Phase {
             // the call's start did.
             | AgentEvent::ToolProgress { .. }
             | AgentEvent::UsageUpdate { .. }
-            // The stream is quiet: shown as a phase once the live line
-            // follows it (#889); until then the phase stands.
+            // The stream's silence is dealt with before this match.
             | AgentEvent::StreamQuiet { .. }
             // A request's boundaries say nothing the events around them do
             // not: the read before a reply, the call it ends on.
@@ -159,6 +179,61 @@ impl Phase {
             | AgentEvent::SessionSettingKept { .. }
             | AgentEvent::SessionReset { .. }
             | AgentEvent::WorkingSetChanged { .. } => self,
+        }
+    }
+
+    /// The phase after `event`, while the stream is quiet. What says nothing
+    /// of the turn (a gauge, a hook's end, a trace event) leaves the line
+    /// quiet; what moves the phase underneath, output, and the boundary of a
+    /// request or a reply, ends the stretch.
+    fn after_quiet(
+        since: Instant,
+        resume: Box<Phase>,
+        event: &AgentEvent,
+        tools_running: bool,
+    ) -> Self {
+        let ends = matches!(
+            event,
+            // Output is not quiet, though the run says so first.
+            AgentEvent::TextDelta { .. }
+                | AgentEvent::ThinkingDelta { .. }
+                | AgentEvent::RequestStart { .. }
+                | AgentEvent::RequestEnd { .. }
+                | AgentEvent::ContextUsage { .. }
+                | AgentEvent::PromptCut { .. }
+                | AgentEvent::RepeatCut { .. }
+                | AgentEvent::TurnIncomplete { .. }
+                | AgentEvent::Done { .. }
+                | AgentEvent::TurnIdle
+                | AgentEvent::Error { .. }
+        );
+        let moved = resume.clone().after_event(event, tools_running);
+        if ends || moved != *resume {
+            moved
+        } else {
+            Self::Quiet { since, resume }
+        }
+    }
+
+    /// The turn is quiet: `quiet_ms` of silence already, on top of `resume`.
+    fn quiet(quiet_ms: u64, resume: Phase) -> Self {
+        let now = Instant::now();
+        Self::Quiet {
+            since: now
+                .checked_sub(Duration::from_millis(quiet_ms))
+                .unwrap_or(now),
+            resume: Box::new(resume),
+        }
+    }
+
+    /// When the stream last delivered output, while it has been quiet past
+    /// the notice (`AgentEvent::StreamQuiet`): the live area's quiet row
+    /// (§9.6). Seen through a hook's word, which only renames the line.
+    pub fn quiet_since(&self) -> Option<Instant> {
+        match self {
+            Self::Quiet { since, .. } => Some(*since),
+            Self::Hook { resume, .. } => resume.quiet_since(),
+            _ => None,
         }
     }
 

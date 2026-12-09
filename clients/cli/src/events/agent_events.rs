@@ -1231,6 +1231,67 @@ mod tests {
         );
     }
 
+    fn quiet(quiet_ms: Option<u64>) -> AgentEvent {
+        AgentEvent::StreamQuiet { quiet_ms }
+    }
+
+    /// A stream that goes quiet after it began to answer shows a row of its
+    /// own under what was written: `Call`, what may be going on, and how long
+    /// it has been quiet. Output coming again takes it away; it is never
+    /// printed; and the read before the first output shows none (#889).
+    #[tokio::test]
+    async fn a_quiet_stream_shows_its_row_until_output_comes_again() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, quiet(Some(30_000))).await;
+        assert!(
+            live(&app).is_empty(),
+            "the engine reads the request: {:?}",
+            live(&app)
+        );
+        assert_eq!(app.turn.phase.label(), "Reading");
+
+        handle_agent_event(&mut app, text_delta("I will run it")).await;
+        handle_agent_event(&mut app, quiet(Some(14_000))).await;
+        let rows = live(&app);
+        let row = rows.last().expect("the quiet row");
+        assert!(row.starts_with("  ⊙ Call"), "{rows:?}");
+        assert!(row.contains(agent::present::QUIET_CALL), "{rows:?}");
+        assert!(row.ends_with("14s"), "{rows:?}");
+        assert_eq!(app.turn.phase.label(), "Calling");
+        assert!(
+            flush(&mut app).iter().all(|row| !row.contains("Call ")),
+            "a quiet row is never printed"
+        );
+
+        handle_agent_event(&mut app, quiet(None)).await;
+        handle_agent_event(&mut app, text_delta(" now")).await;
+        assert!(
+            live(&app).iter().all(|row| !row.contains("no output yet")),
+            "{:?}",
+            live(&app)
+        );
+        assert_eq!(app.turn.phase.label(), "Writing");
+    }
+
+    /// On a narrow screen the words are cut with `…` first; short of room for
+    /// even a stub of them the time goes, as a step's meta does.
+    #[test]
+    fn the_quiet_row_is_cut_to_a_narrow_screen() {
+        let row = |width| {
+            row_texts(&crate::turn::render::pending_quiet_lines(14_000, width))
+                .pop()
+                .unwrap_or_default()
+        };
+        assert!(row(80).contains(agent::present::QUIET_CALL), "{}", row(80));
+        assert!(row(80).ends_with("14s"));
+        let narrow = row(40);
+        assert!(narrow.contains('…') && narrow.ends_with("14s"), "{narrow}");
+        let tiny = row(24);
+        assert!(tiny.contains('…') && !tiny.contains("14s"), "{tiny}");
+        assert!(tiny.chars().count() <= 24, "{tiny}");
+    }
+
     /// The question about a rewritten call can come before the rewrite does:
     /// the card's title and the step it waits on name the call by the
     /// arguments that would run, which the question carries itself.

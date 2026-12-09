@@ -63,6 +63,11 @@ is never stale.
 `HookRunning`, a plugin's hook that has run past 300 ms, is not sent: it is
 the terminal's and the window's live-line word, and an editor has none.
 
+`StreamQuiet`, the reply that began and has delivered nothing for 10 s, is not
+sent either: the terminal's and the window's quiet row (`present::QUIET_CALL`)
+says it, and an editor shows its own working state. Nothing is held back for
+it, and a turn that goes on to end is the same as it was.
+
 `RequestStart` and `RequestEnd`, where each request to the model begins and
 ends with its own tokens, are not sent, nor what `RequestStart` says the
 request was sent (its system prompt, tools and blocks): they feed the trace

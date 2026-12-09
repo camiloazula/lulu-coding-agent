@@ -235,3 +235,108 @@ fn a_stop_or_the_end_of_the_turn_takes_a_hooks_word_away() {
         assert_eq!(after, Phase::Working, "{ending:?}");
     }
 }
+
+fn quiet(ms: Option<u64>) -> AgentEvent {
+    AgentEvent::StreamQuiet { quiet_ms: ms }
+}
+
+/// A stream that went quiet after it began to answer: the line says
+/// `Calling`, counted from when the output stopped, and output coming again
+/// puts back what the turn was doing.
+#[test]
+fn a_quiet_stream_is_a_phase_that_output_ends() {
+    for before in [
+        Phase::Thinking,
+        Phase::Writing,
+        Phase::Working,
+        Phase::Calling {
+            verb: Some("Run".into()),
+            since: std::time::Instant::now(),
+        },
+    ] {
+        let phase = before.clone().after(&quiet(Some(14_000)), false);
+        assert_eq!(phase.label(), "Calling", "{before:?}");
+        let since = phase.quiet_since().expect("quiet");
+        assert!(since.elapsed().as_millis() >= 14_000, "{before:?}");
+        assert!(phase.pending_call().is_none(), "no pending row while quiet");
+        assert_eq!(phase.after(&quiet(None), false), before);
+    }
+}
+
+/// Before the request's first output the engine is reading it: that is no
+/// silence to report, whatever the run says (#889, D2).
+#[test]
+fn a_quiet_notice_never_moves_the_read() {
+    let phase = Phase::Reading.after(&quiet(Some(30_000)), false);
+    assert_eq!(phase, Phase::Reading);
+    assert!(phase.quiet_since().is_none());
+}
+
+/// A gauge and the events that say nothing of the turn leave the line quiet;
+/// the next output, a call, or the end of the reply takes it out of it.
+#[test]
+fn a_gauge_keeps_the_line_quiet_and_the_next_event_ends_it() {
+    let usage = AgentEvent::UsageUpdate {
+        input_tokens: 1,
+        output_tokens: 2,
+    };
+    let quiet_writing = Phase::Writing.after(&quiet(Some(10_000)), false);
+    let kept = quiet_writing.clone().after(&usage, false);
+    assert_eq!(kept, quiet_writing);
+
+    // Text is output, though the run sends `None` before it: either way the
+    // line is not quiet any more.
+    assert_eq!(quiet_writing.clone().after(&text(), false), Phase::Writing);
+    assert_eq!(
+        quiet_writing
+            .clone()
+            .after(&calling(Some("Run")), false)
+            .label(),
+        "Calling"
+    );
+    assert!(quiet_writing
+        .clone()
+        .after(&calling(Some("Run")), false)
+        .quiet_since()
+        .is_none());
+    assert_eq!(quiet_writing.clone().after(&start(), false), Phase::Running);
+
+    // A reply that ends while quiet (a cut stream) is not quiet any more.
+    let request_end = AgentEvent::RequestEnd {
+        n: 1,
+        ending: crate::RequestEnding::Stopped,
+        usage: model::Usage::default(),
+        cache_reported: false,
+        usage_reported: false,
+        first_token_ms: None,
+        stop: None,
+        broke: None,
+    };
+    assert_eq!(
+        Phase::Working
+            .after(&quiet(Some(10_000)), false)
+            .after(&request_end, false),
+        Phase::Working
+    );
+    assert_eq!(quiet_writing.after(&request_end, false), Phase::Writing);
+
+    // The notice again, after a fresh stretch, only moves when it began.
+    let again = Phase::Writing
+        .after(&quiet(Some(10_000)), false)
+        .after(&quiet(Some(20_000)), false);
+    assert!(again.quiet_since().expect("quiet").elapsed().as_millis() >= 20_000);
+    assert_eq!(again.after(&quiet(None), false), Phase::Writing);
+}
+
+/// A hook's word wraps the quiet phase as it wraps any: the hook's end puts
+/// the quiet line back, and the quiet row still shows.
+#[test]
+fn a_hooks_word_keeps_the_quiet_stretch_under_it() {
+    let quiet_call = Phase::Writing.after(&quiet(Some(10_000)), false);
+    let word = quiet_call.after(&hook(Some("Checking the call")), false);
+    assert_eq!(word.label(), "Checking the call");
+    assert!(word.quiet_since().is_some());
+    let back = word.after(&hook(None), false);
+    assert!(back.quiet_since().is_some());
+    assert_eq!(back.label(), "Calling");
+}
