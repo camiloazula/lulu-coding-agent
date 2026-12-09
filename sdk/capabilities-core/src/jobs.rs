@@ -164,6 +164,11 @@ struct Shared {
     released: AtomicBool,
     release: Notify,
     sink: Mutex<Option<Box<dyn Sink>>>,
+    /// The run's own last word to its sink was said ([`Self::close_sink`]): no
+    /// sink is shown anything after it. Written and read with `sink` locked,
+    /// so a sink [`Run::attach`] installs is either finished by the close or
+    /// told of it, and never left holding on to a run that has ended.
+    closed: AtomicBool,
     group: Option<i32>,
 }
 
@@ -194,6 +199,16 @@ impl Shared {
             .unwrap_or_else(PoisonError::into_inner)
             .take()
         {
+            sink.finish();
+        }
+    }
+
+    /// The run has no more to show: finish the sink, and let no other be
+    /// attached to wait for what will not come.
+    fn close_sink(&self) {
+        let mut slot = self.sink.lock().unwrap_or_else(PoisonError::into_inner);
+        self.closed.store(true, Ordering::Relaxed);
+        if let Some(mut sink) = slot.take() {
             sink.finish();
         }
     }
@@ -260,6 +275,7 @@ impl Run {
             released: AtomicBool::new(false),
             release: Notify::new(),
             sink: Mutex::new(sink),
+            closed: AtomicBool::new(false),
             group,
         });
         let stdout = child.stdout.take();
@@ -362,7 +378,11 @@ impl Run {
         if let Some(mut old) = slot.take() {
             old.finish();
         }
-        if self.is_done() {
+        // The run's end is looked at under the sink's lock, as the run's
+        // last finish of its sink is made: a run that is `Done` but has not
+        // closed its sink yet is still closed by it, and one that has closed
+        // it is over for this sink too. `drive` closes before it says `Done`.
+        if self.0.shared.closed.load(Ordering::Relaxed) {
             sink.finish();
         } else {
             *slot = Some(sink);
@@ -467,7 +487,7 @@ async fn drive(
                 // on being read (and kept, within the capture's bounds) until
                 // it closes: a process that writes to a pipe nobody reads dies
                 // of it.
-                shared.finish_sink();
+                shared.close_sink();
                 return;
             }
             drained = drained || readers.is_finished();
@@ -496,7 +516,7 @@ async fn drive(
     if !drained {
         readers.abort();
     }
-    shared.finish_sink();
+    shared.close_sink();
     let killed = shared.killed.load(Ordering::Relaxed);
     let _ = shared.phase.send(Phase::Done { code, killed });
 }
@@ -737,8 +757,10 @@ impl JobBoard {
 
     /// Where the model's view of the running job's output ends, without
     /// moving it ([`Self::take_unseen_output`] does): what a call that shows
-    /// the output as it comes starts from, so it shows only what its own
-    /// result will also give.
+    /// the output as it comes starts from, so a line the model has already
+    /// been given is not shown again. What is shown is for the person only: a
+    /// result clamps a large output to a head and a tail, and the lines it
+    /// cuts were shown as they came.
     #[must_use]
     pub fn unseen_cursor(&self) -> Cursor {
         self.lock()
@@ -1311,6 +1333,23 @@ mod tests {
         assert_eq!(heard.out(), "all\n");
         assert_eq!(heard.err(), "bad\n");
         assert!(heard.done.load(Ordering::Relaxed));
+    }
+
+    /// `drive` closes the sink and then says `Done`: a sink attached in
+    /// between is finished at once, not kept for a run that has no more to
+    /// say. (The close is made by hand here, the run still going, to be there
+    /// between the two.)
+    #[tokio::test]
+    async fn a_sink_attached_after_the_run_closed_its_sink_is_finished_at_once() {
+        let run = start("echo before; sleep 30");
+        until("the line is kept", || run.output().stdout == b"before\n").await;
+        run.0.shared.close_sink();
+        assert!(!run.is_done(), "the end has not been told yet");
+        let heard = Heard::default();
+        run.attach(Box::new(heard.clone()), Cursor::default());
+        assert_eq!(heard.out(), "before\n", "it gets what was written");
+        assert!(heard.done.load(Ordering::Relaxed), "and is not kept");
+        assert!(run.0.shared.sink.lock().unwrap().is_none());
     }
 
     #[tokio::test]
