@@ -62,16 +62,34 @@ pub(crate) fn sse_data_capped(
     max_line_bytes: usize,
     provider: &'static str,
 ) -> impl futures::Stream<Item = Result<String, ModelError>> {
+    sse_data_with_idle(response, max_line_bytes, STREAM_IDLE_TIMEOUT, provider)
+}
+
+/// [`sse_data_capped`] with an explicit idle timeout. A quiet stretch longer
+/// than `idle` ends the stream with [`StreamErrorKind::Timeout`].
+pub(crate) fn sse_data_with_idle(
+    response: reqwest::Response,
+    max_line_bytes: usize,
+    idle: std::time::Duration,
+    provider: &'static str,
+) -> impl futures::Stream<Item = Result<String, ModelError>> {
     async_stream::try_stream! {
         let mut capture = RawCapture::start(provider, response.url().as_str());
         let mut skipped = Skipped::new(provider);
         let mut byte_stream = response.bytes_stream();
         let mut buffer: Vec<u8> = Vec::new();
         loop {
-            let next = tokio::time::timeout(STREAM_IDLE_TIMEOUT, byte_stream.next()).await;
+            let next = tokio::time::timeout(idle, byte_stream.next()).await;
             let chunk = match next {
                 Ok(Some(chunk)) => chunk.map_err(|error| {
-                    ModelError::stream(StreamErrorKind::Transport, error.to_string(), true)
+                    // The client's own read timeout races the one above; both
+                    // are the same silence.
+                    let kind = if error.is_timeout() {
+                        StreamErrorKind::Timeout
+                    } else {
+                        StreamErrorKind::Transport
+                    };
+                    ModelError::stream(kind, error.to_string(), true)
                 })?,
                 Ok(None) => break,
                 Err(_) => Err(ModelError::stream(

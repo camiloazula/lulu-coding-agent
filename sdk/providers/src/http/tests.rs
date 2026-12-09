@@ -433,6 +433,66 @@ async fn an_unterminated_sse_line_over_the_cap_fails_the_stream() {
     assert_eq!(payloads, ["a", "b"]);
 }
 
+/// The transport's idle timeout is a safety net above the longest budget the
+/// stream watchdog can allow by default, so a server that sends no bytes while
+/// it reads a large prompt is cut by the watchdog (which says why) and not by
+/// the transport after two minutes. #889.
+#[test]
+fn the_transport_idle_timeout_outlasts_every_default_watchdog_budget() {
+    use std::time::Duration;
+    let longest_budget = Duration::from_secs(model::DEFAULT_HARD_LIMIT_SECS);
+    assert!(
+        crate::http::STREAM_IDLE_TIMEOUT > Duration::from_mins(2),
+        "the old two-minute cut pre-empted a first-output allowance"
+    );
+    assert!(
+        crate::http::STREAM_IDLE_TIMEOUT > longest_budget,
+        "{:?} must exceed the longest default silent wait {:?}",
+        crate::http::STREAM_IDLE_TIMEOUT,
+        longest_budget
+    );
+}
+
+/// What the idle timeout governs, on both layers (the client's read timeout
+/// and the SSE reader's): a byte-silent gap shorter than it is not a cut, a
+/// longer one is a `Timeout` (a silence cut to the agent). The timeout is
+/// injected so the test need not wait the production minutes.
+#[tokio::test]
+async fn a_byte_silent_gap_is_cut_only_past_the_idle_timeout() {
+    use futures::StreamExt as _;
+    use std::time::Duration;
+    let body = "data: late\n\n";
+
+    let idle = Duration::from_millis(600);
+    let url = crate::http::serve_sse_after_silence(Duration::from_millis(250), body).await;
+    let response = crate::http::build_client_with_idle(idle)
+        .get(&url)
+        .send()
+        .await
+        .expect("headers arrive");
+    let data = crate::http::sse_data_with_idle(response, 1024, idle, "test");
+    let payloads: Vec<String> = data.map(|item| item.expect("not cut")).collect().await;
+    assert_eq!(payloads, ["late"], "a gap under the idle timeout is no cut");
+
+    let idle = Duration::from_millis(150);
+    let url = crate::http::serve_sse_after_silence(Duration::from_secs(5), body).await;
+    let response = crate::http::build_client_with_idle(idle)
+        .get(&url)
+        .send()
+        .await
+        .expect("headers arrive");
+    let mut data = std::pin::pin!(crate::http::sse_data_with_idle(response, 1024, idle, "test"));
+    match data.next().await.expect("the silence ends the stream") {
+        Err(ModelError::Stream {
+            kind, retryable, ..
+        }) => {
+            assert_eq!(kind, StreamErrorKind::Timeout);
+            assert!(retryable);
+        }
+        other => panic!("expected a stream error, got {other:?}"),
+    }
+}
+
 /// A CONNECT failure is still retried: nothing was sent, and a local server may
 /// simply not be up yet. This is the case the timeout change must not break.
 #[tokio::test]

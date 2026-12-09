@@ -1075,8 +1075,8 @@ thinking cut-off, text and thinking together.
 
 ### The silent-stream watchdog (#889)
 
-A request has no wall-clock limit of its own. The transport times out a stream
-after two minutes with no bytes at all (`StreamErrorKind::Timeout`), but a
+A request has no wall-clock limit of its own. The transport has a safety-net
+idle timeout (see "The transport's idle timeout" below), but a
 server that sends a keepalive comment every ten seconds never trips it. On
 2026-12-08 (session 1ead766d, a model on oMLX 0.7.3 with MTP decoding) a
 model opened `<tool_call><function=bash><parameter=command>grep -rn
@@ -1132,6 +1132,18 @@ model is told, so the next request is not the one that was cut. Two cuts in a
 row end the turn incomplete (`cut_off`). The transport's own `Timeout` while
 the watchdog is on reads the same way (a silence cut, same recovery); with the
 watchdog off for the model the transport's error ends the turn as before.
+
+**The transport's idle timeout** (`STREAM_IDLE_TIMEOUT` in
+`providers/src/http/client.rs`, applied as the client's read timeout and in the
+SSE reader) is 30 minutes. It is a safety net for a connection that died
+without closing, and the watchdog owns silence: a server that sends no bytes
+while it reads a prompt must not be cut by the transport before the budget the
+watchdog allows (default up to 600 s) is spent. It was two minutes, which cut
+every first-output allowance over 120 s and capped a `silence_secs: 300`.
+A `silence_secs` or `hard_limit_secs` above 30 minutes, or `0` (off), is still
+bounded by it: the transport then ends the stream as `Timeout`, with the
+watchdog off the same as before. A test pins that the constant stays above the
+longest default budget.
 
 **Quiet stretches are shown.** Once output has begun, ten seconds without any
 (`QUIET_NOTICE_AFTER`) sends `RunEvent::StreamQuiet { quiet_ms: Some(ms) }`
