@@ -410,8 +410,9 @@ async fn an_engine_that_ignores_effort_is_sent_no_level() {
     assert_eq!(ignoring[0]["max_tokens"], reading[0]["max_tokens"]);
 }
 
-/// vLLM and llama.cpp honour the effort hint and take a thinking cap (#223,
-/// #221), so while the plan holds an allowance a request carries both: the
+/// vLLM, Splash and llama.cpp honour the effort hint and take a thinking cap
+/// (#223, #221; Splash from its source, which reasons at `output_config.effort`
+/// once the cap makes `thinking` `enabled`), so while the plan holds an allowance a request carries both: the
 /// session's level and the allowance as the engine's budget, on both APIs,
 /// except llama.cpp over Messages, which drops the level: the budget alone.
 /// oMLX, which ignores the level, still gets the cap alone
@@ -421,6 +422,7 @@ async fn the_level_reaches_an_engine_that_takes_it_beside_the_cap() {
     for (engine, budget) in [
         (Engine::LlamaCpp, "thinking_budget_tokens"),
         (Engine::Vllm, "thinking_token_budget"),
+        (Engine::Splash, "thinking_token_budget"),
     ] {
         let chat = retry_bodies(BackendProtocol::OpenAi, Some(engine), vec![ANSWER]).await;
         assert_eq!(chat.len(), 1, "{engine}: {chat:?}");

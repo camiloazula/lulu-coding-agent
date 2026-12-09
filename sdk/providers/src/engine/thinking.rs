@@ -124,15 +124,6 @@ const fn effort_on(
     ) {
         return model::Fact::Measured(false);
     }
-    // Splash serves a Messages request that carries `output_config.effort`
-    // but no `thinking` at effort `none` (`server/dialects/anthropic.py`
-    // 178-181 at 1.8.0), so a chosen level alone would turn thinking off.
-    if matches!(
-        (engine, protocol),
-        (Engine::Splash, BackendProtocol::Anthropic)
-    ) {
-        return model::Fact::Documented(false);
-    }
     effort
 }
 
@@ -200,8 +191,8 @@ fn write_for(
         // Documented, run on one model (#224).
         Engine::Sglang => effort_none(profile, protocol, reasoning, body),
         Engine::Vllm => vllm(profile, protocol, reasoning, body),
-        // Documented, never run (`docs/design/engines/splash.md`): the same
-        // fields vLLM takes.
+        // Documented, not run row by row (`docs/design/engines/splash.md`): the
+        // same fields vLLM takes.
         Engine::Splash => vllm(profile, protocol, reasoning, body),
         // The two clouds whose model lists publish the control per model: the
         // profile carries what the list said for this model (#323), and
@@ -542,13 +533,16 @@ fn omlx(
 /// field: which levels a model takes is its chat template's (this one lists
 /// `none`, `low`, `medium` and `xhigh`, and answers 400 to `high` and `max`).
 ///
-/// Splash 1.8.0 takes the same fields, from its source and never run
-/// (`docs/design/engines/splash.md`, "Request quirks"): Chat Completions
+/// Splash 1.8.0 takes the same fields, from its source and not run row by
+/// row (`docs/design/engines/splash.md`, "Request quirks"): Chat Completions
 /// `reasoning_effort: "none"` and `thinking_token_budget`, Messages
 /// `thinking: {type: disabled}` and `{type: enabled, budget_tokens}` (from
 /// 1,024 up, and a budget at or over `max_tokens` sets no cap, so nothing is
 /// written then either). It answers an unsupported effort level as the
-/// nearest one it has rather than 400.
+/// nearest one it has rather than 400, and reasons at `output_config.effort`
+/// only under `thinking: enabled` (an omitted `thinking` is off, unlike on
+/// vLLM), so over Messages the level rides beside the cap and a request with
+/// no cap does not reason.
 fn vllm(
     profile: &EngineProfile,
     protocol: BackendProtocol,
@@ -1045,7 +1039,7 @@ mod tests {
         assert_eq!(body, chat());
     }
 
-    /// Splash (documented from its source, never run): the same fields as
+    /// Splash (documented from its source): the same fields as
     /// vLLM on both APIs, `Off` and a cap, with Messages' budget from 1,024 up
     /// and below `max_tokens`. An effort level is left to the backend.
     #[test]
@@ -1361,22 +1355,19 @@ mod tests {
         );
     }
 
-    /// Splash serves a Messages effort without `thinking` at `none`, so no
-    /// effort is offered over Messages; Chat Completions keeps it.
+    /// Splash reads the level over both APIs: Chat Completions as
+    /// `reasoning_effort`, Messages as `output_config.effort`, which it reasons
+    /// at once `thinking` is `enabled` (the cap lulu writes beside it). Its
+    /// effort fact stays as the profile holds it on both.
     #[test]
-    fn splash_offers_no_effort_over_messages() {
-        assert_eq!(
-            profile_on(BackendProtocol::Anthropic, Engine::Splash)
-                .thinking
-                .effort,
-            model::Fact::Documented(false)
-        );
-        assert_eq!(
-            profile_on(BackendProtocol::OpenAi, Engine::Splash)
-                .thinking
-                .effort,
-            model::Fact::Documented(true)
-        );
+    fn splash_keeps_its_effort_over_both_protocols() {
+        for protocol in [BackendProtocol::OpenAi, BackendProtocol::Anthropic] {
+            assert_eq!(
+                profile_on(protocol, Engine::Splash).thinking.effort,
+                model::Fact::Documented(true),
+                "{protocol:?}"
+            );
+        }
     }
 
     /// oMLX reports the cached prefix over Chat Completions only (#366): its

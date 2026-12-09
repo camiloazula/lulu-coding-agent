@@ -697,10 +697,9 @@ no streaming output.
 
 ## Left by the Splash adapter
 
-Splash 1.8.0 was named from its source and docs alone ([engines/splash.md](design/engines/splash.md)); it runs on Apple silicon only, and nothing in its profile is measured. A live run on a Mac with Splash (`lulu engine check`, `--efforts`) settles each of these and replaces the `source` fixtures in `sdk/providers/tests/fixtures/engines/splash/` with `live` ones.
+Splash 1.8.0 was named from its source and docs ([engines/splash.md](design/engines/splash.md)); it runs on Apple silicon only. A live check on 2026-12-09 (an Apple M5 Pro) recorded its `Server: Splash` header and its real `/v1/models` item, counts on both protocols, the window read from the engine and an over-window refusal; nothing in its thinking rows is measured. A live run (`lulu engine check`, `--efforts`) settles each of these and replaces the remaining `source` fixtures in `sdk/providers/tests/fixtures/engines/splash/` with `live` ones.
 
-- **The `Server` header.** Inferred as `Splash` from `version_string`; never seen on the wire. Detection does not need it. *Done when:* a live response's header is recorded.
-- **Real `/v1/models` values.** The fixture's model, alias and numbers are made up. *Done when:* a live list for a model and an alias is recorded, and `max_model_len` is read against the `--max-context` it was started with.
+- **An alias's `/v1/models` item.** The live server listed one model and no alias, so the fixture's alias item is from source. *Done when:* a live list with an alias is recorded, and `max_model_len` is read against the `--max-context` it was started with.
 - **Counts against `usage`.** Neither count endpoint was compared with a reply's `usage.prompt_tokens`. *Done when:* both are, with and without tools and thinking, on one template.
 - **Both cost facts.** `cached_tokens` and whether the prompt count includes the cached prefix; the profile's `cost` is unknown. *Done when:* they are recorded from a repeated request on both protocols.
 - **The thinking rows.** `off`, `cap`, `effort` and `toggle` are documented from the API doc, on both protocols, and run on none. *Done when:* each is checked on two chat templates and promoted to measured.

@@ -248,16 +248,18 @@ pub(crate) fn anthropic_effort_levels(item: &Value) -> Option<Vec<&'static str>>
 }
 
 /// The levels one entry of Splash's list publishes (`reasoning.efforts`: the
-/// levels the model's template tells apart, empty for a model that does not
-/// think) as the `OpenAI` protocol takes them, by [`published_levels`]; `None`
-/// when the entry has no such list.
+/// levels the model's template tells apart; empty where a request's level
+/// decides nothing: a model that does not think, one that thinks whatever the
+/// level (Flint), or a server started with its own `--reasoning-effort`) as
+/// the `OpenAI` protocol takes them, by [`published_levels`]; `None` when the
+/// entry has no such list.
 pub(crate) fn splash_chat_effort_levels(item: &Value) -> Option<Vec<&'static str>> {
     let published = item.get("reasoning")?.get("efforts")?.as_array()?;
     published_levels(&strings(published))
 }
 
 /// The same list as Messages takes it: the levels of Anthropic's own scale it
-/// contains, weakest first; empty for a model that does not think; `None` when
+/// contains, weakest first; empty where the list is (see above); `None` when
 /// the entry has no list, or the list holds none of that scale's levels.
 pub(crate) fn splash_messages_effort_levels(item: &Value) -> Option<Vec<&'static str>> {
     let published = strings(item.get("reasoning")?.get("efforts")?.as_array()?);
@@ -701,7 +703,9 @@ mod tests {
     }
 
     /// Splash lists the levels a model's template distinguishes under
-    /// `reasoning.efforts`; an empty list is a model that does not think.
+    /// `reasoning.efforts`; an empty list is a model for which a level decides
+    /// nothing (it does not think, thinks whatever the level, or the server
+    /// fixes the level), so none is offered.
     #[test]
     fn splash_publishes_its_levels_per_model() {
         let item = |reasoning: Value| json!({"id": "m", "reasoning": reasoning});

@@ -270,37 +270,48 @@ async fn splash() {
             Engine::Splash,
             "{protocol:?}"
         );
-        for id in ["mlx-community/Qwen3.8-27B-4bit", "qwen"] {
+        for id in ["unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M", "qwen"] {
             let limits = read_engine_limits(protocol, endpoint, &key, id)
                 .await
                 .expect("Splash lists its window");
-            assert_eq!(limits.window, Some(engine_window(262_144)), "{id}");
+            assert_eq!(limits.window, Some(engine_window(1_048_576)), "{id}");
             // The same reading keeps the model's `reasoning.efforts`, under
             // the protocol the provider speaks.
             assert_eq!(
                 crate::engine::listed_effort_levels(protocol, endpoint, id),
-                Some(vec!["low", "medium", "xhigh"]),
+                Some(vec!["low", "high", "xhigh"]),
+                "{protocol:?} {id}"
+            );
+            // Splash reads the level over both APIs (beside the thinking cap
+            // over Messages), so the list is what the model is offered.
+            assert_eq!(
+                crate::engine::effort_levels_of(protocol, endpoint, id, Some(Engine::Splash), &[]),
+                crate::engine::EffortLevels::Levels(vec!["low", "high", "xhigh"]),
                 "{protocol:?} {id}"
             );
         }
     }
     // Chat Completions counts at its own path, Messages at `/v1/messages/count_tokens`,
     // each with the reply's fields left out.
-    for (protocol, endpoint, path) in [
+    // The two counts differ by one on the live check ("hello there": 24 over
+    // Chat Completions, 25 over Messages).
+    for (protocol, endpoint, path, counted) in [
         (
             BackendProtocol::OpenAi,
             base.as_str(),
             "/v1/chat/completions/count_tokens",
+            24,
         ),
         (
             BackendProtocol::Anthropic,
             root.as_str(),
             "/v1/messages/count_tokens",
+            25,
         ),
     ] {
         assert_eq!(
             count_request_tokens(protocol, endpoint, &key, &chat_request()).await,
-            Some(13),
+            Some(counted),
             "{protocol:?}"
         );
         let sent = body_sent_to(&requests, path);
@@ -327,10 +338,17 @@ async fn splash() {
             "{fixture}"
         );
     }
-    assert!(matches!(
-        http_error(503, "splash/error-busy.json"),
-        ModelError::Http { status: 503, .. }
-    ));
+    // A full queue is a plain, retried failure on both protocols (`server_error`
+    // over Chat Completions, `overloaded_error` over Messages).
+    for fixture in ["splash/error-busy.json", "splash/error-busy-anthropic.json"] {
+        assert!(
+            matches!(
+                http_error(503, fixture),
+                ModelError::Http { status: 503, .. }
+            ),
+            "{fixture}"
+        );
+    }
 }
 
 #[tokio::test]

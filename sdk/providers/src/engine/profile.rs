@@ -215,8 +215,9 @@ const fn sglang() -> EngineProfile {
 }
 
 /// Splash 1.8.0, every fact documented from its source
-/// (`docs/design/engines/splash.md`; `tests/fixtures/engines/splash/` are
-/// `source` fixtures): a prompt at or over the window is refused with HTTP 400
+/// (`docs/design/engines/splash.md`; a live check on 2026-12-09 recorded its
+/// model list, counts and window, and `tests/fixtures/engines/splash/` are
+/// `live` for those and `source` for the rest): a prompt at or over the window is refused with HTTP 400
 /// and only the prompt, generation stops at the window, nothing is cut, and
 /// both APIs have a count endpoint. Thinking: Chat Completions takes
 /// `reasoning_effort` (`none` turns it off) and `thinking_token_budget`;

@@ -172,7 +172,17 @@ mod tests {
             ("vllm/models.json", none.clone(), Some(Engine::Vllm)),
             ("sglang/models.json", none.clone(), Some(Engine::Sglang)),
             ("splash/models.json", none.clone(), Some(Engine::Splash)),
-            // Whatever `Server` header it sends, its list names it.
+            // The headers a live 1.8.0 sent (2026-12-09), and whatever other
+            // `Server` header it sends: its list names it.
+            (
+                "splash/models.json",
+                headers(&[
+                    ("server", "Splash"),
+                    ("connection", "close"),
+                    ("x-typesafe-request-id", "0"),
+                ]),
+                Some(Engine::Splash),
+            ),
             (
                 "splash/models.json",
                 headers(&[("server", "uvicorn")]),

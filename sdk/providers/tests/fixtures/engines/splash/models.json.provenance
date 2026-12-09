@@ -1,3 +1,3 @@
-provenance: source (numbers illustrative, shape from source: the model id, alias and context size are made up; every field and the limits values are the source's constants)
+provenance: live (lulu engine check), with an alias item added from source
 version: 1.8.0
-from: server/server.py@1.8.0 571-619 (`_models`, `_limits`, `_get_models`) + server/images.py@1.8.0 37,49 + server/protocol.py@1.8.0 50 + server/documents.py@1.8.0 18-21 + server/serve_options.py@1.8.0 36
+from: GET http://localhost:8000/v1/models (HTTP 200), model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M, Apple M5 Pro, on 2026-12-09; the served item's values (`max_model_len` and `context_length` 1048576, `vision`, `input_modalities`, `reasoning`) and its `models[]` entry were observed live, the `limits` object is the source's constants (server/server.py@1.8.0 571-619 `_models`, `_limits`; server/images.py@1.8.0 37,49; server/protocol.py@1.8.0 50; server/documents.py@1.8.0 18-21; server/serve_options.py@1.8.0 36), and the `qwen` alias item (with `root`) is not live: the live server listed no alias, so the id is made up and its values copy the served item's, as `_models` builds them

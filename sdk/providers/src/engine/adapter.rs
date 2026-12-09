@@ -832,10 +832,10 @@ mod tests {
             Some(engine(262_144))
         );
         // Splash: the served id and its alias, each its own item.
-        for id in ["mlx-community/Qwen3.8-27B-4bit", "qwen"] {
+        for id in ["unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M", "qwen"] {
             assert_eq!(
                 omlx_limits(&json("splash/models.json"), id),
-                Some(engine(262_144)),
+                Some(engine(1_048_576)),
                 "{id}"
             );
         }
@@ -975,11 +975,11 @@ mod tests {
         );
         assert_eq!(
             counted(&json("splash/count.json"), "input_tokens"),
-            Some(13)
+            Some(24)
         );
         assert_eq!(
             counted(&json("splash/count-anthropic.json"), "input_tokens"),
-            Some(13)
+            Some(25)
         );
         assert_eq!(
             count_endpoint(Engine::Splash, BackendProtocol::OpenAi).map(|end| end.path),
