@@ -65,6 +65,30 @@ fn the_footer_reads_time_then_tokens_in_and_out() {
     assert_eq!(footer(800, 0, 0), "800ms");
 }
 
+/// A turn's work says its steps, its lines and its time, each only when it
+/// has some, so a turn that edited nothing never reads `+0 −0`.
+#[test]
+fn a_turns_work_says_its_steps_its_lines_and_its_time() {
+    use super::WorkFacts;
+    assert_eq!(
+        WorkFacts::new(3, 0, 0, Some(8_100)).text(),
+        "3 steps · 8.1s"
+    );
+    assert_eq!(
+        WorkFacts::new(5, 4, 2, Some(24_800)).text(),
+        "5 steps · +4 −2 · 24.8s"
+    );
+    assert_eq!(WorkFacts::new(1, 0, 0, None).text(), "1 step");
+    assert_eq!(WorkFacts::new(0, 0, 0, Some(900)).text(), "900ms");
+    assert_eq!(WorkFacts::new(2, 0, 3, None).text(), "2 steps · +0 −3");
+    let facts = WorkFacts::new(5, 4, 2, Some(24_800));
+    assert_eq!(facts.steps.as_deref(), Some("5 steps"));
+    assert_eq!(facts.lines, Some((4, 2)));
+    assert_eq!(facts.time.as_deref(), Some("24.8s"));
+    assert!(WorkFacts::new(0, 0, 0, None).is_empty());
+    assert_eq!(WorkFacts::default().text(), "");
+}
+
 /// A trace says tokens as in → out, and a request's thought by its time.
 #[test]
 fn a_trace_says_tokens_in_to_out_and_a_thought_by_its_time() {

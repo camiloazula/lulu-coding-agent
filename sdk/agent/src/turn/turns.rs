@@ -152,6 +152,18 @@ impl Transcript {
 }
 
 impl TurnView<'_> {
+    /// What its work came to, in the words every frontend says it with
+    /// (`3 steps · +4 −2 · 8.1s`). A turn replayed from a saved session did
+    /// not keep its steps, lines or time and has none: it says nothing
+    /// rather than a count of nothing.
+    #[must_use]
+    pub fn work_facts(&self) -> present::WorkFacts {
+        if self.saved {
+            return present::WorkFacts::default();
+        }
+        present::WorkFacts::new(self.steps, self.added, self.removed, self.elapsed_ms)
+    }
+
     /// The turn's answer, as a copy takes it: what the model wrote after its
     /// work, each text block apart by a blank line, as `reply` keeps the
     /// last one. Narration before a step is not the answer, and a thought

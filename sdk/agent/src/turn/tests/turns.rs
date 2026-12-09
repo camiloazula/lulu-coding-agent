@@ -101,6 +101,17 @@ fn a_done_turn_summarises_its_answer_steps_and_changes() {
     assert_eq!(first.summary, "Renamed `one` to `2` in a.rs.");
     assert!(first.problem.is_none());
     assert!(first.elapsed_ms.is_some());
+    let facts = first.work_facts();
+    assert_eq!(facts.steps.as_deref(), Some("4 steps"));
+    assert_eq!(facts.lines, Some((2, 1)));
+    assert!(facts.time.is_some());
+
+    turn.replay_saved("and before?".to_string(), "Nothing.".to_string());
+    let saved = &turn.turns()[1];
+    assert!(
+        saved.work_facts().is_empty(),
+        "a saved turn kept no facts and says none"
+    );
 }
 
 /// A settled edit's lines are read once, not on every call: the answer is

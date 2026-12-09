@@ -229,6 +229,66 @@ pub fn footer(elapsed_ms: u64, input: u64, output: u64) -> String {
     facts.join(FACT_SEPARATOR)
 }
 
+/// What a turn's work came to (design spec §15, Folding), each fact apart so
+/// a frontend can colour them: `3 steps`, the lines its edits added and
+/// removed, and how long the turn took. A fact the turn has none of is
+/// left out, never said as a count of nothing: `3 steps · 8.1s` for a turn
+/// that edited nothing, the time alone for one that ran no step.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorkFacts {
+    /// `3 steps`, `1 step`.
+    pub steps: Option<String>,
+    /// The lines added and removed, as numbers: [`lines_changed`] words
+    /// them.
+    pub lines: Option<(usize, usize)>,
+    /// `8.1s`.
+    pub time: Option<String>,
+}
+
+impl WorkFacts {
+    /// The facts of a turn that ran `steps` steps whose edits added `added`
+    /// lines and removed `removed`, in `elapsed_ms` when its time is known.
+    #[must_use]
+    pub fn new(steps: usize, added: usize, removed: usize, elapsed_ms: Option<u64>) -> Self {
+        Self {
+            steps: (steps > 0).then(|| count_of(steps, "step", "steps")),
+            lines: (added > 0 || removed > 0).then_some((added, removed)),
+            time: elapsed_ms.map(duration),
+        }
+    }
+
+    /// Whether there is nothing to say.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.steps.is_none() && self.lines.is_none() && self.time.is_none()
+    }
+
+    /// The facts, in order, each worded.
+    #[must_use]
+    pub fn words(&self) -> Vec<String> {
+        let mut words = Vec::new();
+        words.extend(self.steps.clone());
+        words.extend(
+            self.lines
+                .map(|(added, removed)| lines_changed(added, removed)),
+        );
+        words.extend(self.time.clone());
+        words
+    }
+
+    /// The row a finished turn's work folds to: `3 steps · +4 −2 · 8.1s`.
+    #[must_use]
+    pub fn text(&self) -> String {
+        self.words().join(FACT_SEPARATOR)
+    }
+}
+
+/// The lines a turn's edits added and removed: `+4 −2` (a true minus).
+#[must_use]
+pub fn lines_changed(added: usize, removed: usize) -> String {
+    format!("+{added} −{removed}")
+}
+
 /// Tokens in and out as a trace says them (a turn's frame, a request's
 /// node): `41k → 1.1k`.
 #[must_use]
