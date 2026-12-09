@@ -1585,7 +1585,6 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // stopped turn's notice (§5).
     let count = cx.update(|cx| ws.read(cx).transcript.row_count());
     let problems = rows_of(&mut cx, handle, "problem", count);
-    let notices = rows_of(&mut cx, handle, "notice", count);
     super::theme::drawn_in_roles(
         &mut cx,
         handle,
@@ -1596,7 +1595,6 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
                 Ink::Top(22.),
                 Role::Err,
             ),
-            (("notice", notices[0]).into(), Ink::Whole, Role::Hint),
             (("shell-run", 0usize).into(), Ink::Left(24.), Role::Err),
         ],
     );
@@ -1633,12 +1631,18 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         !has(&mut cx, handle, ("way", base + 3)),
         "three buttons for the memory problem"
     );
-    let all = (0..400_usize)
-        .filter(|ix| has(&mut cx, handle, ("way", ix * 8)))
-        .count();
+    // The earlier turns keep their message and answer, so the earlier
+    // stop's problem is above the window: look over the whole list.
+    let row_count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let with_buttons = super::boards::found_anywhere(&mut cx, handle, &ws, row_count, |cx| {
+        (0..row_count)
+            .filter(|ix| has(cx, handle, ("way", ix * 8)))
+            .collect()
+    });
     assert_eq!(
-        all, 1,
-        "the earlier stop was answered by what came after it"
+        with_buttons.len(),
+        1,
+        "the earlier stop was answered by what came after it: {with_buttons:?}"
     );
     // The shell card: the run's row, its tail, Save (primary) and Skip.
     assert_eq!(
@@ -1661,6 +1665,24 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             capability_permission::Mode::Bypass
         );
     });
+    // The stopped turn's notice: the turns above the last keep their
+    // messages and answers, so it is above the window now. Scroll to it (the
+    // last notice; the start's three come first).
+    let notices = super::boards::rows_anywhere(&mut cx, handle, &ws, "notice", count);
+    assert_eq!(
+        notices.len(),
+        4,
+        "the start's three and the stop's: {notices:?}"
+    );
+    let stopped = *notices.last().unwrap();
+    let list = cx.update(|cx| ws.read(cx).transcript.list().clone());
+    cx.update(|cx| list.update(cx, |list, cx| list.scroll_to_item(stopped, cx)));
+    render(&mut cx, handle);
+    super::theme::drawn_in_roles(
+        &mut cx,
+        handle,
+        &[(("notice", stopped).into(), Ink::Whole, Role::Hint)],
+    );
 }
 
 fn way_base_of(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> Option<usize> {

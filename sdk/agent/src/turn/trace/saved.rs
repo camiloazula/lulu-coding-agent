@@ -220,6 +220,12 @@ struct TurnBody {
     /// The turns it refers to, itself first.
     runs: Vec<RunRef>,
     blocks: Vec<BlockRec>,
+    /// How many of `blocks` are the turn's own, when some follow its end
+    /// (your `!cmd`, printed once it was over): read back, those stay out of
+    /// its work even when it has no footer to say where it ended. Absent
+    /// when every block is its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    body: Option<usize>,
     log: TraceLog<u64>,
     counts: Vec<LineCount>,
     /// What the turn spent, written for a turn whose blocks have no footer
@@ -855,11 +861,8 @@ impl Transcript {
         let view = self.turn_view(turn)?;
         let base = mark.log.own_ids().into_iter().map(|id| id.0).min()?;
         let answered = view.done && view.problem.is_none();
-        let last_step = view
-            .blocks
-            .iter()
-            .rposition(|block| matches!(block, Block::ToolCall { .. } | Block::Steps { .. }))
-            .map_or(0, |at| at + 1);
+        // Where the answer begins: the one rule of the turn's work.
+        let last_step = view.blocks.len() - view.after_work().len();
         let answer_texts = view.blocks[last_step..]
             .iter()
             .filter(|block| matches!(block, Block::Text { .. }))
@@ -1021,6 +1024,7 @@ impl Transcript {
             message: mark.message.is_some(),
             runs: table.into_inner(),
             blocks,
+            body: Some(view.body).filter(|body| *body < view.blocks.len()),
             log,
             counts,
             stats,
@@ -1417,12 +1421,15 @@ impl Transcript {
             Block::UserBar { text, .. } => Some(text.clone()),
             _ => None,
         });
+        let after_end = body.body.map_or(0, |own| blocks.len().saturating_sub(own));
         self.pending_blocks.extend(blocks);
+        let closed_at = Some(self.stream_len().saturating_sub(after_end));
         self.marks.push(super::super::transcript::Mark {
             start,
             message: message.filter(|_| body.message),
             began,
             ended: Some(began + Duration::from_millis(body.elapsed_ms)),
+            closed_at,
             saved: false,
             wall: SystemTime::UNIX_EPOCH + Duration::from_millis(body.wall_ms),
             log,

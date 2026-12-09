@@ -83,6 +83,11 @@ pub(super) struct Mark {
     pub(super) message: Option<String>,
     pub(super) began: Instant,
     pub(super) ended: Option<Instant>,
+    /// The stream index of the first block that came after the turn ended
+    /// (what [`Transcript::finish`] found when it closed it): a block kept
+    /// with the turn from there on, your `!cmd` printed once it was over, is
+    /// not the turn's own. `None` while the turn runs.
+    pub(super) closed_at: Option<usize>,
     /// The turn was replayed from a saved session ([`Transcript::replay_saved`]).
     pub(super) saved: bool,
     /// When it began by the wall clock ([`Transcript::set_clock_origin`]).
@@ -342,10 +347,7 @@ impl Transcript {
         self.active_block = None;
         self.active_part = None;
         // A turn left unfinished ends where this one begins.
-        if let Some(mark) = self.marks.last_mut().filter(|mark| mark.ended.is_none()) {
-            mark.log.close(now);
-            mark.ended = Some(now);
-        }
+        self.close_turn(now);
         let mut log = TraceLog::new(&mut self.node_ids);
         // What happened before the first turn sits above its message.
         if self.marks.is_empty() {
@@ -364,6 +366,7 @@ impl Transcript {
             message: text,
             began: now,
             ended: None,
+            closed_at: None,
             saved: false,
             wall,
             log,
@@ -424,10 +427,7 @@ impl Transcript {
         self.settle_running_steps(Unfinished::Stopped);
         let now = self.now();
         self.active_part = None;
-        if let Some(mark) = self.marks.last_mut().filter(|mark| mark.ended.is_none()) {
-            mark.log.close(now);
-            mark.ended = Some(now);
-        }
+        self.close_turn(now);
         self.live.streaming = false;
         self.live.phase = Phase::default();
         self.live.started.clear();
@@ -435,6 +435,17 @@ impl Transcript {
         self.live.settled.clear();
         self.live.models_own.clear();
         self.live.began = None;
+    }
+
+    /// The last turn, if it still runs, ends at `now`, and so does what the
+    /// stream holds of it.
+    fn close_turn(&mut self, now: Instant) {
+        let at = self.stream_len();
+        if let Some(mark) = self.marks.last_mut().filter(|mark| mark.ended.is_none()) {
+            mark.log.close(now);
+            mark.ended = Some(now);
+            mark.closed_at = Some(at);
+        }
     }
 
     /// The agent task exited without a terminal event: the steps still running

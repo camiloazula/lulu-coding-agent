@@ -3,13 +3,14 @@
 //! event changed.
 //!
 //! `Transcript::turns` borrows the reducer for one call and costs the whole
-//! conversation each time it runs (a turn's summary counts every edit's
+//! conversation each time it runs (a turn's facts count every edit's
 //! lines). The list asks for a few rows at a time, many times a second, so
 //! it reads this snapshot instead and refreshes it once per batch of
 //! events. A finished turn never changes again and is not read twice.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::ops::Range;
 use std::sync::Arc;
 
 use agent::turn::trace::{steps_of, CallRef, StepRef};
@@ -35,6 +36,9 @@ pub(super) struct FrameTurn {
     /// The turn's blocks, the person's message first.
     pub blocks: Vec<Entry>,
     pub done: bool,
+    /// How many steps its work ran, and the lines the work's edits added and
+    /// removed (`agent::turn::TurnView`): a `!cmd` printed after the turn is
+    /// not one of them.
     pub steps: usize,
     pub added: usize,
     pub removed: usize,
@@ -43,8 +47,11 @@ pub(super) struct FrameTurn {
     pub problem: bool,
     /// Replayed from a saved session: your message and the answer only.
     pub saved: bool,
-    /// The answer's first sentence, or the problem's title.
-    pub summary: String,
+    /// The blocks of the turn's work, by place in `blocks`: from after your
+    /// message to where its answer begins (`agent::turn::work_end`: the last
+    /// step and the thoughts right after it). Empty for a turn that ran no
+    /// step.
+    pub work: Range<usize>,
     /// How many blocks the reducer held for the turn, and the stamp of the
     /// last one when the frame last read it: a done turn that still holds
     /// the same is not read again; one that was given another (a command's
@@ -87,7 +94,7 @@ impl FrameTurn {
             elapsed_ms: None,
             problem: false,
             saved: false,
-            summary: String::new(),
+            work: 0..0,
             raw_len: 0,
             last_stamp: 0,
         };
@@ -113,7 +120,6 @@ impl FrameTurn {
         self.elapsed_ms = view.elapsed_ms;
         self.problem = view.problem.is_some();
         self.saved = view.saved;
-        self.summary.clone_from(&view.summary);
         let old = std::mem::take(&mut self.blocks);
         let blocks = &view.blocks;
         let mut entries: Vec<Entry> = Vec::with_capacity(blocks.len());
@@ -131,8 +137,14 @@ impl FrameTurn {
         // once, by the places the reducer's rule gives (`steps::fold_spans`).
         let spans = steps::fold_spans(blocks);
         let mut at = 0;
+        // The place in `entries` where what the turn ran ends and what was
+        // kept with it after its end begins.
+        let mut body = None;
         let mut spans = spans.into_iter().peekable();
         while at < blocks.len() {
+            if body.is_none() && at >= view.body {
+                body = Some(entries.len());
+            }
             if let Some(span) = spans.next_if(|span| span.start == at) {
                 let mut hasher = DefaultHasher::new();
                 5u8.hash(&mut hasher);
@@ -170,6 +182,12 @@ impl FrameTurn {
         for (at, call) in named {
             entries[at].calls.push(call);
         }
+        // Where the work ends is the reducer's rule, read from the blocks as
+        // the frame holds them (a fold of reads is a step).
+        let held: Vec<&Block> = entries.iter().map(|entry| &*entry.block).collect();
+        let own = &held[..body.unwrap_or(held.len())];
+        let (start, end) = (agent::turn::work_start(&held), agent::turn::work_end(own));
+        self.work = start.min(end)..end;
         self.blocks = entries;
     }
 }
@@ -281,10 +299,133 @@ mod tests {
         let mut frame = Frame::default();
         frame.sync(&conversation.turns());
         assert!(frame.turns[0].done);
-        assert_eq!(frame.turns[0].summary, "Done.");
+        assert!(frame.turns[0].work.is_empty(), "no step, no work");
         conversation.apply(&AgentEvent::SessionCleared);
         frame.sync(&conversation.turns());
         assert!(frame.turns.is_empty());
+    }
+
+    #[test]
+    fn a_command_printed_after_a_turn_is_not_the_work_and_not_a_step() {
+        let mut conversation = Conversation::default();
+        conversation.begin("q".to_string());
+        for (id, name) in [("a", "read"), ("b", "bash"), ("c", "read")] {
+            conversation.apply(&AgentEvent::ToolStart {
+                name: name.to_string(),
+                label: agent::ToolLabel {
+                    verb: "Read".to_string(),
+                    target: agent::model::LabelTarget::Path("a.rs".to_string()),
+                },
+                args: serde_json::json!({}),
+                call_id: id.to_string(),
+            });
+            conversation.apply(&AgentEvent::ToolEnd {
+                call_id: id.to_string(),
+                result: "{\"code\":\"ok\",\"data\":{}}".to_string(),
+                held: None,
+            });
+        }
+        conversation.apply(&text("Done."));
+        // The footer is written only when something was counted: with none,
+        // the turn's end is all there is to tell its work from a `!cmd`.
+        conversation.apply(&AgentEvent::Done {
+            input_tokens: 0,
+            output_tokens: 0,
+        });
+        conversation.apply(&AgentEvent::TurnIdle);
+        conversation.push_blocks([Block::ToolCall {
+            call_id: "local-command-1".to_string(),
+            name: agent::turn::LOCAL_RUN.to_string(),
+            label: agent::shell::local_run_label("git status"),
+            args: serde_json::json!({ "value": "git status" }),
+            status: ToolStatus::Done,
+            result: Some(r#"{"code":"ok","summary":"clean"}"#.to_string()),
+            progress: agent::turn::Progress::default(),
+            elapsed_ms: Some(30),
+        }]);
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        let turn = &frame.turns[0];
+        assert_eq!(turn.blocks.len(), 6, "message, three steps, answer, `!cmd`");
+        assert_eq!(turn.work, 1..4, "the three steps alone");
+        assert_eq!(turn.steps, 3, "the `!cmd` is not a step the turn took");
+    }
+
+    /// A turn read back from its record folds and says what it did as the
+    /// turn did live: its steps, and its time (`app.md` §9.4, §13).
+    #[test]
+    fn a_recorded_turn_folds_to_the_facts_it_had_live() {
+        use agent::model::Message;
+        use std::time::{Duration, Instant};
+
+        let step = |id: &str, name: &str| AgentEvent::ToolStart {
+            name: name.to_string(),
+            label: agent::ToolLabel {
+                verb: "Run".to_string(),
+                target: agent::model::LabelTarget::Path("a.rs".to_string()),
+            },
+            args: serde_json::json!({}),
+            call_id: id.to_string(),
+        };
+        let mut scratch = agent::turn::Transcript::new();
+        let t0 = Instant::now();
+        scratch.set_clock_origin(
+            t0,
+            std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_764_431_089),
+        );
+        let mut at = t0;
+        let said = |text: &str| agent::turn::UserMessage {
+            text: text.to_string(),
+            verb_len: None,
+        };
+        scratch.begin_at(Some(said("first")), at);
+        scratch.apply_at(&text("One."), at);
+        scratch.apply_at(&AgentEvent::TurnIdle, at);
+        scratch.begin_at(Some(said("second")), at);
+        // Alternating tools: no three of them fold into one row.
+        for (n, name) in ["read", "bash", "read"].into_iter().enumerate() {
+            let id = format!("c{n}");
+            scratch.apply_at(&step(&id, name), at);
+            at += Duration::from_millis(2_700);
+            scratch.apply_at(
+                &AgentEvent::ToolEnd {
+                    call_id: id,
+                    result: r#"{"code":"ok","data":{"lines":3}}"#.to_string(),
+                    held: None,
+                },
+                at,
+            );
+        }
+        scratch.apply_at(&text("Two."), at);
+        scratch.apply_at(&AgentEvent::TurnIdle, at);
+        let mut live = Frame::default();
+        live.sync(&scratch.turns());
+        let said_live = crate::views::transcript::turn::work_meta(&live.turns[1]);
+        assert!(said_live.starts_with("3 steps"), "{said_live}");
+
+        let recorded = agent::turn::trace::Recorded::of(&scratch, &["r1", "r2"]);
+        let run = |message: Message, run: &str| message.stamped(Some(&Arc::from(run)), None);
+        let messages = [
+            run(Message::user("first"), "r1"),
+            run(Message::assistant_text("One."), "r1"),
+            run(Message::user("second"), "r2"),
+            run(Message::assistant_text("Two."), "r2"),
+        ];
+        let mut back = Conversation::default();
+        back.replay(crate::conversation::saved_turns(&messages), &recorded);
+        back.begin("third".to_string());
+        let mut frame = Frame::default();
+        frame.sync(&back.turns());
+        assert!(!frame.turns[1].saved, "read back from its record");
+        assert_eq!(
+            crate::views::transcript::turn::work_meta(&frame.turns[1]),
+            said_live,
+            "the facts it had live"
+        );
+        assert!(
+            crate::views::transcript::plan::foldable_work(&frame, 1).is_some(),
+            "three rows of work fold once another turn is the last"
+        );
     }
 
     #[test]

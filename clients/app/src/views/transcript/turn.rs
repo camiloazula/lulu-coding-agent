@@ -1,135 +1,164 @@
-//! A turn's first row (`app.md` §9.4): your message behind an `accent` bar,
-//! or, once the turn is done and is not the last, the one row it folds to.
+//! A turn's two rows of its own (`app.md` §9.4, §15): your message, a bubble
+//! at the column's right, and the one row a finished turn's work folds to.
 
 use agent::present;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, relative, AnyElement, App, HighlightStyle, InteractiveElement as _, IntoElement as _,
+    div, px, AnyElement, App, HighlightStyle, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText,
     TestSupportExt as _,
 };
 
 use super::frame::FrameTurn;
 use super::images;
-use super::plan;
 use super::Paint;
 use crate::icons::Glyph;
 use crate::pictures::Picture;
 use crate::theme::{Slot, Type as _, STRONG};
 
-/// What a folded row's words may take of its width.
-const WORDS_SHARE: f32 = 0.36;
+/// How much of the column a message's bubble may take.
+const BUBBLE_SHARE: f32 = 0.78;
 
-/// Where your words start in the message row of a turn that folds again
-/// (`user_bar`): the chevron's 14 px and its 2 px margin, the 10 px gap,
-/// the 3 px bar and the 10 px gap. The rest of an unfolded earlier turn
-/// starts there too, in its band.
-pub(super) const WORDS_INSET: f32 = 14. + 2. + 10. + 3. + 10.;
+/// Your message shows at most this many lines; a longer one shows one fewer,
+/// then `… N more lines` (the terminal's rule, `tui.md`).
+const MESSAGE_MAX_LINES: usize = 6;
 
-/// A finished turn as one row: `▸`, your words cut to a third of the width
-/// behind the bar, the summary in muted, `N steps · +A −D · time`.
-pub(super) fn folded(p: &Paint, ix: usize, at: usize, turn: &FrameTurn) -> AnyElement {
+/// The finished turn's work as one row: `▸`, then `N steps · +A −D · time` in
+/// `muted`, `▾` once opened. A click shows or hides the rows of the work in
+/// place, behind a 1 px `line` rule.
+pub(super) fn work_row(
+    p: &Paint,
+    ix: usize,
+    at: usize,
+    turn: &FrameTurn,
+    open: bool,
+) -> AnyElement {
     let t = p.t;
-    let meta = folded_meta(turn);
+    let meta = work_meta(turn);
+    let (steps, lines, time) = work_facts(turn);
+    // A separator stands between two facts, never before the first.
+    let mut first = steps.is_none();
+    let mut separator = move |row: gpui_kit::Div| {
+        if std::mem::take(&mut first) {
+            row
+        } else {
+            row.child(present::FACT_SEPARATOR)
+        }
+    };
+    // The row is as wide as its words; the list gives it the column.
     h_flex()
-        .id(("folded", ix))
-        .test_support()
-        .aria_label(first_line(plan::message_words(turn)))
-        .aria_value(meta.clone())
-        .aria_expanded(false)
-        .cursor_pointer()
-        .items_center()
-        .gap(px(12.))
-        .mx(px(-8.))
-        .px(px(8.))
-        .py(px(3.))
-        .rounded(px(4.))
-        .slot(Slot::Ui, &p.t)
-        .hover(move |row| row.bg(t.raised))
-        .on_click(p.act(move |state| state.toggle_turn(at)))
-        .child(div().w(px(14.)).flex_none().child(Glyph::Folded.icon(&t)))
         .child(
-            div()
-                .flex_none()
-                .max_w(relative(WORDS_SHARE))
-                .truncate()
-                .border_l(px(3.))
-                .border_color(t.accent)
-                .pl(px(8.))
-                .text_color(t.text)
-                .strong()
-                .child(first_line(plan::message_words(turn))),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
+            h_flex()
+                .id(("work", ix))
+                .test_support()
+                .aria_label(format!("Work of turn {}", at + 1))
+                .aria_value(meta)
+                .aria_expanded(open)
+                .cursor_pointer()
+                .items_center()
+                .gap(px(8.))
+                .mx(px(-8.))
+                .px(px(8.))
+                .py(px(3.))
+                .rounded(px(4.))
+                .slot(Slot::Ui, &p.t)
                 .text_color(t.muted)
-                .child(turn.summary.clone()),
-        )
-        .child(
-            div()
-                .flex_none()
-                .slot(Slot::Meta, &p.t)
-                .text_color(t.hint)
-                .child(meta),
+                .hover(move |row| row.bg(t.raised).text_color(t.text))
+                .on_click(p.act(move |state| state.toggle_turn(at)))
+                .child(
+                    div()
+                        .w(px(14.))
+                        .flex_none()
+                        .child(Glyph::fold(open).icon(&t)),
+                )
+                .child(
+                    h_flex()
+                        .child(steps.unwrap_or_default())
+                        .when_some(lines, |row, (added, removed)| {
+                            separator(row)
+                                .child(div().text_color(t.ok).child(format!("+{added}")))
+                                .child(" ")
+                                .child(div().text_color(t.err).child(format!("−{removed}")))
+                        })
+                        .when_some(time, |row, time| separator(row).child(time)),
+                ),
         )
         .into_any_element()
+}
+
+/// The facts of a turn's work, apart: `3 steps`, the lines its edits added
+/// and removed, and how long the turn took; a turn replayed from a saved
+/// session did not keep them and has none.
+fn work_facts(turn: &FrameTurn) -> (Option<String>, Option<(usize, usize)>, Option<String>) {
+    if turn.saved {
+        return (None, None, None);
+    }
+    (
+        (turn.steps > 0).then(|| {
+            format!(
+                "{} {}",
+                turn.steps,
+                if turn.steps == 1 { "step" } else { "steps" }
+            )
+        }),
+        (turn.added > 0 || turn.removed > 0).then_some((turn.added, turn.removed)),
+        turn.elapsed_ms.map(present::duration),
+    )
 }
 
 /// `3 steps · +4 −2 · 8.1s`: what the turn did, in the words of
 /// `agent::present`; a turn replayed from a saved session did not keep it, and
 /// says nothing rather than a count of nothing (the notice above the saved
 /// turns says why).
-pub(super) fn folded_meta(turn: &FrameTurn) -> String {
-    if turn.saved {
-        return String::new();
-    }
+pub(super) fn work_meta(turn: &FrameTurn) -> String {
+    let (steps, lines, time) = work_facts(turn);
     let mut facts = Vec::new();
-    if turn.steps > 0 {
-        facts.push(format!(
-            "{} {}",
-            turn.steps,
-            if turn.steps == 1 { "step" } else { "steps" }
-        ));
-    }
-    if turn.added > 0 || turn.removed > 0 {
-        facts.push(format!("+{} −{}", turn.added, turn.removed));
-    }
-    if let Some(ms) = turn.elapsed_ms {
-        facts.push(present::duration(ms));
-    }
+    facts.extend(steps);
+    facts.extend(lines.map(|(added, removed)| format!("+{added} −{removed}")));
+    facts.extend(time);
     facts.join(present::FACT_SEPARATOR)
 }
 
-fn first_line(words: &str) -> String {
-    words.lines().next().unwrap_or_default().to_string()
+/// `text` as a bubble shows it: all of it, or when it runs past
+/// [`MESSAGE_MAX_LINES`] lines and is not `whole`, its first lines and how
+/// many it leaves out. Lines are the message's own (one that wraps is one).
+pub(super) fn shown(text: &str, whole: bool) -> (&str, usize) {
+    let text = text.trim_end();
+    let lines = text.lines().count();
+    if whole || lines <= MESSAGE_MAX_LINES {
+        return (text, 0);
+    }
+    let keep = MESSAGE_MAX_LINES - 1;
+    let end = text
+        .match_indices('\n')
+        .nth(keep - 1)
+        .map_or(text.len(), |(at, _)| at);
+    (text[..end].trim_end_matches('\r'), lines - keep)
 }
 
-/// Your message behind the bar; the `@path`s in it in their colour, and a
-/// `/command` in `accent`. A turn that can fold carries the chevron that
-/// folds it again, before the bar where the folded row's `▸` is. The images it carried are thumbnails under
-/// the words (`images`).
+/// Your message: a bubble on `surface` at the column's right edge, as wide
+/// as its words and no wider than 78% of the column, round, with no bar; the
+/// `@path`s in it in their colour, and a `/command` in `accent`. Its copy
+/// control shows under the pointer, left of the bubble, at its foot. A long
+/// message shows its first lines and `… N more lines` (a click shows it
+/// whole); the images it carried are thumbnails under the words (`images`).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn user_bar(
+pub(super) fn user_bubble(
     p: &Paint,
     ix: usize,
     at: usize,
     text: &str,
     verb_len: Option<usize>,
-    refold: bool,
+    whole: bool,
     pictures: &[Picture],
     cx: &mut App,
 ) -> AnyElement {
     let t = p.t;
+    let (cut, more) = shown(text, whole);
     let mut marks: Vec<(std::ops::Range<usize>, HighlightStyle)> = Vec::new();
     if let Some(len) = verb_len {
-        let end = text
-            .char_indices()
-            .nth(len)
-            .map_or(text.len(), |(at, _)| at);
+        let end = cut.char_indices().nth(len).map_or(cut.len(), |(at, _)| at);
         marks.push((
             0..end,
             HighlightStyle {
@@ -139,7 +168,7 @@ pub(super) fn user_bar(
             },
         ));
     }
-    for range in at_paths(text) {
+    for range in at_paths(cut) {
         if marks.last().is_none_or(|(last, _)| last.end <= range.start) {
             marks.push((
                 range,
@@ -150,48 +179,66 @@ pub(super) fn user_bar(
             ));
         }
     }
-    let words: SharedString = text.to_string().into();
+    let words: SharedString = cut.to_string().into();
     let group: SharedString = format!("user-{ix}").into();
-    h_flex()
-        .id(("user", ix))
+    let long = text.trim_end().lines().count() > MESSAGE_MAX_LINES;
+    let bubble = v_flex()
+        .id(("bubble", ix))
         .test_support()
-        .group(group.clone())
-        .items_stretch()
-        .gap(px(10.))
+        .flex_shrink(1.)
+        .min_w_0()
+        .max_w(px(p.measure * BUBBLE_SHARE))
+        .px(px(14.))
+        .py(px(8.))
+        .rounded(px(12.))
+        .bg(t.surface)
         .slot(Slot::Body, &p.t)
-        .when(refold, |row| {
-            row.cursor_pointer()
-                .hover(move |row| row.bg(t.raised))
-                .on_click(p.act(move |state| state.toggle_turn(at)))
-        })
-        .when(refold, |row| {
-            // The chevron sits where the folded row's `▸` does, so that the bar
-            // lines up with the folded rows' bars.
-            row.child(
+        .text_color(t.text)
+        .child(StyledText::new(words).with_highlights(marks))
+        .when(long, |bubble| {
+            bubble.child(
                 div()
-                    .w(px(14.))
-                    .mr(px(2.))
-                    .flex_none()
-                    .pt(px(3.))
-                    .child(Glyph::Unfolded.icon(&t)),
+                    .id(("more-lines", ix))
+                    .test_support()
+                    .aria_label(if whole {
+                        "Show less"
+                    } else {
+                        "Show the whole message"
+                    })
+                    .cursor_pointer()
+                    .slot(Slot::Ui, &p.t)
+                    .text_color(t.hint)
+                    .hover(move |row| row.text_color(t.muted))
+                    .on_click(p.act(move |state| state.toggle_message(at)))
+                    .child(if whole {
+                        "Show less".to_string()
+                    } else {
+                        format!("… {more} more lines")
+                    }),
             )
         })
-        .child(div().w(px(3.)).flex_none().rounded(px(1.)).bg(t.accent))
+        .children((!pictures.is_empty()).then(|| images::row(p, ix, at, pictures, cx)));
+    // The bubble and its copy are one box at the column's right edge, so the
+    // pointer over either shows the copy; the room left of the bubble is
+    // always free.
+    h_flex()
+        .w_full()
+        .justify_end()
         .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .text_color(t.text)
-                .child(StyledText::new(words).with_highlights(marks))
-                .children((!pictures.is_empty()).then(|| images::row(p, ix, at, pictures, cx))),
+            h_flex()
+                .id(("user", ix))
+                .test_support()
+                .group(group.clone())
+                .items_end()
+                .gap(px(6.))
+                .child(div().flex_none().pb(px(6.)).child(p.copier().control(
+                    group,
+                    format!("copy-message-{at}").into(),
+                    "Copy your message",
+                    text.to_string(),
+                )))
+                .child(bubble),
         )
-        // Your words alone, at the message's end (§15).
-        .child(div().flex_none().self_end().child(p.copier().control(
-            group,
-            format!("copy-message-{at}").into(),
-            "Copy your message",
-            text.to_string(),
-        )))
         .into_any_element()
 }
 
@@ -235,21 +282,21 @@ mod tests {
             elapsed_ms: ms,
             problem: false,
             saved: false,
-            summary: "The card lives in tui/shell.rs.".to_string(),
+            work: 0..0,
             raw_len: 0,
             last_stamp: 0,
         }
     }
 
     #[test]
-    fn a_folded_turn_says_its_steps_its_lines_and_its_time() {
-        assert_eq!(folded_meta(&turn(3, 0, 0, Some(8_100))), "3 steps · 8.1s");
+    fn a_work_row_says_its_steps_its_lines_and_its_time() {
+        assert_eq!(work_meta(&turn(3, 0, 0, Some(8_100))), "3 steps · 8.1s");
         assert_eq!(
-            folded_meta(&turn(5, 4, 2, Some(24_800))),
+            work_meta(&turn(5, 4, 2, Some(24_800))),
             "5 steps · +4 −2 · 24.8s"
         );
-        assert_eq!(folded_meta(&turn(1, 0, 0, None)), "1 step");
-        assert_eq!(folded_meta(&turn(0, 0, 0, Some(900))), "900ms");
+        assert_eq!(work_meta(&turn(1, 0, 0, None)), "1 step");
+        assert_eq!(work_meta(&turn(0, 0, 0, Some(900))), "900ms");
     }
 
     #[test]
@@ -258,7 +305,7 @@ mod tests {
             saved: true,
             ..turn(0, 0, 0, Some(0))
         };
-        assert_eq!(folded_meta(&saved), "", "not `0ms`: it kept no time");
+        assert_eq!(work_meta(&saved), "", "not `0ms`: it kept no time");
     }
 
     #[test]
@@ -267,5 +314,22 @@ mod tests {
         let found: Vec<&str> = at_paths(text).iter().map(|r| &text[r.clone()]).collect();
         assert_eq!(found, ["@clients/cli/src/tui/shell.rs", "@a.rs"]);
         assert!(at_paths("no tags here").is_empty());
+    }
+
+    #[test]
+    fn a_short_message_is_shown_whole() {
+        assert_eq!(shown("one\ntwo", false), ("one\ntwo", 0));
+        let six = "1\n2\n3\n4\n5\n6";
+        assert_eq!(shown(six, false), (six, 0), "six lines is not over six");
+        assert_eq!(shown("trailing\n\n", false), ("trailing", 0));
+    }
+
+    #[test]
+    fn a_long_message_shows_five_lines_and_counts_the_rest() {
+        let text = "1\n2\n3\n4\n5\n6\n7\n8";
+        assert_eq!(shown(text, false), ("1\n2\n3\n4\n5", 3));
+        assert_eq!(shown(text, true), (text, 0), "a press shows it whole");
+        let crlf = "1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7";
+        assert_eq!(shown(crlf, false), ("1\r\n2\r\n3\r\n4\r\n5", 2));
     }
 }

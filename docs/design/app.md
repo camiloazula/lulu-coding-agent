@@ -9,7 +9,7 @@ departs from the first design, the section that describes it says how and why.
 | #451 | #468 | `clients/app` on gpui-kit, the bridge, the theme, one window, the `-p` gates | §4, §7 |
 | #452 | #467 | one turn reducer in the SDK for every frontend | [frontends.md](frontends.md) |
 | #453 | #466 | registration, provider, model and key operations and the slash decisions moved from `clients/cli` into `sdk/agent` | [architecture.md](architecture.md) |
-| #454 | #471 | the transcript: folded turns, steps, diffs, Markdown, the live line, the queue | §9.4 to §9.9, §15 |
+| #454 | #471 | the transcript: folded work, steps, diffs, Markdown, the live line, the queue | §9.4 to §9.9, §15 |
 | #455 | #472 | the composer, attachments, the tray and the four popovers | §9.1, §9.12 |
 | #456 | #473 | the context inspector, now the meter's card | §9.19 |
 | #457 | #475 | the question card, problem buttons, the shell and aside cards | §9.10, §9.11, §9.17, §9.18 |
@@ -54,7 +54,7 @@ something; the app changes each:
 | The terminal's constraint | The TUI's answer | The app's answer |
 |---|---|---|
 | One session per process | `/resume` | Several sessions at once, grouped by project, each with its live state; the app holds more than one project (§7, §13) |
-| Printed rows cannot change | A flat transcript | Turns fold to one row; steps group under their turn (§9.4) |
+| Printed rows cannot change | A flat transcript | The work of a finished turn folds to one row, your message and the answer staying in full; steps group under it (§9.4) |
 | No second column | `ctrl+o` on the alternate screen | A review pane beside the conversation: Steps, and Changes with per-file diffs, revert, open in editor, commit (§14) |
 | A sheet must replace the screen | The one sheet below the input | The tray's facts open popovers, centred in the window; Settings and Help are one sheet over the window (§9.12, §10) |
 | Cells cannot show an image | `[Image #N]` chips | Thumbnails in the composer and drag and drop (§9.1), and in the transcript, in a sent message's turn, a thumbnail under the words that opens in the pane (§9.4, §15) |
@@ -68,9 +68,10 @@ something; the app changes each:
    above it, and the sidebar names where they are. The one exception is the
    welcome (§9.16): an empty session has nothing to read, so its composer is
    in the middle of the column until the first message goes.
-2. **Detail on demand, beside the conversation.** A step is one row; a
-   turn is one row once it is done; the pane opens what you click without
-   covering what you read.
+2. **Detail on demand, beside the conversation.** A step is one row; the
+   work of a turn is one row once the turn is done and is not the last, with
+   your message and the answer still in full; the pane opens what you click
+   without covering what you read.
 3. **Choose without leaving.** A popover for a model, a mode, an effort, a
    profile, the context; a window for settings; never a screen that
    replaces the conversation.
@@ -259,7 +260,7 @@ cyan, a keyword and a string would be one colour in fenced code.
   palette's and the Files dialog's filter, the first and largest thing in
   them), `Body` 14/22 (an answer's prose, your message, the composer, a
   question's words and choices), `Ui` 13/20 (the chrome: sidebar rows, step
-  rows, folded turns, the tray, settings, the palette's rows, buttons,
+  rows, folded work, the tray, settings, the palette's rows, buttons,
   toasts) and `Meta` 12/16 (what qualifies a row: timings, counts, `+1 −1`,
   the branch, section heads, a code block's language, a chip's size). Those
   are the sizes at the default text size, 14; each slot moves with the text
@@ -360,7 +361,7 @@ window, that each icon is 14 px wide and high.
 | TUI glyph | Icon | Meaning |
 |---|---|---|
 | `❯` | none; the composer has a round `accent` send button with an up arrow, which is a square Stop while a turn or a `!cmd` runs, and `hint` under a question | the input |
-| `▌` | a 3 px `accent` bar | your message |
+| `▌` | none; a bubble on `surface` at the column's right (§15) | your message |
 | `◇` | sparkles, `hint` | reasoning |
 | `✓` | check in a circle, `ok` | done |
 | `⠋` | a ring arc turning, `accent` | a running session (its row in the sidebar has no ring: the light crosses its title, §7) |
@@ -685,7 +686,7 @@ front of you: the question card's choices with their letters, a popover's
 and the pane's footer rows.
 
 **The mouse** does what a key does: clicking a row opens it in the pane; a
-folded turn unfolds; a path opens the file in the pane (§14), whose head opens
+folded work opens in place; a path opens the file in the pane (§14), whose head opens
 it in the editor you chose (§7, Settings › Editor); a choice answers; a fact opens its popover; a queued
 message's icons edit or remove it. Hover is `raised` and shows a row's
 actions (open in editor, copy); every one of them has a key too.
@@ -704,10 +705,10 @@ by default.
 ```
 ┌ sidebar ──────┬ centre ─────────────────────────────────┬ review pane ─────┐
 │ ● ● ●  ▯ ‹ ›  │ title ▾ folder ⎇ branch  +14 −3  ⊕ ⚙ ? ▯ │                  │
-│ Search        │ ▸ map the shell card code   summary 3 steps│ Steps 5 Changes 2│
-│ Needs you  1  │ ▸ why does esc say leave out?   summary  │ ───────────────  │
-│ ⊘ waiting·coco│ ▌ your message                           │ M tui/shell.rs   │
-│ LULU… main  + │   ◇ Thought for 3s ▸                     │ M tui/tests.rs   │
+│ Search        │              ╭ map the shell card code ╮   │ Steps 5 Changes 2│
+│ Needs you  1  │ ▸ 3 steps · +4 −2 · 8.1s                 │ ───────────────  │
+│ ⊘ waiting·coco│ The card lives in tui/shell.rs. …        │ M tui/shell.rs   │
+│ LULU… main  + │                    ╭ your message ╮      │ M tui/tests.rs   │
 │ current     ⎇ │   ✓ Read 3 files ▸               31ms    │ ───────────────  │
 │   yesterday   │   ✓ Edit shell.rs  +1 −1         12ms    │ the diff         │
 │ COCO… bridge  │   ⊙ Run cargo test …        running 14s  │                  │
@@ -894,8 +895,8 @@ by default.
   for it; a release anywhere ends a drag of the rail, and the rail is at
   rest again whenever it comes back after the pane or the room had the
   column. A press on a dot goes to its
-  turn: the list scrolls to the turn's first row, folded or
-  open as it is. It stops following, and the turn gone to stays the
+  turn: the list scrolls to the turn's first row, its message; nothing is
+  opened. It stops following, and the turn gone to stays the
   current one until the view moves. A drag along the rail, and past it while
   the press is held, shows each turn as it comes under the pointer. A press on
   the rail never moves the window or takes
@@ -1437,14 +1438,25 @@ by default.
 - **Centre**: the transcript (§9.4), the live area, the composer with its
   attachments, its text and its tray, the composer at the bottom of the
   column in every state but the empty session, whose welcome (§9.16) has it
-  in the middle of the column under a setup row, in a block 760 px wide. The answer, the steps, the live area
-  and the composer's box start on the same line, the composer's side margin
-  (16 px, `COLUMN_MARGIN`) in from the column's left edge, at every window
-  width. The live area and the composer's box end on the same line too; the
-  transcript's rows end earlier, at the turn rail's gutter (66 px from the
-  column's right edge at the default text size, more with the text:
-  `rail::Metrics::gutter`), so no dot of the rail lands on their words. A
-  test measures all of them at 1100 and at 1800 px.
+  in the middle of the column under a setup row, in a block 760 px wide. The
+  transcript, the live area and the composer share one measure: 760 px at
+  most (`views::MEASURE`, the welcome's block, so the composer keeps its width
+  when the first message is sent), centred in the column. In a column
+  narrower than 760 px and its two margins nothing is capped: the composer's
+  side margin (16 px, `COLUMN_MARGIN`) in from the column's left edge, as
+  before. The same holds under the Trace view (§16): the plane takes the
+  whole column, but the composer under it is capped at 760 px and centred in
+  the column, as under the transcript, so the box does not change width when
+  the view is switched. The message's bubble, the work row, the answer, the steps, the
+  live area and the composer's box start on the same line
+  (`views::column_side`), at every window width. The live area and the
+  composer's box end on the same line too; the transcript's rows end at the
+  same place, or earlier, at the turn rail's gutter (66 px from the column's
+  right edge at the default text size, more with the text:
+  `rail::Metrics::gutter`) where the centred column leaves less room than
+  that, so no dot of the rail lands on their words. The rail itself stays at
+  the list's right edge, by the scrollbar, not at the column's. A test
+  measures all of them at 1100 and at 1800 px.
 - **The tray** (§9.1): inside the composer's box under the text and a
   `line` rule: on the left the facts of the TUI's status row (the mode's
   icon and word in its token; the **provider** and the **model**, each with
@@ -1521,9 +1533,14 @@ beside the session can do it in a wide window.
 ## 8. Formats and wording
 
 tui.md §8, unchanged: the same formatters, from `agent::present` and the
-SDK. A folded turn's summary is the answer's first sentence, or the
-problem's title when it ended in one; a session's title is what the TUI
-saves.
+SDK. A turn's work and its answer are told apart by the SDK too
+(`agent::turn::TurnView::work`: everything between your message and the
+answer, a thought after the last step included; the answer is what follows
+it), and the window draws no summary of a
+turn in the list. The answer's first sentence, or the problem's title when it
+ended in one (`TurnView::summary`), is the body of the notification a session
+out of sight posts when its turn finishes (§6); a session's title is what the
+TUI saves.
 
 ## 9. Components
 
@@ -1536,7 +1553,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.1 | Input | The composer: `surface`, 10 px radius, full width. Attachments as thumbnails on a row above the text (an image shows itself, a long paste its name and size, each with a remove; a press on an image's card opens it whole in a lightbox, an overlay of §9.12, closed by `esc`, the scrim or `⌘W`, with its name, format, size and weight on its title row); then the text, one to eight rows, typed text in its colours, with the `+` at its left and the send button at its right (§5); then the tray (§7). The `+` is a 30 px square icon button (`muted`, `raised` under the pointer and while its menu is open, tooltip `Add files and more` while its menu is closed) that opens the **Add menu** over the box (§9.12): Add files or photos (`⌘U`, beside it), Add folder, Slash commands, Skills `▸` and Plugins `▸`, each of the last two a submenu (below, "The Add menu"). Files and images drop onto it or paste into it. `enter` sends or queues; `⇧enter` a new line. Placeholder `Ask Lulu anything, or drop files here`; disabled under a question with `Answer the question above to continue` | `Editor` (gpui-component's input in editor mode, the only mode that colours ranges; see below) with the TUI's typed-text colouring; the tray's facts are own buttons |
 | 9.2 | Hint row | None (§6) | |
 | 9.3 | Status line | The tray (§7) | own row in the composer |
-| 9.4 | Your message, and the turn | A turn is the unit. Open: your message behind an `accent` bar, its steps grouped under it, the answer, the footer with `N files changed` linking to the Changes tab. A message that carried images shows a thumbnail each in a row under its words (§15); a click opens the image whole in the pane (§14). Done and not the last, it folds to one row: `▸`, your words cut to a third of the width behind the bar, the summary in muted, `N steps · +A −D · time` on the right (a turn replayed from its record has them as it had them live; a saved turn with no record has none of those and leaves the place empty, and the notice `Saved without a record of the steps: only what you said and what lulu answered.` is said once above each run of such turns, §13); click unfolds, and an earlier turn unfolded is drawn in a band, its rows under your words (§15). The last turn stays open; a turn with a problem stays open. A click that unfolds or folds a row leaves the rows in view where they are, the clicked one with them: a reader at the end is held there, not taken to the new end, and the way back shows | GPUI's `list` over a `ListState` the transcript owns (`views/transcript/scroller.rs`: gpui-kit's `MessageScroller` drawn here, since it cannot hold the reader's place), over own rows |
+| 9.4 | Your message, and the turn | A turn is the unit: your message, its work, its answer and its footer. **Your message** is a bubble at the column's right edge (§15): as wide as its words and no wider than 78% of the column, on `surface`, 12 px round, no bar; it never folds. A message over six lines shows its first five and `… N more lines` in `hint`, a click shows it whole (`Show less` cuts it again); a message that carried images shows a thumbnail each in a row under its words inside the bubble (§15), and a click opens the image whole in the pane (§14). **The work** is everything between your message and the answer: the thoughts, steps and narration, up to the first text with something in it after the turn's last step, so a thought after the last step is work too (`agent::turn::TurnView::work`); the answer is that text and what follows, in full Markdown (§9.8), then the footer, with `N files changed` linking to the Changes tab on the last turn. A finished turn that is not the last, whose work is three rows or more, shows its work as one row: `▸ N steps · +A −D · time` in `muted` (a turn replayed from its record has them as it had them live; a saved turn with no record has no steps, so no work row, and the notice `Saved without a record of the steps: only what you said and what lulu answered.` is said once above each run of such turns, §13); a click opens the work's own rows in place, the same rows the last turn shows, behind a 1 px `line` rule between your message and the answer, the row's `▸` turned `▾`, and another click shuts them. Less than three rows are left as they are, a turn with no step has no work row, and the last turn is open, running or done, until the next message begins. A turn that failed shows your message, its work folded once it is not the last, and the problem block where the answer would be (§9.10), which never folds. 28 px of space lies between turns. A click that opens or shuts a row leaves the rows in view where they are, the clicked one with them: a reader at the end is held there, not taken to the new end, and the way back shows | GPUI's `list` over a `ListState` the transcript owns (`views/transcript/scroller.rs`: gpui-kit's `MessageScroller` drawn here, since it cannot hold the reader's place), over own rows |
 | 9.5 | Reasoning | `◇ Thought for 3s ▸` in hint; live, `◇ Thinking…` and its last three rows; click opens it in the pane | own row |
 | 9.6 | Step | One row: glyph, verb medium, target muted (a path or a command in mono), meta hint. A path in the target is a link to the editor, except on a failed step (the file may not exist), where it is plain mono text; hover shows open-in-editor for a path that is a link and a copy of the target on any row (§15); a running `Run` says `output in the pane`, where its command shows and the lines it has printed so far, then its result once it ends (§14); click opens the step in the pane; three reads fold | own row |
 | 9.7 | Edit and diff | A `surface` block with a 1 px `line` border: number, sign, code in syntax colours; row and word tints; hunk headers; folded after 12 rows with the whole in the pane | `SyntaxHighlighter` (tree-sitter) over the diff's lines |
@@ -1549,7 +1566,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.13 | Palette | The overlay of §9.12 on its scrim, 640 px, centred in the window at its tallest (at the default text size: a 36 px filter row, the 430 px list, a 40 px keys row; `palette::tallest(size)`), and its top stays there as the list shrinks while you type, so the filter never moves (the first design put it 120 px from the top); filter, groups (Commands, Settings, Skills, Sessions across every project, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens it, on every group. Commands are picked into the text by the `/` list (below), not by the palette: `/` in the composer and the Add menu's Slash commands both show that list. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every project are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. `tab` puts the command at the start of the text, before what is written (in place of a word a leading slash starts), the caret after it. **The `/` list** (`views/slash_menu.rs`), the one way to pick a command into the text: a `/` typed at the start of the composer, or the Add menu's Slash commands (which writes the `/` at the start, before what is written with a space, the caret after it), and while the caret is in the word after that leading slash (`agent::commands::verb_at`: up to the first whitespace, so `/as why` lists `/aside` with the caret after `as`) a list shows over the composer's top edge, 6 px above it, as wide as the box up to 560 px and 320 px tall at most before it scrolls: the commands and skills the word matches, ranked as the palette ranks them (`palette::matching` in `Scope::Commands`), each row the name with the typed letters in `accent`, what it does in `muted` on one line, and on the right `Skill` or a command's key. It has no filter of its own: the composer's text is the filter and keeps the keyboard. `↑↓` move round the ends, `enter`, `⇥` or a press puts the focused one in place of the word as `/model ` with its space, what followed kept and the caret after the command, and runs nothing; `enter` again sends the line. It follows the caret, which may move without an edit, and goes when the caret leaves the word. `esc` hides it until the next edit, and `⌘W` closes it before the session; nothing matching hides it; a line put in by code (a recalled message) does not show it; a sheet opening closes it, the text kept. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` in `⌘K` goes into the composer. A session chosen opens in the window (`Shell::open_session`); a setting opens the Settings sheet where it shows it: the rows are `Section › Row` over §10's fourteen sections, named by `sections::Section`, the one list the window's navigation reads too. With an empty filter the Settings group lists one headline row for each section (with the value the tray holds, where it holds one); with text in it the group also finds every other row the sheet's index holds (§10: `views/settings/index.rs`, the one source the sheet's search reads too), by a query of three characters or more that starts a word of the row's own name, after the `Section › ` (or by the row's whole name, however short: a server called `gh`) (`Entry::tail`: never by letters apart, never by the section's name, so `e` or `pr` lists none of it and Sessions stay in view), and `enter` goes to that row as the sheet's own search does; only rows the sheet can land on now are listed (§10). The filter is the first and largest thing in it: a search icon in `hint`, the typed text at 15 px (`Slot::Filter`, the Files dialog's too) and a placeholder in `hint`, not the first design's `⌘K` label | `Command` (`filterable(false)`, `searchable(false)`, the TUI's rules) under a header of its own: an `Input` at `Slot::Filter`, because `Command` fixes the size of the field it draws itself; a bordered key cap of its own (`views/keycap.rs`) |
 | 9.14 | `@` list | The list of §9.13's `/` list (`views/composer_list.rs`), over the composer's top edge, 6 px above it (under its bottom edge where the composer is in the middle of the column and the room is below), as wide as the box up to 560 px and 320 px tall at most (less in a short window, 8 px from its edge) before it scrolls; it has no filter, title or footer of its own: the text keeps the keyboard and is the filter. It shows while the caret is in a mention, an `@` that starts a word (the start of the text or after whitespace: `me@home` is an address) up to the caret, whatever put the caret there (typing, a press, an arrow, a recalled message), while nothing else is over the composer and no question waits, and lists what follows the `@` (`agent::file_picker::Picker` driven inline, `follow` on every edit and every frame, the terminal's state and rules): the top level with nothing typed, folders first; a folder's contents after `dir/`; else the names that start with it, hold it or have its letters apart, best first, 20 at most. A mention just started reads the project again off the window's thread (`workspace_fs::walk_nofollow`, six folders deep, 5,000 entries, hidden files, build folders and the repository's own nested linked worktrees left out), so a file made a moment ago is found. Each row is a folder's or a file's icon in `hint`, then the path in mono at the body size, the folder it sits in `muted` and the part the mention matched in `accent` bold; the focused row in `raised`. `↑↓` move (stopping at the ends), `enter` or a press writes the focused row in place of the mention up to the caret as `@path` and a space, the text after the caret kept and the caret after the space, so the list goes; `⇥` writes it without the space, the caret against it; a folder is written `@dir/` either way and the list goes on inside it. A path's spaces, backslashes and a leading `~` are written escaped as a dropped file's are (`agent::file_picker::mention`), so the model reads the file and the composer colours it whole. `esc` hides the list until the text changes (the ladder's first rung, `agent::ladder`'s surface, above a running turn's stop), and `⌘W` closes it before the session. A popover, the palette, the meter's card, the lightbox or a question coming up takes it away; a sheet opening closes it, the text kept. Help lists its keys under File picker | `views::files` (the rows and the keys) and `views::composer_list` (the panel), over `agent::file_picker::Picker` (`follow`, `rows`, `move_focus`, `choose`, `close`), which the terminal drives the same way, its goldens unchanged |
 | 9.15 | Detail view | The review pane's Steps tab (§14) | own panel (§14 says why not `Dock`) |
-| 9.16 | Welcome | None. An empty session is drawn as the welcome: the centre column holds one block, 760 px wide at most and a little above the middle of the column, with, from the top, lulu's **mark** (§4; the outlined look, 56 px wide and 44 px high, centred, 16 px above the setup row, on the welcome's ground; the composer stays where it was without it, since the block's room under it grows by the mark's height and its gap, and the neurons' quiet middle reaches up over it too), a **setup row**, the composer with its tray (the same `composer::render`, so its editor, focus, text, history and attachments are the ones it has at the bottom; its text wraps at the block's width) and under it the **chip**. Every other state has the layout of §7 (the transcript over the composer at the bottom), and the first message goes from the welcome to it: the setup row and the chip go, and the composer comes down to the bottom at the column's width. The pane beside does not end it: the welcome keeps the column left of the pane, its block in the middle of that column and the neurons under that column only; the pane expanded takes the column, the welcome with it, and closed or put back beside, the welcome is there again. The setup row (`views/setup.rs`) is 13 px `muted` text, its controls 28 px tall and 4 px in from the box's edges: at the left the **project** button (the open folder icon in `accent`, the project's name medium in `text`, cut with an ellipsis before it pushes the branch or the box out of the row, a chevron in `hint`; a press opens the project menu of §9.12, listing every project open in the sidebar with its branch and, under a rule, `Open folder…` with `⌘O`, which does what `⌘O` does; choosing another project, a row addressed by its folder and not by its place in the list, replaces the empty session with a session of that project (`Shell::begin_session` with a carry: it reuses an empty session already there that is not in a worktree and has nothing written in its composer, else starts an agent), which takes what the composer holds, its text and its images and long pastes under the chips they had, and closes the empty one left behind, so the sidebar keeps no stray `New session`), then the session's **branch** (the git branch icon and its name in mono, read only: its worktree's, else the project's) and, at the right end, the **Worktree** box (16 px, a `hint` outline, filled `accent` with a tick when ticked, with its label in one 28 px hit area). The box always shows the truth: it is ticked while the session is in a worktree of its project. Ticking it starts a session in a worktree of its own (`Shell::begin_tree_session` with a carry, as `⌥⌘N` starts one), which takes what the composer holds and closes the plain empty one; unticking is `begin_session` in the project with a carry, and closes the empty worktree one; closing an empty session in a worktree leaves its clean worktree nobody's, so it is removed with its branch (`abandon_all`, §7). What goes along is read from the empty session when the new one is there, not when the move was asked for, so what is typed while it starts goes too, with the caret at the end of the text; a session that has said something since is left as it is, nothing is taken from it and it keeps the front, and the new session stays empty beside it. One move of a session is on its way at a time: while it is, the row is busy (the project button and the box in `hint`, no press) and a second move of that session asked of the window is ignored; a start already on its way for the same place (`⌘N` there) takes the first carry asked for. In a folder that is not a repository the box is disabled (`hint`, no press, the words of the `⌥⌘N` refusal as its tooltip). The window knows the projects and the branch, not the session: it hands them down as a `Setup` when they change (`Shell::setup`, before the session draws, as the sidebar's width is), and a choice is asked of the window once the session's update is over. The chip is the one thing the project suggests, with no group label, centred under the composer: a review of the files the last session changed (from the io capability's record), only when it changed some; otherwise there is none, and the welcome is the setup row and the composer alone. It is as wide as its words, on `surface` with a `line` border and `raised` under the pointer, an `accent` arrow at its left; one click sends it. It is on the keyboard too: `tab` in the composer of an empty session goes to it (it has a `hint` border while it holds the keys, as any focused box), `enter` runs it and `esc` or `tab` returns to the composer (the window's tab stop is taken away on the chip, `keymap::bind`); Help lists it under Composer. The welcome's ground is `sunk`, the sidebar's colour, and the strip over it is `sunk` too, so the window reads as one surface; a session with turns is on `bg` again. Behind the block lies a field of neurons drawn as a ghost (`views::neurons` over `neurons::Field`): cells at three depths, the far ones small and faint, the middle ones and five near ones larger with a membrane and a nucleus, each with tapering, forking dendrites and one or two long, winding axons to a neighbour, all in `muted` mixed into `sunk` (at most 10 %), the middle where the block is quieter still (the ground at 72 % laid softly over it). Every two seconds or so a cell fires: its body glows, a signal runs down its axons to the next cell, which may fire in turn, and out along its dendrites to a flash at their tips, in `accent` with a `glint` heart (`glint` with an `accent` heart in a light set); the lit fibres fade over about three seconds and each depth drifts a few pixels by its own amount. The pointer wakes the cell it passes, and each key typed in the composer lights a cell a little way past one side of its box or the other, at its height. The session draws no ground of its own while empty: the field is its ground, a view of its own mounted cached in the shell under it, which moves thirty frames a second only while the empty session is in front of the active window on a moving clock with no less motion asked for (`App::reduce_motion`), so a frame draws the field and the shell and never the session. The resting cells are built once for a size and a look as solid triangles, with no tessellation, and are a cached view of their own drawn again only when a depth has drifted a quarter pixel; a frame builds only the light. Otherwise the field stands still as it was, or, on a held clock or with less motion from the start, with every sixth cell lit, as the boards show it. The same window size gives the same field; a far or middle cell's place and shape come from its own cell of a grid, so a window that grows keeps them, and the field is built for the size rounded up to 64 px, so a window being resized builds it again only every 64 px and goes on from the old one's time. No version, tagline or path: those are About's (§10); the project is the setup row's and the sidebar's | own |
+| 9.16 | Welcome | None. An empty session is drawn as the welcome: the centre column holds one block, 760 px wide at most and a little above the middle of the column, with, from the top, lulu's **mark** (§4; the outlined look, 56 px wide and 44 px high, centred, 16 px above the setup row, on the welcome's ground; the composer stays where it was without it, since the block's room under it grows by the mark's height and its gap, and the neurons' quiet middle reaches up over it too), a **setup row**, the composer with its tray (the same `composer::render`, so its editor, focus, text, history and attachments are the ones it has at the bottom; its text wraps at the block's width, which is the measure of a transcript's column too, `views::MEASURE`) and under it the **chip**. Every other state has the layout of §7 (the transcript over the composer at the bottom), and the first message goes from the welcome to it: the setup row and the chip go, and the composer comes down to the bottom at the same width: the measure, 760 px, centred. The pane beside does not end it: the welcome keeps the column left of the pane, its block in the middle of that column and the neurons under that column only; the pane expanded takes the column, the welcome with it, and closed or put back beside, the welcome is there again. The setup row (`views/setup.rs`) is 13 px `muted` text, its controls 28 px tall and 4 px in from the box's edges: at the left the **project** button (the open folder icon in `accent`, the project's name medium in `text`, cut with an ellipsis before it pushes the branch or the box out of the row, a chevron in `hint`; a press opens the project menu of §9.12, listing every project open in the sidebar with its branch and, under a rule, `Open folder…` with `⌘O`, which does what `⌘O` does; choosing another project, a row addressed by its folder and not by its place in the list, replaces the empty session with a session of that project (`Shell::begin_session` with a carry: it reuses an empty session already there that is not in a worktree and has nothing written in its composer, else starts an agent), which takes what the composer holds, its text and its images and long pastes under the chips they had, and closes the empty one left behind, so the sidebar keeps no stray `New session`), then the session's **branch** (the git branch icon and its name in mono, read only: its worktree's, else the project's) and, at the right end, the **Worktree** box (16 px, a `hint` outline, filled `accent` with a tick when ticked, with its label in one 28 px hit area). The box always shows the truth: it is ticked while the session is in a worktree of its project. Ticking it starts a session in a worktree of its own (`Shell::begin_tree_session` with a carry, as `⌥⌘N` starts one), which takes what the composer holds and closes the plain empty one; unticking is `begin_session` in the project with a carry, and closes the empty worktree one; closing an empty session in a worktree leaves its clean worktree nobody's, so it is removed with its branch (`abandon_all`, §7). What goes along is read from the empty session when the new one is there, not when the move was asked for, so what is typed while it starts goes too, with the caret at the end of the text; a session that has said something since is left as it is, nothing is taken from it and it keeps the front, and the new session stays empty beside it. One move of a session is on its way at a time: while it is, the row is busy (the project button and the box in `hint`, no press) and a second move of that session asked of the window is ignored; a start already on its way for the same place (`⌘N` there) takes the first carry asked for. In a folder that is not a repository the box is disabled (`hint`, no press, the words of the `⌥⌘N` refusal as its tooltip). The window knows the projects and the branch, not the session: it hands them down as a `Setup` when they change (`Shell::setup`, before the session draws, as the sidebar's width is), and a choice is asked of the window once the session's update is over. The chip is the one thing the project suggests, with no group label, centred under the composer: a review of the files the last session changed (from the io capability's record), only when it changed some; otherwise there is none, and the welcome is the setup row and the composer alone. It is as wide as its words, on `surface` with a `line` border and `raised` under the pointer, an `accent` arrow at its left; one click sends it. It is on the keyboard too: `tab` in the composer of an empty session goes to it (it has a `hint` border while it holds the keys, as any focused box), `enter` runs it and `esc` or `tab` returns to the composer (the window's tab stop is taken away on the chip, `keymap::bind`); Help lists it under Composer. The welcome's ground is `sunk`, the sidebar's colour, and the strip over it is `sunk` too, so the window reads as one surface; a session with turns is on `bg` again. Behind the block lies a field of neurons drawn as a ghost (`views::neurons` over `neurons::Field`): cells at three depths, the far ones small and faint, the middle ones and five near ones larger with a membrane and a nucleus, each with tapering, forking dendrites and one or two long, winding axons to a neighbour, all in `muted` mixed into `sunk` (at most 10 %), the middle where the block is quieter still (the ground at 72 % laid softly over it). Every two seconds or so a cell fires: its body glows, a signal runs down its axons to the next cell, which may fire in turn, and out along its dendrites to a flash at their tips, in `accent` with a `glint` heart (`glint` with an `accent` heart in a light set); the lit fibres fade over about three seconds and each depth drifts a few pixels by its own amount. The pointer wakes the cell it passes, and each key typed in the composer lights a cell a little way past one side of its box or the other, at its height. The session draws no ground of its own while empty: the field is its ground, a view of its own mounted cached in the shell under it, which moves thirty frames a second only while the empty session is in front of the active window on a moving clock with no less motion asked for (`App::reduce_motion`), so a frame draws the field and the shell and never the session. The resting cells are built once for a size and a look as solid triangles, with no tessellation, and are a cached view of their own drawn again only when a depth has drifted a quarter pixel; a frame builds only the light. Otherwise the field stands still as it was, or, on a held clock or with less motion from the start, with every sixth cell lit, as the boards show it. The same window size gives the same field; a far or middle cell's place and shape come from its own cell of a grid, so a window that grows keeps them, and the field is built for the size rounded up to 64 px, so a window being resized builds it again only every 64 px and goes on from the old one's time. No version, tagline or path: those are About's (§10); the project is the setup row's and the sidebar's | own |
 | 9.17 | Aside | A card in the live area, `line` border, `Aside` and `not saved`, the answer, then Keep in the conversation / Dismiss as buttons | own card |
 | 9.18 | Shell card | The same card: the run's row with `open in the pane`, the output's tail, then Save into the conversation (primary) / Skip | own card |
 | 9.19 | Context meter card | A press on the meter or `/context` opens it over the meter, its right edge on the meter's, 300 px: a `surface` card with a `line` border, 10 px radius and the menus' shadow. `14% of context used` (the percent strong, the words `muted`) with `~39.1K / 262K` on the right; a 4 px bar on the `raised` track, each part its share of the window in its colour; a row for each part, a 10 px swatch, its name and its count on the right: System prompt (`muted`), Tool definitions (`ahead`), Messages (`tag_path`). Under the parts, a rule and one row, `Context details…` behind the gear (`agent::present::CONTEXT_DETAILS`), `hint` with `raised` under the pointer, the shape of the provider menu's `Providers…` row (§9.12), inset 5 px from the card's sides and foot as a menu item is, its gear in line with the swatches: a press closes the card and opens Settings on the Context page (§10). No title or keys; it never has the keyboard. `esc`, `⌘W`, a press outside it or a second press on the meter closes it | `views::meter`, what it says `meter::Card` |
@@ -2625,9 +2642,9 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 |---|---|---|---|
 | Empty session | `app-empty-dark.png`, `app-empty-light.png` | 1440 × 900 | Two projects in the sidebar, one session running and one waiting in the other project (Needs you above them lists the waiting one); the welcome: the mark above the setup row (the project button, its branch, the Worktree box), the composer with its tray in the middle of the column and a little above its middle, and the chip under it (the files the last session changed), over the neurons held still on the sidebar's colour |
 | Project menu | `app-workspace-menu-dark.png`, `app-workspace-menu-light.png` | 1440 × 900 | The welcome with its project button pressed: the menu over it listing the two projects with their branches in mono on the right, the session's ticked, and `Open folder…` with `⌘O` under a rule |
-| Working | `app-working-dark.png`, `app-working-light.png` | 1288 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line (the critter hammering, its still frame, 44 px wide, then the word and the time) and a queued message with edit and remove |
-| Done | `app-done-dark.png`, `app-done-light.png` | 1288 × 900 | The finished turn, its answer and footer saying `2 files changed`; its message carries a dropped PNG, a thumbnail under the words (§15); its answer has a paragraph that wraps around two inline code spans |
-| Working, unfolded | `app-working-unfolded-dark.png`, `app-working-unfolded-light.png` | 1288 × 900 | The Working board with its first folded turn opened: its message behind the bar with the `▾` that folds it again before the bar, where the `▸` was, so the bar lines up with the folded rows' bars (§15), and its steps |
+| Working | `app-working-dark.png`, `app-working-light.png` | 1288 × 900 | Two earlier turns, each your message in its bubble, its work folded to one row (`3 steps · 8.1s`), its answer and its footer, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line (the critter hammering, its still frame, 44 px wide, then the word and the time) and a queued message with edit and remove |
+| Done | `app-done-dark.png`, `app-done-light.png` | 1288 × 900 | The finished turn, its answer and footer saying `2 files changed`; its message, a bubble at the column's right, carries a dropped PNG, a thumbnail inside it under the words (§15); the two earlier turns keep their answers and footers under their folded work; its answer has a paragraph that wraps around two inline code spans |
+| Working, unfolded | `app-working-unfolded-dark.png`, `app-working-unfolded-light.png` | 1288 × 900 | The Working board with the first turn's work opened: its work row turned `▾`, and the work's rows, a read, a line of narration and two reads, behind a 1 px `line` rule between the message and the answer (§15) |
 | Working, with the pane | `app-working-pane-dark.png`, `app-working-pane-light.png` | 1440 × 900 | The review pane beside the transcript on the running `Run`: the Steps tab, the step row and where it is in the walk (`17 of 17 · turn 3`), the Details section under it (`Running`, when it started, `14s so far`), and the lines the command has printed so far under its command (§14) |
 | Done, with the pane | `app-done-pane-dark.png`, `app-done-pane-light.png` | 1440 × 900 | The footer's `2 files changed` opened on the Changes tab: the toolbar with Revert all… and Commit 2 files…, two files, the first one open on its diff against its base, each with its `…` menu (§14) |
 | Approval | `app-approval-dark.png`, `app-approval-light.png` | 1288 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop |
@@ -2702,11 +2719,11 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 | Trace, shed | `app-trace-shed-dark.png`, `app-trace-shed-light.png` | 1440 × 900 | A turn whose third request was shed of two old tool results: the `Shed 2 old t…` chip aside that request's row, chosen; its page saying 2 old tool results, 6.1k tokens freed, why, and the two runs it cut by their labels |
 | Trace, facts narrow | `app-trace-facts-narrow-dark.png`, `app-trace-facts-narrow-light.png` | 1440 × 900 | A request to a model whose id is `mlx-community/Qwen3-30B-A3B-4bit`, its page in a 320 px pane at the largest text size (17 px): its facts one to a row, the name column as wide as its longest name, every other value whole, and the id, one word wider than the row, broken where it must be (here at its `/`), inside the pane |
 | Trace, recorded | `app-trace-recorded-dark.png`, `app-trace-recorded-light.png` | 1440 × 1560 | A session an earlier launch saved, opened as the sidebar opens it, on the Trace view: its first turn, saved before the record was kept, a frame of your message and the answer under the quiet row saying `present::UNRECORDED`, over it alone; its second drawn whole from its record as it ran, the Shed board's turn with its `Shed 2 old t…` chip aside its request's row (§13, §16) |
-| Chat, recorded | `app-chat-recorded-dark.png`, `app-chat-recorded-light.png` | 1440 × 1000 | The same session in the conversation: the quiet row before the first turn, folded, its fold row leaving empty the place of the steps and the time; the recorded turn, the last, open on its two `Run` step rows with their times, its answer and its footer, as a turn this launch ran is (§13, §15) |
+| Chat, recorded | `app-chat-recorded-dark.png`, `app-chat-recorded-light.png` | 1440 × 1000 | The same session in the conversation: the quiet row before the first turn, which kept no steps and so has no work row; the recorded turn, the last, open on its two `Run` step rows with their times, its answer and its footer, as a turn this launch ran is (§13, §15) |
 | Trace, timeline | `app-trace-timeline-dark.png`, `app-trace-timeline-light.png` | 1440 × 900 | Five turns on the plane (two done, one failed, one done, one running) and no turn rail: the timeline across the top, its three lanes named at the left, each turn a block as wide as its share of the time (the third, short, its number alone), the second turn's failed run a bar in `err`, the running fifth's call in `accent` and its name in `accent`, and the window over the fifth turn, where the plane opens (§16) |
 | Trace, span | `app-trace-span-dark.png`, `app-trace-span-light.png` | 1440 × 900 | The same session with the first three turns marked as a span on the timeline: the band in `accent_soft` edged in `accent`, its totals and `×` over it in the row of names, the plane brought to Far with the span in view and the window on it, the second turn's first model call chosen (its ring on the timeline, the pane open beside the plane), and the pointer's line over the fifth turn (§16) |
 | Turn rail, caption | `app-rail-caption-dark.png`, `app-rail-caption-light.png` | 1440 × 900 | The same session on the conversation with the pointer on the third dot: the dots as at rest (all 6 px, nothing behind them, the third in `err` as it failed), and to its left the short caption card level with the dot: your message in `text` (up to two lines, cut with `…`) over `3 of 5` at the left in `muted` and `failed` in `err` at the right (§7) |
-| Turn rail, Chat | `app-rail-chat-dark.png`, `app-rail-chat-light.png` | 1440 × 900 | The same session on the conversation: the rail in the same place, left of the list's scrollbar, every turn on screen, the last current: a column of 6 px dots 12 px apart on the column's own colour, no ground (§7, §15) |
+| Turn rail, Chat | `app-rail-chat-dark.png`, `app-rail-chat-light.png` | 1440 × 900 | The same session on the conversation: the rail in the same place, left of the list's scrollbar, the list at its end with the last turn on screen and the turn at the view's middle current: a column of 6 px dots 12 px apart on the column's own colour, no ground (§7, §15) |
 | Turn rail, long | `app-rail-long-dark.png`, `app-rail-long-light.png` | 1440 × 900 | A hundred and forty short turns on the conversation after a press went to the seventy-first, its first row at the list's top: a window of forty-one dots 8 px apart (the floor) round it, the current one in the window's middle, both ends fading over three dots, the turns on screen under it in `muted` (§7) |
 | Running line, running | `app-line-running-dark.png`, `app-line-running-light.png` | 1100 × 900 | A turn reading on a held clock: the running line still, full width over the centre column along the strip's rule, 2 px of one colour (`accent` mixed at 45 % onto `bg`); the sidebar's rule plain |
 | Running line, waiting | `app-line-waiting-dark.png`, `app-line-waiting-light.png` | 1440 × 900 | A question on an edit with the pane open beside the column: the line full width in `warn` from the sidebar's edge to the pane's, the pane's rule plain |
@@ -2735,7 +2752,7 @@ Partial runs, `cargo test -p lulu-app --test screenshots -- settings`, `-- sessi
 ## 12. What the window adds, and what it does not
 
 Added: several sessions and projects at once with live state,
-notifications and a dock badge; folded turns; the review pane with Changes,
+notifications and a dock badge; folded work; the review pane with Changes,
 revert, open in editor and commit; menus from the tray; the context
 meter's card; Settings and Help as windows; thumbnails and drag and drop in the
 composer, and thumbnails of a sent message's images in its turn; links on paths and hover actions; buttons on problems and cards;
@@ -2974,13 +2991,13 @@ Where several sessions and projects differ from the first design, and why:
   across all of them). Folders are resolved once, when a project or a hit is
   read (off the window's thread), never while drawing. `enter` or a click
   opens the match; a transcript match opens at the first turn whose message or
-  answer holds the words, unfolded and scrolled to. A session opened from
+  answer holds the words, its work open and scrolled to. A session opened from
   disk is replayed from what is saved: each turn from the session's record of
   what it did, matched by its run, where the record holds it
   (`Transcript::replay_recorded`, `sessions.md`), else as your message and the
   answer (the journal is not drawn from, `sessions.md`, which says why). A
-  recorded turn is in the state a live turn ends in: folded, it reads
-  `3 steps · +4 −2 · 8.1s` and unfolds into its step rows, the Trace view
+  recorded turn is in the state a live turn ends in: its work, folded, reads
+  `3 steps · +4 −2 · 8.1s` and opens into its step rows, the Trace view
   draws its nodes, and its times of day are real. Where the record did not keep a text,
   a call's arguments or the rest of its output, the step's page says so
   (`present::TEXT_NOT_KEPT`, `ARGS_NOT_KEPT`, `OUTPUT_NOT_KEPT`, or where the
@@ -3486,21 +3503,28 @@ How the transcript differs from the first design, and what it adds:
 
 - **Rows, not turns.** The list (`MessageScroller`, gpui-component's virtual
   list that follows its tail and offers a jump button) holds one row per
-  folded turn, per block of an open turn and per step, so a session of two
-  thousand steps costs the rows in view. `plan.rs` says which rows exist and
-  how much space sits above each (18 px between turns, 12 inside a turn, 6
-  between steps); after an event only the rows that changed are measured
-  again. The reducer's turns are read once per batch of events into a frame
-  that shares every block the batch left alone (`frame.rs`), because
-  `Transcript::turns` costs the whole conversation per call; a turn that is
-  done is read again only if the reducer gave it another block (a command's
-  output lands in the turn before it), and a new conversation resets the
-  list.
+  block of a turn (your message, each thought, answer text and step, the
+  footer), one for a work that is folded and one per step of an opened fold
+  of reads, so a session of two thousand steps costs the rows in view.
+  `plan.rs` says which rows exist and how much space sits above each (28 px
+  between turns, 12 px inside a turn, 6 px between one step and the next,
+  and between the work row and the work's first row when that is a step or a
+  thought (a thought is drawn as a step); 12 px when the work opens on a line
+  of narration or a rejected draft, as anywhere else in a turn); after an event only the rows that
+  changed are measured again. The reducer's turns are read once per batch of
+  events into a frame that shares every block the batch left alone
+  (`frame.rs`), because `Transcript::turns` costs the whole conversation per
+  call; a turn that is done is read again only if the reducer gave it another
+  block (a command's output lands in the turn before it), and a new
+  conversation resets the list. The frame also holds where each turn's work
+  ends in its blocks (`FrameTurn::work`, `agent::turn::work_end`), bounded by
+  where the turn itself ended (`TurnView::body`): a `!cmd` printed after the
+  turn, kept with it, is neither work nor one of the steps its work row counts.
 - **The turn rail.** A conversation of two turns or more has the turn rail
   (§7) at the list's right edge, left of its scrollbar: the turn whose rows
   hold the middle of the list's view is current, and a press on a dot
-  scrolls to that turn's first row, folded or open as it is (nothing
-  unfolds). The list stops following the end, and `Latest` shows, when that
+  scrolls to that turn's first row, its message (nothing opens). The list
+  stops following the end, and `Latest` shows, when that
   row is above the last screenful; a turn in the last screenful leaves the
   list at its end, still following what streams in. Which turn is in
   the middle is read from the rows in view and the heights the list already
@@ -3509,16 +3533,22 @@ How the transcript differs from the first design, and what it adds:
   read for a conversation of one turn, so the 2,000-step session pays
   nothing for it.
 - **The gutter.** The rows end at the turn rail's gutter, not at the
-  composer's right edge: the part of the rail that hears the pointer at rest
+  composer's right edge, in a column narrower than about 890 px (the measure,
+  760 px, and a gutter at each side: beside an open pane, in a small window,
+  or at 1100 px with the sidebar open): the part of the rail that hears the
+  pointer at rest
   (20 px from the column's edge, clear of the scrollbar, then 8 px of
   room, then 4 px before the rail's 26 px reach) and the 8 px a
-  row's hover tint and a band reach past its words, 66 px at the default
+  row's hover tint reaches past its words, 66 px at the default
   text size and more with the text, derived from the rail's own sizes
   (`rail::Metrics::gutter`) so the two cannot drift and the rail at rest
-  takes no row's pointer. It is there in every session, with one turn or
+  takes no row's pointer. In a wider column the centred measure ends further
+  in than that and the gutter is empty room ("The column", below). It is
+  there in every session, with one turn or
   fifty, rail or none, so nothing re-flows when a second turn begins; a
-  right-aligned meta, a fold row, a card or a band in the list ends before
-  it. The live area and the composer keep the column's 16 px margin. The rail
+  right-aligned meta, a fold row or a card in the list ends before it, and a
+  bubble is held to the column inside it. The live area and the composer
+  keep the column's margin and measure. The rail
   under the pointer (its wider, unpainted hit area) may reach a few
   pixels past the gutter over the rows.
 - **Images.** A message's image parts are not in the reducer's blocks (it holds
@@ -3545,38 +3575,52 @@ How the transcript differs from the first design, and what it adds:
   the pane (§14). After `/resume` the thumbnails come from the saved image
   parts; history keeps image parts as they were, and a turn that compaction
   replaced by its summary is one turn of words, so it has no thumbnail.
-- **Folding.** A done turn that is not the last and ended well folds to `▸`,
-  your words cut to 36% of the width behind the `accent` bar, the answer's
-  first sentence in muted, `N steps · +A −D · time`. A click unfolds it; its
-  message then carries a `▾` before its bar, where the `▸` was, that
-  folds it again. The last turn
-  and a turn with a problem never fold.
-- **The band.** An earlier turn that was unfolded is drawn in a band, so it
-  reads as a piece of the history and apart from the last turn, which is drawn
-  as before: `sunk` inside a 1 px `line` border, 8 px round at its top and its
-  foot, reaching 8 px past the column on each side so its rows stay where the
-  folded rows' are. Every row of it but your message starts where your words
-  do (`turn::WORDS_INSET`, 39 px), so the answer sits under the message it
-  answers. The list draws rows, not turns, so the band is drawn row by row
-  (`plan::Band`: the turn's first row is its top, its last its foot, the space
-  between two of its rows is painted in it); a row whose part of the band
-  changes is measured again. `sunk` is under `surface`, so fenced code and
-  diffs in the band keep their edge. There is no fold control at its foot: a
-  click on the message folds it, as before.
+- **Folding.** What folds is a turn's work, never the turn. A done turn that
+  is not the last splits where its answer begins (`agent::turn::TurnView::work`):
+  your message first, then the work, everything between your message and the
+  answer: the thoughts, steps and narration up to the last step, and the
+  thoughts, blank text and rejected drafts that directly follow it, so a thought
+  after the last step is in the fold, never a row of its own between the
+  work row and the answer; then the answer, the problem if it ended in one,
+  and the footer (a `!cmd`
+  printed into the turn after it ended stays after the footer: it is not
+  work). When the work is three rows or more (`plan::WORK_FOLDS_AT`; a fold of reads is one
+  row, a thought one, a narration one) it is drawn as one row,
+  `▸ 52 steps · +167 −5 · 5m 59s` (`turn::work_row`: the facts as
+  `agent::present` says them, `+A` in `ok` and `−D` in `err`, the rest in
+  `muted`, `raised` under the pointer; nothing for a saved turn, which has no
+  steps), between your message and the answer. A click opens the work in
+  place: the row turns `▾` and the work's own rows, the ones the last turn
+  shows, stand under it behind a 1 px `line` rule 6 px from the column's edge
+  (`Row::inside`; the rule runs through the space above each row so it is one
+  line), the answer under them; another click shuts it. It is
+  `Opened.turns`, "work open", so a search hit in the turn opens the work
+  (`reveal_turn`). Work of fewer rows is left as it is, and a turn with no
+  step has no work row: message, answer, footer. The last turn never folds,
+  running or done, so a follow-up does not take away the answer it is about;
+  its work folds when the next message begins. A turn that failed folds its
+  work the same way and keeps its message and its problem block, which stands
+  where the answer would be. Your message and the answer never fold. A saved
+  turn with no record of its steps has neither a work row nor steps; the
+  notice above each run of them (§13) is unchanged. There is no first-sentence
+  summary in the list: it was the folded turn's, and a first sentence is not
+  a summary (`TurnView::summary` stays, as the body of the notification a
+  finished turn posts).
 - **Copy, part by part.** Every part of a turn you can see copies on its own,
   from a 20 px copy icon at its end that shows while the pointer is over the
   part (`button::Copier`, a GPUI group per part): your message (your words
-  alone, at the row's right end, bottom-aligned), each answer block (the
+  alone, left of the bubble at its foot: the room there is always free, and
+  the control shows while the pointer is over the bubble or the control), each answer block (the
   Markdown as the model wrote it, not the app's links, at its bottom right), a
   fenced block of it (the code alone, in its top-right corner, the Markdown
   library's place for it, beside the language it names there; it shows while
   the pointer is over the answer), a step (its target, the path or the
   command, after it, with open in editor for a path) and a thought (its text,
-  after `▸`). A folded turn has none: unfold it first. The copy is scrubbed of
+  after `▸`). A folded work has none: open it first. The copy is scrubbed of
   what a terminal would obey, as `/copy`'s is. Once pressed it is `ok`'s
   check, labelled `Copied`, for 1.5 s (a timer, not the window's tick), one
   part at a time; its click goes no further, so copying a message does not
-  fold its turn. The icon's room is kept while it is hidden, so hovering never
+  show it whole. The icon's room is kept while it is hidden, so hovering never
   moves a row, and it fits a 20 px line. Showing only under the pointer is
   the one place a control is hover-only: the keyboard's way to the same text
   is `/copy N` for an answer (§10), `↑` in the composer for your messages,
@@ -3627,15 +3671,51 @@ How the transcript differs from the first design, and what it adds:
   project (`path` or `path:line`) is a link; fenced code is on `surface`
   with the syntax colours. The links are made once, when an answer's text
   changes, never while drawing.
-- **The column** (#515). The rows of the transcript and the live area take the
-  composer's side margin (`COLUMN_MARGIN`, 16 px) at the left in place of the
-  880 px cap, so an answer is as wide as the column leaves it in a wide window;
-  at the right the rows keep the turn rail's gutter (§15) and the live area
-  the composer's margin. The `▾` that folds an open turn again is no longer in the
-  gutter (there is none): it is before the bar, in the 14 px column the folded
-  row's `▸` has, so an unfolded turn's bar lines up with the folded rows' bars.
-  The fold's `36%` is
-  of the row, so it grows with the window.
+- **The column** (#515, then the capped column). The transcript's rows, the
+  live area and the composer share one measure, held to 760 px
+  (`views::MEASURE`, `empty::WIDTH`: the welcome's block, so the composer
+  keeps its width when the first message goes) and centred in the centre
+  column. #515 took the 880 px cap off the transcript because the text and the
+  box it answers sat on two measures; capping the composer with it passes the
+  same test, text and box share one width at 1100 and at 1800 px, and the
+  measure is the shorter one: a line of prose is about 115 characters, not 265
+  at 1,800 px. The column's left edge is `views::column_side`, the margin
+  (`COLUMN_MARGIN`, 16 px) or what centres 760 px, whichever is more, and the
+  rows, the live area (`views::centred`) and the composer all start there, so
+  they start on one line at every width. Below 760 px and the margins nothing
+  is capped and the layout is the old one: the 16 px margin at the left, the
+  rail's gutter at the right. The turn rail stays at the list's right edge,
+  by the scrollbar, not at the column's: in a column under about 1,400 px its
+  caption reaches into the column, over the bubbles, while the pointer is on
+  the rail. What the cap costs: the empty sides (234 px each at a 1,228 px
+  column, 520 at 1,800); a `Run` row shows about 75 characters of its command
+  where it showed 135, cut with `…` as before, hover copies the whole and a
+  click opens the step in the pane; fenced code past about 95 columns scrolls
+  sideways, a diff shows about 90 columns and cuts a longer row at the block's
+  edge, as it does in a narrow window (its whole is one click away in the
+  pane, which expands to the window); a table wraps its cells and one too wide
+  scrolls; answers are about one and a half times as tall at 1,228 px.
+  Nothing breaks out of the column. If the cut hurts, the escape the design
+  names is the app's own blocks (a diff) keeping their left edge and growing
+  right to the rail's gutter; fenced code and tables are drawn inside the
+  Markdown library and cannot follow.
+- **The bubble.** Your message is a bubble at the column's right edge
+  (`turn::user_bubble`): as wide as its words and no wider than 78% of the
+  column's content (`Paint::measure`, the width the rows have between the
+  column's side and the gutter), on `surface`, 12 px round, 14 px across and
+  8 px down inside, no accent bar: the side and the ground say whose words
+  they are, and the right edge is an index of the turns. The `@path`s in it
+  are `tag_path` and a `/command` `accent`, as before; lulu shows no time on a
+  message. The copy control ("Copy, part by part") is left of it, 6 px away,
+  bottom-aligned. A message of more than six lines shows its first five and
+  `… N more lines` in `hint` inside the bubble (the terminal's rule, tui.md
+  §9.4; lines are the message's own, a line that wraps counts as one, so a
+  message of one long paragraph shows whole); a click on it shows the whole
+  message and the control then says `Show less` (`Opened.messages`).
+  Thumbnails sit inside, under the words (`images::row`). A pasted block is
+  drawn in the same face as the rest of the message: the mono rows the design
+  sketched for a paste are not done, since the message holds its words and not
+  what was a paste.
 - **The Markdown scale** (#515). The app owns it, in `theme::text_view_style`
   (and `theme_config` for what is a colour of the theme), and no view names a
   size: body Inter 14 px on a 22 px line (`Slot::Body`), blocks 10 px
@@ -3652,7 +3732,8 @@ How the transcript differs from the first design, and what it adds:
   in [the backlog](../backlog.md) (inline code's size, the link underline, a
   list marker's colour, a list's indent and item gap, a heading's gaps and the
   muted h6).
-- **Footer.** `24.8s · 6.1k in · 412 out`, and on the last turn
+- **Footer.** `24.8s · 6.1k in · 412 out` on every turn that ended, and on the
+  last turn
   ` · N files changed` from the io capability's record (`AgentOp::WorkingSet`,
   asked when a turn ends). It is the session's count, so earlier turns do not
   carry it. It links to the Changes tab (§14).
@@ -3767,7 +3848,8 @@ only places and draws them (`views/trace/`).
   session's (each session in the window has its own, and a new one starts on
   the chat), and a cleared conversation goes back to the chat. The live area
   stays under the plane exactly as under the transcript, the question card,
-  the live line and the queued messages, and the composer under it,
+  the live line and the queued messages, and the composer under it (capped at
+  760 px and centred in the column, whatever the plane's width, §7),
   so a turn is sent, watched and answered from the plane. An empty session
   shows its welcome on either view; where the pane takes the centre column's
   place (expanded) it does so on either view too.
