@@ -1976,11 +1976,16 @@ fn title_of(meta: &SessionMeta) -> String {
 /// messages: the first whose message or answer does.
 fn turn_holding(messages: &[agent::model::Message], find: &str) -> Option<usize> {
     let find = find.to_lowercase();
-    crate::conversation::saved_words(messages)
+    let turns = crate::conversation::saved_words(messages);
+    // A run saved into the first message is a turn of its own above it, as
+    // it was live.
+    let led = usize::from(turns.first().is_some_and(|turn| !turn.runs.is_empty()));
+    turns
         .iter()
         .position(|turn| {
             turn.said.to_lowercase().contains(&find) || turn.answer.to_lowercase().contains(&find)
         })
+        .map(|at| at + led)
 }
 
 /// An agent did not start: say why in the session in front, and let the
@@ -2282,5 +2287,43 @@ mod tests {
             "the first of two"
         );
         assert_eq!(turn_holding(&messages, "nowhere"), None);
+    }
+
+    /// A `!cmd` saved into the first message is a step above it, a turn of
+    /// its own in the window, and the words of the run are no hit.
+    #[test]
+    fn a_run_saved_into_the_first_message_moves_the_turn_a_search_opens_on() {
+        use agent::model::{Part, Role};
+
+        let run = agent::shell::Run {
+            block: agent::shell::local_tool_block(
+                agent::turn::LOCAL_RUN,
+                serde_json::json!({ "value": "echo needle" }),
+                agent::turn::ToolStatus::Done,
+                "needle",
+                None,
+            ),
+            during_turn: false,
+            printed: false,
+        };
+        let messages = [
+            Message::new(
+                Role::User,
+                vec![
+                    Part::Text {
+                        content: "what is here?".into(),
+                    },
+                    Part::Text {
+                        content: run.for_model(1_000).into(),
+                    },
+                ],
+            ),
+            Message::assistant_text("A project."),
+            Message::user("and the bridge?"),
+            Message::assistant_text("It hands calls over."),
+        ];
+        assert_eq!(turn_holding(&messages, "here"), Some(1));
+        assert_eq!(turn_holding(&messages, "bridge"), Some(2));
+        assert_eq!(turn_holding(&messages, "needle"), None);
     }
 }
