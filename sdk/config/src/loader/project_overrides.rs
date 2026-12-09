@@ -121,6 +121,12 @@ pub const GLOBAL_ONLY: &[(&str, &str)] = &[
 ///   hard limit apply to a job as to any command), names no program or
 ///   address, and a repository with a slow build is right to set it.
 /// - `redaction.entropy`, `redaction.phone`: opt-in extra redaction passes.
+/// - `workspace-context.guide_fallback`: whether a folder with no guide of the
+///   session's convention uses the other's (`CLAUDE.md` for `AGENTS.md`). It
+///   names no program or address and reads nothing more: turning it off only
+///   narrows which of the repository's own files lulu asks the model to read.
+///   (Whose guides count, `guides:` on a project, is the user's:
+///   `projects` is dropped by the merge.)
 /// - `thinking.*`, `thinking-switch.*`: a provider's default effort and
 ///   thinking state, a word each (the effort is bounded by the global-only
 ///   `max_tokens`, `reasoning_budget` and `context_window` since #284).
@@ -131,6 +137,7 @@ pub const PROJECT_MAY_SET: &[(&str, &str)] = &[
     ("redaction", "phone"),
     ("thinking", "*"),
     ("thinking-switch", "*"),
+    ("workspace-context", "guide_fallback"),
 ];
 
 /// Whether `key` of `capability` is read from the user-global config only.

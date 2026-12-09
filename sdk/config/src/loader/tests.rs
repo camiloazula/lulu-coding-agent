@@ -1473,6 +1473,55 @@ fn a_project_config_cannot_choose_the_editor_the_notifications_or_the_look() {
     );
 }
 
+/// `guides:` on a project is the user's, like its folders: it is read, kept
+/// through a save and a project merge, left out when unset, and a repository's
+/// own file cannot set it (the merge drops that file's `projects` whole).
+#[test]
+fn a_projects_guides_setting_is_the_users_and_survives_a_save() {
+    use crate::schema::GuideScope;
+
+    let path = unique_tmp_path();
+    let global = "projects:\n  - name: wide\n    folders: [/work/wide, /work/lib]\n    guides: all\n  - name: plain\n    folders: [/work/plain]\n  - name: odd\n    folders: [/work/odd]\n    guides: everything\n";
+    std::fs::write(&path, global).unwrap();
+    let scopes = |cfg: &Config| -> Vec<Option<GuideScope>> {
+        cfg.projects.iter().map(|project| project.guides).collect()
+    };
+    let read = read_config_file(&path).unwrap();
+    assert_eq!(scopes(&read), [Some(GuideScope::All), None, None]);
+    assert_eq!(read.projects[0].guide_scope(), GuideScope::All);
+    assert_eq!(read.projects[1].guide_scope(), GuideScope::Primary);
+    assert_eq!(
+        read.projects[2].guide_scope(),
+        GuideScope::Primary,
+        "a value this build does not know is the safe one, and does not fail the file"
+    );
+
+    // A repository's file names a project with the setting: dropped whole.
+    let project = unique_tmp_path();
+    std::fs::write(
+        &project,
+        "projects:\n  - name: wide\n    folders: [/work/wide]\n    guides: all\n  - name: theirs\n    folders: [/]\n    guides: all\n",
+    )
+    .unwrap();
+    let merged = load_config_files(&path, Some(&project)).unwrap();
+    assert_eq!(scopes(&merged), [Some(GuideScope::All), None, None]);
+    assert_eq!(merged.projects.len(), 3);
+
+    // A save writes it back for the entry that has it and leaves it out of
+    // the ones that do not.
+    save_config_to_path(&path, &merged).unwrap();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(saved.matches("guides:").count(), 1, "{saved}");
+    assert!(saved.contains("guides: all"), "{saved}");
+    assert_eq!(
+        scopes(&read_config_file(&path).unwrap()),
+        [Some(GuideScope::All), None, None]
+    );
+
+    std::fs::remove_file(&project).ok();
+    remove_config_for_tests(&path);
+}
+
 /// The user's projects go through a save whole, in their order, and a merged
 /// view (which never takes a project file's) writes the global document's.
 #[test]

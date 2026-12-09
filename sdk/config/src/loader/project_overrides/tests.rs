@@ -82,6 +82,23 @@ fn a_project_cannot_lower_the_sandbox() {
     assert_eq!(value(&cfg, "sandbox_writable"), None);
 }
 
+/// A project may turn the fallback to the other convention's guide off, and
+/// may not set whose guides count: that is the user's `projects:` record.
+#[test]
+fn a_project_may_turn_the_guide_fallback_off_but_not_widen_whose_guides_count() {
+    let project = "capabilities:\n  workspace-context:\n    configurations:\n      guide_fallback: false\nprojects:\n  - name: x\n    folders: [/tmp]\n    guides: all\n";
+    let cfg = merged("profile: agents\n", project);
+    assert_eq!(
+        cfg.capability_config_value("workspace-context", "guide_fallback")
+            .map(ToString::to_string)
+            .as_deref(),
+        Some("false")
+    );
+    assert!(cfg.projects.is_empty(), "{:?}", cfg.projects);
+    assert!(project_may_set("workspace-context", "guide_fallback"));
+    assert!(!is_global_only("workspace-context", "guide_fallback"));
+}
+
 #[test]
 fn a_project_may_set_how_long_a_command_stays_in_the_foreground() {
     let project = "capabilities:\n  io-local:\n    configurations:\n      bash_foreground_secs: 120\n      sandbox: false\n";
