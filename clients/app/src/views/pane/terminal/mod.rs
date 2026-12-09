@@ -2,20 +2,26 @@
 //! pane, drawn by the window.
 //!
 //! It is the person's and nobody else's: nothing here reaches the agent, a
-//! tool, the permission gate or the conversation, the model cannot read it or
-//! type into it, and its shell is not sandboxed (as the composer's `!cmd`).
+//! tool, the permission gate or the conversation, nothing of `sdk/` or the
+//! capabilities reads it or types into it, and its shell is not sandboxed
+//! (as the composer's `!cmd`).
 //! `session` runs the shell in a pseudo-terminal under Alacritty's emulator
 //! and event loop; `frame` reads the emulator's grid into rows of text, styles
 //! and fills in the colours of the theme's palette (`theme::terminal`); `keys`
 //! turns a key press and a paste into the bytes a shell reads. This module is
 //! the view: the entity that owns the shell, the element that measures a cell,
 //! fits the grid to its box and paints, and what the window does with a key,
-//! the wheel and the shell's own events.
+//! the wheel and the shell's own events. The text a key types reaches the
+//! shell through the platform's text input (`EntityInputHandler`, registered
+//! as the grid paints), not through `keys`: that is what makes `AltGr` and
+//! `Option` characters, dead keys and an input method's commits come out as
+//! the person typed them.
 
 mod frame;
 mod keys;
 mod session;
 
+use std::ops::Range;
 use std::path::PathBuf;
 
 use alacritty_terminal::event::Event;
@@ -26,10 +32,10 @@ use futures::StreamExt as _;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     canvas, div, fill, outline, point, px, size, AnyElement, App, BorderStyle, Bounds,
-    ClipboardItem, Context, Entity, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement as _, Pixels, Render, ScrollWheelEvent, SharedString,
-    StrikethroughStyle, Styled as _, Task, TestSupportExt as _, TextAlign, TextRun, UnderlineStyle,
-    Window,
+    ClipboardItem, Context, ElementInputHandler, Entity, EntityInputHandler, FocusHandle,
+    Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _,
+    Pixels, Render, ScrollWheelEvent, SharedString, StrikethroughStyle, Styled as _, Task,
+    TestSupportExt as _, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window,
 };
 
 use self::frame::{Frame, Size};
@@ -48,8 +54,8 @@ enum Phase {
     /// Running, or not started yet: it starts when the grid first has a box
     /// to fit.
     Running,
-    /// The shell ended, with the status code it gave when it gave one.
-    Exited(Option<i32>),
+    /// The shell ended (its status code, when it gave one, is `Terminal::exit`).
+    Exited,
     /// The shell could not be started: why.
     Failed(String),
 }
@@ -70,6 +76,17 @@ pub(super) struct Terminal {
     wheel: f32,
     /// What the shell's thread says, for as long as this shell lives.
     hearing: Option<Task<()>>,
+    /// The status code the shell gave when it ended, if it has. It is kept
+    /// here, not read from a batch of events: the child's exit and the end of
+    /// the thread can come in different batches, in either order of being
+    /// noticed.
+    exit: Option<i32>,
+    /// The text an input method is composing (a dead key's accent, a
+    /// candidate): not written until it is committed, and not drawn.
+    marked: Option<String>,
+    /// The cell the cursor was last drawn in, as row and column: where an
+    /// input method puts its candidate window.
+    cursor: Option<(usize, usize)>,
 }
 
 impl Focusable for Terminal {
@@ -91,7 +108,16 @@ impl Terminal {
             cell: (8., 16.),
             wheel: 0.,
             hearing: None,
+            exit: None,
+            marked: None,
+            cursor: None,
         }
+    }
+
+    /// Whether a shell is running in it: started, and not ended. What a
+    /// session's close asks about, as a job in it would be lost.
+    pub(super) fn is_running(&self) -> bool {
+        self.session.is_some() && matches!(self.phase, Phase::Running)
     }
 
     /// The keyboard's place in it.
@@ -141,13 +167,13 @@ impl Terminal {
     /// question is answered, the shell ending is noted, and the grid is drawn
     /// again.
     fn hear(&mut self, events: Vec<Event>, cx: &mut Context<Self>) {
-        let ansi = Ansi::of(tokens(cx));
-        let mut exit = None;
-        let mut ended = false;
         for event in events {
             match event {
-                Event::PtyWrite(text) => self.write(text.into_bytes()),
+                Event::PtyWrite(text) => {
+                    self.write(text.into_bytes());
+                }
                 Event::ColorRequest(index, answer) => {
+                    let ansi = Ansi::of(tokens(cx));
                     let colour = match index {
                         0..=255 => ansi.indexed(index as u8),
                         257 => ansi.background,
@@ -165,22 +191,54 @@ impl Terminal {
                 Event::ClipboardStore(_, text) => {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                 }
-                Event::ChildExit(status) => exit = status.code(),
-                Event::Exit => ended = true,
+                Event::ChildExit(status) => self.exit = status.code(),
+                Event::Exit => self.phase = Phase::Exited,
                 _ => {}
             }
         }
-        if ended {
-            self.phase = Phase::Exited(exit);
+        self.check_alive();
+        cx.notify();
+    }
+
+    /// A thread that ended without saying the shell is gone (an error in the
+    /// event loop) is the shell ending.
+    fn check_alive(&mut self) {
+        let finished = self.session.as_ref().is_some_and(Session::is_finished);
+        if finished && matches!(self.phase, Phase::Running) {
+            self.phase = Phase::Exited;
+        }
+    }
+
+    /// Write `bytes` to the shell, if it runs; `false` when they went
+    /// nowhere. A thread that cannot be written to has ended: so has the
+    /// shell.
+    fn write(&mut self, bytes: Vec<u8>) -> bool {
+        let delivered = match (&self.session, &self.phase) {
+            (Some(session), Phase::Running) => session.write(bytes),
+            _ => return false,
+        };
+        if !delivered {
+            self.phase = Phase::Exited;
+        }
+        delivered
+    }
+
+    /// What the person typed or pasted, written to the shell, and the grid
+    /// back at its bottom.
+    fn type_bytes(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
+        if self.write(bytes) {
+            if let Some(session) = &self.session {
+                session.term.lock().scroll_display(Scroll::Bottom);
+            }
         }
         cx.notify();
     }
 
-    /// Write `bytes` to the shell, if it runs.
-    fn write(&self, bytes: Vec<u8>) {
-        if let (Some(session), Phase::Running) = (&self.session, &self.phase) {
-            session.write(bytes);
-        }
+    /// What the program running in the terminal asked for.
+    fn mode(&self) -> TermMode {
+        self.session
+            .as_ref()
+            .map_or(TermMode::NONE, |session| *session.term.lock().mode())
     }
 
     /// Start a new shell where the last one was.
@@ -189,6 +247,9 @@ impl Terminal {
         self.session = None;
         self.hearing = None;
         self.phase = Phase::Running;
+        self.exit = None;
+        self.marked = None;
+        self.cursor = None;
         self.fitted = None;
         window.focus(&self.focus, cx);
         cx.notify();
@@ -212,22 +273,34 @@ impl Terminal {
             cell,
         );
         let pixels = (cell.0.round() as u16, cell.1.round() as u16);
-        if self.session.is_none() && matches!(self.phase, Phase::Running) {
+        // A box that holds not one cell (the pane collapsing, a first layout
+        // pass) is not a size to start a shell at or to resize it to.
+        let room = bounds.size.width.as_f32() >= cell.0 && bounds.size.height.as_f32() >= cell.1;
+        if room && self.session.is_none() && matches!(self.phase, Phase::Running) {
             self.start(size, pixels, cx);
             cx.notify();
+        }
+        self.check_alive();
+        if !focused {
+            self.marked = None;
         }
         let Some(session) = &self.session else {
             return Frame::default();
         };
-        if self.fitted != Some((size, pixels)) {
+        if room && self.fitted != Some((size, pixels)) {
             session.resize(size, pixels);
             self.fitted = Some((size, pixels));
         }
         let term = session.term.lock();
-        frame::frame(&term, ansi, focused)
+        let frame = frame::frame(&term, ansi, focused);
+        drop(term);
+        self.cursor = frame.cursor.map(|cursor| (cursor.row, cursor.column));
+        frame
     }
 
-    /// A key pressed while the terminal has the keyboard.
+    /// A key pressed while the terminal has the keyboard: a named key or a
+    /// chord is written here; a key that types text is not, and goes on to
+    /// the text input (`EntityInputHandler`), which writes it.
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         let modifiers = keystroke.modifiers;
@@ -239,16 +312,14 @@ impl Terminal {
             }
             return;
         }
-        let Some(session) = &self.session else {
+        if self.session.is_none() {
             return;
-        };
+        }
         if is_paste(keystroke) {
             let text = cx.read_from_clipboard().and_then(|item| item.text());
             if let Some(text) = text {
-                let mode = *session.term.lock().mode();
-                session.write(keys::paste(&text, mode));
-                session.term.lock().scroll_display(Scroll::Bottom);
-                cx.notify();
+                let bytes = keys::paste(&text, self.mode());
+                self.type_bytes(bytes, cx);
             }
             cx.stop_propagation();
             return;
@@ -259,11 +330,8 @@ impl Terminal {
             cx.stop_propagation();
             return;
         }
-        let mode = *session.term.lock().mode();
-        if let Some(bytes) = keys::encode(keystroke, mode) {
-            session.write(bytes);
-            session.term.lock().scroll_display(Scroll::Bottom);
-            cx.notify();
+        if let Some(bytes) = keys::encode(keystroke, self.mode()) {
+            self.type_bytes(bytes, cx);
             cx.stop_propagation();
         }
     }
@@ -303,6 +371,113 @@ impl Terminal {
     }
 }
 
+/// The platform's text input, for what a key types: written to the shell as
+/// it is committed. An input method's composition (a dead key, a candidate)
+/// is held and not drawn, and its commit is typed text like any other.
+impl EntityInputHandler for Terminal {
+    fn text_for_range(
+        &mut self,
+        _: Range<usize>,
+        _: &mut Option<Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
+        None
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _: bool,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        let at = self
+            .marked
+            .as_deref()
+            .map_or(0, |text| text.encode_utf16().count());
+        Some(UTF16Selection {
+            range: at..at,
+            reversed: false,
+        })
+    }
+
+    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
+        self.marked
+            .as_deref()
+            .map(|text| 0..text.encode_utf16().count())
+    }
+
+    fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {
+        self.marked = None;
+    }
+
+    fn paste(&mut self, item: ClipboardItem, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(text) = item.text() {
+            let bytes = keys::paste(&text, self.mode());
+            self.type_bytes(bytes, cx);
+        }
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        _: Option<Range<usize>>,
+        text: &str,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.marked = None;
+        if !text.is_empty() {
+            let bytes = text.replace("\r\n", "\r").replace('\n', "\r").into_bytes();
+            self.type_bytes(bytes, cx);
+        }
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        _: Option<Range<usize>>,
+        new_text: &str,
+        _: Option<Range<usize>>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.marked = (!new_text.is_empty()).then(|| new_text.to_string());
+        cx.notify();
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        _: Range<usize>,
+        element_bounds: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        let (row, column) = self.cursor?;
+        let (width, height) = self.cell;
+        Some(Bounds::new(
+            point(
+                element_bounds.origin.x + px(column as f32 * width),
+                element_bounds.origin.y + px(row as f32 * height),
+            ),
+            size(px(width), px(height)),
+        ))
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        _: gpui_kit::Point<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<usize> {
+        None
+    }
+
+    /// Text is taken while the shell runs; after it ended the keys are the
+    /// window's (return starts another).
+    fn accepts_text_input(&self, _: &mut Window, _: &mut Context<Self>) -> bool {
+        self.is_running()
+    }
+}
+
 /// Whether `keystroke` is a paste: `⌘V` on a Mac, `Ctrl+Shift+V` and
 /// `Shift+Insert` elsewhere (`Ctrl+V` is the shell's).
 fn is_paste(keystroke: &gpui_kit::Keystroke) -> bool {
@@ -338,8 +513,8 @@ impl Render for Terminal {
         let focused = self.focus.is_focused(window);
         let ended: Option<AnyElement> = match &self.phase {
             Phase::Running => None,
-            Phase::Exited(code) => {
-                let words = match code {
+            Phase::Exited => {
+                let words = match self.exit {
                     Some(0) | None => "[process exited]".to_string(),
                     Some(code) => format!("[process exited with code {code}]"),
                 };
@@ -372,7 +547,7 @@ impl Render for Terminal {
                     .min_h_0()
                     .px(px(INSET.0))
                     .pt(px(INSET.1))
-                    .child(grid(this, focused)),
+                    .child(grid(this, self.focus.clone(), focused)),
             )
             .children(ended)
     }
@@ -410,7 +585,8 @@ fn ended(words: String, t: &crate::theme::Tokens, cx: &mut Context<Terminal>) ->
 /// The grid: measures a cell in the mono face, fits the shell's window to
 /// its box, reads the frame and paints it. The palette is read from the
 /// theme as it paints, so a change of theme is the next frame.
-fn grid(terminal: Entity<Terminal>, focused: bool) -> impl IntoElement {
+fn grid(terminal: Entity<Terminal>, focus: FocusHandle, focused: bool) -> impl IntoElement {
+    let typing = terminal.clone();
     canvas(
         move |bounds, window, cx| {
             let t = *tokens(cx);
@@ -438,7 +614,12 @@ fn grid(terminal: Entity<Terminal>, focused: bool) -> impl IntoElement {
                 focused,
             }
         },
-        move |bounds, painted: Painted, window, cx| paint(bounds, &painted, window, cx),
+        move |bounds, painted: Painted, window, cx| {
+            // The platform's text input is this grid's while it has the
+            // keyboard: what is typed, composed or committed arrives there.
+            window.handle_input(&focus, ElementInputHandler::new(bounds, typing.clone()), cx);
+            paint(bounds, &painted, window, cx);
+        },
     )
     .size_full()
 }

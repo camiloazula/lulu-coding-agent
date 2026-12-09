@@ -94,11 +94,15 @@ fn reason(state: State) -> Option<&'static str> {
 /// What closing throws away besides the turn, as words ("2 queued messages,
 /// the draft and the queued Commit 2 files"), empty when there is nothing: the
 /// messages queued behind the turn, what is written in the composer, and a
-/// revert or a commit held for the turn's end. None of it is run or sent: the
-/// session is gone, and nothing was touched on disk.
+/// revert or a commit held for the turn's end, and a shell running in the
+/// Terminal tab (hung up with the session, and whatever it runs with it). None
+/// of the rest is run or sent: the session is gone, and nothing was touched on
+/// disk.
 struct Losses {
     queued: usize,
     drafts: usize,
+    /// The sessions with a shell running in their Terminal tab.
+    terminals: usize,
     /// The held revert or commit of the one session, in words, or how many
     /// there are across a workspace's sessions.
     held: Vec<String>,
@@ -109,6 +113,7 @@ impl Losses {
         Self {
             queued: ws.queued_messages().len(),
             drafts: usize::from(!ws.draft(cx).trim().is_empty()),
+            terminals: usize::from(ws.terminal_running(cx)),
             held: ws.queued_run().into_iter().collect(),
         }
     }
@@ -116,6 +121,7 @@ impl Losses {
     fn add(&mut self, other: Self) {
         self.queued += other.queued;
         self.drafts += other.drafts;
+        self.terminals += other.terminals;
         self.held.extend(other.held);
     }
 
@@ -138,6 +144,12 @@ impl Losses {
             ([held], true) => parts.push(format!("the queued {held}")),
             (held, _) if held.len() == 1 => parts.push("1 queued revert or commit".to_string()),
             (held, _) => parts.push(format!("{} queued reverts or commits", held.len())),
+        }
+        match (self.terminals, one_session) {
+            (0, _) => {}
+            (_, true) => parts.push("the running terminal".to_string()),
+            (1, false) => parts.push("1 running terminal".to_string()),
+            (n, false) => parts.push(format!("{n} running terminals")),
         }
         let Some(last) = parts.pop() else {
             return String::new();
@@ -220,14 +232,24 @@ impl Shell {
             return;
         };
         let key = slot.key;
-        let state = slot.ws.read(cx).state();
-        let Some(why) = reason(state) else {
-            self.drop_session(key, window, cx);
-            return;
-        };
         let ws = slot.ws.read(cx);
+        let state = ws.state();
+        let mut losses = Losses::of(ws, cx);
+        let why = match reason(state) {
+            Some(why) => why,
+            // Nothing is going on in the session, but a shell is running in
+            // its Terminal tab, and what it runs ends with it.
+            None if losses.terminals > 0 => {
+                losses.terminals = 0;
+                "A shell is running in its Terminal tab; closing hangs it up."
+            }
+            None => {
+                self.drop_session(key, window, cx);
+                return;
+            }
+        };
         let title = self.title_of_slot(at, cx);
-        let body = format!("{why}{}", Losses::of(ws, cx).words(true));
+        let body = format!("{why}{}", losses.words(true));
         let ask = Ask {
             what: Closing::Session(key),
             title: format!("Close “{title}”?"),
@@ -305,7 +327,16 @@ impl Shell {
             .iter()
             .filter(|state| **state == State::Waiting)
             .count();
-        if busy + waiting == 0 {
+        let mut losses = Losses {
+            queued: 0,
+            drafts: 0,
+            terminals: 0,
+            held: Vec::new(),
+        };
+        for slot in self.open.iter().filter(|slot| slot.group == group) {
+            losses.add(Losses::of(slot.ws.read(cx), cx));
+        }
+        if busy + waiting + losses.terminals == 0 {
             self.drop_workspace(&key, window, cx);
             return;
         }
@@ -315,20 +346,21 @@ impl Shell {
             .filter(|(n, _)| *n > 0)
             .map(|(n, what)| format!("{n} {what}"))
             .collect();
-        let mut losses = Losses {
-            queued: 0,
-            drafts: 0,
-            held: Vec::new(),
-        };
-        for slot in self.open.iter().filter(|slot| slot.group == group) {
-            losses.add(Losses::of(slot.ws.read(cx), cx));
+        if parts.is_empty() {
+            // Only shells in Terminal tabs: the losses say which.
+            let _ = write!(
+                body,
+                "; closing hangs up their shells.{}",
+                losses.words(false)
+            );
+        } else {
+            let _ = write!(
+                body,
+                " ({}); closing stops their turns.{}",
+                parts.join(", "),
+                losses.words(false)
+            );
         }
-        let _ = write!(
-            body,
-            " ({}); closing stops their turns.{}",
-            parts.join(", "),
-            losses.words(false)
-        );
         let ask = Ask {
             what: Closing::Workspace(key),
             title: format!("Close {name}?"),
@@ -659,6 +691,7 @@ mod tests {
         Losses {
             queued,
             drafts,
+            terminals: 0,
             held: held.iter().map(ToString::to_string).collect(),
         }
     }
@@ -690,6 +723,18 @@ mod tests {
         assert_eq!(
             losses(0, 1, &["Commit 1 file"]).words(false),
             " It also drops 1 draft and 1 queued revert or commit."
+        );
+        let with_terminals = |terminals| Losses {
+            terminals,
+            ..losses(1, 0, &[])
+        };
+        assert_eq!(
+            with_terminals(1).words(true),
+            " It also drops 1 queued message and the running terminal."
+        );
+        assert_eq!(
+            with_terminals(2).words(false),
+            " It also drops 1 queued message and 2 running terminals."
         );
     }
 }

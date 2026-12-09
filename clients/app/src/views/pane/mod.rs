@@ -527,6 +527,16 @@ impl Workspace {
         window.focus(shell.as_ref().unwrap_or(&self.pane.focus), cx);
     }
 
+    /// Whether a shell is running in this session's Terminal tab: closing the
+    /// session hangs it up, and what it runs with it.
+    #[must_use]
+    pub fn terminal_running(&self, cx: &gpui_kit::App) -> bool {
+        self.pane
+            .terminal
+            .as_ref()
+            .is_some_and(|shell| shell.read(cx).is_running())
+    }
+
     /// Ctrl and the backtick: the Terminal tab with the keyboard in the shell, or, with the
     /// keyboard in it already, the pane closed.
     pub(super) fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {

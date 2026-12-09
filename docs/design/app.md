@@ -2843,10 +2843,14 @@ Where several sessions and projects differ from the first design, and why:
   composer's own key, `esc` or Keep open leave everything as it was, so a send
   typed past the card never closes anything; `⇧⌘W` with a session's ask up asks
   about its project instead; the card says what else is dropped, the messages
-  queued behind the turn, the draft, and a revert or a commit held for the
-  turn's end (none of them is sent or run; nothing was touched on disk), and a
-  project's card counts what runs and waits); nothing asks of a session that is
-  doing nothing. Closing stops the session's
+  queued behind the turn, the draft, a revert or a commit held for the
+  turn's end (none of them is sent or run; nothing was touched on disk) and a
+  shell running in the session's Terminal tab (§14: hung up, and what it runs
+  with it), and a project's card counts what runs and waits); nothing asks of a
+  session that is doing nothing, except one whose Terminal tab has a shell
+  running, which asks with a line of its own (`A shell is running in its Terminal
+  tab; closing hangs it up.`; any shell that has not ended, at its prompt or
+  not: which job it runs is not known). Closing stops the session's
   agent without the agent's own shutdown, which would tear down every capability
   in its bundle, the shared MCP and plugins among them: its turn is cancelled
   and waited for (five seconds at most), its loop is ended where it stands, and
@@ -3499,33 +3503,44 @@ a paste and the wheel, and nothing else of what a terminal application does
   starts in the session's folder (the project's folder, or the worktree of a
   session made in one), sized to the box the tab gives it, so that it never
   starts at a size it is then resized from. It keeps running while the pane is
-  closed or on another tab and is hung up when the session closes (the
-  window's own closing goes the same way: the PTY is told to shut down, and
-  the child is sent a hang-up). The tab is one of the tabs the window keeps
+  closed or on another tab and is hung up when the session closes, which asks
+  first while the shell runs (§13; the window's own closing goes the same
+  way: the PTY is told to shut down, and the child is sent a hang-up). The tab is one of the tabs the window keeps
   between launches: a launch that finds the pane open on the Terminal tab
   starts a new shell in the first session's folder when it draws, a fresh one;
   what was on the screen of the last is not kept.
 - **It is the person's terminal only.** Nothing in it reaches the agent: it is
   not a tool, it is not in the conversation, the permission gate does not see
-  it, and the model can neither read what it shows nor type into it. Nothing
-  of it goes through `sdk/`. **Its shell is not sandboxed**, like the `!cmd`
-  of the composer ([sandbox.md](sandbox.md): the sandbox is for the
-  model's commands, and what you type is yours): it has your environment and
-  your files as a terminal window of your own would, and `TERM` is
-  `xterm-256color` and `COLORTERM` `truecolor` in it.
+  it, and no code of `sdk/` or `capabilities/` reads what it shows or types
+  into it; nothing of it goes through them. **Its shell is not sandboxed**,
+  like the `!cmd` of the composer ([sandbox.md](sandbox.md): the sandbox is
+  for the model's commands, and what you type is yours): it has your
+  environment and your files as a terminal window of your own would, and
+  `TERM` is `xterm-256color` and `COLORTERM` `truecolor` in it. That is
+  the same as with any terminal of yours, not more: a command the model runs
+  can in principle open the shell's pty device and read or type into it, as it
+  could any terminal of the person's, because the sandbox lets commands read
+  everywhere and write under `/dev` (macOS) and `/dev/pts` (Linux), and
+  Windows has no sandbox. So the line is that the app gives the model no
+  way to it, not that the model's commands cannot reach it. (Left for later: deny
+  the pty devices, `/dev/pts*` and `/dev/ttys*`, in the sandbox.)
 - **Built on `alacritty_terminal`** (Apache-2.0; the emulator, the PTY and the
   event loop, with no other PTY crate): `tty::new` is a Unix pty and, on
   Windows, ConPTY, `EventLoop` moves the bytes on a thread of its own, and the
   grid is the emulator's `Term`. The shell is the one Alacritty starts when it
   is given none: `$SHELL`, else the account's login shell, on macOS through
-  `login` as a login shell, and on Windows the shell Alacritty names there
-  (`%COMSPEC%`, as `cmd.exe`, when none is). What the thread has to tell the
+  `login` as a login shell, and on Windows `powershell`, which is what
+  Alacritty starts there when it is given none (not `%COMSPEC%`). What the thread has to tell the
   window crosses in `bridge::channel` and never in a `futures` one (the
   clippy list says why): a burst of output is read as one batch and the tab
   drawn once. A program that asks the terminal something is answered: its
   cursor position and device reports, the colours it asks for (OSC 10, 11, 4,
   in the palette in force), the window's size in cells and pixels, and a copy
-  to the clipboard (OSC 52, copy only, which is Alacritty's default).
+  to the clipboard (OSC 52, copy only, which is Alacritty's default). That is
+  an exposure to name: a program in the shell, or text it prints (a `cat` of a
+  hostile file), can replace the clipboard without a key from the person, as in
+  any terminal that has OSC 52 on. It is kept as it is for now, and the
+  clipboard is never read by the program.
 - **Theme.** The colours are `theme::terminal::Ansi`, a function of the
   tokens in force (`Ansi::of(&Tokens)`), so they follow the preset, the mode
   and the person's adjustments; the grid reads them as it paints and a change
@@ -3568,14 +3583,29 @@ a paste and the wheel, and nothing else of what a terminal application does
   (10,000 lines) and any key, a paste included, returns to the bottom; on the
   alternate screen of `less` or an editor, where the program has asked for it
   (`ALTERNATE_SCROLL`), the wheel is the up and down arrows.
-- **Keys** (`terminal/keys.rs`, xterm's): what is typed as typed; Return
-  `CR`, Backspace `DEL`, Tab, `⇧⇥` as `CSI Z`, `esc`; the arrows, Home and
+- **Keys** (`terminal/keys.rs`, xterm's), in two ways. **What a key types is
+  the platform's text input's**: the grid registers an input handler as it
+  paints (`ElementInputHandler`, with `Terminal` as its `EntityInputHandler`)
+  while it has the keyboard, and the text that arrives there is written to the
+  shell as it is, with its line ends as `CR`. So a character made with
+  `AltGr` (Windows reports it as `Ctrl+Alt`: `@ \ | { [ ~` on a German or French
+  layout), with `Option` on a Mac, with a dead key, or committed by an input
+  method is typed as the layout and the input method made it, and is written
+  once: `key_down` leaves such a key alone (it does not stop it) and only
+  the named keys and the chords below are encoded. **The rest is `keys.rs`**:
+  Return `CR`, Backspace `DEL`, Tab, `⇧⇥` as `CSI Z`, `esc`; the arrows, Home and
   End as `CSI` or, when the program asked for application cursor keys, `SS3`,
   and with a modifier as `CSI 1;m`; Insert, Delete, `⇞` and `⇟`; `F1` to `F12`
   with their modifiers; `⌃` and a letter (and `@ [ \ ] ^ _ ?`, and space) as
-  its control character; `⌥` (Option) as Meta, `ESC` before the key (the key,
-  not the character Option makes of it, so `⌥B` is word-back in a shell on a
-  Mac). A key with `⌘` held is never the shell's: it is the app's (`⌘K`,
+  its control character, but not when `Ctrl+Alt` made a character of its own
+  (`AltGr`: that is text); `Alt` as Meta, `ESC` before the key (the character
+  it types, so `Alt+.` and `Alt+Shift+1` work). On a Mac `Option` composes
+  characters, so it is Meta only where it made nothing of the key (the key's
+  character is the one typed); on a US layout `⌥B` is `∫`, which is typed, so
+  that a Mac with a German or Nordic layout can type `@ [ ] { } | \ ~`. Word
+  movement on a Mac is `⌥←` and `⌥→` (`CSI 1;3 D` and `C`), which a shell can
+  bind, and the Meta of `⌥B` or `⌥F` waits for a setting that turns the
+  composing off (left for later). A key with `⌘` held is never the shell's: it is the app's (`⌘K`,
   `⌘W`, `⌘B`, `⌘1…9`, the text size and the rest still work with the shell
   holding the keyboard), and so are the chords of the keymap that use `⌃`
   (`⌃⇥`, `⌃⇧⇥`, `⌃``). In the shell's key context the window's `⇥`, `⇧⇥` (Cycle
@@ -3601,19 +3631,23 @@ a paste and the wheel, and nothing else of what a terminal application does
   Alacritty's API compiles for `x86_64-pc-windows-msvc` and for both macOS
   targets, built alone; the app as a whole is not built for Windows or macOS
   from Linux (CONTRIBUTING, "What is built and tested where"), so what has not
-  been seen is the tab running on Windows (ConPTY's behaviour, `%COMSPEC%`) and
+  been seen is the tab running on Windows (ConPTY's behaviour, `powershell`) and
   its look on any machine: there is no screenshot board for it (the boards are
   macOS-only, and a live shell is not a reference).
 - **Tests.** `theme/terminal.rs`: every preset in both modes; the 256-colour
   table; the metrics. `terminal/keys.rs`: the bytes of each kind of key and of
-  a paste. `terminal/frame.rs`: a `Term` fed a fixed byte fixture and read
+  a paste, and that a character made with `AltGr` or `Option` is no bytes of
+  the key's (it is text). `terminal/frame.rs`: a `Term` fed a fixed byte fixture and read
   back through the palette (the sixteen colours, 256 and truecolor, inverse,
   styles, a wide character, the cursor in each state, a program's own palette)
   and the cols and rows a box fits. No live shell is in the gates.
 - **Left for later.** Selection and copy (with `⌘C`, `⌃⇧C` and the mouse); the
   mouse reported to the program (modes 1000 to 1006, so that an editor in the
-  terminal takes clicks and the wheel); IME and the composed text of a dead key
-  or a candidate window; search in the scrollback; links; more than one
+  terminal takes clicks and the wheel); the composition of an input method or
+  a dead key drawn at the cursor (the text is held and not drawn: the commit
+  is typed, and the candidate window is put at the cursor); `Option` as Meta on
+  a Mac where it composes, as a setting; the sandbox denying the pty devices
+  to the model's commands; search in the scrollback; links; more than one
   terminal for a session, and a terminal beside a conversation that is not the
   pane's tab (a bottom panel); the title the program sets; the bell; focus
   reports (`CSI I`, `CSI O`); the kitty keyboard protocol; the shell's title

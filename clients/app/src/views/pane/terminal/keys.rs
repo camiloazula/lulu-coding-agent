@@ -1,6 +1,12 @@
 //! What a key and a paste write to the shell (`app.md` §14, The Terminal tab): xterm's
 //! encoding of the keys a shell and its editors use, as bytes. Pure, so its
 //! tests read the bytes and need no window.
+//!
+//! Only the named keys and the chords are encoded here. A key that types a
+//! character (`a`, `é`, and `@` on the `Q` key of a German layout, by `AltGr`
+//! or `Option`) is not: the platform's text input delivers it, composed as the
+//! layout and the input method make it (`Terminal`'s input handler), and
+//! writing it here as well would write it twice.
 
 use alacritty_terminal::term::TermMode;
 use gpui_kit::Keystroke;
@@ -8,11 +14,19 @@ use gpui_kit::Keystroke;
 const ESC: u8 = 0x1b;
 
 /// The bytes `keystroke` writes to the shell, or `None` when it writes none:
-/// a key the app keeps for itself (`⌘` held), a modifier alone, or one this
-/// encoding has no sequence for. `mode` is what the program running in the
-/// terminal asked for (application cursor keys).
+/// a key the app keeps for itself (`⌘` held), a modifier alone, a key that
+/// types text (the text input's, see the module), or one this encoding has no
+/// sequence for. `mode` is what the program running in the terminal asked for
+/// (application cursor keys).
 #[must_use]
 pub(super) fn encode(keystroke: &Keystroke, mode: TermMode) -> Option<Vec<u8>> {
+    encode_for(keystroke, mode, cfg!(target_os = "macos"))
+}
+
+/// [`encode`], with whether `Option` composes characters on this platform
+/// (a Mac: `Option-L` is `@` on a German layout, `Option-B` is `∫` on a US
+/// one) in the arguments, so that a test can say either.
+fn encode_for(keystroke: &Keystroke, mode: TermMode, option_composes: bool) -> Option<Vec<u8>> {
     let modifiers = keystroke.modifiers;
     if modifiers.platform {
         return None;
@@ -93,35 +107,72 @@ pub(super) fn encode(keystroke: &Keystroke, mode: TermMode) -> Option<Vec<u8>> {
         "f10" => tilde(21),
         "f11" => tilde(23),
         "f12" => tilde(24),
-        _ if modifiers.control => control(key).and_then(|byte| {
-            if modifiers.alt {
-                escaped(&[byte])
-            } else {
-                Some(vec![byte])
+        _ if modifiers.control => {
+            // `AltGr` arrives as `Ctrl+Alt` on Windows: when the key made a
+            // character of its own (`@`, `\`, `{`), that is text.
+            if modifiers.alt && composes(keystroke) {
+                return None;
             }
-        }),
+            control(key).and_then(|byte| {
+                if modifiers.alt {
+                    escaped(&[byte])
+                } else {
+                    Some(vec![byte])
+                }
+            })
+        }
         _ if modifiers.alt => {
-            // Option or Alt is Meta: ESC, then the key as it is without the
-            // modifier's own character (Option-b is `å` on a Mac).
-            let base = match key {
-                "space" => " ".to_string(),
-                _ if key.chars().count() == 1 && modifiers.shift => key.to_uppercase(),
-                _ if key.chars().count() == 1 => key.to_string(),
-                _ => return printable(keystroke).and_then(|text| escaped(&text)),
-            };
+            // Option or Alt is Meta, `ESC` before the key, unless it made a
+            // character the key does not type without it: on a Mac, Option
+            // always makes one (`å`, `@` on a German layout), and that is
+            // text, which a shell is then sent as typed. So `Option-B` is
+            // word-back on a Mac only where the layout makes nothing of it;
+            // off a Mac `Alt` composes nothing and is always Meta.
+            if option_composes && composes(keystroke) {
+                return None;
+            }
+            let bare = bare(keystroke);
+            let base = if option_composes {
+                bare
+            } else {
+                printable_text(keystroke).map(str::to_string).or(bare)
+            }?;
             escaped(base.as_bytes())
         }
-        _ => printable(keystroke),
+        // Text, which the text input delivers.
+        _ => None,
     }
 }
 
-/// The text a key types, as UTF-8, when it types any.
-fn printable(keystroke: &Keystroke) -> Option<Vec<u8>> {
+/// What the key types alone: its character (upper case under `Shift`), a
+/// space for the space bar, nothing for a key with no character.
+fn bare(keystroke: &Keystroke) -> Option<String> {
+    let key = keystroke.key.as_str();
+    if key == "space" {
+        return Some(" ".to_string());
+    }
+    if key.chars().count() != 1 {
+        return None;
+    }
+    Some(if keystroke.modifiers.shift {
+        key.to_uppercase()
+    } else {
+        key.to_string()
+    })
+}
+
+/// Whether the key made a character other than the one it types alone: the
+/// modifiers (`Option`, `AltGr`) composed it.
+fn composes(keystroke: &Keystroke) -> bool {
+    printable_text(keystroke).is_some_and(|text| bare(keystroke).as_deref() != Some(text))
+}
+
+/// The text a key types, when it types any.
+fn printable_text(keystroke: &Keystroke) -> Option<&str> {
     keystroke
         .key_char
         .as_deref()
         .filter(|text| !text.is_empty() && !text.chars().any(char::is_control))
-        .map(|text| text.as_bytes().to_vec())
 }
 
 /// The control character `Ctrl` and `key` make: `Ctrl-a` is 1 and `Ctrl-z`
@@ -184,27 +235,81 @@ mod tests {
     }
 
     #[test]
-    fn what_is_typed_is_written_as_typed() {
-        assert_eq!(
-            encode(&typed("a", "a"), TermMode::NONE),
-            Some(b"a".to_vec())
-        );
-        assert_eq!(
-            encode(&typed("a", "A"), TermMode::NONE),
-            Some(b"A".to_vec())
-        );
-        assert_eq!(
-            encode(&typed("space", " "), TermMode::NONE),
-            Some(b" ".to_vec())
-        );
-        assert_eq!(
-            encode(&typed("e", "é"), TermMode::NONE),
-            Some("é".as_bytes().to_vec())
-        );
+    fn typed_text_is_left_to_the_text_input() {
+        for (key, text) in [
+            ("a", "a"),
+            ("a", "A"),
+            ("space", " "),
+            ("e", "é"),
+            ("1", "!"),
+        ] {
+            assert_eq!(
+                encode(&typed(key, text), TermMode::NONE),
+                None,
+                "{text}: the input handler writes it, so this must not"
+            );
+        }
         assert_eq!(
             encode(&press("shift"), TermMode::NONE),
             None,
             "a modifier alone"
+        );
+    }
+
+    /// A key with modifiers that typed `text`, as the platform reports it.
+    fn composed(stroke: &str, key: &str, text: &str) -> Keystroke {
+        Keystroke {
+            key: key.to_string(),
+            key_char: Some(text.to_string()),
+            modifiers: press(stroke).modifiers,
+        }
+    }
+
+    #[test]
+    fn a_character_made_with_altgr_is_text_not_a_control_byte() {
+        // Windows reports AltGr as Ctrl+Alt: `@` on the Q key of a German
+        // layout, `\` and `|` on a French or German one, `{` and `[`.
+        for (key, text) in [("q", "@"), ("7", "{"), ("8", "["), ("ß", "\\"), ("<", "|")] {
+            let stroke = composed("ctrl-alt-a", key, text);
+            for mac in [false, true] {
+                assert_eq!(
+                    encode_for(&stroke, TermMode::NONE, mac),
+                    None,
+                    "{text} through AltGr"
+                );
+            }
+        }
+        // A Ctrl+Alt chord that made no character is still Meta and control.
+        assert_eq!(bytes("ctrl-alt-a"), Some(vec![0x1b, 1]));
+    }
+
+    #[test]
+    fn option_on_a_mac_is_text_when_it_composes_and_meta_when_it_does_not() {
+        // German layout: Option-L is `@`, Option-5 is `[`, Option-7 is `|`.
+        for (key, text) in [("l", "@"), ("5", "["), ("7", "|"), ("b", "∫")] {
+            assert_eq!(
+                encode_for(&composed("alt-a", key, text), TermMode::NONE, true),
+                None,
+                "Option-{key} typed {text}"
+            );
+        }
+        // Option made nothing of the key: it is Meta, as on any terminal.
+        assert_eq!(
+            encode_for(&composed("alt-a", "b", "b"), TermMode::NONE, true),
+            Some(b"\x1bb".to_vec())
+        );
+        assert_eq!(
+            encode_for(&composed("alt-shift-a", "b", "B"), TermMode::NONE, true),
+            Some(b"\x1bB".to_vec())
+        );
+        // Off a Mac, Alt composes nothing: Meta, with the character it types.
+        assert_eq!(
+            encode_for(&composed("alt-a", "b", "b"), TermMode::NONE, false),
+            Some(b"\x1bb".to_vec())
+        );
+        assert_eq!(
+            encode_for(&composed("alt-shift-a", "1", "!"), TermMode::NONE, false),
+            Some(b"\x1b!".to_vec())
         );
     }
 
@@ -292,13 +397,6 @@ mod tests {
         assert_eq!(bytes("alt-enter"), Some(b"\x1b\r".to_vec()));
         assert_eq!(bytes("alt-backspace"), Some(b"\x1b\x7f".to_vec()));
         assert_eq!(bytes("alt-space"), Some(b"\x1b ".to_vec()));
-        // Option-b on a Mac types `å`, and the shell is sent the key.
-        let option_b = Keystroke {
-            key: "b".to_string(),
-            key_char: Some("∫".to_string()),
-            modifiers: press("alt-b").modifiers,
-        };
-        assert_eq!(encode(&option_b, TermMode::NONE), Some(b"\x1bb".to_vec()));
     }
 
     #[test]

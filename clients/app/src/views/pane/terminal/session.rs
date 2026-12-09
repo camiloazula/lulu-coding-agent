@@ -7,9 +7,10 @@
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::thread::JoinHandle;
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
-use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
+use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg, State};
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::tty;
@@ -32,6 +33,10 @@ impl EventListener for Events {
 pub(super) struct Session {
     pub(super) term: Arc<FairMutex<Term<Events>>>,
     writer: EventLoopSender,
+    /// The thread that moves bytes. It is kept (and never joined) to tell
+    /// whether it is still there: it can end on an error without having said
+    /// that the shell is gone.
+    thread: JoinHandle<(EventLoop<tty::Pty, Events>, State)>,
 }
 
 /// Where a session starts and how big its grid is to begin with.
@@ -55,8 +60,9 @@ fn window_size(size: Size, cell: (u16, u16)) -> WindowSize {
 
 impl Session {
     /// Start the person's shell in `start.folder` (`$SHELL`, else the login
-    /// shell of the account; the shell Windows names, `%COMSPEC%`), and the
-    /// receiver of what its thread tells the window.
+    /// shell of the account; on Windows, the `powershell` Alacritty starts
+    /// when it is given none), and the receiver of what its thread tells the
+    /// window.
     ///
     /// # Errors
     /// When the PTY or the shell cannot be started, or the thread that runs
@@ -89,16 +95,28 @@ impl Session {
         let writer = event_loop.channel();
         // The thread ends when the shell does or when it is told to; nothing
         // waits for it.
-        drop(event_loop.spawn());
-        Ok((Self { term, writer }, receiver))
+        let thread = event_loop.spawn();
+        Ok((
+            Self {
+                term,
+                writer,
+                thread,
+            },
+            receiver,
+        ))
     }
 
-    /// Write `bytes` to the shell, as if typed.
-    pub(super) fn write(&self, bytes: impl Into<std::borrow::Cow<'static, [u8]>>) {
+    /// Write `bytes` to the shell, as if typed. `false` when the thread that
+    /// carries them is gone, so that they went nowhere.
+    pub(super) fn write(&self, bytes: impl Into<std::borrow::Cow<'static, [u8]>>) -> bool {
         let bytes = bytes.into();
-        if !bytes.is_empty() {
-            let _ = self.writer.send(Msg::Input(bytes));
-        }
+        bytes.is_empty() || self.writer.send(Msg::Input(bytes)).is_ok()
+    }
+
+    /// Whether the thread that runs the shell has ended, whether or not it
+    /// said so.
+    pub(super) fn is_finished(&self) -> bool {
+        self.thread.is_finished()
     }
 
     /// Tell the shell its window is now `size`, in cells of `cell` pixels.
