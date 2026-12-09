@@ -425,7 +425,8 @@ fn a_turn_that_ends_on_a_step_leaves_copy_on_the_answer_before() {
 }
 
 /// `/copy` takes the last answer as the run kept it: a reply continued after
-/// a stopped stream is one text, not its pieces joined as paragraphs.
+/// a stopped stream, or across a thought, is one text, not its pieces joined
+/// as paragraphs.
 #[test]
 fn copy_takes_a_continued_answer_whole() {
     let mut turn = idle();
@@ -443,6 +444,17 @@ fn copy_takes_a_continued_answer_whole() {
     assert_eq!(turn.answer_back(1).as_deref(), Some("Hello world!"));
     assert_eq!(turn.answer_back(2).as_deref(), Some("One."));
     assert_eq!(turn.answer_count(), 2);
+
+    // A thought in the middle of the answer does not cut it either.
+    ask(&mut turn, "the bridge?");
+    turn.apply(&text_delta("It hands calls over. "));
+    turn.apply(&thinking("what else?"));
+    turn.apply(&text_delta("A oneshot returns the reply."));
+    end(&mut turn);
+    assert_eq!(
+        turn.answer_back(1).as_deref(),
+        Some("It hands calls over. A oneshot returns the reply.")
+    );
 }
 
 /// A turn you stopped, or that failed, keeps what it had written after its
