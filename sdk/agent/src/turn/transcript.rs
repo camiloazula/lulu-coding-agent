@@ -738,6 +738,7 @@ impl Transcript {
             // meter belongs to the conversation, not to one turn).
             AgentEvent::ContextUsage { .. }
             | AgentEvent::HookRunning { .. }
+            | AgentEvent::StreamQuiet { .. }
             // A request's boundaries draw nothing: the trace reads them
             // (`trace_event` above).
             | AgentEvent::RequestStart { .. }

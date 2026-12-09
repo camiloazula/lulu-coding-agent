@@ -48,6 +48,10 @@ pub enum NudgeKind {
     /// The stream broke while the model was writing a call: the same
     /// request went again, with nothing added.
     Resent,
+    /// The run stopped the reply, or it was cut off at the length limit,
+    /// while the model was writing a tool call: the call that never arrived
+    /// whole is dropped, and the model is told so.
+    CallCut,
     /// The turn used up its steps, or kept sending refused calls: the model
     /// is asked, with its tools withdrawn, for a report of what it did.
     FinalReport,
@@ -64,7 +68,7 @@ pub enum NudgeKind {
 
 impl NudgeKind {
     /// Every kind, in the order a reader meets them.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::StructuredRepair,
         Self::SchemaRepair,
         Self::LengthContinue,
@@ -78,6 +82,7 @@ impl NudgeKind {
         Self::Gathering,
         Self::ReadsShed,
         Self::Resent,
+        Self::CallCut,
         Self::FinalReport,
         Self::JobEnded,
         Self::JobRunning,
@@ -89,6 +94,7 @@ impl NudgeKind {
     pub const fn word(self) -> &'static str {
         match self {
             Self::Resent => "Lulu sent it again",
+            Self::CallCut => "Lulu said the call was cut off",
             Self::LengthContinue | Self::LengthAnswer => "Lulu asked for the rest",
             Self::Gathering => "Lulu said how many are left",
             Self::ReadsShed => "Lulu said what was left out",
@@ -117,6 +123,7 @@ impl NudgeKind {
             Self::Gathering => "Reads and searches finding nothing new",
             Self::ReadsShed => "Earlier reads left out",
             Self::Resent => "The stream broke during a call",
+            Self::CallCut => "A call was cut off",
             Self::FinalReport => "Out of steps",
             Self::JobEnded => "A background job ended",
             Self::JobRunning => "Answered with a job still running",
@@ -161,6 +168,10 @@ impl NudgeKind {
             Self::Resent => {
                 "the stream broke while the model was writing a tool call, so the call never \
                  arrived whole"
+            }
+            Self::CallCut => {
+                "the reply was stopped, or hit the length limit, while the model was writing a \
+                 tool call, so that call never arrived whole and was dropped"
             }
             Self::FinalReport => {
                 "the turn used up its steps, or the model kept sending refused calls, so its \

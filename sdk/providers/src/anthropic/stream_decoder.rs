@@ -229,7 +229,11 @@ pub(super) fn decode(
             }
         }
 
-        if blocks.values().any(|block| block.open) {
+        // A reply cut at the length limit says so (`max_tokens`): the run
+        // keeps the calls that finished and acts on the stop. Only an end of
+        // stream that gave no reason is `Truncated`.
+        let cut_at_length = terminal_stop == Some(StopReason::MaxTokens);
+        if !cut_at_length && blocks.values().any(|block| block.open) {
             Err(ModelError::stream(
                 StreamErrorKind::Truncated,
                 "model stream ended before finishing its tool call(s); arguments truncated",

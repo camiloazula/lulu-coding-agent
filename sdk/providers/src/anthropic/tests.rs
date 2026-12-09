@@ -31,6 +31,10 @@ mod settings_tests {
             max_tokens: Some(123),
             context_window: Some(456),   // config-only, never on the wire
             reasoning_budget: Some(789), // config-only, never on the wire
+            stream_watchdog: Some(model::StreamWatchdog {
+                silence_secs: Some(1),
+                hard_limit_secs: Some(2),
+            }), // config-only, never on the wire
         };
         let mut body = json!({});
         apply_anthropic_settings(&mut body, &s);
@@ -47,6 +51,10 @@ mod settings_tests {
         assert!(
             body.get("context_window").is_none(),
             "context_window is config-only — never sent on the wire"
+        );
+        assert!(
+            !body.to_string().contains("watchdog"),
+            "stream_watchdog is config-only — never sent on the wire: {body}"
         );
     }
 

@@ -777,6 +777,7 @@ const fn turns_own(event: &AgentEvent) -> bool {
             | AgentEvent::ToolStart { .. }
             | AgentEvent::ToolArgsRewritten { .. }
             | AgentEvent::ToolCalling { .. }
+            | AgentEvent::StreamQuiet { .. }
             | AgentEvent::ToolProgress { .. }
             | AgentEvent::ToolEnd { .. }
             | AgentEvent::DraftRejected { .. }

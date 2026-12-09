@@ -455,5 +455,12 @@ pub(crate) fn pending_call_lines(verb: &str, elapsed_ms: u64, width: usize) -> V
     sanitize_lines(vec![tool::render_pending_call(verb, elapsed_ms, width)])
 }
 
+/// The stream gone quiet, while a call may be written (§9.6):
+/// `⊙ Call    writing a tool call, no output yet    14s`. Only the live area
+/// draws it, in the place of the pending call's row.
+pub(crate) fn pending_quiet_lines(elapsed_ms: u64, width: usize) -> Vec<Line<'static>> {
+    sanitize_lines(vec![tool::render_pending_quiet(elapsed_ms, width)])
+}
+
 #[cfg(test)]
 mod tests;

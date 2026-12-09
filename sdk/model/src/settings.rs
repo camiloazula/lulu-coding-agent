@@ -11,6 +11,43 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Seconds a stream may deliver no output before lulu stops waiting for it,
+/// when no setting names one.
+pub const DEFAULT_SILENCE_SECS: u64 = 180;
+/// Seconds that cap any silent wait, including the extra first-output
+/// allowance a large prompt earns, when no setting names one.
+pub const DEFAULT_HARD_LIMIT_SECS: u64 = 600;
+/// Seconds of first-output allowance each 1000 prompt tokens add on top of the
+/// silence limit (the engine reads the prompt before it answers).
+pub const FIRST_OUTPUT_SECS_PER_1K_TOKENS: u64 = 15;
+
+/// How long lulu waits on a stream that delivers no output. Config-only: it is
+/// never sent on the wire. Each field is `None` for "use the default"; `0`
+/// turns the limit off (`silence_secs: 0` never cuts a silent stream,
+/// `hard_limit_secs: 0` puts no ceiling on a silent wait).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StreamWatchdog {
+    /// Seconds of silence, once output has started, after which the stream is
+    /// cut. `0` = never cut for silence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub silence_secs: Option<u64>,
+    /// Seconds that cap any silent wait. `0` = no ceiling.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hard_limit_secs: Option<u64>,
+}
+
+impl StreamWatchdog {
+    /// This watchdog's set fields, with `fallback`'s filling the unset ones.
+    #[must_use]
+    pub fn or(self, fallback: Self) -> Self {
+        Self {
+            silence_secs: self.silence_secs.or(fallback.silence_secs),
+            hard_limit_secs: self.hard_limit_secs.or(fallback.hard_limit_secs),
+        }
+    }
+}
+
 /// Per-request model knobs. See the module docs. All `None` = an empty bag that
 /// emits nothing (pure passthrough).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -60,6 +97,10 @@ pub struct ModelSettings {
     /// there is no cap).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_budget: Option<usize>,
+    /// How long to wait on a stream that delivers no output. Config-only, like
+    /// `context_window`: never sent on the wire. Overlaid field-wise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_watchdog: Option<StreamWatchdog>,
 }
 
 impl ModelSettings {
@@ -83,6 +124,9 @@ impl ModelSettings {
         overlay(&mut self.frequency_penalty, other.frequency_penalty);
         overlay(&mut self.context_window, other.context_window);
         overlay(&mut self.reasoning_budget, other.reasoning_budget);
+        if let Some(over) = other.stream_watchdog {
+            self.stream_watchdog = Some(over.or(self.stream_watchdog.unwrap_or_default()));
+        }
     }
 }
 
@@ -138,5 +182,86 @@ mod tests {
         assert_eq!(base.temperature, Some(0.5), "untouched field kept");
         assert_eq!(base.max_tokens, Some(200), "overlay overrides set field");
         assert_eq!(base.top_p, Some(0.9), "overlay adds new field");
+    }
+
+    #[test]
+    fn watchdog_or_fills_unset_fields_only() {
+        let model = StreamWatchdog {
+            silence_secs: Some(0),
+            hard_limit_secs: None,
+        };
+        let provider = StreamWatchdog {
+            silence_secs: Some(90),
+            hard_limit_secs: Some(300),
+        };
+        assert_eq!(
+            model.or(provider),
+            StreamWatchdog {
+                silence_secs: Some(0),
+                hard_limit_secs: Some(300),
+            },
+            "an explicit 0 is a set value and wins"
+        );
+        assert_eq!(
+            StreamWatchdog::default().or(StreamWatchdog::default()),
+            StreamWatchdog::default()
+        );
+    }
+
+    #[test]
+    fn merge_from_overlays_the_watchdog_field_wise() {
+        let mut base = ModelSettings {
+            stream_watchdog: Some(StreamWatchdog {
+                silence_secs: Some(60),
+                hard_limit_secs: Some(400),
+            }),
+            ..ModelSettings::default()
+        };
+        base.merge_from(ModelSettings {
+            stream_watchdog: Some(StreamWatchdog {
+                silence_secs: Some(0),
+                hard_limit_secs: None,
+            }),
+            ..ModelSettings::default()
+        });
+        assert_eq!(
+            base.stream_watchdog,
+            Some(StreamWatchdog {
+                silence_secs: Some(0),
+                hard_limit_secs: Some(400),
+            })
+        );
+        base.merge_from(ModelSettings::default());
+        assert!(base.stream_watchdog.is_some(), "unset overlay keeps it");
+    }
+
+    #[test]
+    fn watchdog_round_trips_and_is_skipped_when_unset() {
+        assert_eq!(
+            serde_json::to_value(ModelSettings::default()).unwrap(),
+            serde_json::json!({})
+        );
+        let s: ModelSettings =
+            serde_json::from_value(serde_json::json!({ "stream_watchdog": { "silence_secs": 0 } }))
+                .unwrap();
+        assert_eq!(
+            s.stream_watchdog,
+            Some(StreamWatchdog {
+                silence_secs: Some(0),
+                hard_limit_secs: None
+            })
+        );
+        assert!(!s.is_empty());
+        assert_eq!(
+            serde_json::to_value(&s).unwrap(),
+            serde_json::json!({ "stream_watchdog": { "silence_secs": 0 } })
+        );
+    }
+
+    #[test]
+    fn watchdog_defaults_are_the_documented_ones() {
+        assert_eq!(DEFAULT_SILENCE_SECS, 180);
+        assert_eq!(DEFAULT_HARD_LIMIT_SECS, 600);
+        assert_eq!(FIRST_OUTPUT_SECS_PER_1K_TOKENS, 15);
     }
 }

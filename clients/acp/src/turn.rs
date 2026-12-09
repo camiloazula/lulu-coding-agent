@@ -800,6 +800,7 @@ impl AcpState {
                 | AgentEvent::ToolProgress { .. }
                 | AgentEvent::ToolCalling { .. }
                 | AgentEvent::HookRunning { .. }
+                | AgentEvent::StreamQuiet { .. }
                 | AgentEvent::ContextUsage { .. }
                 | AgentEvent::SlashCommandsUpdated { .. }
                 | AgentEvent::SessionSaved { .. }
@@ -1447,6 +1448,8 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         AgentEvent::ToolCalling { .. } => false,
         // A slow hook's word is the live line's phase; ACP has no live line.
         AgentEvent::HookRunning { .. } => false,
+        // A quiet stream is the live line's phase too; ACP has none.
+        AgentEvent::StreamQuiet { .. } => false,
         // Persistence and boundaries: the editor names its own session.
         AgentEvent::SessionSaved { .. } | AgentEvent::SessionCleared => false,
         // The router answers these itself, turn or no turn.

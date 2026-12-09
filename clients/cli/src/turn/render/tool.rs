@@ -20,6 +20,8 @@ use crate::ui_text::display_width;
 
 /// The verb column: a verb is padded to this many cells (§9.6).
 const VERB_CELLS: usize = 8;
+/// The verb of the quiet row: no tool is known yet.
+const QUIET_VERB: &str = "Call";
 /// A target narrower than this gives up the meta instead.
 const MIN_TARGET: usize = 12;
 
@@ -104,6 +106,33 @@ pub(super) fn render_pending_call(verb: &str, elapsed_ms: u64, width: usize) -> 
         Glyph::StepRunning.span(),
         verb,
         |_| vec![Span::styled("…", Style::default().fg(theme().muted))],
+        &hint_meta(&meta),
+        width,
+    )
+}
+
+/// The stream gone quiet, while the model may be writing a call (§9.6): `Call`,
+/// the words of [`agent::present::QUIET_CALL`] where a target would be, and how
+/// long the request has delivered nothing (`14s`). Short of room the words are
+/// cut with `…`, and the time goes when even a stub of them does not fit (as a
+/// step's meta does).
+pub(super) fn render_pending_quiet(elapsed_ms: u64, width: usize) -> Line<'static> {
+    let meta = format::whole_seconds(elapsed_ms / 1000);
+    step_line(
+        Glyph::StepRunning.span(),
+        QUIET_VERB,
+        |budget| {
+            let words = agent::present::QUIET_CALL;
+            let text = if display_width(words) <= budget {
+                words.to_string()
+            } else {
+                let keep = budget.saturating_sub(1);
+                let mut cut: String = words.chars().take(keep).collect();
+                cut.push('…');
+                cut
+            };
+            vec![Span::styled(text, Style::default().fg(theme().muted))]
+        },
         &hint_meta(&meta),
         width,
     )

@@ -761,6 +761,30 @@ status, and a shell line hides three things the result therefore says in
   missing file). A `| wc -l` that printed `0` stays an error. An exit of 0 whose
   stderr says `command not found`, `no matches found` or `No such file or
   directory` gets a note too: part of the line failed behind the status.
+- **Why a search failed (#889).** The error of a failed search stage (and the
+  note of one that printed matches first) says why, from what is known and
+  never from stderr that was thrown away (`grep -E 'eval(' -rn .
+  2>/dev/null | head` once said "stderr says which" of an stderr the line had
+  sent to `/dev/null`). In this order, the first that tells something wins:
+  (1) the search's own `grep: …` line when the result holds it (its stderr, or
+  its stdout through a `2>&1`), quoted as written; (2) a path the stage names
+  that is not there, read from the words alone, with nothing run (a word with
+  a glob, `$` or `~` is not judged, and a line that moves the shell is not
+  read); (3) the stage run again, alone: `( cd -- <started in> && <the stage as
+  the line spells it> </dev/null >/dev/null )`, stderr read, held to five
+  seconds, in the same sandbox, never as a job, and in a subshell, so the
+  session's folder does not move. The probe is for a search program written by
+  its name (`grep`, `egrep`, `fgrep`, `rg`, `ag`, behind `NAME=value`s) and
+  nothing else, and not for a stage with a `$` or a backtick outside single
+  quotes or a `--pre` option. With none of these the words say that the
+  error output was discarded and to run the stage on its own. A result that
+  quotes grep's words adds how to write the pattern when they name a
+  parenthesis, a bracket or a brace (`parentheses not balanced`, `Unmatched (
+  or \(`, `unclosed group`): the character's escape toggled as the pattern
+  has it (`write `eval\(` or use `-F``, `-Q` for `ag`). The words decide; no
+  regex dialect is modelled, since `(` is an operator in an extended
+  expression and a letter in a basic one. A job's result gets (1) and the
+  static words only: nothing is run when a job ends.
 - **A `head -N` that ended the output.** When the line's last stage is
   `head -n N`, `head -nN`, `head -N` or `head --lines=N` and stdout has exactly
   `N` lines, the note says the output stopped there, that counts from it are
@@ -772,8 +796,9 @@ status, and a shell line hides three things the result therefore says in
   names `target` itself (`-not -path '*/target/*'`, `--exclude-dir=target`)
   is leaving it out or looking in it on purpose, and gets none.
 
-The notes are `capability-io`'s `tools/bash_notes.rs`; each is pinned there and
-in `tools/bash.rs`, and the sandboxed launch path in `tests/sandbox.rs`.
+The notes are `capability-io`'s `tools/bash_notes.rs` (the search's failure is
+explained by `tools/search_failure.rs`); each is pinned there and in
+`tools/bash.rs`, and the sandboxed launch path in `tests/sandbox.rs`.
 
 ## A `bash` call that went through other checkouts
 

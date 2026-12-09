@@ -10,6 +10,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::tools::search_failure::Explanation;
+
 /// A stage of a pipeline that exited non-zero while a later one hid it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PipeFailure {
@@ -21,6 +23,9 @@ pub(crate) struct PipeFailure {
     /// more: the search itself failed (a pattern it could not read, a file
     /// that is not there), which is no answer of zero matches.
     pub(crate) failed_searches: Vec<usize>,
+    /// What to say when nothing says why the first failed search failed
+    /// ([`pipe_failure`] assumes the first; the caller reads the line).
+    pub(crate) unexplained: Unexplained,
 }
 
 /// The exit code a stage gets when the next one stopped reading and the
@@ -55,6 +60,7 @@ pub(crate) fn pipe_failure(stages: &[i32], searches: &[bool]) -> Option<PipeFail
         stages: stages.to_vec(),
         failed,
         failed_searches,
+        unexplained: Unexplained::Discarded,
     })
 }
 
@@ -76,7 +82,7 @@ pub(crate) fn search_stages(command: &str, count: usize) -> Vec<bool> {
 }
 
 /// Whether `program` (a base name) is a search ([`SEARCH_PROGRAMS`]).
-fn is_search(program: &str) -> bool {
+pub(crate) fn is_search(program: &str) -> bool {
     SEARCH_PROGRAMS.contains(&program)
 }
 
@@ -84,7 +90,7 @@ fn is_search(program: &str) -> bool {
 /// it: `LANG=C grep`, `sudo -u x grep`, `env -i grep` are `grep`. The
 /// assignments, and `sudo` or `env` with their flags (and the value of a
 /// flag that takes one), are passed over.
-fn program_of(words: &[String]) -> Option<(&str, &[String])> {
+pub(crate) fn program_of(words: &[String]) -> Option<(&str, &[String])> {
     let mut at = 0;
     while at < words.len() {
         let word = words[at].as_str();
@@ -217,28 +223,111 @@ impl PipeFailure {
     }
 
     /// The note of a pipeline whose search failed after it printed matches:
-    /// what it printed is real, and may not be all there is.
-    pub(crate) fn partial_search_note(&self) -> Option<String> {
+    /// what it printed is real, and may not be all there is. `why` is what is
+    /// known of the failure ([`Explanation`]); with none, it says that the
+    /// error output is not in the result, and never cites it.
+    pub(crate) fn partial_search_note(&self, why: Option<&Explanation>) -> Option<String> {
         let first = *self.failed_searches.first()?;
         let code = self.stages[first - 1];
         Some(format!(
             "stage {first} of the pipeline is a search that exited {code} after printing \
-             matches: it could not read a path or a pattern (stderr says which). The matches \
-             shown are real, but there may be more where it failed."
+             matches: it could not read a path or a pattern ({}). The matches shown are real, \
+             but there may be more where it failed.",
+            why_words(why, self.unexplained)
         ))
     }
 
     /// The error of a pipeline whose search failed, or `None` when no search
     /// stage did: what the call is, since its output is no list of matches.
-    pub(crate) fn search_error(&self) -> Option<String> {
+    /// `why` is as for [`Self::partial_search_note`].
+    pub(crate) fn search_error(&self, why: Option<&Explanation>) -> Option<String> {
         let first = *self.failed_searches.first()?;
         let code = self.stages[first - 1];
         Some(format!(
             "search failed (exit {code}), not zero matches: stage {first} of the pipeline could \
-             not run its search (a pattern it could not read, or a path that is not there; \
-             stderr says which), so the output says nothing of what it would find. Fix that \
-             stage and run it again."
+             not run its search, so the output says nothing of what it would find; {}. Fix that \
+             stage and run it again.",
+            why_words(why, self.unexplained)
         ))
+    }
+}
+
+/// The words after "could not run its search": what is known of why, or that
+/// the search's error output is not in the result.
+fn why_words(why: Option<&Explanation>, unexplained: Unexplained) -> String {
+    match why.filter(|why| !why.is_empty()) {
+        Some(why) => why.why(),
+        None => match unexplained {
+            Unexplained::Discarded => {
+                "its error output was discarded; run that stage on its own to see it".to_string()
+            }
+            Unexplained::NoErrorLine => "no error line from it reached this result; run that \
+                 stage on its own to see what it says"
+                .to_string(),
+            Unexplained::Untied => "the error lines in this result cannot be tied to that \
+                 stage; run it on its own to see what it says"
+                .to_string(),
+        },
+    }
+}
+
+/// Why a failed search's words are not in the result, when nothing says why it
+/// failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unexplained {
+    /// The stage sends its own stderr away (`2>/dev/null`).
+    Discarded,
+    /// Its stderr is not sent away, but the result holds no error line at all.
+    NoErrorLine,
+    /// The result holds error lines, which the line's other searches may have
+    /// written.
+    Untied,
+}
+
+/// A search stage that failed, as [`crate::tools::bash::add_notes`] saw it:
+/// what the call can still say of why, once it has looked
+/// ([`crate::tools::search_failure::explain`]).
+#[derive(Debug, Clone)]
+pub(crate) struct FailedSearch {
+    /// The pipeline's failure, which names the search stage.
+    pub(crate) failure: PipeFailure,
+    /// The search printed matches before it failed (a note, not an error).
+    pub(crate) printed: bool,
+    /// The result already says why (the search's own words are in it).
+    pub(crate) explained: bool,
+}
+
+impl FailedSearch {
+    /// The 1-based number of the search stage that failed.
+    pub(crate) fn stage(&self) -> usize {
+        self.failure.failed_searches.first().copied().unwrap_or(1)
+    }
+
+    /// Says `why` where the result said its words were not there: in the
+    /// error, or in the note of a search that printed before it failed.
+    pub(crate) fn explain(
+        &self,
+        response: &mut crate::response::ToolResponse<crate::response::BashData>,
+        why: &Explanation,
+    ) {
+        if self.printed {
+            let (was, now) = (
+                self.failure.partial_search_note(None),
+                self.failure.partial_search_note(Some(why)),
+            );
+            if let (Some(data), Some(was), Some(now)) = (response.data.as_mut(), was, now) {
+                for note in data.notes.iter_mut().filter(|note| **note == was) {
+                    note.clone_from(&now);
+                }
+            }
+        } else if let (Some(was), Some(now)) = (
+            self.failure.search_error(None),
+            self.failure.search_error(Some(why)),
+        ) {
+            if response.error.as_deref() == Some(was.as_str()) {
+                response.error = Some(now);
+            }
+        }
     }
 }
 
@@ -402,7 +491,7 @@ mod tests {
         let failure = pipe_failure(&[2, 0, 0], &[]).expect("stage 1 failed");
         assert_eq!(failure.failed, [1]);
         assert_eq!(failure.short(), "pipe: stage 1 exited 2");
-        assert_eq!(failure.search_error(), None, "not a search");
+        assert_eq!(failure.search_error(None), None, "not a search");
         let two = pipe_failure(&[1, 141, 3, 0], &[]).expect("stages 1 and 3 failed");
         assert_eq!(two.failed, [1, 3]);
         assert_eq!(two.short(), "pipe: stage 1 exited 1, stage 3 exited 3");
@@ -411,6 +500,28 @@ mod tests {
             note.contains("last stage's") && note.contains("2 0 0"),
             "{note}"
         );
+    }
+
+    /// What is said of a search whose words are nowhere: only a stage that
+    /// sent its stderr away "discarded" it, and no error line is claimed to
+    /// exist where the result holds none.
+    #[test]
+    fn what_is_said_when_nothing_says_why_follows_what_the_result_holds() {
+        let mut failure = pipe_failure(&[2, 0], &[true, false]).expect("a failed search");
+        let said = |failure: &PipeFailure| failure.search_error(None).expect("an error");
+        assert!(said(&failure).contains("error output was discarded"));
+        failure.unexplained = Unexplained::NoErrorLine;
+        let error = said(&failure);
+        assert!(
+            error.contains("no error line from it reached this result"),
+            "{error}"
+        );
+        assert!(
+            !error.contains("tied") && !error.contains("discarded"),
+            "{error}"
+        );
+        failure.unexplained = Unexplained::Untied;
+        assert!(said(&failure).contains("cannot be tied to that stage"));
     }
 
     /// Turn 2 of session 1ead766d: `grep -E "…eval(" | grep -v … | grep -v …
@@ -430,7 +541,7 @@ mod tests {
         let failure = pipe_failure(&[2, 1, 1, 1, 0], &searches).expect("a failed search");
         assert_eq!(failure.failed, [1]);
         assert_eq!(failure.short(), "pipe: stage 1 exited 2");
-        let error = failure.search_error().expect("a search error");
+        let error = failure.search_error(None).expect("a search error");
         assert!(
             error.starts_with("search failed (exit 2), not zero matches"),
             "{error}"
@@ -442,7 +553,7 @@ mod tests {
         );
         // Not a search: the exit of 1 is a failure, and not a search's.
         let other = pipe_failure(&[1, 0], &search_stages("false | cat", 2)).expect("failed");
-        assert_eq!(other.search_error(), None);
+        assert_eq!(other.search_error(None), None);
         // A line whose last pipeline is not the one the codes are of.
         assert_eq!(search_stages("grep a . | head", 3), [false, false, false]);
     }

@@ -139,6 +139,13 @@ answer") and `docs/design/engines/omlx.md` say it.
   lulu has (advertised or not) still gets one resend; a plain `Truncated` is
   never salvaged.
 
+> **Reversed by #889.** A stream that ends with a call open (`Truncated`) is no
+> longer thrown away whole: the calls that arrived whole are kept and run, and
+> the same request is sent again only when the connection dropped with no call
+> whole to keep. The server's broken-call error and the quoted-call rule above
+> are unchanged. See [weak-model-guards.md](weak-model-guards.md), "A reply cut
+> while a call was written".
+
 ## 3. A missing file names the file that is there
 
 **What happened.** The model guessed `sdk/agent/src/runtime/mod.rs`,

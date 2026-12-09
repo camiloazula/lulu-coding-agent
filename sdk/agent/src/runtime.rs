@@ -26,11 +26,13 @@ use model::{Decision, DeferredCall, Message, Model, Tool, Usage};
 use thiserror::Error;
 
 mod api;
+mod args_repeat;
 mod bounce;
 mod builder;
 mod call_memory;
 mod capability_set;
 mod context;
+mod cut_reply;
 pub(crate) mod exact_count;
 mod final_report;
 mod finish;
@@ -55,6 +57,7 @@ mod sent;
 mod shed_report;
 mod stream;
 mod stream_break;
+mod stream_watch;
 mod tool_calls;
 mod tool_dispatch;
 mod tool_gate;
@@ -147,6 +150,14 @@ pub enum RunEvent<O> {
     /// `UsageUpdate` ends it, the reply's `RequestCounted` at the latest.
     ToolCalling {
         verb: Option<String>,
+    },
+    /// The open stream is quiet. `Some(ms)`: it has delivered no output
+    /// ([`model::StreamEvent::is_output`]) for `ms` milliseconds, past
+    /// [`QUIET_NOTICE_AFTER`]; sent once per quiet stretch. `None`: output
+    /// resumed, sent before that output's own event. A run that stops waiting
+    /// on the stream ends the stretch with its own events.
+    StreamQuiet {
+        quiet_ms: Option<u64>,
     },
     /// A capability's hook is slow: while `label` is `Some`, it names what
     /// the run is waiting on (a plugin's `status_message`), shown as the
@@ -469,6 +480,17 @@ const MAX_TOKENS_CONTINUE_LIMIT: u32 = 1;
 /// breaks again ends the turn [`RunEnd::Incomplete`].
 const TRUNCATED_RESEND_LIMIT: u32 = 1;
 
+/// How many replies in a row the run may find cut while a call was being
+/// written (the server's length limit, a dropped connection, a silent stream,
+/// a looping call: [`cut_reply`]) and go on from, telling the model each time.
+/// A second ends the turn [`RunEnd::Incomplete`], with the results of the
+/// calls that arrived whole kept.
+const CUT_REPLY_LIMIT: u32 = 2;
+
+/// How long an open stream may deliver no output before the run says so
+/// ([`RunEvent::StreamQuiet`]).
+pub const QUIET_NOTICE_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// The name a draft notice carries when the run loop itself, not a
 /// capability, set the streamed text aside ([`RunEvent::FinishRejected`]).
 pub const RUN_LOOP_NAME: &str = "lulu";
@@ -548,7 +570,8 @@ pub enum RunEnd<O> {
     Deferred(Vec<DeferredCall>),
     /// The model stopped before finishing, after the loop's one retry for
     /// that cause: it announced an action and made no call, its reply was
-    /// cut off at the length limit, or its stream broke during a tool call.
+    /// cut off at the length limit, its stream broke during a tool call, or
+    /// lulu stopped it twice in a row (a silent stream, a looping call).
     /// There is no answer; the last assistant message in
     /// [`AgentResult::new_messages`] holds whatever text it wrote.
     Incomplete(TurnIncomplete),

@@ -237,6 +237,9 @@ fn merge_providers(
         if ov.effort_levels.is_some() {
             entry.effort_levels = ov.effort_levels;
         }
+        if let Some(over) = ov.stream_watchdog {
+            entry.stream_watchdog = Some(over.or(entry.stream_watchdog.unwrap_or_default()));
+        }
         if ov.constrain_tools.is_some() {
             entry.constrain_tools = ov.constrain_tools;
         }

@@ -30,6 +30,9 @@ pub(super) struct LiveLine<'a> {
     pub word: &'a str,
     pub elapsed_ms: u64,
     pub tokens: u32,
+    /// How long the stream has delivered nothing, once it is quiet
+    /// (`Phase::Quiet`): the line says so beside the time.
+    pub quiet_ms: Option<u64>,
     /// How long the word has been the word: the light sweeps from then.
     pub word_ms: u64,
     /// A question waits on you: the light stops (the line is not drawn then,
@@ -53,6 +56,12 @@ pub(super) fn area(
         word: ws.conversation.live().phase.label(),
         elapsed_ms: ws.conversation.turn_elapsed_ms().unwrap_or_default(),
         tokens: ws.conversation.live().out_tokens,
+        quiet_ms: ws
+            .conversation
+            .live()
+            .phase
+            .quiet_since()
+            .map(|since| since.elapsed().as_millis() as u64),
         word_ms: ws.conversation.phase_ms(),
         waiting: false,
     });
@@ -141,13 +150,6 @@ fn live_line(line: &LiveLine<'_>, t: &Tokens, still: bool, slot: &Rc<MarkSlot>) 
     let t = *t;
     let marks = if still { Vec::new() } else { sweep(line, &t) };
     let word = StyledText::new(line.word.to_string()).with_highlights(marks);
-    let mut facts = vec![present::whole_seconds(line.elapsed_ms / 1_000)];
-    if line.tokens > 0 {
-        facts.push(format!(
-            "{} tokens",
-            present::tokens(u64::from(line.tokens))
-        ));
-    }
     h_flex()
         .id("liveline")
         .test_support()
@@ -155,12 +157,29 @@ fn live_line(line: &LiveLine<'_>, t: &Tokens, still: bool, slot: &Rc<MarkSlot>) 
         .gap(px(10.))
         .child(mark_slot(slot))
         .child(div().strong().text_color(t.accent).child(word))
-        .child(
-            div()
-                .text_color(t.hint)
-                .child(facts.join(present::FACT_SEPARATOR)),
-        )
+        .child(div().text_color(t.hint).child(facts(line)))
         .into_any_element()
+}
+
+/// The line's facts after its word: the turn's time, the tokens so far, and,
+/// while the stream is quiet, what may be going on and for how long
+/// (`present::QUIET_CALL`): `42s · writing a tool call, no output yet 14s`.
+fn facts(line: &LiveLine<'_>) -> String {
+    let mut facts = vec![present::whole_seconds(line.elapsed_ms / 1_000)];
+    if line.tokens > 0 {
+        facts.push(format!(
+            "{} tokens",
+            present::tokens(u64::from(line.tokens))
+        ));
+    }
+    if let Some(quiet_ms) = line.quiet_ms {
+        facts.push(format!(
+            "{} {}",
+            present::QUIET_CALL,
+            present::whole_seconds(quiet_ms / 1_000)
+        ));
+    }
+    facts.join(present::FACT_SEPARATOR)
 }
 
 /// `↳ then update @docs/design/tui.md`, and the icons that edit it or take
@@ -232,6 +251,7 @@ mod tests {
             word,
             elapsed_ms: 0,
             tokens: 0,
+            quiet_ms: None,
             word_ms: ms,
             waiting,
         };
@@ -259,5 +279,23 @@ mod tests {
     #[test]
     fn the_light_stops_while_a_question_waits() {
         assert!(lit("Running", 240, true).is_empty());
+    }
+
+    #[test]
+    fn a_quiet_stream_adds_what_may_be_going_on_and_for_how_long() {
+        let mut line = LiveLine {
+            word: "Calling",
+            elapsed_ms: 42_000,
+            tokens: 1_200,
+            quiet_ms: None,
+            word_ms: 0,
+            waiting: false,
+        };
+        assert_eq!(facts(&line), "42s · 1.2k tokens");
+        line.quiet_ms = Some(14_500);
+        assert_eq!(
+            facts(&line),
+            "42s · 1.2k tokens · writing a tool call, no output yet 14s"
+        );
     }
 }

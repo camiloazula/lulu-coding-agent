@@ -83,14 +83,27 @@ impl StreamBreak {
         else {
             return None;
         };
-        let mut message = message.clone();
+        Some(Self::held(code.as_deref(), message, order, starts, args))
+    }
+
+    /// What a stream that ended for `code` (the server's own word for it, or the
+    /// run's when it stopped the stream) and `message` had delivered. Bounded
+    /// and redacted as a server's own words are.
+    pub(super) fn held(
+        code: Option<&str>,
+        message: &str,
+        order: &[String],
+        starts: &HashMap<String, String>,
+        args: &HashMap<String, String>,
+    ) -> Self {
+        let mut message = message.to_string();
         redaction::scrub_text(&mut message);
         if let Some((end, _)) = message.char_indices().nth(MESSAGE_CHARS) {
             message.truncate(end);
             message.push('…');
         }
-        Some(Self {
-            code: code.as_deref().map(|code| scrubbed(code, CODE_BYTES)),
+        Self {
+            code: code.map(|code| scrubbed(code, CODE_BYTES)),
             message,
             calls: order
                 .iter()
@@ -104,7 +117,7 @@ impl StreamBreak {
                 })
                 .take(CALLS)
                 .collect(),
-        })
+        }
     }
 }
 

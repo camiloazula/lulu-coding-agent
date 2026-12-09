@@ -11,7 +11,7 @@ use ratatui::{
 
 use crate::app::App;
 use crate::turn::render::{
-    active_block_to_lines, block_to_lines, pending_call_lines, reasoning_tail,
+    active_block_to_lines, block_to_lines, pending_call_lines, pending_quiet_lines, reasoning_tail,
 };
 use crate::turn::{ToolStatus, TurnBlock};
 
@@ -61,6 +61,12 @@ pub(crate) fn active_lines(app: &App, width: usize) -> Vec<Line<'static>> {
             since.elapsed().as_millis() as u64,
             width,
         ));
+    } else if let Some(since) = app.turn.phase.quiet_since() {
+        // The stream is quiet: a call may be being written whole (§9.6).
+        lines.extend(pending_quiet_lines(
+            since.elapsed().as_millis() as u64,
+            width,
+        ));
     }
     lines
 }
@@ -69,7 +75,10 @@ pub(crate) fn active_lines(app: &App, width: usize) -> Vec<Line<'static>> {
 /// (§9.5): the first rows the live area gives up when it is short (§7).
 pub(crate) fn tail_rows(app: &App, width: usize) -> usize {
     match &app.conversation.transcript.active_block {
-        Some(TurnBlock::Thinking { text, .. }) if app.turn.phase.pending_call().is_none() => {
+        Some(TurnBlock::Thinking { text, .. })
+            if app.turn.phase.pending_call().is_none()
+                && app.turn.phase.quiet_since().is_none() =>
+        {
             reasoning_tail(text, width).len()
         }
         _ => 0,

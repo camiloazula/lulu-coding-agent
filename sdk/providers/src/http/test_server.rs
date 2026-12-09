@@ -182,6 +182,31 @@ async fn write_sse_response(socket: &mut tokio::net::TcpStream, body: &str) {
         .expect("write SSE response");
 }
 
+/// An SSE server that answers with its headers at once, stays byte-silent for
+/// `gap` (an engine reading a prompt), then sends `body` and closes.
+pub(crate) async fn serve_sse_after_silence(
+    gap: std::time::Duration,
+    body: impl Into<String>,
+) -> String {
+    let body = body.into();
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind silent SSE listener");
+    let addr = listener.local_addr().expect("listener addr");
+    tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.expect("accept SSE request");
+        let mut buf = [0_u8; 4096];
+        let _ = socket.read(&mut buf).await.expect("read SSE request");
+        let head =
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
+        socket.write_all(head.as_bytes()).await.expect("write head");
+        socket.flush().await.expect("flush head");
+        tokio::time::sleep(gap).await;
+        let _ = socket.write_all(body.as_bytes()).await;
+    });
+    format!("http://{addr}")
+}
+
 fn find_header_end(request: &[u8]) -> Option<usize> {
     request.windows(4).position(|w| w == b"\r\n\r\n")
 }

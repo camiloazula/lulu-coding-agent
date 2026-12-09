@@ -90,7 +90,7 @@ struct Search<'a> {
 }
 
 /// An option as written, with the value it took.
-enum Flag<'a> {
+pub(super) enum Flag<'a> {
     Short(char, Option<&'a str>),
     Long(&'a str, Option<&'a str>),
 }
@@ -100,7 +100,7 @@ enum Flag<'a> {
 /// or the next word as its value; a long one takes `=value`, or the next word
 /// when it is one of `long_valued`) and the operands. The operands and the
 /// values come back in order, so a caller can tell the two apart.
-fn options<'a>(
+pub(super) fn options<'a>(
     args: &[&'a str],
     short_valued: &str,
     long_valued: &[&str],

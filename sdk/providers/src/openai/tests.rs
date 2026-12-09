@@ -600,6 +600,10 @@ mod strict_tools_tests {
             top_k: Some(40),             // Anthropic-only
             context_window: Some(123),   // config-only, never on the wire
             reasoning_budget: Some(456), // config-only, never on the wire
+            stream_watchdog: Some(model::StreamWatchdog {
+                silence_secs: Some(1),
+                hard_limit_secs: Some(2),
+            }), // config-only, never on the wire
         };
         let mut body = serde_json::json!({});
         apply_openai_settings(&mut body, &s, None, false);
@@ -614,6 +618,10 @@ mod strict_tools_tests {
         assert!(
             body.get("context_window").is_none(),
             "context_window is config-only — never sent on the wire"
+        );
+        assert!(
+            !body.to_string().contains("watchdog"),
+            "stream_watchdog is config-only — never sent on the wire: {body}"
         );
     }
 

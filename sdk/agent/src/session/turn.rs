@@ -130,6 +130,9 @@ pub(crate) async fn forward_agent_events(
                 flush_text(&mut filter, &tx).await;
                 let _ = tx.send(AgentEvent::ToolCalling { verb }).await;
             }
+            RunEvent::StreamQuiet { quiet_ms } => {
+                let _ = tx.send(AgentEvent::StreamQuiet { quiet_ms }).await;
+            }
             RunEvent::HookRunning { label } => {
                 let _ = tx.send(AgentEvent::HookRunning { label }).await;
             }

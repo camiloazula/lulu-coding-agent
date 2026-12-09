@@ -33,11 +33,15 @@ An unfinished reply gets a retry:
   up to two nudges, `Your last message looks like a tool call written as
   text, so nothing ran. Make it as a real tool call, with one of these
   tools: {advertised}.`, with a call required ([the list](#lists-of-tools-name-what-can-be-called-now)).
-- A reply cut off: "continue", once.
-- A stream that broke mid-call, or a server's word that the model's call
-  did not parse (oMLX's `incomplete_tool_call`, `invalid_tool_call`): the
-  request is re-sent, once. Not when the server took quoted text for a call
-  ([code quoted in an answer](#code-quoted-in-an-answer)).
+- A reply cut off with no call begun: "continue", once. A reply cut off
+  while a call was being written is not this: the calls that arrived whole
+  are kept ([a reply cut while a call was written](#a-reply-cut-while-a-call-was-written)).
+- A stream that broke mid-call with no call whole, or a server's word that
+  the model's call did not parse (oMLX's `incomplete_tool_call`,
+  `invalid_tool_call`): the request is re-sent, once. Not when the server
+  took quoted text for a call ([code quoted in an answer](#code-quoted-in-an-answer)).
+  With a call whole in a stream that broke, the call is kept instead (the
+  section above, which also says what a second cut does).
 
 Then the turn ends `RunEnd::Incomplete`.
 
@@ -60,6 +64,92 @@ incomplete on their own:
 - A reply that says a block a third time: the stream is dropped and the reply
   is kept up to where the loop began, as a finished answer
   ([engines.md](engines.md), "Stopping a repeating reply").
+
+Two more stops end a stream while the model may be writing a call, and are
+read as a cut reply ([below](#a-reply-cut-while-a-call-was-written)):
+
+- **A silent stream** (#889). No output for the model's budget: 180 s once
+  output has begun, and before the first output 180 s plus 15 s for each
+  thousand tokens of the prompt, up to 600 s ([engines.md](engines.md), "The
+  silent-stream watchdog"). Output is what `StreamEvent::is_output` says: a
+  non-empty piece of text, thinking or tool arguments, or a call's start. A
+  keepalive, an empty delta, a usage update and a call's end are not, so a
+  server that withholds a call until it is whole and sends only keepalives is
+  cut like one that sends nothing. The transport's own idle timeout (30
+  minutes with no bytes, a safety net above any default budget) reads the
+  same way. Ten seconds into a quiet
+  stretch after output began, the frontends are told once
+  (`RunEvent::StreamQuiet`), and told again when output resumes.
+- **A call whose arguments loop** (#889). The arguments of a call that does not
+  write a file end in one unit said eight or more times, back to back, over at
+  least 512 bytes (a one-character unit takes 512 copies; a unit of 64 bytes
+  or more, eight). A `write` or `edit` call, a `bash` call with a
+  here-document (`<<`), and a tool lulu does not know by identity are not
+  watched: their arguments may repeat for good reasons. Text is not watched
+  once a call has begun, as before.
+
+### A reply cut while a call was written
+
+Four things end a reply in the middle of a call: the server's length limit
+(`Done` with `MaxTokens`, calls begun and not finished), a connection that
+dropped with no reason (`Truncated`), a silent stream, and a looping call
+(#889, reversing "never salvaged" below). The run reads them one way:
+
+- **The calls that arrived whole are kept and run.** A call is whole when its
+  name is a tool lulu has, its arguments parse as a JSON object (empty
+  arguments only when the stream ended the call), the tool's own argument
+  check passes, and it is not the looping call. They go through every gate and
+  permission as in any reply. The rest are dropped: they never get a result
+  and are not in the conversation.
+- **The model is told, after the results** (`NudgeKind::CallCut`). The same
+  request is never sent again: the 2026-12-08 session resent a 38,321-token
+  request after a cut and the model wrote almost the same 40,960 tokens, so
+  88,691 output tokens bought no result. The note says what happened, what
+  ran, and what to do:
+  - length, with calls: `Your last reply was cut off at the length limit while
+    it was writing a tool call, and none of that call arrived. The calls before
+    it ran: their results are above. Make that call again if you still need it,
+    and keep it short.` With nothing whole, `Nothing ran.` stands in for the
+    sentence about the calls.
+  - dropped connection: `The connection broke while your last reply was being
+    written, and the tool call it was writing did not arrive. The calls before
+    it ran: their results are above. Make that call again if you still need
+    it.`
+  - silence: `Lulu stopped your last reply after 180 s with nothing coming from
+    the model while it was writing a tool call, and none of that call arrived.
+    The calls before it ran: their results are above. Make that call again if
+    you still need it, in smaller steps.`
+  - a looping call: `Lulu stopped your last reply: the arguments of your
+    `bash` call were repeating the same text over and over, and none of that
+    call arrived. The calls before it ran: their results are above. Make that
+    call again if you still need it, and write it out once, without
+    repeating.`
+  - a cut with no call lost (all that arrived was whole, or only text): `...
+    Go on from there.` or `... Go on from where you stopped, and keep it
+    short.`
+  The bad-model suite pins the texts (`bad_model/cut_replies.rs`,
+  `bad_model/nudges.rs`, `runtime/cut_reply.rs`).
+- **With no whole call**, the reply is recorded without its calls (a
+  placeholder if it held nothing), the note is sent, and the next request is
+  asked as this one was (the same tool choice, and without reasoning where
+  this one was).
+- **A second cut in a row** (`CUT_REPLY_LIMIT`, reset by a request that ended
+  uncut: a broken-call error or an overflow retry does not clear it) ends the
+  turn `Incomplete` after the results of the calls that ran are in the
+  conversation: `max_tokens` when both were length cuts, `truncated` when both
+  were dropped connections, `cut_off` for a silent or looping stream or when
+  the two were of different kinds.
+- **The one identical resend left** is a dropped connection with no whole call
+  to keep (`TRUNCATED_RESEND_LIMIT`, once): nothing in the request caused it.
+  The server's own broken-call error (`BrokenCall`) is read as before, whole
+  call or not.
+- **The trace** keeps the cut: the request's `broke` carries the calls
+  delivered and a code (`length`, `silent`, `args_loop`) beside the server's
+  own words for a stream that broke.
+- **Not covered**: side calls through `Model::complete` (the compaction's
+  summary) have no watchdog; a `write` call withheld for longer than the
+  budget is cut like any other, and the model's or provider's `stream_watchdog`
+  setting lengthens or turns it off.
 
 ### Code quoted in an answer
 
@@ -107,8 +197,9 @@ no longer offered, an MCP tool), or the structured-output finish tool.
   a broken call as before: the request is sent again once, and when it breaks
   again the text is kept and the turn ends incomplete.
 - **A stream that ends with a call still open and no error from the server**
-  (`StreamErrorKind::Truncated`) is never salvaged: it is a call that was
-  cut off.
+  (`StreamErrorKind::Truncated`) is not salvaged as text: it is a call that
+  was cut off. (Until #889 its whole calls were thrown away with it; they are
+  kept now, [above](#a-reply-cut-while-a-call-was-written).)
 
 Any next message resumes an unfinished turn (incomplete, errored, cancelled):
 the model sees a journal note and the question instead of it
@@ -1620,6 +1711,13 @@ everything found. Now (`runtime/final_report.rs`):
    the newest line of each call, and when it is full drops the calls that only
    looked before the failures and changes, so a long run of polls cannot push
    out the build, the lint and the tests.
+
+A report that is itself cut while a call is written (the length limit, a
+silent stream, a looping call) goes through the cut rules first
+([above](#a-reply-cut-while-a-call-was-written)): a call that arrived whole is
+held as above, and the call it was writing is dropped and never sent back with
+arguments it did not finish. What a cut reply wrote of a report is not the
+report: with no whole call left, the turn ends on the summary the run writes.
 
 The turn is recorded incomplete (`IncompleteReason::IterationCap`, journal
 `reason: iteration_cap`; the refused streak is `repeat_loop`), with the report

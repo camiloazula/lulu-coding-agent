@@ -421,7 +421,12 @@ window, that each icon is 14 px wide and high.
   arguments) or one this table does not know takes the wrench: a tool is a tool
   (`scene::Tool::for_verb`; a test pins that every verb of `ToolIdentity`
   has an entry). The Hook scene is the same whatever word the plugin gives
-  (`Formatting`).
+  (`Formatting`). A reply that began and has delivered nothing for 10 s
+  (`Phase::Quiet`, from `StreamQuiet`; never from Reading) is the word
+  `Calling` with the wrench, as no tool is known, and its line adds what may be
+  going on and for how long after the time and the tokens: `42s · 1.2k tokens ·
+  writing a tool call, no output yet 14s` (`present::QUIET_CALL`; pinned by a
+  unit test on the line's text, not by a board).
 - **The scene is a pure function of time.** Each scene is its layers placed at
   a position (0 to 1) in its loop, from eased keyframes (`scene::pose(scene,
   ms)`: the same time is the same picture whatever was drawn before it) and

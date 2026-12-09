@@ -251,6 +251,8 @@ impl Frame {
             // A call still being written: its `ToolStart` frame names it once
             // it is whole and dispatched, and a discarded one never is.
             RunEvent::ToolCalling { .. } => None,
+            // A stream that went quiet: a live-line hint, not a frame.
+            RunEvent::StreamQuiet { .. } => None,
             // The lines a running command has printed: the `ToolEnd` frame
             // carries the whole result.
             RunEvent::ToolProgress { .. } => None,

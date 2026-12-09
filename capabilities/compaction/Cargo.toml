@@ -19,7 +19,8 @@ redaction         = { path = "../../sdk/redaction" }
 async-trait       = { workspace = true }
 serde_json        = { workspace = true }
 tracing           = { workspace = true }
+tokio             = { workspace = true }
 
 [dev-dependencies]
 futures = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "test-util"] }

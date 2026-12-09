@@ -53,6 +53,19 @@ fn each_phase_picks_its_scene() {
     );
 }
 
+/// A stream gone quiet is a call being written that nothing names: the
+/// critter rummages for the wrench, whatever the turn did before.
+#[test]
+fn a_quiet_stream_rummages_for_the_wrench() {
+    for resume in [Phase::Writing, Phase::Thinking, calling(Some("Read"))] {
+        let quiet = Phase::Quiet {
+            since: Instant::now(),
+            resume: Box::new(resume),
+        };
+        assert_eq!(Scene::of(&quiet), Scene::Calling(Tool::Run));
+    }
+}
+
 #[test]
 fn the_loops_are_the_lengths_the_design_gives() {
     let ms: Vec<_> = SCENES.iter().map(|scene| scene.loop_ms()).collect();

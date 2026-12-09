@@ -133,6 +133,9 @@ impl Scene {
             Phase::Thinking => Self::Thinking,
             Phase::Writing => Self::Writing,
             Phase::Calling { verb, .. } => Self::Calling(Tool::for_verb(verb.as_deref())),
+            // The stream is quiet and a call may be being written whole: no
+            // tool is known, and a tool is a tool (`Tool::for_verb`).
+            Phase::Quiet { .. } => Self::Calling(Tool::Run),
             Phase::Running => Self::Running,
             Phase::Compacting => Self::Compacting,
             Phase::Hook { .. } => Self::Hook,

@@ -2775,6 +2775,9 @@ mod cli_tests {
             AgentEvent::ToolCalling {
                 verb: Some("Read".to_string()),
             },
+            AgentEvent::StreamQuiet {
+                quiet_ms: Some(12_000),
+            },
             AgentEvent::ToolProgress {
                 call_id: "c1".to_string(),
                 chunk: "a line the command printed\n".to_string(),
@@ -2915,6 +2918,7 @@ mod cli_tests {
                 AgentEvent::ToolArgsRewritten { .. } => "ToolArgsRewritten",
                 AgentEvent::ToolCalling { .. } => "ToolCalling",
                 AgentEvent::HookRunning { .. } => "HookRunning",
+                AgentEvent::StreamQuiet { .. } => "StreamQuiet",
                 AgentEvent::ToolProgress { .. } => "ToolProgress",
                 AgentEvent::ToolEnd { .. } => "ToolEnd",
                 AgentEvent::DraftRejected { .. } => "DraftRejected",
@@ -2948,7 +2952,7 @@ mod cli_tests {
             .collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 33, "one of each variant");
+        assert_eq!(names.len(), 34, "one of each variant");
 
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (event_tx, mut event_rx) = mpsc::channel(events.len());

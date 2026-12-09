@@ -31,16 +31,20 @@ pub enum IncompleteReason {
     /// The model kept sending tool calls the guards refused. As at the step
     /// limit, it was asked for a report with its tools withdrawn.
     RepeatLoop,
+    /// Lulu stopped the reply twice in a row while the model was writing a
+    /// tool call (the stream went silent, or the call's arguments looped).
+    CutOff,
 }
 
 impl IncompleteReason {
     /// Every reason, in declaration order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Stalled,
         Self::MaxTokens,
         Self::Truncated,
         Self::IterationCap,
         Self::RepeatLoop,
+        Self::CutOff,
     ];
 
     /// The stable spelling the journal and the wire use.
@@ -52,6 +56,7 @@ impl IncompleteReason {
             Self::Truncated => "truncated",
             Self::IterationCap => "iteration_cap",
             Self::RepeatLoop => "repeat_loop",
+            Self::CutOff => "cut_off",
         }
     }
 
@@ -124,6 +129,10 @@ impl IncompleteReason {
             Self::RepeatLoop => {
                 "it kept sending tool calls that were refused as repeats".to_string()
             }
+            Self::CutOff => "the reply was cut off twice in a row while it was writing a tool \
+                 call (at the length limit, the stream broke or went quiet, or the call began to \
+                 repeat itself)"
+                .to_string(),
         }
     }
 }
@@ -270,7 +279,8 @@ mod tests {
                 "max_tokens",
                 "truncated",
                 "iteration_cap",
-                "repeat_loop"
+                "repeat_loop",
+                "cut_off"
             ]
         );
         for reason in IncompleteReason::ALL {
@@ -347,6 +357,18 @@ mod tests {
             recovery_spent: false,
         };
         assert_eq!(cut.summary(), "max_tokens");
+    }
+
+    #[test]
+    fn a_reply_lulu_stopped_twice_says_so() {
+        let cut = IncompleteReason::CutOff;
+        assert!(!cut.has_report());
+        assert!(
+            cut.detail("")
+                .starts_with("the reply was cut off twice in a row"),
+            "{}",
+            cut.detail("")
+        );
     }
 
     #[test]
