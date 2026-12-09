@@ -624,7 +624,11 @@ another schema) is replayed as before: your message and the answer
 (`Transcript::replay_saved`, `TurnView::saved`). A record missing, cut short
 or garbage never stops a session from opening.
 
-**What each frontend shows.** Only the app draws an earlier turn's steps.
+**What each frontend shows.** The app, the TUI and an editor show an
+earlier turn's steps. Each puts a turn back the same way
+(`Transcript::replay_turn`: from its record where it has one, else your
+message and the answer), after the `!cmd` runs saved into its message, which
+each shows as its own step.
 
 - The app replays every turn, from its record where it has one. A recorded
   turn is drawn as it ran: Chat folds it to `N steps · time` and unfolds it
@@ -634,18 +638,23 @@ or garbage never stops a session from opening.
   answered.`): in Chat a row before the run (`Place::Saved`), in the Trace
   view one quiet row (`Plane::notices`). The Changes tab lists the files of
   the io record, as for any session.
-- The TUI shows no earlier turns on `/resume` or `lulu --session <id>` (the
-  agent has them as context; the TUI fills the input history with your
-  messages). The load notice, and a notice at startup for `--session`, say
-  `present::SAVED_KEEPS`: `Session loaded: <id>. The steps of earlier turns are not
-  shown here.`
-- ACP's `session/load` sends `present::SAVED_KEEPS` as one
-  `agent_message_chunk` ahead of the replayed turns, your messages and the
-  answers, and `/resume load` carries it in its reply.
+- The TUI, on `/resume` or `lulu --session <id>`, reads every turn back as
+  the app does and prints the last 10 under the notice `Session loaded:
+  <id>.` (`tui.md` §9.4, Resume): a recorded turn folded to `▸ N steps · +A
+  −D · time` when its work is three rows or more, then its answer and
+  footer; `present::UNRECORDED` once over each run of turns with no record;
+  the turns before the last 10 as `… N earlier turns`. `ctrl+o` opens the
+  steps of every recorded turn; the input history holds your messages.
+- ACP's `session/load` replays every turn ([acp.md](acp.md) §9.4): a
+  recorded turn as it was sent live, its steps as tool calls between your
+  message and the answer, then its footer; `present::UNRECORDED` once over
+  each run of turns with no record, as one `agent_message_chunk`. `/resume
+  load` replays nothing and says so in its reply (`present::SAVED_KEEPS`).
 - One-shot continues a session with `--session` but prints none of its turns,
   so it has nothing to say.
 
-`SAVED_KEEPS` says what shows here, never that a session keeps no more.
+`SAVED_KEEPS` says what `/resume load` shows an editor, never that a session
+keeps no more.
 
 **With the session.** Deleting a session removes `<id>.trace` with the
 log, and so do the store's prune past 500 sessions and its sweep of the

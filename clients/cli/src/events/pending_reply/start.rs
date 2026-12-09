@@ -257,17 +257,15 @@ pub(crate) async fn start_session_load(
     let pending_tx = pending_tx.clone();
     let memory = app.settings.capabilities.memory.clone();
     tokio::spawn(async move {
-        let prompts = memory
-            .load_transcript(&session_id)
-            .await
-            .map(|msgs| session_user_prompts(&msgs))
-            .unwrap_or_default();
+        let saved = crate::scrollback::resume::Saved::read(memory.as_ref(), &session_id).await;
+        let prompts = session_user_prompts(&saved.messages);
         let result = agent_reply(rx).await;
         let _ = pending_tx.send(PendingReplyEvent::new(
             generation,
             PendingReplyPayload::SessionLoad {
                 session_id,
                 prompts,
+                saved,
                 result,
             },
         ));

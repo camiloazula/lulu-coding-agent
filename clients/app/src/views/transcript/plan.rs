@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use agent::turn::trace::CallRef;
-use agent::turn::Block;
+use agent::turn::{folds_work, Block};
 
 use super::frame::Frame;
 
@@ -82,27 +82,20 @@ const BETWEEN_TURNS: f32 = 28.;
 const BETWEEN_STEPS: f32 = 6.;
 /// Between anything else in a turn.
 const BETWEEN: f32 = 12.;
-/// A turn's work folds to one row only if it is this many rows or more:
-/// fewer are left as they are.
-const WORK_FOLDS_AT: usize = 3;
-
-/// The blocks of turn `at`'s work, if it folds: the turn is done and its work
-/// is [`WORK_FOLDS_AT`] rows or more. A turn that is still running (a question
-/// or an approval it waits on is part of that) is drawn open, and so is the
-/// last turn if it ended in a problem (a stop, an early end, a failure, the
-/// agent gone): what went wrong is read from its steps. Once another turn
-/// begins, a turn that ended in a problem folds like any other and keeps its
-/// problem block.
+/// The blocks of turn `at`'s work, if it folds by the rule every frontend
+/// keeps (`agent::turn::folds_work`): the turn is done, its work is
+/// `WORK_FOLDS_AT` rows or more (a row is a block the list draws), and it is
+/// not the last turn while that ended in a problem. A turn that ended in a
+/// problem folds like any other once another begins, and keeps its problem
+/// block.
 pub(super) fn foldable_work(frame: &Frame, at: usize) -> Option<Range<usize>> {
     let turn = frame.turns.get(at)?;
-    if !turn.done || (turn.problem && at + 1 >= frame.turns.len()) {
-        return None;
-    }
     let rows = turn.blocks[turn.work.clone()]
         .iter()
         .filter(|entry| !hidden(&entry.block))
         .count();
-    (rows >= WORK_FOLDS_AT).then(|| turn.work.clone())
+    let last = at + 1 >= frame.turns.len();
+    folds_work(turn.done, turn.problem, last, rows).then(|| turn.work.clone())
 }
 
 /// The blocks of turn `at` that are not drawn: its work, while it is folded

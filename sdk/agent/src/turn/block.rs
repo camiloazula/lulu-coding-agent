@@ -98,6 +98,18 @@ impl Progress {
     }
 }
 
+/// What a turn's work came to by its end: the steps it ran, and the lines
+/// its edits and new files added and removed (`TurnView`'s `steps`, `added`
+/// and `removed`, counted as the steps settle so a frontend that does not
+/// keep its blocks has them too). The footer says it
+/// (`present::work_footer`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct Tally {
+    pub steps: usize,
+    pub added: usize,
+    pub removed: usize,
+}
+
 /// One unit of a transcript.
 #[derive(Debug, Clone)]
 pub enum Block {
@@ -152,11 +164,14 @@ pub enum Block {
     /// Three or more settled reads (or searches) in a row, folded into one
     /// ([`crate::turn::FOLD_AT`]). Each is a [`Block::ToolCall`].
     Steps { steps: Vec<Block> },
-    /// The turn footer: token counts and latency.
+    /// The turn footer: token counts and latency, and what the turn's work
+    /// came to ([`Tally`]), for a frontend that has no row of its own for
+    /// the work to say it in.
     Stats {
         in_tok: u32,
         out_tok: u32,
         elapsed_ms: u64,
+        work: Tally,
     },
     /// The person stopped the turn, `elapsed_ms` into it. Closes the turn
     /// where the footer would have: not an error.

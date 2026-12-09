@@ -54,16 +54,35 @@ fn keeps_only_text_from_a_mixed_user_message() {
 }
 
 /// A saved `!cmd` run is a text part after the words typed (§9.18): history
-/// recalls the words, never the run.
+/// recalls the words, never the run, also when no words were typed and the
+/// run is the message's first text part (an image sent alone carries no
+/// empty one, `Message::user_with_images`).
 #[test]
 fn recalls_the_typed_words_not_a_saved_shell_run() {
-    let messages = vec![msg(
-        Role::User,
-        vec![
-            text("fix it"),
-            text("The user ran a shell command before this message; it failed."),
-        ],
-    )];
+    let run = |command: &str| {
+        let run = agent::shell::Run {
+            block: agent::shell::local_tool_block(
+                agent::turn::LOCAL_RUN,
+                serde_json::json!({ "value": command }),
+                agent::turn::ToolStatus::Error,
+                "exit 1",
+                None,
+            ),
+            during_turn: false,
+            printed: false,
+        };
+        text(&run.for_model(1_000))
+    };
+    let image = Part::Image {
+        media_type: "image/png".into(),
+        data: "base64".into(),
+    };
+    let messages = vec![
+        msg(Role::User, vec![text("fix it"), run("make")]),
+        msg(Role::Assistant, vec![text("Fixed.")]),
+        Message::user_with_images("", vec![image, run("make test")]),
+        msg(Role::Assistant, vec![text("A picture.")]),
+    ];
     assert_eq!(session_user_prompts(&messages), vec!["fix it"]);
 }
 

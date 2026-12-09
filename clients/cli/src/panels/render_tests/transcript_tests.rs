@@ -166,6 +166,56 @@ fn the_transcript_matches_the_working_mockup() {
     );
 }
 
+/// A live turn's footer, printed when it ends, says what its work came to
+/// as the reducer counted it: its steps and the lines its edit changed, then
+/// its time and tokens (§8, §9.8).
+#[tokio::test]
+async fn a_live_turns_footer_says_its_steps_and_lines() {
+    use crate::events::agent_events::handle_agent_event;
+    use agent::AgentEvent;
+    let mut app = status_app();
+    app.start_stream();
+    let args = serde_json::json!({ "path": "src/a.rs" });
+    for event in [
+        AgentEvent::ToolStart {
+            name: "edit".to_string(),
+            label: agent::capabilities_core::tool_label("edit", &args),
+            args: args.clone(),
+            call_id: "e1".to_string(),
+        },
+        AgentEvent::ToolEnd {
+            call_id: "e1".to_string(),
+            result: serde_json::json!({
+                "code": "ok",
+                "data": { "path": "src/a.rs", "before": "one\n", "after": "two\nthree\n" },
+            })
+            .to_string(),
+            held: None,
+        },
+        AgentEvent::TextDelta {
+            data: "Renamed it.".to_string(),
+        },
+        AgentEvent::Done {
+            input_tokens: 1_800,
+            output_tokens: 312,
+        },
+        AgentEvent::TurnIdle,
+    ] {
+        handle_agent_event(&mut app, event).await;
+    }
+    let rows = printed(&mut app);
+    let footer = rows
+        .iter()
+        .find(|row| row.ends_with("1.8k in · 312 out"))
+        .unwrap_or_else(|| panic!("{rows:#?}"));
+    assert!(footer.starts_with("  1 step · +2 −1 · "), "{footer}");
+    assert_eq!(
+        footer.trim().split(" · ").count(),
+        5,
+        "steps, lines, the time once, tokens in and out: {footer}"
+    );
+}
+
 /// The done mockup: a finished run, the answer, the turn footer in `hint`,
 /// then your follow-up, one blank row between blocks.
 #[test]
@@ -188,6 +238,10 @@ fn the_transcript_matches_the_done_mockup() {
             in_tok: 1_800,
             out_tok: 312,
             elapsed_ms: 5_400,
+            work: agent::turn::Tally {
+                steps: 1,
+                ..agent::turn::Tally::default()
+            },
         },
         message("also mention it in --help"),
         TurnBlock::Text {
@@ -197,6 +251,7 @@ fn the_transcript_matches_the_done_mockup() {
             in_tok: 2_000,
             out_tok: 64,
             elapsed_ms: 1_100,
+            work: agent::turn::Tally::default(),
         },
     ];
     app.finish_stream();
@@ -212,7 +267,7 @@ fn the_transcript_matches_the_done_mockup() {
             "",
             "  Done. lulu status --json prints the report as JSON; the table stays the default.",
             "",
-            "  5.4s · 1.8k in · 312 out",
+            "  1 step · 5.4s · 1.8k in · 312 out",
             "",
             "  ▌ also mention it in --help",
             "",

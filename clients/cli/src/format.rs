@@ -8,7 +8,7 @@
 use std::path::Path;
 
 pub(crate) use agent::present::{
-    duration, footer, since, tokens, whole_seconds, Unset, FACT_SEPARATOR,
+    duration, since, tokens, whole_seconds, work_footer, Unset, FACT_SEPARATOR,
 };
 pub(crate) use agent::text::label;
 

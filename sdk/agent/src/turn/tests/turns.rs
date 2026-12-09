@@ -38,6 +38,16 @@ fn edit(path: &str, before: &str, after: &str) -> [AgentEvent; 2] {
     ]
 }
 
+fn incomplete(promised: &str) -> AgentEvent {
+    AgentEvent::TurnIncomplete {
+        ending: crate::TurnIncomplete {
+            reason: crate::IncompleteReason::Stalled,
+            promised: promised.to_string(),
+            recovery_spent: false,
+        },
+    }
+}
+
 fn end(turn: &mut Turn) {
     turn.apply(&done());
     turn.apply(&AgentEvent::TurnIdle);
@@ -101,6 +111,17 @@ fn a_done_turn_summarises_its_answer_steps_and_changes() {
     assert_eq!(first.summary, "Renamed `one` to `2` in a.rs.");
     assert!(first.problem.is_none());
     assert!(first.elapsed_ms.is_some());
+    let facts = first.work_facts();
+    assert_eq!(facts.steps.as_deref(), Some("4 steps"));
+    assert_eq!(facts.lines, Some((2, 1)));
+    assert!(facts.time.is_some());
+
+    turn.replay_saved("and before?".to_string(), "Nothing.".to_string());
+    let saved = &turn.turns()[1];
+    assert!(
+        saved.work_facts().is_empty(),
+        "a saved turn kept no facts and says none"
+    );
 }
 
 /// A settled edit's lines are read once, not on every call: the answer is
@@ -281,6 +302,16 @@ fn turns_survive_the_cap_and_a_rejection() {
         .iter()
         .any(|block| matches!(block, Block::RejectedDraft { text, .. } if text == "Draft one.")));
     assert_eq!(turns[3].summary, "Final.");
+    // One turn read alone is the same turn, past the cap and with blocks
+    // taken, waiting and streaming.
+    ask(&mut turn, "and one more");
+    turn.apply(&text_delta("Stream"));
+    let turns = turn.turns();
+    for (at, whole) in turns.iter().enumerate() {
+        let alone = turn.turn_view(at).expect("a turn");
+        assert_eq!(format!("{alone:?}"), format!("{whole:?}"), "turn {at}");
+    }
+    assert!(turn.turn_view(turns.len()).is_none());
 }
 
 /// The first sentence is the first paragraph up to its first full stop that
@@ -324,9 +355,146 @@ fn a_turns_answer_is_what_follows_its_last_step_and_copy_counts_back() {
     assert_eq!(turns[2].answer(), "", "a turn of steps alone has none");
     assert_eq!(turn.answer_count(), 2);
     assert_eq!(turn.answer_back(0), None);
-    assert_eq!(turn.answer_back(1).as_deref(), Some(turn.reply()));
+    assert_eq!(turn.answer_back(1).as_deref(), Some("Done: a is b."));
     assert_eq!(turn.answer_back(2).as_deref(), Some("One."));
     assert_eq!(turn.answer_back(3), None);
+}
+
+/// A turn that stopped short has no answer: what it wrote after its last step
+/// was the model saying what it would do. `/copy` and `/copy N` read the same
+/// answers, so both pass it over, whether a turn follows it or it is the last.
+#[test]
+fn an_incomplete_turn_has_no_answer_and_copy_counts_past_it() {
+    let mut turn = idle();
+    turn.replay_saved("first?".to_string(), "One.".to_string());
+    ask(&mut turn, "read the crates");
+    for event in edit("src/a.rs", "a\n", "b\n") {
+        turn.apply(&event);
+    }
+    turn.apply(&text_delta("Let me read the remaining crates:"));
+    turn.apply(&incomplete("Let me read the remaining crates:"));
+    end(&mut turn);
+
+    assert_eq!(turn.turns()[1].answer(), "", "the narration is no answer");
+    assert_eq!(turn.answer_of(1), None);
+    assert_eq!(turn.answer_count(), 1);
+    assert_eq!(
+        turn.answer_back(1).as_deref(),
+        Some("One."),
+        "the last answer is the one before the turn that stopped short"
+    );
+    assert_eq!(turn.answer_back(2), None);
+
+    ask(&mut turn, "and a third");
+    turn.apply(&text_delta("Three."));
+    end(&mut turn);
+    assert_eq!(turn.answer_count(), 2);
+    assert_eq!(turn.answer_back(1).as_deref(), Some("Three."));
+    assert_eq!(turn.answer_back(2).as_deref(), Some("One."));
+    assert_eq!(turn.answer_back(3), None);
+}
+
+/// Narration before a step is never the answer, also when the step is the
+/// last thing the turn did: the run's reply still holds those words, and
+/// `/copy` passes over them as `/copy N` does, to the answer before.
+#[test]
+fn a_turn_that_ends_on_a_step_leaves_copy_on_the_answer_before() {
+    let mut turn = idle();
+    turn.replay_saved("first?".to_string(), "One.".to_string());
+    ask(&mut turn, "edit it");
+    turn.apply(&text_delta("Let me look."));
+    for event in edit("src/a.rs", "a\n", "b\n") {
+        turn.apply(&event);
+    }
+    end(&mut turn);
+    assert_eq!(turn.reply(), "Let me look.", "the run's reply keeps it");
+    assert_eq!(turn.answer_count(), 1);
+    assert_eq!(turn.answer_back(1).as_deref(), Some("One."));
+    assert_eq!(turn.answer_back(2), None);
+
+    // Mid-turn, past a step and before any new text, likewise.
+    ask(&mut turn, "and again");
+    turn.apply(&text_delta("Looking again."));
+    turn.apply(&start_bash("b1"));
+    assert_eq!(turn.answer_back(1).as_deref(), Some("One."));
+    // Once an answer streams, it is the last one, as far as it has come.
+    turn.apply(&end_ok("b1"));
+    turn.apply(&text_delta("Found"));
+    assert_eq!(turn.answer_back(1).as_deref(), Some("Found"));
+    assert_eq!(turn.answer_back(2).as_deref(), Some("One."));
+}
+
+/// `/copy` takes the last answer as the run kept it: a reply continued after
+/// a stopped stream, or across a thought, is one text, not its pieces joined
+/// as paragraphs.
+#[test]
+fn copy_takes_a_continued_answer_whole() {
+    let mut turn = idle();
+    turn.replay_saved("first?".to_string(), "One.".to_string());
+    ask(&mut turn, "greet");
+    turn.apply(&text_delta("Hello wor"));
+    turn.apply(&text_delta("ld draft"));
+    turn.apply(&stream_rejected("ld draft"));
+    turn.apply(&AgentEvent::ThinkingCut {
+        thought: 2_500,
+        limit: 2_000,
+    });
+    turn.apply(&text_delta("ld!"));
+    end(&mut turn);
+    assert_eq!(turn.answer_back(1).as_deref(), Some("Hello world!"));
+    assert_eq!(turn.answer_back(2).as_deref(), Some("One."));
+    assert_eq!(turn.answer_count(), 2);
+
+    // A thought in the middle of the answer does not cut it either.
+    ask(&mut turn, "the bridge?");
+    turn.apply(&text_delta("It hands calls over. "));
+    turn.apply(&thinking("what else?"));
+    turn.apply(&text_delta("A oneshot returns the reply."));
+    end(&mut turn);
+    assert_eq!(
+        turn.answer_back(1).as_deref(),
+        Some("It hands calls over. A oneshot returns the reply.")
+    );
+}
+
+/// A turn you stopped, or that failed, keeps what it had written after its
+/// last step: the start of an answer, which `/copy` takes as it streamed.
+/// Narration before the step it stopped in is not one.
+#[test]
+fn a_stopped_or_failed_turn_keeps_the_answer_it_had_begun() {
+    let failed = || AgentEvent::Error {
+        source: AgentErrorSource::Run,
+        message: "connection reset".to_string(),
+    };
+    for (name, ending) in [("stopped", stopped()), ("failed", failed())] {
+        let mut turn = idle();
+        turn.replay_saved("first?".to_string(), "One.".to_string());
+        ask(&mut turn, "edit it");
+        for event in edit("src/a.rs", "a\n", "b\n") {
+            turn.apply(&event);
+        }
+        turn.apply(&text_delta("Half an ans"));
+        turn.apply(&ending);
+        assert_eq!(turn.turns()[1].answer(), "Half an ans", "{name}");
+        assert_eq!(
+            turn.answer_back(1).as_deref(),
+            Some("Half an ans"),
+            "{name}"
+        );
+        assert_eq!(turn.answer_back(2).as_deref(), Some("One."), "{name}");
+
+        ask(&mut turn, "edit it again");
+        turn.apply(&text_delta("Let me look."));
+        turn.apply(&start_bash("b1"));
+        turn.apply(&ending);
+        assert_eq!(turn.turns()[2].answer(), "", "{name}: narration");
+        assert_eq!(
+            turn.answer_back(1).as_deref(),
+            Some("Half an ans"),
+            "{name}"
+        );
+        assert_eq!(turn.answer_count(), 2, "{name}");
+    }
 }
 
 /// A turn splits at its last step: the thoughts, steps and narration before
@@ -683,4 +851,111 @@ fn a_replayed_turn_is_marked_as_the_saved_words_only() {
         .any(|block| matches!(block, Block::Text { .. })));
     turn.clear();
     assert!(turn.turns().is_empty());
+}
+
+/// A done turn's work folds from three rows; a running turn never does, and
+/// the last turn does not while it ended in a problem, so what went wrong
+/// stays in view. Once another turn follows it, it folds like any other.
+#[test]
+fn a_done_turns_work_folds_from_three_rows_and_not_while_its_problem_is_last() {
+    use crate::turn::{folds_work, WORK_FOLDS_AT};
+    assert_eq!(WORK_FOLDS_AT, 3);
+    assert!(folds_work(true, false, true, 3));
+    assert!(folds_work(true, false, false, 12));
+    assert!(
+        !folds_work(true, false, true, 2),
+        "two rows stay as they are"
+    );
+    assert!(!folds_work(false, false, true, 5), "a running turn is open");
+    assert!(
+        !folds_work(true, true, true, 5),
+        "the last problem stays open"
+    );
+    assert!(folds_work(true, true, false, 5), "an earlier problem folds");
+}
+
+/// The footer says what the turn's work came to, counted as its steps
+/// settle, so a frontend that sends its blocks away (ACP) has the same
+/// count as one that keeps them: every step, a stopped one too, and the
+/// lines of the edits that went through. An end with no start is no step,
+/// and the next turn counts from nothing.
+#[test]
+fn the_footer_counts_the_turns_steps_and_lines_as_its_view_does() {
+    let mut turn = idle();
+    ask(&mut turn, "rename it");
+    for event in edit("src/a.rs", "one\ntwo\nthree\n", "one\n2\nthree\nfour\n") {
+        turn.apply(&event);
+    }
+    for path in ["a.rs", "b.rs", "c.rs"] {
+        turn.apply(&AgentEvent::ToolStart {
+            name: "read".to_string(),
+            label: capabilities_core::tool_label("read", &serde_json::json!({ "path": path })),
+            args: serde_json::json!({ "path": path }),
+            call_id: path.to_string(),
+        });
+        turn.apply(&AgentEvent::ToolEnd {
+            call_id: path.to_string(),
+            result: r#"{"code":"ok","data":{"lines":3}}"#.to_string(),
+            held: None,
+        });
+    }
+    turn.apply(&AgentEvent::ToolEnd {
+        call_id: "never-started".to_string(),
+        result: "{}".to_string(),
+        held: None,
+    });
+    turn.apply(&AgentEvent::ToolStart {
+        name: "bash".to_string(),
+        label: capabilities_core::tool_label("bash", &serde_json::json!({ "command": "sleep 9" })),
+        args: serde_json::json!({ "command": "sleep 9" }),
+        call_id: "slow".to_string(),
+    });
+    turn.apply(&text_delta("Renamed it."));
+    end(&mut turn);
+
+    let footer = |turn: &Turn| {
+        turn.pending_blocks
+            .iter()
+            .rev()
+            .find_map(|block| match block {
+                Block::Stats { work, .. } => Some(*work),
+                _ => None,
+            })
+            .expect("a footer")
+    };
+    let work = footer(&turn);
+    assert_eq!(
+        work,
+        crate::turn::Tally {
+            steps: 5,
+            added: 2,
+            removed: 1
+        },
+        "the edit, three reads and the call that never ended"
+    );
+    let [view] = turn.turns().try_into().expect("one turn");
+    assert_eq!((view.steps, view.added, view.removed), (5, 2, 1));
+
+    ask(&mut turn, "and now?");
+    turn.apply(&text_delta("Nothing to do."));
+    end(&mut turn);
+    assert_eq!(footer(&turn), crate::turn::Tally::default());
+}
+
+/// A conversation read back from a saved session copies as one that ran:
+/// `/copy` the last answer, `/copy 2` the one before. A last turn with no
+/// answer is passed over, as a turn of steps alone is live.
+#[test]
+fn copy_after_a_replay_takes_the_last_answer_read_back() {
+    let mut turn = idle();
+    turn.replay_saved("first?".to_string(), "One.".to_string());
+    turn.replay_saved("second?".to_string(), "Two.".to_string());
+    assert_eq!(turn.answer_back(1).as_deref(), Some("Two."));
+    assert_eq!(turn.answer_back(2).as_deref(), Some("One."));
+    assert_eq!(turn.answer_count(), 2);
+
+    turn.replay_saved("third?".to_string(), String::new());
+    assert_eq!(turn.answer_count(), 2);
+    assert_eq!(turn.answer_back(1).as_deref(), Some("Two."));
+    assert_eq!(turn.answer_back(2).as_deref(), Some("One."));
 }

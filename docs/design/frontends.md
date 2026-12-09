@@ -22,7 +22,17 @@ a rule it wants changed is changed there (below).
   thoughts and rejected drafts right after it, then the answer; both stop
   where the turn ended, `body`,
   so a `!cmd` printed after it is neither work nor one of its steps). The TUI, ACP and one-shot read the flat
-  stream of blocks; the app reads the turns.
+  stream of blocks as a turn runs; the app reads the turns, and so does the
+  TUI where it needs one whole (`/copy`, a loaded session's turns,
+  `Transcript::turn_view`).
+- What a turn's work came to is said in one set of words,
+  `present::WorkFacts` (`TurnView::work_facts`: `3 steps · +4 −2 · 8.1s`,
+  each fact only when there is one, nothing for a saved turn that kept
+  none), and whether a finished turn's work folds to one row is one rule,
+  `turn::folds_work`: the turn is done, its work is `WORK_FOLDS_AT` (3) rows
+  or more, and it is not the last turn while that ended in a problem. How
+  many rows a block takes is how a frontend draws it, so each counts its own
+  rows and asks the rule; none keeps a copy of it.
 - What the conversation is doing as a whole is `Transcript::activity`: idle,
   working, waiting on a question, or stopped (by you, or failed). A cancel is
   never a failure, and a client that shows the state outside the transcript
@@ -38,8 +48,14 @@ a rule it wants changed is changed there (below).
   row between the pieces is passed over, and only a block that closes part of
   a turn (the message, the footer, a problem) stops it. With
   `draft_solid_bytes` only the end of that text is the draft; a rejection of
-  the whole reply takes the earlier part too. The reply `/copy` holds is only
-  what the run keeps. A repeating reply is cut by the bytes the event names
+  the whole reply takes the earlier part too. The reply is only
+  what the run keeps. `/copy` and `/copy N` read the same answers
+  (`Transcript::answer_back`), one for each turn that has one
+  (`TurnView::answer`, the text after its last step): a turn of steps
+  alone, one whose only words were narration before a step and one that
+  stopped short have none and are passed over by both. The last answer is
+  copied as the reply kept it, whole across a continuation, a thought or a
+  notice. A repeating reply is cut by the bytes the event names
   when all of its text is still waiting, by non-whitespace bytes when a client
   took (and trimmed) part of it.
 - A note a capability adds under the accepted answer (`finish_note`,
@@ -72,7 +88,12 @@ a rule it wants changed is changed there (below).
 - The live line's word is the last event that proves it (`Phase`); nothing is
   guessed from timing or counts.
 - The footer is token counts and time, present only when there is something to
-  say; notices (a compaction, a cut, a repeating reply) are blocks in order
+  say, and what the turn's work came to (`Block::Stats::work`, a `Tally` of
+  its steps and the lines its edits changed, counted as each step settles,
+  so ACP, which keeps no blocks, has it too; a turn read back from its
+  record counts its own blocks again): the TUI and ACP say it in the footer
+  (`present::work_footer`), the app in its work row, so its footer leaves it
+  out; notices (a compaction, a cut, a repeating reply) are blocks in order
   with the text around them.
 - A turn's trace is `Transcript::trace` (`agent::turn::trace`): the same turn
   as typed nodes (your message, each request to the model, the calls its reply
@@ -278,17 +299,37 @@ same time, except `TurnIdle` (and a change between turns, written as it
 happens), which waits for the line, never longer than two seconds. Your own `!cmd` and the window's own runs never reach the session
 layer, so they are not in it.
 
+One reader opens a saved transcript for every frontend: `agent::turn::saved`
+reads its messages into turns (`saved::turns`), and takes a user message apart
+(`saved::said`) into the words typed, the images that went with them and the
+`!cmd` runs saved into it (`shell::SavedRun`, read back from the text part each
+was sent as, `Run::for_model`). A saved run is no part of what you said: live,
+the app prints its step after the turn before it and above the message, and ACP
+sends it as a call of its own, so a replay shows each the same way
+(`SavedRun::block` is the step). The runs are numbered over the transcript, so
+each step has an id of its own (`shell::saved_call_id`), as a live run's does:
+the trace and the detail view never take one run for another. A frontend never
+joins a message's text parts itself.
+
 No frontend draws a turn from the journal or from spilled output. The app
 reads the record back through the reducer: a turn matched to its line by its
 run is `Transcript::replay_recorded`, in the state a live turn ends in, its
 pages saying what the record did not keep; a turn with no readable line is
 `Transcript::replay_saved` (`TurnView::saved`), and over each run of those
-the app says `present::UNRECORDED` once. The TUI and ACP draw no earlier
-turn's steps and say so once, in the same words (`present::SAVED_KEEPS`): the
-TUI in the notice a `/resume` load leaves and in one at startup for
-`--session`; ACP as a message ahead of the replay on `session/load` and in
-the reply of `/resume load`. One-shot prints no turns of a session it
-continues. A change here is a change in the SDK and one drawing test per
+the app says `present::UNRECORDED` once. The TUI reads a loaded session
+back the same way (`/resume`, and `--session` at startup) and prints its last
+turns already folded by the same rule and in the same words as the app's
+work row (`folds_work`, `WorkFacts`; `tui.md` §9.4, Resume), with
+`present::UNRECORDED` over each run of turns with no record and
+`present::earlier_turns` for the turns it leaves unprinted. ACP's
+`session/load` reads each turn back the same way and sends a recorded turn's
+blocks through the mapping a live turn's go through (`acp.md` §9.4): its
+steps as tool calls in their places, then the answer and the footer, with
+`present::UNRECORDED` over each run of turns with no record. The three share
+the rule `Transcript::replay_turn` (the record, else the words); how each
+shows a saved `!cmd` run before the message is its own. `/resume load` in an
+editor replays nothing and says so (`present::SAVED_KEEPS`).
+One-shot prints no turns of a session it continues. A change here is a change in the SDK and one drawing test per
 frontend, as for any turn.
 
 ## What ACP and one-shot do not show, and why
