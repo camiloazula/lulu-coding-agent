@@ -220,3 +220,41 @@ fn user_bar_trailing_blank_dedups_before_system_output() {
     assert!(line_is_default_blank(&combined[1]));
     assert_eq!(line_text(&combined[2]), "$ pwd");
 }
+
+/// A reflow prints a loaded session as its first print did: the earlier
+/// turns as one line, the work of a folded turn as its row, never the cells
+/// it stands for.
+#[test]
+fn reflow_prints_a_loaded_session_as_it_was_first_printed() {
+    let mut terminal = test_terminal();
+    let mut app = test_app();
+    let mut messages = Vec::new();
+    for n in 1..=12 {
+        messages.push(agent::model::Message::user(format!("q{n:02}")));
+        messages.push(agent::model::Message::assistant_text(format!("a{n:02}")));
+    }
+    let saved = resume::Saved {
+        messages,
+        recorded: agent::turn::trace::Recorded::default(),
+    };
+    resume::print_saved(&mut app, &saved);
+    let first: Vec<String> = pending_lines(&mut app, 80).iter().map(line_text).collect();
+
+    reflow_now(&mut terminal, &mut app).unwrap();
+    terminal.send().unwrap();
+    let written = String::from_utf8_lossy(&terminal.backend().output);
+    assert!(written.contains("… 2 earlier turns"), "{written}");
+    assert!(
+        written.contains("q12") && written.contains("q03"),
+        "{written}"
+    );
+    assert!(
+        !written.contains("q02") && !written.contains("a01"),
+        "{written}"
+    );
+    assert!(first.iter().any(|row| row.contains("… 2 earlier turns")));
+    assert!(
+        pending_lines(&mut app, 80).is_empty(),
+        "nothing is left to print after a reflow"
+    );
+}

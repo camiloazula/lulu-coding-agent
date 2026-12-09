@@ -1294,12 +1294,11 @@ pub const CONVERSATION_CLEARED: &str = "Conversation cleared.";
 /// What `/clear` says when the agent was not there to reset.
 pub const CLEARED_AGENT_GONE: &str = "The local view was cleared, but the agent is unavailable.";
 
-/// What the TUI and an editor say, once, of a saved session they open: the
-/// notice a load leaves in the TUI, the first message ACP replays
-/// (`docs/design/sessions.md`). Neither draws the steps of an earlier turn;
-/// the steps are not gone (the session keeps a record of what each turn
-/// did, the app draws it, and the model can look up the journal), only not
-/// shown here.
+/// What an editor is told, once, of a saved session it opens: the first
+/// message ACP replays (`docs/design/sessions.md`). It draws no earlier
+/// turn's steps; the steps are not gone (the session keeps a record of what
+/// each turn did, the app and the TUI show it, and the model can look up the
+/// journal), only not shown there.
 pub const SAVED_KEEPS: &str = "The steps of earlier turns are not shown here.";
 
 /// What the app says, once over each run of saved turns that have no record
@@ -1336,10 +1335,18 @@ pub fn output_saved_at(path: &str) -> String {
     format!("Its whole output was saved to {path}.")
 }
 
-/// What the TUI says once a saved session is loaded.
+/// What the TUI says once a saved session is loaded, above the turns it
+/// prints of it.
 #[must_use]
 pub fn session_loaded(id: &str) -> String {
-    format!("Session loaded: {id}. {SAVED_KEEPS}")
+    format!("Session loaded: {id}.")
+}
+
+/// What stands for the turns of a loaded session a frontend does not print,
+/// above the ones it does: `… 12 earlier turns`.
+#[must_use]
+pub fn earlier_turns(n: usize) -> String {
+    format!("… {}", count_of(n, "earlier turn", "earlier turns"))
 }
 
 /// What a session is doing while a question waits for its answer: the sidebar

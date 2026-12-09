@@ -94,6 +94,15 @@ fn a_footer_says_the_work_before_the_time_and_the_tokens() {
     );
 }
 
+/// What stands for the turns a loaded session does not print, and the load's
+/// notice above them.
+#[test]
+fn a_loaded_session_says_its_earlier_turns_in_one_line() {
+    assert_eq!(super::earlier_turns(1), "… 1 earlier turn");
+    assert_eq!(super::earlier_turns(12), "… 12 earlier turns");
+    assert_eq!(super::session_loaded("3fa2c1"), "Session loaded: 3fa2c1.");
+}
+
 /// A turn's work says its steps, its lines and its time, each only when it
 /// has some, so a turn that edited nothing never reads `+0 −0`.
 #[test]

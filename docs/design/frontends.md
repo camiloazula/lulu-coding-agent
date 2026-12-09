@@ -303,12 +303,15 @@ reads the record back through the reducer: a turn matched to its line by its
 run is `Transcript::replay_recorded`, in the state a live turn ends in, its
 pages saying what the record did not keep; a turn with no readable line is
 `Transcript::replay_saved` (`TurnView::saved`), and over each run of those
-the app says `present::UNRECORDED` once. The TUI and ACP draw no earlier
-turn's steps and say so once, in the same words (`present::SAVED_KEEPS`): the
-TUI in the notice a `/resume` load leaves and in one at startup for
-`--session`; ACP as a message ahead of the replay on `session/load` and in
-the reply of `/resume load`. One-shot prints no turns of a session it
-continues. A change here is a change in the SDK and one drawing test per
+the app says `present::UNRECORDED` once. The TUI reads a loaded session
+back the same way (`/resume`, and `--session` at startup) and prints its last
+turns already folded by the same rule and in the same words as the app's
+work row (`folds_work`, `WorkFacts`; `tui.md` §9.4, Resume), with
+`present::UNRECORDED` over each run of turns with no record and
+`present::earlier_turns` for the turns it leaves unprinted. ACP draws no
+earlier turn's steps and says so once (`present::SAVED_KEEPS`), as a message
+ahead of the replay on `session/load` and in the reply of `/resume load`.
+One-shot prints no turns of a session it continues. A change here is a change in the SDK and one drawing test per
 frontend, as for any turn.
 
 ## What ACP and one-shot do not show, and why

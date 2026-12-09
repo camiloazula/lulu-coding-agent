@@ -188,6 +188,7 @@ impl App {
     pub(crate) fn forget_conversation(&mut self) {
         self.conversation.transcript.clear();
         self.conversation.render_cache = crate::turn::RenderCache::default();
+        self.conversation.folds = crate::scrollback::resume::Folds::default();
         self.turn.redo = None;
         // The steps it showed are gone.
         self.detail = None;

@@ -168,6 +168,7 @@ async fn complete(
         PendingReplyPayload::SessionLoad {
             session_id,
             prompts,
+            saved,
             result,
         } => {
             let had_profile = app.settings.session_profile.is_some();
@@ -204,6 +205,10 @@ async fn complete(
             // agent's load does it); say so.
             if let Some(said) = restored {
                 sys_msg(app, said);
+            }
+            // Its last turns, under the notices, as they ended (§9.4).
+            if loaded {
+                crate::scrollback::resume::print_saved(app, &saved);
             }
             if !loaded && !changed.is_empty() {
                 // Its notice said "for this session"; the session never came.

@@ -45,6 +45,9 @@ pub(super) enum PendingReplyPayload {
     SessionLoad {
         session_id: String,
         prompts: Vec<String>,
+        /// The session as it was saved, whose last turns are printed once it
+        /// loads (`scrollback::resume`).
+        saved: crate::scrollback::resume::Saved,
         /// The words of taking the session out of the archive, when it was
         /// archived.
         result: ReplyResult<Result<Option<String>, String>>,
@@ -257,6 +260,7 @@ mod tests {
                 PendingReplyPayload::SessionLoad {
                     session_id: "3fa2c1".to_string(),
                     prompts: Vec::new(),
+                    saved: crate::scrollback::resume::Saved::default(),
                     result: Ok(Ok(None)),
                 },
             ),
@@ -314,6 +318,7 @@ mod tests {
                 PendingReplyPayload::SessionLoad {
                     session_id: "3fa2c1".to_string(),
                     prompts: Vec::new(),
+                    saved: crate::scrollback::resume::Saved::default(),
                     result: Ok(result),
                 },
             ),
@@ -321,11 +326,10 @@ mod tests {
         .await;
     }
 
-    /// A loaded session says what a session keeps (your messages and its
-    /// answers, not the steps) in the notice the load leaves, in the words
-    /// every frontend uses.
+    /// A loaded session leaves its notice, in the words of
+    /// `agent::present`.
     #[tokio::test]
-    async fn a_loaded_session_says_it_shows_the_words_only() {
+    async fn a_loaded_session_leaves_its_notice() {
         let mut app = test_app();
         let generation = app
             .begin_agent_reply(PendingAgentReplyKind::SessionLoad)
@@ -338,6 +342,7 @@ mod tests {
                 PendingReplyPayload::SessionLoad {
                     session_id: "3fa2c1".to_string(),
                     prompts: Vec::new(),
+                    saved: crate::scrollback::resume::Saved::default(),
                     result: Ok(Ok(None)),
                 },
             ),
@@ -394,6 +399,72 @@ mod tests {
             agent::commands::plan::copy("", transcript),
             agent::commands::plan::CopyAsk::Notice(_)
         ));
+    }
+
+    /// A loaded session prints its turns under the load's notice, and the
+    /// reducer holds them in place of the conversation left: `/copy` takes
+    /// the loaded session's last answer. A load that fails prints none.
+    #[tokio::test]
+    async fn a_loaded_session_prints_its_turns_under_its_notice() {
+        let saved = || crate::scrollback::resume::Saved {
+            messages: vec![
+                agent::model::Message::user("first?"),
+                agent::model::Message::assistant_text("One."),
+                agent::model::Message::user("second?"),
+                agent::model::Message::assistant_text("Two."),
+            ],
+            recorded: agent::turn::trace::Recorded::default(),
+        };
+        let mut app = test_app();
+        app.conversation
+            .transcript
+            .replay_saved("left behind?".to_string(), "Gone.".to_string());
+        let load = |result| PendingReplyPayload::SessionLoad {
+            session_id: "3fa2c1".to_string(),
+            prompts: Vec::new(),
+            saved: saved(),
+            result: Ok(result),
+        };
+
+        let generation = app
+            .begin_agent_reply(PendingAgentReplyKind::SessionLoad)
+            .unwrap();
+        deliver(
+            &mut app,
+            PendingReplyEvent::new(generation, load(Err("gone".to_string()))),
+        )
+        .await;
+        assert_eq!(
+            app.conversation.transcript.answer_back(1).as_deref(),
+            Some("Gone.")
+        );
+
+        let generation = app
+            .begin_agent_reply(PendingAgentReplyKind::SessionLoad)
+            .unwrap();
+        deliver(&mut app, PendingReplyEvent::new(generation, load(Ok(None)))).await;
+        let rows: Vec<String> = crate::scrollback::pending_lines(&mut app, 80)
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string()
+            })
+            .collect();
+        let notice = rows
+            .iter()
+            .position(|row| row.ends_with("Session loaded: 3fa2c1."))
+            .unwrap_or_else(|| panic!("{rows:#?}"));
+        let first = rows.iter().position(|row| row == "  ▌ first?").unwrap();
+        let second = rows.iter().position(|row| row == "  ▌ second?").unwrap();
+        assert!(notice < first && first < second, "{rows:#?}");
+        assert!(!rows.iter().any(|row| row.contains("left behind")));
+        let transcript = &app.conversation.transcript;
+        assert_eq!(transcript.answer_back(1).as_deref(), Some("Two."));
+        assert_eq!(transcript.answer_count(), 2);
     }
 
     /// A message queued while a load was pending is not part of the
@@ -460,6 +531,7 @@ mod tests {
                 PendingReplyPayload::SessionLoad {
                     session_id: "3fa2c1".to_string(),
                     prompts: Vec::new(),
+                    saved: crate::scrollback::resume::Saved::default(),
                     result: Ok(Ok(None)),
                 },
             ),
@@ -520,6 +592,7 @@ mod tests {
                 PendingReplyPayload::SessionLoad {
                     session_id: "3fa2c1".to_string(),
                     prompts: Vec::new(),
+                    saved: crate::scrollback::resume::Saved::default(),
                     result: Ok(result),
                 },
             ),
@@ -813,6 +886,7 @@ mod tests {
                 PendingReplyPayload::SessionLoad {
                     session_id: "3fa2c1".to_string(),
                     prompts: Vec::new(),
+                    saved: crate::scrollback::resume::Saved::default(),
                     result: Ok(result),
                 },
             );
@@ -837,6 +911,7 @@ mod tests {
             PendingReplyPayload::SessionLoad {
                 session_id: "3fa2c1".to_string(),
                 prompts: Vec::new(),
+                saved: crate::scrollback::resume::Saved::default(),
                 result: Ok(Ok(None)),
             },
         );
@@ -867,6 +942,7 @@ mod tests {
                 PendingReplyPayload::SessionLoad {
                     session_id: "a".to_string(),
                     prompts: Vec::new(),
+                    saved: crate::scrollback::resume::Saved::default(),
                     result: Ok(Ok(None)),
                 },
             ),
@@ -899,6 +975,7 @@ mod tests {
                 PendingReplyPayload::SessionLoad {
                     session_id: "3fa2c1".to_string(),
                     prompts: Vec::new(),
+                    saved: crate::scrollback::resume::Saved::default(),
                     result: Ok(Err("no such session".to_string())),
                 },
             ),

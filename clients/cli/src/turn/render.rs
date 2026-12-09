@@ -327,6 +327,43 @@ fn render_stats_block(
     ))]
 }
 
+/// The one row a resumed turn's work is printed as (§9.4, Resume): `▸ 6
+/// steps · +3 −3 · 24.8s`, the glyph in `hint` where a step's glyph stands,
+/// the facts in `muted` with `+A` in `ok` and `−D` in `err`, in the words of
+/// `agent::present::WorkFacts`. `ctrl+o` opens the steps it stands for.
+pub(crate) fn work_row(facts: &agent::present::WorkFacts) -> Line<'static> {
+    let muted = Style::default().fg(theme().muted);
+    let mut spans = vec![Span::raw("  "), Glyph::Folded.span()];
+    let agent::present::WorkFacts { steps, lines, time } = facts;
+    let mut first = true;
+    let mut separate = |spans: &mut Vec<Span<'static>>| {
+        if !std::mem::take(&mut first) {
+            spans.push(Span::styled(format::FACT_SEPARATOR, muted));
+        }
+    };
+    if let Some(steps) = steps {
+        separate(&mut spans);
+        spans.push(Span::styled(steps.clone(), muted));
+    }
+    if let Some((added, removed)) = lines {
+        separate(&mut spans);
+        spans.push(Span::styled(
+            format!("+{added}"),
+            Style::default().fg(theme().ok),
+        ));
+        spans.push(Span::styled(" ", muted));
+        spans.push(Span::styled(
+            format!("−{removed}"),
+            Style::default().fg(theme().err),
+        ));
+    }
+    if let Some(time) = time {
+        separate(&mut spans);
+        spans.push(Span::styled(time.clone(), muted));
+    }
+    Line::from(spans)
+}
+
 /// A notice (design spec §9.9): `→ ` and one line in `muted`. No producer
 /// of a `System` block writes markdown, so none is rendered.
 fn render_system_block(text: &str) -> Vec<Line<'static>> {

@@ -34,7 +34,7 @@ words typed, after one `agent_message_chunk` that says
 what the replay shows (`The steps of earlier turns are not shown here.`; a message, not a thought, since an
 editor folds thoughts, and first, so it does not join the last answer; none
 for a session reopened empty). An editor gets no earlier turn's steps: the
-session's record of them is drawn by the app alone
+session's record of them is drawn by the app and the terminal
 ([sessions.md](sessions.md)). A `!cmd` that a session saved into a message
 (ACP never saves one, but the terminal and the app do) is no part of that
 chunk: it is replayed before the message as the call the editor saw for a live

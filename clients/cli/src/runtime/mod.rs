@@ -75,6 +75,7 @@ pub(crate) async fn run(
         crate::slash::sys_msg(&mut app, notice);
     }
     announce_resumed(&mut app);
+    print_resumed(&mut app).await;
     // Every step row and the question card shorten paths against the one
     // workspace root the TUI scans.
     crate::turn::step::set_workspace_root(&app.composer.fp_root);
@@ -116,6 +117,17 @@ fn announce_resumed(app: &mut App) {
     if let Some(id) = app.session_id.clone() {
         crate::slash::sys_msg(app, agent::present::session_loaded(&id));
     }
+}
+
+/// A session opened with `--session` prints its last turns under its notice,
+/// as a `/resume` load does (§9.4).
+async fn print_resumed(app: &mut App) {
+    let Some(id) = app.session_id.clone() else {
+        return;
+    };
+    let memory = Arc::clone(&app.settings.capabilities.memory);
+    let saved = crate::scrollback::resume::Saved::read(memory.as_ref(), &id).await;
+    crate::scrollback::resume::print_saved(app, &saved);
 }
 
 fn finish_with_teardown(run: Result<RunOutcome>, teardown: Result<()>) -> Result<RunOutcome> {
@@ -180,7 +192,6 @@ mod tests {
         let mut resumed = app(Some("3fa2c1"));
         announce_resumed(&mut resumed);
         assert_eq!(said(&resumed), [agent::present::session_loaded("3fa2c1")]);
-        assert!(said(&resumed)[0].contains("steps of earlier turns are not shown"));
 
         let mut fresh = app(None);
         announce_resumed(&mut fresh);
