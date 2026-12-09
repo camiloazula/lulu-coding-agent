@@ -627,9 +627,7 @@ fn every_refusal_has_its_words() {
         "Removed the worktree; lulu/x is kept."
     );
     assert_eq!(present::worktree_removed(None), "Removed the worktree.");
-    assert!(
-        present::worktree_gone("/w/.lulu/worktrees/a").contains("runs in the project's folder")
-    );
+    assert!(present::worktree_gone("/w/.lulu/worktrees/a").contains("runs in the project's folder"));
 }
 
 /// A worktree whose folder was deleted is "gone", not "no git": git is never
