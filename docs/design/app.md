@@ -1534,8 +1534,9 @@ beside the session can do it in a wide window.
 
 tui.md §8, unchanged: the same formatters, from `agent::present` and the
 SDK. A turn's work and its answer are told apart by the SDK too
-(`agent::turn::TurnView::work`: everything between your message and the last
-step; the answer is what follows it), and the window draws no summary of a
+(`agent::turn::TurnView::work`: everything between your message and the
+answer, a thought after the last step included; the answer is what follows
+it), and the window draws no summary of a
 turn in the list. The answer's first sentence, or the problem's title when it
 ended in one (`TurnView::summary`), is the body of the notification a session
 out of sight posts when its turn finishes (§6); a session's title is what the
@@ -1552,7 +1553,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.1 | Input | The composer: `surface`, 10 px radius, full width. Attachments as thumbnails on a row above the text (an image shows itself, a long paste its name and size, each with a remove; a press on an image's card opens it whole in a lightbox, an overlay of §9.12, closed by `esc`, the scrim or `⌘W`, with its name, format, size and weight on its title row); then the text, one to eight rows, typed text in its colours, with the `+` at its left and the send button at its right (§5); then the tray (§7). The `+` is a 30 px square icon button (`muted`, `raised` under the pointer and while its menu is open, tooltip `Add files and more` while its menu is closed) that opens the **Add menu** over the box (§9.12): Add files or photos (`⌘U`, beside it), Add folder, Slash commands, Skills `▸` and Plugins `▸`, each of the last two a submenu (below, "The Add menu"). Files and images drop onto it or paste into it. `enter` sends or queues; `⇧enter` a new line. Placeholder `Ask Lulu anything, or drop files here`; disabled under a question with `Answer the question above to continue` | `Editor` (gpui-component's input in editor mode, the only mode that colours ranges; see below) with the TUI's typed-text colouring; the tray's facts are own buttons |
 | 9.2 | Hint row | None (§6) | |
 | 9.3 | Status line | The tray (§7) | own row in the composer |
-| 9.4 | Your message, and the turn | A turn is the unit: your message, its work, its answer and its footer. **Your message** is a bubble at the column's right edge (§15): as wide as its words and no wider than 78% of the column, on `surface`, 12 px round, no bar; it never folds. A message over six lines shows its first five and `… N more lines` in `hint`, a click shows it whole (`Show less` cuts it again); a message that carried images shows a thumbnail each in a row under its words inside the bubble (§15), and a click opens the image whole in the pane (§14). **The work** is the thoughts, steps and narration between your message and the turn's last step (`agent::turn::TurnView::work`); the answer is what follows the last step, in full Markdown (§9.8), then the footer, with `N files changed` linking to the Changes tab on the last turn. A finished turn that is not the last, whose work is three rows or more, shows its work as one row: `▸ N steps · +A −D · time` in `muted` (a turn replayed from its record has them as it had them live; a saved turn with no record has no steps, so no work row, and the notice `Saved without a record of the steps: only what you said and what lulu answered.` is said once above each run of such turns, §13); a click opens the work's own rows in place, the same rows the last turn shows, behind a 1 px `line` rule between your message and the answer, the row's `▸` turned `▾`, and another click shuts them. Less than three rows are left as they are, a turn with no step has no work row, and the last turn is open, running or done, until the next message begins. A turn that failed shows your message, its work folded once it is not the last, and the problem block where the answer would be (§9.10), which never folds. 28 px of space lies between turns. A click that opens or shuts a row leaves the rows in view where they are, the clicked one with them: a reader at the end is held there, not taken to the new end, and the way back shows | GPUI's `list` over a `ListState` the transcript owns (`views/transcript/scroller.rs`: gpui-kit's `MessageScroller` drawn here, since it cannot hold the reader's place), over own rows |
+| 9.4 | Your message, and the turn | A turn is the unit: your message, its work, its answer and its footer. **Your message** is a bubble at the column's right edge (§15): as wide as its words and no wider than 78% of the column, on `surface`, 12 px round, no bar; it never folds. A message over six lines shows its first five and `… N more lines` in `hint`, a click shows it whole (`Show less` cuts it again); a message that carried images shows a thumbnail each in a row under its words inside the bubble (§15), and a click opens the image whole in the pane (§14). **The work** is everything between your message and the answer: the thoughts, steps and narration, up to the first text with something in it after the turn's last step, so a thought after the last step is work too (`agent::turn::TurnView::work`); the answer is that text and what follows, in full Markdown (§9.8), then the footer, with `N files changed` linking to the Changes tab on the last turn. A finished turn that is not the last, whose work is three rows or more, shows its work as one row: `▸ N steps · +A −D · time` in `muted` (a turn replayed from its record has them as it had them live; a saved turn with no record has no steps, so no work row, and the notice `Saved without a record of the steps: only what you said and what lulu answered.` is said once above each run of such turns, §13); a click opens the work's own rows in place, the same rows the last turn shows, behind a 1 px `line` rule between your message and the answer, the row's `▸` turned `▾`, and another click shuts them. Less than three rows are left as they are, a turn with no step has no work row, and the last turn is open, running or done, until the next message begins. A turn that failed shows your message, its work folded once it is not the last, and the problem block where the answer would be (§9.10), which never folds. 28 px of space lies between turns. A click that opens or shuts a row leaves the rows in view where they are, the clicked one with them: a reader at the end is held there, not taken to the new end, and the way back shows | GPUI's `list` over a `ListState` the transcript owns (`views/transcript/scroller.rs`: gpui-kit's `MessageScroller` drawn here, since it cannot hold the reader's place), over own rows |
 | 9.5 | Reasoning | `◇ Thought for 3s ▸` in hint; live, `◇ Thinking…` and its last three rows; click opens it in the pane | own row |
 | 9.6 | Step | One row: glyph, verb medium, target muted (a path or a command in mono), meta hint. A path in the target is a link to the editor, except on a failed step (the file may not exist), where it is plain mono text; hover shows open-in-editor for a path that is a link and a copy of the target on any row (§15); a running `Run` says `output in the pane`, where its command shows and the lines it has printed so far, then its result once it ends (§14); click opens the step in the pane; three reads fold | own row |
 | 9.7 | Edit and diff | A `surface` block with a 1 px `line` border: number, sign, code in syntax colours; row and word tints; hunk headers; folded after 12 rows with the whole in the pane | `SyntaxHighlighter` (tree-sitter) over the diff's lines |
@@ -3507,9 +3508,9 @@ How the transcript differs from the first design, and what it adds:
   of reads, so a session of two thousand steps costs the rows in view.
   `plan.rs` says which rows exist and how much space sits above each (28 px
   between turns, 12 px inside a turn, 6 px between one step and the next,
-  and between the work row and the work's first row when that is a step; 12
-  px when the work opens on a thought or a line of narration, as anywhere
-  else in a turn); after an event only the rows that
+  and between the work row and the work's first row when that is a step or a
+  thought (a thought is drawn as a step); 12 px when the work opens on a line
+  of narration or a rejected draft, as anywhere else in a turn); after an event only the rows that
   changed are measured again. The reducer's turns are read once per batch of
   events into a frame that shares every block the batch left alone
   (`frame.rs`), because `Transcript::turns` costs the whole conversation per
@@ -3575,9 +3576,13 @@ How the transcript differs from the first design, and what it adds:
   parts; history keeps image parts as they were, and a turn that compaction
   replaced by its summary is one turn of words, so it has no thumbnail.
 - **Folding.** What folds is a turn's work, never the turn. A done turn that
-  is not the last splits at its last step (`agent::turn::TurnView::work`):
-  your message first, then the thoughts, steps and narration up to that step,
-  then the answer, the problem if it ended in one, and the footer (a `!cmd`
+  is not the last splits where its answer begins (`agent::turn::TurnView::work`):
+  your message first, then the work, everything between your message and the
+  answer: the thoughts, steps and narration up to the last step, and the
+  thoughts, blank text and rejected drafts that directly follow it, so a thought
+  after the last step is in the fold, never a row of its own between the
+  work row and the answer; then the answer, the problem if it ended in one,
+  and the footer (a `!cmd`
   printed into the turn after it ended stays after the footer: it is not
   work). When the work is three rows or more (`plan::WORK_FOLDS_AT`; a fold of reads is one
   row, a thought one, a narration one) it is drawn as one row,

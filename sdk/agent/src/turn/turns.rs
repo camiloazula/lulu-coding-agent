@@ -153,8 +153,9 @@ impl Transcript {
 
 impl TurnView<'_> {
     /// The turn's answer, as a copy takes it: what the model wrote after its
-    /// last step, each text block apart by a blank line, as `reply` keeps
-    /// the last one. Narration before a step is not the answer.
+    /// work, each text block apart by a blank line, as `reply` keeps the
+    /// last one. Narration before a step is not the answer, and a thought
+    /// after the last step is no text.
     #[must_use]
     pub fn answer(&self) -> String {
         self.after_work()
