@@ -23,7 +23,7 @@ use crate::icons::{Chrome, Glyph};
 use crate::scene;
 use crate::theme::{Slot, Tokens, Type as _};
 use crate::views::live_mark::Slot as MarkSlot;
-use crate::views::Workspace;
+use crate::views::{centred, Workspace, COLUMN_MARGIN};
 
 /// What the turn is doing, for its line.
 pub(super) struct LiveLine<'a> {
@@ -74,12 +74,12 @@ pub(super) fn area(
     let view = cx.weak_entity();
     let cards = super::cards::live(ws, t, mono, cx);
     Some(
-        super::super::centred(
+        centred(
             v_flex()
                 .id("live")
                 .test_support()
                 .gap(px(10.))
-                .px(px(super::super::COLUMN_MARGIN))
+                .px(px(COLUMN_MARGIN))
                 .pb(px(8.))
                 .slot(Slot::Ui, t)
                 .children(cards)

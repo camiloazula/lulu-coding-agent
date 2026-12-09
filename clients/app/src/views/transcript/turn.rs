@@ -37,14 +37,22 @@ pub(super) fn work_row(
     let t = p.t;
     let meta = work_meta(turn);
     let (steps, lines, time) = work_facts(turn);
-    let separator = |row: gpui_kit::Div| row.child(present::FACT_SEPARATOR);
+    // A separator stands between two facts, never before the first.
+    let mut first = steps.is_none();
+    let mut separator = move |row: gpui_kit::Div| {
+        if std::mem::take(&mut first) {
+            row
+        } else {
+            row.child(present::FACT_SEPARATOR)
+        }
+    };
     // The row is as wide as its words; the list gives it the column.
     h_flex()
         .child(
             h_flex()
                 .id(("work", ix))
                 .test_support()
-                .aria_label("Work")
+                .aria_label(format!("Work of turn {}", at + 1))
                 .aria_value(meta)
                 .aria_expanded(open)
                 .cursor_pointer()
@@ -307,11 +315,6 @@ mod tests {
         assert_eq!(found, ["@clients/cli/src/tui/shell.rs", "@a.rs"]);
         assert!(at_paths("no tags here").is_empty());
     }
-}
-
-#[cfg(test)]
-mod bubble_tests {
-    use super::*;
 
     #[test]
     fn a_short_message_is_shown_whole() {
