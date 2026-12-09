@@ -430,6 +430,30 @@ pub(crate) fn rows_of(
     .unwrap()
 }
 
+/// Like [`rows_of`], but over the whole transcript, not only the rows in
+/// view: the list is scrolled to each row in turn and then back to its last.
+/// Turns that keep their message and answer are tall, so an earlier turn's
+/// rows can sit above the window.
+pub(crate) fn rows_anywhere(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    ws: &Entity<Workspace>,
+    name: &'static str,
+    count: usize,
+) -> Vec<usize> {
+    let list = cx.update(|cx| ws.read(cx).transcript.list().clone());
+    let mut found = std::collections::BTreeSet::new();
+    for at in (0..count).chain([count.saturating_sub(1)]) {
+        cx.update(|cx| list.update(cx, |list, cx| list.scroll_to_item(at, cx)));
+        cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+            .unwrap();
+        found.extend(rows_of(cx, handle, name, count));
+    }
+    cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    found.into_iter().collect()
+}
+
 /// The Working board: two turns with their work folded, the third open with its thought, its
 /// three reads folded, two edits and a `Run` still going, the live line
 /// and a queued message.
@@ -735,24 +759,16 @@ fn done_scene(
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();
     let count = cx.update(|cx| ws.read(cx).transcript.row_count());
-    assert_eq!(rows_of(cx, handle, "work", count).len(), 2);
     assert_eq!(
         rows_of(cx, handle, "step", count).len(),
         3,
         "two edits and the run"
     );
     assert_eq!(
-        rows_of(cx, handle, "answer", count).len(),
-        3,
-        "the answers of the two earlier turns, and this one"
-    );
-    assert_eq!(
         rows_of(cx, handle, "pictures", count).len(),
         usize::from(!diff_inline),
         "the dropped PNG is a row of thumbnails under the message"
     );
-    let footers = rows_of(cx, handle, "footer", count);
-    assert_eq!(footers.len(), 3, "a footer for every turn");
     assert!(!has(cx, handle, "liveline"), "the turn is over");
     assert!(has(cx, handle, "files-changed"), "2 files changed");
     assert_eq!(
@@ -760,6 +776,23 @@ fn done_scene(
         usize::from(diff_inline)
     );
     capture(cx, handle, out, &super::golden::named(board, dark));
+    // The earlier turns keep their message and answer, so they reach above
+    // the window: count their rows over the whole list.
+    assert_eq!(
+        rows_anywhere(cx, handle, &ws, "work", count).len(),
+        2,
+        "the two earlier turns' work, folded"
+    );
+    assert_eq!(
+        rows_anywhere(cx, handle, &ws, "answer", count).len(),
+        3,
+        "the answers of the two earlier turns, and this one"
+    );
+    assert_eq!(
+        rows_anywhere(cx, handle, &ws, "footer", count).len(),
+        3,
+        "a footer for every turn"
+    );
     (handle, ws)
 }
 
