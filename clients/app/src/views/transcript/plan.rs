@@ -33,6 +33,20 @@ pub(super) struct Opened {
     pub messages: HashSet<usize>,
 }
 
+impl Opened {
+    /// Open the work of turn `at` for a reveal, if it folds: a turn whose work
+    /// does not fold (the last, which is drawn open anyway, or one with too
+    /// little work) is not remembered as opened, or it would come back open
+    /// once the next turn began and it became one that folds. Whether it is
+    /// now open.
+    pub(super) fn reveal(&mut self, frame: &Frame, at: usize) -> bool {
+        if foldable_work(frame, at).is_some() {
+            self.turns.insert(at);
+        }
+        self.turns.contains(&at)
+    }
+}
+
 /// A row's place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Place {
@@ -359,6 +373,51 @@ mod tests {
                 Place::Block(1, 1)
             ],
             "the message, the work, the answer and the footer; the last turn open"
+        );
+    }
+
+    #[test]
+    fn a_reveal_opens_work_that_folds_and_forgets_a_turn_that_has_none() {
+        let frame = worked(4);
+        let mut opened = Opened::default();
+        assert!(opened.reveal(&frame, 0), "its work folds, so it is opened");
+        let rows = plan(&frame, 0, &opened);
+        assert!(
+            rows.iter().any(|row| row.place == Place::Block(0, 1)),
+            "the work's rows are drawn in place"
+        );
+        assert_eq!(rows[0].place, Place::Block(0, 0), "its message is first");
+        // The last turn is drawn open: nothing to remember.
+        let mut opened = Opened::default();
+        assert!(!opened.reveal(&frame, 1));
+        assert!(opened.turns.is_empty(), "so it does not come back open");
+        // Once another turn follows it folds as any other does.
+        let mut conversation = Conversation::default();
+        conversation.begin("only".to_string());
+        for n in 0..4 {
+            let id = format!("s{n}");
+            let (name, verb) = if n % 2 == 0 {
+                ("read", "Read")
+            } else {
+                ("bash", "Run")
+            };
+            conversation.apply(&named(&id, name, verb, "a.rs"));
+            conversation.apply(&end(&id));
+        }
+        conversation.apply(&text("Answered."));
+        finish(&mut conversation);
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        let mut opened = Opened::default();
+        assert!(
+            !opened.reveal(&frame, 0),
+            "the last turn, with work to fold"
+        );
+        conversation.begin("next".to_string());
+        frame.sync(&conversation.turns());
+        assert!(
+            folded_work(&frame, 0, &opened).is_some(),
+            "folded once it is not the last"
         );
     }
 

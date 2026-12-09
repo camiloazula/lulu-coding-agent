@@ -174,8 +174,8 @@ impl TranscriptState {
     /// Bring turn `at` into view, its work open, at the next frame: a search
     /// hit opens its session at the turn that holds it.
     pub fn reveal_turn(&mut self, at: usize) {
-        self.opened_mut().turns.insert(at);
         self.reveal = Some(at);
+        self.stale = true;
     }
 
     /// The list's scroll state: whether the reader follows the end, whether
@@ -205,6 +205,13 @@ impl TranscriptState {
         let turns = conversation.turns();
         Rc::make_mut(&mut self.frame).sync(&turns);
         drop(turns);
+        // A search hit opens the work of the turn that holds it, if that
+        // folds: read against the turns as they are now, so a turn that does
+        // not fold (the last) is not remembered as opened.
+        let reveal = self.reveal.take();
+        if let Some(turn) = reveal {
+            Rc::make_mut(&mut self.opened).reveal(&self.frame, turn);
+        }
         self.link_answers(workspace);
         let rows = plan::plan(&self.frame, notices, &self.opened);
         let change = plan::change(&self.rows, &rows);
@@ -217,7 +224,7 @@ impl TranscriptState {
                 list.remeasure_items(at..at + 1, cx);
             }
         });
-        if let Some(turn) = self.reveal.take() {
+        if let Some(turn) = reveal {
             if let Some(first) = self.first_row_of(turn) {
                 self.list.update(cx, |list, cx| {
                     list.scroll_to_item(first, cx);
