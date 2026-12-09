@@ -295,13 +295,12 @@ pub(crate) fn chat_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "the list ends on the last turn: {seen:?}"
     );
     // The list shows from the end of the second turn to the last step of the
-    // fifth, and its middle falls on the third turn, the failed one (its
-    // problem block, in the app-rail-chat reference, sits at the middle of
-    // the list's height, a little above the gap before the fourth turn's
-    // message).
+    // fifth. Its middle falls just under the third turn's problem block, in
+    // the gap before the fourth turn's message (see the app-rail-chat
+    // reference), so the fourth turn is the current one.
     assert_eq!(
-        seen.current, 2,
-        "the failed turn holds the middle: {seen:?}"
+        seen.current, 3,
+        "the turn after the failed one holds the middle: {seen:?}"
     );
     assert!(seen.on_screen.contains(&seen.current), "{seen:?}");
     assert_eq!(value_of(&mut cx, handle, ("rail-tick", 2usize)), "failed");
