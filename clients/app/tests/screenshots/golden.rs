@@ -25,7 +25,8 @@ use image::RgbaImage;
 /// time, a header with its menu, a selection, the Pinned section, and the
 /// strip's menu), and the two that
 /// show the review pane, which the Working and Done boards of the design
-/// drew, the Markdown board (§9.8), the
+/// drew, the two of a `wait` on a background job (`app-job-wait`,
+/// `app-job-wait-pane`, §9.6, §14), the Markdown board (§9.8), the
 /// File viewer and the same expanded (`app-file-viewer`, `app-file-viewer-expanded`, §14), the Working board with its first turn unfolded, and the image lightbox of the
 /// composer's first attachment (`app-composer-image`, §9.1, §9.12): a panel
 /// that fits its image, the project dialog (`app-project-dialog`, §9.20) and Open project's before a folder is chosen (`app-project-open`), and
@@ -52,12 +53,14 @@ use image::RgbaImage;
 /// Settings › Skills at its Folders (`app-skills`, `app-skills-crowded`, §10):
 /// folders on and off, two the user added, and the same in a crowd of long
 /// paths.
-pub(crate) const BOARDS: [&str; 88] = [
+pub(crate) const BOARDS: [&str; 90] = [
     "app-empty",
     "app-workspace-menu",
     "app-working",
     "app-working-unfolded",
     "app-working-pane",
+    "app-job-wait",
+    "app-job-wait-pane",
     "app-done",
     "app-done-diff",
     "app-done-pane",

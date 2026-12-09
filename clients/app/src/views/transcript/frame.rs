@@ -13,6 +13,7 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::Arc;
 
+use agent::turn::job::{self, JobLinks};
 use agent::turn::trace::{steps_of, CallRef, StepRef};
 use agent::turn::{steps, Block, ToolStatus, TurnView};
 
@@ -64,6 +65,10 @@ pub(super) struct FrameTurn {
 #[derive(Debug, Clone, Default)]
 pub(super) struct Frame {
     pub turns: Vec<FrameTurn>,
+    /// Which `bash` step started a background job and which `wait` and
+    /// `stop` steps are about it (`agent::turn::job`), read from every step
+    /// the frame holds.
+    pub jobs: JobLinks,
 }
 
 impl Frame {
@@ -71,14 +76,42 @@ impl Frame {
     /// holds the blocks it held has not changed; any other is compared block
     /// by block.
     pub(super) fn sync(&mut self, turns: &[TurnView<'_>]) {
+        let mut changed = self.turns.len() != turns.len();
         self.turns.truncate(turns.len());
         for (at, view) in turns.iter().enumerate() {
             match self.turns.get_mut(at) {
                 Some(kept) if kept.done && view.done && kept.holds(view) => {}
-                Some(kept) => kept.refresh(at, view),
-                None => self.turns.push(FrameTurn::of(at, view)),
+                Some(kept) => {
+                    kept.refresh(at, view);
+                    changed = true;
+                }
+                None => {
+                    self.turns.push(FrameTurn::of(at, view));
+                    changed = true;
+                }
             }
         }
+        if changed {
+            self.jobs = self.read_jobs();
+        }
+    }
+
+    /// The ties of every step of the conversation to its background job,
+    /// each step by the name the trace gives it.
+    fn read_jobs(&self) -> JobLinks {
+        let steps = self
+            .turns
+            .iter()
+            .flat_map(|turn| &turn.blocks)
+            .flat_map(|entry| {
+                let members: &[Block] = match &*entry.block {
+                    Block::Steps { steps } => steps,
+                    block @ Block::ToolCall { .. } => std::slice::from_ref(block),
+                    _ => &[],
+                };
+                entry.calls.iter().cloned().zip(members.iter())
+            });
+        job::links(steps)
     }
 }
 
@@ -284,6 +317,77 @@ mod tests {
             &*frame.turns[0].blocks[1].block,
             Block::Text { text } if text == "One two"
         ));
+    }
+
+    /// The frame ties a `wait` to the `bash` step that started its job
+    /// across turns, by the names the trace gives the steps, and reads
+    /// again when a step settles.
+    #[test]
+    fn the_frame_ties_a_wait_to_the_run_that_started_its_job() {
+        use agent::turn::job::JobLink;
+        let start = |id: &str, name: &str, args: serde_json::Value| AgentEvent::ToolStart {
+            name: name.to_string(),
+            label: agent::ToolLabel {
+                verb: name.to_string(),
+                target: agent::model::LabelTarget::None,
+            },
+            args,
+            call_id: id.to_string(),
+        };
+        let end = |id: &str, data: serde_json::Value| AgentEvent::ToolEnd {
+            call_id: id.to_string(),
+            result: serde_json::json!({ "code": "ok", "data": data }).to_string(),
+            held: None,
+        };
+        let mut conversation = Conversation::default();
+        conversation.begin("verify".to_string());
+        conversation.apply(&start(
+            "b1",
+            "bash",
+            serde_json::json!({ "command": "just verify", "background": true }),
+        ));
+        conversation.apply(&end("b1", serde_json::json!({ "job": 1, "output": "" })));
+        conversation.apply(&text("Started."));
+        conversation.apply(&AgentEvent::Done {
+            input_tokens: 1,
+            output_tokens: 1,
+        });
+        conversation.apply(&AgentEvent::TurnIdle);
+        // The wait is in the next turn, still running.
+        conversation.begin("and?".to_string());
+        conversation.apply(&start("w1", "wait", serde_json::json!({})));
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        let run = CallRef::new(0, "b1");
+        let wait = CallRef::new(1, "w1");
+        assert_eq!(
+            frame.jobs.of(&wait),
+            Some(&JobLink::About {
+                command: Some("just verify".to_string()),
+                started_by: Some(run.clone()),
+            }),
+            "a step with no result yet is the nearest earlier job's"
+        );
+        assert_eq!(
+            frame.jobs.of(&run),
+            Some(&JobLink::Started {
+                job: 1,
+                waited_by: vec![wait.clone()]
+            })
+        );
+        conversation.apply(&end(
+            "w1",
+            serde_json::json!({ "of_job": 1, "command": "just verify", "exit": 0, "output": "" }),
+        ));
+        frame.sync(&conversation.turns());
+        assert_eq!(
+            frame.jobs.of(&wait).and_then(|link| match link {
+                JobLink::About { started_by, .. } => started_by.clone(),
+                JobLink::Started { .. } => None,
+            }),
+            Some(run),
+            "and still, once it settled"
+        );
     }
 
     #[test]

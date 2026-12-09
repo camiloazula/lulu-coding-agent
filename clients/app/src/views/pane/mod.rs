@@ -147,6 +147,9 @@ struct Drawn {
     /// printed, whether it said its budget was spent), `None` for a block that
     /// is not a call: more lines, or the end, draw it again whatever block it is.
     progress: Option<(bool, usize, bool)>,
+    /// The background job the step was drawn as part of, when it is a
+    /// `wait` or a `stop` (it opens on the job's command).
+    link: Option<agent::turn::job::JobLink>,
     dark: bool,
     lines: Rc<Vec<Row>>,
     diff: Option<Rc<DiffBlock>>,
@@ -679,8 +682,12 @@ impl Workspace {
                         .join("\n")
                 })
         } else {
+            let link = match self.pane.shown.as_ref() {
+                Some(StepKey::Call(call)) => self.transcript.jobs().of(call),
+                _ => None,
+            };
             self.shown_step()
-                .map(|block| detail::content(block).plain())
+                .map(|block| detail::content_in(block, link).plain())
         };
         let Some(text) = text else {
             return;

@@ -542,6 +542,9 @@ pub fn tool_label(name: &str, args: &serde_json::Value) -> ToolLabel {
     )
 }
 
+/// What a `wait`'s label says before the command of its job.
+const WAIT_LEAD: &str = "for ";
+
 /// What a step shows for a `wait` or a `stop` made on the job that runs
 /// `command`: `Wait for cargo test`, `Stop cargo test`. The command reads as
 /// a `bash` step's does ([`command_label`]), so a frontend cuts it by width
@@ -555,11 +558,30 @@ pub fn job_label(identity: ToolIdentity, command: &str) -> ToolLabel {
         return label;
     }
     match identity {
-        ToolIdentity::Wait => label.target = LabelTarget::Text(format!("for {shown}")),
+        ToolIdentity::Wait => label.target = LabelTarget::Text(format!("{WAIT_LEAD}{shown}")),
         ToolIdentity::Stop => label.target = LabelTarget::Text(shown),
         _ => {}
     }
     label
+}
+
+/// The words before the command, and the command, of a label [`job_label`]
+/// made for a `wait` or a `stop`: for a frontend that sets the command in
+/// code, as a `Run` row's. `None` for any other label, and for the static one
+/// of a step that names no job.
+#[must_use]
+pub fn split_job_label(identity: ToolIdentity, label: &ToolLabel) -> Option<(&'static str, &str)> {
+    let LabelTarget::Text(text) = &label.target else {
+        return None;
+    };
+    let lead = match identity {
+        ToolIdentity::Wait => WAIT_LEAD,
+        ToolIdentity::Stop => "",
+        _ => return None,
+    };
+    let command = text.strip_prefix(lead)?;
+    let fixed = identity.display().label(&serde_json::Value::Null);
+    (label.target != fixed.target).then_some((lead, command))
 }
 
 /// Shell programs that inspect the tree or file contents (`ls`, `cat`,
@@ -1649,6 +1671,7 @@ mod tests {
     /// they cannot know when the command has nothing to show.
     #[test]
     fn a_wait_and_a_stop_name_the_command_of_their_job() {
+        use super::split_job_label;
         let wait = job_label(ToolIdentity::Wait, "just verify");
         assert_eq!(wait.text(), "Wait for just verify");
         let stop = job_label(ToolIdentity::Stop, "cd /work/app && cargo test\nexit 0");
@@ -1665,6 +1688,21 @@ mod tests {
             job_label(ToolIdentity::Stop, "  ").text(),
             "Stop the background job"
         );
+        // A frontend sets the command in code: the words before it, and it.
+        assert_eq!(
+            split_job_label(ToolIdentity::Wait, &wait),
+            Some(("for ", "just verify"))
+        );
+        assert_eq!(
+            split_job_label(ToolIdentity::Stop, &stop),
+            Some(("", "cargo test"))
+        );
+        assert_eq!(
+            split_job_label(ToolIdentity::Wait, &job_label(ToolIdentity::Wait, "")),
+            None,
+            "the static label names no job"
+        );
+        assert_eq!(split_job_label(ToolIdentity::Read, &wait), None);
         // Not a job tool: its own label.
         assert_eq!(
             job_label(ToolIdentity::Read, "ls").verb,

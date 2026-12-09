@@ -381,6 +381,12 @@ impl TranscriptState {
             .collect()
     }
 
+    /// Which `bash` step started a background job and which `wait` and `stop`
+    /// steps are about it, as of the last [`Self::sync`].
+    pub(in crate::views) fn jobs(&self) -> &agent::turn::job::JobLinks {
+        &self.frame.jobs
+    }
+
     /// [`Self::steps`], each with the turn (from 0) it is in.
     pub(in crate::views) fn steps_by_turn(&self) -> Vec<(usize, StepKey, &Block)> {
         let mut out = Vec::new();

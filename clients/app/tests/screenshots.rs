@@ -471,6 +471,8 @@ mod macos {
             welcome::workspace_menu_board(context(), &out, dark);
             boards::working(context(), &out, dark);
             boards::working_pane(context(), &out, dark);
+            boards::job_wait(context(), &out, dark);
+            boards::job_wait_pane(context(), &out, dark);
             boards::done_board(context(), &out, dark, false);
             boards::done_board(context(), &out, dark, true);
             boards::done_board_large(context(), &out, dark);

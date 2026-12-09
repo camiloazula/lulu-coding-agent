@@ -48,8 +48,11 @@ words from the tool's label (`Read src/main.rs`, never a tool id), its kind
 from `translate::tool_kind` (`bash` is `execute`; `read` and `describe_image`
 `read`; `write` and `edit` `edit`; the searches and maps `search`; the web
 tools `fetch`; `use_skill`, `wait`, `stop` and every tool without an identity
-`other`), status `in_progress`, the arguments as raw input. ACP keeps each
-call's tool, words and start instant.
+`other`), status `in_progress`, the arguments as raw input. The title of a
+`wait` or a `stop` names the command of the job it is about (`Wait for just
+verify`), which the run reads from the session's board as the call starts;
+the live output a `wait` reports (`ToolProgress`) is not sent, as no tool's is.
+ACP keeps each call's tool, words and start instant.
 
 `ToolArgsRewritten`, a gate (a plugin's) rewriting a call's arguments, is a
 `tool_call_update` of the same call id with the new title (the step's words by

@@ -1000,7 +1000,7 @@ step names it, in three places that each take it from one source:
   The text is `command_label`, the rule a `Run` row's headline follows, so each
   frontend cuts it by width as it cuts a `Run`. The turn record saves the
   label, so a replay reads the same; a result's `data.command` sets it again
-  (`agent::turn::settle_label`) for a record made before the label named the
+  (`agent::turn::job::settle_label`) for a record made before the label named the
   job, and for a run with no capabilities. With no job the label is the static
   `Wait for the background job`.
 - **The output while it waits.** `wait` attaches a line reporter to the job's
