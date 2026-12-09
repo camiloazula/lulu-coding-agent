@@ -197,7 +197,8 @@ pub(crate) async fn serve_sse_after_silence(
         let (mut socket, _) = listener.accept().await.expect("accept SSE request");
         let mut buf = [0_u8; 4096];
         let _ = socket.read(&mut buf).await.expect("read SSE request");
-        let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
+        let head =
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
         socket.write_all(head.as_bytes()).await.expect("write head");
         socket.flush().await.expect("flush head");
         tokio::time::sleep(gap).await;

@@ -349,8 +349,55 @@ where
             // answered, and it is asked once more; a request that failed, or a
             // reply that still has no text, ends the turn on the summary the
             // run writes itself.
+            // How the reply was cut while a call was being written, if it
+            // was (see `cut_reply`). It is read first so the report below
+            // never takes a half-written call, or the text of a silenced
+            // stream, for what the model meant.
+            let cut_kind = CutKind::of(
+                &stream_result,
+                last_stop.as_ref(),
+                run_cut.as_ref(),
+                !tc_order.is_empty(),
+            );
             if let Some(why) = state.reporting {
-                if stream_result.is_ok() && tc_order.is_empty() && !text_buf.trim().is_empty() {
+                // A cut reply keeps the calls that arrived whole (held, like
+                // any call after the report was asked for); the call it was
+                // writing is gone, not sent back with arguments it never
+                // finished. What it wrote of a report is not the report: a
+                // reply cut short has no end (the run writes the summary).
+                let cut_reply = stream_result.is_ok() && cut_kind.is_some();
+                if let (true, Some(kind)) = (cut_reply, &cut_kind) {
+                    let looped = match kind {
+                        CutKind::Looped { id } => Some(id.as_str()),
+                        _ => None,
+                    };
+                    let (whole, lost) = self.split_whole_calls(
+                        &state,
+                        &CutCall {
+                            order: &tc_order,
+                            starts: &tc_starts,
+                            args: &tc_args,
+                            ended: &tc_ended,
+                        },
+                        looped,
+                    );
+                    tracing::warn!(
+                        run_id = %state.run_id,
+                        step = iteration_n,
+                        kept = whole.len(),
+                        dropped = %lost.join(", "),
+                        cut = ?kind,
+                        "the report was cut while a tool call was being written"
+                    );
+                    tc_order.retain(|id| whole.contains(id));
+                    tc_starts.retain(|id, _| whole.contains(id));
+                    tc_args.retain(|id, _| whole.contains(id));
+                }
+                if stream_result.is_ok()
+                    && !cut_reply
+                    && tc_order.is_empty()
+                    && !text_buf.trim().is_empty()
+                {
                     history.push(build_assistant_message(
                         think_blocks,
                         text_buf,
@@ -402,14 +449,11 @@ where
             // the rest never ran. The same request is never sent again for
             // it, since it would be cut the same way (`cut_reply`).
             let mut cut_ending = None;
-            let cut_kind = CutKind::of(
-                &stream_result,
-                last_stop.as_ref(),
-                run_cut.as_ref(),
-                !tc_order.is_empty(),
-            );
             match cut_kind {
-                None => state.budgets.cuts_in_a_row = 0,
+                // Only a request that ended uncut starts the count again: a
+                // broken-call error or a retry after an overflow is not one.
+                None if stream_result.is_ok() => state.budgets.reset_cuts(),
+                None => {}
                 Some(kind) => {
                     let looped = match &kind {
                         CutKind::Looped { id } => Some(id.clone()),
@@ -429,7 +473,7 @@ where
                     // not the model's doing: the request is sent again, once
                     // (just below).
                     if kind != CutKind::Dropped || !whole.is_empty() {
-                        state.budgets.cuts_in_a_row += 1;
+                        let reason = state.budgets.count_cut(kind.reason());
                         let spent = state.budgets.cuts_in_a_row >= CUT_REPLY_LIMIT;
                         let looped_tool = looped
                             .as_ref()
@@ -449,7 +493,7 @@ where
                         tc_args.retain(|id, _| whole.contains(id));
                         stream_result = Ok(());
                         let ending = TurnIncomplete {
-                            reason: kind.reason(),
+                            reason,
                             promised: lost.join(", "),
                             recovery_spent: state.recovering,
                         };

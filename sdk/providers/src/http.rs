@@ -38,6 +38,7 @@ pub(crate) use sse::{sse_data_capped, sse_data_with_idle, SSE_MAX_LINE_BYTES};
 pub(crate) use stream::{complete_from_stream, u64_to_u32, StreamAccumulator};
 #[cfg(test)]
 pub(crate) use test_server::{
-    serve_accept_then_stall, serve_recording, serve_sse_after_silence, serve_scripted, serve_sse_once,
-    serve_sse_once_capturing_request, serve_status_counting, unbound_addr, RecordedRequest,
+    serve_accept_then_stall, serve_recording, serve_scripted, serve_sse_after_silence,
+    serve_sse_once, serve_sse_once_capturing_request, serve_status_counting, unbound_addr,
+    RecordedRequest,
 };

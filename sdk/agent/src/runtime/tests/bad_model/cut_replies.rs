@@ -382,3 +382,40 @@ async fn a_broken_call_error_with_a_real_whole_call_is_still_sent_again() {
     );
     assert!(cut_notes(&run.events).is_empty());
 }
+
+/// Two cuts in a row of different kinds are not "the length limit twice": the
+/// turn ends on the generic reason.
+#[tokio::test]
+async fn two_cuts_of_different_kinds_end_the_turn_as_cut_off() {
+    // A length cut, then a connection that dropped with a whole call in it.
+    let mut second = whole("r2", "read", &read_args("other.md"));
+    second.extend(half_written_bash("b3"));
+    let run = run(ScriptedModel::new(vec![request_11(), second]).truncating(&[1])).await;
+    let RunEnd::Incomplete(ending) = &run.result.end else {
+        panic!("incomplete: {:?}", run.result.end);
+    };
+    assert_eq!(ending.reason, IncompleteReason::CutOff);
+    assert_eq!(run.requests.len(), 2, "no third request");
+    assert_eq!(call_ids(&run.result.new_messages), ["r1", "b1", "r2"]);
+}
+
+/// A request the server broke (its own broken-call error, sent again once) is
+/// no request that ended uncut: it does not clear the count of cuts, so the
+/// cut after it is the second.
+#[tokio::test]
+async fn a_broken_call_error_between_two_cuts_does_not_clear_the_count() {
+    let run = run(ScriptedModel::new(vec![
+        request_11(),
+        half_written_bash("b2"),
+        request_11(),
+        text_turn("never asked for"),
+    ])
+    .truncating(&[1])
+    .truncating_with(BROKEN_CALL.0, BROKEN_CALL.1))
+    .await;
+    let RunEnd::Incomplete(ending) = &run.result.end else {
+        panic!("incomplete: {:?}", run.result.end);
+    };
+    assert_eq!(ending.reason, IncompleteReason::MaxTokens);
+    assert_eq!(run.requests.len(), 3, "cut, resent once, cut: and no more");
+}

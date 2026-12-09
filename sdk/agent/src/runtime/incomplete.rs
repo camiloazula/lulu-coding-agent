@@ -129,8 +129,9 @@ impl IncompleteReason {
             Self::RepeatLoop => {
                 "it kept sending tool calls that were refused as repeats".to_string()
             }
-            Self::CutOff => "lulu stopped the reply twice in a row while it was writing a tool \
-                 call (the stream went quiet, or the call began to repeat itself)"
+            Self::CutOff => "the reply was cut off twice in a row while it was writing a tool \
+                 call (at the length limit, the stream broke or went quiet, or the call began to \
+                 repeat itself)"
                 .to_string(),
         }
     }
@@ -364,7 +365,7 @@ mod tests {
         assert!(!cut.has_report());
         assert!(
             cut.detail("")
-                .starts_with("lulu stopped the reply twice in a row"),
+                .starts_with("the reply was cut off twice in a row"),
             "{}",
             cut.detail("")
         );

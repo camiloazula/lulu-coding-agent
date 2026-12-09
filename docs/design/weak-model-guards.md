@@ -133,9 +133,11 @@ dropped with no reason (`Truncated`), a silent stream, and a looping call
   asked as this one was (the same tool choice, and without reasoning where
   this one was).
 - **A second cut in a row** (`CUT_REPLY_LIMIT`, reset by a request that ended
-  uncut) ends the turn `Incomplete` after the results of the calls that ran
-  are in the conversation: `max_tokens` for a length cut, `truncated` for a
-  dropped connection, `cut_off` for a silent or looping stream.
+  uncut: a broken-call error or an overflow retry does not clear it) ends the
+  turn `Incomplete` after the results of the calls that ran are in the
+  conversation: `max_tokens` when both were length cuts, `truncated` when both
+  were dropped connections, `cut_off` for a silent or looping stream or when
+  the two were of different kinds.
 - **The one identical resend left** is a dropped connection with no whole call
   to keep (`TRUNCATED_RESEND_LIMIT`, once): nothing in the request caused it.
   The server's own broken-call error (`BrokenCall`) is read as before, whole
@@ -1708,6 +1710,13 @@ everything found. Now (`runtime/final_report.rs`):
    the newest line of each call, and when it is full drops the calls that only
    looked before the failures and changes, so a long run of polls cannot push
    out the build, the lint and the tests.
+
+A report that is itself cut while a call is written (the length limit, a
+silent stream, a looping call) goes through the cut rules first
+([above](#a-reply-cut-while-a-call-was-written)): a call that arrived whole is
+held as above, and the call it was writing is dropped and never sent back with
+arguments it did not finish. What a cut reply wrote of a report is not the
+report: with no whole call left, the turn ends on the summary the run writes.
 
 The turn is recorded incomplete (`IncompleteReason::IterationCap`, journal
 `reason: iteration_cap`; the refused streak is `repeat_loop`), with the report

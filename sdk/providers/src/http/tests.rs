@@ -481,7 +481,9 @@ async fn a_byte_silent_gap_is_cut_only_past_the_idle_timeout() {
         .send()
         .await
         .expect("headers arrive");
-    let mut data = std::pin::pin!(crate::http::sse_data_with_idle(response, 1024, idle, "test"));
+    let mut data = std::pin::pin!(crate::http::sse_data_with_idle(
+        response, 1024, idle, "test"
+    ));
     match data.next().await.expect("the silence ends the stream") {
         Err(ModelError::Stream {
             kind, retryable, ..

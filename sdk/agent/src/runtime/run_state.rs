@@ -8,6 +8,7 @@ use model::{ToolChoice, ToolDef, Usage};
 
 use super::call_memory::CallMemory;
 use super::gathering::Gathering;
+use super::incomplete::IncompleteReason;
 use super::poison::EditStreaks;
 
 /// The meta-tool that loads the tools a request does not advertise.
@@ -280,9 +281,32 @@ pub(super) struct RetryBudgets {
     /// Replies in a row cut while a call was being written and gone on from
     /// ([`super::cut_reply`]); reset by a request that ended uncut.
     pub(super) cuts_in_a_row: u32,
+    /// What those cuts add up to if the turn ends on them: the one reason
+    /// they all share, or [`IncompleteReason::CutOff`] when they differ.
+    cut_reason: Option<IncompleteReason>,
 }
 
 impl RetryBudgets {
+    /// Counts one more reply cut for `reason`; the reason the turn gives if it
+    /// ends on these cuts: their own when they are all of one kind (a length
+    /// cut twice, a drop twice), the generic one when they differ.
+    pub(super) fn count_cut(&mut self, reason: IncompleteReason) -> IncompleteReason {
+        self.cuts_in_a_row += 1;
+        let total = match self.cut_reason {
+            None => reason,
+            Some(earlier) if earlier == reason => reason,
+            Some(_) => IncompleteReason::CutOff,
+        };
+        self.cut_reason = Some(total);
+        total
+    }
+
+    /// A request ended uncut: the cuts before it no longer count.
+    pub(super) fn reset_cuts(&mut self) {
+        self.cuts_in_a_row = 0;
+        self.cut_reason = None;
+    }
+
     /// Fresh budgets for a run with `repair_left` structured repairs.
     pub(super) fn new(repair_left: u32) -> Self {
         Self {
