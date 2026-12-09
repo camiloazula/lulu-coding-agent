@@ -241,7 +241,9 @@ them.
 
 When the same change also waits for grounding's read-before-edit, the run merges
 the two into one refusal (the guide's words first, `Held::GuideFirst`), so the
-model reads everything it owes in one round.
+model reads everything it owes in one round. A refusal no read can lift (a
+permission rule, a protected path) wins over the wait: reading would only lead
+the model to it.
 
 ## Refused calls are not repeats
 
@@ -252,11 +254,13 @@ is not a repeat. With nothing run in between, the same refused call is still
 stopped. A call that never ran (refused as a repeat, malformed, or refused as
 bringing nothing new) forgives nothing.
 
-A guide hold is the exception: it asks for a read and nothing else, so it is
-not counted at all, neither toward the repeated-call limit nor toward the edit
-streak that asks for a read of the file (`EditRetry`). The same write sent
-again is refused again, as often as the model sends it, and it runs the moment
-the guides are read.
+A guide hold is the exception only to the edit streak: it asks for a read and
+nothing else, so it is no failed edit and does not feed the streak that asks for
+a read of the file (`EditRetry`). It is still a call: the same write sent
+again unchanged with nothing between is stopped as a repeat like any refused
+call, so a model that never reads the guide cannot loop on it. Once another
+call has run (the read it was asked for), the same write is not a repeat and
+runs.
 
 While a refusal waits, gathering is open even if a streak of calls with nothing
 new stopped it ([Gathering calls](#gathering-calls)), and the next request still

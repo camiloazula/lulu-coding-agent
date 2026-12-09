@@ -134,22 +134,32 @@ What counts is a rule of the project, not of the file system:
   guides count: a file in a source folder waits for nothing, and a source's
   `AGENTS.md` is not in the prompt. With `all`, each source folder is a folder
   like the primary: its root guide is named by its path and its files wait for
-  it and for the nearest nested one. A guide is known by its real path, never
-  by its name: reading a source's `AGENTS.md` unlocks nothing in the primary.
-  A repository nested in a folder (a `.git` below its root) is another
-  author's, as a source is, so it counts as source-level: its guides count with
-  `all` and not with `primary`. With `all`, a read of a guide that is not the
-  primary's carries a `note` saying which folder it is for, so the model does
-  not carry one folder's conventions to another.
+  it and for the nearest nested one. The folder that covers a file is the
+  deepest one of the project that holds it, so a source listed inside the
+  primary (`folders: [/p, /p/lib]`) is source-level too. A guide is known by its
+  real path, never by its name: reading a source's `AGENTS.md` unlocks nothing
+  in the primary. A repository nested in a folder (a `.git` below its root, a
+  submodule) is another author's, as a source is, and acts as one: with `all`
+  it is a root of its own, so its files wait for its root guide and the nearest
+  one and not the outer folder's; with `primary` its files wait for nothing.
+  With `all`, a read of a guide that is not the primary's carries a `note`
+  saying which folder it is for, so the model does not carry one folder's
+  conventions to another.
 - **The other convention's file.** A folder with no file of the profile's
   convention but one of the other's (a `CLAUDE.md` under `agents`) uses that
   one, and the prompt says which it is. It is on by default and the capability
   setting `guide_fallback` turns it off (`capabilities.workspace-context.
-  configurations.guide_fallback: false`; a project file may set it, since it
-  only narrows what is read). A guide that is a symlink to a file in the same
-  folder is that file (the `read` tool refuses a link as the last component, so
-  the guide is named by the real file); a link to anywhere else is no guide, and
-  an empty file is skipped.
+  configurations.guide_fallback: false`, also `0`, `no`, `off`). A project file
+  may turn it off but never back on over the user's off (`NARROW_ONLY`: the
+  project merge keeps only an off value of it). Whether a guide is a fallback is
+  decided by the name that matched, not by the file it leads to. A guide that
+  is a symlink to a file in the same folder is that file (the `read` tool
+  refuses a link as the last component, so the guide is named by the real
+  file); a link to anywhere else is no guide, and an empty file is skipped. A
+  guide is only `stat`ed on a change, never read, so a file with nothing but
+  blanks counts. A `read` is recorded as a guide read when it is the file
+  `find_in` gives for its folder, so `agents.md` on a case-folding disk and the
+  file a link `AGENTS.md` leads to count, by name or not.
 - **One refusal.** A change that waits for the root guide, the nearest one, or
   a file the read-before-edit gate wants is refused once, naming everything it
   waits for (`Held::GuideFirst` carries the guide files, `ReadFirst` is merged

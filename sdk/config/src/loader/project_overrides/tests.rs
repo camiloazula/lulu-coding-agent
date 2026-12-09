@@ -82,6 +82,42 @@ fn a_project_cannot_lower_the_sandbox() {
     assert_eq!(value(&cfg, "sandbox_writable"), None);
 }
 
+/// The fallback is narrow-only: a project's off is kept (in any spelling of
+/// off), its on is dropped, so it cannot turn back on what the user turned off.
+#[test]
+fn the_guide_fallback_can_only_be_narrowed_by_a_project() {
+    let project = |value: &str| {
+        format!(
+            "capabilities:\n  workspace-context:\n    configurations:\n      guide_fallback: {value}\n"
+        )
+    };
+    let global_off =
+        "capabilities:\n  workspace-context:\n    configurations:\n      guide_fallback: false\n";
+    let setting = |cfg: &Config| {
+        cfg.capability_config_value("workspace-context", "guide_fallback")
+            .map(ToString::to_string)
+    };
+    // A project's on never undoes the user's off.
+    let cfg = merged(global_off, &project("true"));
+    assert_eq!(setting(&cfg).as_deref(), Some("false"));
+    let cfg = merged(global_off, &project("\"yes\""));
+    assert_eq!(setting(&cfg).as_deref(), Some("false"));
+    // And with nothing from the user, it is not set to on either.
+    assert_eq!(
+        setting(&merged("profile: agents\n", &project("true"))),
+        None
+    );
+    // A project's off narrows, whatever the spelling.
+    for off in ["false", "\"false\"", "\"No\"", "\"off\"", "0"] {
+        let cfg = merged("profile: agents\n", &project(off));
+        assert!(
+            cfg.capability_config_value("workspace-context", "guide_fallback")
+                .is_some_and(crate::switched_off),
+            "{off}"
+        );
+    }
+}
+
 /// A project may turn the fallback to the other convention's guide off, and
 /// may not set whose guides count: that is the user's `projects:` record.
 #[test]

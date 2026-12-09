@@ -282,3 +282,74 @@ async fn an_edit_that_waits_for_the_guide_and_for_a_read_is_one_refusal() {
         "omega\n"
     );
 }
+
+/// A gate that holds a call until a read, and a later one that refuses it
+/// outright (a permission rule, a protected path): the refusal no read can lift
+/// is what the model is told, not the wait.
+#[tokio::test]
+async fn a_hard_refusal_wins_over_a_hold_for_a_read() {
+    struct WaitsForARead;
+    struct Refuses;
+
+    #[async_trait::async_trait]
+    impl Capability for WaitsForARead {
+        fn name(&self) -> &'static str {
+            "waits-for-a-read"
+        }
+
+        async fn before_tool(
+            &self,
+            _ctx: &CapabilityContext,
+            name: &str,
+            _read_only: bool,
+            _args: &mut serde_json::Value,
+        ) -> ToolGate {
+            if name == "write" {
+                return ToolGate::hold(Held::ReadFirst, "read the guide first");
+            }
+            ToolGate::Proceed
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl Capability for Refuses {
+        fn name(&self) -> &'static str {
+            "refuses"
+        }
+
+        async fn before_tool(
+            &self,
+            _ctx: &CapabilityContext,
+            name: &str,
+            _read_only: bool,
+            _args: &mut serde_json::Value,
+        ) -> ToolGate {
+            if name == "write" {
+                return ToolGate::deny("protected path");
+            }
+            ToolGate::Proceed
+        }
+    }
+
+    let (dir, ctx) = workspace(&[]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let args = serde_json::json!({ "path": "out.txt", "content": "x\n" }).to_string();
+    let turns = vec![call_turn("w1", "write", &args), text_turn("done")];
+
+    let (ends, _) = ends_with(
+        turns,
+        &dir,
+        ctx,
+        vec![Arc::new(WaitsForARead), Arc::new(Refuses)],
+    )
+    .await;
+
+    let refused = end(&ends, "w1");
+    assert_eq!(refused.held, None, "a plain refusal is not a hold");
+    assert!(
+        refused.result.contains("protected path"),
+        "{}",
+        refused.result
+    );
+    assert!(!refused.result.contains("read the guide first"));
+}

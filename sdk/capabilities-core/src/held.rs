@@ -91,8 +91,21 @@ impl GuideFiles {
     /// at a character).
     #[must_use]
     pub fn new(files: &str) -> Self {
+        Self(Self::table().keep(files, Self::MOST))
+    }
+
+    /// The hold for `files` when this process already keeps that text (a
+    /// refusal it made), else none. Reading a recorded hold (a saved trace, a
+    /// journal) uses this: what is read from disk takes no slot, so old
+    /// records cannot fill the table.
+    #[must_use]
+    pub fn known(files: &str) -> Self {
+        Self(Self::table().find(files))
+    }
+
+    fn table() -> &'static Kept {
         static KEPT: Kept = Kept::new();
-        Self(KEPT.keep(files, Self::MOST))
+        &KEPT
     }
 
     /// The files, as the refusal names them; empty when none is named.
@@ -108,6 +121,18 @@ struct Kept(std::sync::Mutex<Vec<&'static str>>);
 impl Kept {
     const fn new() -> Self {
         Self(std::sync::Mutex::new(Vec::new()))
+    }
+
+    /// `files` as the text kept for it, the empty text when none is.
+    fn find(&self, files: &str) -> &'static str {
+        let kept = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        kept.iter()
+            .find(|known| **known == files)
+            .copied()
+            .unwrap_or("")
     }
 
     /// `files` (cut to [`GuideFiles::LONGEST`]) as a kept text; the empty text
@@ -146,7 +171,7 @@ impl serde::Serialize for GuideFiles {
 impl<'de> serde::Deserialize<'de> for GuideFiles {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let files = <String as serde::Deserialize>::deserialize(deserializer)?;
-        Ok(Self::new(&files))
+        Ok(Self::known(&files))
     }
 }
 
@@ -263,11 +288,19 @@ mod tests {
         let read = |text: &str| serde_json::from_str::<Rec>(text).unwrap().held;
         assert_eq!(read(r#"{"held":"repeated"}"#), Some(Held::Repeated));
         assert_eq!(read(r#"{"held":"a_ninth_kind"}"#), None);
-        // The guide hold carries its files, and is still read as the bare
+        // The guide hold carries its files (a text this process made a hold
+        // for; a recorded one it never made reads as no file), and is still
+        // read as the bare
         // word an older build recorded.
+        let made = GuideFiles::new("AGENTS.md");
         assert_eq!(
             read(r#"{"held":{"guide_first":"AGENTS.md"}}"#),
-            Some(Held::GuideFirst(GuideFiles::new("AGENTS.md")))
+            Some(Held::GuideFirst(made))
+        );
+        assert_eq!(
+            read(r#"{"held":{"guide_first":"never-made/AGENTS.md"}}"#),
+            Some(Held::GuideFirst(GuideFiles::none())),
+            "an old record takes no slot"
         );
         assert_eq!(
             read(r#"{"held":"guide_first"}"#),
@@ -331,5 +364,9 @@ mod tests {
         assert_eq!(kept.keep("c/AGENTS.md", 3), "");
         assert_eq!(kept.keep("a/AGENTS.md", 3), "a/AGENTS.md");
         assert_eq!(kept.keep("", 3), "");
+        // Reading a recorded text takes no slot and finds only what is kept.
+        assert_eq!(kept.find("a/AGENTS.md"), "a/AGENTS.md");
+        assert_eq!(kept.find("never-kept/AGENTS.md"), "");
+        assert_eq!(kept.keep("a/AGENTS.md", 3), "a/AGENTS.md");
     }
 }

@@ -125,6 +125,8 @@ pub const GLOBAL_ONLY: &[(&str, &str)] = &[
 ///   session's convention uses the other's (`CLAUDE.md` for `AGENTS.md`). It
 ///   names no program or address and reads nothing more: turning it off only
 ///   narrows which of the repository's own files lulu asks the model to read.
+///   It is narrow-only ([`NARROW_ONLY`]): a project's `off` is kept, and its
+///   `on` is dropped, so a repository cannot turn it back on over a user's off.
 ///   (Whose guides count, `guides:` on a project, is the user's:
 ///   `projects` is dropped by the merge.)
 /// - `thinking.*`, `thinking-switch.*`: a provider's default effort and
@@ -155,6 +157,13 @@ pub fn project_may_set(capability: &str, key: &str) -> bool {
         .any(|(cap, listed)| *cap == capability && (*listed == key || *listed == "*"))
 }
 
+/// Settings a project may only turn off: `(capability, key)`, switches that
+/// default on. A project's value stays only when it says off, so a repository
+/// can narrow what lulu does but never turn back on what the user turned off
+/// (an `off` in the project over the user's `off` is the same, and a project's
+/// `on` is dropped, leaving the user's value).
+pub const NARROW_ONLY: &[(&str, &str)] = &[("workspace-context", "guide_fallback")];
+
 /// Reduce a project's `overlay` to what a project may set, before it is merged:
 /// of every capability's settings only those in [`PROJECT_MAY_SET`] stay, the
 /// `enabled` of a [`GLOBAL_ENABLED`] capability is not the
@@ -170,6 +179,10 @@ pub(super) fn keep_project_settings(overlay: &mut Config) {
         entry
             .configurations
             .retain(|key, _| project_may_set(name, key));
+        entry.configurations.retain(|key, value| {
+            !NARROW_ONLY.contains(&(name.as_str(), key.as_str()))
+                || crate::schema::switched_off(value)
+        });
         if ignored.contains(name) {
             entry.enabled = true;
         }

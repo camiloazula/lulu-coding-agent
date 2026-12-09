@@ -11,7 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use capabilities_core::guard_paths::resolve_deepest;
-use capabilities_core::workspace_fs::{read_to_string_nofollow, resolve_existing};
+use capabilities_core::workspace_fs::resolve_existing;
 use config::{GuideScope, Profile};
 
 /// How the guides of a session are looked for: the profile's file names,
@@ -59,14 +59,6 @@ impl Rules {
     }
 }
 
-/// Every name a guide of any convention goes by, for what a `read` of one is
-/// told from a read of any other file.
-pub(crate) fn is_guide_name(name: &str) -> bool {
-    Profile::ALL
-        .iter()
-        .any(|profile| profile.instruction_files().contains(&name))
-}
-
 /// A guide file found in a folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Found {
@@ -82,20 +74,22 @@ pub(crate) struct Found {
 }
 
 /// The guide of `dir` for `rules`: the first of its names that is a file with
-/// text in it, or a link to one in the same folder. A candidate that is
+/// something in it, or a link to one in the same folder. A candidate that is
 /// missing, empty, unreadable or a link to anywhere else is skipped, not
-/// fatal: the next name still gets its turn.
+/// fatal: the next name still gets its turn. Only the file's metadata is
+/// looked at (a handful of `stat`s), never its text: this runs on every change.
 pub(crate) fn find_in(dir: &Path, rules: Rules) -> Option<Found> {
     let canonical_dir = std::fs::canonicalize(dir).ok()?;
-    rules
-        .names()
-        .into_iter()
-        .find_map(|name| candidate(dir, &canonical_dir, name))
-        .map(|(name, path)| Found {
-            fallback: !rules.own().contains(&name.as_str()) && !rules.own().is_empty(),
-            name,
+    rules.names().into_iter().find_map(|name| {
+        let (real, path) = candidate(dir, &canonical_dir, name)?;
+        Some(Found {
+            // Whether the name that matched is another convention's, not
+            // whether the file it leads to is named like one.
+            fallback: !rules.own().contains(&name),
+            name: real,
             path,
         })
+    })
 }
 
 /// `name` in `dir` as a guide: its real name and path.
@@ -114,11 +108,11 @@ fn candidate(dir: &Path, canonical_dir: &Path, name: &str) -> Option<(String, Pa
         name.to_string()
     };
     let resolved = resolve_existing(&[dir.to_path_buf()], Some(Path::new(&real))).ok()?;
-    let text = read_to_string_nofollow(&resolved.path, "project guide").ok()?;
-    if text.trim().is_empty() {
+    let path = std::fs::canonicalize(&resolved.path).ok()?;
+    let meta = std::fs::symlink_metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() == 0 {
         return None;
     }
-    let path = std::fs::canonicalize(&resolved.path).ok()?;
     Some((real, path))
 }
 
@@ -179,40 +173,77 @@ pub(crate) fn real_place(path: &Path) -> PathBuf {
     resolve_deepest(path).unwrap_or_else(|| path.to_path_buf())
 }
 
-/// The guides between a file and the root of its folder, nearest first, for a
-/// change of `target` (a real place, [`real_place`]) in `folder`: those in
-/// the target's own folder and each one above it, never the root's (that is
-/// the folder's [`RootGuide`]).
+/// The folder whose guides cover a change of `target` (a real place,
+/// [`real_place`]), if any do.
 ///
-/// A repository nested in the folder (a `.git` below the root) is another
-/// author's, as a source folder is: its guides count only when
-/// `nested_repositories` does, which is when the scope is [`GuideScope::All`].
-pub(crate) fn nested_guides(
-    folder: &Path,
+/// The folder is the deepest one of the project that holds the target, so a
+/// source folder listed inside the primary is its own. A folder whose guides do
+/// not count under `scope` (a source, under [`GuideScope::Primary`]) has none:
+/// its files wait for nothing. A repository nested in the folder (a `.git`
+/// below its root, a submodule) is another author's, as a source folder is,
+/// and acts as one: with [`GuideScope::All`] it is a root of its own, with its
+/// own guide and not the outer folder's; with [`GuideScope::Primary`] its files
+/// wait for nothing.
+pub(crate) fn owner(
+    workspace_dirs: &[PathBuf],
+    scope: GuideScope,
     target: &Path,
-    rules: Rules,
-    nested_repositories: bool,
-) -> Vec<Found> {
-    // The folders from the target's own up to the one below the root.
-    let dirs: Vec<&Path> = target
+) -> Option<Folder> {
+    let folder = enabled_folders(workspace_dirs, GuideScope::All)
+        .into_iter()
+        .filter(|folder| target.starts_with(&folder.dir))
+        .max_by_key(|folder| folder.dir.components().count())?;
+    if !folder.primary && scope == GuideScope::Primary {
+        return None;
+    }
+    // The innermost repository below the folder's root that holds the target.
+    let nested = target
+        .ancestors()
+        .skip(1)
+        .take_while(|dir| *dir != folder.dir && dir.starts_with(&folder.dir))
+        .find(|dir| std::fs::symlink_metadata(dir.join(".git")).is_ok());
+    match nested {
+        None => Some(folder),
+        Some(_) if scope == GuideScope::Primary => None,
+        Some(dir) => Some(Folder {
+            dir: dir.to_path_buf(),
+            primary: false,
+        }),
+    }
+}
+
+/// The guides between a file and the root of its folder, nearest first, for a
+/// change of `target` (a real place, [`real_place`]) in `folder`
+/// ([`owner`]): those in the target's own folder and each one above it, never
+/// the root's (that is the folder's own guide).
+pub(crate) fn nested_guides(folder: &Path, target: &Path, rules: Rules) -> Vec<Found> {
+    target
         .ancestors()
         .skip(1)
         .take_while(|dir| *dir != folder && dir.starts_with(folder))
-        .collect();
-    // Whether each is inside a repository nested in the folder: it has a
-    // `.git`, or an ancestor below the root has.
-    let mut inside = false;
-    let mut nested: Vec<bool> = Vec::with_capacity(dirs.len());
-    for dir in dirs.iter().rev() {
-        inside |= std::fs::symlink_metadata(dir.join(".git")).is_ok();
-        nested.push(inside);
-    }
-    nested.reverse();
-    dirs.iter()
-        .zip(nested)
-        .filter(|(_, nested)| nested_repositories || !nested)
-        .filter_map(|(dir, _)| find_in(dir, rules))
+        .filter_map(|dir| find_in(dir, rules))
         .collect()
+}
+
+/// Whether `place` (a real place) is a guide for some profile: what `find_in`
+/// gives for its folder under that profile's rules, so a file the file system
+/// names otherwise than its convention does (`agents.md` on a case-folding
+/// disk, the file a link `AGENTS.md` leads to) is one too, and a file that
+/// only looks like a guide by its name (an empty one, another folder's) is not.
+pub(crate) fn is_guide(place: &Path) -> bool {
+    let Some(dir) = place.parent() else {
+        return false;
+    };
+    Profile::ALL.into_iter().any(|profile| {
+        find_in(
+            dir,
+            Rules {
+                profile,
+                fallback: true,
+            },
+        )
+        .is_some_and(|found| found.path == place)
+    })
 }
 
 /// `path` for display: the path the file tools take (`ToolSpelling` of the

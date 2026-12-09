@@ -55,3 +55,20 @@ where
         .and_then(serde_yaml::Value::as_str)
         .and_then(GuideScope::parse))
 }
+
+/// Whether a capability setting's value says "off": `false`, `0`, or the words
+/// `false`, `no`, `off`, `0` in any case. Anything else, an unreadable value
+/// included, is not off, so a switch that defaults on stays on unless it is
+/// clearly turned off.
+#[must_use]
+pub fn switched_off(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Bool(on) => !on,
+        serde_json::Value::Number(number) => number.as_i64() == Some(0),
+        serde_json::Value::String(text) => matches!(
+            text.trim().to_ascii_lowercase().as_str(),
+            "false" | "no" | "off" | "0"
+        ),
+        _ => false,
+    }
+}

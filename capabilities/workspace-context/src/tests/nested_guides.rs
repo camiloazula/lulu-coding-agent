@@ -161,23 +161,81 @@ async fn a_guide_is_known_by_its_path_not_its_name() {
     assert!(proceeds(&write(&cap, &ctx, &in_source).await));
 }
 
-/// A repository nested in a folder is another author's, as a source folder
-/// is: its guides count with `all`, and not with `primary`.
+/// A repository nested in a folder (a submodule) is another author's, as a
+/// source folder is: with `all` it is a root of its own, needing its own root
+/// guide and the nearest one and not the outer folder's; with `primary` its
+/// files wait for nothing.
 #[tokio::test]
-async fn a_nested_repository_counts_as_source_level() {
+async fn a_nested_repository_is_a_root_of_its_own_with_all_and_free_with_primary() {
     let (_dir, root) = folder();
     file(&root, "AGENTS.md", "root");
     file(&root, "vendor/lib/AGENTS.md", "lib");
-    file(&root, "vendor/lib/.git/HEAD", "ref: refs/heads/main\n");
-    for (scope, waits) in [(GuideScope::Primary, false), (GuideScope::All, true)] {
-        let (cap, ctx) = over(&[&root], Profile::Agents, scope, true);
-        read(&cap, &ctx, "AGENTS.md").await;
-        assert_eq!(
-            proceeds(&write(&cap, &ctx, "vendor/lib/src/x.rs").await),
-            !waits,
-            "{scope:?}"
-        );
-    }
+    file(&root, "vendor/lib/src/AGENTS.md", "src");
+    file(&root, "vendor/lib/.git", "gitdir: ../../.git/modules/lib\n");
+    file(&root, "vendor/other/x.rs", "");
+
+    let (cap, ctx) = over(&[&root], Profile::Agents, GuideScope::Primary, true);
+    assert!(
+        proceeds(&write(&cap, &ctx, "vendor/lib/src/x.rs").await),
+        "primary: the nested repository's files wait for nothing, not even the outer guide"
+    );
+    assert!(!proceeds(&write(&cap, &ctx, "vendor/other/y.rs").await));
+
+    let (cap, ctx) = over(&[&root], Profile::Agents, GuideScope::All, true);
+    let (text, _) = reason(write(&cap, &ctx, "vendor/lib/src/x.rs").await);
+    assert!(
+        text.contains("`vendor/lib/AGENTS.md` and `vendor/lib/src/AGENTS.md`")
+            && !text.contains("`AGENTS.md`"),
+        "its own root and the nearest, not the outer root: {text}"
+    );
+    read(&cap, &ctx, "vendor/lib/AGENTS.md").await;
+    read(&cap, &ctx, "vendor/lib/src/AGENTS.md").await;
+    assert!(proceeds(&write(&cap, &ctx, "vendor/lib/src/x.rs").await));
+    // The outer folder's other files still wait for the outer root guide.
+    assert!(!proceeds(&write(&cap, &ctx, "vendor/other/y.rs").await));
+}
+
+/// A source folder listed inside the primary is source-level too: its files
+/// wait for nothing under `primary`, and for its own guide under `all`.
+#[tokio::test]
+async fn a_source_folder_inside_the_primary_is_source_level() {
+    let (_dir, root) = folder();
+    file(&root, "AGENTS.md", "root");
+    file(&root, "lib/AGENTS.md", "lib");
+    let lib = root.join("lib");
+
+    let (cap, ctx) = over(&[&root, &lib], Profile::Agents, GuideScope::Primary, true);
+    assert!(proceeds(&write(&cap, &ctx, "lib/x.rs").await));
+    assert!(!proceeds(&write(&cap, &ctx, "y.rs").await));
+
+    let (cap, ctx) = over(&[&root, &lib], Profile::Agents, GuideScope::All, true);
+    let (text, _) = reason(write(&cap, &ctx, "lib/x.rs").await);
+    assert!(
+        text.contains(&lib.join("AGENTS.md").display().to_string())
+            || text.contains("`lib/AGENTS.md`"),
+        "{text}"
+    );
+    assert!(!text.contains("`AGENTS.md`"), "{text}");
+}
+
+/// A guide that is a link to the profile's own file is not a fallback: the
+/// setting that turns the fallback off does not hide it.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_link_to_the_profiles_own_file_is_not_a_fallback() {
+    let (_dir, root) = folder();
+    file(&root, "AGENTS.md", "real");
+    std::os::unix::fs::symlink(root.join("AGENTS.md"), root.join("CLAUDE.md")).unwrap();
+    // Under `claude`, `CLAUDE.md` is the profile's own name and leads to
+    // `AGENTS.md`: found, and not a fallback, with the fallback off.
+    let (cap, ctx) = over(&[&root], Profile::Claude, GuideScope::Primary, false);
+    let (text, _) = reason(write(&cap, &ctx, "x.rs").await);
+    assert!(text.contains("`AGENTS.md`"), "{text}");
+    let block = crate::tests::injected_block(&cap, &ctx).await;
+    assert!(!block.contains("not CLAUDE.md"), "{block}");
+    // Under `agents` with the fallback off nothing is named but the file.
+    let (cap, ctx) = over(&[&root], Profile::Agents, GuideScope::Primary, false);
+    assert!(!proceeds(&write(&cap, &ctx, "x.rs").await));
 }
 
 /// The folder with the other convention's file only: it stands in unless the
@@ -357,4 +415,36 @@ async fn off_holds_no_nested_guide() {
     file(&root, "web/AGENTS.md", "web");
     let (cap, ctx) = over(&[&root], Profile::Off, GuideScope::Primary, true);
     assert!(proceeds(&write(&cap, &ctx, "web/a.ts").await));
+}
+
+/// The fallback is off for `false`, `0` and the words `no` and `off` in any
+/// case, and on for everything else, an unset value included.
+#[test]
+fn the_fallback_setting_reads_every_spelling_of_off() {
+    let with = |value: Value| {
+        let mut cfg = config::Config::default();
+        cfg.set_capability_config_value("workspace-context", "guide_fallback", value);
+        crate::guide_fallback(&cfg)
+    };
+    assert!(crate::guide_fallback(&config::Config::default()));
+    for off in [
+        json!(false),
+        json!("false"),
+        json!("No"),
+        json!(" OFF "),
+        json!("0"),
+        json!(0),
+    ] {
+        assert!(!with(off.clone()), "{off}");
+    }
+    for on in [
+        json!(true),
+        json!("true"),
+        json!("yes"),
+        json!(1),
+        json!("maybe"),
+        json!(null),
+    ] {
+        assert!(with(on.clone()), "{on}");
+    }
 }

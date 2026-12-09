@@ -602,11 +602,11 @@ where
                         }
                         // A guide hold waits like a denial (the next call that
                         // runs forgives it, and gathering stays open for the
-                        // read it asks for), but it is no failed edit and no
-                        // repeat: the call may be made again as it was once
-                        // the guide is read.
+                        // read it asks for), but it is no failed edit: it
+                        // does not feed the edit streak. It still counts as
+                        // a call, so a model that resends it unchanged
+                        // without reading is stopped as a repeat.
                         CallEnd::GuideHeld => {
-                            memory.uncount(&call_sig);
                             memory.mark_denied(&call_sig);
                             memory.settle(&Settling {
                                 id,

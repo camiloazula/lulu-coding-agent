@@ -246,15 +246,6 @@ impl CallMemory {
         *seen
     }
 
-    /// Take back the count of one call of `signature`: it was held by a guard
-    /// that asks for something before the call (the guide guard), and a call
-    /// made again once that is done is no repeat of it.
-    pub(super) fn uncount(&mut self, signature: &str) {
-        if let Some(seen) = self.counts.get_mut(signature) {
-            *seen = seen.saturating_sub(1);
-        }
-    }
-
     /// A gate refused the call of `signature`.
     pub(super) fn mark_denied(&mut self, signature: &str) {
         self.counts.insert(format!("{DENIED_MARK}{signature}"), 0);

@@ -136,17 +136,17 @@ async fn a_workspace_with_no_guide_writes_at_once() {
     assert!(dir.path().join("out.txt").exists());
 }
 
-/// A guide hold is a wait for a read, not a call that was made: the same
-/// write sent again is refused again, never as a repeat, however often.
+/// A guide hold still counts as a call: the same write sent again with
+/// nothing between is stopped as a repeat, as any refused call is.
 #[tokio::test]
-async fn a_write_held_for_the_guide_is_never_a_repeat() {
+async fn a_write_held_for_the_guide_and_resent_unchanged_is_still_a_repeat() {
     let (dir, ctx, cap) = workspace_with_a_guide();
     set_session_mode(&ctx, Mode::Bypass);
-    let mut turns: Vec<_> = (0..6)
-        .map(|at| call_turn(&format!("w{at}"), "write", &write_args()))
-        .collect();
-    turns.push(text_turn("could not write"));
-    let model = ScriptedModel::new(turns);
+    let model = ScriptedModel::new(vec![
+        call_turn("w1", "write", &write_args()),
+        call_turn("w2", "write", &write_args()),
+        text_turn("could not write"),
+    ]);
 
     let result = runner_with(model, &dir, vec![cap])
         .run(ctx, "create out.txt", &[])
@@ -154,14 +154,11 @@ async fn a_write_held_for_the_guide_is_never_a_repeat() {
         .expect("the run ends");
 
     let results = tool_results(&result.new_messages);
-    assert_eq!(results.len(), 6, "{results:?}");
-    for result in &results {
-        assert!(
-            result.contains("denied: read the project guide"),
-            "{result}"
-        );
-        assert!(!repeated(result), "{result}");
-    }
+    assert!(
+        results[0].contains("denied: read the project guide"),
+        "{results:?}"
+    );
+    assert!(repeated(&results[1]), "{results:?}");
     assert!(!dir.path().join("out.txt").exists());
 }
 
@@ -182,19 +179,21 @@ async fn edits_held_for_the_guide_do_not_make_an_edit_retry() {
     let mut cfg = config::Config::default();
     cfg.set_profile(config::Profile::Claude);
     cap.configure(&cfg);
-    let edit = serde_json::json!({
-        "path": "notes.md",
-        "old_str": "alpha-marker",
-        "new_str": "beta-marker",
-    })
-    .to_string();
+    let edit = |new: &str| {
+        serde_json::json!({
+            "path": "notes.md",
+            "old_str": "alpha-marker",
+            "new_str": new,
+        })
+        .to_string()
+    };
     let model = ScriptedModel::new(vec![
         call_turn("r0", "read", &read_args("notes.md")),
-        call_turn("e1", "edit", &edit),
-        call_turn("e2", "edit", &edit),
-        call_turn("e3", "edit", &edit),
+        call_turn("e1", "edit", &edit("one-marker")),
+        call_turn("e2", "edit", &edit("two-marker")),
+        call_turn("e3", "edit", &edit("three-marker")),
         call_turn("r1", "read", &read_args("CLAUDE.md")),
-        call_turn("e4", "edit", &edit),
+        call_turn("e4", "edit", &edit("beta-marker")),
         text_turn("changed"),
     ]);
 
@@ -206,6 +205,7 @@ async fn edits_held_for_the_guide_do_not_make_an_edit_retry() {
     let results = tool_results(&result.new_messages);
     for held in &results[1..4] {
         assert!(held.contains("denied: read the project guide"), "{held}");
+        assert!(!repeated(held), "{held}");
     }
     assert_eq!(
         std::fs::read_to_string(dir.path().join("notes.md")).expect("fixture"),

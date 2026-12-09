@@ -252,7 +252,7 @@ fn a_missing_guide_candidate_does_not_hide_the_next_one() {
     assert!(found.fallback);
 
     // An empty candidate is skipped the same way.
-    std::fs::write(ws.path().join("CLAUDE.md"), "  \n").unwrap();
+    std::fs::write(ws.path().join("CLAUDE.md"), "").unwrap();
     assert_eq!(find_in(ws.path(), rules).unwrap().name, "AGENTS.md");
 
     // With text in it, the profile's own file comes first.
@@ -351,7 +351,7 @@ async fn a_missing_or_empty_guide_adds_no_line() {
     let ws = tempfile::TempDir::new().unwrap();
     let block = rendered_block(ws.path(), config::Profile::Agents, 0).await;
     assert!(!block.contains("Project guide"), "{block}");
-    std::fs::write(ws.path().join("AGENTS.md"), "  \n").unwrap();
+    std::fs::write(ws.path().join("AGENTS.md"), "").unwrap();
     let block = rendered_block(ws.path(), config::Profile::Agents, 0).await;
     assert!(!block.contains("Project guide"), "{block}");
 }

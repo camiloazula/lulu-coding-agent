@@ -31,14 +31,10 @@ const SETTINGS: [CapabilitySetting; 1] = [CapabilitySetting::boolean(
 )];
 
 /// Whether `cfg` has the fallback to the other convention's guide on, as it is
-/// unless the setting says `false`.
+/// unless the setting says off (`false`, `0`, `"no"`, `"off"`).
 pub(crate) fn fallback_in(cfg: &config::Config) -> bool {
-    cfg.capability_config_value("workspace-context", GUIDE_FALLBACK)
-        .is_none_or(|value| match value {
-            Value::Bool(on) => *on,
-            Value::String(text) => !text.trim().eq_ignore_ascii_case("false"),
-            _ => true,
-        })
+    !cfg.capability_config_value("workspace-context", GUIDE_FALLBACK)
+        .is_some_and(config::switched_off)
 }
 
 /// The workspace-context capability.

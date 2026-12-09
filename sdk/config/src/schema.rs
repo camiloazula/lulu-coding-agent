@@ -25,7 +25,7 @@ pub use access::{DEFAULT_EFFORT, DEFAULT_THINKING};
 pub use agent::AgentSettings;
 pub use app::{AppSettings, AppearanceSettings, ColourSettings, ThemePreset};
 pub use changed::{Address, SessionChanges, Settlement};
-pub use guides::GuideScope;
+pub use guides::{switched_off, GuideScope};
 pub use logger::LoggerSettings;
 pub use model_access::{api_key_env_var, is_key_variable_name, is_variable_name, SECRET_ENV_VARS};
 pub use profile::{Profile, DEFAULT_PROFILE};

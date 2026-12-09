@@ -38,7 +38,7 @@ use model::Decision;
 use serde_json::Value;
 
 use crate::guides::{
-    enabled_folders, is_guide_name, nested_guides, real_place, spelled, Folder, RootGuide, Rules,
+    find_in, is_guide, nested_guides, owner, real_place, spelled, Folder, RootGuide, Rules,
 };
 
 const OWNER: &str = "workspace-context";
@@ -122,11 +122,10 @@ pub(crate) fn gate(
         return ToolGate::Proceed;
     };
     let target = real_place(&tool_path(primary, tool_home().as_deref(), Path::new(path)));
-    let folders = enabled_folders(judging.workspace_dirs, judging.scope);
-    let Some(folder) = covering(&folders, &target) else {
+    let Some(folder) = owner(judging.workspace_dirs, judging.scope, &target) else {
         return ToolGate::Proceed;
     };
-    let needs = needs_of(folder, &target, judging);
+    let needs = needs_of(&folder, &target, judging);
     let read = guides_read(ctx);
     let missing: Vec<&Need> = needs.iter().filter(|need| !read.has(&need.path)).collect();
     if missing.is_empty() {
@@ -142,37 +141,31 @@ pub(crate) fn gate(
     )
 }
 
-/// The folder whose guides cover `target`: the deepest that holds it.
-fn covering<'a>(folders: &'a [Folder], target: &Path) -> Option<&'a Folder> {
-    folders
-        .iter()
-        .filter(|folder| target.starts_with(&folder.dir))
-        .max_by_key(|folder| folder.dir.components().count())
-}
-
 /// The guides a change of `target` in `folder` waits for, outermost first: the
 /// folder's root guide (when it has one that is still there) and the nearest
 /// guide above the target.
 fn needs_of(folder: &Folder, target: &Path, judging: &Judging<'_>) -> Vec<Need> {
-    let mut needs: Vec<Need> = judging
+    // A folder of the project has the root guide `configure` found; a
+    // repository nested in one is a root of its own, looked at now.
+    let root = match judging
         .roots
         .iter()
         .find(|root| root.folder.dir == folder.dir)
-        .filter(|root| root.found.path.is_file())
-        .map(|root| Need {
-            path: root.found.path.clone(),
-            project_guide: root.folder.primary,
+    {
+        Some(root) => Some((root.found.path.clone(), root.folder.primary)),
+        None => find_in(&folder.dir, judging.rules).map(|found| (found.path, false)),
+    };
+    let mut needs: Vec<Need> = root
+        .filter(|(path, _)| path.is_file())
+        .map(|(path, project_guide)| Need {
+            path,
+            project_guide,
         })
         .into_iter()
         .collect();
-    let nearest = nested_guides(
-        &folder.dir,
-        target,
-        judging.rules,
-        judging.scope == GuideScope::All,
-    )
-    .into_iter()
-    .next();
+    let nearest = nested_guides(&folder.dir, target, judging.rules)
+        .into_iter()
+        .next();
     if let Some(found) = nearest {
         if !needs.iter().any(|need| need.path == found.path) {
             needs.push(Need {
@@ -211,7 +204,7 @@ fn refusal(missing: &[&Need], shown: &[String], path: &str) -> String {
 }
 
 /// What a `read` of a guide file was: the file, as the file system names it.
-/// `None` for a read that failed, a path that is no guide's name, or a
+/// `None` for a read that failed, a file that is no guide ([`is_guide`]), or a
 /// call that is no `read`. The call's own `data.path` wins over the argument:
 /// a read may land on another file than the one asked.
 pub(crate) fn guide_read(
@@ -231,15 +224,7 @@ pub(crate) fn guide_read(
         tool_home().as_deref(),
         Path::new(&read),
     ));
-    is_guide_place(&place).then_some(place)
-}
-
-/// Whether `place` is named as a guide of some convention.
-fn is_guide_place(place: &Path) -> bool {
-    place
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(is_guide_name)
+    is_guide(&place).then_some(place)
 }
 
 /// The `data.path` a `read` result says it read.
@@ -304,7 +289,7 @@ fn read_in(journal: &history::Journal, workspace: &Path) -> HashSet<PathBuf> {
                 Path::new(path),
             ))
         })
-        .filter(|place| is_guide_place(place))
+        .filter(|place| is_guide(place))
         .collect()
 }
 
@@ -329,6 +314,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ws = dir.path().canonicalize().unwrap();
         std::fs::create_dir(ws.join("svc")).unwrap();
+        for guide in ["AGENTS.md", "svc/AGENTS.md", "README.md"] {
+            std::fs::write(ws.join(guide), "text").unwrap();
+        }
         let done = || HistoryKind::ToolCompleted;
         let events = vec![
             event(done(), "read", "ok", "AGENTS.md"),
@@ -362,5 +350,66 @@ mod tests {
         note_read(&ctx, PathBuf::from("/ws/AGENTS.md"));
         rebuild(&ctx).await;
         assert!(guides_read(&ctx).has(Path::new("/ws/AGENTS.md")));
+    }
+
+    /// A guide the file system names otherwise than its convention does is
+    /// still one: the file a link `AGENTS.md` leads to, and (on a disk that
+    /// folds case) `agents.md`, which `AGENTS.md` opens.
+    #[test]
+    fn a_guide_under_another_name_is_read_as_a_guide() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().canonicalize().unwrap();
+        std::fs::write(ws.join("CONVENTIONS.md"), "text").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(ws.join("CONVENTIONS.md"), ws.join("AGENTS.md")).unwrap();
+        std::fs::write(ws.join("NOTES.md"), "text").unwrap();
+        let done = || HistoryKind::ToolCompleted;
+        let events = vec![
+            event(done(), "read", "ok", "CONVENTIONS.md"),
+            event(done(), "read", "ok", "NOTES.md"),
+        ];
+        let journal = Journal {
+            lines: events.len(),
+            events,
+        };
+        let read = read_in(&journal, &ws);
+        #[cfg(unix)]
+        assert_eq!(read, HashSet::from([ws.join("CONVENTIONS.md")]));
+        #[cfg(not(unix))]
+        assert!(read.is_empty());
+        // The read result's own path is the real file's, as a call records it.
+        #[cfg(unix)]
+        {
+            let result = format!(
+                r#"{{"code":"ok","data":{{"path":"{}"}}}}"#,
+                ws.join("CONVENTIONS.md").display()
+            );
+            let place = guide_read(
+                "read",
+                &serde_json::json!({}),
+                &result,
+                std::slice::from_ref(&ws),
+            );
+            assert_eq!(place, Some(ws.join("CONVENTIONS.md")));
+        }
+    }
+
+    /// On a disk that folds case a guide lives as `agents.md` and is opened
+    /// as `AGENTS.md`: the real name is what the read is recorded under.
+    #[test]
+    fn a_guide_on_a_case_folding_disk_is_read_as_a_guide() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().canonicalize().unwrap();
+        std::fs::write(ws.join("agents.md"), "text").unwrap();
+        if !ws.join("AGENTS.md").exists() {
+            return;
+        }
+        let place = guide_read(
+            "read",
+            &serde_json::json!({ "path": "AGENTS.md" }),
+            r#"{"code":"ok","data":{}}"#,
+            std::slice::from_ref(&ws),
+        );
+        assert_eq!(place, Some(ws.join("agents.md")));
     }
 }

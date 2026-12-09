@@ -342,8 +342,9 @@ impl CapabilitySet {
     /// guard's and grounding's read-before-edit, [`crate::Held::asks_for_a_read`])
     /// are one refusal: the walk goes on past the first, and a later one of
     /// the other kind is added to it, so the model reads every read it owes
-    /// at once and does not learn of the second after doing the first. Nothing
-    /// else a later gate says changes a refusal already made.
+    /// at once and does not learn of the second after doing the first. A later
+    /// refusal no read can lift (a permission rule, a protected path) wins
+    /// over the wait; nothing else a later gate says changes it.
     async fn before_tool_phase(
         &self,
         ctx: &CapabilityContext,
@@ -362,16 +363,25 @@ impl CapabilitySet {
             .await
             .unwrap_or_else(|| gate_failed(cap.name(), "before_tool"));
             if let Some((reason, risks, held)) = owed.as_mut() {
-                if let ToolGate::Deny {
-                    reason: more,
-                    risks: more_risks,
-                    held: Some(more_held),
-                } = gate
-                {
-                    if more_held.asks_for_a_read() && !held.same_kind(more_held) {
+                match gate {
+                    ToolGate::Deny {
+                        reason: more,
+                        risks: more_risks,
+                        held: Some(more_held),
+                    } if more_held.asks_for_a_read() && !held.same_kind(more_held) => {
                         merge_reads(reason, held, more, more_held);
                         risks.extend(more_risks);
                     }
+                    // Another wait of the kind already owed adds nothing.
+                    ToolGate::Deny {
+                        held: Some(more_held),
+                        ..
+                    } if more_held.asks_for_a_read() => {}
+                    // A refusal that no read can lift (a permission rule, a
+                    // protected path) wins over the wait for a read: reading
+                    // would only lead the model to the same refusal.
+                    deny @ ToolGate::Deny { .. } => return apply_verdict(deny, &mut false),
+                    _ => {}
                 }
                 continue;
             }
