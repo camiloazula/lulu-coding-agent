@@ -1147,12 +1147,18 @@ and with the watchdog off (`silence_secs: 0`) a stream with no bytes now waits
 as an error, as before). A test pins that the constant stays above the longest
 default budget.
 
-**The compaction summary call** (`Model::complete`, which has no stream to
-watch) is bounded by the model's hard limit: `hard_limit_secs`, default 600 s,
-`0` for no ceiling (`capabilities/compaction/src/compactor.rs`). A call that
-gets no answer in that time falls back to the mechanical compaction, as a
-failed one does, instead of holding the turn for as long as the transport
-allows.
+**The compaction summary call** (`Model::complete`, whose events the run does
+not see, so the watchdog cannot watch it) has a cap on the whole call, prefill
+and writing, which is stricter than the watchdog's (`capabilities/compaction/
+src/compactor.rs`, `summary_wait`). It is the first-output allowance for the
+summary prompt's size, worked as for a stream (the silence limit plus 15 s per
+started 1,000 tokens, capped at the hard limit, default 600 s, with `0` for no
+cap), plus the time the summary's 2,000 tokens take at a floor of 5 tokens a
+second (`SLOW_FLOOR_TOKENS_PER_SEC`, 400 s): 595 s for a small prompt at the
+defaults, at most 1,000 s. With `silence_secs: 0` (the watchdog off for the
+model) there is no cap. A call that gets no answer in that time falls back to
+the mechanical compaction, as a failed one does, instead of holding the turn
+for as long as the transport allows.
 
 **Quiet stretches are shown.** Once output has begun, ten seconds without any
 (`QUIET_NOTICE_AFTER`) sends `RunEvent::StreamQuiet { quiet_ms: Some(ms) }`

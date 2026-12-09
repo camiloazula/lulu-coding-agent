@@ -177,7 +177,7 @@ impl ShellLine {
     }
 
     /// For each command of each of [`Self::pipelines`], whether its stderr is
-    /// sent away by its own redirects ([`Self::stderr_away`]); `None` as for
+    /// sent away by its own redirects (a file or the null device); `None` as for
     /// [`Self::pipelines`].
     #[must_use]
     pub fn pipeline_stderr_away(&self) -> Option<Vec<&[bool]>> {
@@ -544,7 +544,9 @@ fn simple_commands(tokens: &[Token], raws: &[String], fds: &[(usize, String)]) -
                     redirects.push(open);
                 }
                 current.end = op;
-                current.stderr_away = stderr_goes_away(&redirects);
+                // `|&` sends stderr into the pipe, after the command's own
+                // redirects.
+                current.stderr_away = *op != "|&" && stderr_goes_away(&redirects);
                 redirects.clear();
                 commands.push(std::mem::replace(
                     &mut current,
@@ -568,13 +570,22 @@ fn simple_commands(tokens: &[Token], raws: &[String], fds: &[(usize, String)]) -
 
 /// Whether `redirects`, read in order as the shell does, leave the command's
 /// stderr in a file or the null device: `2>file`, `&>file`, `2>&-`, or `2>&1`
-/// after a stdout that went to one.
+/// after a stdout that went to one. `/dev/stdout` and `/dev/stderr` are the
+/// descriptors by another name (`2>/dev/stdout` is `2>&1`). A `|&` after the
+/// command is read by the caller: it sends stderr after these redirects.
 fn stderr_goes_away(redirects: &[Redirect]) -> bool {
     let (mut out, mut err) = (false, false);
     for (fd, op, target) in redirects {
-        let target = target.as_deref();
+        let (mut op, mut target) = (*op, target.as_deref());
+        if matches!(op, ">" | ">>" | ">|") {
+            match target {
+                Some("/dev/stdout") => (op, target) = (">&", Some("1")),
+                Some("/dev/stderr") => (op, target) = (">&", Some("2")),
+                _ => {}
+            }
+        }
         let to_file = target.is_some_and(|t| !is_descriptor(t));
-        match (fd.as_deref(), *op, target) {
+        match (fd.as_deref(), op, target) {
             (None | Some("1"), ">" | ">>" | ">|", _) => out = to_file,
             (Some("2"), ">" | ">>" | ">|", _) => err = to_file,
             (_, "&>" | "&>>", _) => (out, err) = (true, true),
@@ -582,7 +593,8 @@ fn stderr_goes_away(redirects: &[Redirect]) -> bool {
             (Some("2"), ">&", Some("-")) => err = true,
             (Some("2"), ">&", _) => err = to_file,
             (None | Some("1"), ">&", Some("2")) => out = err,
-            (None | Some("1"), ">&", _) => (out, err) = (to_file, to_file),
+            // `>&file` writes both; `>&-` and `>&1` leave stderr as it was.
+            (None | Some("1"), ">&", _) if to_file => (out, err) = (true, true),
             _ => {}
         }
     }
@@ -1457,6 +1469,15 @@ mod tests {
         assert_eq!(away("grep a . 2>&1 | head"), [false, false]);
         assert_eq!(away("grep a . 2>&1 >/dev/null"), [false]);
         assert_eq!(away("grep a . |& head"), [false, false]);
+        // `>&-` and `>&1` on stdout leave an away stderr away; the standard
+        // streams by name are no files; `|&` puts stderr in the pipe.
+        assert_eq!(away("grep a . 2>/dev/null >&-"), [true]);
+        assert_eq!(away("grep a . 2>/dev/null >&1"), [true]);
+        assert_eq!(away("grep a . 2>/dev/stderr"), [false]);
+        assert_eq!(away("grep a . >/dev/stdout"), [false]);
+        assert_eq!(away("grep a . 2>/dev/stdout"), [false]);
+        assert_eq!(away("grep a . >/dev/null 2>/dev/stdout"), [true]);
+        assert_eq!(away("grep a . 2>/dev/null |& head"), [false, false]);
         // A `2` that is an argument is no descriptor.
         assert_eq!(away("echo 2 >/dev/null"), [false]);
     }

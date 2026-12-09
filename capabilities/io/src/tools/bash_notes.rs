@@ -23,11 +23,9 @@ pub(crate) struct PipeFailure {
     /// more: the search itself failed (a pattern it could not read, a file
     /// that is not there), which is no answer of zero matches.
     pub(crate) failed_searches: Vec<usize>,
-    /// The first failed search sends its own stderr away (`2>/dev/null`):
-    /// what the notes say when nothing says why. `false` says only that its
-    /// error lines cannot be told from the other commands' in the result.
-    /// [`pipe_failure`] assumes it, and the caller reads the line.
-    pub(crate) discarded: bool,
+    /// What to say when nothing says why the first failed search failed
+    /// ([`pipe_failure`] assumes the first; the caller reads the line).
+    pub(crate) unexplained: Unexplained,
 }
 
 /// The exit code a stage gets when the next one stopped reading and the
@@ -62,7 +60,7 @@ pub(crate) fn pipe_failure(stages: &[i32], searches: &[bool]) -> Option<PipeFail
         stages: stages.to_vec(),
         failed,
         failed_searches,
-        discarded: true,
+        unexplained: Unexplained::Discarded,
     })
 }
 
@@ -235,7 +233,7 @@ impl PipeFailure {
             "stage {first} of the pipeline is a search that exited {code} after printing \
              matches: it could not read a path or a pattern ({}). The matches shown are real, \
              but there may be more where it failed.",
-            why_words(why, self.discarded)
+            why_words(why, self.unexplained)
         ))
     }
 
@@ -249,23 +247,41 @@ impl PipeFailure {
             "search failed (exit {code}), not zero matches: stage {first} of the pipeline could \
              not run its search, so the output says nothing of what it would find; {}. Fix that \
              stage and run it again.",
-            why_words(why, self.discarded)
+            why_words(why, self.unexplained)
         ))
     }
 }
 
 /// The words after "could not run its search": what is known of why, or that
 /// the search's error output is not in the result.
-fn why_words(why: Option<&Explanation>, discarded: bool) -> String {
+fn why_words(why: Option<&Explanation>, unexplained: Unexplained) -> String {
     match why.filter(|why| !why.is_empty()) {
         Some(why) => why.why(),
-        None if discarded => {
-            "its error output was discarded; run that stage on its own to see it".to_string()
-        }
-        None => "the error lines in this result cannot be tied to that stage; run it on its own \
-                 to see what it says"
-            .to_string(),
+        None => match unexplained {
+            Unexplained::Discarded => {
+                "its error output was discarded; run that stage on its own to see it".to_string()
+            }
+            Unexplained::NoErrorLine => "no error line from it reached this result; run that \
+                 stage on its own to see what it says"
+                .to_string(),
+            Unexplained::Untied => "the error lines in this result cannot be tied to that \
+                 stage; run it on its own to see what it says"
+                .to_string(),
+        },
     }
+}
+
+/// Why a failed search's words are not in the result, when nothing says why it
+/// failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unexplained {
+    /// The stage sends its own stderr away (`2>/dev/null`).
+    Discarded,
+    /// Its stderr is not sent away, but the result holds no error line at all.
+    NoErrorLine,
+    /// The result holds error lines, which the line's other searches may have
+    /// written.
+    Untied,
 }
 
 /// A search stage that failed, as [`crate::tools::bash::add_notes`] saw it:
@@ -484,6 +500,28 @@ mod tests {
             note.contains("last stage's") && note.contains("2 0 0"),
             "{note}"
         );
+    }
+
+    /// What is said of a search whose words are nowhere: only a stage that
+    /// sent its stderr away "discarded" it, and no error line is claimed to
+    /// exist where the result holds none.
+    #[test]
+    fn what_is_said_when_nothing_says_why_follows_what_the_result_holds() {
+        let mut failure = pipe_failure(&[2, 0], &[true, false]).expect("a failed search");
+        let said = |failure: &PipeFailure| failure.search_error(None).expect("an error");
+        assert!(said(&failure).contains("error output was discarded"));
+        failure.unexplained = Unexplained::NoErrorLine;
+        let error = said(&failure);
+        assert!(
+            error.contains("no error line from it reached this result"),
+            "{error}"
+        );
+        assert!(
+            !error.contains("tied") && !error.contains("discarded"),
+            "{error}"
+        );
+        failure.unexplained = Unexplained::Untied;
+        assert!(said(&failure).contains("cannot be tied to that stage"));
     }
 
     /// Turn 2 of session 1ead766d: `grep -E "…eval(" | grep -v … | grep -v …

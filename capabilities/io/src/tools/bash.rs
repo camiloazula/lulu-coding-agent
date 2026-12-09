@@ -259,7 +259,15 @@ pub(crate) fn add_notes(
             // matches before it failed showed them: a note says there may
             // be more.
             if let Some(&stage) = failure.failed_searches.first() {
-                failure.discarded = search_failure::stage_discards_stderr(command, stage);
+                failure.unexplained = if search_failure::stage_discards_stderr(command, stage) {
+                    bash_notes::Unexplained::Discarded
+                } else if output.stderr.trim().is_empty()
+                    && search_failure::own_error_line("grep", &output.stdout, "").is_none()
+                {
+                    bash_notes::Unexplained::NoErrorLine
+                } else {
+                    bash_notes::Unexplained::Untied
+                };
                 let printed = bash_notes::search_printed(command, stage, &output.stdout);
                 // The call's stderr is one for every stage: its `grep:` line is
                 // this stage's only when no other search could have said it.
@@ -955,6 +963,19 @@ mod tests {
         let out = ran("cd . && grep a nothere_xyz; grep -E 'x(' -rn . 2>/dev/null | head").await;
         let error = out.error.as_deref().unwrap_or_default();
         assert!(error.contains("its error output was discarded"), "{error}");
+    }
+
+    /// The wrapper rule for `;` with nothing redirected: `nice grep` before
+    /// the failing stage is a search whose error is in the same stderr, so
+    /// its line is not the failing stage's.
+    #[tokio::test]
+    async fn a_wrapped_search_is_not_quoted_for_the_next_stage_even_with_stderr_kept() {
+        let out = ran("nice grep -rn foo missing_dir_xyz; grep -E 'eval(' -rn . | head").await;
+        assert_eq!(out.code, ToolCode::Error, "{out:?}");
+        let error = out.error.as_deref().unwrap_or_default();
+        assert!(!error.contains("missing_dir_xyz"), "{error}");
+        assert!(error.contains("that stage said `grep: "), "{error}");
+        assert!(error.contains("write `eval\\(` or use `-F`"), "{error}");
     }
 
     /// A path the stage names that is not there is named from its words,

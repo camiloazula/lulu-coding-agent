@@ -22,18 +22,44 @@ use tracing::{warn, Instrument};
 
 use crate::compact::{compact as mechanical_compact, SUMMARY_PROMPT};
 
-/// How long the summary call may take: the model's hard limit for a silent
-/// wait ([`model::StreamWatchdog::hard_limit_secs`], default
-/// [`model::DEFAULT_HARD_LIMIT_SECS`]), which is the whole wait for a call
-/// with no stream to watch. A hard limit of `0` sets no ceiling, as for a
-/// stream. Without it a server that is alive but stuck holds the turn for as
-/// long as the transport's safety net allows.
-fn summary_wait(settings: &model::ModelSettings) -> Option<std::time::Duration> {
-    let secs = settings
-        .stream_watchdog
-        .and_then(|watchdog| watchdog.hard_limit_secs)
+/// The slowest generation rate, in tokens a second, the summary call allows
+/// for: a local model on modest hardware. At 5 the 2,000 tokens a summary may
+/// run to take 400 s.
+const SLOW_FLOOR_TOKENS_PER_SEC: u64 = 5;
+
+/// The cap on the WHOLE summary call, prefill and generation, which is stricter
+/// than the stream watchdog (it watches silence between outputs, and
+/// [`Model::complete`] on some providers is itself a stream, but nothing here
+/// sees its events). It stops a server that is alive but stuck from holding
+/// the turn for as long as the transport's safety net allows. It is the
+/// first-output allowance for a prompt of `prompt_tokens` (the watchdog's own:
+/// the silence limit plus [`model::FIRST_OUTPUT_SECS_PER_1K_TOKENS`] a started
+/// 1,000 tokens, capped at the hard limit, [`model::DEFAULT_HARD_LIMIT_SECS`]
+/// by default, and none when it is `0`), plus the time [`SUMMARY_MAX_TOKENS`]
+/// take at [`SLOW_FLOOR_TOKENS_PER_SEC`]. `None` (no cap) when the model's
+/// `silence_secs` is `0`: the watchdog is off for it.
+fn summary_wait(
+    settings: &model::ModelSettings,
+    prompt_tokens: usize,
+) -> Option<std::time::Duration> {
+    let watchdog = settings.stream_watchdog.unwrap_or_default();
+    let silence = watchdog.silence_secs.unwrap_or(model::DEFAULT_SILENCE_SECS);
+    if silence == 0 {
+        return None;
+    }
+    let hard = watchdog
+        .hard_limit_secs
         .unwrap_or(model::DEFAULT_HARD_LIMIT_SECS);
-    (secs > 0).then(|| std::time::Duration::from_secs(secs))
+    let thousands = u64::try_from(prompt_tokens.div_ceil(1000)).unwrap_or(u64::MAX);
+    let mut first =
+        silence.saturating_add(model::FIRST_OUTPUT_SECS_PER_1K_TOKENS.saturating_mul(thousands));
+    if hard > 0 {
+        first = first.min(hard.max(silence));
+    }
+    let generation = u64::from(SUMMARY_MAX_TOKENS).div_ceil(SLOW_FLOOR_TOKENS_PER_SEC);
+    Some(std::time::Duration::from_secs(
+        first.saturating_add(generation),
+    ))
 }
 
 /// LLM-backed compaction strategy. Calls the supplied model to produce a concise
@@ -187,8 +213,9 @@ impl LlmSummaryCompactor {
         );
 
         let asked = std::time::Instant::now();
+        let prompt_tokens = model::estimate::history_tokens(&request.messages);
         let call = model.complete(request).instrument(span.clone());
-        let limit = summary_wait(&model.settings());
+        let limit = summary_wait(&model.settings(), prompt_tokens);
         let answered = match limit {
             Some(limit) => tokio::time::timeout(limit, call).await.ok(),
             None => Some(call.await),
@@ -378,9 +405,9 @@ mod tests {
             .collect()
     }
 
-    /// A summary call that never answers is given up on at the model's hard
-    /// limit and the mechanical compaction takes over, instead of holding the
-    /// turn for as long as the transport would wait.
+    /// A summary call that never answers is given up on at its allowance and
+    /// the mechanical compaction takes over, instead of holding the turn for as
+    /// long as the transport would wait.
     #[tokio::test(start_paused = true)]
     async fn a_hung_summary_call_falls_back_to_the_mechanical_compaction() {
         let settings = model::ModelSettings {
@@ -400,9 +427,12 @@ mod tests {
             )
             .await;
         assert!(called.is_none(), "no model call was answered");
-        assert_eq!(
-            tokio::time::Instant::now() - started,
-            std::time::Duration::from_secs(300)
+        // The first-output allowance of a small prompt (180 s, and 15 s for
+        // each started 1,000 tokens) and the 400 s a summary may take to write.
+        let waited = tokio::time::Instant::now() - started;
+        assert!(
+            (580..=595).contains(&waited.as_secs()),
+            "gave up after {waited:?}"
         );
         let wire = |messages: &[Message]| serde_json::to_value(messages).unwrap();
         assert_eq!(
@@ -413,23 +443,37 @@ mod tests {
     }
 
     #[test]
-    fn the_summary_wait_is_the_hard_limit() {
-        let wait = |hard| {
-            summary_wait(&model::ModelSettings {
-                stream_watchdog: Some(model::StreamWatchdog {
-                    silence_secs: None,
-                    hard_limit_secs: hard,
-                }),
-                ..model::ModelSettings::default()
-            })
+    fn the_summary_wait_is_the_first_output_allowance_plus_room_to_write() {
+        let wait = |silence, hard, tokens| {
+            summary_wait(
+                &model::ModelSettings {
+                    stream_watchdog: Some(model::StreamWatchdog {
+                        silence_secs: silence,
+                        hard_limit_secs: hard,
+                    }),
+                    ..model::ModelSettings::default()
+                },
+                tokens,
+            )
+            .map(|wait| wait.as_secs())
         };
-        let secs = std::time::Duration::from_secs;
-        assert_eq!(wait(None), Some(secs(model::DEFAULT_HARD_LIMIT_SECS)));
-        assert_eq!(wait(Some(90)), Some(secs(90)));
-        assert_eq!(wait(Some(0)), None, "0 sets no ceiling");
+        let write = u64::from(SUMMARY_MAX_TOKENS) / SLOW_FLOOR_TOKENS_PER_SEC;
+        assert_eq!(write, 400);
+        // 4,000 tokens: 180 s + 4 x 15 s before the first word, then the writing.
+        assert_eq!(wait(None, None, 4_000), Some(240 + write));
+        // A large prompt is capped at the hard limit, as the watchdog caps it.
+        assert_eq!(wait(None, None, 100_000), Some(600 + write));
+        assert_eq!(wait(Some(60), Some(100), 100_000), Some(100 + write));
+        // The hard limit never cuts under the silence limit.
+        assert_eq!(wait(Some(300), Some(100), 1_000), Some(300 + write));
+        // A hard limit of 0 sets no ceiling on the allowance.
+        assert_eq!(wait(None, Some(0), 100_000), Some(180 + 1_500 + write));
+        // Off for the model: no cap at all.
+        assert_eq!(wait(Some(0), None, 4_000), None);
+        assert_eq!(wait(Some(0), Some(300), 4_000), None);
         assert_eq!(
-            summary_wait(&model::ModelSettings::default()),
-            Some(secs(model::DEFAULT_HARD_LIMIT_SECS))
+            summary_wait(&model::ModelSettings::default(), 0),
+            Some(std::time::Duration::from_secs(180 + write))
         );
     }
 

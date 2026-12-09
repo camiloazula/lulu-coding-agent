@@ -551,6 +551,23 @@ fn mentions_search(words: &[String]) -> bool {
         .any(|word| is_search(word.rsplit('/').next().unwrap_or(word)))
 }
 
+/// Whether the search `words` stop at the first match, which a search then
+/// exits 0 on even after it printed an error (`grep -q pattern missing src`):
+/// `-q`, `--quiet`, `--silent`, or a short-option cluster holding `q` (`-qE`,
+/// `-rqn`). Words after `--` are operands. A word that only looks like one (the
+/// value of `-e`) makes it stop too: the check errs toward "not quiet".
+fn stops_at_a_match(words: &[String]) -> bool {
+    let Some((_, args)) = program_of(words) else {
+        return false;
+    };
+    args.iter()
+        .take_while(|word| word.as_str() != "--")
+        .any(|word| match word.strip_prefix("--") {
+            Some(long) => matches!(long, "quiet" | "silent"),
+            None => word.starts_with('-') && word.len() > 1 && word.contains('q'),
+        })
+}
+
 /// Whether an error line of the call's output can be put to the failing
 /// search stage, the last pipeline's. The output of a call is one stderr (and
 /// one stdout) for every stage of the line, so a `grep: …` line is the failing
@@ -595,7 +612,11 @@ pub(crate) fn error_is_stage_s(command: &str, stage: usize, pipe_status: &[i32])
     }
     let earlier_is_quiet = earlier.iter().enumerate().all(|(at, pipeline)| {
         pipeline.iter().enumerate().all(|(index, words)| {
-            !mentions_search(words) || (at >= chain && index + 1 == pipeline.len() && direct(words))
+            !mentions_search(words)
+                || (at >= chain
+                    && index + 1 == pipeline.len()
+                    && direct(words)
+                    && !stops_at_a_match(words))
         })
     });
     earlier_is_quiet
@@ -777,6 +798,22 @@ mod tests {
             "timeout 5 grep a missing | grep -E 'b(' . | head",
             2,
             &[2, 2, 0]
+        ));
+        // A search that stops at its first match exits 0 after an error.
+        for quiet in ["-q", "--quiet", "--silent", "-qE", "-rqn", "-nq"] {
+            let line =
+                format!("grep {quiet} TODO missing.txt src/a.rs && grep -E 'eval(' -rn . | head");
+            assert!(!own(&line, 1, &[2, 0]), "{line}");
+        }
+        assert!(own(
+            "grep -rn TODO -- -q src && grep -E 'eval(' -rn . | head",
+            1,
+            &[2, 0]
+        ));
+        assert!(!own(
+            "rg -q TODO missing.txt && rg 'eval(' | head",
+            1,
+            &[2, 0]
         ));
         // The stage's own stderr does not reach the result.
         assert!(!own("grep -E 'a(' . 2>/dev/null | head", 1, &[2, 0]));
