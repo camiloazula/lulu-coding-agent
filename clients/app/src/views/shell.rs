@@ -341,8 +341,6 @@ pub struct Shell {
     /// The row the pointer is on (its key, as [`rows::row_key`] says): its meta
     /// gives way to its actions.
     hovered_row: Option<String>,
-    /// The folder last shown in Finder (Reveal folder), for a test to read.
-    revealed: Option<PathBuf>,
     pub(super) search: Search,
     clock: Clock,
     /// The window is in front.
@@ -449,7 +447,6 @@ impl Shell {
             row_order: Vec::new(),
             row_bounds: Rc::default(),
             hovered_row: None,
-            revealed: None,
             size: kept.size,
             env,
             groups,

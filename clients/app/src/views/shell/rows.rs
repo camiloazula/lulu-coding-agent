@@ -641,12 +641,6 @@ impl Shell {
         self.show_menu(target, STRIP_TITLE.to_string(), None, window, cx);
     }
 
-    /// The folder Reveal folder showed in Finder last, if it has.
-    #[must_use]
-    pub fn revealed(&self) -> Option<&std::path::Path> {
-        self.revealed.as_deref()
-    }
-
     /// Whether the strip's project chip's menu is the open one.
     #[must_use]
     pub fn is_project_menu_open(&self) -> bool {
@@ -892,7 +886,6 @@ impl Shell {
             (Item::Reveal, _) => {
                 if let Some(group) = self.groups.get(target.group) {
                     cx.reveal_path(&group.path);
-                    self.revealed = Some(group.path.clone());
                 }
             }
             (Item::CopyId, Some(id)) => {

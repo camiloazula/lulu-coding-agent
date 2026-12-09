@@ -890,17 +890,16 @@ pub(crate) fn the_project_chip_is_a_menu_of_the_project(mut cx: HeadlessAppConte
     assert_eq!(draft.folders, std::slice::from_ref(&lulu));
     press(&mut cx, handle, "escape");
 
-    // Reveal folder: the primary, in Finder.
-    assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).revealed().map(Path::to_path_buf)),
-        None
-    );
+    // Reveal folder is the menu's third item and the chip's alone (the
+    // headless platform cannot reveal a path, so it is not chosen here).
     click(&mut cx, handle, "strip-project");
-    click(&mut cx, handle, ("menu-item", 2_usize));
+    let chip_menu = words(&mut cx);
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).revealed().map(Path::to_path_buf)),
-        Some(lulu.clone())
+        chip_menu.iter().position(|word| word == "Reveal folder"),
+        Some(2),
+        "{chip_menu:?}"
     );
+    press(&mut cx, handle, "escape");
 
     // The session's own menu, at its title: no Reveal folder, but Close.
     click(&mut cx, handle, "strip-title");
