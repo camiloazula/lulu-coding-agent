@@ -117,7 +117,7 @@ pub use slash::{CommandScope, SlashCmd, SlashCommandSpec, SlashOutcome};
 pub use status::StatusRow;
 pub use tool_golden::{check as check_golden, model_schema, render as render_golden};
 pub use tool_identity::{
-    classify_shell_line, fetches_url, first_shell_command, is_shell_inspection_command,
+    classify_shell_line, fetches_url, first_shell_command, is_shell_inspection_command, job_label,
     mcp_addresses, mcp_commands, mcp_paths, mcp_server_name, mcp_texts, runs_inspection_program,
     server_name_problem, shell_hint_kind, strip_leading_cd, tool_label, tool_name_part,
     ShellHintKind, ShellLineKind, ToolIdentity, CONTENT_ARG, MAX_SERVER_NAME, MAX_TOOL_NAME_LEN,

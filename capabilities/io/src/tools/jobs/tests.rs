@@ -282,6 +282,107 @@ async fn wait_gives_the_new_output_and_does_not_stop_the_job() {
     env.stop().await;
 }
 
+/// What a `wait` reports while it blocks (`ToolProgress`), from the end of
+/// what the model has seen: a line the job writes during the wait is heard
+/// before the call returns, and the next call does not say it again.
+#[tokio::test]
+async fn wait_reports_the_jobs_lines_as_they_come_and_never_twice() {
+    let env = Env::new(30_000, 150, 60_000);
+    let started = env
+        .background(&format!(
+            "echo before; {}; {}; sleep 30",
+            until("one", "first"),
+            until("two", "second")
+        ))
+        .await;
+    assert_eq!(data(&started).job, Some(1), "{started:?}");
+    assert!(data(&started).output.contains("before"));
+
+    let (progress, mut chunks) = capabilities_core::ToolProgress::channel();
+    let mut ctx = CapabilityContext::detached();
+    ctx.session_state = env.ctx.session_state.clone();
+    ctx.tool_progress = Some(progress);
+    // A short wait: the cap is the soft limit.
+    env.inner.set_timing(Timing {
+        soft: Duration::from_millis(1_500),
+        grace: Duration::from_millis(150),
+        hard: Duration::from_millis(60_000),
+    });
+    let inner = env.inner.clone();
+    let call = tokio::spawn(async move { run_wait(&inner, &ctx).await });
+    env.go("one");
+    let mut heard = String::new();
+    while !heard.contains("first") {
+        let chunk = tokio::time::timeout(Duration::from_secs(10), chunks.recv())
+            .await
+            .expect("the line arrives while the call waits")
+            .expect("the channel stays open while the call waits");
+        heard.push_str(&chunk.text);
+    }
+    assert!(!call.is_finished(), "reported before the call returned");
+    assert!(!heard.contains("before"), "the model saw it already");
+    let waited = call.await.unwrap();
+    while let Ok(chunk) = chunks.try_recv() {
+        heard.push_str(&chunk.text);
+    }
+    assert_eq!(heard, "first\n", "once, whole lines, no wrapper lines");
+    assert_eq!(data(&waited).of_job, Some(1));
+    assert!(data(&waited).output.contains("first"), "{waited:?}");
+
+    // The next wait starts after what that one gave.
+    let (progress, mut chunks) = capabilities_core::ToolProgress::channel();
+    let mut ctx = CapabilityContext::detached();
+    ctx.session_state = env.ctx.session_state.clone();
+    ctx.tool_progress = Some(progress);
+    let inner = env.inner.clone();
+    let call = tokio::spawn(async move { run_wait(&inner, &ctx).await });
+    env.go("two");
+    let waited = call.await.unwrap();
+    let mut heard = String::new();
+    while let Ok(chunk) = chunks.try_recv() {
+        heard.push_str(&chunk.text);
+    }
+    assert_eq!(heard, "second\n", "{heard:?}");
+    assert!(data(&waited).output.contains("second"));
+    assert!(!data(&waited).output.contains("first"));
+    env.stop().await;
+}
+
+/// The number of the job a `wait` or a `stop` is about rides on its result,
+/// whether the job ended, still runs or was stopped: the frontends link the
+/// step to the one that started it by it.
+#[tokio::test]
+async fn wait_and_stop_results_say_which_job_they_are_about() {
+    let env = Env::new(1_000, 150, 20_000);
+    let started = env
+        .background(&format!("{}; exit 0", until("go", "done")))
+        .await;
+    assert_eq!(data(&started).job, Some(1));
+    assert_eq!(
+        data(&started).of_job,
+        None,
+        "a `bash` result is not about a job"
+    );
+    let running = env.wait().await;
+    assert_eq!(data(&running).job, Some(1));
+    assert_eq!(data(&running).of_job, Some(1));
+    env.go("go");
+    let ended = wait_to_the_end(&env).await;
+    assert_eq!(data(&ended).of_job, Some(1));
+    assert_eq!(
+        data(&ended).job,
+        None,
+        "an ended job's result carries no `job`"
+    );
+
+    let second = env.background("sleep 30").await;
+    assert_eq!(data(&second).job, Some(2));
+    let stopped = env.stop().await;
+    assert_eq!(data(&stopped).of_job, Some(2), "{stopped:?}");
+    assert_eq!(data(&stopped).job, None);
+    assert_eq!(data(&stopped).command.as_deref(), Some("sleep 30"));
+}
+
 #[tokio::test]
 async fn stop_kills_a_server_and_everything_it_started() {
     let env = Env::new(300, 150, 20_000);

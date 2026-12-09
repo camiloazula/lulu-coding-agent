@@ -168,21 +168,21 @@ struct Shared {
 }
 
 impl Shared {
+    /// Keep `bytes`, and show them to the sink that is attached. The sink's
+    /// lock is taken first and held across the capture, the order
+    /// [`Run::attach`] takes them in: a byte is either in what `attach`
+    /// replays or sent to the sink after it, never both and never neither.
     fn push(&self, stream: Stream, bytes: &[u8]) {
         let capture = match stream {
             Stream::Out => &self.out,
             Stream::Err => &self.err,
         };
+        let mut sink = self.sink.lock().unwrap_or_else(PoisonError::into_inner);
         capture
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(bytes);
-        if let Some(sink) = self
-            .sink
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_mut()
-        {
+        if let Some(sink) = sink.as_mut() {
             sink.bytes(stream, bytes);
         }
     }
@@ -338,6 +338,35 @@ impl Run {
     /// is reported, and later output only goes to the run's own record.
     pub fn detach(&self) {
         self.0.shared.finish_sink();
+    }
+
+    /// Show the output to a call that did not start the run (`wait`): what the
+    /// streams wrote from `from` on is given to `sink` at once, and what they
+    /// write after that as it comes, until [`Self::detach`] or the end of the
+    /// run. A run that is over gives what is left and finishes `sink`. A sink
+    /// already attached is finished first.
+    pub fn attach(&self, mut sink: Box<dyn Sink>, mut from: Cursor) {
+        let mut slot = self
+            .0
+            .shared
+            .sink
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let seen = self.output_since(&mut from);
+        if !seen.stdout.is_empty() {
+            sink.bytes(Stream::Out, &seen.stdout);
+        }
+        if !seen.stderr.is_empty() {
+            sink.bytes(Stream::Err, &seen.stderr);
+        }
+        if let Some(mut old) = slot.take() {
+            old.finish();
+        }
+        if self.is_done() {
+            sink.finish();
+        } else {
+            *slot = Some(sink);
+        }
     }
 
     /// What the streams wrote from `cursor` on, and the cursor moved to the
@@ -704,6 +733,38 @@ impl JobBoard {
             Some(job) => job.run.output_since(&mut job.cursor),
             None => Output::default(),
         }
+    }
+
+    /// Where the model's view of the running job's output ends, without
+    /// moving it ([`Self::take_unseen_output`] does): what a call that shows
+    /// the output as it comes starts from, so it shows only what its own
+    /// result will also give.
+    #[must_use]
+    pub fn unseen_cursor(&self) -> Cursor {
+        self.lock()
+            .job
+            .as_ref()
+            .map(|job| job.cursor)
+            .unwrap_or_default()
+    }
+
+    /// The job a `wait` or a `stop` made now is about: the running one, else
+    /// the newest ended one whose result the model has not been given
+    /// ([`Self::take_result`]'s pick, which is not taken here), with its id
+    /// and command.
+    #[must_use]
+    pub fn subject(&self) -> Option<(u32, String)> {
+        let mut state = self.lock();
+        Self::retire(&mut state);
+        if let Some(job) = &state.job {
+            return Some((job.info.id, job.info.command.clone()));
+        }
+        state
+            .finished
+            .iter()
+            .rev()
+            .find(|job| !job.taken)
+            .map(|job| (job.id, job.command.clone()))
     }
 
     /// How many jobs have ended in the session. A rise is a change in the
@@ -1143,5 +1204,163 @@ mod tests {
         assert!(JobBoard::of(&state).is_one_shot());
         let other = SessionState::new();
         assert!(!JobBoard::of(&other).is_one_shot(), "per session");
+    }
+
+    /// A sink that keeps what it is given and whether it was finished.
+    #[derive(Clone, Default)]
+    struct Heard {
+        out: Arc<Mutex<Vec<u8>>>,
+        err: Arc<Mutex<Vec<u8>>>,
+        done: Arc<AtomicBool>,
+    }
+
+    impl Sink for Heard {
+        fn bytes(&mut self, stream: Stream, bytes: &[u8]) {
+            let kept = match stream {
+                Stream::Out => &self.out,
+                Stream::Err => &self.err,
+            };
+            kept.lock().unwrap().extend_from_slice(bytes);
+        }
+        fn finish(&mut self) {
+            self.done.store(true, Ordering::Relaxed);
+        }
+    }
+
+    impl Heard {
+        fn out(&self) -> String {
+            text(&self.out.lock().unwrap())
+        }
+        fn err(&self) -> String {
+            text(&self.err.lock().unwrap())
+        }
+    }
+
+    async fn until(what: &str, mut ready: impl FnMut() -> bool) {
+        for _ in 0..500 {
+            if ready() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("never: {what}");
+    }
+
+    #[tokio::test]
+    async fn an_attached_sink_gets_what_was_written_from_its_mark_and_then_what_comes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (go, then) = (dir.path().join("go"), dir.path().join("then"));
+        let wait_for = |file: &std::path::Path| {
+            format!("while [ ! -e {} ]; do sleep 0.02; done", file.display())
+        };
+        let run = start(&format!(
+            "echo one; {}; echo oops >&2; {}; echo two",
+            wait_for(&go),
+            wait_for(&then)
+        ));
+        until("the first line is kept", || run.output().stdout == b"one\n").await;
+        let board = JobBoard::default();
+        board
+            .register(&run, "job", JobOrigin::Explicit)
+            .expect("a job");
+        // The model has seen `one`: the mark is after it.
+        assert_eq!(text(&board.take_unseen_output().stdout), "one\n");
+        let heard = Heard::default();
+        run.attach(Box::new(heard.clone()), board.unseen_cursor());
+        assert_eq!(heard.out(), "", "what was seen is not replayed");
+        std::fs::write(&go, "").unwrap();
+        until("oops arrives", || heard.err() == "oops\n").await;
+        std::fs::write(&then, "").unwrap();
+        run.finished(Duration::from_secs(20)).await;
+        assert_eq!(heard.out(), "two\n", "the rest arrives once");
+        assert_eq!(heard.err(), "oops\n");
+        assert!(heard.done.load(Ordering::Relaxed), "the end finishes it");
+        // The peek does not move the mark: the model still has not seen it.
+        assert_eq!(text(&board.take_unseen_output().stdout), "two\n");
+    }
+
+    #[tokio::test]
+    async fn an_attached_sink_is_given_what_the_mark_leaves_out_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let hold = dir.path().join("hold");
+        let run = start(&format!(
+            "echo one; echo oops >&2; while [ ! -e {} ]; do sleep 0.02; done",
+            hold.display()
+        ));
+        until("both are kept", || {
+            run.output().stdout == b"one\n" && run.output().stderr == b"oops\n"
+        })
+        .await;
+        let heard = Heard::default();
+        run.attach(Box::new(heard.clone()), Cursor::default());
+        assert_eq!(
+            (heard.out().as_str(), heard.err().as_str()),
+            ("one\n", "oops\n")
+        );
+        run.detach();
+        std::fs::write(&hold, "").unwrap();
+        run.finished(Duration::from_secs(20)).await;
+    }
+
+    #[tokio::test]
+    async fn a_sink_attached_to_a_run_that_is_over_gets_the_rest_and_is_finished() {
+        let run = start("echo all; echo bad >&2");
+        run.finished(Duration::from_secs(20)).await;
+        let heard = Heard::default();
+        run.attach(Box::new(heard.clone()), Cursor::default());
+        assert_eq!(heard.out(), "all\n");
+        assert_eq!(heard.err(), "bad\n");
+        assert!(heard.done.load(Ordering::Relaxed));
+    }
+
+    #[tokio::test]
+    async fn a_detached_sink_is_finished_and_hears_no_more() {
+        let dir = tempfile::tempdir().unwrap();
+        let go = dir.path().join("go");
+        let run = start(&format!(
+            "while [ ! -e {go} ]; do sleep 0.02; done; echo late",
+            go = go.display()
+        ));
+        let heard = Heard::default();
+        run.attach(Box::new(heard.clone()), Cursor::default());
+        run.detach();
+        assert!(heard.done.load(Ordering::Relaxed));
+        std::fs::write(&go, "").unwrap();
+        run.finished(Duration::from_secs(20)).await;
+        assert_eq!(heard.out(), "");
+        assert_eq!(text(&run.output().stdout), "late\n", "the run kept it");
+    }
+
+    /// Output that arrives while a sink attaches is replayed or sent, once.
+    #[tokio::test]
+    async fn bytes_that_race_an_attach_are_neither_lost_nor_doubled() {
+        let run = start("i=0; while [ $i -lt 400 ]; do echo line$i; i=$((i+1)); done");
+        let heard = Heard::default();
+        run.attach(Box::new(heard.clone()), Cursor::default());
+        run.finished(Duration::from_secs(20)).await;
+        let expected = (0..400).fold(String::new(), |all, i| format!("{all}line{i}\n"));
+        assert_eq!(heard.out(), expected);
+    }
+
+    #[tokio::test]
+    async fn the_subject_is_the_running_job_else_the_newest_result_not_given() {
+        let board = JobBoard::default();
+        assert!(board.subject().is_none());
+        let first = start("echo first");
+        board
+            .register(&first, "echo first", JobOrigin::Explicit)
+            .expect("a job");
+        first.finished(Duration::from_secs(20)).await;
+        assert_eq!(board.subject(), Some((1, "echo first".to_string())));
+        let second = start("sleep 30");
+        board
+            .register(&second, "sleep 30", JobOrigin::Explicit)
+            .expect("the slot is free");
+        assert_eq!(board.subject(), Some((2, "sleep 30".to_string())));
+        board.stop().await.expect("stopped");
+        // The stop gave its result: the first's is the one not yet given.
+        assert_eq!(board.subject(), Some((1, "echo first".to_string())));
+        assert!(board.take_result().is_some(), "and subject took nothing");
+        assert!(board.subject().is_none());
     }
 }

@@ -7,7 +7,8 @@
 
 use std::borrow::Cow;
 
-use model::{ToolDisplay, ToolLabel, ToolTarget};
+use model::tool_display::command_label;
+use model::{LabelTarget, ToolDisplay, ToolLabel, ToolTarget};
 
 use crate::shell_line::{ShellLine, ShellScope};
 
@@ -541,6 +542,26 @@ pub fn tool_label(name: &str, args: &serde_json::Value) -> ToolLabel {
     )
 }
 
+/// What a step shows for a `wait` or a `stop` made on the job that runs
+/// `command`: `Wait for cargo test`, `Stop cargo test`. The command reads as
+/// a `bash` step's does ([`command_label`]), so a frontend cuts it by width
+/// the same way. A tool that is neither, or a command with nothing to show,
+/// has its static label ([`ToolIdentity::display`]).
+#[must_use]
+pub fn job_label(identity: ToolIdentity, command: &str) -> ToolLabel {
+    let mut label = identity.display().label(&serde_json::Value::Null);
+    let shown = command_label(command);
+    if shown.is_empty() {
+        return label;
+    }
+    match identity {
+        ToolIdentity::Wait => label.target = LabelTarget::Text(format!("for {shown}")),
+        ToolIdentity::Stop => label.target = LabelTarget::Text(shown),
+        _ => {}
+    }
+    label
+}
+
 /// Shell programs that inspect the tree or file contents (`ls`, `cat`,
 /// `grep`, …). A `bash` line that starts with one of these is the model
 /// reaching for the shell to *read*, which the structured tools do better:
@@ -905,10 +926,10 @@ pub fn first_shell_command(command: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::{
-        classify_shell_line, fetches_url, first_shell_command, mcp_addresses, mcp_commands,
-        mcp_paths, mcp_server_name, mcp_texts, runs_inspection_program, server_name_problem,
-        shell_hint_kind, strip_leading_cd, tool_label, tool_name_part, ShellHintKind,
-        ShellLineKind, ToolIdentity, MAX_SERVER_NAME, MAX_TOOL_NAME_PART,
+        classify_shell_line, fetches_url, first_shell_command, job_label, mcp_addresses,
+        mcp_commands, mcp_paths, mcp_server_name, mcp_texts, runs_inspection_program,
+        server_name_problem, shell_hint_kind, strip_leading_cd, tool_label, tool_name_part,
+        ShellHintKind, ShellLineKind, ToolIdentity, MAX_SERVER_NAME, MAX_TOOL_NAME_PART,
     };
     use crate::shell_line::ShellScope;
 
@@ -1621,5 +1642,36 @@ mod tests {
         // A grep of a file after a pattern with a valued flag is a filter, not
         // a search of one file.
         assert_eq!(hint("cargo test | grep -A 3 FAIL"), None);
+    }
+
+    /// A wait and a stop name the job's command as a `Run` row does: the
+    /// line that does something, past a `cd` and a banner; and say nothing
+    /// they cannot know when the command has nothing to show.
+    #[test]
+    fn a_wait_and_a_stop_name_the_command_of_their_job() {
+        let wait = job_label(ToolIdentity::Wait, "just verify");
+        assert_eq!(wait.text(), "Wait for just verify");
+        let stop = job_label(ToolIdentity::Stop, "cd /work/app && cargo test\nexit 0");
+        assert_eq!(stop.verb, "Stop");
+        assert_eq!(stop.text(), "Stop cargo test");
+        let banner = job_label(ToolIdentity::Wait, "echo '== go ==' && make all\nmake more");
+        assert_eq!(banner.text(), "Wait for make all");
+        // Nothing to show: the static label, which reads as it always did.
+        assert_eq!(
+            job_label(ToolIdentity::Wait, "").text(),
+            "Wait for the background job"
+        );
+        assert_eq!(
+            job_label(ToolIdentity::Stop, "  ").text(),
+            "Stop the background job"
+        );
+        // Not a job tool: its own label.
+        assert_eq!(
+            job_label(ToolIdentity::Read, "ls").verb,
+            ToolIdentity::Read
+                .display()
+                .label(&serde_json::Value::Null)
+                .verb
+        );
     }
 }

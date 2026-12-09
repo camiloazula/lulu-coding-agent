@@ -48,6 +48,11 @@
               },
               "type": "array"
             },
+            "of_job": {
+              "description": "Present only in the result of `wait` or `stop`: the number of the job the result is about, whether it ended or still runs. For the frontends, which link the result to the `bash` step that started the job. Shown to the person, never sent to the model (`display_only`).",
+              "minimum": 0,
+              "type": "integer"
+            },
             "output": {
               "description": "Stdout, then a `[stderr]` line and the stderr text when the command wrote any. In a test run, passing tests are replaced by a count line. When `truncated` is true it is a head and a tail with the middle omitted: to see the rest, re-run the command through `head`, `tail` or `grep` for the part you need, or write the output to a file and `read` that.",
               "type": "string"
@@ -414,6 +419,11 @@
               },
               "type": "array"
             },
+            "of_job": {
+              "description": "Present only in the result of `wait` or `stop`: the number of the job the result is about, whether it ended or still runs. For the frontends, which link the result to the `bash` step that started the job. Shown to the person, never sent to the model (`display_only`).",
+              "minimum": 0,
+              "type": "integer"
+            },
             "output": {
               "description": "Stdout, then a `[stderr]` line and the stderr text when the command wrote any. In a test run, passing tests are replaced by a count line. When `truncated` is true it is a head and a tail with the middle omitted: to see the rest, re-run the command through `head`, `tail` or `grep` for the part you need, or write the output to a file and `read` that.",
               "type": "string"
@@ -709,6 +719,11 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            "of_job": {
+              "description": "Present only in the result of `wait` or `stop`: the number of the job the result is about, whether it ended or still runs. For the frontends, which link the result to the `bash` step that started the job. Shown to the person, never sent to the model (`display_only`).",
+              "minimum": 0,
+              "type": "integer"
             },
             "output": {
               "description": "Stdout, then a `[stderr]` line and the stderr text when the command wrote any. In a test run, passing tests are replaced by a count line. When `truncated` is true it is a head and a tail with the middle omitted: to see the rest, re-run the command through `head`, `tail` or `grep` for the part you need, or write the output to a file and `read` that.",

@@ -521,6 +521,7 @@ impl LocalIo {
     #[tool(
         name = "wait",
         canonical,
+        display_only(of_job),
         description = "Wait for the background job `bash` left running, up to the foreground limit \
                        (60 s by default). Returns its output and exit code when it ends, or \
                        its output so far with `still running`; it does not stop the job.",
@@ -539,6 +540,7 @@ impl LocalIo {
     #[tool(
         name = "stop",
         canonical,
+        display_only(of_job),
         description = "Stop the background job `bash` left running: it and everything it started \
                        are killed. Returns the output it wrote.",
         read_only
@@ -873,6 +875,17 @@ mod cap_metadata_tests {
         );
         assert!(io.read_tool().def.display_only.is_empty());
         assert!(io.bash_tool().def.display_only.is_empty());
+    }
+
+    /// The number of the job a `wait` or a `stop` is about is for the
+    /// frontend's link to the step that started it: the model's copy goes
+    /// without it, and `job` keeps its one meaning for the model, a job that
+    /// still runs.
+    #[test]
+    fn wait_and_stop_declare_the_job_they_are_about_display_only() {
+        let io = LocalIo::new();
+        assert_eq!(io.wait_tool().def.display_only, ["of_job"]);
+        assert_eq!(io.stop_tool().def.display_only, ["of_job"]);
     }
 
     /// Every sandbox tool must carry a non-empty description: a tool whose

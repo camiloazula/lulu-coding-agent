@@ -940,7 +940,7 @@ pub(crate) fn err_summary(e: &SandboxError) -> &'static str {
     }
 }
 
-mod progress;
+pub(crate) mod progress;
 
 #[cfg(test)]
 mod tests;
