@@ -180,12 +180,7 @@ pub(crate) fn print_saved(app: &mut App, saved: &Saved) {
             lead.push(take(app, run.block()));
         }
         let transcript = &mut app.conversation.transcript;
-        let read = turn.run.as_deref().is_some_and(|run| {
-            transcript.replay_recorded(turn.said.clone(), turn.answer.clone(), run, &saved.recorded)
-        });
-        if !read {
-            transcript.replay_saved(turn.said, turn.answer);
-        }
+        transcript.replay_turn(turn.said, turn.answer, turn.run.as_deref(), &saved.recorded);
         // Reads fold as they did live (§9.6), before the next turn begins.
         let pending = transcript.take_pending();
         let blocks = transcript.fold_settle(pending);

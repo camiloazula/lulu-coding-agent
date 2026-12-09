@@ -1457,6 +1457,28 @@ impl Transcript {
         true
     }
 
+    /// Put one turn of a saved session into the conversation, as every
+    /// frontend reads one back: from its record (`record`, under the run its
+    /// messages carry, `run`) where it has one ([`Self::replay_recorded`]),
+    /// else your message and the answer alone ([`Self::replay_saved`]).
+    /// `true` when the record told it. The `!cmd` runs saved into the
+    /// message are the frontend's to show first: each shows a step its own
+    /// way.
+    pub fn replay_turn(
+        &mut self,
+        message: String,
+        answer: String,
+        run: Option<&str>,
+        record: &Recorded,
+    ) -> bool {
+        let read = run
+            .is_some_and(|run| self.replay_recorded(message.clone(), answer.clone(), run, record));
+        if !read {
+            self.replay_saved(message, answer);
+        }
+        read
+    }
+
     /// What the record of a turn read back did not keep of `step`, for its
     /// page; `None` for a step whole, or of a turn that ran here.
     #[must_use]

@@ -274,13 +274,8 @@ impl Conversation {
             self.remember_first(&said);
             // The reducer opens, fills and settles the turn; its images go in
             // beside it, one entry to a turn like every other.
-            let read = run.as_deref().is_some_and(|run| {
-                self.transcript
-                    .replay_recorded(said.clone(), answer.clone(), run, recorded)
-            });
-            if !read {
-                self.transcript.replay_saved(said, answer);
-            }
+            self.transcript
+                .replay_turn(said, answer, run.as_deref(), recorded);
             Arc::make_mut(&mut self.pictures).push(pictures);
             self.take_all();
         }
