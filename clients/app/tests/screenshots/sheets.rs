@@ -370,7 +370,7 @@ fn the_windows_chords_are_not_heard_under_a_sheet(mut cx: HeadlessAppContext) {
     // Back in the window the same chords work: `⌘2` switches to the first
     // session (the sidebar lists the one in front on top), which `⇧⌘A` and
     // `⌥⌘N` then speak in, `⌘B` hides the sidebar, `⌘K` opens the palette and
-    // `⌘O` asks for a folder.
+    // `⌘O` opens Open project.
     rig.press(&mut cx, "cmd-2");
     assert_eq!(changes_of(&rig, &mut cx).0, 0, "⌘2 is heard");
     rig.press(&mut cx, "shift-cmd-a");

@@ -267,6 +267,12 @@ pub fn ghost<E: gpui_kit::InteractiveElement + Styled>(element: E) -> E {
     element.opacity(GHOST).hover(|whole| whole.opacity(1.))
 }
 
+/// `element` dimmed at [`GHOST`] for good, as a control that cannot be used
+/// yet is: no hover brings it back.
+pub fn dimmed<E: Styled>(element: E) -> E {
+    element.opacity(GHOST)
+}
+
 impl Tokens {
     /// How many colours [`Self::tint`] chooses from.
     pub const TINTS: usize = 8;

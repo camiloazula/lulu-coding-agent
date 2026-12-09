@@ -1503,18 +1503,17 @@ impl Shell {
     }
 
     /// Open another folder as a project (`⌘O`, the sidebar's Open project…):
-    /// the project dialog (`project.rs`) with the platform's folder chooser
-    /// up over it, so the quick path is a folder picked and Open pressed.
-    /// With the dialog already up, the chooser alone.
+    /// the project dialog (`project.rs`) in its Open mode, with no folder
+    /// chosen and the keyboard on Choose…, so the way to a project of one
+    /// main folder and others is in view; the quick path is `⌘O`, `enter`,
+    /// a folder picked, `enter`. With the dialog already up, `⌘O` is Choose…:
+    /// the platform's chooser for the main folder.
     pub fn choose_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self
-            .project
-            .as_ref()
-            .is_some_and(|dialog| dialog.draft.opening)
-        {
+        if self.opening_project() {
+            self.choose_project_folder(project::Pick::Main, window, cx);
+        } else {
             self.open_project_dialog(Draft::opening(), window, cx);
         }
-        self.choose_project_folder(window, cx);
     }
 
     /// Add `path` to the sidebar and put a session in it in front.

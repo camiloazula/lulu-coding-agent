@@ -44,7 +44,7 @@ use gpui_kit::{
 };
 
 pub(in crate::views) use self::button::{icon_button, open_in_editor, openable};
-pub(in crate::views) use self::cards::button::pill;
+pub(in crate::views) use self::cards::button::{pill, pill_off};
 use self::diff::Edits;
 pub(in crate::views) use self::diff::{
     language_of, render as render_diff, DiffBlock, DiffRow, Marks,

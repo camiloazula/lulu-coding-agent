@@ -28,7 +28,7 @@ use image::RgbaImage;
 /// drew, the Markdown board (§9.8), the
 /// File viewer and the same expanded (`app-file-viewer`, `app-file-viewer-expanded`, §14), the Working board with its first turn unfolded, and the image lightbox of the
 /// composer's first attachment (`app-composer-image`, §9.1, §9.12): a panel
-/// that fits its image, the project dialog (`app-project-dialog`, §9.20), and
+/// that fits its image, the project dialog (`app-project-dialog`, §9.20) and Open project's before a folder is chosen (`app-project-open`), and
 /// Settings › Context (`app-settings-context`, §10), and Settings › Appearance's four (`app-settings-appearance` with the Theme
 /// menu open, and the page under Tokyo Night, Catppuccin and Flexoki), the
 /// two boards at the largest text size: the Appearance page
@@ -52,7 +52,7 @@ use image::RgbaImage;
 /// Settings › Skills at its Folders (`app-skills`, `app-skills-crowded`, §10):
 /// folders on and off, two the user added, and the same in a crowd of long
 /// paths.
-pub(crate) const BOARDS: [&str; 87] = [
+pub(crate) const BOARDS: [&str; 88] = [
     "app-empty",
     "app-workspace-menu",
     "app-working",
@@ -67,6 +67,7 @@ pub(crate) const BOARDS: [&str; 87] = [
     "app-approval-sessions",
     "app-close-ask",
     "app-project-dialog",
+    "app-project-open",
     "app-model-popover",
     "app-effort-popover",
     "app-provider-popover",

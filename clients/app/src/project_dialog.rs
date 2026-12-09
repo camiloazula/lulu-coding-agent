@@ -61,8 +61,9 @@ impl Draft {
     }
 
     /// Open project's dialog (`⌘O`, the sidebar's button): nothing in it
-    /// until the primary is chosen, which fills it in as a folder with a
-    /// project of its own, or with none, is.
+    /// until the main folder is chosen with Choose…, which fills it in as a
+    /// folder with a project of its own, or with none, is. Open stays off
+    /// until then ([`Self::can_confirm`]).
     #[must_use]
     pub fn opening() -> Self {
         Self {
@@ -80,6 +81,14 @@ impl Draft {
     #[must_use]
     pub fn writes_record(&self) -> bool {
         !self.opening || self.folders != self.before || self.name.trim() != self.before_name.trim()
+    }
+
+    /// Whether the dialog's button can be pressed: Open project has nothing to
+    /// open until its main folder is chosen; Create and Edit always can (a
+    /// refusal is said under the name).
+    #[must_use]
+    pub fn can_confirm(&self) -> bool {
+        !self.opening || !self.folders.is_empty()
     }
 
     /// The dialog's title.
@@ -125,6 +134,21 @@ impl Draft {
         if !self.folders.contains(&folder) {
             self.folders.push(folder);
         }
+    }
+
+    /// `folder`, chosen with Choose… as the main folder of Open project: the
+    /// first one fills the dialog in as [`Self::add`] does; a later one
+    /// replaces the main folder, and the dialog becomes that folder's project
+    /// as `config` has it, the other folders and the name of the one before
+    /// left behind.
+    pub fn choose_main(&mut self, config: &Config, folder: PathBuf) {
+        if self.folders.is_empty() {
+            self.add(config, folder);
+            return;
+        }
+        let opening = self.opening;
+        *self = Self::of(config, &folder);
+        self.opening = opening;
     }
 
     /// Take the folder at `at` off the list; the primary stays.
@@ -241,6 +265,24 @@ mod tests {
         found.add(&defined(a, b), a.to_path_buf());
         assert!(found.editing, "a primary with a record edits it");
         assert_eq!(found.folders.len(), 2);
+    }
+
+    #[test]
+    fn open_project_cannot_open_until_its_main_folder_is_chosen() {
+        let none = Config::default();
+        let mut draft = Draft::opening();
+        assert!(!draft.can_confirm());
+        draft.choose_main(&none, PathBuf::from("/work/a"));
+        assert!(draft.can_confirm());
+        // The other folders and a name are the dialog's; Choose… again starts
+        // over with the folder chosen, still Open project's.
+        draft.add(&none, PathBuf::from("/work/b"));
+        draft.choose_main(&none, PathBuf::from("/work/c"));
+        assert_eq!(draft.folders, [PathBuf::from("/work/c")]);
+        assert_eq!(draft.name, "c");
+        assert!(draft.opening && !draft.writes_record());
+        // Create and Edit are always ready.
+        assert!(Draft::default().can_confirm());
     }
 
     #[test]
