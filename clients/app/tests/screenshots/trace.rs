@@ -3977,11 +3977,12 @@ pub(crate) fn recorded_chat_board(mut cx: HeadlessAppContext, out: &Path, dark: 
             .collect::<Vec<_>>()
     });
     assert_eq!(turns, [(true, 0), (false, 2)]);
-    // The saved turn kept no steps, so it has no work row; the recorded one,
-    // the last, is open on its step rows, its answer and its footer.
+    // The saved turn kept no steps, so it has no work row; the recorded one
+    // ran two steps, which is under the three rows that fold: it is shown
+    // open on its step rows, its answer and its footer, finished as it is.
     assert!(
         super::boards::rows_of(&mut cx, handle, "work", 40).is_empty(),
-        "no work row: the saved turn ran no step, the recorded one is the last"
+        "no work row: the saved turn ran no step, the recorded one's work is two rows"
     );
     capture(
         &mut cx,
@@ -3989,9 +3990,8 @@ pub(crate) fn recorded_chat_board(mut cx: HeadlessAppContext, out: &Path, dark: 
         out,
         &super::golden::named("app-chat-recorded", dark),
     );
-    // Once a turn after it begins, the recorded turn is no longer the last,
-    // but its work is two rows, under the three that fold: it is left as it
-    // is, its steps still rows.
+    // Once a turn after it begins, its work is still two rows, under the
+    // three that fold: it is left as it is, its steps still rows.
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("and the tests?", cx)));
     render(&mut cx, handle);
     assert!(
