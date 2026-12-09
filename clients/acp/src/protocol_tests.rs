@@ -3002,6 +3002,120 @@ async fn a_reopened_session_shows_a_held_call_as_held() {
     );
 }
 
+/// A session whose record keeps what its turn did reopens with the turn's
+/// steps: each recorded call is announced and ended in its place, between
+/// your message and the answer, under an id of the replay's own, and every
+/// chunk names its message.
+#[tokio::test]
+async fn a_reopened_session_replays_its_recorded_steps_as_calls() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        use agent::turn::trace::RecordWriter;
+        let cwd = harness.dir.0.clone();
+        let mut turn = agent::turn::Transcript::new();
+        turn.begin(Some(agent::turn::UserMessage {
+            text: "read both".to_string(),
+            verb_len: None,
+        }));
+        for (path, result) in [
+            ("a.rs", json!({ "code": "ok", "summary": "FILE a.rs" })),
+            ("b.rs", json!({ "code": "error", "error": "no such file" })),
+        ] {
+            let args = json!({ "path": path });
+            // The model gave both calls one id; the replay must not.
+            turn.apply(&AgentEvent::ToolStart {
+                label: agent::capabilities_core::tool_label("read", &args),
+                name: "read".to_string(),
+                args,
+                call_id: "call_0".to_string(),
+            });
+            turn.apply(&AgentEvent::ToolEnd {
+                call_id: "call_0".to_string(),
+                result: result.to_string(),
+                held: None,
+            });
+        }
+        turn.apply(&AgentEvent::TextDelta {
+            data: "One of them.".to_string(),
+        });
+        turn.apply(&AgentEvent::Done {
+            input_tokens: 1,
+            output_tokens: 1,
+        });
+        turn.apply(&AgentEvent::TurnIdle);
+        let lines = RecordWriter::new(None).turn_lines(&turn, 0, "r1");
+        let mut messages = vec![
+            Message::user("read both"),
+            Message::assistant_text("One of them."),
+        ];
+        for message in &mut messages {
+            message.run_id = Some("r1".into());
+        }
+        let id = harness
+            .store
+            .reserve_session_id(&cwd)
+            .await
+            .map_err(|e| util::internal_error(e.to_string()))?;
+        harness
+            .store
+            .save_transcript(&id, &messages, "openai:alpha", &cwd.to_string_lossy())
+            .await
+            .map_err(|e| util::internal_error(e.to_string()))?;
+        harness
+            .store
+            .append_trace(&id, lines)
+            .await
+            .map_err(|e| util::internal_error(e.to_string()))?;
+        cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+            .block_task()
+            .await?;
+        cx.send_request(LoadSessionRequest::new(id, cwd))
+            .block_task()
+            .await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let shown: Vec<&str> = update_kinds(&client.updates)
+        .into_iter()
+        .filter(|kind| *kind != "commands")
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "user",
+            "call",
+            "call_update",
+            "call",
+            "call_update",
+            "agent",
+            "thought"
+        ],
+        "your message, the steps, the answer, the footer"
+    );
+    let ids = ["lulu-saved-r1-call-1", "lulu-saved-r1-call-2"];
+    assert_eq!(
+        call_statuses(&client.updates, ids[0]),
+        [json!("in_progress"), json!("completed")]
+    );
+    assert_eq!(
+        call_statuses(&client.updates, ids[1]),
+        [json!("in_progress"), json!("failed")]
+    );
+    let chunks = chunk_messages(&client.updates);
+    let named: Vec<Option<&str>> = chunks.iter().map(|(.., id)| id.as_deref()).collect();
+    assert_eq!(
+        named,
+        [
+            Some("lulu-saved-r1-you"),
+            Some("lulu-saved-r1-1"),
+            Some("lulu-saved-r1-2")
+        ],
+        "{chunks:?}"
+    );
+    assert_eq!(chunks[1].1, "One of them.");
+    assert!(chunks[2].1.starts_with("2 steps · "), "{chunks:?}");
+}
+
 #[tokio::test]
 async fn a_saved_session_is_listed_and_reopens_with_its_transcript() {
     let (listed, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
@@ -3056,14 +3170,15 @@ async fn a_saved_session_is_listed_and_reopens_with_its_transcript() {
         ["agent", "user", "agent"],
         "the notice, then the transcript: {kinds:?}"
     );
-    // The notice is a message (an editor folds a thought) and comes first, so
-    // it does not join the last answer.
+    // A turn saved without a record of its steps is the words alone, under
+    // the notice the TUI and the app give such turns: a message (an editor
+    // folds a thought), before the turns it is about.
     assert!(
         matches!(
             &client.updates[0],
             SessionUpdate::AgentMessageChunk(chunk)
                 if matches!(&chunk.content, ContentBlock::Text(text)
-                    if text.text == agent::present::SAVED_KEEPS)
+                    if text.text == agent::present::UNRECORDED)
         ),
         "{:?}",
         client.updates[0]
@@ -3672,7 +3787,7 @@ async fn an_unknown_session_reopens_empty_under_its_id() {
                 update,
                 SessionUpdate::AgentMessageChunk(chunk)
                     if matches!(&chunk.content, ContentBlock::Text(text)
-                        if text.text == agent::present::SAVED_KEEPS)
+                        if text.text == agent::present::UNRECORDED)
             )),
         "a session reopened empty has no turns to say anything about"
     );

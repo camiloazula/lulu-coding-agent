@@ -527,12 +527,7 @@ impl AcpState {
                     let blocks = wire.turn.take_final();
                     self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
                         .await?;
-                    // The title is the step as a person reads it (`Read
-                    // src/main.rs`); never the tool id.
-                    let call = ToolCall::new(call_id.clone(), label.text())
-                        .kind(translate::tool_kind(name))
-                        .status(ToolCallStatus::InProgress)
-                        .raw_input(args.clone());
+                    let call = call_start(call_id, name, label, args, ToolCallStatus::InProgress);
                     self.chunk_or_cancel_turn(cx, sid, SessionUpdate::ToolCall(call), &mut rx)
                         .await?;
                 }
@@ -612,10 +607,8 @@ impl AcpState {
                     if wire.turn.started(call_id).is_none()
                         && wire.turn.announced(call_id).is_none()
                     {
-                        let call = ToolCall::new(call_id.clone(), label.text())
-                            .kind(translate::tool_kind(tool_name))
-                            .status(ToolCallStatus::Pending)
-                            .raw_input(args.clone());
+                        let call =
+                            call_start(call_id, tool_name, label, args, ToolCallStatus::Pending);
                         wire.turn.announce(
                             call_id,
                             Unstarted::new(tool_name.clone(), label.clone(), args.clone()),
@@ -826,8 +819,7 @@ impl AcpState {
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
     ) -> Result<StopReason> {
-        let text = present::Problem::AgentGone.text(AGENT_GONE_CAUSE, false);
-        self.chunk(cx, sid, SessionUpdate::AgentMessageChunk(text_chunk(text)))?;
+        self.chunk(cx, sid, agent_gone_problem())?;
         Ok(StopReason::EndTurn)
     }
 
@@ -1092,6 +1084,31 @@ impl AcpState {
 /// the editor starts the agent, so it is where to restart it.
 const AGENT_GONE_CAUSE: &str = "Restart the agent from your editor.";
 
+/// The TUI's `✗ The agent stopped unexpectedly` (§9.10) with ACP's own cause,
+/// and no commands: nothing in this process can run a turn again.
+pub(super) fn agent_gone_problem() -> SessionUpdate {
+    SessionUpdate::AgentMessageChunk(text_chunk(
+        present::Problem::AgentGone.text(AGENT_GONE_CAUSE, false),
+    ))
+}
+
+/// The `tool_call` that announces the call `call_id` to `name`: its title
+/// the step as a person reads it (`Read src/main.rs`, never the tool id), its
+/// kind, its status and its arguments as raw input (none where a saved turn
+/// did not keep them).
+pub(super) fn call_start(
+    call_id: &str,
+    name: &str,
+    label: &agent::ToolLabel,
+    args: &serde_json::Value,
+    status: ToolCallStatus,
+) -> ToolCall {
+    ToolCall::new(call_id.to_string(), label.text())
+        .kind(translate::tool_kind(name))
+        .status(status)
+        .raw_input((!args.is_null()).then(|| args.clone()))
+}
+
 /// The notice words of a stream the run stopped while the model was
 /// thinking (past its limit, or repeating itself), the TUI's; `None` for any
 /// other event.
@@ -1106,8 +1123,9 @@ fn thinking_stop_notice(event: &AgentEvent) -> Option<String> {
 }
 
 /// What ACP keeps beside the transcript for one turn: what the editor has
-/// been told that the transcript does not know.
-struct Wire {
+/// been told that the transcript does not know. A replayed turn
+/// (`history`) is said through one too, with nothing streamed.
+pub(super) struct Wire {
     turn: Transcript,
     /// Reasoning blocks sent as they streamed, which are dropped when they
     /// settle.
@@ -1118,7 +1136,7 @@ struct Wire {
 }
 
 impl Wire {
-    fn new(began: Instant) -> Self {
+    pub(super) fn new(began: Instant) -> Self {
         let mut turn = Transcript::new();
         turn.begin_at(None, began);
         Self {
@@ -1130,7 +1148,7 @@ impl Wire {
 
     /// The updates that say `blocks` to the editor, in order: the answer and
     /// the thoughts, then the settled steps, then the footer or the problem.
-    fn updates(
+    pub(super) fn updates(
         &mut self,
         mut blocks: Vec<Block>,
         cwd: Option<&std::path::Path>,
