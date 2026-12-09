@@ -424,6 +424,18 @@ impl Transcript {
         if let Some(mark) = self.marks.last_mut() {
             mark.saved = true;
         }
+        self.reply_with_last_answer();
+    }
+
+    /// The reply `/copy` holds is the answer of the turn read back last, as
+    /// it would be had that turn just run: a conversation opened from a
+    /// saved session copies its last answer, and `/copy 2` the one before.
+    pub(super) fn reply_with_last_answer(&mut self) {
+        self.last_response = self
+            .turn_view(self.marks.len().saturating_sub(1))
+            .map(|turn| turn.answer())
+            .unwrap_or_default();
+        self.copy_continues = false;
     }
 
     /// The turn is over: steps still running (the turn ended before their

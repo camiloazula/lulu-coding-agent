@@ -817,3 +817,21 @@ fn the_footer_counts_the_turns_steps_and_lines_as_its_view_does() {
     end(&mut turn);
     assert_eq!(footer(&turn), crate::turn::Tally::default());
 }
+
+/// A conversation read back from a saved session copies as one that ran:
+/// `/copy` the last answer, `/copy 2` the one before. A last turn with no
+/// answer leaves nothing to copy, as it would live.
+#[test]
+fn copy_after_a_replay_takes_the_last_answer_read_back() {
+    let mut turn = idle();
+    turn.replay_saved("first?".to_string(), "One.".to_string());
+    turn.replay_saved("second?".to_string(), "Two.".to_string());
+    assert_eq!(turn.reply(), "Two.");
+    assert_eq!(turn.answer_back(1).as_deref(), Some("Two."));
+    assert_eq!(turn.answer_back(2).as_deref(), Some("One."));
+    assert_eq!(turn.answer_count(), 2);
+
+    turn.replay_saved("third?".to_string(), String::new());
+    assert_eq!(turn.reply(), "", "the last turn read back has no answer");
+    assert_eq!(turn.answer_back(2).as_deref(), Some("One."));
+}
