@@ -1454,7 +1454,6 @@ impl Transcript {
         {
             *footer = work.unwrap_or_default();
         }
-        self.reply_with_last_answer();
         true
     }
 

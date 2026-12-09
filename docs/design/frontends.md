@@ -46,10 +46,14 @@ a rule it wants changed is changed there (below).
   row between the pieces is passed over, and only a block that closes part of
   a turn (the message, the footer, a problem) stops it. With
   `draft_solid_bytes` only the end of that text is the draft; a rejection of
-  the whole reply takes the earlier part too. The reply `/copy` holds is only
-  what the run keeps. `/copy N` counts the turns that have an answer
-  (`TurnView::answer`): a turn that stopped short has none, as the reply is
-  emptied for it. A repeating reply is cut by the bytes the event names
+  the whole reply takes the earlier part too. The reply is only
+  what the run keeps. `/copy` and `/copy N` read the same answers
+  (`Transcript::answer_back`), one for each turn that has one
+  (`TurnView::answer`, the text after its last step): a turn of steps
+  alone, one whose only words were narration before a step and one that
+  stopped short have none and are passed over by both. The last answer is
+  copied as the reply kept it, whole across a continuation, a thought or a
+  notice. A repeating reply is cut by the bytes the event names
   when all of its text is still waiting, by non-whitespace bytes when a client
   took (and trimmed) part of it.
 - A note a capability adds under the accepted answer (`finish_note`,

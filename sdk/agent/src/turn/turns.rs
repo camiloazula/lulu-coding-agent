@@ -138,31 +138,42 @@ impl Transcript {
         )
     }
 
-    /// What `/copy N` copies: `back` 1 is the last answer ([`Self::reply`]),
-    /// 2 the answer before it, and so on over the turns that have one;
-    /// `None` when there are not that many, or for 0.
+    /// What `/copy N` copies: `back` 1 is the last answer, 2 the answer
+    /// before it, and so on over the turns that have one
+    /// ([`TurnView::answer`]); `None` when there are not that many, or for
+    /// 0. `/copy` and `/copy N` read the same answers, so a turn with none
+    /// (its steps alone, narration before its last step, a turn that
+    /// stopped short) is passed over by both, and `/copy` reaches every
+    /// answer [`Self::answer_count`] counts.
     #[must_use]
     pub fn answer_back(&self, back: usize) -> Option<String> {
-        match back {
-            0 => None,
-            1 => Some(self.reply().to_string()).filter(|reply| !reply.trim().is_empty()),
-            _ => self
-                .turns()
-                .iter()
-                .rev()
-                .map(TurnView::answer)
-                .filter(|answer| !answer.trim().is_empty())
-                .nth(back - 1),
-        }
+        let (turn, answer) = self.answers_back().nth(back.checked_sub(1)?)?;
+        // The reply the run kept is that answer as it streamed: whole where
+        // it carried on across a continuation, a thought or a notice, which
+        // the answer's blocks would join as paragraphs.
+        let reply = self.reply();
+        Some(
+            if self.reply_turn == Some(turn) && !reply.trim().is_empty() {
+                reply.to_string()
+            } else {
+                answer
+            },
+        )
     }
 
     /// How many answers `/copy N` can reach.
     #[must_use]
     pub fn answer_count(&self) -> usize {
-        self.turns()
-            .iter()
-            .filter(|turn| !turn.answer().trim().is_empty())
-            .count()
+        self.answers_back().count()
+    }
+
+    /// Each turn that has an answer, the last first, with its answer.
+    fn answers_back(&self) -> impl Iterator<Item = (usize, String)> + '_ {
+        let stream = self.stream(0);
+        (0..self.marks.len())
+            .rev()
+            .map(move |turn| (turn, self.view_of(turn, &stream, 0).answer()))
+            .filter(|(_, answer)| !answer.trim().is_empty())
     }
 }
 
@@ -180,13 +191,13 @@ impl TurnView<'_> {
     }
 
     /// The turn's answer, as a copy takes it: what the model wrote after its
-    /// work, each text block apart by a blank line, as `reply` keeps the
-    /// last one. Narration before a step is not the answer, and a thought
-    /// after the last step is no text. A turn that stopped short
-    /// ([`Block::Incomplete`]) has none: what it wrote last was the model
-    /// saying what it would do, and the reply is emptied for it too. A turn
-    /// that failed or was stopped keeps the words it had written, as the
-    /// reply does.
+    /// work, each text block apart by a blank line. Narration before a step
+    /// is not the answer, and a thought after the last step is no text. A
+    /// turn that stopped short ([`Block::Incomplete`]) has none: what it
+    /// wrote last was the model saying what it would do, its narration
+    /// (frontends spec). A turn that failed, was stopped or lost its agent
+    /// keeps what it had written after its last step: the start of an
+    /// answer, as the person read it stream.
     #[must_use]
     pub fn answer(&self) -> String {
         if matches!(self.problem, Some(Block::Incomplete { .. })) {

@@ -199,6 +199,11 @@ pub struct Transcript {
     pub live: Live,
     pub last_response: String,
     pub copy_continues: bool,
+    /// The turn (from 0) the reply started over in: when that turn has the
+    /// last answer, `/copy` takes the reply, whole across a continuation, a
+    /// thought or a notice, rather than the answer's blocks joined
+    /// ([`Self::answer_back`]).
+    pub(super) reply_turn: Option<usize>,
     next_id: u64,
     taken_cap: usize,
     at: Option<Instant>,
@@ -266,6 +271,7 @@ impl Transcript {
             live: Live::new(Instant::now()),
             last_response: String::new(),
             copy_continues: false,
+            reply_turn: None,
             next_id: 0,
             taken_cap: usize::MAX,
             at: None,
@@ -317,10 +323,14 @@ impl Transcript {
         u64::try_from(self.now().saturating_duration_since(since).as_millis()).unwrap_or(u64::MAX)
     }
 
-    /// The last answer, as `/copy` takes it: what the model has written since
-    /// the last tool call, carried across thoughts, notices and a rejected
-    /// draft that left the earlier part standing; empty once a whole-reply
-    /// rejection or an incomplete turn took it back.
+    /// The reply the run is writing: what the model has written since the
+    /// last tool call, carried across thoughts, notices and a rejected draft
+    /// that left the earlier part standing; empty once a whole-reply
+    /// rejection or an incomplete turn took it back. A rejected draft and a
+    /// repeat are measured against it. It is what `/copy` takes only while it
+    /// is the last answer's ([`Self::answer_back`]): the narration before a
+    /// call stays in it until new text starts over, and a turn read back
+    /// from a saved session never streamed one.
     #[must_use]
     pub fn reply(&self) -> &str {
         &self.last_response
@@ -330,11 +340,7 @@ impl Transcript {
     pub fn clear_reply(&mut self) {
         self.last_response.clear();
         self.copy_continues = false;
-    }
-
-    /// Set the reply (a frontend restoring one).
-    pub fn set_reply(&mut self, text: impl Into<String>) {
-        self.last_response = text.into();
+        self.reply_turn = None;
     }
 
     // ------------------------------------------------------------------
@@ -424,18 +430,6 @@ impl Transcript {
         if let Some(mark) = self.marks.last_mut() {
             mark.saved = true;
         }
-        self.reply_with_last_answer();
-    }
-
-    /// The reply `/copy` holds is the answer of the turn read back last, as
-    /// it would be had that turn just run: a conversation opened from a
-    /// saved session copies its last answer, and `/copy 2` the one before.
-    pub(super) fn reply_with_last_answer(&mut self) {
-        self.last_response = self
-            .turn_view(self.marks.len().saturating_sub(1))
-            .map(|turn| turn.answer())
-            .unwrap_or_default();
-        self.copy_continues = false;
     }
 
     /// The turn is over: steps still running (the turn ended before their
@@ -908,6 +902,7 @@ impl Transcript {
             // draft left the earlier part standing).
             if !self.copy_continues {
                 self.last_response.clear();
+                self.reply_turn = self.marks.len().checked_sub(1);
             }
         }
         if let Some(Block::Text { text }) = &mut self.active_block {

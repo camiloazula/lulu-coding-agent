@@ -2579,14 +2579,14 @@ palette:
   the conversation`; `Clear the conversation` stops the turn. When the agent
   has stopped, the view is cleared all the same and the tray says `The local
   view was cleared, but the agent is unavailable.`.
-- **`/copy`** puts `Transcript::reply()` on the clipboard, scrubbed of what a
+- **`/copy`** puts the last answer on the clipboard, scrubbed of what a
   terminal would obey (`sanitize_text`), and the tray says `Copied last
   response to clipboard (N chars).`, or `Nothing to copy yet.`. `/copy N`
   copies the answer N from the end (`Transcript::answer_back`: `/copy 2` is the
-  one before the last; a turn counts only when it has an answer, so one that
-  stopped short, whose last words were narration, is skipped as `/copy` skips
-  it), `Copied response 2 from the end to clipboard (N
-  chars).`; the decision and its words are the SDK's
+  one before the last; a turn counts only when it has an answer, so one of
+  steps alone, or one that stopped short, whose last words were narration, is
+  passed over by `/copy` and `/copy N` alike), `Copied response 2 from the end
+  to clipboard (N chars).`; the decision and its words are the SDK's
   (`commands::plan::copy`), so the TUI reads them the same. It is the
   keyboard's way to what the copy controls of §15 copy under the pointer.
 

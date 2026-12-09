@@ -337,7 +337,6 @@ mod plan {
         );
         transcript.replay_saved("one?".to_string(), "First.".to_string());
         transcript.replay_saved("two?".to_string(), "Second \x1b[2J.".to_string());
-        transcript.set_reply("Second \x1b[2J.");
         assert_eq!(
             copy("", &transcript),
             CopyAsk::Text {
