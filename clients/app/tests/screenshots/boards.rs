@@ -8,6 +8,7 @@ use crate::Settle as _;
 use std::path::{Path, PathBuf};
 
 use super::theme::Part;
+use super::trace::label_of;
 use lulu_app::theme::Role;
 use std::time::{Duration, Instant};
 
@@ -1225,23 +1226,6 @@ fn job_wait_turn() -> Vec<Beat> {
             "cargo clippy --workspace --all-targets\n    Checking lulu-app v0.1.0 (clients/app)\n",
         )]),
     ]
-}
-
-/// The `aria-label` of the element `id`.
-fn label_of(
-    cx: &mut HeadlessAppContext,
-    handle: WindowHandle<Root>,
-    id: impl Into<gpui_kit::ElementId>,
-) -> String {
-    let id = id.into();
-    cx.update_window(handle.into(), |_, window, _| {
-        window
-            .try_find(id)
-            .and_then(|found| found.label())
-            .unwrap_or_default()
-            .to_string()
-    })
-    .unwrap()
 }
 
 /// The job board (§9.6): a `Run` that sent its command to the background
