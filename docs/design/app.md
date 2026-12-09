@@ -2583,7 +2583,9 @@ palette:
   terminal would obey (`sanitize_text`), and the tray says `Copied last
   response to clipboard (N chars).`, or `Nothing to copy yet.`. `/copy N`
   copies the answer N from the end (`Transcript::answer_back`: `/copy 2` is the
-  one before the last), `Copied response 2 from the end to clipboard (N
+  one before the last; a turn counts only when it has an answer, so one that
+  stopped short, whose last words were narration, is skipped as `/copy` skips
+  it), `Copied response 2 from the end to clipboard (N
   chars).`; the decision and its words are the SDK's
   (`commands::plan::copy`), so the TUI reads them the same. It is the
   keyboard's way to what the copy controls of §15 copy under the pointer.

@@ -329,6 +329,39 @@ fn a_turns_answer_is_what_follows_its_last_step_and_copy_counts_back() {
     assert_eq!(turn.answer_back(3), None);
 }
 
+/// A turn that stopped short has no answer: what it wrote after its last step
+/// was the model saying what it would do, and `/copy` skips it as it skips it
+/// in the reply. `/copy N` counts only the turns that have one.
+#[test]
+fn an_incomplete_turn_has_no_answer_and_copy_counts_past_it() {
+    let mut turn = idle();
+    turn.replay_saved("first?".to_string(), "One.".to_string());
+    ask(&mut turn, "read the crates");
+    for event in edit("src/a.rs", "a\n", "b\n") {
+        turn.apply(&event);
+    }
+    turn.apply(&text_delta("Let me read the remaining crates:"));
+    turn.apply(&AgentEvent::TurnIncomplete {
+        ending: crate::TurnIncomplete {
+            reason: crate::IncompleteReason::Stalled,
+            promised: "Let me read the remaining crates:".to_string(),
+            recovery_spent: false,
+        },
+    });
+    end(&mut turn);
+    ask(&mut turn, "and a third");
+    turn.apply(&text_delta("Three."));
+    end(&mut turn);
+
+    let turns = turn.turns();
+    assert_eq!(turns[1].answer(), "", "the narration is no answer");
+    assert_eq!(turn.answer_count(), 2);
+    assert_eq!(turn.answer_back(1).as_deref(), Some("Three."));
+    assert_eq!(turn.answer_back(2).as_deref(), Some("One."));
+    assert_eq!(turn.answer_back(3), None);
+    assert_eq!(turn.answer_of(1), None);
+}
+
 /// A turn splits at its last step: the thoughts, steps and narration before
 /// it are the work, what follows is the answer, the problem and the footer.
 #[test]

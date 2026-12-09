@@ -155,9 +155,16 @@ impl TurnView<'_> {
     /// The turn's answer, as a copy takes it: what the model wrote after its
     /// work, each text block apart by a blank line, as `reply` keeps the
     /// last one. Narration before a step is not the answer, and a thought
-    /// after the last step is no text.
+    /// after the last step is no text. A turn that stopped short
+    /// ([`Block::Incomplete`]) has none: what it wrote last was the model
+    /// saying what it would do, and the reply is emptied for it too. A turn
+    /// that failed or was stopped keeps the words it had written, as the
+    /// reply does.
     #[must_use]
     pub fn answer(&self) -> String {
+        if matches!(self.problem, Some(Block::Incomplete { .. })) {
+            return String::new();
+        }
         self.after_work()
             .iter()
             .filter_map(|block| match block {
