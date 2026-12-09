@@ -21,8 +21,8 @@
 │    ○ mlx_lm                                                                                http://localhost:8080/v1  │
 │    ○ vLLM                                                                                  http://localhost:8000/v1  │
 │    ○ SGLang                                                                               http://localhost:30000/v1  │
-│    ○ OpenAI                                                                                                          │
-│    ○ OpenRouter                                                                        https://openrouter.ai/api/v1  │
+│    ○ Splash                                                                                http://localhost:8000/v1  │
+│    … 2 more                                                                                                          │
 │                                                                                                                      │
 │ Skip detection; an empty base URL takes http://localhost:11434/v1.                                                   │
 │                                                                                                                      │

@@ -695,6 +695,19 @@ no streaming output.
   *Where:* a run with the cache on, or a CUDA build. *Done when:* `cached_tokens` and
   a whole-prompt count are recorded from a repeated request.
 
+## Left by the Splash adapter
+
+Splash 1.8.0 was named from its source and docs alone ([engines/splash.md](design/engines/splash.md)); it runs on Apple silicon only, and nothing in its profile is measured. A live run on a Mac with Splash (`lulu engine check`, `--efforts`) settles each of these and replaces the `source` fixtures in `sdk/providers/tests/fixtures/engines/splash/` with `live` ones.
+
+- **The `Server` header.** Inferred as `Splash` from `version_string`; never seen on the wire. Detection does not need it. *Done when:* a live response's header is recorded.
+- **Real `/v1/models` values.** The fixture's model, alias and numbers are made up. *Done when:* a live list for a model and an alias is recorded, and `max_model_len` is read against the `--max-context` it was started with.
+- **Counts against `usage`.** Neither count endpoint was compared with a reply's `usage.prompt_tokens`. *Done when:* both are, with and without tools and thinking, on one template.
+- **Both cost facts.** `cached_tokens` and whether the prompt count includes the cached prefix; the profile's `cost` is unknown. *Done when:* they are recorded from a repeated request on both protocols.
+- **The thinking rows.** `off`, `cap`, `effort` and `toggle` are documented from the API doc, on both protocols, and run on none. *Done when:* each is checked on two chat templates and promoted to measured.
+- **Flint and Inkling 2.** Neither has an off switch (the doc says Flint decides each turn and Inkling 2 reasons briefly at `none`). *Done when:* `reasoning_effort: "none"` and `thinking: disabled` are run on each and the profile says what holds.
+- **The window's edge.** The source refuses a prompt of exactly the window (`>=`) and clamps a reply to what the prompt leaves (`server/frontend.py` 423-426, 1180-1190); neither is run. *Done when:* both are run.
+- **Auth.** A bearer key and `x-api-key` on `/v1/models` and the count endpoints. *Done when:* both are recorded.
+
 ## Left by the review pane (#460, PR #474)
 
 - **The commit message has no draft.** The dialog's message is a plain field; a

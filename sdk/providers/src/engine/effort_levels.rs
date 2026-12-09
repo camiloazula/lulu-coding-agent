@@ -4,7 +4,8 @@
 //! only the ones it can back. Where an engine's model list says which
 //! (Anthropic's `capabilities.effort`, `OpenRouter`'s `reasoning.supported_efforts`,
 //! LM Studio's `capabilities.reasoning.allowed_options`, llama.cpp's
-//! `/props` `chat_template_caps.reasoning_effort_levels`), that list is kept
+//! `/props` `chat_template_caps.reasoning_effort_levels`, Splash's
+//! `reasoning.efforts`), that list is kept
 //! here, read in the background and fail soft with the thinking control
 //! ([`super::listed_thinking`]) or the window, and is what the frontends offer
 //! for that model. A model that is not listed, or an engine that lists none, has
@@ -242,6 +243,31 @@ pub(crate) fn anthropic_effort_levels(item: &Value) -> Option<Vec<&'static str>>
                 .and_then(Value::as_bool)
                 == Some(true)
         })
+        .collect();
+    (!levels.is_empty()).then_some(levels)
+}
+
+/// The levels one entry of Splash's list publishes (`reasoning.efforts`: the
+/// levels the model's template tells apart, empty for a model that does not
+/// think) as the `OpenAI` protocol takes them, by [`published_levels`]; `None`
+/// when the entry has no such list.
+pub(crate) fn splash_chat_effort_levels(item: &Value) -> Option<Vec<&'static str>> {
+    let published = item.get("reasoning")?.get("efforts")?.as_array()?;
+    published_levels(&strings(published))
+}
+
+/// The same list as Messages takes it: the levels of Anthropic's own scale it
+/// contains, weakest first; empty for a model that does not think; `None` when
+/// the entry has no list, or the list holds none of that scale's levels.
+pub(crate) fn splash_messages_effort_levels(item: &Value) -> Option<Vec<&'static str>> {
+    let published = strings(item.get("reasoning")?.get("efforts")?.as_array()?);
+    if published.is_empty() {
+        return Some(Vec::new());
+    }
+    let levels: Vec<&'static str> = crate::anthropic::ANTHROPIC_EFFORTS
+        .iter()
+        .copied()
+        .filter(|level| published.contains(level))
         .collect();
     (!levels.is_empty()).then_some(levels)
 }
@@ -672,5 +698,40 @@ mod tests {
                 Some(level)
             );
         }
+    }
+
+    /// Splash lists the levels a model's template distinguishes under
+    /// `reasoning.efforts`; an empty list is a model that does not think.
+    #[test]
+    fn splash_publishes_its_levels_per_model() {
+        let item = |reasoning: Value| json!({"id": "m", "reasoning": reasoning});
+        let listed = item(
+            json!({"thinks": true, "efforts": ["low", "medium", "xhigh"], "default": "xhigh"}),
+        );
+        assert_eq!(
+            splash_chat_effort_levels(&listed),
+            Some(vec!["low", "medium", "xhigh"])
+        );
+        assert_eq!(
+            splash_messages_effort_levels(&listed),
+            Some(vec!["low", "medium", "xhigh"])
+        );
+        let none = item(json!({"thinks": null, "efforts": [], "default": null}));
+        assert_eq!(splash_chat_effort_levels(&none), Some(Vec::new()));
+        assert_eq!(splash_messages_effort_levels(&none), Some(Vec::new()));
+        let bare = json!({"id": "m"});
+        assert_eq!(splash_chat_effort_levels(&bare), None);
+        assert_eq!(splash_messages_effort_levels(&bare), None);
+        // Each protocol keeps the levels of its own scale: Chat has no `minimal`
+        // or `max`, Messages has no `none`, `minimal`.
+        let low_end = item(json!({"efforts": ["minimal", "high", "max"]}));
+        assert_eq!(splash_chat_effort_levels(&low_end), Some(vec!["high"]));
+        assert_eq!(
+            splash_messages_effort_levels(&low_end),
+            Some(vec!["high", "max"])
+        );
+        let only_minimal = item(json!({"efforts": ["minimal"]}));
+        assert_eq!(splash_messages_effort_levels(&only_minimal), None);
+        assert_eq!(splash_chat_effort_levels(&only_minimal), None);
     }
 }

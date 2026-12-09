@@ -19,6 +19,7 @@ pub fn preset_base_url(engine: Engine, provider: BackendProtocol) -> Option<&'st
         Engine::MlxLm => ("http://localhost:8080/v1", None),
         Engine::Vllm => ("http://localhost:8000/v1", Some("http://localhost:8000")),
         Engine::Sglang => ("http://localhost:30000/v1", Some("http://localhost:30000")),
+        Engine::Splash => ("http://localhost:8000/v1", Some("http://localhost:8000")),
         Engine::OpenRouter => (
             "https://openrouter.ai/api/v1",
             Some("https://openrouter.ai/api"),
@@ -55,6 +56,7 @@ pub fn window_knob(engine: Engine) -> Option<&'static str> {
         Engine::LlamaCpp => Some("--ctx-size when llama-server starts"),
         Engine::Vllm => Some("--max-model-len when vLLM starts"),
         Engine::Sglang => Some("--context-length when SGLang starts"),
+        Engine::Splash => Some("--max-context when Splash starts"),
         Engine::OpenRouter
         | Engine::Generic
         | Engine::Anthropic
@@ -124,6 +126,7 @@ mod tests {
             Engine::LlamaCpp,
             Engine::Vllm,
             Engine::Sglang,
+            Engine::Splash,
         ] {
             assert!(window_knob(engine).is_some(), "{engine:?}");
         }

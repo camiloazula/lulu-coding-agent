@@ -1,0 +1,3 @@
+provenance: source (numbers illustrative, shape from source)
+version: 1.8.0
+from: server/server.py@1.8.0 1027-1028 (POST /v1/chat/completions/count_tokens answers {"input_tokens": N})

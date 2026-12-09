@@ -22,6 +22,7 @@ pub enum Engine {
     MlxLm,
     Vllm,
     Sglang,
+    Splash,
     Anthropic,
     OpenAi,
     OpenRouter,
@@ -29,7 +30,7 @@ pub enum Engine {
 
 impl Engine {
     /// Every engine.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Generic,
         Self::Omlx,
         Self::Ollama,
@@ -38,6 +39,7 @@ impl Engine {
         Self::MlxLm,
         Self::Vllm,
         Self::Sglang,
+        Self::Splash,
         Self::Anthropic,
         Self::OpenAi,
         Self::OpenRouter,
@@ -55,6 +57,7 @@ impl Engine {
             Self::MlxLm => "mlx-lm",
             Self::Vllm => "vllm",
             Self::Sglang => "sglang",
+            Self::Splash => "splash",
             Self::Anthropic => "anthropic",
             Self::OpenAi => "openai",
             Self::OpenRouter => "openrouter",
@@ -73,6 +76,7 @@ impl Engine {
             Self::MlxLm => "mlx_lm",
             Self::Vllm => "vLLM",
             Self::Sglang => "SGLang",
+            Self::Splash => "Splash",
             Self::Anthropic => "Anthropic",
             Self::OpenAi => "OpenAI",
             Self::OpenRouter => "OpenRouter",
@@ -187,10 +191,10 @@ mod tests {
         assert!("vllm2".parse::<Engine>().is_err());
     }
 
-    /// The ten engines with an adapter and `Generic`: anything else is a
+    /// The eleven engines with an adapter and `Generic`: anything else is a
     /// generic server. Adding an engine back fails this list.
     #[test]
-    fn only_the_ten_engines_with_an_adapter_and_generic_are_named() {
+    fn only_the_eleven_engines_with_an_adapter_and_generic_are_named() {
         let names: Vec<&str> = Engine::ALL.iter().map(|engine| engine.as_str()).collect();
         assert_eq!(
             names,
@@ -203,12 +207,13 @@ mod tests {
                 "mlx-lm",
                 "vllm",
                 "sglang",
+                "splash",
                 "anthropic",
                 "openai",
                 "openrouter",
             ]
         );
-        assert_eq!(Engine::ALL.len(), 11);
+        assert_eq!(Engine::ALL.len(), 12);
         for removed in ["litellm", "tgi", "koboldcpp", "localai", "jan"] {
             assert!(removed.parse::<Engine>().is_err(), "{removed}");
             assert!(removed.parse::<EngineChoice>().is_err(), "{removed}");

@@ -52,6 +52,7 @@ pub(crate) fn from_models(models: &Value, headers: &HeaderMap) -> Option<Engine>
         ("omlx", Engine::Omlx),
         ("vllm", Engine::Vllm),
         ("sglang", Engine::Sglang),
+        ("splash", Engine::Splash),
         ("library", Engine::Ollama),
     ] {
         if owned_by(owner) {
@@ -170,6 +171,18 @@ mod tests {
             ("omlx/models.json", none.clone(), Some(Engine::Omlx)),
             ("vllm/models.json", none.clone(), Some(Engine::Vllm)),
             ("sglang/models.json", none.clone(), Some(Engine::Sglang)),
+            ("splash/models.json", none.clone(), Some(Engine::Splash)),
+            // Whatever `Server` header it sends, its list names it.
+            (
+                "splash/models.json",
+                headers(&[("server", "uvicorn")]),
+                Some(Engine::Splash),
+            ),
+            (
+                "splash/models.json",
+                headers(&[("server", "BaseHTTP/0.6")]),
+                Some(Engine::Splash),
+            ),
             ("ollama/models.json", none.clone(), Some(Engine::Ollama)),
             (
                 "llamacpp/models.json",

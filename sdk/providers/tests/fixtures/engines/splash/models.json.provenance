@@ -1,0 +1,3 @@
+provenance: source (numbers illustrative, shape from source: the model id, alias and context size are made up; every field and the limits values are the source's constants)
+version: 1.8.0
+from: server/server.py@1.8.0 571-619 (`_models`, `_limits`, `_get_models`) + server/images.py@1.8.0 37,49 + server/protocol.py@1.8.0 50 + server/documents.py@1.8.0 18-21 + server/serve_options.py@1.8.0 36

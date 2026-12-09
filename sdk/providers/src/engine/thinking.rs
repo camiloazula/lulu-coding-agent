@@ -124,6 +124,15 @@ const fn effort_on(
     ) {
         return model::Fact::Measured(false);
     }
+    // Splash serves a Messages request that carries `output_config.effort`
+    // but no `thinking` at effort `none` (`server/dialects/anthropic.py`
+    // 178-181 at 1.8.0), so a chosen level alone would turn thinking off.
+    if matches!(
+        (engine, protocol),
+        (Engine::Splash, BackendProtocol::Anthropic)
+    ) {
+        return model::Fact::Documented(false);
+    }
     effort
 }
 
@@ -191,6 +200,9 @@ fn write_for(
         // Documented, run on one model (#224).
         Engine::Sglang => effort_none(profile, protocol, reasoning, body),
         Engine::Vllm => vllm(profile, protocol, reasoning, body),
+        // Documented, never run (`docs/design/engines/splash.md`): the same
+        // fields vLLM takes.
+        Engine::Splash => vllm(profile, protocol, reasoning, body),
         // The two clouds whose model lists publish the control per model: the
         // profile carries what the list said for this model (#323), and
         // nothing for a model that is not listed.
@@ -529,6 +541,14 @@ fn omlx(
 /// An effort level, alone or beside a cap, is left to the backend's own
 /// field: which levels a model takes is its chat template's (this one lists
 /// `none`, `low`, `medium` and `xhigh`, and answers 400 to `high` and `max`).
+///
+/// Splash 1.8.0 takes the same fields, from its source and never run
+/// (`docs/design/engines/splash.md`, "Request quirks"): Chat Completions
+/// `reasoning_effort: "none"` and `thinking_token_budget`, Messages
+/// `thinking: {type: disabled}` and `{type: enabled, budget_tokens}` (from
+/// 1,024 up, and a budget at or over `max_tokens` sets no cap, so nothing is
+/// written then either). It answers an unsupported effort level as the
+/// nearest one it has rather than 400.
 fn vllm(
     profile: &EngineProfile,
     protocol: BackendProtocol,
@@ -1025,6 +1045,61 @@ mod tests {
         assert_eq!(body, chat());
     }
 
+    /// Splash (documented from its source, never run): the same fields as
+    /// vLLM on both APIs, `Off` and a cap, with Messages' budget from 1,024 up
+    /// and below `max_tokens`. An effort level is left to the backend.
+    #[test]
+    fn splash_writes_the_fields_vllm_takes() {
+        let (written, body) = write_one(Engine::Splash, BackendProtocol::OpenAi, &Reasoning::Off);
+        assert!(!written.is_empty());
+        assert_eq!(body["reasoning_effort"], json!("none"));
+        let (written, body) = write_one(
+            Engine::Splash,
+            BackendProtocol::OpenAi,
+            &Reasoning::capped(2_048),
+        );
+        assert!(!written.is_empty());
+        assert_eq!(body["thinking_token_budget"], json!(2_048));
+        assert!(body.get("reasoning_effort").is_none());
+
+        let (written, body) =
+            write_one(Engine::Splash, BackendProtocol::Anthropic, &Reasoning::Off);
+        assert!(!written.is_empty());
+        assert_eq!(body["thinking"], json!({"type": "disabled"}));
+
+        let messages = |tokens: usize, max_tokens: u64| {
+            let mut body = chat();
+            body["max_tokens"] = json!(max_tokens);
+            let written = write_for(
+                Engine::Splash,
+                &engine_profile(Engine::Splash),
+                BackendProtocol::Anthropic,
+                &Reasoning::capped(tokens),
+                &mut body,
+            );
+            (written, body)
+        };
+        let (written, body) = messages(2_048, 4_096);
+        assert!(!written.is_empty());
+        assert_eq!(
+            body["thinking"],
+            json!({"type": "enabled", "budget_tokens": 2_048})
+        );
+        for (tokens, max) in [(512, 4_096), (4_096, 4_096), (2_048, 1_024)] {
+            let (written, body) = messages(tokens, max);
+            assert!(written.is_empty(), "{tokens} {max}");
+            assert!(body.get("thinking").is_none(), "{tokens} {max}");
+        }
+
+        let (written, body) = write_one(
+            Engine::Splash,
+            BackendProtocol::OpenAi,
+            &Reasoning::Effort("low".into()),
+        );
+        assert!(written.is_empty());
+        assert_eq!(body, chat());
+    }
+
     /// An engine with no recorded thinking fact keeps today's request, and
     /// so does an adapter whose profile holds no fact for the instruction.
     #[test]
@@ -1283,6 +1358,24 @@ mod tests {
         assert_eq!(
             profile_for(BackendProtocol::OpenAi, endpoint, Engine::OpenAi, "takes"),
             profile_on(BackendProtocol::OpenAi, Engine::OpenAi)
+        );
+    }
+
+    /// Splash serves a Messages effort without `thinking` at `none`, so no
+    /// effort is offered over Messages; Chat Completions keeps it.
+    #[test]
+    fn splash_offers_no_effort_over_messages() {
+        assert_eq!(
+            profile_on(BackendProtocol::Anthropic, Engine::Splash)
+                .thinking
+                .effort,
+            model::Fact::Documented(false)
+        );
+        assert_eq!(
+            profile_on(BackendProtocol::OpenAi, Engine::Splash)
+                .thinking
+                .effort,
+            model::Fact::Documented(true)
         );
     }
 

@@ -4,7 +4,7 @@
 //! where it keeps its limits, how it words its errors. Each engine is detected
 //! from the server's own answers ([`detect`]), once per endpoint, in the
 //! background, and cached; a provider section that names an engine skips
-//! detection. Ten engines have an adapter; any other server is
+//! detection. Eleven engines have an adapter; any other server is
 //! [`Engine::Generic`] and is read by the generic adapter ([`generic`]).
 
 use std::collections::HashMap;
