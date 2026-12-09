@@ -552,7 +552,7 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 
     // A chip sends its message. The first one ends the welcome: the setup row
     // goes, the transcript takes the column and the composer is at its
-    // bottom, full width.
+    // bottom, as wide as the capped column the welcome block already was.
     let before = placed(&mut cx, rig.handle);
     press(&mut cx, rig.handle, "tab");
     press(&mut cx, rig.handle, "enter");
@@ -569,9 +569,10 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         after[0][1] > before[0][1] + 100.,
         "the composer went down to the bottom: {before:?} then {after:?}"
     );
-    assert!(
-        after[0][2] > before[0][2],
-        "and is the column's width, not the block's: {before:?} then {after:?}"
+    assert_eq!(
+        (after[0][0], after[0][2]),
+        (before[0][0], before[0][2]),
+        "and keeps the welcome block's place and width, the capped column's: {before:?} then {after:?}"
     );
     cx.update(|cx| {
         let ws = rig.sessions[0].read(cx);
