@@ -2,8 +2,8 @@
 //! reducer's turns (`agent::turn::Transcript::turns`). A turn is your message
 //! in a bubble at the column's right, its work, its answer as Markdown and its
 //! footer, each its own row, so that two thousand steps cost the few rows in
-//! view; the work of a finished turn that is not the last is one row until a
-//! click opens it in place. The list follows what streams in while the reader
+//! view; the work of a finished turn is one row until a click opens it in
+//! place (the last turn's too, unless it ended in a problem). The list follows what streams in while the reader
 //! is at the end, and a button brings back one who scrolled up. Under it, the
 //! live area (`live`).
 //!
@@ -207,7 +207,8 @@ impl TranscriptState {
         drop(turns);
         // A search hit opens the work of the turn that holds it, if that
         // folds: read against the turns as they are now, so a turn that does
-        // not fold (the last) is not remembered as opened.
+        // not fold (one still running, or the last that ended in a problem)
+        // is not remembered as opened.
         let reveal = self.reveal.take();
         if let Some(turn) = reveal {
             Rc::make_mut(&mut self.opened).reveal(&self.frame, turn);

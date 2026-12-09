@@ -2,7 +2,8 @@
 //! message, its work, its answer and its footer, each a row of its own (a
 //! step is one too), so that a session of two thousand steps is two thousand
 //! cheap rows and the list draws the few in view. The work of a finished turn
-//! that is not the last is one row until the person opens it.
+//! is one row until the person opens it; the last turn's only once it ended
+//! without a problem, so what went wrong stays in view.
 //!
 //! Nothing here draws. A [`Row`] names a place in the [`Frame`] and carries
 //! a stamp of what it shows, so the list can tell which rows to measure
@@ -20,8 +21,9 @@ use super::frame::Frame;
 /// shows the least that is still honest.
 #[derive(Debug, Default, Clone)]
 pub(super) struct Opened {
-    /// Finished turns that are not the last, whose work is shown in place:
-    /// opened by a click on the work row.
+    /// Finished turns whose work is shown in place: opened by a click on the
+    /// work row, and kept so until the session is cleared, the last turn's
+    /// too once another begins.
     pub turns: HashSet<usize>,
     /// Folds of three or more reads, as `(turn, block)`.
     pub folds: HashSet<(usize, usize)>,
@@ -35,9 +37,9 @@ pub(super) struct Opened {
 
 impl Opened {
     /// Open the work of turn `at` for a reveal, if it folds: a turn whose work
-    /// does not fold (the last, which is drawn open anyway, or one with too
-    /// little work) is not remembered as opened, or it would come back open
-    /// once the next turn began and it became one that folds.
+    /// does not fold now (one still running or that ended in a problem while
+    /// it is the last, or one with too little work) is not remembered as
+    /// opened, or it would come back open once it became one that folds.
     pub(super) fn reveal(&mut self, frame: &Frame, at: usize) {
         if foldable_work(frame, at).is_some() {
             self.turns.insert(at);
@@ -84,12 +86,16 @@ const BETWEEN: f32 = 12.;
 /// fewer are left as they are.
 const WORK_FOLDS_AT: usize = 3;
 
-/// The blocks of turn `at`'s work, if it folds: the turn is done and is not
-/// the last, and its work is [`WORK_FOLDS_AT`] rows or more. The last turn is
-/// always drawn open, running or not.
+/// The blocks of turn `at`'s work, if it folds: the turn is done and its work
+/// is [`WORK_FOLDS_AT`] rows or more. A turn that is still running (a question
+/// or an approval it waits on is part of that) is drawn open, and so is the
+/// last turn if it ended in a problem (a stop, an early end, a failure, the
+/// agent gone): what went wrong is read from its steps. Once another turn
+/// begins, a turn that ended in a problem folds like any other and keeps its
+/// problem block.
 pub(super) fn foldable_work(frame: &Frame, at: usize) -> Option<Range<usize>> {
     let turn = frame.turns.get(at)?;
-    if !turn.done || at + 1 >= frame.turns.len() {
+    if !turn.done || (turn.problem && at + 1 >= frame.turns.len()) {
         return None;
     }
     let rows = turn.blocks[turn.work.clone()]
@@ -330,6 +336,20 @@ mod tests {
         conversation.apply(&AgentEvent::TurnIdle);
     }
 
+    /// `steps` single steps the turn ran (alternating tools so none fold).
+    fn ran(conversation: &mut Conversation, steps: usize) {
+        for n in 0..steps {
+            let id = format!("s{n}");
+            let (name, verb) = if n % 2 == 0 {
+                ("read", "Read")
+            } else {
+                ("bash", "Run")
+            };
+            conversation.apply(&named(&id, name, verb, "a.rs"));
+            conversation.apply(&end(&id));
+        }
+    }
+
     /// A finished turn whose work is `reads` single steps (alternating verbs
     /// so none fold) before its answer, then another that is still running.
     fn worked(reads: usize) -> Frame {
@@ -386,38 +406,31 @@ mod tests {
             "the work's rows are drawn in place"
         );
         assert_eq!(rows[0].place, Place::Block(0, 0), "its message is first");
-        // The last turn is drawn open: nothing to remember.
+        // The last turn is still running: it is drawn open, nothing to
+        // remember.
         let mut opened = Opened::default();
         opened.reveal(&frame, 1);
         assert!(opened.turns.is_empty(), "so it does not come back open");
-        // Once another turn follows it folds as any other does.
+        // Once it is done its work folds, and a reveal opens it as for any.
         let mut conversation = Conversation::default();
         conversation.begin("only".to_string());
-        for n in 0..4 {
-            let id = format!("s{n}");
-            let (name, verb) = if n % 2 == 0 {
-                ("read", "Read")
-            } else {
-                ("bash", "Run")
-            };
-            conversation.apply(&named(&id, name, verb, "a.rs"));
-            conversation.apply(&end(&id));
-        }
+        ran(&mut conversation, 4);
         conversation.apply(&text("Answered."));
-        finish(&mut conversation);
         let mut frame = Frame::default();
         frame.sync(&conversation.turns());
         let mut opened = Opened::default();
         opened.reveal(&frame, 0);
-        assert!(
-            opened.turns.is_empty(),
-            "the last turn, with work to fold, is not remembered"
-        );
+        assert!(opened.turns.is_empty(), "running: not remembered");
+        finish(&mut conversation);
+        frame.sync(&conversation.turns());
+        opened.reveal(&frame, 0);
+        assert!(opened.turns.contains(&0), "done: opened");
         conversation.begin("next".to_string());
         frame.sync(&conversation.turns());
-        assert!(
-            folded_work(&frame, 0, &opened).is_some(),
-            "folded once it is not the last"
+        assert_eq!(
+            folded_work(&frame, 0, &opened),
+            None,
+            "it stays open when another turn begins"
         );
     }
 
@@ -465,13 +478,13 @@ mod tests {
     }
 
     #[test]
-    fn work_of_fewer_than_three_rows_and_the_last_turn_are_left_as_they_are() {
+    fn work_of_fewer_than_three_rows_and_a_running_turn_are_left_as_they_are() {
         let frame = worked(2);
         assert_eq!(foldable_work(&frame, 0), None, "two steps are two rows");
         let rows = plan(&frame, 0, &Opened::default());
         assert!(rows.iter().all(|row| !matches!(row.place, Place::Work(_))));
         let frame = worked(4);
-        assert_eq!(foldable_work(&frame, 1), None, "the last turn");
+        assert_eq!(foldable_work(&frame, 1), None, "the turn that runs");
         assert!(foldable_work(&frame, 0).is_some());
         let shut = folded_work(&frame, 0, &Opened::default()).unwrap();
         assert!(shut.contains(&2), "the work is shut");
@@ -770,5 +783,167 @@ mod tests {
         assert_eq!(c.splice, Some((2..2, 1)), "one row appended");
         assert!(c.remeasure.is_empty());
         assert_eq!(change(&answered, &answered).splice, None);
+    }
+
+    /// The places of the rows of `frame`, for what the list shows.
+    fn places(frame: &Frame, opened: &Opened) -> Vec<Place> {
+        plan(frame, 0, opened).iter().map(|row| row.place).collect()
+    }
+
+    /// The last turn folds its work once its answer is done, and not before:
+    /// while it runs (or waits on a question, which is the turn running) its
+    /// steps stay in view.
+    #[test]
+    fn the_last_turn_folds_once_it_is_done_and_not_while_it_runs() {
+        let mut conversation = Conversation::default();
+        conversation.begin("only".to_string());
+        ran(&mut conversation, 4);
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        assert!(!frame.turns[0].done);
+        assert_eq!(foldable_work(&frame, 0), None, "its steps stay visible");
+        conversation.apply(&text("Answered."));
+        frame.sync(&conversation.turns());
+        assert_eq!(foldable_work(&frame, 0), None, "answering is not done");
+        assert!(places(&frame, &Opened::default()).contains(&Place::Block(0, 1)));
+        // The footer is written, but the turn is over at its idle.
+        conversation.apply(&AgentEvent::Done {
+            input_tokens: 10,
+            output_tokens: 5,
+        });
+        frame.sync(&conversation.turns());
+        assert_eq!(foldable_work(&frame, 0), None, "not idle yet");
+        conversation.apply(&AgentEvent::TurnIdle);
+        frame.sync(&conversation.turns());
+        assert_eq!(foldable_work(&frame, 0), Some(1..5));
+        assert_eq!(
+            places(&frame, &Opened::default()),
+            [
+                Place::Block(0, 0),
+                Place::Work(0),
+                Place::Block(0, 5),
+                Place::Block(0, 6)
+            ],
+            "message, work row, answer, footer"
+        );
+    }
+
+    /// What the finishing does to the list: the steps leave in one splice
+    /// after the work row, so the list can keep the reader's place.
+    #[test]
+    fn a_turn_that_finishes_swaps_its_steps_for_the_work_row() {
+        let mut conversation = Conversation::default();
+        conversation.begin("only".to_string());
+        ran(&mut conversation, 4);
+        conversation.apply(&text("Answered."));
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        let running = plan(&frame, 0, &Opened::default());
+        finish(&mut conversation);
+        frame.sync(&conversation.turns());
+        let done = plan(&frame, 0, &Opened::default());
+        let c = change(&running, &done);
+        assert_eq!(running.len(), 6, "message, four steps, answer");
+        assert_eq!(done.len(), 4);
+        assert!(c.splice.is_some(), "the steps go as one splice: {c:?}");
+    }
+
+    /// A last turn that ended in a problem keeps its steps in view, for the
+    /// ones that stopped or failed (an early end or a lost agent are problems
+    /// the same way, `FrameTurn::problem`); an earlier
+    /// turn that ended so folds its work and keeps its problem block.
+    #[test]
+    fn a_last_turn_that_ended_in_a_problem_stays_open() {
+        let problems: [(&str, AgentEvent); 2] = [
+            (
+                "failed",
+                AgentEvent::Error {
+                    message: "connection refused".to_string(),
+                    source: agent::AgentErrorSource::Run,
+                },
+            ),
+            (
+                "stopped",
+                AgentEvent::Error {
+                    message: String::new(),
+                    source: agent::AgentErrorSource::Cancel,
+                },
+            ),
+        ];
+        for (name, event) in problems {
+            let mut conversation = Conversation::default();
+            conversation.begin("only".to_string());
+            ran(&mut conversation, 4);
+            conversation.apply(&event);
+            conversation.apply(&AgentEvent::TurnIdle);
+            let mut frame = Frame::default();
+            frame.sync(&conversation.turns());
+            assert!(frame.turns[0].done && frame.turns[0].problem, "{name}");
+            assert_eq!(foldable_work(&frame, 0), None, "{name}: open");
+            assert!(
+                places(&frame, &Opened::default()).contains(&Place::Block(0, 2)),
+                "{name}: its steps are in view"
+            );
+            conversation.begin("next".to_string());
+            frame.sync(&conversation.turns());
+            assert_eq!(
+                foldable_work(&frame, 0),
+                Some(1..5),
+                "{name}: once not last"
+            );
+        }
+    }
+
+    /// The person's click on the last turn's work row holds across every redraw
+    /// of the turn, and a `!cmd` printed after its footer is neither work nor
+    /// a reason to fold or open it again.
+    #[test]
+    fn the_last_turn_opened_by_the_person_stays_open() {
+        let mut conversation = Conversation::default();
+        conversation.begin("only".to_string());
+        ran(&mut conversation, 4);
+        conversation.apply(&text("Answered."));
+        finish(&mut conversation);
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        assert!(places(&frame, &Opened::default()).contains(&Place::Work(0)));
+        let mut opened = Opened::default();
+        opened.turns.insert(0);
+        let open = places(&frame, &opened);
+        assert!(open.contains(&Place::Block(0, 1)), "its steps are in place");
+        // Redrawn after a command's output lands in the turn.
+        conversation.push_blocks([Block::ToolCall {
+            call_id: "local-command-1".to_string(),
+            name: agent::turn::LOCAL_RUN.to_string(),
+            label: agent::shell::local_run_label("git status"),
+            args: serde_json::json!({ "value": "git status" }),
+            status: agent::turn::ToolStatus::Done,
+            result: Some(r#"{"code":"ok","summary":"clean"}"#.to_string()),
+            progress: agent::turn::Progress::default(),
+            elapsed_ms: Some(30),
+        }]);
+        frame.sync(&conversation.turns());
+        assert_eq!(frame.turns[0].work, 1..5, "the `!cmd` is not work");
+        let again = places(&frame, &opened);
+        assert_eq!(again[..open.len()], open[..], "still open");
+        assert_eq!(again.last(), Some(&Place::Block(0, 7)), "the `!cmd`");
+        // Shut by a second click, it folds, with the `!cmd` after the footer.
+        opened.turns.remove(&0);
+        let shut = places(&frame, &opened);
+        assert_eq!(
+            shut,
+            [
+                Place::Block(0, 0),
+                Place::Work(0),
+                Place::Block(0, 5),
+                Place::Block(0, 6),
+                Place::Block(0, 7)
+            ]
+        );
+        // The next turn begins: what the person opened stays as they left it.
+        opened.turns.insert(0);
+        conversation.begin("next".to_string());
+        frame.sync(&conversation.turns());
+        assert_eq!(folded_work(&frame, 0, &opened), None);
     }
 }
