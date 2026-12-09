@@ -23,9 +23,11 @@ use crate::tools::bash;
 
 /// A `wait`'s hold on the job's output: while it lives, the lines the job
 /// writes are reported to the call as they come (`ToolProgress`), from where
-/// the model's view of its output ends, so the lines shown are the ones the
-/// result gives too. Dropped with the call, whether it returned or was
-/// cancelled, it lets go, and the run keeps writing to its own record.
+/// the model's view of its output ends, so a line the model was given before
+/// is not shown again. What is shown is display only: the result clamps a
+/// large output to a head and a tail, and a line it cuts was shown here all
+/// the same. Dropped with the call, whether it returned or was cancelled, it
+/// lets go, and the run keeps writing to its own record.
 struct Attached<'a>(&'a Run);
 
 impl<'a> Attached<'a> {
@@ -103,7 +105,7 @@ fn still_running(
 pub(crate) fn status_again(ctx: &CapabilityContext, job: &JobInfo) -> ToolResponse<BashData> {
     let board = JobBoard::of(&ctx.session_state);
     let output = board.take_unseen_output();
-    still_running(
+    let mut response = still_running(
         job,
         &output,
         None,
@@ -112,7 +114,11 @@ pub(crate) fn status_again(ctx: &CapabilityContext, job: &JobInfo) -> ToolRespon
              `stop` it.",
             job.id
         ),
-    )
+    );
+    if let Some(data) = response.data.as_mut() {
+        data.again = true;
+    }
+    response
 }
 
 /// The result for a job that ended. One that ran to its end reads as the

@@ -43,6 +43,15 @@ pub(crate) struct BashData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub of_job: Option<u32>,
     #[field(
+        description = "`true` only when this `bash` call sent the command of the job that still \
+                       runs again: the result is that job's status and the command was not \
+                       started a second time. For the frontends, which show it with the run \
+                       that started the job and not as another job. Shown to the person, \
+                       never sent to the model (`display_only`)."
+    )]
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub again: bool,
+    #[field(
         description = "Present only when the command went through other checkouts of this \
                        repository (git worktrees) below the folder it searched or listed: a \
                        `find`, `grep -r`, `ls -R`, `tree` or `du` over a folder that holds \

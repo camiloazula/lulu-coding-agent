@@ -43,7 +43,8 @@ enforces it.
   threshold and the redundant-result guard see what the model sees. `write`
   and `edit` declare `before`, `after` and `truncated`, the copies of the
   file their diff is drawn from (`wait` and `stop` declare `of_job`, the
-  number of the job they are about, for the frontends'
+  number of the job they are about, and `bash` declares `again`, that its
+  result is the status of a job's command sent again, for the frontends'
   [link to the step that started it](#what-a-wait-and-a-stop-show)), so the model never reads a file twice
   because it changed it: an edit of a 10 KB file cost the model about 5,500
   tokens and costs about 80 (Nemotron 3.5 Lightning's tokenizer,
@@ -1006,14 +1007,22 @@ step names it, in three places that each take it from one source:
 - **The output while it waits.** `wait` attaches a line reporter to the job's
   run (`Run::attach`, the reporter `bash` uses) for the time it blocks, from the
   end of what the model has been shown (`JobBoard::unseen_cursor`, which does
-  not move it), so the step streams the job's lines as `bash` did and a line is
-  never shown twice across two waits: what the step reports is what the result
-  gives too. The reporter is let go when the call returns or is cancelled
+  not move it), so the step streams the job's lines as `bash` did and a line the
+  model was given before is not shown again across two waits. The stream is
+  display only: the result clamps a large output to a head and a tail, and a
+  line it cuts may have been shown as it came. The reporter is let go when the call returns or is cancelled
   (`Run::detach`); the run then keeps writing to its own record. `stop` has
   nothing to stream: the job ends in the call.
 - **The link.** `data.of_job` of a result, and `data.job` of the `bash` result
   that started the job, tie a `wait` or a `stop` to its `bash` step
-  (`agent::turn::job`). A step with no result yet takes the nearest earlier
+  (`agent::turn::job`). The same command sent again while its job runs gives
+  the job's status with `data.again` (display only, declared by `bash`), and
+  only such a result joins the step that started the job: a later `bash` step
+  that starts a job of the same number and command, as a resumed session does
+  (its numbers begin at 1 again), is a start of its own. The command the step
+  shows is the one the linked `bash` step sent, whole; a result's
+  `data.command` is kept cut in a saved record, so it speaks only when no
+  step is linked. A step with no result yet takes the nearest earlier
   `bash` step that carries a job: one runs at a time, so it is the one.
 
 ## What `bash` reports while it runs

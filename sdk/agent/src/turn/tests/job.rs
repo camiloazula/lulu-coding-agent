@@ -44,6 +44,17 @@ fn started(id: &str, command: &str, job: u32) -> (CallRef, Block) {
     )
 }
 
+/// A `bash` call that sent the command of the running job `job` again, and
+/// was given the job's status.
+fn repeated(id: &str, command: &str, job: u32) -> (CallRef, Block) {
+    step(
+        id,
+        "bash",
+        json!({ "command": command }),
+        Some(json!({ "code": "ok", "data": { "job": job, "again": true, "output": "" } })),
+    )
+}
+
 /// A `wait` that found job `job` still running.
 fn waiting(id: &str, command: &str, job: u32) -> (CallRef, Block) {
     step(
@@ -134,7 +145,7 @@ fn jobs_are_told_apart_by_their_number_and_a_command_sent_again_is_the_same_job(
     let steps = [
         started("b1", "npm start", 1),
         // The same command sent again while the job runs: its status.
-        started("b2", "npm start", 1),
+        repeated("b2", "npm start | tail -n 5", 1),
         ended("w1", "stop", "npm start", 1),
         started("b3", "just verify", 2),
         waiting("w2", "just verify", 2),
@@ -162,6 +173,60 @@ fn jobs_are_told_apart_by_their_number_and_a_command_sent_again_is_the_same_job(
             waited_by: vec![call("w3")]
         })
     );
+}
+
+/// A session resumed in a new process counts its jobs from 1 again: a run of
+/// the same command that starts job 1 is a start of its own, though the job
+/// before it, with the same number and command, was never seen to end.
+#[test]
+fn a_resumed_sessions_run_of_the_same_command_is_not_the_old_runs_repeat() {
+    let steps = [
+        started("b1", "just verify", 1),
+        waiting("w1", "just verify", 1),
+        // The process ended with the job running: no result ever said so.
+        started("b2", "just verify", 1),
+        waiting("w2", "just verify", 1),
+    ];
+    let links = links_of(&steps);
+    assert_eq!(
+        links.of(&call("b1")),
+        Some(&JobLink::Started {
+            job: 1,
+            waited_by: vec![call("w1")]
+        })
+    );
+    assert_eq!(
+        links.of(&call("b2")),
+        Some(&JobLink::Started {
+            job: 1,
+            waited_by: vec![call("w2")]
+        })
+    );
+    assert_eq!(about(&links, "w1").1, Some(call("b1")));
+    assert_eq!(about(&links, "w2").1, Some(call("b2")));
+}
+
+/// A saved result keeps only the head of a long command; the run's own
+/// arguments hold it whole, and the step shows that.
+#[test]
+fn the_runs_whole_command_is_shown_and_not_the_results_cut_one() {
+    let command = (1..=30)
+        .map(|n| format!("echo line {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let cut = (1..=20)
+        .map(|n| format!("echo line {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let steps = [
+        started("b1", &command, 1),
+        waiting("w1", &cut, 1),
+        // No run in the conversation: the result's is all there is.
+        ended("w2", "wait", &cut, 7),
+    ];
+    let links = links_of(&steps);
+    assert_eq!(about(&links, "w1").0, Some(command));
+    assert_eq!(about(&links, "w2").0, Some(cut));
 }
 
 #[test]

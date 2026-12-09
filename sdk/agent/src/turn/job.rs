@@ -87,7 +87,8 @@ struct Group {
     job: u32,
     /// The command line, as the first step that carried the job sent it.
     command: String,
-    /// The `bash` steps that started the job or sent its command again.
+    /// The `bash` steps that started the job, then the ones that sent its
+    /// command again (`data.again`).
     runs: Vec<CallRef>,
     waited_by: Vec<CallRef>,
     /// A `wait` or `stop` result said it ended.
@@ -110,7 +111,7 @@ pub fn links<'a>(steps: impl IntoIterator<Item = (CallRef, &'a Block)>) -> JobLi
         };
         match ToolIdentity::parse(name) {
             Some(ToolIdentity::Bash) => {
-                let Some(job) = result.as_deref().and_then(|raw| number(raw, "job")) else {
+                let Some((job, again)) = result.as_deref().and_then(started) else {
                     continue;
                 };
                 let command = args
@@ -119,13 +120,17 @@ pub fn links<'a>(steps: impl IntoIterator<Item = (CallRef, &'a Block)>) -> JobLi
                     .unwrap_or_default()
                     .trim()
                     .to_string();
-                // The same command sent again while its job runs gives that
-                // job's status, and is not a second start.
-                match groups.last_mut() {
-                    Some(last) if last.job == job && !last.ended && last.command == command => {
-                        last.runs.push(call);
-                    }
-                    _ => groups.push(Group {
+                // A result that says it is the status of the job's command
+                // sent again (`data.again`) is no second start: it belongs to
+                // the job that runs. Anything else with a job is a start,
+                // even of a command that ran before under the same number:
+                // a resumed session counts its jobs from 1 again.
+                let repeated = again
+                    .then(|| groups.iter().rposition(|group| group.job == job))
+                    .flatten();
+                match repeated {
+                    Some(at) => groups[at].runs.push(call),
+                    None => groups.push(Group {
                         job,
                         command,
                         runs: vec![call],
@@ -171,7 +176,9 @@ pub fn links<'a>(steps: impl IntoIterator<Item = (CallRef, &'a Block)>) -> JobLi
         by_call.insert(
             call,
             JobLink::About {
-                command: command.or_else(|| group.map(|group| group.command.clone())),
+                // The command the run sent, whole: a result keeps only the
+                // head of a long one, so it speaks only when no run is linked.
+                command: group.map(|group| group.command.clone()).or(command),
                 started_by: group.and_then(|group| group.runs.first().cloned()),
             },
         );
@@ -236,18 +243,21 @@ impl Settled {
     }
 }
 
-/// The number at `data.<key>` of a result, without reading the rest of a
-/// large one when it cannot have it.
-fn number(raw: &str, key: &str) -> Option<u32> {
-    if !raw.contains(&format!("\"{key}\"")) {
+/// The job a `bash` result carries (`data.job`) and whether the result is
+/// that job's status for its command sent again (`data.again`), without
+/// reading the rest of a large result when it cannot have a job.
+fn started(raw: &str) -> Option<(u32, bool)> {
+    if !raw.contains("\"job\"") {
         return None;
     }
-    serde_json::from_str::<Value>(raw)
-        .ok()?
-        .get("data")?
-        .get(key)?
+    let parsed = serde_json::from_str::<Value>(raw).ok()?;
+    let data = parsed.get("data")?;
+    let job = data
+        .get("job")?
         .as_u64()
-        .and_then(|n| u32::try_from(n).ok())
+        .and_then(|n| u32::try_from(n).ok())?;
+    let again = data.get("again").and_then(Value::as_bool).unwrap_or(false);
+    Some((job, again))
 }
 
 /// The label of a `wait` or a `stop` step once its result says which job it

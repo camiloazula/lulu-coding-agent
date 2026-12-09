@@ -500,6 +500,7 @@ impl LocalIo {
     #[tool(
         name = "bash",
         canonical,
+        display_only(again),
         description = "Run a command in the workspace, such as a build, test, or script (e.g. \
                        `cargo test`). Not for reading or searching: use `read`, `text_search` \
                        and `repo_map`, which return complete results. A command still running \
@@ -874,7 +875,14 @@ mod cap_metadata_tests {
             ["before", "after", "truncated"]
         );
         assert!(io.read_tool().def.display_only.is_empty());
-        assert!(io.bash_tool().def.display_only.is_empty());
+    }
+
+    /// That a `bash` result is the status of a job's command sent again, not
+    /// a new run, is for the frontends' tie of that step to the job's first
+    /// step: the model's copy goes without it.
+    #[test]
+    fn bash_declares_the_status_repeat_display_only() {
+        assert_eq!(LocalIo::new().bash_tool().def.display_only, ["again"]);
     }
 
     /// The number of the job a `wait` or a `stop` is about is for the

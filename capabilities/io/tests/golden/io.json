@@ -20,6 +20,10 @@
       "$defs": {
         "BashData": {
           "properties": {
+            "again": {
+              "description": "`true` only when this `bash` call sent the command of the job that still runs again: the result is that job's status and the command was not started a second time. For the frontends, which show it with the run that started the job and not as another job. Shown to the person, never sent to the model (`display_only`).",
+              "type": "boolean"
+            },
             "command": {
               "description": "Present only in the result of `wait` or `stop`: the command line of the job the result is about. When `exit` is also present, that command has ended and this is its result.",
               "type": "string"
@@ -391,6 +395,10 @@
       "$defs": {
         "BashData": {
           "properties": {
+            "again": {
+              "description": "`true` only when this `bash` call sent the command of the job that still runs again: the result is that job's status and the command was not started a second time. For the frontends, which show it with the run that started the job and not as another job. Shown to the person, never sent to the model (`display_only`).",
+              "type": "boolean"
+            },
             "command": {
               "description": "Present only in the result of `wait` or `stop`: the command line of the job the result is about. When `exit` is also present, that command has ended and this is its result.",
               "type": "string"
@@ -692,6 +700,10 @@
       "$defs": {
         "BashData": {
           "properties": {
+            "again": {
+              "description": "`true` only when this `bash` call sent the command of the job that still runs again: the result is that job's status and the command was not started a second time. For the frontends, which show it with the run that started the job and not as another job. Shown to the person, never sent to the model (`display_only`).",
+              "type": "boolean"
+            },
             "command": {
               "description": "Present only in the result of `wait` or `stop`: the command line of the job the result is about. When `exit` is also present, that command has ended and this is its result.",
               "type": "string"

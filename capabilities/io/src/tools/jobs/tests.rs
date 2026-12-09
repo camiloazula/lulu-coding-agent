@@ -549,6 +549,8 @@ async fn the_same_command_sent_again_is_the_job_not_a_second_run() {
         .bash("echo run-marker >> runs.log; sleep 30 | tail -n 5")
         .await;
     assert_eq!(data(&again).job, Some(1), "{again:?}");
+    assert!(data(&again).again, "it says it is a repeat: {again:?}");
+    assert!(!data(&first).again, "the start does not: {first:?}");
     assert!(
         data(&again)
             .notes
