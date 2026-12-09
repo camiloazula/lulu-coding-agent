@@ -447,7 +447,33 @@ pub fn caption_across(ground: Rect, m: &Metrics) -> Option<f32> {
     (across >= m.caption_least()).then_some(across)
 }
 
-/// Where a caption `high` tall sits for the dot whose row is at `y` of a
+/// Which edge of its box a caption holds to, when its words are shorter than
+/// the tallest it can be ([`caption_h`]): the box's top when the box was held
+/// at the area's top, its foot when held at the foot, else level with the dot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    Top,
+    Middle,
+    Foot,
+}
+
+/// Where a caption's box `high` tall has its top for the dot whose row is at
+/// `y` in an area of `area`: its middle level with the dot, held between the
+/// rows kept free at the area's top and foot (never over the controls there),
+/// and which edge that held it to.
+fn caption_top(y: f32, high: f32, area: View, m: &Metrics) -> (f32, Hold) {
+    let foot = (area.h - m.reserve - high).max(m.reserve);
+    let top = y + m.thick / 2. - high / 2.;
+    if top < m.reserve {
+        (m.reserve, Hold::Top)
+    } else if top > foot {
+        (foot, Hold::Foot)
+    } else {
+        (top, Hold::Middle)
+    }
+}
+
+/// Where a caption's box `high` tall sits for the dot whose row is at `y` of a
 /// rail whose ground is `ground`, in an area of `area`, and how wide it is: to
 /// the rail's left, its middle level with the dot, between the rows kept free
 /// at the area's top and foot (never over the controls there), `CAPTION_GAP`
@@ -456,8 +482,7 @@ pub fn caption_across(ground: Rect, m: &Metrics) -> Option<f32> {
 pub fn caption_at(y: f32, ground: Rect, high: f32, area: View, m: &Metrics) -> Option<(Pt, f32)> {
     let across = caption_across(ground, m)?;
     let left = ground.x - CAPTION_GAP - across;
-    let foot = (area.h - m.reserve - high).max(m.reserve);
-    let top = (y + m.thick / 2. - high / 2.).clamp(m.reserve, foot);
+    let (top, _) = caption_top(y, high, area, m);
     Some((
         Pt {
             x: left.round(),
@@ -465,6 +490,12 @@ pub fn caption_at(y: f32, ground: Rect, high: f32, area: View, m: &Metrics) -> O
         },
         across.round(),
     ))
+}
+
+/// How a card shorter than its box holds in it: see [`Hold`].
+#[must_use]
+pub fn caption_hold(y: f32, high: f32, area: View, m: &Metrics) -> Hold {
+    caption_top(y, high, area, m).1
 }
 
 /// A turn gone to by the rail, and where the view was once it got there.
@@ -1005,14 +1036,11 @@ fn caption(
         Some(words) => format!("{}{}{words}", summary.title, agent::present::FACT_SEPARATOR),
         None => summary.title.clone(),
     };
-    let words = div().slot(Slot::Ui, t);
     let words = if message {
-        words
-            .text_color(t.text)
-            .line_clamp(CAPTION_LINES)
-            .child(SharedString::from(summary.message.clone()))
+        message_words(&summary.message, t)
     } else {
-        words
+        div()
+            .slot(Slot::Ui, t)
             .text_color(t.muted)
             .truncate()
             .child(SharedString::from(format!("Turn {}", summary.n)))
@@ -1051,18 +1079,44 @@ fn caption(
         .gap(px(space::XS))
         .child(words)
         .child(foot);
-    // The card is as tall as its words, centred in the tallest it can be,
-    // so it stays level with the dot whether its message takes one line or
-    // two.
+    // The card is as tall as its words, in a box the tallest it can be: level
+    // with the dot whether its message takes one line or two, and at the
+    // edge the box was held to when it was held (so never below its dot).
+    let held = v_flex().w(px(across)).h(px(h));
+    let held = match caption_hold(
+        y,
+        h,
+        View {
+            w: area.w,
+            h: area.h,
+        },
+        m,
+    ) {
+        Hold::Top => held,
+        Hold::Middle => held.justify_center(),
+        Hold::Foot => held.justify_end(),
+    }
+    .child(card);
     Some(
         deferred(
             anchored()
                 .position_mode(AnchoredPositionMode::Local)
                 .position(point(px(at.x), px(at.y)))
-                .child(v_flex().w(px(across)).h(px(h)).justify_center().child(card)),
+                .child(held),
         )
         .into_any_element(),
     )
+}
+
+/// A turn's message in a caption: `text`, at most [`CAPTION_LINES`] lines,
+/// the last cut with `…` (`line_clamp` alone cuts with none).
+fn message_words(message: &str, t: &Tokens) -> gpui_kit::Div {
+    div()
+        .slot(Slot::Ui, t)
+        .text_color(t.text)
+        .line_clamp(CAPTION_LINES)
+        .text_ellipsis()
+        .child(SharedString::from(message.to_string()))
 }
 
 /// The facts of a turn's title after its `Turn N`: `1.2s · 19k → 140`; none
@@ -1381,6 +1435,49 @@ mod tests {
         let layout = Layout::of(5, 0, None, narrower, &m).unwrap();
         let y = layout.y_of(1).unwrap();
         assert_eq!(caption_at(y, layout.ground, h, narrower, &m), None);
+    }
+
+    /// A message that runs past its two lines is cut with `…`: GPUI draws the
+    /// mark only for an element that has a text overflow, and `line_clamp`
+    /// alone sets none.
+    #[test]
+    fn a_long_message_is_cut_with_an_ellipsis() {
+        let t = Tokens::dark();
+        let mut words = message_words("a long message", &t);
+        let style = words.text_style();
+        assert_eq!(style.line_clamp, Some(CAPTION_LINES));
+        let overflow = format!("{:?}", style.text_overflow);
+        assert!(
+            overflow.contains("Truncate") && overflow.contains('…'),
+            "cut with an ellipsis: {overflow}"
+        );
+    }
+
+    /// A card shorter than its box holds to the box's top when the box was
+    /// held at the area's top (a dot near it), to its foot when held at the
+    /// foot, and is level with the dot otherwise: never below its dot.
+    #[test]
+    fn a_short_card_holds_to_the_edge_its_box_was_held_at() {
+        let m = m();
+        let h = caption_h(true, TextSize::DEFAULT);
+        let layout = Layout::of(5, 0, None, AREA, &m).unwrap();
+        let hold = |y: f32, area: View| caption_hold(y, h, area, &m);
+        let mid = layout.y_of(2).unwrap();
+        assert_eq!(hold(mid, AREA), Hold::Middle);
+        // A dot whose level box would reach into the rows kept free at the top.
+        let near = m.reserve + 2.;
+        assert_eq!(hold(near, AREA), Hold::Top);
+        let (top, _) = caption_at(near, layout.ground, h, AREA, &m).unwrap();
+        assert_eq!(top.y, m.reserve, "the box is held at the top");
+        // A one-line card is a line shorter than its box: centred it would
+        // start half a line below the box's top, under its dot; held to the
+        // top it starts at the box's top, level with or above the dot.
+        let line = Slot::Ui.line_at(TextSize::DEFAULT);
+        assert!(top.y + line / 2. > near, "a centred card starts too low");
+        assert!(top.y <= near, "held to the top it does not");
+        let tall = View { w: 900., h: 400. };
+        assert_eq!(hold(500., tall), Hold::Foot);
+        assert_eq!(hold(200., tall), Hold::Middle);
     }
 
     /// A caption's footer says a turn failed or waits on you, in the SDK's

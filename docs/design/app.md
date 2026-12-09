@@ -886,7 +886,9 @@ by default.
   after its number (`1.2s · 19k → 140`, `running` for its time while it
   runs) or, for a turn that failed or waits on you, the SDK's word for it in
   its colour (`failed` in `err`, `waiting on you` in `warn`); it is held
-  inside the column and between those rows, and takes no pointer. Hover snaps. The current turn's dot never fades.
+  inside the column and between those rows (a card shorter than the
+  tallest it can be stays level with its dot, or holds to the edge it was
+  held at, so never below its dot), and takes no pointer. Hover snaps. The current turn's dot never fades.
   A drag that did not begin on the rail (the pane's
   edge) goes on over it as if it were not there, and the rail shows no hover
   for it; a release anywhere ends a drag of the rail, and the rail is at
