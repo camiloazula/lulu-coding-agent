@@ -24,6 +24,13 @@ use serde_json::{json, Value};
 /// Longest one run may take before it counts as hung.
 const DEADLINE: Duration = Duration::from_mins(1);
 
+/// `path` as the operating system names it, symlinks resolved: the folder a
+/// started `lulu` reads as its working directory and saves (a temp folder is
+/// under a symlink on macOS, `/var` for `/private/var`).
+fn real(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).expect("a folder that is there")
+}
+
 /// What `where.txt` says in the folder the session was saved in, and in the
 /// one `lulu` is started from.
 const SAVED_MARKER: &str = "the-saved-folder";
@@ -121,10 +128,10 @@ async fn a_resumed_session_runs_in_the_folder_it_was_saved_in_and_says_so() {
     );
     let notice = format!(
         "Session {id} runs in {}, the folder it was saved in.",
-        saved.path().display()
+        real(saved.path()).display()
     );
     assert_eq!(stderr.matches(&notice).count(), 1, "{stderr}");
-    let saved_path = saved.path().to_string_lossy();
+    let saved_path = real(saved.path()).to_string_lossy().into_owned();
     assert!(
         saved_folders(&log).iter().all(|cwd| *cwd == saved_path),
         "every save names the saved folder: {:?}",
@@ -147,7 +154,7 @@ async fn a_session_whose_folder_is_gone_is_refused_before_any_model_call() {
     let fake = FakeOpenAi::start_calling("read", &json!({"path": "where.txt"})).await;
     let home = home_for(&fake.base_url, "manual");
     let parent = tempfile::tempdir().expect("a parent");
-    let saved = parent.path().join("project");
+    let saved = real(parent.path()).join("project");
     std::fs::create_dir(&saved).expect("the saved folder");
     std::fs::write(saved.join("where.txt"), SAVED_MARKER).expect("where.txt");
     let started = folder_saying(STARTED_MARKER);
@@ -193,7 +200,7 @@ async fn a_session_that_recorded_no_folder_runs_where_lulu_started_and_says_so()
     assert!(last_read(&fake).contains(STARTED_MARKER));
     let notice = format!(
         "Session {id} has no saved folder; it runs here, in {}.",
-        started.path().display()
+        real(started.path()).display()
     );
     assert_eq!(stderr.matches(&notice).count(), 1, "{stderr}");
 }
