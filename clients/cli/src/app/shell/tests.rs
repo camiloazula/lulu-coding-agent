@@ -112,3 +112,18 @@ fn sending_prints_a_waiting_run_and_a_cleared_conversation_drops_its_runs() {
     assert!(!app.shell.is_asking());
     assert!(app.take_shell_parts().is_empty());
 }
+
+/// A load of another session leaves the conversation as `/clear` does: the
+/// runs asking or saved for it are dropped, not sent under the session
+/// loaded.
+#[test]
+fn a_forgotten_conversation_drops_its_runs() {
+    let mut app = app();
+    app.shell_run_finished(run("ls", ToolStatus::Done, "a.rs"));
+    app.save_shell_runs();
+    app.shell_run_finished(run("date", ToolStatus::Done, "today"));
+    assert!(app.shell.is_asking());
+    app.forget_conversation();
+    assert!(!app.shell.is_asking());
+    assert!(app.take_shell_parts().is_empty());
+}

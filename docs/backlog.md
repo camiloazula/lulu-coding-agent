@@ -38,6 +38,20 @@ on their own.
   search over the store's sessions reads the index, a schema bump rebuilds
   it, and a replay without it answers the same.
 
+### ACP
+
+- **ACP sends no context gauge.** `ContextUsage` is not relayed, though ACP
+  v1 has `usage_update` (tokens in the context and the window's size), stable
+  in the pinned schema crate (1.9.1) ([acp.md](design/acp.md) §9.9). *From:*
+  the ACP replay of recorded turns (2026-12-09). *Done when:* the router sends
+  the active thread a `usage_update` from each `ContextUsage`, with a protocol
+  test.
+- **Whether Zed honours `messageId`.** lulu names every chunk's message
+  ([acp.md](design/acp.md)); nobody has checked that Zed keeps an answer apart
+  from the notice or the footer beside it by the id, or copies the answer
+  alone. *From:* the same. *Done when:* checked by hand in Zed, and what it
+  does is written in `acp.md`.
+
 ### Workspace file reads
 
 - **A FIFO swapped in for a file blocks the read.** `workspace_fs`'s no-follow

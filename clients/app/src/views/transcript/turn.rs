@@ -36,7 +36,7 @@ pub(super) fn work_row(
 ) -> AnyElement {
     let t = p.t;
     let meta = work_meta(turn);
-    let (steps, lines, time) = work_facts(turn);
+    let present::WorkFacts { steps, lines, time } = work_facts(turn);
     // A separator stands between two facts, never before the first.
     let mut first = steps.is_none();
     let mut separator = move |row: gpui_kit::Div| {
@@ -87,24 +87,15 @@ pub(super) fn work_row(
         .into_any_element()
 }
 
-/// The facts of a turn's work, apart: `3 steps`, the lines its edits added
-/// and removed, and how long the turn took; a turn replayed from a saved
-/// session did not keep them and has none.
-fn work_facts(turn: &FrameTurn) -> (Option<String>, Option<(usize, usize)>, Option<String>) {
+/// The facts of a turn's work, apart (`agent::present::WorkFacts`): `3
+/// steps`, the lines its edits added and removed, and how long the turn
+/// took; a turn replayed from a saved session did not keep them and has
+/// none.
+fn work_facts(turn: &FrameTurn) -> present::WorkFacts {
     if turn.saved {
-        return (None, None, None);
+        return present::WorkFacts::default();
     }
-    (
-        (turn.steps > 0).then(|| {
-            format!(
-                "{} {}",
-                turn.steps,
-                if turn.steps == 1 { "step" } else { "steps" }
-            )
-        }),
-        (turn.added > 0 || turn.removed > 0).then_some((turn.added, turn.removed)),
-        turn.elapsed_ms.map(present::duration),
-    )
+    present::WorkFacts::new(turn.steps, turn.added, turn.removed, turn.elapsed_ms)
 }
 
 /// `3 steps · +4 −2 · 8.1s`: what the turn did, in the words of
@@ -112,12 +103,7 @@ fn work_facts(turn: &FrameTurn) -> (Option<String>, Option<(usize, usize)>, Opti
 /// says nothing rather than a count of nothing (the notice above the saved
 /// turns says why).
 pub(super) fn work_meta(turn: &FrameTurn) -> String {
-    let (steps, lines, time) = work_facts(turn);
-    let mut facts = Vec::new();
-    facts.extend(steps);
-    facts.extend(lines.map(|(added, removed)| format!("+{added} −{removed}")));
-    facts.extend(time);
-    facts.join(present::FACT_SEPARATOR)
+    work_facts(turn).text()
 }
 
 /// `text` as a bubble shows it: all of it, or when it runs past

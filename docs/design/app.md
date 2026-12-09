@@ -2579,12 +2579,14 @@ palette:
   the conversation`; `Clear the conversation` stops the turn. When the agent
   has stopped, the view is cleared all the same and the tray says `The local
   view was cleared, but the agent is unavailable.`.
-- **`/copy`** puts `Transcript::reply()` on the clipboard, scrubbed of what a
+- **`/copy`** puts the last answer on the clipboard, scrubbed of what a
   terminal would obey (`sanitize_text`), and the tray says `Copied last
   response to clipboard (N chars).`, or `Nothing to copy yet.`. `/copy N`
   copies the answer N from the end (`Transcript::answer_back`: `/copy 2` is the
-  one before the last), `Copied response 2 from the end to clipboard (N
-  chars).`; the decision and its words are the SDK's
+  one before the last; a turn counts only when it has an answer, so one of
+  steps alone, or one that stopped short, whose last words were narration, is
+  passed over by `/copy` and `/copy N` alike), `Copied response 2 from the end
+  to clipboard (N chars).`; the decision and its words are the SDK's
   (`commands::plan::copy`), so the TUI reads them the same. It is the
   keyboard's way to what the copy controls of §15 copy under the pointer.
 
@@ -2995,11 +2997,19 @@ Where several sessions and projects differ from the first design, and why:
   across all of them). Folders are resolved once, when a project or a hit is
   read (off the window's thread), never while drawing. `enter` or a click
   opens the match; a transcript match opens at the first turn whose message or
-  answer holds the words, its work open and scrolled to. A session opened from
+  answer holds the words, or that shows a `!cmd` run whose command or output
+  does (the turn before the message that carried it), its work open and
+  scrolled to. A session opened from
   disk is replayed from what is saved: each turn from the session's record of
   what it did, matched by its run, where the record holds it
   (`Transcript::replay_recorded`, `sessions.md`), else as your message and the
   answer (the journal is not drawn from, `sessions.md`, which says why). A
+  `!cmd` saved into a message is not in its bubble: the bubble holds the
+  words typed, and the run is the step row it was live, kept after the turn
+  before and above the message that carried it (a run saved into the first
+  message leads the conversation as a turn of its own, as it did live); the
+  reader is `agent::turn::saved`, and the app's `saved_turns` only adds the
+  pictures. A
   recorded turn is in the state a live turn ends in: its work, folded, reads
   `3 steps · +4 −2 · 8.1s` and opens into its step rows, the Trace view
   draws its nodes, and its times of day are real. Where the record did not keep a text,
@@ -3588,10 +3598,11 @@ How the transcript differs from the first design, and what it adds:
   work row and the answer; then the answer, the problem if it ended in one,
   and the footer (a `!cmd`
   printed into the turn after it ended stays after the footer: it is not
-  work). When the work is three rows or more (`plan::WORK_FOLDS_AT`; a fold of reads is one
-  row, a thought one, a narration one) it is drawn as one row,
+  work). When the work is three rows or more (the rule is every frontend's,
+  `agent::turn::folds_work` and `WORK_FOLDS_AT`; the app counts its rows, a
+  fold of reads one row, a thought one, a narration one) it is drawn as one row,
   `▸ 52 steps · +167 −5 · 5m 59s` (`turn::work_row`: the facts as
-  `agent::present` says them, `+A` in `ok` and `−D` in `err`, the rest in
+  `agent::present::WorkFacts` says them, `+A` in `ok` and `−D` in `err`, the rest in
   `muted`, `raised` under the pointer; nothing for a saved turn, which has no
   steps), between your message and the answer. A click opens the work in
   place: the row turns `▾` and the work's own rows, the ones the turn

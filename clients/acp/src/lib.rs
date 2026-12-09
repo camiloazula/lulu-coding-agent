@@ -13,6 +13,7 @@
 
 mod commands;
 mod history;
+mod message;
 mod presentation;
 mod server;
 mod session_settings;
@@ -134,6 +135,8 @@ struct AcpState {
     turn: Mutex<mpsc::Receiver<AgentEvent>>,
     next_session: AtomicU64,
     next_call: AtomicU64,
+    /// The ids of the messages sent live (`messageId`): each chunk's.
+    messages: message::Messages,
     /// Whether the editor advertised ACP `terminal/*` support during
     /// initialization. When present, `!cmd` is executed in the client's
     /// environment and embedded as a terminal tool call.
@@ -254,6 +257,7 @@ impl AcpState {
                 turn: Mutex::new(turn_rx),
                 next_session: AtomicU64::new(1),
                 next_call: AtomicU64::new(1),
+                messages: message::Messages::default(),
                 client_terminal: AtomicBool::new(false),
                 commands,
                 active_session,

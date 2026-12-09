@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use capabilities_core::ToolIdentity;
 
-use super::{Block, Failure, ToolStatus, Transcript};
+use super::{Block, ToolStatus, Transcript};
 use crate::present::{self, Problem};
 
 /// One turn, as the app lists it.
@@ -66,9 +66,9 @@ impl Transcript {
     /// (a command's output) belong to the turn before them.
     #[must_use]
     pub fn turns(&self) -> Vec<TurnView<'_>> {
-        let stream = self.stream();
+        let stream = self.stream(0);
         (0..self.marks.len())
-            .map(|turn| self.view_of(turn, &stream))
+            .map(|turn| self.view_of(turn, &stream, 0))
             .collect()
     }
 
@@ -84,24 +84,39 @@ impl Transcript {
     /// again of the one that runs.
     #[must_use]
     pub fn turn_view(&self, turn: usize) -> Option<TurnView<'_>> {
-        (turn < self.marks.len()).then(|| self.view_of(turn, &self.stream()))
+        let mark = self.marks.get(turn)?;
+        // The blocks before the turn's are not read.
+        let from = mark.start.saturating_sub(self.dropped);
+        Some(self.view_of(turn, &self.stream(from), from))
     }
 
-    /// Every block in the order it arrived, from the first one kept.
-    fn stream(&self) -> Vec<&Block> {
-        self.transcript_cells
+    /// Every block in the order it arrived, from the first one kept, past
+    /// the first `from` of them.
+    fn stream(&self, from: usize) -> Vec<&Block> {
+        let taken = self.transcript_cells.len();
+        let rest = self
+            .held_steps
             .iter()
-            .map(|cell| &cell.block)
-            .chain(&self.held_steps)
             .chain(&self.pending_blocks)
             .chain(&self.running_steps)
             .chain(self.active_block.as_ref())
+            .skip(from.saturating_sub(taken));
+        self.transcript_cells[from.min(taken)..]
+            .iter()
+            .map(|cell| &cell.block)
+            .chain(rest)
             .collect()
     }
 
-    /// Turn `turn` of `stream`.
-    fn view_of<'a>(&'a self, turn: usize, stream: &[&'a Block]) -> TurnView<'a> {
-        let at = |index: usize| index.saturating_sub(self.dropped).min(stream.len());
+    /// Turn `turn` of `stream`, which starts `from` blocks into the blocks
+    /// kept.
+    fn view_of<'a>(&'a self, turn: usize, stream: &[&'a Block], from: usize) -> TurnView<'a> {
+        let at = |index: usize| {
+            index
+                .saturating_sub(self.dropped)
+                .saturating_sub(from)
+                .min(stream.len())
+        };
         let mark = &self.marks[turn];
         let end = self
             .marks
@@ -123,41 +138,71 @@ impl Transcript {
         )
     }
 
-    /// What `/copy N` copies: `back` 1 is the last answer ([`Self::reply`]),
-    /// 2 the answer before it, and so on over the turns that have one;
-    /// `None` when there are not that many, or for 0.
+    /// What `/copy N` copies: `back` 1 is the last answer, 2 the answer
+    /// before it, and so on over the turns that have one
+    /// ([`TurnView::answer`]); `None` when there are not that many, or for
+    /// 0. `/copy` and `/copy N` read the same answers, so a turn with none
+    /// (its steps alone, narration before its last step, a turn that
+    /// stopped short) is passed over by both, and `/copy` reaches every
+    /// answer [`Self::answer_count`] counts.
     #[must_use]
     pub fn answer_back(&self, back: usize) -> Option<String> {
-        match back {
-            0 => None,
-            1 => Some(self.reply().to_string()).filter(|reply| !reply.trim().is_empty()),
-            _ => self
-                .turns()
-                .iter()
-                .rev()
-                .map(TurnView::answer)
-                .filter(|answer| !answer.trim().is_empty())
-                .nth(back - 1),
-        }
+        let (turn, answer) = self.answers_back().nth(back.checked_sub(1)?)?;
+        // The reply the run kept is that answer as it streamed: whole where
+        // it carried on across a continuation, a thought or a notice, which
+        // the answer's blocks would join as paragraphs.
+        let reply = self.reply();
+        Some(
+            if self.reply_turn == Some(turn) && !reply.trim().is_empty() {
+                reply.to_string()
+            } else {
+                answer
+            },
+        )
     }
 
     /// How many answers `/copy N` can reach.
     #[must_use]
     pub fn answer_count(&self) -> usize {
-        self.turns()
-            .iter()
-            .filter(|turn| !turn.answer().trim().is_empty())
-            .count()
+        self.answers_back().count()
+    }
+
+    /// Each turn that has an answer, the last first, with its answer.
+    fn answers_back(&self) -> impl Iterator<Item = (usize, String)> + '_ {
+        let stream = self.stream(0);
+        (0..self.marks.len())
+            .rev()
+            .map(move |turn| (turn, self.view_of(turn, &stream, 0).answer()))
+            .filter(|(_, answer)| !answer.trim().is_empty())
     }
 }
 
 impl TurnView<'_> {
+    /// What its work came to, in the words every frontend says it with
+    /// (`3 steps · +4 −2 · 8.1s`). A turn replayed from a saved session did
+    /// not keep its steps, lines or time and has none: it says nothing
+    /// rather than a count of nothing.
+    #[must_use]
+    pub fn work_facts(&self) -> present::WorkFacts {
+        if self.saved {
+            return present::WorkFacts::default();
+        }
+        present::WorkFacts::new(self.steps, self.added, self.removed, self.elapsed_ms)
+    }
+
     /// The turn's answer, as a copy takes it: what the model wrote after its
-    /// work, each text block apart by a blank line, as `reply` keeps the
-    /// last one. Narration before a step is not the answer, and a thought
-    /// after the last step is no text.
+    /// work, each text block apart by a blank line. Narration before a step
+    /// is not the answer, and a thought after the last step is no text. A
+    /// turn that stopped short ([`Block::Incomplete`]) has none: what it
+    /// wrote last was the model saying what it would do, its narration
+    /// (frontends spec). A turn that failed, was stopped or lost its agent
+    /// keeps what it had written after its last step: the start of an
+    /// answer, as the person read it stream.
     #[must_use]
     pub fn answer(&self) -> String {
+        if matches!(self.problem, Some(Block::Incomplete { .. })) {
+            return String::new();
+        }
         self.after_work()
             .iter()
             .filter_map(|block| match block {
@@ -189,6 +234,25 @@ impl TurnView<'_> {
     fn work_end(&self) -> usize {
         work_end(&self.blocks[..self.body.min(self.blocks.len())])
     }
+}
+
+/// A turn's work folds to one row only if it is this many rows or more
+/// (design spec §15, Folding): fewer are left as they are, since a row that
+/// stands for one or two rows hides nothing worth its click.
+pub const WORK_FOLDS_AT: usize = 3;
+
+/// Whether a turn's work folds to one row (design spec §15, Folding): the
+/// turn is `done`, and its work is [`WORK_FOLDS_AT`] rows or more as the
+/// frontend draws it (`rows`: each frontend counts its own, since how many
+/// rows a block takes is how it draws). A turn still running (a question or
+/// an approval it waits on is part of that) is drawn open, and so is the
+/// `last` turn while it ended in a `problem` (a stop, an early end, a
+/// failure, the agent gone): what went wrong is read from its steps. Once
+/// another turn begins, a turn that ended in a problem folds like any
+/// other, and keeps its problem block in view.
+#[must_use]
+pub const fn folds_work(done: bool, problem: bool, last: bool, rows: usize) -> bool {
+    done && !(problem && last) && rows >= WORK_FOLDS_AT
 }
 
 /// Where a turn's work starts in `blocks`: after your message, which opens
@@ -338,13 +402,7 @@ fn view<'a>(
 pub(super) fn problem_title(block: &Block) -> String {
     match block {
         Block::Incomplete { ending } => Problem::incomplete(ending).title().to_string(),
-        Block::Failed { failure, .. } => match failure {
-            Failure::Run => Problem::Failed,
-            Failure::OutOfMemory => Problem::OutOfMemory,
-            Failure::Session => Problem::NotRun,
-        }
-        .title()
-        .to_string(),
+        Block::Failed { failure, .. } => Problem::of_failure(*failure).title().to_string(),
         Block::Cancelled { .. } => present::STOPPED_BY_YOU.to_string(),
         _ => Problem::AgentGone.title().to_string(),
     }

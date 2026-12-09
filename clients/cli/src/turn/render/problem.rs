@@ -56,11 +56,7 @@ pub(super) fn render_incomplete(ending: &TurnIncomplete, width: usize) -> Vec<Li
 /// again; a failed run only, as the input's `redo`), then the problem's
 /// commands.
 pub(super) fn render_failed(failure: Failure, message: &str, width: usize) -> Vec<Line<'static>> {
-    let shape = match failure {
-        Failure::Run => Problem::Failed,
-        Failure::OutOfMemory => Problem::OutOfMemory,
-        Failure::Session => Problem::NotRun,
-    };
+    let shape = Problem::of_failure(failure);
     let keys = Keys {
         redo: failure.worth_retrying().then_some(Redo::TryAgain),
         commands: shape.hints(),

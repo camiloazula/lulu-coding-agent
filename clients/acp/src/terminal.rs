@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use agent::present::{self, Step};
-use agent::shell::Ended;
+use agent::shell::{Ended, SavedRun};
 use agent::turn::Block;
 
 use crate::turn::Running;
@@ -286,6 +286,28 @@ fn settled_fields(block: Block, folder: Option<&Path>) -> ToolCallUpdateFields {
     };
     step::settled(&name, &label, &result, None, elapsed_ms, folder)
         .raw_output(serde_json::from_str(&result).ok())
+}
+
+/// The two updates that show a `!cmd` run saved into a message when the
+/// session is replayed: the call, and the update that ends it with the words
+/// a live run's end has (`settled_fields`). A saved run kept no time, so the
+/// title has none.
+pub(super) fn replayed_run(
+    call_id: String,
+    run: &SavedRun,
+    cwd: Option<&Path>,
+) -> [SessionUpdate; 2] {
+    let call = ToolCall::new(call_id.clone(), call_title(&run.command))
+        .kind(ToolKind::Execute)
+        .status(ToolCallStatus::InProgress)
+        .raw_input(serde_json::json!({ "command": run.command }));
+    [
+        SessionUpdate::ToolCall(call),
+        SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
+            call_id,
+            settled_fields(run.block(), cwd),
+        )),
+    ]
 }
 
 /// Ask the editor to kill the terminal's command. The call ends either way,

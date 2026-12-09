@@ -70,6 +70,9 @@ pub(crate) struct ConversationState {
     pub(crate) last_pushed_was_blank: bool,
     pub(crate) last_pushed_kind: Option<crate::turn::BlockKind>,
     pub(crate) reflow: ReflowState,
+    /// What a loaded session's turns print in place of their cells
+    /// (`scrollback::resume`).
+    pub(crate) folds: crate::scrollback::resume::Folds,
 }
 
 /// Composer, history, command-palette, and file-picker state.
@@ -487,6 +490,7 @@ impl App {
                 last_pushed_was_blank: true,
                 last_pushed_kind: None,
                 reflow: ReflowState::default(),
+                folds: crate::scrollback::resume::Folds::default(),
             },
             composer: ComposerState {
                 input_buf: String::new(),

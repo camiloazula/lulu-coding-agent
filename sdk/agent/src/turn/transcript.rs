@@ -23,11 +23,12 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Instant, SystemTime};
 
+use capabilities_core::ToolIdentity;
 use model::ToolLabel;
 use serde_json::Value;
 
 use super::trace::{NodeId, NodeStatus, TraceLog};
-use super::{Block, Cell, Failure, Phase, Progress, Redo, Stop, ToolStatus, Unfinished};
+use super::{Block, Cell, Failure, Phase, Progress, Redo, Stop, Tally, ToolStatus, Unfinished};
 use crate::{present, AgentErrorSource, AgentEvent, Held};
 
 /// A tool call as its `ToolStart` named it (design spec §9.6).
@@ -124,6 +125,9 @@ pub struct Live {
     /// Calls announced by their permission request whose start has not come.
     announced: HashMap<String, Unstarted>,
     settled: HashSet<String>,
+    /// What the turn's work has come to so far, counted as its steps settle:
+    /// the footer says it ([`Block::Stats`]).
+    work: Tally,
     /// The model's own label and arguments of a started call a question or
     /// a rewrite renamed, until a rewrite says a hook changed them.
     models_own: HashMap<String, (ToolLabel, Value)>,
@@ -143,6 +147,7 @@ impl Live {
             started: HashMap::new(),
             announced: HashMap::new(),
             settled: HashSet::new(),
+            work: Tally::default(),
             models_own: HashMap::new(),
             thinking_began: None,
         }
@@ -194,6 +199,11 @@ pub struct Transcript {
     pub live: Live,
     pub last_response: String,
     pub copy_continues: bool,
+    /// The turn (from 0) the reply started over in: when that turn has the
+    /// last answer, `/copy` takes the reply, whole across a continuation, a
+    /// thought or a notice, rather than the answer's blocks joined
+    /// ([`Self::answer_back`]).
+    pub(super) reply_turn: Option<usize>,
     next_id: u64,
     taken_cap: usize,
     at: Option<Instant>,
@@ -261,6 +271,7 @@ impl Transcript {
             live: Live::new(Instant::now()),
             last_response: String::new(),
             copy_continues: false,
+            reply_turn: None,
             next_id: 0,
             taken_cap: usize::MAX,
             at: None,
@@ -312,10 +323,14 @@ impl Transcript {
         u64::try_from(self.now().saturating_duration_since(since).as_millis()).unwrap_or(u64::MAX)
     }
 
-    /// The last answer, as `/copy` takes it: what the model has written since
-    /// the last tool call, carried across thoughts, notices and a rejected
-    /// draft that left the earlier part standing; empty once a whole-reply
-    /// rejection or an incomplete turn took it back.
+    /// The reply the run is writing: what the model has written since the
+    /// last tool call, carried across thoughts, notices and a rejected draft
+    /// that left the earlier part standing; empty once a whole-reply
+    /// rejection or an incomplete turn took it back. A rejected draft and a
+    /// repeat are measured against it. It is what `/copy` takes only while it
+    /// is the last answer's ([`Self::answer_back`]): the narration before a
+    /// call stays in it until new text starts over, and a turn read back
+    /// from a saved session never streamed one.
     #[must_use]
     pub fn reply(&self) -> &str {
         &self.last_response
@@ -325,11 +340,7 @@ impl Transcript {
     pub fn clear_reply(&mut self) {
         self.last_response.clear();
         self.copy_continues = false;
-    }
-
-    /// Set the reply (a frontend restoring one).
-    pub fn set_reply(&mut self, text: impl Into<String>) {
-        self.last_response = text.into();
+        self.reply_turn = None;
     }
 
     // ------------------------------------------------------------------
@@ -375,6 +386,7 @@ impl Transcript {
         self.live.streaming = true;
         self.live.began = Some(now);
         self.live.out_tokens = 0;
+        self.live.work = Tally::default();
         self.live.phase = Phase::Reading;
         self.live.phase_at = now;
         self.live.started.clear();
@@ -671,6 +683,7 @@ impl Transcript {
                         in_tok: *input_tokens,
                         out_tok: *output_tokens,
                         elapsed_ms: elapsed,
+                        work: self.live.work,
                     });
                 }
             }
@@ -889,6 +902,7 @@ impl Transcript {
             // draft left the earlier part standing).
             if !self.copy_continues {
                 self.last_response.clear();
+                self.reply_turn = self.marks.len().checked_sub(1);
             }
         }
         if let Some(Block::Text { text }) = &mut self.active_block {
@@ -1049,6 +1063,15 @@ impl Transcript {
         // What the run says of the call wins over what its text looks like:
         // a guard's refusal reads as a failure to the model, and is none.
         let status = held.map_or_else(|| status_of(result), ToolStatus::Held);
+        // A call with a step to settle is one of the turn's steps; an end
+        // with no start and no step is none.
+        if let Some(name) = started
+            .as_ref()
+            .map(|tool| tool.name.clone())
+            .or_else(|| self.step_name(call_id))
+        {
+            self.tally_step(&name, status, result);
+        }
         let traced = match status {
             ToolStatus::Done => NodeStatus::Done,
             ToolStatus::Held(_) => NodeStatus::Held,
@@ -1104,6 +1127,38 @@ impl Transcript {
             // it among what it could not place.
             tracing::warn!(%call_id, "a tool call ended that never started");
             self.count_unplaced(super::trace::Unplaced::CallEnd);
+        }
+    }
+
+    /// The tool of the step `call_id` that has not settled yet: the active
+    /// block's, or one kept running.
+    fn step_name(&self, call_id: &str) -> Option<String> {
+        self.running_steps
+            .iter()
+            .chain(self.active_block.as_ref())
+            .find_map(|step| match step {
+                Block::ToolCall {
+                    call_id: id, name, ..
+                } if id == call_id => Some(name.clone()),
+                _ => None,
+            })
+    }
+
+    /// One more step of the turn's work settled, as `status` with `result`:
+    /// it counts, and so do the lines it changed when it is an edit or a new
+    /// file that went through, read as [`TurnView`](super::TurnView) reads
+    /// them.
+    fn tally_step(&mut self, name: &str, status: ToolStatus, result: &str) {
+        self.live.work.steps += 1;
+        if status != ToolStatus::Done {
+            return;
+        }
+        let lines = ToolIdentity::parse(name)
+            .and_then(|tool| present::file_change(tool, result))
+            .map(|change| change.line_changes());
+        if let Some((added, removed)) = lines {
+            self.live.work.added += added;
+            self.live.work.removed += removed;
         }
     }
 
@@ -1200,6 +1255,12 @@ impl Transcript {
             call
         });
         let unstarted = unstarted.or(announced);
+        if let Some(name) = self
+            .step_name(call_id)
+            .or_else(|| unstarted.as_ref().map(|call| call.name.clone()))
+        {
+            self.tally_step(&name, ToolStatus::Error, "");
+        }
         self.trace_call_ended(
             call_id,
             NodeStatus::from(why),

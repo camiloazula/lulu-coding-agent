@@ -1753,8 +1753,15 @@ fn copy_hands_the_clipboard_a_scrubbed_last_response() {
     );
     // A pasted shell line must not carry the escape sequence the TUI never
     // showed, nor a bidi override that reverses what the user reads.
-    app.conversation.transcript.last_response =
-        "echo hi\x1b]0;pwned\x07\n\u{202e}rm -rf /".to_string();
+    let transcript = &mut app.conversation.transcript;
+    transcript.begin(Some(agent::turn::UserMessage {
+        text: "the command?".to_string(),
+        verb_len: None,
+    }));
+    transcript.apply(&agent::AgentEvent::TextDelta {
+        data: "echo hi\x1b]0;pwned\x07\n\u{202e}rm -rf /".to_string(),
+    });
+    transcript.apply(&agent::AgentEvent::TurnIdle);
     match agent::commands::plan::copy("", &app.conversation.transcript) {
         agent::commands::plan::CopyAsk::Text { text, .. } => {
             assert_eq!(text, "echo hi]0;pwned\nrm -rf /");

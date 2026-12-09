@@ -231,6 +231,10 @@ const REPEAT_CUT_THEN_TEXT_REJECTED_PROMPT: &str =
 /// The same, and the new response starts with a thought.
 const REPEAT_CUT_THEN_THOUGHT_PROMPT: &str = "the model repeats itself and thinks";
 
+/// A prompt whose turn thinks in pieces, says what it will do, reads, thinks
+/// again and answers: each message its chunks carry an id of.
+const MESSAGES_PROMPT: &str = "think, read, think and answer";
+
 /// A prompt at which the scripted agent stops: its channels close.
 const DYING_PROMPT: &str = "stop the agent";
 /// A prompt whose agent dies with a call running.
@@ -464,6 +468,7 @@ fn scripted_agent(
                         .find(|(prompt, _)| *prompt == text)
                         .map(|(_, which)| *which);
                     let risky = text == RISKY_PROMPT;
+                    let messages = text == MESSAGES_PROMPT;
                     let command = if text == COMPOUND_PROMPT {
                         "echo hi && echo there"
                     } else if risky {
@@ -544,6 +549,42 @@ fn scripted_agent(
                             })
                             .await;
                         return;
+                    }
+                    if messages {
+                        let args = json!({ "path": "a.rs" });
+                        let thought = |data: &str| AgentEvent::ThinkingDelta {
+                            data: data.to_string(),
+                        };
+                        let said = |data: &str| AgentEvent::TextDelta {
+                            data: data.to_string(),
+                        };
+                        for event in [
+                            thought("Where "),
+                            thought("is it?"),
+                            said("Let me read it."),
+                            AgentEvent::ToolStart {
+                                label: agent::capabilities_core::tool_label("read", &args),
+                                name: "read".to_string(),
+                                args,
+                                call_id: "call_m".to_string(),
+                            },
+                            AgentEvent::ToolEnd {
+                                call_id: "call_m".to_string(),
+                                result: json!({ "code": "ok", "summary": "FILE a.rs" }).to_string(),
+                                held: None,
+                            },
+                            thought("There "),
+                            thought("it is."),
+                            said("It returns 42."),
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
                     }
                     if repeat_cut_then_thought {
                         for event in [
@@ -1641,6 +1682,31 @@ fn call_statuses(updates: &[SessionUpdate], call_id: &str) -> Vec<serde_json::Va
         .collect()
 }
 
+/// Each chunk's kind, text and message id, in order; `None` for an update
+/// that is no chunk.
+fn chunk_messages(updates: &[SessionUpdate]) -> Vec<(&'static str, String, Option<String>)> {
+    updates
+        .iter()
+        .filter_map(|update| {
+            let (kind, chunk) = match update {
+                SessionUpdate::UserMessageChunk(chunk) => ("user", chunk),
+                SessionUpdate::AgentMessageChunk(chunk) => ("agent", chunk),
+                SessionUpdate::AgentThoughtChunk(chunk) => ("thought", chunk),
+                _ => return None,
+            };
+            let text = match &chunk.content {
+                ContentBlock::Text(text) => text.text.clone(),
+                _ => String::new(),
+            };
+            Some((
+                kind,
+                text,
+                chunk.message_id.as_ref().map(|id| id.0.to_string()),
+            ))
+        })
+        .collect()
+}
+
 fn update_kinds(updates: &[SessionUpdate]) -> Vec<&'static str> {
     updates
         .iter()
@@ -2427,10 +2493,11 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
             "{decision}: the rejected draft reaches the editor as a thought"
         );
         // The turn footer is the turn's last thought (§9.8), after the
-        // answer: `<time> · 1 in · 1 out`.
+        // answer, and says the turn's one step first, as the TUI's does:
+        // `1 step · <time> · 1 in · 1 out`.
         assert_eq!(thoughts.len(), 2, "{decision}: {thoughts:?}");
         assert!(
-            thoughts[1].ends_with(" · 1 in · 1 out"),
+            thoughts[1].starts_with("1 step · ") && thoughts[1].ends_with(" · 1 in · 1 out"),
             "{decision}: {thoughts:?}"
         );
         let footer = kinds.iter().rposition(|kind| *kind == "thought");
@@ -2755,6 +2822,52 @@ async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
     }
 }
 
+/// Every chunk of a live turn names its message (`messageId`): the pieces
+/// of one thought share it, and the answer, each thought and the footer are
+/// messages of their own.
+#[tokio::test]
+async fn a_live_turns_chunks_name_their_messages() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, MESSAGES_PROMPT).await
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let chunks = chunk_messages(&client.updates);
+    let texts: Vec<(&str, &str)> = chunks
+        .iter()
+        .map(|(kind, text, _)| (*kind, text.as_str()))
+        .collect();
+    assert_eq!(
+        texts[..6],
+        [
+            ("thought", "Where "),
+            ("thought", "is it?"),
+            ("agent", "Let me read it."),
+            ("thought", "There "),
+            ("thought", "it is."),
+            ("agent", "It returns 42."),
+        ],
+        "{texts:?}"
+    );
+    assert_eq!(chunks.len(), 7, "and the footer: {texts:?}");
+    let ids: Vec<&str> = chunks
+        .iter()
+        .map(|(kind, text, id)| {
+            id.as_deref()
+                .unwrap_or_else(|| panic!("{kind} {text:?} has no message id"))
+        })
+        .collect();
+    assert_eq!(ids[0], ids[1], "one thought, streamed in pieces");
+    assert_eq!(ids[3], ids[4], "one thought, streamed in pieces");
+    let messages: std::collections::HashSet<&str> = ids.iter().copied().collect();
+    assert_eq!(
+        messages.len(),
+        5,
+        "two thoughts, two texts and the footer: {ids:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_mentioned_file_reaches_the_agent_as_an_at_reference() {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
@@ -2889,6 +3002,120 @@ async fn a_reopened_session_shows_a_held_call_as_held() {
     );
 }
 
+/// A session whose record keeps what its turn did reopens with the turn's
+/// steps: each recorded call is announced and ended in its place, between
+/// your message and the answer, under an id of the replay's own, and every
+/// chunk names its message.
+#[tokio::test]
+async fn a_reopened_session_replays_its_recorded_steps_as_calls() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        use agent::turn::trace::RecordWriter;
+        let cwd = harness.dir.0.clone();
+        let mut turn = agent::turn::Transcript::new();
+        turn.begin(Some(agent::turn::UserMessage {
+            text: "read both".to_string(),
+            verb_len: None,
+        }));
+        for (path, result) in [
+            ("a.rs", json!({ "code": "ok", "summary": "FILE a.rs" })),
+            ("b.rs", json!({ "code": "error", "error": "no such file" })),
+        ] {
+            let args = json!({ "path": path });
+            // The model gave both calls one id; the replay must not.
+            turn.apply(&AgentEvent::ToolStart {
+                label: agent::capabilities_core::tool_label("read", &args),
+                name: "read".to_string(),
+                args,
+                call_id: "call_0".to_string(),
+            });
+            turn.apply(&AgentEvent::ToolEnd {
+                call_id: "call_0".to_string(),
+                result: result.to_string(),
+                held: None,
+            });
+        }
+        turn.apply(&AgentEvent::TextDelta {
+            data: "One of them.".to_string(),
+        });
+        turn.apply(&AgentEvent::Done {
+            input_tokens: 1,
+            output_tokens: 1,
+        });
+        turn.apply(&AgentEvent::TurnIdle);
+        let lines = RecordWriter::new(None).turn_lines(&turn, 0, "r1");
+        let mut messages = vec![
+            Message::user("read both"),
+            Message::assistant_text("One of them."),
+        ];
+        for message in &mut messages {
+            message.run_id = Some("r1".into());
+        }
+        let id = harness
+            .store
+            .reserve_session_id(&cwd)
+            .await
+            .map_err(|e| util::internal_error(e.to_string()))?;
+        harness
+            .store
+            .save_transcript(&id, &messages, "openai:alpha", &cwd.to_string_lossy())
+            .await
+            .map_err(|e| util::internal_error(e.to_string()))?;
+        harness
+            .store
+            .append_trace(&id, lines)
+            .await
+            .map_err(|e| util::internal_error(e.to_string()))?;
+        cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+            .block_task()
+            .await?;
+        cx.send_request(LoadSessionRequest::new(id, cwd))
+            .block_task()
+            .await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let shown: Vec<&str> = update_kinds(&client.updates)
+        .into_iter()
+        .filter(|kind| *kind != "commands")
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "user",
+            "call",
+            "call_update",
+            "call",
+            "call_update",
+            "agent",
+            "thought"
+        ],
+        "your message, the steps, the answer, the footer"
+    );
+    let ids = ["lulu-saved-r1-call-1", "lulu-saved-r1-call-2"];
+    assert_eq!(
+        call_statuses(&client.updates, ids[0]),
+        [json!("in_progress"), json!("completed")]
+    );
+    assert_eq!(
+        call_statuses(&client.updates, ids[1]),
+        [json!("in_progress"), json!("failed")]
+    );
+    let chunks = chunk_messages(&client.updates);
+    let named: Vec<Option<&str>> = chunks.iter().map(|(.., id)| id.as_deref()).collect();
+    assert_eq!(
+        named,
+        [
+            Some("lulu-saved-r1-you"),
+            Some("lulu-saved-r1-1"),
+            Some("lulu-saved-r1-2")
+        ],
+        "{chunks:?}"
+    );
+    assert_eq!(chunks[1].1, "One of them.");
+    assert!(chunks[2].1.starts_with("2 steps · "), "{chunks:?}");
+}
+
 #[tokio::test]
 async fn a_saved_session_is_listed_and_reopens_with_its_transcript() {
     let (listed, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
@@ -2943,14 +3170,15 @@ async fn a_saved_session_is_listed_and_reopens_with_its_transcript() {
         ["agent", "user", "agent"],
         "the notice, then the transcript: {kinds:?}"
     );
-    // The notice is a message (an editor folds a thought) and comes first, so
-    // it does not join the last answer.
+    // A turn saved without a record of its steps is the words alone, under
+    // the notice the TUI and the app give such turns: a message (an editor
+    // folds a thought), before the turns it is about.
     assert!(
         matches!(
             &client.updates[0],
             SessionUpdate::AgentMessageChunk(chunk)
                 if matches!(&chunk.content, ContentBlock::Text(text)
-                    if text.text == agent::present::SAVED_KEEPS)
+                    if text.text == agent::present::UNRECORDED)
         ),
         "{:?}",
         client.updates[0]
@@ -3559,7 +3787,7 @@ async fn an_unknown_session_reopens_empty_under_its_id() {
                 update,
                 SessionUpdate::AgentMessageChunk(chunk)
                     if matches!(&chunk.content, ContentBlock::Text(text)
-                        if text.text == agent::present::SAVED_KEEPS)
+                        if text.text == agent::present::UNRECORDED)
             )),
         "a session reopened empty has no turns to say anything about"
     );
