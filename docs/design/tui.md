@@ -276,7 +276,7 @@ The live area, top to bottom, each part only when present:
    | `Reading` | a request is sent and nothing of its reply has come back (the engine reads it: on a local model, most of the wait); again once the last tool running ended (its result ends the next request, and the step row above names it), and after a rejected draft, a thinking cut-off or a compaction inside the turn |
    | `Thinking` | reasoning streams |
    | `Writing` | answer text streams (whitespace alone keeps it, and otherwise reads `Working`: it ends a thought or the read without showing text) |
-   | `Calling` | the model writes a tool call, its arguments still streaming (`ToolCalling`) |
+   | `Calling` | the model writes a tool call, its arguments still streaming (`ToolCalling`); also a reply that began and went quiet for 10 s (`StreamQuiet`, `agent::turn::Phase::Quiet`), whatever it was doing, with the quiet row under what was written (§9.6). Never entered from `Reading` |
    | `Running` | a tool runs; also while it waits on an approval |
    | `Compacting` | the conversation is being compacted |
    | a hook's word | a plugin's hook has run past 300 ms (`HookRunning`): its `status_message`, or `<plugin> · <hook>`, until it ends, then the word the turn had (`agent::turn::Phase::Hook`) |
@@ -577,6 +577,14 @@ tool that does not exist) shows its name made readable. Meta is the
 result's size and time (`112 lines · 12ms`, `4 matches · 8ms`, a failed
 run's `exit 101`); running, `running 4s`. Short of room the meta goes.
 
+A failed run's `exit` is the stage that failed, not the last one's, when a
+pipeline's earlier stage did (`pipe_status` in the result, `present::size`):
+the first stage that exited 2 or more, else the first non-zero one, a broken
+pipe (141, `grep … | head`) and a search's 1 (nothing matched) skipped when a
+real failure is there. A row that failed though the line exited 0, which is a
+search failing behind a stage that passed, reads `search failed (exit 2)`, not
+`exit 0`.
+
 - While the model writes a call to one of lulu's own tools (its arguments
   still streaming: for an edit or a write, most of the reply), the live
   area shows it pending: `⊙ Edit    …    writing 4s`, the verb the tool
@@ -585,10 +593,22 @@ run's `exit 101`); running, `running 4s`. Short of room the meta goes.
   settles: the run may discard the call, and the next event clears it. A
   call lulu cannot name before its arguments (an MCP tool, a tool that does
   not exist, a name split across chunks) has no pending row; the live line
-  says `Calling`. An engine that sends a call whole once it is written
-  (oMLX, measured) gives no event while it is written: the live line says
-  `Working` and the step appears when the call does. One that sends the
-  name first (SGLang, measured) shows the row while the arguments stream.
+  says `Calling`. A server that sends a call whole once it is written gives
+  no event while it is written, and one that sends the name first shows the
+  row while the arguments stream; lulu tells them apart by what arrives,
+  never by who sends it. Where a reply that has begun then delivers nothing
+  for 10 s (`AgentEvent::StreamQuiet`, sent once per quiet stretch), the
+  live area shows the quiet row: `⊙ Call    writing a tool call, no output
+  yet    14s`, the words `present::QUIET_CALL` where a target would be, and
+  the time since the last output on the right. The live line says `Calling`
+  and its other facts stand. Output coming again (`StreamQuiet` with no
+  time, sent before the output's own event) takes the row away, and so does
+  any event that moves the turn on (a call's start, the reply's end). It
+  is never printed. It never shows while the engine reads the request, before
+  the first output: `Reading` is the word for that wait, however long, and
+  the run's own silence limit (`stream_watchdog`, `engines.md`) is what ends a wait that is
+  too long. The row takes the pending call's place, as that call is not
+  named.
 
 - Three or more reads (or searches) in a row fold into one row, `✓ Read
   3 files  ▸   31ms`; they wait in the live area while the run may add to

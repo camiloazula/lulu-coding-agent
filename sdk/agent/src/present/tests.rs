@@ -137,6 +137,53 @@ fn a_steps_size_reads_its_results_data() {
     assert_eq!(size(call(ToolIdentity::Read), false, "not json"), None);
 }
 
+/// A failed run's row names the stage that failed: a search that exited 2
+/// behind a last stage that passed is no `exit 0`; a broken pipe is nobody's
+/// failure.
+#[test]
+fn a_failed_runs_row_names_the_stage_that_failed() {
+    let bash = call(ToolIdentity::Bash);
+    let cases = [
+        (
+            json!({ "exit": 0, "pipe_status": [2, 1, 1, 1, 0] }),
+            Some("search failed (exit 2)"),
+        ),
+        // A search's 1 says it matched nothing: skipped for a real failure.
+        (
+            json!({ "exit": 0, "pipe_status": [1, 0, 2, 0] }),
+            Some("search failed (exit 2)"),
+        ),
+        // The last stage failed too: the failing one is named, not the last.
+        (
+            json!({ "exit": 1, "pipe_status": [101, 1] }),
+            Some("exit 101"),
+        ),
+        // Only 1s: the first of them.
+        (json!({ "exit": 2, "pipe_status": [1, 2] }), Some("exit 2")),
+        (
+            json!({ "exit": 1, "pipe_status": [141, 1] }),
+            Some("exit 1"),
+        ),
+        // Nothing but a broken pipe and a pass: the row stays as it was.
+        (
+            json!({ "exit": 0, "pipe_status": [141, 0] }),
+            Some("exit 0"),
+        ),
+        (json!({ "exit": 101 }), Some("exit 101")),
+        (json!({}), None),
+    ];
+    for (data, shown) in cases {
+        assert_eq!(
+            size(bash, true, &ok(data.clone())).as_deref(),
+            shown,
+            "{data}"
+        );
+    }
+    // A run that did not fail has no size, stages or not.
+    let passed = ok(json!({ "exit": 0, "pipe_status": [2, 0] }));
+    assert_eq!(size(bash, false, &passed), None);
+}
+
 fn rows(texts: &[&str], error: bool) -> Vec<OutputRow> {
     texts
         .iter()
