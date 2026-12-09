@@ -458,16 +458,19 @@ impl AcpState {
                             .await?;
                     }
                     // The block settles later; what it holds is sent already.
-                    if matches!(
+                    let starts = matches!(
                         &wire.turn.active_block,
                         Some(Block::Thinking { text, .. }) if text == data
-                    ) {
+                    );
+                    if starts {
                         wire.streamed_thoughts += 1;
                     }
+                    // Its pieces are one message (`messageId`).
+                    let id = self.messages.streamed_thought(sid, starts);
                     self.chunk_or_cancel_turn(
                         cx,
                         sid,
-                        SessionUpdate::AgentThoughtChunk(text_chunk(data.clone())),
+                        SessionUpdate::AgentThoughtChunk(text_chunk(data.clone()).message_id(id)),
                         &mut rx,
                     )
                     .await?;
@@ -992,6 +995,7 @@ impl AcpState {
         sid: &SessionId,
         update: SessionUpdate,
     ) -> Result<()> {
+        let update = self.messages.stamp(sid, update);
         cx.send_notification(SessionNotification::new(sid.clone(), update))
     }
 

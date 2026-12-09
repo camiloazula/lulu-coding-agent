@@ -231,6 +231,10 @@ const REPEAT_CUT_THEN_TEXT_REJECTED_PROMPT: &str =
 /// The same, and the new response starts with a thought.
 const REPEAT_CUT_THEN_THOUGHT_PROMPT: &str = "the model repeats itself and thinks";
 
+/// A prompt whose turn thinks in pieces, says what it will do, reads, thinks
+/// again and answers: each message its chunks carry an id of.
+const MESSAGES_PROMPT: &str = "think, read, think and answer";
+
 /// A prompt at which the scripted agent stops: its channels close.
 const DYING_PROMPT: &str = "stop the agent";
 /// A prompt whose agent dies with a call running.
@@ -464,6 +468,7 @@ fn scripted_agent(
                         .find(|(prompt, _)| *prompt == text)
                         .map(|(_, which)| *which);
                     let risky = text == RISKY_PROMPT;
+                    let messages = text == MESSAGES_PROMPT;
                     let command = if text == COMPOUND_PROMPT {
                         "echo hi && echo there"
                     } else if risky {
@@ -544,6 +549,42 @@ fn scripted_agent(
                             })
                             .await;
                         return;
+                    }
+                    if messages {
+                        let args = json!({ "path": "a.rs" });
+                        let thought = |data: &str| AgentEvent::ThinkingDelta {
+                            data: data.to_string(),
+                        };
+                        let said = |data: &str| AgentEvent::TextDelta {
+                            data: data.to_string(),
+                        };
+                        for event in [
+                            thought("Where "),
+                            thought("is it?"),
+                            said("Let me read it."),
+                            AgentEvent::ToolStart {
+                                label: agent::capabilities_core::tool_label("read", &args),
+                                name: "read".to_string(),
+                                args,
+                                call_id: "call_m".to_string(),
+                            },
+                            AgentEvent::ToolEnd {
+                                call_id: "call_m".to_string(),
+                                result: json!({ "code": "ok", "summary": "FILE a.rs" }).to_string(),
+                                held: None,
+                            },
+                            thought("There "),
+                            thought("it is."),
+                            said("It returns 42."),
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
                     }
                     if repeat_cut_then_thought {
                         for event in [
@@ -1637,6 +1678,31 @@ fn call_statuses(updates: &[SessionUpdate], call_id: &str) -> Vec<serde_json::Va
                     .map(|status| serde_json::to_value(status).unwrap())
             }
             _ => None,
+        })
+        .collect()
+}
+
+/// Each chunk's kind, text and message id, in order; `None` for an update
+/// that is no chunk.
+fn chunk_messages(updates: &[SessionUpdate]) -> Vec<(&'static str, String, Option<String>)> {
+    updates
+        .iter()
+        .filter_map(|update| {
+            let (kind, chunk) = match update {
+                SessionUpdate::UserMessageChunk(chunk) => ("user", chunk),
+                SessionUpdate::AgentMessageChunk(chunk) => ("agent", chunk),
+                SessionUpdate::AgentThoughtChunk(chunk) => ("thought", chunk),
+                _ => return None,
+            };
+            let text = match &chunk.content {
+                ContentBlock::Text(text) => text.text.clone(),
+                _ => String::new(),
+            };
+            Some((
+                kind,
+                text,
+                chunk.message_id.as_ref().map(|id| id.0.to_string()),
+            ))
         })
         .collect()
 }
@@ -2754,6 +2820,52 @@ async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
             "{text}: the footer follows the problem: {kinds:?}"
         );
     }
+}
+
+/// Every chunk of a live turn names its message (`messageId`): the pieces
+/// of one thought share it, and the answer, each thought and the footer are
+/// messages of their own.
+#[tokio::test]
+async fn a_live_turns_chunks_name_their_messages() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, MESSAGES_PROMPT).await
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let chunks = chunk_messages(&client.updates);
+    let texts: Vec<(&str, &str)> = chunks
+        .iter()
+        .map(|(kind, text, _)| (*kind, text.as_str()))
+        .collect();
+    assert_eq!(
+        texts[..6],
+        [
+            ("thought", "Where "),
+            ("thought", "is it?"),
+            ("agent", "Let me read it."),
+            ("thought", "There "),
+            ("thought", "it is."),
+            ("agent", "It returns 42."),
+        ],
+        "{texts:?}"
+    );
+    assert_eq!(chunks.len(), 7, "and the footer: {texts:?}");
+    let ids: Vec<&str> = chunks
+        .iter()
+        .map(|(kind, text, id)| {
+            id.as_deref()
+                .unwrap_or_else(|| panic!("{kind} {text:?} has no message id"))
+        })
+        .collect();
+    assert_eq!(ids[0], ids[1], "one thought, streamed in pieces");
+    assert_eq!(ids[3], ids[4], "one thought, streamed in pieces");
+    let messages: std::collections::HashSet<&str> = ids.iter().copied().collect();
+    assert_eq!(
+        messages.len(),
+        5,
+        "two thoughts, two texts and the footer: {ids:?}"
+    );
 }
 
 #[tokio::test]
