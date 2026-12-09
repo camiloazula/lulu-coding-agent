@@ -29,6 +29,7 @@ epic, camiloazula/lulu-coding-agent#704.
 | A plugin's server its plugin declares `outside_sandbox` (a browser plugin's, which starts Chrome) | no: Chrome runs its own sandbox, and macOS does not start one inside another; the plugins sheet says so on the server's line |
 | An MCP stdio server the user's config names (`capabilities.mcp.configurations.servers`) | no: the user's own command line, as `!cmd` is |
 | The user's `!cmd` | no: the user's own command and the ungated escape hatch ([approvals.md](approvals.md), "Fail-safe") |
+| The desktop app's Terminal tab (`app.md` §14): the user's own shell in a PTY | no: the user's own shell, as `!cmd` is, and never reachable by the model |
 | ACP's `!cmd` in the editor's own terminal | no: the editor's process, outside lulu's reach |
 
 ## How it is applied

@@ -14,6 +14,7 @@ pub mod neurons;
 pub mod picker;
 pub mod presets;
 mod share;
+pub mod terminal;
 
 use std::borrow::Cow;
 use std::fmt;

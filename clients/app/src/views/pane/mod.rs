@@ -1,5 +1,5 @@
-//! The review pane (`app.md` §7, §14): 480 px on the right, `sunk`, two tabs
-//! with their counts, a close button, and under the Steps tab a toolbar of
+//! The review pane (`app.md` §7, §14): 480 px on the right, `sunk`, four tabs
+//! (three with their counts), a close button, and under the Steps tab a toolbar of
 //! buttons (previous, next, search, copy). Under 1280 px
 //! it replaces the transcript. It opens with `⇧⌘O`, with `/expand`, or with a
 //! click on a row of the transcript or on the turn footer's `N files changed`.
@@ -17,6 +17,11 @@
 //! trace's facts over it, or a page of its own for a node that is no step
 //! (`page`).
 //!
+//! **Terminal** is the person's own shell (`terminal`, `app.md` §14, The Terminal tab): a
+//! PTY under Alacritty's emulator, drawn by the window in the theme's palette.
+//! It starts the first time the tab draws, in the session's folder, and is the
+//! person's alone: nothing in it reaches the agent or the model.
+//!
 //! A click on a thumbnail in the transcript shows the image in the Steps tab
 //! in place of a step (`picture`); a click on a path opens the file in the
 //! Files tab, a sub-tab per file (`file`).
@@ -32,6 +37,7 @@ mod page;
 mod picture;
 mod sections;
 mod steps;
+mod terminal;
 mod walk;
 mod widgets;
 
@@ -85,6 +91,8 @@ pub enum Tab {
     Changes,
     /// The files of the workspace opened from the transcript, a sub-tab each.
     Files,
+    /// The person's own shell, in the session's folder.
+    Terminal,
 }
 
 /// A step, by something that does not change as the conversation grows: a
@@ -274,6 +282,9 @@ pub struct Pane {
     sections: sections::Folds,
     /// Where the sections over a step or a page are scrolled to.
     upper_scroll: ScrollHandle,
+    /// The Terminal tab's shell, made the first time the tab is shown and
+    /// kept (running, in the background) until the session closes.
+    terminal: Option<Entity<terminal::Terminal>>,
 }
 
 /// A view of a page as it was read, for the page, view and state of what
@@ -326,6 +337,7 @@ impl Pane {
             page_read: None,
             sections: sections::Folds::default(),
             upper_scroll: ScrollHandle::new(),
+            terminal: None,
         }
     }
 
@@ -505,7 +517,31 @@ impl Workspace {
     /// Open the pane on `tab` and give it the keyboard.
     pub fn open_pane(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         self.show_pane(tab, cx);
-        window.focus(&self.pane.focus, cx);
+        let shell = self
+            .pane
+            .terminal
+            .as_ref()
+            .filter(|_| tab == Tab::Terminal)
+            .map(|shell| shell.read(cx).focus().clone());
+        // The shell is what the Terminal tab is for: the keys are its.
+        window.focus(shell.as_ref().unwrap_or(&self.pane.focus), cx);
+    }
+
+    /// Ctrl and the backtick: the Terminal tab with the keyboard in the shell, or, with the
+    /// keyboard in it already, the pane closed.
+    pub(super) fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let held = self.pane.open
+            && self.pane.tab == Tab::Terminal
+            && self
+                .pane
+                .terminal
+                .as_ref()
+                .is_some_and(|shell| shell.read(cx).focus().is_focused(window));
+        if held {
+            self.close_pane(window, cx);
+        } else {
+            self.open_pane(Tab::Terminal, window, cx);
+        }
     }
 
     /// Open the pane on `tab`, what is in it read: the one way it opens, with
@@ -520,8 +556,18 @@ impl Workspace {
             Tab::Steps => self.show_last_step_unless_shown(cx),
             Tab::Changes => self.read_changes(cx),
             Tab::Files => {}
+            Tab::Terminal => self.ensure_terminal(cx),
         }
         cx.notify();
+    }
+
+    /// The Terminal tab's shell, made the first time and kept: it starts
+    /// when the tab first draws it.
+    fn ensure_terminal(&mut self, cx: &mut Context<Self>) {
+        if self.pane.terminal.is_none() {
+            let folder = self.workspace.clone();
+            self.pane.terminal = Some(cx.new(|cx| terminal::Terminal::new(folder, cx)));
+        }
     }
 
     /// Put the pane back as the last launch left it: on `tab`, open or not.
@@ -997,6 +1043,8 @@ pub(super) fn render(
 
     let body: AnyElement = if let Some(shown) = ws.pane.picture.clone().filter(|_| on_steps) {
         picture::tab(ws, &shown, &t, cx)
+    } else if ws.pane.tab == Tab::Terminal {
+        terminal::tab(ws.pane.terminal.as_ref())
     } else if ws.pane.tab == Tab::Files {
         file::tab(ws, window, &t, cx)
     } else if on_steps {
@@ -1081,6 +1129,9 @@ pub(super) fn render(
 /// steps` over an image. On the Changes tab: Revert all… and Commit N
 /// files…, what is done to every file. An empty tab has nothing to act on.
 fn toolbar(ws: &mut Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+    if ws.pane.tab == Tab::Terminal {
+        return None;
+    }
     if ws.pane.tab == Tab::Files {
         return file_toolbar(ws, t, cx);
     }
@@ -1217,7 +1268,7 @@ fn file_toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Opti
     Some(widgets::toolbar(controls, t).into_any_element())
 }
 
-/// The three tabs with their counts. The strip's Hide Side Panel closes it.
+/// The four tabs, three with their counts. The strip's Hide Side Panel closes it.
 fn tabs(
     current: Tab,
     steps: usize,
@@ -1227,14 +1278,14 @@ fn tabs(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let t = *t;
-    let tab = |id: &'static str, label: &'static str, count: usize, which: Tab| {
+    let tab = |id: &'static str, label: &'static str, count: Option<usize>, which: Tab| {
         let active = current == which;
         h_flex()
             .id(id)
             .test_support()
             .aria_label(label)
-            .aria_value(count.to_string())
             .aria_expanded(active)
+            .when_some(count, |tab, count| tab.aria_value(count.to_string()))
             .flex_none()
             .gap(px(6.))
             .px(px(space::M))
@@ -1251,10 +1302,12 @@ fn tabs(
                     ws.pane.back_to_steps();
                     ws.open_pane(Tab::Steps, window, cx);
                 }
-                Tab::Changes | Tab::Files => ws.open_pane(which, window, cx),
+                Tab::Changes | Tab::Files | Tab::Terminal => ws.open_pane(which, window, cx),
             }))
             .child(label)
-            .child(div().text_color(t.hint).regular().child(count.to_string()))
+            .children(
+                count.map(|count| div().text_color(t.hint).regular().child(count.to_string())),
+            )
     };
     h_flex()
         .id("pane-tabs")
@@ -1265,9 +1318,10 @@ fn tabs(
         .pt(px(space::S))
         .border_b_1()
         .border_color(t.line)
-        .child(tab("tab-steps", "Steps", steps, Tab::Steps))
-        .child(tab("tab-changes", "Changes", changes, Tab::Changes))
-        .child(tab("tab-files", "Files", files, Tab::Files))
+        .child(tab("tab-steps", "Steps", Some(steps), Tab::Steps))
+        .child(tab("tab-changes", "Changes", Some(changes), Tab::Changes))
+        .child(tab("tab-files", "Files", Some(files), Tab::Files))
+        .child(tab("tab-terminal", "Terminal", None, Tab::Terminal))
 }
 
 /// A line of muted words in the pane's body: an empty tab says why.

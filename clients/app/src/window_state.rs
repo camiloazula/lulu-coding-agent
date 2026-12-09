@@ -166,12 +166,27 @@ mod tests {
     }
 
     #[test]
+    fn the_terminal_tab_is_kept_by_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        std::fs::write(
+            &path,
+            r#"{"pane_open":true,"pane_tab":"terminal","workspaces":["/a"]}"#,
+        )
+        .unwrap();
+        let state = WindowState::load(&path);
+        assert_eq!(state.pane_tab, Tab::Terminal);
+        state.save(&path).unwrap();
+        assert_eq!(WindowState::load(&path).pane_tab, Tab::Terminal);
+    }
+
+    #[test]
     fn a_tab_this_build_does_not_know_costs_only_the_tab() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE);
         std::fs::write(
             &path,
-            r#"{"size":[1200.0,800.0],"pane_open":true,"pane_tab":"terminal","workspaces":["/a"]}"#,
+            r#"{"size":[1200.0,800.0],"pane_open":true,"pane_tab":"timeline","workspaces":["/a"]}"#,
         )
         .unwrap();
         let state = WindowState::load(&path);

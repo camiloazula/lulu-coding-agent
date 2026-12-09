@@ -1,0 +1,556 @@
+//! The Terminal tab (`app.md` §14, The Terminal tab): the person's own shell in the review
+//! pane, drawn by the window.
+//!
+//! It is the person's and nobody else's: nothing here reaches the agent, a
+//! tool, the permission gate or the conversation, the model cannot read it or
+//! type into it, and its shell is not sandboxed (as the composer's `!cmd`).
+//! `session` runs the shell in a pseudo-terminal under Alacritty's emulator
+//! and event loop; `frame` reads the emulator's grid into rows of text, styles
+//! and fills in the colours of the theme's palette (`theme::terminal`); `keys`
+//! turns a key press and a paste into the bytes a shell reads. This module is
+//! the view: the entity that owns the shell, the element that measures a cell,
+//! fits the grid to its box and paints, and what the window does with a key,
+//! the wheel and the shell's own events.
+
+mod frame;
+mod keys;
+mod session;
+
+use std::path::PathBuf;
+
+use alacritty_terminal::event::Event;
+use alacritty_terminal::grid::Scroll;
+use alacritty_terminal::term::TermMode;
+use alacritty_terminal::vte::ansi::{CursorShape, Rgb};
+use futures::StreamExt as _;
+use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::{
+    canvas, div, fill, outline, point, px, size, AnyElement, App, BorderStyle, Bounds,
+    ClipboardItem, Context, Entity, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
+    KeyDownEvent, MouseButton, ParentElement as _, Pixels, Render, ScrollWheelEvent, SharedString,
+    StrikethroughStyle, Styled as _, Task, TestSupportExt as _, TextAlign, TextRun, UnderlineStyle,
+    Window,
+};
+
+use self::frame::{Frame, Size};
+use self::session::{Session, Start};
+use super::widgets;
+use crate::bridge::{drain_ready, Receiver};
+use crate::keymap;
+use crate::theme::terminal::{face, Ansi, Metrics};
+use crate::theme::{space, tokens, Slot, Type as _};
+
+/// How far the text is from the edge of the pane's body, in pixels.
+const INSET: (f32, f32) = (10., 6.);
+
+/// Where the shell is.
+enum Phase {
+    /// Running, or not started yet: it starts when the grid first has a box
+    /// to fit.
+    Running,
+    /// The shell ended, with the status code it gave when it gave one.
+    Exited(Option<i32>),
+    /// The shell could not be started: why.
+    Failed(String),
+}
+
+/// The terminal of one session: its shell, and what the window needs to draw
+/// it and to feed it.
+pub(super) struct Terminal {
+    focus: FocusHandle,
+    /// Where the shell starts: the session's folder.
+    folder: PathBuf,
+    session: Option<Session>,
+    phase: Phase,
+    /// The grid and the cell, in pixels, the shell was last told it has.
+    fitted: Option<(Size, (u16, u16))>,
+    /// The cell last measured, width and height in pixels.
+    cell: (f32, f32),
+    /// The wheel's pixels not yet a whole line.
+    wheel: f32,
+    /// What the shell's thread says, for as long as this shell lives.
+    hearing: Option<Task<()>>,
+}
+
+impl Focusable for Terminal {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Terminal {
+    /// A terminal for a session working in `folder`. The shell starts when
+    /// the tab first draws.
+    pub(super) fn new(folder: PathBuf, cx: &mut Context<Self>) -> Self {
+        Self {
+            focus: cx.focus_handle(),
+            folder,
+            session: None,
+            phase: Phase::Running,
+            fitted: None,
+            cell: (8., 16.),
+            wheel: 0.,
+            hearing: None,
+        }
+    }
+
+    /// The keyboard's place in it.
+    pub(super) fn focus(&self) -> &FocusHandle {
+        &self.focus
+    }
+
+    /// Start the shell with a grid of `size`, or say why it did not start.
+    fn start(&mut self, size: Size, cell: (u16, u16), cx: &mut Context<Self>) {
+        let start = Start {
+            folder: self.folder.clone(),
+            size,
+            cell,
+        };
+        match Session::start(&start) {
+            Ok((session, events)) => {
+                self.session = Some(session);
+                self.phase = Phase::Running;
+                self.fitted = Some((size, cell));
+                self.listen(events, cx);
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the terminal's shell did not start");
+                self.session = None;
+                self.fitted = None;
+                self.phase = Phase::Failed(error.to_string());
+            }
+        }
+    }
+
+    /// Hear the shell's thread: apply what it says, a burst at a time.
+    fn listen(&mut self, mut events: Receiver<Event>, cx: &mut Context<Self>) {
+        self.hearing = Some(cx.spawn(async move |this, cx| {
+            while let Some(first) = events.next().await {
+                let batch = drain_ready(first, &mut events);
+                if this
+                    .update(cx, |terminal, cx| terminal.hear(batch, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// What the shell's thread said: a program asking the terminal a
+    /// question is answered, the shell ending is noted, and the grid is drawn
+    /// again.
+    fn hear(&mut self, events: Vec<Event>, cx: &mut Context<Self>) {
+        let ansi = Ansi::of(tokens(cx));
+        let mut exit = None;
+        let mut ended = false;
+        for event in events {
+            match event {
+                Event::PtyWrite(text) => self.write(text.into_bytes()),
+                Event::ColorRequest(index, answer) => {
+                    let colour = match index {
+                        0..=255 => ansi.indexed(index as u8),
+                        257 => ansi.background,
+                        258 => ansi.cursor,
+                        _ => ansi.foreground,
+                    };
+                    let [r, g, b] = Ansi::bytes(colour);
+                    self.write(answer(Rgb { r, g, b }).into_bytes());
+                }
+                Event::TextAreaSizeRequest(answer) => {
+                    if let Some((size, cell)) = self.fitted {
+                        self.write(answer(Session::window(size, cell)).into_bytes());
+                    }
+                }
+                Event::ClipboardStore(_, text) => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }
+                Event::ChildExit(status) => exit = status.code(),
+                Event::Exit => ended = true,
+                _ => {}
+            }
+        }
+        if ended {
+            self.phase = Phase::Exited(exit);
+        }
+        cx.notify();
+    }
+
+    /// Write `bytes` to the shell, if it runs.
+    fn write(&self, bytes: Vec<u8>) {
+        if let (Some(session), Phase::Running) = (&self.session, &self.phase) {
+            session.write(bytes);
+        }
+    }
+
+    /// Start a new shell where the last one was.
+    fn restart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Dropping the old one hangs it up.
+        self.session = None;
+        self.hearing = None;
+        self.phase = Phase::Running;
+        self.fitted = None;
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// The grid for a box of `bounds` and a cell of `cell`: the shell is
+    /// started or told its window changed first, and what it holds is read
+    /// into a frame.
+    fn prepare(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        cell: (f32, f32),
+        ansi: &Ansi,
+        focused: bool,
+        cx: &mut Context<Self>,
+    ) -> Frame {
+        self.cell = cell;
+        let size = Size::fit(
+            bounds.size.width.as_f32(),
+            bounds.size.height.as_f32(),
+            cell,
+        );
+        let pixels = (cell.0.round() as u16, cell.1.round() as u16);
+        if self.session.is_none() && matches!(self.phase, Phase::Running) {
+            self.start(size, pixels, cx);
+            cx.notify();
+        }
+        let Some(session) = &self.session else {
+            return Frame::default();
+        };
+        if self.fitted != Some((size, pixels)) {
+            session.resize(size, pixels);
+            self.fitted = Some((size, pixels));
+        }
+        let term = session.term.lock();
+        frame::frame(&term, ansi, focused)
+    }
+
+    /// A key pressed while the terminal has the keyboard.
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        let modifiers = keystroke.modifiers;
+        if !matches!(self.phase, Phase::Running) {
+            // A shell that ended starts again with return.
+            if keystroke.key == "enter" && !modifiers.modified() {
+                self.restart(window, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
+        let Some(session) = &self.session else {
+            return;
+        };
+        if is_paste(keystroke) {
+            let text = cx.read_from_clipboard().and_then(|item| item.text());
+            if let Some(text) = text {
+                let mode = *session.term.lock().mode();
+                session.write(keys::paste(&text, mode));
+                session.term.lock().scroll_display(Scroll::Bottom);
+                cx.notify();
+            }
+            cx.stop_propagation();
+            return;
+        }
+        // Copying is for a selection, which the terminal does not have yet:
+        // the key is not a `^C`.
+        if is_copy(keystroke) {
+            cx.stop_propagation();
+            return;
+        }
+        let mode = *session.term.lock().mode();
+        if let Some(bytes) = keys::encode(keystroke, mode) {
+            session.write(bytes);
+            session.term.lock().scroll_display(Scroll::Bottom);
+            cx.notify();
+            cx.stop_propagation();
+        }
+    }
+
+    /// The wheel: back through what scrolled off, or, on a screen that has
+    /// none (`less`, an editor) and asked for it, the arrow keys.
+    fn scrolled(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        let line = self.cell.1.max(1.);
+        self.wheel += event.delta.pixel_delta(px(line)).y.as_f32() / line;
+        let lines = self.wheel.trunc();
+        self.wheel -= lines;
+        let lines = lines as i32;
+        if lines == 0 {
+            return;
+        }
+        let mode = *session.term.lock().mode();
+        if mode.contains(TermMode::ALT_SCREEN)
+            && mode.contains(TermMode::ALTERNATE_SCROLL)
+            && !mode.intersects(TermMode::MOUSE_MODE)
+        {
+            let key = if lines > 0 { "up" } else { "down" };
+            if let Ok(stroke) = gpui_kit::Keystroke::parse(key) {
+                if let Some(bytes) = keys::encode(&stroke, mode) {
+                    for _ in 0..lines.unsigned_abs() {
+                        session.write(bytes.clone());
+                    }
+                }
+            }
+        } else {
+            session.term.lock().scroll_display(Scroll::Delta(lines));
+        }
+        cx.notify();
+        cx.stop_propagation();
+    }
+}
+
+/// Whether `keystroke` is a paste: `⌘V` on a Mac, `Ctrl+Shift+V` and
+/// `Shift+Insert` elsewhere (`Ctrl+V` is the shell's).
+fn is_paste(keystroke: &gpui_kit::Keystroke) -> bool {
+    let m = keystroke.modifiers;
+    match keystroke.key.as_str() {
+        "v" if cfg!(target_os = "macos") => m.platform && !m.control && !m.alt && !m.shift,
+        "v" => m.control && m.shift && !m.alt,
+        "insert" => !cfg!(target_os = "macos") && m.shift && !m.control && !m.alt,
+        _ => false,
+    }
+}
+
+/// `Ctrl+Shift+C`, off a Mac, the key that copies in a terminal.
+fn is_copy(keystroke: &gpui_kit::Keystroke) -> bool {
+    let m = keystroke.modifiers;
+    !cfg!(target_os = "macos") && m.control && m.shift && !m.alt && keystroke.key == "c"
+}
+
+/// What the grid's canvas hands from measuring to painting.
+struct Painted {
+    frame: Frame,
+    lines: Vec<Option<gpui_kit::ShapedLine>>,
+    cell: (f32, f32),
+    ansi: Ansi,
+    focused: bool,
+}
+
+impl Render for Terminal {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = *tokens(cx);
+        let ansi = Ansi::of(&t);
+        let this = cx.entity();
+        let focused = self.focus.is_focused(window);
+        let ended: Option<AnyElement> = match &self.phase {
+            Phase::Running => None,
+            Phase::Exited(code) => {
+                let words = match code {
+                    Some(0) | None => "[process exited]".to_string(),
+                    Some(code) => format!("[process exited with code {code}]"),
+                };
+                Some(ended(words, &t, cx))
+            }
+            Phase::Failed(why) => Some(ended(format!("Could not start the shell: {why}"), &t, cx)),
+        };
+        v_flex()
+            .id("pane-terminal")
+            .test_support()
+            .key_context(keymap::TERMINAL)
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key_down))
+            // A press in the grid gives it the keyboard, and the pane's own
+            // press (which would take it) is not told.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|terminal, _, window, cx| {
+                    window.focus(&terminal.focus, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .on_scroll_wheel(cx.listener(|terminal, event, _, cx| terminal.scrolled(event, cx)))
+            .flex_1()
+            .min_h_0()
+            .bg(ansi.background)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .px(px(INSET.0))
+                    .pt(px(INSET.1))
+                    .child(grid(this, focused)),
+            )
+            .children(ended)
+    }
+}
+
+/// The line under the grid when the shell is gone: what happened, and a way
+/// to start another.
+fn ended(words: String, t: &crate::theme::Tokens, cx: &mut Context<Terminal>) -> AnyElement {
+    let t = *t;
+    h_flex()
+        .id("pane-terminal-ended")
+        .test_support()
+        .flex_none()
+        .items_center()
+        .gap(px(space::M))
+        .px(px(space::L))
+        .py(px(space::S))
+        .border_t_1()
+        .border_color(t.line)
+        .bg(t.surface)
+        .slot(Slot::Ui, &t)
+        .text_color(t.muted)
+        .child(div().flex_1().min_w_0().child(SharedString::from(words)))
+        .child(widgets::button(
+            "pane-terminal-restart",
+            "Restart",
+            widgets::Look::Plain,
+            true,
+            &t,
+            cx.listener(|terminal, _, window, cx| terminal.restart(window, cx)),
+        ))
+        .into_any_element()
+}
+
+/// The grid: measures a cell in the mono face, fits the shell's window to
+/// its box, reads the frame and paints it. The palette is read from the
+/// theme as it paints, so a change of theme is the next frame.
+fn grid(terminal: Entity<Terminal>, focused: bool) -> impl IntoElement {
+    canvas(
+        move |bounds, window, cx| {
+            let t = *tokens(cx);
+            let ansi = Ansi::of(&t);
+            let metrics = Metrics::at(t.size);
+            let regular = face(false, false, cx);
+            let text = window.text_system();
+            let advance = text
+                .advance(text.resolve_font(&regular), px(metrics.font), 'm')
+                .map_or(metrics.font * 0.6, |advance| advance.width.as_f32());
+            let cell = (advance, metrics.line);
+            let frame = terminal.update(cx, |terminal, cx| {
+                terminal.prepare(bounds, cell, &ansi, focused, cx)
+            });
+            let lines = frame
+                .rows
+                .iter()
+                .map(|row| shape(row, metrics.font, advance, window, cx))
+                .collect();
+            Painted {
+                frame,
+                lines,
+                cell,
+                ansi,
+                focused,
+            }
+        },
+        move |bounds, painted: Painted, window, cx| paint(bounds, &painted, window, cx),
+    )
+    .size_full()
+}
+
+/// A row as a shaped line, its cells held to the grid; `None` for a row with
+/// nothing to draw.
+fn shape(
+    row: &frame::Row,
+    font: f32,
+    advance: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<gpui_kit::ShapedLine> {
+    let blank = row.text.chars().all(|c| c == ' ')
+        && row
+            .spans
+            .iter()
+            .all(|span| !span.style.underline && !span.style.strikethrough);
+    if blank {
+        return None;
+    }
+    let runs: Vec<TextRun> = row
+        .spans
+        .iter()
+        .map(|span| {
+            let style = span.style;
+            TextRun {
+                len: span.len,
+                font: face(style.bold, style.italic, cx),
+                color: style.foreground,
+                background_color: None,
+                underline: style.underline.then(|| UnderlineStyle {
+                    thickness: px(1.),
+                    color: Some(style.foreground),
+                    wavy: false,
+                }),
+                strikethrough: style.strikethrough.then(|| StrikethroughStyle {
+                    thickness: px(1.),
+                    color: Some(style.foreground),
+                }),
+            }
+        })
+        .collect();
+    Some(window.text_system().shape_line(
+        SharedString::from(row.text.clone()),
+        px(font),
+        &runs,
+        Some(px(advance)),
+    ))
+}
+
+/// Paint the grid: the grounds behind runs of cells, the text, then the
+/// cursor that is not a filled block.
+fn paint(bounds: Bounds<Pixels>, painted: &Painted, window: &mut Window, cx: &mut App) {
+    let (width, height) = painted.cell;
+    let origin = bounds.origin;
+    let at = |row: usize, column: usize| {
+        point(
+            origin.x + px(column as f32 * width),
+            origin.y + px(row as f32 * height),
+        )
+    };
+    for (row, drawn) in painted.frame.rows.iter().enumerate() {
+        for ground in &drawn.fills {
+            window.paint_quad(fill(
+                Bounds::new(
+                    at(row, ground.column),
+                    size(px(ground.cells as f32 * width), px(height)),
+                ),
+                ground.colour,
+            ));
+        }
+    }
+    for (row, line) in painted.lines.iter().enumerate() {
+        if let Some(line) = line {
+            // A line that cannot paint (a missing glyph run) leaves its row
+            // bare; there is nothing more to do for it.
+            let _ = line.paint(at(row, 0), px(height), TextAlign::Left, None, window, cx);
+        }
+    }
+    let Some(cursor) = painted.frame.cursor else {
+        return;
+    };
+    let cells = if cursor.wide { 2. } else { 1. };
+    let place = Bounds::new(
+        at(cursor.row, cursor.column),
+        size(px(cells * width), px(height)),
+    );
+    let colour = painted.ansi.cursor;
+    match cursor.shape {
+        _ if !painted.focused => window.paint_quad(outline(place, colour, BorderStyle::Solid)),
+        CursorShape::Beam => window.paint_quad(fill(
+            Bounds::new(place.origin, size(px(2.), px(height))),
+            colour,
+        )),
+        CursorShape::Underline => window.paint_quad(fill(
+            Bounds::new(
+                point(place.origin.x, place.origin.y + px(height - 2.)),
+                size(px(cells * width), px(2.)),
+            ),
+            colour,
+        )),
+        CursorShape::HollowBlock => window.paint_quad(outline(place, colour, BorderStyle::Solid)),
+        // A block in a terminal that has the keyboard is in the frame itself.
+        CursorShape::Block | CursorShape::Hidden => {}
+    }
+}
+
+/// The tab's body: the terminal, once the pane has made it.
+pub(super) fn tab(terminal: Option<&Entity<Terminal>>) -> AnyElement {
+    terminal.map_or_else(
+        || div().flex_1().into_any_element(),
+        |terminal| terminal.clone().into_any_element(),
+    )
+}
