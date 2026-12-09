@@ -738,8 +738,43 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, dif
     };
     let (handle, ws) = done_scene(&mut cx, out, dark, diff_inline, board);
     if !diff_inline {
+        the_last_turns_work_opens_and_shuts(&mut cx, handle, &ws);
         the_image_opens_in_the_pane(&mut cx, handle, &ws, out, dark);
     }
+}
+
+/// The finished turn is the last, and its work is folded to its one row like
+/// an earlier turn's (§9.4, §15): a click opens its steps in place, a second
+/// shuts them, and the reader is back at the end afterwards.
+fn the_last_turns_work_opens_and_shuts(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    ws: &Entity<Workspace>,
+) {
+    let rows = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).transcript.row_count());
+    let count = rows(cx);
+    let works = rows_of(cx, handle, "work", count);
+    let work = *works
+        .last()
+        .expect("the finished turn's work row is in view");
+    let before = rows(cx);
+    click_on(cx, handle, ("work", work));
+    assert_eq!(
+        rows(cx),
+        before + 5,
+        "its five rows came in, in place: the thought, the three reads folded, two edits and the run"
+    );
+    let open = rows(cx);
+    assert_eq!(
+        rows_of(cx, handle, "step", open).len(),
+        3,
+        "two edits and the run, the steps the turn ran"
+    );
+    click_on(cx, handle, ("work", work));
+    assert_eq!(rows(cx), before, "a second click shuts them");
+    let list = cx.update(|cx| ws.read(cx).transcript.list().clone());
+    cx.update(|cx| list.update(cx, lulu_app::views::ScrollerState::scroll_to_end));
+    render_twice(cx, handle);
 }
 
 /// The Done board at the largest text size (`app-done-large`): the same scene,
@@ -779,6 +814,9 @@ fn done_scene(
         ws.update(cx, |ws, cx| {
             ws.set_files_changed(2);
             if diff_inline {
+                // The last turn's work is folded once it is done: open it to
+                // show its first edit's diff.
+                ws.transcript.unfold_turn(2);
                 ws.transcript.show_diff(2, "c4");
             }
             cx.notify();
@@ -794,10 +832,12 @@ fn done_scene(
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();
     let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    // The turn is the last and it is done: its work is folded to one row, as
+    // an earlier turn's is, unless the board opened it for its diff.
     assert_eq!(
         rows_of(cx, handle, "step", count).len(),
-        3,
-        "two edits and the run"
+        if diff_inline { 3 } else { 0 },
+        "folded: no step in view; opened: two edits and the run"
     );
     assert_eq!(
         rows_of(cx, handle, "pictures", count).len(),
@@ -812,11 +852,40 @@ fn done_scene(
     );
     capture(cx, handle, out, &super::golden::named(board, dark));
     // The earlier turns keep their message and answer, so they reach above
-    // the window: count their rows over the whole list.
+    // the window: read their rows over the whole list. The work row of every
+    // turn, with what it says and whether it is open.
+    let mut works = Vec::new();
+    let found = found_anywhere(cx, handle, &ws, count, |cx| {
+        let rows = rows_of(cx, handle, "work", count);
+        for at in &rows {
+            let open = cx
+                .update_window(handle.into(), |_, window, _| {
+                    window
+                        .try_find(("work", *at))
+                        .and_then(|found| found.expanded())
+                })
+                .unwrap();
+            works.push((*at, value_of(cx, handle, ("work", *at)), open));
+        }
+        rows
+    });
     assert_eq!(
-        rows_anywhere(cx, handle, &ws, "work", count).len(),
-        2,
-        "the two earlier turns' work, folded"
+        found.len(),
+        3,
+        "the work row of each of the three turns: the two earlier turns' folded, and the finished last turn's"
+    );
+    let (_, meta, open) = works
+        .iter()
+        .max_by_key(|(at, _, _)| *at)
+        .expect("the last turn's work row");
+    assert!(
+        meta.starts_with("6 steps") && meta.ends_with("24.8s"),
+        "the last turn's work row says its steps and its time: {meta}"
+    );
+    assert_eq!(
+        *open,
+        Some(diff_inline),
+        "the last turn's work is shut, but on the board that opened it for its diff"
     );
     assert_eq!(
         rows_anywhere(cx, handle, &ws, "answer", count).len(),

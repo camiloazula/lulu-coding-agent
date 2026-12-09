@@ -2,8 +2,8 @@
 //! reducer's turns (`agent::turn::Transcript::turns`). A turn is your message
 //! in a bubble at the column's right, its work, its answer as Markdown and its
 //! footer, each its own row, so that two thousand steps cost the few rows in
-//! view; the work of a finished turn that is not the last is one row until a
-//! click opens it in place. The list follows what streams in while the reader
+//! view; the work of a finished turn is one row until a click opens it in
+//! place (the last turn's too, unless it ended in a problem). The list follows what streams in while the reader
 //! is at the end, and a button brings back one who scrolled up. Under it, the
 //! live area (`live`).
 //!
@@ -89,6 +89,9 @@ pub struct TranscriptState {
     /// A turn to bring into view once the rows are planned (a search hit
     /// opened at its turn).
     reveal: Option<usize>,
+    /// A turn whose work a scripted window opens where the reader is, with
+    /// no scroll to it ([`Self::unfold_turn`]).
+    unfold: Option<usize>,
     /// The images the turns' messages carried, decoded for their thumbnails
     /// and for the pane.
     pictures: Entity<Pictures>,
@@ -115,6 +118,7 @@ impl TranscriptState {
             stale: true,
             revision: 0,
             reveal: None,
+            unfold: None,
             pictures,
             copied: None,
         }
@@ -169,6 +173,7 @@ impl TranscriptState {
         self.stale = true;
         self.revision += 1;
         self.reveal = None;
+        self.unfold = None;
     }
 
     /// Bring turn `at` into view, its work open, at the next frame: a search
@@ -207,9 +212,10 @@ impl TranscriptState {
         drop(turns);
         // A search hit opens the work of the turn that holds it, if that
         // folds: read against the turns as they are now, so a turn that does
-        // not fold (the last) is not remembered as opened.
+        // not fold (one still running, or the last that ended in a problem)
+        // is not remembered as opened.
         let reveal = self.reveal.take();
-        if let Some(turn) = reveal {
+        for turn in reveal.into_iter().chain(self.unfold.take()) {
             Rc::make_mut(&mut self.opened).reveal(&self.frame, turn);
         }
         self.link_answers(workspace);
@@ -217,7 +223,9 @@ impl TranscriptState {
         let change = plan::change(&self.rows, &rows);
         self.rows = Rc::new(rows);
         self.list.update(cx, |list, cx| {
-            if let Some((old, count)) = change.splice {
+            // Last first, so the runs before each are where the old list had
+            // them.
+            for (old, count) in change.splices.into_iter().rev() {
                 list.splice(old, count, cx);
             }
             for at in change.remeasure {
@@ -351,12 +359,15 @@ impl TranscriptState {
         self.opened_mut().diffs.insert(CallRef::new(turn, call_id));
     }
 
-    /// Open the work of turn `at`, for a scripted window: as a search hit
-    /// does ([`Self::reveal_turn`]), so the last turn, which is drawn open
-    /// anyway, is not remembered as opened and does not come back open once
-    /// another turn follows it.
+    /// Open the work of turn `at`, for a scripted window, as a click on its
+    /// work row does and with the same check a reveal makes: a turn whose work
+    /// does not fold (one still running, or the last that ended in a problem)
+    /// is not remembered as opened. The reader stays where they are, at the
+    /// end if they follow it, where a search hit would bring the turn to the
+    /// top.
     pub fn unfold_turn(&mut self, at: usize) {
-        self.reveal_turn(at);
+        self.unfold = Some(at);
+        self.stale = true;
     }
 
     /// Every step of the conversation, oldest first, each with the key the

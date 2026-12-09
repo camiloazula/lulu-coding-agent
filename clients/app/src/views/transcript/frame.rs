@@ -413,10 +413,15 @@ mod tests {
         ];
         let mut back = Conversation::default();
         back.replay(crate::conversation::saved_turns(&messages), &recorded);
-        back.begin("third".to_string());
         let mut frame = Frame::default();
         frame.sync(&back.turns());
         assert!(!frame.turns[1].saved, "read back from its record");
+        assert!(
+            crate::views::transcript::plan::foldable_work(&frame, 1).is_some(),
+            "a resumed session's last finished turn folds on load"
+        );
+        back.begin("third".to_string());
+        frame.sync(&back.turns());
         assert_eq!(
             crate::views::transcript::turn::work_meta(&frame.turns[1]),
             said_live,
@@ -424,7 +429,7 @@ mod tests {
         );
         assert!(
             crate::views::transcript::plan::foldable_work(&frame, 1).is_some(),
-            "three rows of work fold once another turn is the last"
+            "three rows of work fold when another turn is the last too"
         );
     }
 
