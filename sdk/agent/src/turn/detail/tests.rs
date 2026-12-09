@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::field::Edit;
+use crate::turn::job::JobLink;
 use crate::turn::steps::LOCAL_RUN;
 
 fn tool(name: &str, args: Value, status: ToolStatus, result: Value) -> Block {
@@ -247,6 +248,91 @@ fn a_running_run_shows_its_command_and_no_output_yet() {
             ("No output yet".to_string(), Tone::Hint),
         ]
     );
+}
+
+/// A `wait` has no arguments: its page opens on the command of the job it is
+/// about, as a `bash` step's does, then the lines the job prints while it
+/// waits, and says nothing is there only before the first.
+#[test]
+fn a_running_wait_shows_its_jobs_command_and_the_lines_it_streams() {
+    let job = JobLink::About {
+        command: Some("just verify".to_string()),
+        started_by: None,
+    };
+    let waiting = |text: &str| Block::ToolCall {
+        label: capabilities_core::tool_label("wait", &json!({})),
+        call_id: "w".to_string(),
+        name: "wait".to_string(),
+        args: json!({}),
+        status: ToolStatus::Running,
+        result: None,
+        progress: Progress {
+            text: text.to_string(),
+            spent: false,
+        },
+        elapsed_ms: None,
+    };
+    let head = [
+        ("$ just verify".to_string(), Tone::Strong),
+        (String::new(), Tone::Text),
+    ];
+    assert_eq!(
+        pieces(content_in(&waiting(""), Some(&job))),
+        [
+            head.as_slice(),
+            &[("No output yet".to_string(), Tone::Hint)]
+        ]
+        .concat()
+    );
+    assert_eq!(
+        pieces(content_in(&waiting("compiling\nlinking\n"), Some(&job))),
+        [
+            head.as_slice(),
+            &[("compiling\nlinking".to_string(), Tone::Text)]
+        ]
+        .concat()
+    );
+    // No link: the page is what it was.
+    assert_eq!(
+        pieces(content(&waiting(""))),
+        [("No output yet".to_string(), Tone::Hint)]
+    );
+}
+
+/// A `wait` that returned shows its job's command, then its result as any
+/// step's: a stop too.
+#[test]
+fn a_settled_wait_and_stop_open_on_the_command_then_what_they_returned() {
+    let job = JobLink::About {
+        command: Some("npm start\n  --port 80".to_string()),
+        started_by: None,
+    };
+    let result = json!({
+        "code": "ok",
+        "summary": "stopped job 1 after 9s",
+        "data": { "of_job": 1, "command": "npm start", "output": "listening" },
+    });
+    for name in ["wait", "stop"] {
+        let step = tool(name, json!({}), ToolStatus::Done, result.clone());
+        assert_eq!(
+            pieces(content_in(&step, Some(&job))),
+            [
+                ("$ npm start\n  --port 80".to_string(), Tone::Strong),
+                (String::new(), Tone::Text),
+                ("stopped job 1 after 9s".to_string(), Tone::Muted),
+                (String::new(), Tone::Text),
+                ("listening".to_string(), Tone::Text),
+            ],
+            "{name}"
+        );
+    }
+    // A link that knows no command adds no row.
+    let unknown = JobLink::About {
+        command: None,
+        started_by: None,
+    };
+    let step = tool("wait", json!({}), ToolStatus::Done, result);
+    assert_eq!(pieces(content_in(&step, Some(&unknown))).len(), 3);
 }
 
 /// The user's own `!cmd` keeps what it printed as its summary: it is the

@@ -4,7 +4,7 @@ use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
-use capabilities_core::ToolProgress;
+use capabilities_core::{job_label, ToolIdentity, ToolProgress};
 use model::{Decision, ToolLabel, ToolTarget, Usage};
 
 use super::capability_set::{panic_message, GateOutcome};
@@ -35,6 +35,31 @@ where
                 || capabilities_core::tool_label(name, args),
                 |tool| tool.def.label(args),
             )
+    }
+
+    /// What a call shows when it starts: its [`Self::tool_label`], and for a
+    /// `wait` or a `stop` the command of the job it is about, which no
+    /// argument says (`capabilities_core::job_label`). The board is asked as
+    /// the call starts, so the row names the job from its first frame; a run
+    /// with no job on its board shows the static label.
+    fn start_label(
+        &self,
+        deps: &D,
+        iteration_n: u32,
+        total_usage: &Usage,
+        run_id: &str,
+        name: &str,
+        args: &serde_json::Value,
+    ) -> ToolLabel {
+        let label = self.tool_label(name, args);
+        let identity = ToolIdentity::parse(name)
+            .filter(|identity| matches!(identity, ToolIdentity::Wait | ToolIdentity::Stop));
+        let Some(identity) = identity else {
+            return label;
+        };
+        self.job_board(deps, iteration_n, total_usage, run_id)
+            .and_then(|board| board.subject())
+            .map_or(label, |(_, command)| job_label(identity, &command))
     }
 
     /// The verb a call of `name` shows while its arguments stream: the one
@@ -185,7 +210,7 @@ where
         let _ = tx
             .send(RunEvent::ToolStart {
                 name: name.to_string(),
-                label: self.tool_label(name, args),
+                label: self.start_label(deps, iteration_n, total_usage, run_id, name, args),
                 args: args.clone(),
                 call_id: id.to_string(),
             })

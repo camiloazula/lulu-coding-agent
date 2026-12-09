@@ -1058,6 +1058,8 @@ impl Transcript {
         // Most of the time the active block is this call (serial execution).
         if let Some(Block::ToolCall {
             call_id: cid,
+            name,
+            label,
             status: state,
             result: slot,
             progress,
@@ -1066,6 +1068,7 @@ impl Transcript {
         }) = &mut self.active_block
         {
             if cid == call_id {
+                super::job::settle_label(name, label, result);
                 *state = status;
                 *slot = Some(result.to_string());
                 if !keeps_partial(status, result) {
@@ -1084,7 +1087,8 @@ impl Transcript {
         // Otherwise it lands as a settled step of its own, in the words its
         // `ToolStart` gave it.
         self.flush_active();
-        if let Some(tool) = started {
+        if let Some(mut tool) = started {
+            super::job::settle_label(&tool.name, &mut tool.label, result);
             self.pending_blocks.push(Block::ToolCall {
                 call_id: call_id.to_string(),
                 name: tool.name,
@@ -1133,6 +1137,8 @@ impl Transcript {
         };
         let mut step = self.running_steps.remove(at);
         if let Block::ToolCall {
+            name,
+            label,
             status: s,
             result: r,
             progress,
@@ -1140,6 +1146,7 @@ impl Transcript {
             ..
         } = &mut step
         {
+            super::job::settle_label(name, label, &result);
             *s = status;
             if !keeps_partial(status, &result) {
                 *progress = Progress::default();

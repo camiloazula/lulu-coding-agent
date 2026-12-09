@@ -15,6 +15,8 @@
 //!   ([`TurnView`], [`work_end`]);
 //! - [`Transcript::deny`] settles a denied call and the calls it stops;
 //! - [`steps`] holds what a step is beyond its words and the fold rule;
+//! - [`job`] ties a `wait` or a `stop` step to the `bash` step that started
+//!   the job it is about;
 //! - [`detail`] holds what the detail view shows of a step: which steps exist,
 //!   what a step opens on, stepping, search and copy;
 //! - [`Transcript::trace`] reads the turns as a graph of typed nodes with
@@ -31,6 +33,7 @@ pub mod detail;
 pub mod diff;
 mod draft;
 mod fold;
+pub mod job;
 mod phase;
 mod release;
 pub mod steps;
