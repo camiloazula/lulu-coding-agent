@@ -17,6 +17,8 @@
 //! - [`steps`] holds what a step is beyond its words and the fold rule;
 //! - [`detail`] holds what the detail view shows of a step: which steps exist,
 //!   what a step opens on, stepping, search and copy;
+//! - [`saved`] reads a saved transcript into turns, your words apart from
+//!   the images and `!cmd` runs saved with them;
 //! - [`Transcript::trace`] reads the turns as a graph of typed nodes with
 //!   their times and the cells they sit in ([`trace`]).
 //!
@@ -33,6 +35,7 @@ mod draft;
 mod fold;
 mod phase;
 mod release;
+pub mod saved;
 pub mod steps;
 pub mod trace;
 mod turns;

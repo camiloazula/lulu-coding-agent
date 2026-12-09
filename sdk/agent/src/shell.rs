@@ -333,23 +333,85 @@ impl Run {
 
     /// What the model reads of it, its output cut to `budget` characters
     /// (the tool-output budget of the window): the head and the tail kept,
-    /// as an oversized tool result keeps them.
+    /// as an oversized tool result keeps them. [`SavedRun::read`] reads it
+    /// back.
     #[must_use]
     pub fn for_model(&self, budget: usize) -> String {
         let when = if self.during_turn {
-            "while you were working on the last turn, so it may show files as they were then"
+            DURING_TURN
         } else {
-            "before this message"
+            BETWEEN_TURNS
         };
-        let outcome = if self.failed() {
-            "it failed"
-        } else {
-            "it succeeded"
-        };
+        let outcome = if self.failed() { FAILED } else { SUCCEEDED };
         format!(
-            "The user ran a shell command {when}; {outcome}.\n$ {}\n```text\n{}\n```",
+            "{PREFIX}{when}; {outcome}.\n$ {}\n{FENCE}\n{}\n```",
             self.command(),
             clamp(&self.output(), budget),
+        )
+    }
+}
+
+/// How the text a saved run is sent as begins, ends its first line and opens
+/// its output ([`Run::for_model`]).
+const PREFIX: &str = "The user ran a shell command ";
+const BETWEEN_TURNS: &str = "before this message";
+const DURING_TURN: &str =
+    "while you were working on the last turn, so it may show files as they were then";
+const SUCCEEDED: &str = "it succeeded";
+const FAILED: &str = "it failed";
+const FENCE: &str = "```text";
+
+/// A saved `!cmd` run read back from the text part it was sent as
+/// ([`Runs::take_parts`]): the command, whether it failed, and its output as
+/// the message kept it (cut to the window's budget when it was long). What a
+/// saved session shows of the run, as a live one showed it: its step.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SavedRun {
+    /// The command, as typed after the `!`.
+    pub command: String,
+    /// It failed (a non-zero exit, a timeout, a spawn error).
+    pub failed: bool,
+    /// What it printed, or why it failed: the words its row showed.
+    pub output: String,
+}
+
+impl SavedRun {
+    /// The run `text` is, when it is the text of a saved run
+    /// ([`Run::for_model`]); `None` for any other text, your words included.
+    #[must_use]
+    pub fn read(text: &str) -> Option<Self> {
+        let (header, body) = text.strip_prefix(PREFIX)?.split_once(".\n$ ")?;
+        let (when, outcome) = header.split_once("; ")?;
+        if when != BETWEEN_TURNS && when != DURING_TURN {
+            return None;
+        }
+        let failed = match outcome {
+            FAILED => true,
+            SUCCEEDED => false,
+            _ => return None,
+        };
+        let (command, output) = body.split_once(&format!("\n{FENCE}\n"))?;
+        Some(Self {
+            command: command.to_string(),
+            failed,
+            output: output.strip_suffix("\n```")?.to_string(),
+        })
+    }
+
+    /// The step the run is shown as, the one a live run ended with
+    /// ([`run`]), with no time: a saved run kept none.
+    #[must_use]
+    pub fn block(&self) -> Block {
+        local_tool_block(
+            LOCAL_RUN,
+            json!({ "value": self.command }),
+            if self.failed {
+                ToolStatus::Error
+            } else {
+                ToolStatus::Done
+            },
+            self.output.clone(),
+            None,
         )
     }
 }
