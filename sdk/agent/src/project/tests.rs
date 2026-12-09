@@ -192,6 +192,36 @@ fn every_unusable_entry_is_named_with_why_and_skipped() {
     assert!(unusable(&config(vec![entry("app", &[&app])])).is_empty());
 }
 
+/// A record written by hand (or before `set` looked) whose folders overlap is
+/// skipped with a notice, as `set` refuses it, so no folder is searched twice.
+#[test]
+fn an_entry_with_overlapping_folders_is_skipped_and_named() {
+    let dirs = Folders::new();
+    let (app, lib) = (dirs.at("app"), dirs.at("lib"));
+    let nested = dirs.at("lib/vendor");
+    let cfg = config(vec![
+        entry("nested", &[&app, &lib, &nested]),
+        // Listed twice is not nested: it is a source once.
+        entry("twice", &[&app, &lib, &lib]),
+        entry("fine", &[&lib]),
+    ]);
+    let notices = unusable(&cfg);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(
+        notices[0].contains("Project \"nested\" in your config is skipped")
+            && notices[0].contains("is inside"),
+        "{notices:?}"
+    );
+    // The nested one finds nothing: the next entry with its primary is the
+    // project; the one listing a folder twice is one with it once.
+    assert_eq!(Project::find(&cfg, &app).name, "twice");
+    assert_eq!(
+        Project::find(&cfg, &app).sources(&app),
+        [app.clone(), lib.clone()]
+    );
+    assert_eq!(Project::find(&cfg, &lib).name, "fine");
+}
+
 #[test]
 fn a_skipped_entry_leaves_its_primary_to_the_next() {
     let dirs = Folders::new();

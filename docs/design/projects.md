@@ -36,11 +36,14 @@ projects:
   `save_user_config` keeps it with the rest of the global document and the
   desktop app edits it through the same serialized writer as a provider.
 - An entry the SDK cannot use (no name, no folders, a relative folder, a
-  primary an earlier entry already has) is skipped, and the frontend says so
+  folder inside another of its own folders, a primary an earlier entry already
+  has) is skipped, and the frontend says so
   once at start, in `agent::project`'s words (`project::unusable`), as it says
   what a project file may not set. A folder that is not there today (a disk
   not mounted) does not skip its entry. The app's dialog and the terminal's
-  `/project` save through `project::set`, which adds an entry or replaces the
+  `/project` save through `project::set` (the terminal's `/project add` and
+  `remove` tidy the path first: quotes, a trailing `/` and `..` go, and an
+  existing folder is named as the file system names it), which adds an entry or replaces the
   first with the same primary (dropping any later one, which was skipped), and
   `project::remove`; `set` refuses, in the same words, an entry with no name,
   no folders, a relative folder, a folder that is not a folder on this machine,
@@ -104,8 +107,9 @@ shell start from; a project is what fills it with more than one.
   untrusted author.
 - **The shell** starts in the first source; relative paths resolve there
   (`io`'s rule).
-- **`@`** (the file picker, `agent::file_picker`) scans every folder
-  (`scan_project`): the primary's files are listed as they always were, relative
+- **`@`** (the file picker, `agent::file_picker`) scans every folder the
+  session started with (the app reads them from the agent it started, not from
+  the file, which a save since may have changed; `scan_project`): the primary's files are listed as they always were, relative
   to it, and a file of another folder is listed under that folder's name
   (`lib/src/parser.rs`) and written into the text by its absolute path, which the
   loader and the read tools take from anywhere. With nothing typed after the `@`
@@ -130,7 +134,8 @@ shell start from; a project is what fills it with more than one.
   project (they are in the cached prompt prefix). The "did you mean" hints of a
   `read` of a path nothing is at (`near_file`) look in every folder: the same
   path below another folder is named by its absolute path, and close names are
-  looked for in each.
+  looked for in each (names from another folder are said to be in that folder,
+  by its path, not in "that folder").
 - **What stays the primary's alone:** `detect_languages` and the welcome's
   language line, the status probe (`status_report`'s project row), memory
   recall (it keys on the session's folder), the project's skills and plugins,

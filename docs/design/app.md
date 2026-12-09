@@ -2314,7 +2314,9 @@ project in front; a header's Edit project… asks for its own). Both open
 the dialog of §9.20. `/project` is the same dialog from the composer and the palette
 (`Builtin::Project`, scope `TuiAndApp`: the terminal shows and edits the record
 with it, [tui.md](tui.md) §10, and ACP does not list it); it is Edit project for a folder
-with a record and Create project for one with none.
+with a record and Create project for one with none. Typed with words after it
+(`/project add <path>`), it says `In the app, /project opens the project dialog; add and remove folders there.`
+and opens the dialog. A worktree's dialog is its owning primary's. A skill or plugin command named `project` is hidden, as in the terminal, and said so once at the start.
 
 `/model`, `/mode`, `/effort`, `/thinking`, `/profile` and `/context` open
 the tray's popovers. `/settings`, `/provider`, `/capabilities`, `/mcp`,

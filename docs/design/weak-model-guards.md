@@ -495,7 +495,7 @@ folder shows. A `read` that finds nothing answers it instead, in this order
   the same name in another case, the same stem with another extension, or a
   few edits apart (a quarter of the name, one to three, and only for a name of
   five characters or more). A folder is named with a trailing `/`. `No file at
-  that path. Similar names in that folder: "a", "b".` This list skips hidden
+  that path. Similar names in that folder: "a", "b".` (for names found in another folder of a project: `in the same folder of the project's other folders (<folder>)`) This list skips hidden
   and ignored entries, and a quote or backslash in a name is escaped.
 - Otherwise what the folder holds: the asked path's folder, or the nearest
   folder above it that is there when the folder is not, as many sorted names

@@ -166,7 +166,7 @@ per item:
 | `repo_map` | `directories` | `directory: N files, M symbols`, when the map is folded |
 | `repo_map` | `files` | the paths of a folded map's files as `read` takes them, one row per directory, `, ` between them, largest directory first, in at most `FILE_NAMES_CHARS` (3,000 chars, about 750 tokens) and what the digest leaves of the budget |
 | `text_search`, `ast_search` | `folders` | `folder: N`, one row per folder searched, only when a project's search went into more than one |
-| `repo_map` | `other_folders` | `folder: Rust 90%, TOML 10%`, one row per folder of the project besides the workspace root, only when the call gave no `path` |
+| `repo_map` | `other_folders` | `folder: Rust 90%, TOML 10%`, one row per folder of the project besides the workspace root, only when the call gave no `path`; a bounded look at the folder (3 levels, 400 entries), a hint rather than a count |
 | `text_search` | `hits` | `file:line: text`, unindented (the engine can also give `file-line- text` context around a hit, `--` between groups; the tool asks for none) |
 | `ast_search` | `hits` | `file:line: code`, or `file:line-end: code` for a match over several lines, its whitespace run together |
 | `mcp_list_tools` | `tools` and `via_mcp_call_tool`, for each server | `<name>: <what it does>`, then ` [read-only]` for a tool that only reads; a tool that serves a canonical name is listed as that name ([below](#the-mcp-management-tools)) |

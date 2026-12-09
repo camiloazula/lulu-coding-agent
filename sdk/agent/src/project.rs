@@ -147,6 +147,18 @@ fn problem(entry: &ProjectConfig, earlier: &[(usize, &ProjectConfig)]) -> Option
     if let Some(why) = shape_problem(entry) {
         return Some(why.why());
     }
+    // A folder inside another, as `set` refuses it: a record written by hand,
+    // or before `set` looked, would have a search find its files twice. A
+    // folder listed twice is not that: it is taken once (`Project::sources`).
+    let mut distinct: Vec<PathBuf> = Vec::new();
+    for folder in &entry.folders {
+        if !distinct.iter().any(|seen| same_folder(seen, folder)) {
+            distinct.push(folder.clone());
+        }
+    }
+    if let Some(why @ ProjectError::NestedFolder { .. }) = overlap_problem(&distinct) {
+        return Some(why.why());
+    }
     let primary = &entry.folders[0];
     earlier
         .iter()
@@ -177,7 +189,7 @@ fn shape_problem(entry: &ProjectConfig) -> Option<ProjectError> {
 }
 
 /// The entries of `config` the SDK uses, in order: each with a name and
-/// absolute folders, and a primary no earlier usable entry has.
+/// absolute folders that do not overlap, and a primary no earlier usable entry has.
 fn usable(config: &Config) -> impl Iterator<Item = &ProjectConfig> {
     checked(config)
         .into_iter()
@@ -202,7 +214,8 @@ fn checked(config: &Config) -> Vec<(&ProjectConfig, Option<String>)> {
 }
 
 /// One notice per entry of the user's projects the SDK skips (no name, no
-/// folders, a relative folder, a primary an earlier entry already has), each
+/// folders, a relative folder, a folder inside another of the
+/// entry's, a primary an earlier entry already has), each
 /// naming the entry and why: the frontends show them once at start, as they
 /// show what a project file may not set. The words hold names and paths from
 /// a file, so a client passes them through its sanitiser.
