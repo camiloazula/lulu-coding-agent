@@ -749,3 +749,71 @@ fn a_done_turns_work_folds_from_three_rows_and_not_while_its_problem_is_last() {
     );
     assert!(folds_work(true, true, false, 5), "an earlier problem folds");
 }
+
+/// The footer says what the turn's work came to, counted as its steps
+/// settle, so a frontend that sends its blocks away (ACP) has the same
+/// count as one that keeps them: every step, a stopped one too, and the
+/// lines of the edits that went through. An end with no start is no step,
+/// and the next turn counts from nothing.
+#[test]
+fn the_footer_counts_the_turns_steps_and_lines_as_its_view_does() {
+    let mut turn = idle();
+    ask(&mut turn, "rename it");
+    for event in edit("src/a.rs", "one\ntwo\nthree\n", "one\n2\nthree\nfour\n") {
+        turn.apply(&event);
+    }
+    for path in ["a.rs", "b.rs", "c.rs"] {
+        turn.apply(&AgentEvent::ToolStart {
+            name: "read".to_string(),
+            label: capabilities_core::tool_label("read", &serde_json::json!({ "path": path })),
+            args: serde_json::json!({ "path": path }),
+            call_id: path.to_string(),
+        });
+        turn.apply(&AgentEvent::ToolEnd {
+            call_id: path.to_string(),
+            result: r#"{"code":"ok","data":{"lines":3}}"#.to_string(),
+            held: None,
+        });
+    }
+    turn.apply(&AgentEvent::ToolEnd {
+        call_id: "never-started".to_string(),
+        result: "{}".to_string(),
+        held: None,
+    });
+    turn.apply(&AgentEvent::ToolStart {
+        name: "bash".to_string(),
+        label: capabilities_core::tool_label("bash", &serde_json::json!({ "command": "sleep 9" })),
+        args: serde_json::json!({ "command": "sleep 9" }),
+        call_id: "slow".to_string(),
+    });
+    turn.apply(&text_delta("Renamed it."));
+    end(&mut turn);
+
+    let footer = |turn: &Turn| {
+        turn.pending_blocks
+            .iter()
+            .rev()
+            .find_map(|block| match block {
+                Block::Stats { work, .. } => Some(*work),
+                _ => None,
+            })
+            .expect("a footer")
+    };
+    let work = footer(&turn);
+    assert_eq!(
+        work,
+        crate::turn::Tally {
+            steps: 5,
+            added: 2,
+            removed: 1
+        },
+        "the edit, three reads and the call that never ended"
+    );
+    let [view] = turn.turns().try_into().expect("one turn");
+    assert_eq!((view.steps, view.added, view.removed), (5, 2, 1));
+
+    ask(&mut turn, "and now?");
+    turn.apply(&text_delta("Nothing to do."));
+    end(&mut turn);
+    assert_eq!(footer(&turn), crate::turn::Tally::default());
+}

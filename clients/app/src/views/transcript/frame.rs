@@ -231,6 +231,7 @@ pub(super) fn stamp(block: &Block) -> u64 {
             in_tok,
             out_tok,
             elapsed_ms,
+            ..
         } => (6u8, in_tok, out_tok, elapsed_ms).hash(&mut hasher),
         Block::Cancelled { elapsed_ms } => (7u8, elapsed_ms).hash(&mut hasher),
         Block::Incomplete { ending } => (8u8, format!("{ending:?}")).hash(&mut hasher),

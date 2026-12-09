@@ -1226,8 +1226,14 @@ impl Wire {
                     in_tok,
                     out_tok,
                     elapsed_ms,
+                    work,
                 } => {
-                    let footer = present::footer(elapsed_ms, u64::from(in_tok), u64::from(out_tok));
+                    let footer = present::work_footer(
+                        work,
+                        elapsed_ms,
+                        u64::from(in_tok),
+                        u64::from(out_tok),
+                    );
                     last.push(SessionUpdate::AgentThoughtChunk(text_chunk(footer)));
                 }
                 // The TUI's problem block (§9.10): glyph and title, the

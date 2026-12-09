@@ -354,10 +354,13 @@ pub(super) fn aside(
             ),
             ix,
         ),
+        // The work's steps and lines are its work row's to say (§15), so the
+        // footer keeps to its time and tokens.
         Block::Stats {
             in_tok,
             out_tok,
             elapsed_ms,
+            ..
         } => footer(
             p,
             ix,

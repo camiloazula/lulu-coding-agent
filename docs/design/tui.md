@@ -359,7 +359,10 @@ One formatter each (`format.rs`):
 - **Durations**: `12ms` under 1 s, `1.2s` under 60 s (`14s` when whole),
   `2m 05s` after; rounded down.
 - **Tokens**: `312`, `1.8k`, `38k`, `1.2M`. Turn footer: `5.4s · 1.8k in ·
-  312 out`.
+  312 out`, after what the turn's work came to when it ran a step: `6 steps
+  · +3 −3 · 24.8s · 6.1k in · 412 out` (the steps, then the lines its edits
+  added and removed when there were any, then the time once;
+  `agent::present::work_footer`, ACP's words too).
 - **Separators**: ` · ` between facts inside a row (meta, footer, notices);
   `  ·  ` between the welcome's facts and between key hints; the status row's
   facts stand three spaces apart, with no separator glyph (§9.3).
@@ -663,7 +666,10 @@ own:
 Markdown, streamed: a closed block is printed, the block being written is
 drawn in the live area with the same render. Inline code in accent on
 `accent_soft`; list bullets `•` in hint; fenced code in syntax colours.
-After the answer, the turn footer in hint. A rejected draft is never left
+After the answer, the turn footer in hint (§8): after a long turn it is the
+row the reader is at, so it says what the work came to (`6 steps · +3 −3 ·
+24.8s · 6.1k in · 412 out`) as well as the time and tokens; no row is folded
+or reprinted for it. A rejected draft is never left
 on screen: what it printed is taken back by a reflow and it becomes a `↻`
 row. When the run stopped only one stream of a reply it had continued after
 the length limit or asked again after (every stream the run stops names `draft_solid_bytes`,

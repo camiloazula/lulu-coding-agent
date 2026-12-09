@@ -82,7 +82,12 @@ a rule it wants changed is changed there (below).
 - The live line's word is the last event that proves it (`Phase`); nothing is
   guessed from timing or counts.
 - The footer is token counts and time, present only when there is something to
-  say; notices (a compaction, a cut, a repeating reply) are blocks in order
+  say, and what the turn's work came to (`Block::Stats::work`, a `Tally` of
+  its steps and the lines its edits changed, counted as each step settles,
+  so ACP, which keeps no blocks, has it too; a turn read back from its
+  record counts its own blocks again): the TUI and ACP say it in the footer
+  (`present::work_footer`), the app in its work row, so its footer leaves it
+  out; notices (a compaction, a cut, a repeating reply) are blocks in order
   with the text around them.
 - A turn's trace is `Transcript::trace` (`agent::turn::trace`): the same turn
   as typed nodes (your message, each request to the model, the calls its reply

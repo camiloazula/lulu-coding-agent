@@ -47,7 +47,7 @@ mod transcript;
 mod tests;
 
 pub use activity::{Activity, Signal, Signaller, Stop, FAILED_FOR};
-pub use block::{Block, Cell, Failure, Progress, Redo, ToolStatus, Unfinished};
+pub use block::{Block, Cell, Failure, Progress, Redo, Tally, ToolStatus, Unfinished};
 pub use phase::Phase;
 pub use steps::{Verb, FOLD_AT, LOCAL_RUN};
 pub use transcript::{status_of, Applied, Live, Started, Transcript, Unstarted, UserMessage};

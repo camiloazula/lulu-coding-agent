@@ -229,6 +229,18 @@ pub fn footer(elapsed_ms: u64, input: u64, output: u64) -> String {
     facts.join(FACT_SEPARATOR)
 }
 
+/// The turn footer with what its work came to, for a frontend with no row of
+/// its own for the work (§8; the TUI, ACP): `6 steps · +3 −3 · 24.8s · 6.1k
+/// in · 412 out`, the work's facts ([`WorkFacts`], its time said once, by
+/// the footer) before [`footer`]'s. A turn that ran no step reads as
+/// [`footer`] alone.
+#[must_use]
+pub fn work_footer(work: crate::turn::Tally, elapsed_ms: u64, input: u64, output: u64) -> String {
+    let mut facts = WorkFacts::new(work.steps, work.added, work.removed, None).words();
+    facts.push(footer(elapsed_ms, input, output));
+    facts.join(FACT_SEPARATOR)
+}
+
 /// What a turn's work came to (design spec §15, Folding), each fact apart so
 /// a frontend can colour them: `3 steps`, the lines its edits added and
 /// removed, and how long the turn took. A fact the turn has none of is

@@ -2427,10 +2427,11 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
             "{decision}: the rejected draft reaches the editor as a thought"
         );
         // The turn footer is the turn's last thought (§9.8), after the
-        // answer: `<time> · 1 in · 1 out`.
+        // answer, and says the turn's one step first, as the TUI's does:
+        // `1 step · <time> · 1 in · 1 out`.
         assert_eq!(thoughts.len(), 2, "{decision}: {thoughts:?}");
         assert!(
-            thoughts[1].ends_with(" · 1 in · 1 out"),
+            thoughts[1].starts_with("1 step · ") && thoughts[1].ends_with(" · 1 in · 1 out"),
             "{decision}: {thoughts:?}"
         );
         let footer = kinds.iter().rposition(|kind| *kind == "thought");

@@ -46,15 +46,44 @@ fn tool_elapsed_formats_ms_seconds_and_minutes() {
 
 #[test]
 fn the_turn_footer_reads_time_then_tokens_in_and_out() {
-    let footer = |in_tok, out_tok, ms| line_text(&render_stats_block(in_tok, out_tok, ms)[0]);
+    let none = agent::turn::Tally::default();
+    let footer = |in_tok, out_tok, ms| line_text(&render_stats_block(in_tok, out_tok, ms, none)[0]);
     assert_eq!(footer(1_800, 312, 5_400), "  5.4s · 1.8k in · 312 out");
     assert_eq!(
         footer(38_000, 1_250, 125_000),
         "  2m 05s · 38k in · 1.2k out"
     );
     assert_eq!(footer(0, 0, 900), "  900ms");
-    let line = render_stats_block(1_800, 312, 5_400).remove(0);
+    let line = render_stats_block(1_800, 312, 5_400, none).remove(0);
     assert_eq!(line.spans[0].style.fg, Some(theme().hint), "§9.8: in hint");
+}
+
+/// A turn that ran steps says them and the lines its edits changed first,
+/// then its time once, then its tokens, all in `hint` (§8).
+#[test]
+fn the_turn_footer_says_the_work_before_its_time() {
+    let work = agent::turn::Tally {
+        steps: 6,
+        added: 3,
+        removed: 3,
+    };
+    let line = render_stats_block(6_100, 412, 24_800, work).remove(0);
+    assert_eq!(
+        line_text(&line),
+        "  6 steps · +3 −3 · 24.8s · 6.1k in · 412 out"
+    );
+    assert!(line
+        .spans
+        .iter()
+        .all(|span| span.style.fg == Some(theme().hint)));
+    let one = agent::turn::Tally {
+        steps: 1,
+        ..agent::turn::Tally::default()
+    };
+    assert_eq!(
+        line_text(&render_stats_block(0, 0, 900, one)[0]),
+        "  1 step · 900ms"
+    );
 }
 
 #[test]
@@ -561,6 +590,7 @@ fn finalized_turn_blocks_share_left_gutter() {
             in_tok: 12,
             out_tok: 34,
             elapsed_ms: 1_200,
+            work: agent::turn::Tally::default(),
         },
         TurnBlock::Cancelled { elapsed_ms: 900 },
         incomplete(false),

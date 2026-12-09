@@ -65,6 +65,35 @@ fn the_footer_reads_time_then_tokens_in_and_out() {
     assert_eq!(footer(800, 0, 0), "800ms");
 }
 
+/// The footer of a turn that ran steps says them and the lines its edits
+/// changed before its time and tokens, its time once; one that ran none is
+/// the footer as it was.
+#[test]
+fn a_footer_says_the_work_before_the_time_and_the_tokens() {
+    use crate::turn::Tally;
+    let work = |steps, added, removed| Tally {
+        steps,
+        added,
+        removed,
+    };
+    assert_eq!(
+        super::work_footer(work(6, 3, 3), 24_800, 6_100, 412),
+        "6 steps · +3 −3 · 24.8s · 6.1k in · 412 out"
+    );
+    assert_eq!(
+        super::work_footer(work(1, 0, 0), 5_400, 1_850, 312),
+        "1 step · 5.4s · 1.8k in · 312 out"
+    );
+    assert_eq!(
+        super::work_footer(Tally::default(), 5_400, 1_850, 312),
+        footer(5_400, 1_850, 312)
+    );
+    assert_eq!(
+        super::work_footer(work(2, 0, 0), 800, 0, 0),
+        "2 steps · 800ms"
+    );
+}
+
 /// A turn's work says its steps, its lines and its time, each only when it
 /// has some, so a turn that edited nothing never reads `+0 −0`.
 #[test]

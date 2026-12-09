@@ -37,7 +37,7 @@ use super::record::{AsideLog, ChangeLog, PartKind, PartLog, Placed, TraceLog};
 use super::sent::Kept;
 use super::{steps_of, CallRef, NodeId, StepRef, Unplaced};
 use crate::sent::Version;
-use crate::turn::{Block, Failure, Progress, ToolStatus, Transcript, UserMessage};
+use crate::turn::{Block, Failure, Progress, Tally, ToolStatus, Transcript, UserMessage};
 use crate::{present, TurnIncomplete};
 
 /// The version of a turn's body this build writes and reads: a body of
@@ -915,10 +915,13 @@ impl Transcript {
                         .filter_map(|step| call_rec(step, is_spill))
                         .collect(),
                 },
+                // What the work came to is read again from the turn's own
+                // blocks when it is read back.
                 Block::Stats {
                     in_tok,
                     out_tok,
                     elapsed_ms,
+                    ..
                 } => BlockRec::Stats {
                     in_tok: *in_tok,
                     out_tok: *out_tok,
@@ -1374,6 +1377,7 @@ impl Transcript {
                     in_tok,
                     out_tok,
                     elapsed_ms,
+                    work: Tally::default(),
                 },
                 BlockRec::Cancelled { elapsed_ms } => Block::Cancelled { elapsed_ms },
                 BlockRec::Incomplete { ending } => Block::Incomplete { ending },
@@ -1422,6 +1426,7 @@ impl Transcript {
             _ => None,
         });
         let after_end = body.body.map_or(0, |own| blocks.len().saturating_sub(own));
+        let first = self.pending_blocks.len();
         self.pending_blocks.extend(blocks);
         let closed_at = Some(self.stream_len().saturating_sub(after_end));
         self.marks.push(super::super::transcript::Mark {
@@ -1436,6 +1441,19 @@ impl Transcript {
             not_kept,
         });
         self.live.streaming = false;
+        // Its footer says what its work came to, as the turn's own blocks
+        // count it (the record does not keep it twice).
+        let work = self.turn_view(turn).map(|view| Tally {
+            steps: view.steps,
+            added: view.added,
+            removed: view.removed,
+        });
+        if let Some(Block::Stats { work: footer, .. }) = self.pending_blocks[first..]
+            .iter_mut()
+            .find(|block| matches!(block, Block::Stats { .. }))
+        {
+            *footer = work.unwrap_or_default();
+        }
         true
     }
 

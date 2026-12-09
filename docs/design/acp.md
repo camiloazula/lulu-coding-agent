@@ -292,9 +292,12 @@ text: what came before it stays held, because the reply it joins may still be
 rejected whole, and goes out with the retry's text once that is settled. Text, thoughts and
 notices are held in the order they came, and a rejection takes back the text
 of every piece, whatever sits between them. On `Done` ACP sends
-the turn footer (`present::footer`: `5.4s · 1.8k in · 312 out`, the time
-since the prompt started) as the turn's last thought chunk, never into the
-message, so a copied answer carries no footer.
+the turn footer (`present::work_footer`, the TUI's words: `6 steps · +3 −3 ·
+24.8s · 6.1k in · 412 out`, what the turn's work came to as the reducer
+counted it, then the time since the prompt started and the tokens; a turn
+that ran no step says `5.4s · 1.8k in · 312 out`) as the turn's last thought
+chunk, never into the message, so a copied answer carries no footer. The
+editor folds the steps; the footer is where their count is said.
 
 ## §9.9 Notice
 

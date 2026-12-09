@@ -23,11 +23,12 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Instant, SystemTime};
 
+use capabilities_core::ToolIdentity;
 use model::ToolLabel;
 use serde_json::Value;
 
 use super::trace::{NodeId, NodeStatus, TraceLog};
-use super::{Block, Cell, Failure, Phase, Progress, Redo, Stop, ToolStatus, Unfinished};
+use super::{Block, Cell, Failure, Phase, Progress, Redo, Stop, Tally, ToolStatus, Unfinished};
 use crate::{present, AgentErrorSource, AgentEvent, Held};
 
 /// A tool call as its `ToolStart` named it (design spec §9.6).
@@ -124,6 +125,9 @@ pub struct Live {
     /// Calls announced by their permission request whose start has not come.
     announced: HashMap<String, Unstarted>,
     settled: HashSet<String>,
+    /// What the turn's work has come to so far, counted as its steps settle:
+    /// the footer says it ([`Block::Stats`]).
+    work: Tally,
     /// The model's own label and arguments of a started call a question or
     /// a rewrite renamed, until a rewrite says a hook changed them.
     models_own: HashMap<String, (ToolLabel, Value)>,
@@ -143,6 +147,7 @@ impl Live {
             started: HashMap::new(),
             announced: HashMap::new(),
             settled: HashSet::new(),
+            work: Tally::default(),
             models_own: HashMap::new(),
             thinking_began: None,
         }
@@ -375,6 +380,7 @@ impl Transcript {
         self.live.streaming = true;
         self.live.began = Some(now);
         self.live.out_tokens = 0;
+        self.live.work = Tally::default();
         self.live.phase = Phase::Reading;
         self.live.phase_at = now;
         self.live.started.clear();
@@ -671,6 +677,7 @@ impl Transcript {
                         in_tok: *input_tokens,
                         out_tok: *output_tokens,
                         elapsed_ms: elapsed,
+                        work: self.live.work,
                     });
                 }
             }
@@ -1049,6 +1056,15 @@ impl Transcript {
         // What the run says of the call wins over what its text looks like:
         // a guard's refusal reads as a failure to the model, and is none.
         let status = held.map_or_else(|| status_of(result), ToolStatus::Held);
+        // A call with a step to settle is one of the turn's steps; an end
+        // with no start and no step is none.
+        if let Some(name) = started
+            .as_ref()
+            .map(|tool| tool.name.clone())
+            .or_else(|| self.step_name(call_id))
+        {
+            self.tally_step(&name, status, result);
+        }
         let traced = match status {
             ToolStatus::Done => NodeStatus::Done,
             ToolStatus::Held(_) => NodeStatus::Held,
@@ -1100,6 +1116,38 @@ impl Transcript {
             // it among what it could not place.
             tracing::warn!(%call_id, "a tool call ended that never started");
             self.count_unplaced(super::trace::Unplaced::CallEnd);
+        }
+    }
+
+    /// The tool of the step `call_id` that has not settled yet: the active
+    /// block's, or one kept running.
+    fn step_name(&self, call_id: &str) -> Option<String> {
+        self.running_steps
+            .iter()
+            .chain(self.active_block.as_ref())
+            .find_map(|step| match step {
+                Block::ToolCall {
+                    call_id: id, name, ..
+                } if id == call_id => Some(name.clone()),
+                _ => None,
+            })
+    }
+
+    /// One more step of the turn's work settled, as `status` with `result`:
+    /// it counts, and so do the lines it changed when it is an edit or a new
+    /// file that went through, read as [`TurnView`](super::TurnView) reads
+    /// them.
+    fn tally_step(&mut self, name: &str, status: ToolStatus, result: &str) {
+        self.live.work.steps += 1;
+        if status != ToolStatus::Done {
+            return;
+        }
+        let lines = ToolIdentity::parse(name)
+            .and_then(|tool| present::file_change(tool, result))
+            .map(|change| change.line_changes());
+        if let Some((added, removed)) = lines {
+            self.live.work.added += added;
+            self.live.work.removed += removed;
         }
     }
 
@@ -1193,6 +1241,12 @@ impl Transcript {
             call
         });
         let unstarted = unstarted.or(announced);
+        if let Some(name) = self
+            .step_name(call_id)
+            .or_else(|| unstarted.as_ref().map(|call| call.name.clone()))
+        {
+            self.tally_step(&name, ToolStatus::Error, "");
+        }
         self.trace_call_ended(
             call_id,
             NodeStatus::from(why),
