@@ -132,25 +132,23 @@ pub(crate) fn near(workspace: &[PathBuf], asked: &Path) -> Option<Near> {
     // Where they are: that folder, when all are in it; else the folder they
     // are in, named, so a path that is another folder's is not taken for the
     // asked one's.
-    let whence = match found.iter().all(|(own, ..)| *own) {
-        true => "that folder".to_string(),
-        false => {
-            let mut folders: Vec<String> = Vec::new();
-            for (_, parent, _) in &found {
-                let Some(parent) = parent else { continue };
-                let text = spelling.of(parent);
-                if !folders.contains(&text) {
-                    folders.push(text);
-                }
-            }
-            match folders.len() {
-                0 => "that folder".to_string(),
-                _ => format!(
-                    "the same folder of the project's other folders ({})",
-                    folders.join(", ")
-                ),
-            }
+    let mut folders: Vec<String> = Vec::new();
+    for (own, parent, _) in &found {
+        let Some(parent) = parent.as_ref().filter(|_| !own) else {
+            continue;
+        };
+        let text = spelling.of(parent);
+        if !folders.contains(&text) {
+            folders.push(text);
         }
+    }
+    let whence = if folders.is_empty() {
+        "that folder".to_string()
+    } else {
+        format!(
+            "the same folder of the project's other folders ({})",
+            folders.join(", ")
+        )
     };
     let close = (!names.is_empty())
         .then(|| {

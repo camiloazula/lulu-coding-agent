@@ -1637,12 +1637,14 @@ mod tests {
         let here = tempfile::tempdir().unwrap();
         let folder = here.path().join("lulu-coding-agent");
         std::fs::create_dir(&folder).unwrap();
+        let source = here.path().join("lib");
+        std::fs::create_dir(&source).unwrap();
         let groups = [Group::new(folder.clone(), &agent::Config::default())];
         assert_eq!(groups[0].name, "lulu-coding-agent");
         let named = agent::Config {
             projects: vec![agent::config::ProjectConfig {
                 name: "lulu".to_string(),
-                folders: vec![folder.clone(), here.path().to_path_buf()],
+                folders: vec![folder.clone(), source],
                 guides: None,
             }],
             ..agent::Config::default()

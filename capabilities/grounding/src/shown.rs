@@ -177,15 +177,14 @@ impl Shown {
                     }
                 }
                 Some(tool) if tool.is_search() || tool == ToolIdentity::RepoMap => {
-                    match event.path.as_deref() {
-                        Some(looked) => shown.looked_before.push(key(looked)),
+                    if let Some(looked) = event.path.as_deref() {
+                        shown.looked_before.push(key(looked));
+                    } else {
                         // No `path`: the workspace root and, in a project, the
                         // other folders too.
-                        None => {
-                            shown.looked_before.push(key("."));
-                            for folder in folders.iter().skip(1) {
-                                shown.looked_before.push(key_at(".", folder));
-                            }
+                        shown.looked_before.push(key("."));
+                        for folder in folders.iter().skip(1) {
+                            shown.looked_before.push(key_at(".", folder));
                         }
                     }
                 }

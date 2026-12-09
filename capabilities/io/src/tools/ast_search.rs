@@ -264,10 +264,9 @@ fn format_hits_across(
                 .iter()
                 .map(|folder| format!("`{folder}`"))
                 .collect();
-            next.push_str(&format!(
-                " Not searched at all, the limit was spent before them: {}.",
-                skipped.join(", ")
-            ));
+            next.push_str(" Not searched at all, the limit was spent before them: ");
+            next.push_str(&skipped.join(", "));
+            next.push('.');
         }
         ToolResponse::truncated(summary, data, next)
     } else {

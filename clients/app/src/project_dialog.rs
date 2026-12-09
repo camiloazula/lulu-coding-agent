@@ -199,7 +199,7 @@ mod tests {
         let tree = primary.join(".lulu/worktrees/3fa2c1d0");
         std::fs::create_dir_all(&tree).unwrap();
         let draft = Draft::of(&Config::default(), &tree);
-        assert_eq!(draft.folders, [primary.clone()]);
+        assert_eq!(draft.folders, std::slice::from_ref(&primary));
         assert_eq!(
             draft.name, "coco",
             "named after the primary, not the worktree"
