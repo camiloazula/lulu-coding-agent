@@ -1,7 +1,7 @@
 //! The column's navigators (`docs/design/app.md` §7, §16): the turn rail at
 //! the conversation's right edge on a session of several turns, under the
 //! pointer with its caption, and as a window of a long session, where it is,
-//! what a press and a drag do, what it keeps clear of and what its ticks say;
+//! what a press and a drag do, what it keeps clear of and what its dots say;
 //! and the timeline across the Trace view's top, which takes the rail's
 //! place there, its window and what a press and a drag on it do.
 
@@ -183,8 +183,8 @@ pub(crate) fn span_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 }
 
-/// The rail under the pointer: its ground, every tick grown, and the
-/// caption of the failed turn beside its tick.
+/// The rail under the pointer: its ground, every dot grown, and the
+/// caption of the failed turn beside its dot.
 pub(crate) fn caption_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -205,8 +205,12 @@ pub(crate) fn caption_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     );
     assert_eq!(value_of(&mut cx, handle, "rail-caption"), PROMPTS[2]);
     let after = bounds_of(&mut cx, handle, ("rail-tick", 0usize));
-    assert!(after.size.width > before.size.width, "every tick grows");
-    assert_eq!(after.top(), before.top(), "and stays where it was");
+    assert!(after.size.width > before.size.width, "every dot grows");
+    assert_eq!(
+        after.center(),
+        before.center(),
+        "and stays where it was, centred"
+    );
     capture(
         &mut cx,
         handle,
@@ -339,7 +343,7 @@ pub(crate) fn it_comes_with_a_second_turn_and_stays_put(mut cx: HeadlessAppConte
     assert!(!has(&mut cx, handle, "turn-rail"), "no rail on the plane");
 }
 
-/// A press on a tick goes to its turn and stops following; a drag scrubs;
+/// A press on a dot goes to its turn and stops following; a drag scrubs;
 /// the press chooses nothing and leaves the keyboard where it was.
 pub(crate) fn a_press_goes_to_its_turn_and_a_drag_scrubs(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
@@ -440,7 +444,7 @@ pub(crate) fn it_keeps_clear_of_the_edges_and_the_controls(mut cx: HeadlessAppCo
     assert!(strip.bottom() <= zoom.top(), "{strip:?} over {zoom:?}");
 }
 
-/// The pointer on a tick shows its turn's caption to the rail's left,
+/// The pointer on a dot shows its turn's caption to the rail's left,
 /// inside the column; leaving the rail puts it away.
 pub(crate) fn hover_shows_the_caption_and_leaving_hides_it(mut cx: HeadlessAppContext) {
     let (handle, ws) = session(&mut cx, 1440.);
@@ -461,7 +465,7 @@ pub(crate) fn hover_shows_the_caption_and_leaving_hides_it(mut cx: HeadlessAppCo
     );
     assert!(caption.right() < rail.left(), "to its left");
     assert!(caption.left() >= list.left(), "inside the column");
-    // Onto another tick: its caption.
+    // Onto another dot: its caption.
     cx.update_window(handle.into(), |_, window, cx| {
         window.hover(("rail-tick", 3usize), cx);
     })
@@ -478,7 +482,7 @@ pub(crate) fn hover_shows_the_caption_and_leaving_hides_it(mut cx: HeadlessAppCo
     assert!(!cx.update(|cx| ws.read(cx).rail_state().is_hovered()));
 }
 
-/// Each tick says how its turn stands, as its colour shows it: a turn that
+/// Each dot says how its turn stands, as its colour shows it: a turn that
 /// runs, one that waits on you and one that failed; the others nothing.
 pub(crate) fn the_ticks_say_how_each_turn_stands(mut cx: HeadlessAppContext) {
     let (handle, ws) = session(&mut cx, 1440.);

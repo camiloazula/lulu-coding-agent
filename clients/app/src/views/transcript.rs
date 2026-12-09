@@ -10,7 +10,7 @@
 //!
 //! Content starts where the composer's box does, at the composer's side
 //! margin (`COLUMN_MARGIN`), and ends at the turn rail's gutter
-//! (`rail::Metrics::gutter`), so no tick of the rail lands on a row's words,
+//! (`rail::Metrics::gutter`), so no dot of the rail lands on a row's words,
 //! at every window width.
 
 mod button;

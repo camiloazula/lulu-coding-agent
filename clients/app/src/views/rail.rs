@@ -1,23 +1,23 @@
-//! The turn rail (`app.md` §7, §15, §16): a quiet column of short ticks at
-//! the centre column's right edge, one a turn, that says where the reader is
+//! The turn rail (`app.md` §7, §15, §16): a quiet column of dots at the
+//! centre column's right edge, one a turn, that says where the reader is
 //! in the session and walks its turns. It is the column's, not a view's: the
 //! conversation and the Trace plane mount the same rail in the same place, so
 //! it stays put when the switch is flipped, and each view only says which
 //! turn is at the middle of what it shows and which are on screen
 //! ([`Seen`]).
 //!
-//! - At rest it is the ticks alone, 2 px with round ends, evenly spaced and
-//!   centred down the content: the current turn's longer and in `text`, the
-//!   others on screen in `muted`, the rest in `hint`; a turn that runs, waits
-//!   on you or failed in its colour (the SDK says which,
+//! - At rest it is the dots alone, round, on one vertical line, evenly
+//!   spaced and centred down the content: 4 px across, the current turn's 8 px
+//!   and in `text`, the others on screen in `muted`, the rest in `hint`; a
+//!   turn that runs, waits on you or failed in its colour (the SDK says which,
 //!   `agent::turn::trace::Standing`).
 //! - A long session tightens the spacing down to a floor, then shows a
-//!   window of ticks round the current turn, its open ends fading in steps.
-//! - Under the pointer the rail gets a ground, every tick grows, and a
-//!   caption beside the tick under the pointer says the turn's title and the
+//!   window of dots round the current turn, its open ends fading in steps.
+//! - Under the pointer the rail gets a ground, every dot grows, and a
+//!   caption beside the dot under the pointer says the turn's title and the
 //!   first line of your message, in the SDK's words
 //!   (`Transcript::turn_summary`).
-//! - A press on a tick goes to its turn (the plane reveals its frame, the
+//! - A press on a dot goes to its turn (the plane reveals its frame, the
 //!   list scrolls to its first row) and stops following; a drag scrubs. The
 //!   rail never pans the plane, chooses a node, starts a window drag or
 //!   takes the keyboard.
@@ -50,11 +50,11 @@ use crate::theme::{space, tokens, Colour, Slot, TextSize, Tokens, Type as _};
 /// The fewest turns the rail is drawn for: one turn has nowhere to go.
 pub const LEAST: usize = 2;
 
-/// How many ticks at an open end of the window fade, the end's the faintest.
+/// How many dots at an open end of the window fade, the end's the faintest.
 pub const FADE: usize = 3;
 
-/// The most ticks the rail shows: odd, so the current turn sits in the
-/// middle of the window. The rail is never taller than this many ticks at
+/// The most dots the rail shows: odd, so the current turn sits in the
+/// middle of the window. The rail is never taller than this many dots at
 /// the floor, however long the session.
 pub const WINDOW: usize = 41;
 
@@ -66,19 +66,24 @@ pub const ROW_REACH: f32 = space::S;
 /// at the default size) or the space scale, so the rail grows with the text.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Metrics {
-    /// A tick's thickness.
+    /// A dot's row, the height a dot is centred in.
     pub thick: f32,
-    /// A tick at rest, and the current turn's.
+    /// A dot's diameter at rest, and the current turn's: always even.
     pub rest: f32,
     pub current: f32,
     /// The same while the pointer is on the rail.
     pub grown: f32,
     pub grown_current: f32,
-    /// The most from one tick to the next, and the least before the rail
+    /// What the rail's old ticks reached, at rest and grown: the width the
+    /// zone at rest, the gutter and the room are still counted from, so
+    /// nothing outside the rail re-flows.
+    pub reach: f32,
+    pub reach_grown: f32,
+    /// The most from one dot to the next, and the least before the rail
     /// shows a window of its turns.
     pub pitch: f32,
     pub floor: f32,
-    /// The ground's room round the ticks.
+    /// The ground's room round the dots.
     pub pad: f32,
     /// Kept free at the content's top and foot: a row of controls (the
     /// plane's zoom and Fit at its top, its `Follow` chip and the list's
@@ -97,12 +102,17 @@ impl Metrics {
     pub fn at(size: TextSize) -> Self {
         let letter = Slot::Ui.size_at(size) / Slot::Ui.size_at(TextSize::DEFAULT);
         let scaled = |at_default: f32| (at_default * letter).round();
+        // A dot's diameter is even, so its centre is on a whole pixel and
+        // its edge stays crisp.
+        let dot = |at_default: f32| (at_default * letter / 2.).round() * 2.;
         Self {
             thick: 2.,
-            rest: scaled(14.),
-            current: scaled(26.),
-            grown: scaled(20.),
-            grown_current: scaled(32.),
+            rest: dot(4.),
+            current: dot(8.),
+            grown: dot(6.),
+            grown_current: dot(10.),
+            reach: scaled(26.),
+            reach_grown: scaled(32.),
             pitch: scaled(16.),
             floor: scaled(6.),
             pad: space::S,
@@ -112,22 +122,25 @@ impl Metrics {
         }
     }
 
-    /// How wide the ground is: the longest tick and its room each side.
+    /// How wide the ground is: the grown [`reach`](Self::reach) and its room
+    /// each side, the dots in its middle.
     #[must_use]
     pub fn ground_w(&self) -> f32 {
-        self.grown_current + 2. * self.pad
+        self.reach_grown + 2. * self.pad
     }
 
     /// The zone that hears the pointer while it is not on the rail, across:
-    /// the current turn's tick, 4 px before it and the ground's room after
-    /// it. Under the pointer the zone is the whole ground.
+    /// the [`reach`](Self::reach) of the old current tick, 4 px before it
+    /// and the ground's room after it. Under the pointer the zone is the
+    /// whole ground.
     #[must_use]
     pub fn rest_zone_w(&self) -> f32 {
-        self.current + space::XS + self.pad
+        self.reach + space::XS + self.pad
     }
 
     /// The room the rail keeps at the column's right edge, across: what the
-    /// plane places its content clear of when the rail is drawn.
+    /// plane places its content clear of when the rail is drawn. It is what
+    /// the rail's ground takes.
     #[must_use]
     pub fn room(&self) -> f32 {
         self.right + self.ground_w() + space::S
@@ -135,10 +148,10 @@ impl Metrics {
 
     /// The transcript's rows' right margin, from the column's right edge:
     /// the rail's zone at rest, from the scrollbar's clearance to 4 px
-    /// before the current tick, and the [`ROW_REACH`] of a row's hover tint
-    /// past its words, so no tick lands on a row's words and the zone takes
-    /// no row's pointer. It is kept in every session, with a rail or not, so
-    /// nothing re-flows when a second turn begins.
+    /// before the old current tick, and the [`ROW_REACH`] of a row's hover
+    /// tint past its words, so no dot lands on a row's words and the zone
+    /// takes no row's pointer. It is kept in every session, with a rail or
+    /// not, so nothing re-flows when a second turn begins.
     #[must_use]
     pub fn gutter(&self) -> f32 {
         self.right + self.rest_zone_w() + ROW_REACH
@@ -150,16 +163,16 @@ impl Metrics {
         (self.caption_w / 2.).round()
     }
 
-    /// The tallest the rail is: [`WINDOW`] ticks at the floor.
+    /// The tallest the rail is: [`WINDOW`] dots at the floor.
     #[must_use]
     pub fn tallest(&self) -> f32 {
         (WINDOW - 1) as f32 * self.floor + self.thick
     }
 
-    /// A tick's length: the current turn's or another's, the pointer on
+    /// A dot's diameter: the current turn's or another's, the pointer on
     /// the rail or not.
     #[must_use]
-    pub const fn length(&self, current: bool, grown: bool) -> f32 {
+    pub const fn diameter(&self, current: bool, grown: bool) -> f32 {
         match (current, grown) {
             (true, true) => self.grown_current,
             (true, false) => self.current,
@@ -240,36 +253,38 @@ pub enum Spot {
 /// [`Seen`] and [`Spot`] as the frame placed them.
 pub type Recheck = Box<dyn FnOnce(&App) -> (Option<Seen>, Spot)>;
 
-/// Where the ticks are in the content, `area` (from its top left).
+/// Where the dots are in the content, `area` (from its top left).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layout {
     /// How many turns the session has.
     pub count: usize,
-    /// The turns with a tick: all of them, or a window of a long session.
+    /// The turns with a dot: all of them, or a window of a long session.
     pub shown: Range<usize>,
-    /// The first tick's top.
+    /// The first dot's row's top.
     pub top: f32,
-    /// From one tick's top to the next's.
+    /// From one dot's row's top to the next's.
     pub pitch: f32,
+    /// A dot's row's height: a dot is centred on its row's middle.
     pub thick: f32,
-    /// Where every tick ends, at the right: the ticks are aligned there.
-    pub right: f32,
-    /// The turn at the middle of the view: its tick never fades.
+    /// The line the dots' centres are on, across, in the middle of the
+    /// ground.
+    pub column: f32,
+    /// The turn at the middle of the view: its dot never fades.
     pub current: usize,
     /// The zone that hears the pointer at rest, inside the transcript's
     /// gutter ([`Metrics::rest_zone_w`]).
     pub zone: Rect,
-    /// The ground under the ticks while the pointer is on the rail, and the
+    /// The ground under the dots while the pointer is on the rail, and the
     /// zone that hears it then.
     pub ground: Rect,
 }
 
 impl Layout {
-    /// The ticks of `count` turns in `area`, round `current`: as far apart
+    /// The dots of `count` turns in `area`, round `current`: as far apart
     /// as fits in the area and in [`Metrics::tallest`], at most the pitch and
     /// at least the floor; past the floor a window of at most [`WINDOW`]
     /// round `current`, or held where it starts at `keep` (while the pointer
-    /// is on the rail, so the ticks do not move under it). `None` for fewer
+    /// is on the rail, so the dots do not move under it). `None` for fewer
     /// than [`LEAST`] turns, or an area with no room for two.
     #[must_use]
     pub fn of(
@@ -289,33 +304,33 @@ impl Layout {
         }
         let room = room.min(m.tallest() - m.thick);
         let even = (room / (count - 1) as f32).floor();
-        let (pitch, ticks) = if even >= m.floor {
+        let (pitch, dots) = if even >= m.floor {
             (even.min(m.pitch), count)
         } else {
-            // Truncation: whole ticks that fit.
+            // Truncation: whole dots that fit.
             #[allow(
                 clippy::cast_possible_truncation,
                 clippy::cast_sign_loss,
-                reason = "a small count of ticks, from a positive room"
+                reason = "a small count of dots, from a positive room"
             )]
             let fit = (room / m.floor).floor() as usize + 1;
             (m.floor, fit.min(count))
         };
-        let most = count - ticks;
+        let most = count - dots;
         let start = keep
-            .unwrap_or_else(|| current.saturating_sub(ticks / 2))
+            .unwrap_or_else(|| current.saturating_sub(dots / 2))
             .min(most);
-        let span = (ticks - 1) as f32 * pitch + m.thick;
+        let span = (dots - 1) as f32 * pitch + m.thick;
         let top = ((area.h - span) / 2.).round();
-        let right = area.w - m.right - m.pad;
+        let column = ground_x + m.ground_w() / 2.;
         let (y, h) = (top - m.pad, span + 2. * m.pad);
         Some(Self {
             count,
-            shown: start..start + ticks,
+            shown: start..start + dots,
             top,
             pitch,
             thick: m.thick,
-            right,
+            column,
             current,
             zone: Rect {
                 x: area.w - m.right - m.rest_zone_w(),
@@ -332,7 +347,7 @@ impl Layout {
         })
     }
 
-    /// Turn `turn`'s tick's top, when it has a tick.
+    /// The top of turn `turn`'s dot's row, when it has a dot.
     #[must_use]
     pub fn y_of(&self, turn: usize) -> Option<f32> {
         self.shown
@@ -340,7 +355,7 @@ impl Layout {
             .then(|| self.top + (turn - self.shown.start) as f32 * self.pitch)
     }
 
-    /// The turn whose tick is nearest `y` down the area: between two ticks
+    /// The turn whose dot is nearest `y` down the area: between two dots
     /// the nearer, past either end of the rail its end's.
     #[must_use]
     pub fn turn_at(&self, y: f32) -> usize {
@@ -349,15 +364,15 @@ impl Layout {
         #[allow(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
-            reason = "clamped to the ticks shown first"
+            reason = "clamped to the dots shown first"
         )]
         let at = steps.clamp(0., last as f32) as usize;
         self.shown.start + at
     }
 
-    /// How far turn `turn`'s tick fades: `Some(step)` within [`FADE`] ticks
+    /// How far turn `turn`'s dot fades: `Some(step)` within [`FADE`] dots
     /// of an open end of the window (0 at the end itself), `None` otherwise
-    /// and in a rail that shows every turn. The current turn's tick never
+    /// and in a rail that shows every turn. The current turn's dot never
     /// fades, even at an end of a window held under the pointer.
     #[must_use]
     pub fn fade(&self, turn: usize) -> Option<usize> {
@@ -375,7 +390,7 @@ impl Layout {
     }
 }
 
-/// What a tick is inked as.
+/// What a dot is inked as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ink {
     /// The turn at the middle of the view.
@@ -385,7 +400,7 @@ pub enum Ink {
     /// A turn off screen.
     Rest,
     /// A turn that runs, waits on you, or failed: the colour wins over the
-    /// greys, and the current turn is still the longer tick.
+    /// greys, and the current turn is still the larger dot.
     Running,
     Waiting,
     Failed,
@@ -432,28 +447,22 @@ pub fn caption_h(message: bool, size: TextSize) -> f32 {
     2. * space::M + 2. + title + words
 }
 
-/// Where a caption `high` tall sits for the tick at `tick_y` of a rail whose
-/// ground is `ground`, in an area of `area`, and how wide it is: to the
-/// rail's left, its middle level with the tick, between the rows kept free
+/// Where a caption `high` tall sits for the dot whose row is at `y` of a
+/// rail whose ground is `ground`, in an area of `area`, and how wide it is: to
+/// the rail's left, its middle level with the dot, between the rows kept free
 /// at the area's top and foot (never over the controls there); as wide as
 /// the caption is, or as the room left of the ground less a gap each side,
 /// so it never covers the rail or leaves the column. `None` when that room
 /// is under [`Metrics::caption_least`].
 #[must_use]
-pub fn caption_at(
-    tick_y: f32,
-    ground: Rect,
-    high: f32,
-    area: View,
-    m: &Metrics,
-) -> Option<(Pt, f32)> {
+pub fn caption_at(y: f32, ground: Rect, high: f32, area: View, m: &Metrics) -> Option<(Pt, f32)> {
     let across = m.caption_w.min(ground.x - 2. * CAPTION_GAP);
     if across < m.caption_least() {
         return None;
     }
     let left = ground.x - CAPTION_GAP - across;
     let foot = (area.h - m.reserve - high).max(m.reserve);
-    let top = (tick_y + m.thick / 2. - high / 2.).clamp(m.reserve, foot);
+    let top = (y + m.thick / 2. - high / 2.).clamp(m.reserve, foot);
     Some((
         Pt {
             x: left.round(),
@@ -540,7 +549,7 @@ impl RailState {
         self.drawn.as_ref().map(|drawn| drawn.seen.clone())
     }
 
-    /// Where the ticks were last drawn.
+    /// Where the dots were last drawn.
     #[must_use]
     pub fn layout(&self) -> Option<Layout> {
         self.drawn.as_ref().map(|drawn| drawn.layout.clone())
@@ -610,7 +619,7 @@ impl Workspace {
     }
 
     /// Go to turn `turn` (from 0) in the view that is on, as a press on its
-    /// tick does: the plane brings the turn's frame into view, its top under
+    /// dot does: the plane brings the turn's frame into view, its top under
     /// the controls; the conversation scrolls to its first row. Either stops
     /// following, and the rail marks the turn as current until the view
     /// moves; for a scripted window too.
@@ -773,7 +782,7 @@ pub(super) fn render(
         current: ws.rail.current(&raw, spot).min(count - 1),
         on_screen: raw.on_screen.start.min(count)..raw.on_screen.end.min(count),
     };
-    // The ticks hold still under a pointer on the rail.
+    // The dots hold still under a pointer on the rail.
     let held = ws.rail.hovered || ws.rail.scrubbing;
     let keep = ws
         .rail
@@ -811,7 +820,7 @@ pub(super) fn render(
             caption(summary, y, &layout, area, &m, &t)
         });
         (
-            ticks(&summaries, &layout, &seen, ws.rail.hovered, &m, &t, cx),
+            dots(&summaries, &layout, &seen, ws.rail.hovered, &m, &t, cx),
             caption,
         )
     });
@@ -866,9 +875,10 @@ fn measure(ws: &Workspace, drawn: Seen, spot: Spot, recheck: Option<Recheck>) ->
     .into_any_element()
 }
 
-/// The ticks on their zone: the ground while the pointer is on it, a tick a
-/// turn shown, each its turn's length and ink, faded near an open end.
-fn ticks(
+/// The dots on their zone: the ground while the pointer is on it, a dot a
+/// turn shown, each its turn's size and ink, faded near an open end. The
+/// current turn's is drawn last, so it lies over a neighbour at the floor.
+fn dots(
     summaries: &[TurnSummary],
     layout: &Layout,
     seen: &Seen,
@@ -878,7 +888,9 @@ fn ticks(
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let zone = if hovered { layout.ground } else { layout.zone };
-    let ticks = layout.shown.clone().filter_map(|turn| {
+    let others = layout.shown.clone().filter(|turn| *turn != seen.current);
+    let last = layout.shown.clone().filter(|turn| *turn == seen.current);
+    let dots = others.chain(last).filter_map(|turn| {
         let summary = summaries.get(turn)?;
         let y = layout.y_of(turn)?;
         let current = turn == seen.current;
@@ -887,8 +899,8 @@ fn ticks(
             Some(step) => t.rail_fade(ink.colour(t), step),
             None => ink.colour(t),
         };
-        let length = m.length(current, hovered);
-        // Inside the zone's 1 px border.
+        let across = m.diameter(current, hovered);
+        // Centred on its row, inside the zone's 1 px border.
         Some(
             div()
                 .id(("rail-tick", turn))
@@ -897,10 +909,9 @@ fn ticks(
                 .aria_value(SharedString::from(summary.standing.words()))
                 .aria_selected(current)
                 .absolute()
-                .left(px(layout.right - length - zone.x - 1.))
-                .top(px(y - zone.y - 1.))
-                .w(px(length))
-                .h(px(layout.thick))
+                .left(px(layout.column - across / 2. - zone.x - 1.))
+                .top(px(y + layout.thick / 2. - across / 2. - zone.y - 1.))
+                .size(px(across))
                 .rounded_full()
                 .bg(colour),
         )
@@ -951,11 +962,11 @@ fn ticks(
             MouseButton::Left,
             cx.listener(|ws, _, _, _| ws.rail_release()),
         )
-        .children(ticks)
+        .children(dots)
         .into_any_element()
 }
 
-/// The caption of `summary`'s turn beside its tick at `y`: the plane's
+/// The caption of `summary`'s turn beside its dot at `y`: the plane's
 /// caption's card, its head the turn's title in `muted` and, for a turn
 /// that waits on you or failed, the SDK's word for it in its colour (one
 /// that runs says so in its title), over the first line of your message,
@@ -1060,26 +1071,43 @@ mod tests {
 
     const AREA: View = View { w: 900., h: 600. };
 
-    /// At the default size: 14 px at rest, 26 px for the current turn,
-    /// 16 px apart, a 6 px floor; every size grows with the text and the
-    /// current tick is the longest, at rest and grown.
+    /// At the default size: a dot is 4 px at rest and the current turn's
+    /// 8 px (6 and 10 px grown), 16 px apart, a 6 px floor; every size grows
+    /// with the text and the current dot is the largest, at rest and grown.
+    /// The gutter and the room are what the old ticks took.
     #[test]
     fn the_sizes_follow_the_text() {
         let m = m();
-        assert_eq!((m.rest, m.current, m.pitch, m.floor), (14., 26., 16., 6.));
+        assert_eq!((m.rest, m.current, m.pitch, m.floor), (4., 8., 16., 6.));
+        assert_eq!((m.grown, m.grown_current), (6., 10.));
         assert_eq!(m.gutter(), 66., "the transcript's right margin");
+        assert_eq!(m.room(), 76., "the plane's room");
+        assert_eq!(m.ground_w(), 48.);
         assert!(Metrics::at(TextSize::MAX).gutter() > m.gutter());
         let (small, large) = (Metrics::at(TextSize::MIN), Metrics::at(TextSize::MAX));
-        assert!(small.rest <= m.rest && m.rest < large.rest);
+        assert!(small.rest <= m.rest && m.rest <= large.rest);
+        assert!(m.grown_current < large.grown_current);
         assert!(small.pitch <= m.pitch && m.pitch < large.pitch);
         for m in [small, m, large] {
             assert!(m.rest < m.current && m.grown < m.grown_current);
             assert!(m.current < m.grown_current && m.rest < m.grown);
-            assert!(m.grown < m.current, "the current one stays the longest");
+            assert!(m.grown < m.current, "the current one stays the largest");
             assert!(
                 m.right >= Scrollbar::width().as_f32(),
                 "clear of the scrollbar"
             );
+        }
+    }
+
+    /// Every dot's diameter is an even number of pixels at every text size,
+    /// so its centre is on a whole pixel and it draws crisp.
+    #[test]
+    fn every_diameter_is_even_at_every_size() {
+        for px in TextSize::RANGE {
+            let m = Metrics::at(TextSize::new(px).expect("in range"));
+            for d in [m.rest, m.current, m.grown, m.grown_current] {
+                assert!(d > 0. && d % 2. == 0., "{px} px text: a dot of {d}");
+            }
         }
     }
 
@@ -1098,8 +1126,12 @@ mod tests {
                 layout.zone.x
             );
             assert!(
-                layout.right - m.current > layout.zone.x,
-                "{size:?}: the tick in its zone"
+                layout.column - m.current / 2. > layout.zone.x,
+                "{size:?}: the dot in its zone"
+            );
+            assert!(
+                layout.column + m.grown_current / 2. < layout.ground.right(),
+                "{size:?}: and grown, in its ground"
             );
             assert!(layout.zone.right() <= AREA.w - Scrollbar::width().as_f32());
             assert!(layout.ground.right() <= AREA.w - Scrollbar::width().as_f32());
@@ -1110,8 +1142,8 @@ mod tests {
         }
     }
 
-    /// A few turns are 16 px apart, centred down the area, their right ends
-    /// aligned clear of the scrollbar; one turn has no rail.
+    /// A few turns are 16 px apart, centred down the area, their centres on
+    /// one line clear of the scrollbar; one turn has no rail.
     #[test]
     fn a_few_turns_are_evenly_spaced_and_centred() {
         let m = m();
@@ -1123,16 +1155,16 @@ mod tests {
         assert_eq!(layout.top, ((AREA.h - span) / 2.).round());
         assert_eq!(layout.y_of(1), Some(layout.top + 16.));
         assert!(layout.zone.right() <= AREA.w - Scrollbar::width().as_f32());
-        assert_eq!(layout.right, layout.zone.right() - m.pad);
+        assert_eq!(layout.column, layout.ground.x + layout.ground.w / 2.);
         assert!(layout.zone.y >= m.reserve, "under the controls");
         assert!(layout.zone.bottom() <= AREA.h - m.reserve, "over the foot");
         assert_eq!(layout.fade(0), None, "nothing fades in a whole rail");
     }
 
-    /// The current turn's tick never fades, even at the open end of a
+    /// The current turn's dot never fades, even at the open end of a
     /// window held under the pointer, or in a very short area.
     #[test]
-    fn the_current_tick_never_fades() {
+    fn the_current_dot_never_fades() {
         let m = m();
         let held = Layout::of(400, 10, Some(10), AREA, &m).unwrap();
         assert_eq!(held.shown.start, 10, "held where it starts");
@@ -1194,10 +1226,10 @@ mod tests {
         assert_eq!(held.shown.start, 10);
     }
 
-    /// A pointer's place is the nearest tick's turn: between two the
+    /// A pointer's place is the nearest dot's turn: between two the
     /// nearer, past either end the end's, in a window from its start.
     #[test]
-    fn a_pointer_finds_the_nearest_tick() {
+    fn a_pointer_finds_the_nearest_dot() {
         let m = m();
         let layout = Layout::of(5, 0, None, AREA, &m).unwrap();
         let at = |turn: usize| layout.y_of(turn).unwrap() + 1.;
@@ -1244,10 +1276,10 @@ mod tests {
         assert_eq!(Seen::of([(0, -300., -10.)], 0., 600.), None);
     }
 
-    /// The SDK's standing inks a tick and wins over the greys: the current
+    /// The SDK's standing inks a dot and wins over the greys: the current
     /// turn is `text`, the others on screen `muted`, the rest `hint`.
     #[test]
-    fn a_tick_is_inked_by_its_standing_then_by_where_it_is() {
+    fn a_dot_is_inked_by_its_standing_then_by_where_it_is() {
         let t = Tokens::dark();
         assert_eq!(ink(Standing::Quiet, true, true).colour(&t), t.text);
         assert_eq!(ink(Standing::Quiet, false, true).colour(&t), t.muted);
@@ -1259,7 +1291,7 @@ mod tests {
         }
     }
 
-    /// The caption sits to the rail's left, level with its tick, inside the
+    /// The caption sits to the rail's left, level with its dot, inside the
     /// column and between the rows kept free at the top and foot.
     #[test]
     fn the_caption_sits_left_of_the_rail_and_inside() {
@@ -1270,10 +1302,7 @@ mod tests {
         let (at, w) = caption_at(y, layout.ground, h, AREA, &m).unwrap();
         assert_eq!(w, m.caption_w, "its own width where there is room");
         assert_eq!(at.x + w + CAPTION_GAP, layout.ground.x, "to its left");
-        assert!(
-            (at.y + h / 2. - (y + 1.)).abs() <= 1.,
-            "level with the tick"
-        );
+        assert!((at.y + h / 2. - (y + 1.)).abs() <= 1., "level with the dot");
         // At the top and the foot of a short area: held between the rows
         // kept free.
         let short = View { w: 900., h: 200. };

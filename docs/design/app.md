@@ -120,7 +120,7 @@ the TUI).
 | `theme::ghost(e)` | the element at 45%, whole under the pointer | the same | The Trace view's timeline under two turns (§16) |
 | `still_line()` | `accent` 45% onto `bg`, opaque | the same | The running line held still, full width (§7) |
 | `running_band()` | `accent` 0% → `accent` → `glint` → `accent` → `accent` 0% | the same | The running line's band, four two-stop gradients (§7) |
-| `rail_fade(c, step)` | `c` at 25%, 50%, 75% | the same | A tick of the turn rail one, two and three ticks from an open end of its window (§7) |
+| `rail_fade(c, step)` | `c` at 25%, 50%, 75% | the same | A dot of the turn rail one, two and three dots from an open end of its window (§7) |
 | `syn_*` | | | Syntax colours, from gpui-component's highlighter theme mapped to these tokens |
 
 **The mark.** Lulu's mark is a round neuron: a rounded-square soma with six
@@ -839,49 +839,56 @@ by default.
   two-stop gradients (`Tokens::running_band`). The red goes out by one timer
   set for its end, none on a held clock (`views/run_line.rs`).
 - **The turn rail.** At the conversation's right edge, in the transcript's
-  height, a session of two turns or more has a quiet column of short ticks,
+  height, a session of two turns or more has a quiet column of dots,
   one a turn in order from the top (`views/rail.rs`). It is the
   conversation's: the Trace view has its timeline in its place (§16), which
-  shows the session by time. The rail never moves anything. At rest it is the ticks alone, 2 px with round ends,
-  their right ends aligned, centred down the content: 14 px long and 16 px
-  apart at the default text size, every size from the type and space scales.
-  The turn at the middle of what is on screen is the current one, its tick
-  26 px and in `text`; the other turns on screen are `muted`, the rest
+  shows the session by time. The rail never moves anything. At rest it is
+  the dots alone, round and on one vertical line in the middle of the rail's
+  ground, centred down the content: 4 px across and 16 px apart at the
+  default text size, every size from the type and space scales.
+  The turn at the middle of what is on screen is the current one, its dot
+  8 px across and in `text`; the other turns on screen are `muted`, the rest
   `hint`. A turn that runs is `accent`, one that waits on you `warn`, one that
   failed or ended unfinished `err` (the SDK's `Standing`, from
   `Transcript::turn_summary`); that colour wins over the greys, and the
-  current turn is still the longer tick. As turns come the spacing tightens to
-  a 6 px floor; past it the rail shows a window of the ticks round the current
-  turn, which follows it, its open ends fading over three ticks to 75 %,
+  current turn is still the larger dot (a current failed turn is a larger red
+  one), drawn after the others so it lies over a neighbour at the floor. As
+  turns come the spacing tightens to a 6 px floor; past it the rail shows a window of the dots round the current
+  turn, which follows it, its open ends fading over three dots to 75 %,
   50 % and 25 % (`Tokens::rail_fade`, stepped, never animated). The rail is
-  never taller than forty-one ticks at the floor (`rail::WINDOW`, odd so the
+  never taller than forty-one dots at the floor (`rail::WINDOW`, odd so the
   current turn sits in the window's middle): a few turns keep their 16 px,
   more draw closer within that height, and past forty-one the rail is that
   window, however long the session. While the pointer is on the rail the
-  window holds still, so the ticks do not move under it: a press or a drag
+  window holds still, so the dots do not move under it: a press or a drag
   then reaches the turns the window shows, and moving off the rail lets it
   follow the current turn again. It keeps clear
   of the list's scrollbar and the pane's resize edge (the ground's right edge
   is the scrollbar's 16 px and 4 px in from the column's), and of a control's
   row at the content's top and foot (12 px, a control's height and 8 px):
   the list's `Latest`.
-  At rest the part that hears the pointer is the current tick and 4 px
-  before it, inside the transcript's gutter (§15). Under the pointer the
-  rail has a ground (`surface` in a `line` border, 8 px round), every tick
-  grows 6 px, the current one still the longest, and a caption beside the
-  tick under the pointer, to its left (the plane's caption card, as wide, or
+  At rest the part that hears the pointer is 38 px across (a 26 px reach,
+  `Metrics::reach`, and 4 px before and 8 px after it), inside the
+  transcript's gutter (§15); the gutter and the plane's room are counted from
+  that reach and the 32 px it grows to, whatever the dots' sizes. Under the
+  pointer the rail has a ground 48 px across, the grown reach and 8 px each
+  side, the dots in its middle (`surface` in a `line` border, 8 px round),
+  every dot grows a step (2 px at the default text size: 6 px, the current
+  one 10 px, still the largest; a dot is always an even number of pixels
+  across, so it draws crisp), and a caption beside the
+  dot under the pointer, to its left (the plane's caption card, as wide, or
   as wide as the room left of the rail when that is narrower, and none under
   half its width): its head is the turn's title as its frame says it (`Turn
   3 · 7.8s · 19k → 140`, `running` for its time while it runs) in `muted`
   and, for a turn that failed or waits on you, the SDK's word for it in that
   colour (`failed` in `err`, `waiting on you` in `warn`), over the first line
   of your message, each one line cut with `…`; it is held inside the column
-  and between those rows. Hover snaps. The current turn's tick never fades.
+  and between those rows. Hover snaps. The current turn's dot never fades.
   A drag that did not begin on the rail (the pane's
   edge) goes on over it as if it were not there, and the rail shows no hover
   for it; a release anywhere ends a drag of the rail, and the rail is at
   rest again whenever it comes back after the pane or the room had the
-  column. A press on a tick goes to its
+  column. A press on a dot goes to its
   turn: the list scrolls to the turn's first row, folded or
   open as it is. It stops following, and the turn gone to stays the
   current one until the view moves. A drag along the rail, and past it while
@@ -1431,7 +1438,7 @@ by default.
   width. The live area and the composer's box end on the same line too; the
   transcript's rows end earlier, at the turn rail's gutter (66 px from the
   column's right edge at the default text size, more with the text:
-  `rail::Metrics::gutter`), so no tick of the rail lands on their words. A
+  `rail::Metrics::gutter`), so no dot of the rail lands on their words. A
   test measures all of them at 1100 and at 1800 px.
 - **The tray** (§9.1): inside the composer's box under the text and a
   `line` rule: on the left the facts of the TUI's status row (the mode's
@@ -2692,9 +2699,9 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 | Chat, recorded | `app-chat-recorded-dark.png`, `app-chat-recorded-light.png` | 1440 × 1000 | The same session in the conversation: the quiet row before the first turn, folded, its fold row leaving empty the place of the steps and the time; the recorded turn, the last, open on its two `Run` step rows with their times, its answer and its footer, as a turn this launch ran is (§13, §15) |
 | Trace, timeline | `app-trace-timeline-dark.png`, `app-trace-timeline-light.png` | 1440 × 900 | Five turns on the plane (two done, one failed, one done, one running) and no turn rail: the timeline across the top, its three lanes named at the left, each turn a block as wide as its share of the time (the third, short, its number alone), the second turn's failed run a bar in `err`, the running fifth's call in `accent` and its name in `accent`, and the window over the fifth turn, where the plane opens (§16) |
 | Trace, span | `app-trace-span-dark.png`, `app-trace-span-light.png` | 1440 × 900 | The same session with the first three turns marked as a span on the timeline: the band in `accent_soft` edged in `accent`, its totals and `×` over it in the row of names, the plane brought to Far with the span in view and the window on it, the second turn's first model call chosen (its ring on the timeline, the pane open beside the plane), and the pointer's line over the fifth turn (§16) |
-| Turn rail, caption | `app-rail-caption-dark.png`, `app-rail-caption-light.png` | 1440 × 900 | The same session on the conversation with the pointer on the third tick: the rail's ground on `surface` in a `line` border, every tick grown, and to its left the caption level with the tick, `Turn 3 · 1.2s` in `muted` and `failed` in `err` over your message cut with `…` (§7) |
+| Turn rail, caption | `app-rail-caption-dark.png`, `app-rail-caption-light.png` | 1440 × 900 | The same session on the conversation with the pointer on the third dot: the rail's ground on `surface` in a `line` border, every dot grown, and to its left the caption level with the dot, `Turn 3 · 1.2s` in `muted` and `failed` in `err` over your message cut with `…` (§7) |
 | Turn rail, Chat | `app-rail-chat-dark.png`, `app-rail-chat-light.png` | 1440 × 900 | The same session on the conversation: the rail in the same place, left of the list's scrollbar, every turn on screen, the last current (§7, §15) |
-| Turn rail, long | `app-rail-long-dark.png`, `app-rail-long-light.png` | 1440 × 900 | A hundred and forty short turns on the conversation after a press went to the seventy-first, its first row at the list's top: a window of forty-one ticks at their 6 px floor round it, the current one in the window's middle, both ends fading over three ticks, the turns on screen under it in `muted` (§7) |
+| Turn rail, long | `app-rail-long-dark.png`, `app-rail-long-light.png` | 1440 × 900 | A hundred and forty short turns on the conversation after a press went to the seventy-first, its first row at the list's top: a window of forty-one dots at their 6 px floor round it, the current one in the window's middle, both ends fading over three dots, the turns on screen under it in `muted` (§7) |
 | Running line, running | `app-line-running-dark.png`, `app-line-running-light.png` | 1100 × 900 | A turn reading on a held clock: the running line still, full width over the centre column along the strip's rule, 2 px of one colour (`accent` mixed at 45 % onto `bg`); the sidebar's rule plain |
 | Running line, waiting | `app-line-waiting-dark.png`, `app-line-waiting-light.png` | 1440 × 900 | A question on an edit with the pane open beside the column: the line full width in `warn` from the sidebar's edge to the pane's, the pane's rule plain |
 | Running line, failed | `app-line-failed-dark.png`, `app-line-failed-light.png` | 1100 × 900 | A turn that failed, under Trace: the line full width in `err`, as it shows for 5 s |
@@ -3485,7 +3492,7 @@ How the transcript differs from the first design, and what it adds:
   list.
 - **The turn rail.** A conversation of two turns or more has the turn rail
   (§7) at the list's right edge, left of its scrollbar: the turn whose rows
-  hold the middle of the list's view is current, and a press on a tick
+  hold the middle of the list's view is current, and a press on a dot
   scrolls to that turn's first row, folded or open as it is (nothing
   unfolds). The list stops following the end, and `Latest` shows, when that
   row is above the last screenful; a turn in the last screenful leaves the
@@ -3498,7 +3505,7 @@ How the transcript differs from the first design, and what it adds:
 - **The gutter.** The rows end at the turn rail's gutter, not at the
   composer's right edge: the part of the rail that hears the pointer at rest
   (20 px from the column's edge, clear of the scrollbar, then 8 px of
-  ground, the current turn's 26 px tick and 4 px before it) and the 8 px a
+  ground, then 4 px before the rail's 26 px reach) and the 8 px a
   row's hover tint and a band reach past its words, 66 px at the default
   text size and more with the text, derived from the rail's own sizes
   (`rail::Metrics::gutter`) so the two cannot drift and the rail at rest
@@ -3506,7 +3513,7 @@ How the transcript differs from the first design, and what it adds:
   fifty, rail or none, so nothing re-flows when a second turn begins; a
   right-aligned meta, a fold row, a card or a band in the list ends before
   it. The live area and the composer keep the column's 16 px margin. The rail
-  under the pointer (longer ticks on an opaque ground) may reach a few
+  under the pointer (larger dots on an opaque ground) may reach a few
   pixels past the gutter over the rows.
 - **Images.** A message's image parts are not in the reducer's blocks (it holds
   the words), so the conversation keeps them beside it, one list of pictures per
