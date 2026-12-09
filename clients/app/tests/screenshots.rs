@@ -471,6 +471,8 @@ mod macos {
             welcome::workspace_menu_board(context(), &out, dark);
             boards::working(context(), &out, dark);
             boards::working_pane(context(), &out, dark);
+            boards::job_wait(context(), &out, dark);
+            boards::job_wait_pane(context(), &out, dark);
             boards::done_board(context(), &out, dark, false);
             boards::done_board(context(), &out, dark, true);
             boards::done_board_large(context(), &out, dark);
@@ -483,6 +485,7 @@ mod macos {
             sessions::approval_board(context(), &out, dark);
             closing::ask_board(context(), &out, dark);
             projects::dialog_board(context(), &out, dark);
+            projects::open_board(context(), &out, dark);
             composer::model_popover(
                 context(),
                 &out,
@@ -735,6 +738,8 @@ mod macos {
         // `@` picker across a project's folders.
         if std::env::args().nth(1).as_deref() == Some("projects") {
             projects::the_acts_reach_the_dialog(context());
+            projects::open_project_shows_the_dialog_before_any_chooser(context());
+            projects::open_project_shows_the_dialog_before_any_chooser(context());
             projects::a_save_reaches_the_file_the_sidebar_and_new_agents(context());
             projects::open_project_writes_a_record_only_when_one_is_asked_for(context());
             projects::the_at_picker_lists_every_folder_of_the_project(context());
@@ -922,6 +927,20 @@ mod macos {
             boards::two_thousand_steps(context(), &out_dir(), true);
             return;
         }
+        // `-- job`: the two boards of a `wait` on a background job
+        // (`app-job-wait`, `app-job-wait-pane`); `-- job bless` writes their
+        // references.
+        if std::env::args().nth(1).as_deref() == Some("job") {
+            if std::env::args().nth(2).as_deref() == Some("bless") {
+                golden::bless();
+            }
+            for dark in [true, false] {
+                boards::job_wait(context(), &out_dir(), dark);
+                boards::job_wait_pane(context(), &out_dir(), dark);
+            }
+            golden::finish(false);
+            return;
+        }
         // `-- line`: the running line's boards, where it lies and what it costs.
         if std::env::args().nth(1).as_deref() == Some("line") {
             for dark in [true, false] {
@@ -1039,6 +1058,7 @@ mod macos {
         closing::closing_a_session(context());
         closing::closing_a_workspace(context());
         projects::the_acts_reach_the_dialog(context());
+        projects::open_project_shows_the_dialog_before_any_chooser(context());
         projects::a_save_reaches_the_file_the_sidebar_and_new_agents(context());
         projects::open_project_writes_a_record_only_when_one_is_asked_for(context());
         projects::the_at_picker_lists_every_folder_of_the_project(context());

@@ -8,6 +8,7 @@ use crate::Settle as _;
 use std::path::{Path, PathBuf};
 
 use super::theme::Part;
+use super::trace::label_of;
 use lulu_app::theme::Role;
 use std::time::{Duration, Instant};
 
@@ -142,6 +143,9 @@ pub(crate) fn earlier_turns() -> Vec<(&'static str, Vec<Beat>)> {
                 Beat::Events(vec![read("a1", "clients/cli/src/tui/shell.rs")]),
                 wait(30),
                 Beat::Events(vec![read_end("a1", 212)]),
+                // A line of narration between reads: the work is more than
+                // two rows, so it folds once the turn is not the last (§15).
+                Beat::Events(vec![text("Now the state it keeps.\n\n")]),
                 Beat::Events(vec![read("a2", "clients/cli/src/app/shell.rs")]),
                 wait(40),
                 Beat::Events(vec![read_end("a2", 96)]),
@@ -161,6 +165,7 @@ pub(crate) fn earlier_turns() -> Vec<(&'static str, Vec<Beat>)> {
                 Beat::Events(vec![read("b1", "clients/cli/src/tui/keys_row.rs")]),
                 wait(25),
                 Beat::Events(vec![read_end("b1", 41)]),
+                Beat::Events(vec![text("Then the rule it follows.\n\n")]),
                 Beat::Events(vec![read("b2", "docs/design/tui.md")]),
                 wait(25),
                 Beat::Events(vec![read_end("b2", 900)]),
@@ -426,7 +431,58 @@ pub(crate) fn rows_of(
     .unwrap()
 }
 
-/// The Working board: two folded turns, the third open with its thought, its
+/// Like [`rows_of`], but over the whole transcript, not only the rows in
+/// view: see [`found_anywhere`].
+/// Turns that keep their message and answer are tall, so an earlier turn's
+/// rows can sit above the window.
+pub(crate) fn rows_anywhere(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    ws: &Entity<Workspace>,
+    name: &'static str,
+    count: usize,
+) -> Vec<usize> {
+    found_anywhere(cx, handle, ws, count, |cx| rows_of(cx, handle, name, count))
+}
+
+/// What `find` finds in the window with the list scrolled to each of its
+/// `count` rows in turn: the union of those, in order. The list is put back
+/// afterwards, to follow its end if it did, else to the row it showed at its
+/// top.
+pub(crate) fn found_anywhere(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    ws: &Entity<Workspace>,
+    count: usize,
+    mut find: impl FnMut(&mut HeadlessAppContext) -> Vec<usize>,
+) -> Vec<usize> {
+    let list = cx.update(|cx| ws.read(cx).transcript.list().clone());
+    let (following, (top, _)) = cx.update(|cx| {
+        let list = list.read(cx);
+        (list.is_following_tail(), list.spot())
+    });
+    let mut found = std::collections::BTreeSet::new();
+    for at in 0..count {
+        cx.update(|cx| list.update(cx, |list, cx| list.scroll_to_item(at, cx)));
+        cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+            .unwrap();
+        found.extend(find(cx));
+    }
+    cx.update(|cx| {
+        list.update(cx, |list, cx| {
+            if following {
+                list.scroll_to_end(cx);
+            } else {
+                list.scroll_to_item(top, cx);
+            }
+        });
+    });
+    cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    found.into_iter().collect()
+}
+
+/// The Working board: two turns with their work folded, the third open with its thought, its
 /// three reads folded, two edits and a `Run` still going, the live line
 /// and a queued message.
 pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
@@ -455,16 +511,21 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         .unwrap();
 
     let count = cx.update(|cx| ws.read(cx).transcript.row_count());
-    let folded = rows_of(&mut cx, handle, "folded", count);
-    assert_eq!(folded.len(), 2, "two folded turns: {folded:?}");
+    let works = rows_of(&mut cx, handle, "work", count);
+    assert_eq!(works.len(), 2, "two turns with folded work: {works:?}");
     assert_eq!(
-        value_of(&mut cx, handle, ("folded", folded[0])),
+        value_of(&mut cx, handle, ("work", works[0])),
         "3 steps · 8.1s",
-        "a folded turn says its steps and its time"
+        "a folded work says its steps and its time"
     );
     assert_eq!(
-        value_of(&mut cx, handle, ("folded", folded[1])),
+        value_of(&mut cx, handle, ("work", works[1])),
         "2 steps · 5.4s"
+    );
+    assert_eq!(
+        rows_of(&mut cx, handle, "answer", count).len(),
+        2,
+        "the earlier turns keep their answers in full"
     );
     let steps = rows_of(&mut cx, handle, "step", count);
     assert_eq!(steps.len(), 3, "two edits and the run: {steps:?}");
@@ -516,9 +577,10 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
     assert!(has(&mut cx, handle, ("edit-queued", 0usize)));
     assert!(has(&mut cx, handle, ("remove-queued", 0usize)));
-    assert!(
-        !has(&mut cx, handle, ("footer", 0usize)),
-        "no footer while it runs"
+    assert_eq!(
+        rows_of(&mut cx, handle, "footer", count).len(),
+        2,
+        "the earlier turns' footers, none for the one that runs"
     );
     // Each icon is painted in its role: done `ok`, the running ring `accent`,
     // the thought's sparkles and the queued row's arrow `hint` (§5), in either
@@ -546,18 +608,18 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         out,
         &super::golden::named("app-working", dark),
     );
-    clicks(&mut cx, handle, &ws, count, &folded, out, dark);
+    clicks(&mut cx, handle, &ws, count, &works, out, dark);
 }
 
-/// What a click does on the Working board: a folded turn unfolds into its
-/// steps and folds again from its message, the three reads open into three,
+/// What a click does on the Working board: a folded work opens into its rows
+/// and shuts again from its own row, the three reads open into three,
 /// an edit shows its diff, a queued message edits or goes.
 fn clicks(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     ws: &Entity<Workspace>,
     count: usize,
-    folded: &[usize],
+    works: &[usize],
     out: &Path,
     dark: bool,
 ) {
@@ -571,23 +633,42 @@ fn clicks(
     };
     let rows = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).transcript.row_count());
     let before = rows(cx);
-    click(cx, ("folded", folded[0]).into());
-    assert!(rows(cx) > before, "the turn unfolded into its blocks");
+    click(cx, ("work", works[0]).into());
+    assert_eq!(
+        rows(cx),
+        before + 4,
+        "its four rows came in, in place: a read, a line, two reads"
+    );
+    assert_eq!(
+        cx.update_window(handle.into(), |_, window, _| window
+            .try_find(("work", works[0]))
+            .and_then(|found| found.expanded()))
+            .unwrap(),
+        Some(true),
+        "the work row says it is open"
+    );
     assert!(
         has(cx, handle, ("user", 0usize)),
-        "its message, behind the bar"
+        "its message stays where it was"
     );
-    assert_eq!(rows_of(cx, handle, "folded", before + 20).len(), 1);
-    // A turn that can fold again carries its `▾` before the bar, where the
-    // folded row's `▸` was, so the bars line up.
+    // The reader was at the end and is held there: the rows the work opened
+    // pushed the running step below the window, so the way back is offered
+    // (§9.4). Its button fades in over 200 ms of the window's clock, which a
+    // board holds still, so the picture does not show it.
+    assert!(
+        cx.update(|cx| ws.read(cx).transcript.list().read(cx).is_scrolled_up()),
+        "the reader is held above the end, and the way back is offered"
+    );
+    // The rows of the work stand behind a 1 px rule, between the message and
+    // the answer, in place of a band.
     capture(
         cx,
         handle,
         out,
         &super::golden::named("app-working-unfolded", dark),
     );
-    click(cx, ("user", 0usize).into());
-    assert_eq!(rows(cx), before, "a click on its message folds it again");
+    click(cx, ("work", works[0]).into());
+    assert_eq!(rows(cx), before, "a click on its row shuts it again");
 
     let fold = rows_of(cx, handle, "fold", count)[0];
     click(cx, ("fold", fold).into());
@@ -658,8 +739,43 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, dif
     };
     let (handle, ws) = done_scene(&mut cx, out, dark, diff_inline, board);
     if !diff_inline {
+        the_last_turns_work_opens_and_shuts(&mut cx, handle, &ws);
         the_image_opens_in_the_pane(&mut cx, handle, &ws, out, dark);
     }
+}
+
+/// The finished turn is the last, and its work is folded to its one row like
+/// an earlier turn's (§9.4, §15): a click opens its steps in place, a second
+/// shuts them, and the reader is back at the end afterwards.
+fn the_last_turns_work_opens_and_shuts(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    ws: &Entity<Workspace>,
+) {
+    let rows = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).transcript.row_count());
+    let count = rows(cx);
+    let works = rows_of(cx, handle, "work", count);
+    let work = *works
+        .last()
+        .expect("the finished turn's work row is in view");
+    let before = rows(cx);
+    click_on(cx, handle, ("work", work));
+    assert_eq!(
+        rows(cx),
+        before + 5,
+        "its five rows came in, in place: the thought, the three reads folded, two edits and the run"
+    );
+    let open = rows(cx);
+    assert_eq!(
+        rows_of(cx, handle, "step", open).len(),
+        3,
+        "two edits and the run, the steps the turn ran"
+    );
+    click_on(cx, handle, ("work", work));
+    assert_eq!(rows(cx), before, "a second click shuts them");
+    let list = cx.update(|cx| ws.read(cx).transcript.list().clone());
+    cx.update(|cx| list.update(cx, lulu_app::views::ScrollerState::scroll_to_end));
+    render_twice(cx, handle);
 }
 
 /// The Done board at the largest text size (`app-done-large`): the same scene,
@@ -699,6 +815,9 @@ fn done_scene(
         ws.update(cx, |ws, cx| {
             ws.set_files_changed(2);
             if diff_inline {
+                // The last turn's work is folded once it is done: open it to
+                // show its first edit's diff.
+                ws.transcript.unfold_turn(2);
                 ws.transcript.show_diff(2, "c4");
             }
             cx.notify();
@@ -714,20 +833,18 @@ fn done_scene(
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();
     let count = cx.update(|cx| ws.read(cx).transcript.row_count());
-    assert_eq!(rows_of(cx, handle, "folded", count).len(), 2);
+    // The turn is the last and it is done: its work is folded to one row, as
+    // an earlier turn's is, unless the board opened it for its diff.
     assert_eq!(
         rows_of(cx, handle, "step", count).len(),
-        3,
-        "two edits and the run"
+        if diff_inline { 3 } else { 0 },
+        "folded: no step in view; opened: two edits and the run"
     );
-    assert_eq!(rows_of(cx, handle, "answer", count).len(), 1);
     assert_eq!(
         rows_of(cx, handle, "pictures", count).len(),
         usize::from(!diff_inline),
         "the dropped PNG is a row of thumbnails under the message"
     );
-    let footers = rows_of(cx, handle, "footer", count);
-    assert_eq!(footers.len(), 1, "the footer");
     assert!(!has(cx, handle, "liveline"), "the turn is over");
     assert!(has(cx, handle, "files-changed"), "2 files changed");
     assert_eq!(
@@ -735,6 +852,52 @@ fn done_scene(
         usize::from(diff_inline)
     );
     capture(cx, handle, out, &super::golden::named(board, dark));
+    // The earlier turns keep their message and answer, so they reach above
+    // the window: read their rows over the whole list. The work row of every
+    // turn, with what it says and whether it is open.
+    let mut works = Vec::new();
+    let found = found_anywhere(cx, handle, &ws, count, |cx| {
+        let rows = rows_of(cx, handle, "work", count);
+        for at in &rows {
+            let open = cx
+                .update_window(handle.into(), |_, window, _| {
+                    window
+                        .try_find(("work", *at))
+                        .and_then(|found| found.expanded())
+                })
+                .unwrap();
+            works.push((*at, value_of(cx, handle, ("work", *at)), open));
+        }
+        rows
+    });
+    assert_eq!(
+        found.len(),
+        3,
+        "the work row of each of the three turns: the two earlier turns' folded, and the finished last turn's"
+    );
+    let (_, meta, open) = works
+        .iter()
+        .max_by_key(|(at, _, _)| *at)
+        .expect("the last turn's work row");
+    assert!(
+        meta.starts_with("6 steps") && meta.ends_with("24.8s"),
+        "the last turn's work row says its steps and its time: {meta}"
+    );
+    assert_eq!(
+        *open,
+        Some(diff_inline),
+        "the last turn's work is shut, but on the board that opened it for its diff"
+    );
+    assert_eq!(
+        rows_anywhere(cx, handle, &ws, "answer", count).len(),
+        3,
+        "the answers of the two earlier turns, and this one"
+    );
+    assert_eq!(
+        rows_anywhere(cx, handle, &ws, "footer", count).len(),
+        3,
+        "a footer for every turn"
+    );
     (handle, ws)
 }
 
@@ -1009,6 +1172,162 @@ fn pane_lines(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> Vec<St
             .collect()
     })
     .unwrap()
+}
+
+/// The third turn, up to a `wait` on a background job: the thought, a `Run`
+/// that sent `just verify` to the background and came back with its job, and
+/// a `Wait` that has blocked for 14 s and has heard two stretches of the job's
+/// output. The run gives the `Wait` its label as the call starts: it names
+/// the job's command.
+fn job_wait_turn() -> Vec<Beat> {
+    let mut start = run("c1", "just verify");
+    if let AgentEvent::ToolStart { args, .. } = &mut start {
+        *args = json!({ "command": "just verify", "background": true });
+    }
+    vec![
+        Beat::Events(vec![thought("The edits are in; the gate decides. ")]),
+        wait(2_000),
+        Beat::Events(vec![start]),
+        wait(2_000),
+        Beat::Events(vec![AgentEvent::ToolEnd {
+            call_id: "c1".to_string(),
+            result: json!({
+                "code": "ok",
+                "summary": "still running as job 1 after 2s, no new output",
+                "data": { "job": 1, "output": "" },
+            })
+            .to_string(),
+            held: None,
+        }]),
+        wait(1_000),
+        Beat::Events(vec![
+            AgentEvent::ToolStart {
+                name: "wait".to_string(),
+                label: ToolLabel {
+                    verb: "Wait".to_string(),
+                    target: agent::model::LabelTarget::Text("for just verify".to_string()),
+                },
+                args: json!({}),
+                call_id: "c2".to_string(),
+            },
+            AgentEvent::UsageUpdate {
+                input_tokens: 6_100,
+                output_tokens: 3_100,
+            },
+        ]),
+        wait(9_000),
+        Beat::Events(vec![printed(
+            "c2",
+            "cargo fmt --all --check\n    Checking lulu v0.1.0 (clients/cli)\n    Finished `dev` profile in 6.41s\n",
+        )]),
+        wait(5_000),
+        Beat::Events(vec![printed(
+            "c2",
+            "cargo clippy --workspace --all-targets\n    Checking lulu-app v0.1.0 (clients/app)\n",
+        )]),
+    ]
+}
+
+/// The job board (§9.6): a `Run` that sent its command to the background
+/// wears the `background` tag, and the `Wait` after it names the command,
+/// `Wait for just verify`, in the face a `Run`'s command has, with the pane
+/// the lines come to.
+pub(crate) fn job_wait(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = session(&mut cx, job_wait_turn());
+    render_twice(&mut cx, handle);
+    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let steps = rows_of(&mut cx, handle, "step", count);
+    assert_eq!(steps.len(), 2, "the run and the wait: {steps:?}");
+    assert_eq!(
+        label_of(&mut cx, handle, ("step", steps[0])),
+        "Run just verify"
+    );
+    assert_eq!(
+        label_of(&mut cx, handle, ("step", steps[1])),
+        "Wait for just verify",
+        "the wait names the job it waits for"
+    );
+    assert!(
+        has(&mut cx, handle, ("background-tag", steps[0])),
+        "the run that started the job is tagged"
+    );
+    assert!(
+        !has(&mut cx, handle, ("background-tag", steps[1])),
+        "the wait is not"
+    );
+    assert_eq!(
+        value_of(&mut cx, handle, ("step", steps[1])),
+        "running 14s · output in the pane",
+        "a wait sends its output to the pane, as a run does"
+    );
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-job-wait", dark),
+    );
+}
+
+/// The job board's pane (§14): 1440 px wide, on the running `Wait`: the
+/// job's command at the top of the content, the lines the job has printed
+/// since the model last saw its output under it, and a row that opens the
+/// `Run` that started the job; that `Run`'s pane in turn links back to the
+/// wait.
+pub(crate) fn job_wait_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = session_at(&mut cx, 1440., repo(), job_wait_turn(), &[]);
+    render_twice(&mut cx, handle);
+    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let steps = rows_of(&mut cx, handle, "step", count);
+    click_on(&mut cx, handle, ("step", steps[1]));
+    assert!(cx.update(|cx| ws.read(cx).pane_open()));
+    assert!(
+        value_of(&mut cx, handle, "pane-head").ends_with("· turn 3"),
+        "the wait is the last step of the third turn"
+    );
+    let printing = pane_lines(&mut cx, handle);
+    assert_eq!(
+        printing.first().map(String::as_str),
+        Some("$ just verify"),
+        "the command of the job the wait is about: {printing:?}"
+    );
+    assert!(
+        printing
+            .iter()
+            .any(|line| line.contains("Checking lulu-app")),
+        "the job's lines stream into the wait's pane: {printing:?}"
+    );
+    assert!(
+        !printing.iter().any(|line| line.contains("No output yet")),
+        "{printing:?}"
+    );
+    assert!(has(&mut cx, handle, "pane-job"), "the link to the run");
+    assert_eq!(
+        label_of(&mut cx, handle, ("pane-call", 0usize)),
+        "Run: just verify",
+        "it names the run that started the job"
+    );
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-job-wait-pane", dark),
+    );
+
+    // The link opens the run, which links back to the wait.
+    click_on(&mut cx, handle, ("pane-call", 0usize));
+    let started = pane_lines(&mut cx, handle);
+    assert_eq!(started.first().map(String::as_str), Some("$ just verify"));
+    assert_eq!(
+        label_of(&mut cx, handle, ("pane-call", 0usize)),
+        "Wait: for just verify",
+        "the run lists the waits on its job"
+    );
 }
 
 /// The Working board's pane (§14): 1440 px wide,

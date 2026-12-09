@@ -372,7 +372,7 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
         );
     }
 
-    // And the window still hears its keys: `⌘O` asks for a folder.
+    // And the window still hears its keys: `⌘O` opens Open project.
     assert!(!cx.update(|cx| rig.shell.read(cx).opening_project()));
     press(&mut cx, rig.handle, "cmd-o");
     assert!(

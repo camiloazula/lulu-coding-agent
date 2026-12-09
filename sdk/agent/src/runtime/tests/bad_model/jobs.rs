@@ -54,6 +54,10 @@ struct Seen {
     ends: Vec<(String, String, Option<Held>)>,
     nudges: Vec<(NudgeKind, String)>,
     messages: Vec<Message>,
+    /// The label each call started with, by call id.
+    labels: Vec<(String, model::ToolLabel)>,
+    /// What each call reported while it ran, by call id.
+    printed: Vec<(String, String)>,
 }
 
 impl Seen {
@@ -74,6 +78,24 @@ impl Seen {
             .and_then(|(_, _, held)| *held)
     }
 
+    fn label(&self, call_id: &str) -> String {
+        self.labels
+            .iter()
+            .find(|(id, _)| id == call_id)
+            .map_or_else(
+                || panic!("no label for {call_id}"),
+                |(_, label)| label.text(),
+            )
+    }
+
+    fn printed(&self, call_id: &str) -> String {
+        self.printed
+            .iter()
+            .filter(|(id, _)| id == call_id)
+            .map(|(_, text)| text.as_str())
+            .collect()
+    }
+
     fn nudged(&self, kind: NudgeKind) -> usize {
         self.nudges.iter().filter(|(k, _)| *k == kind).count()
     }
@@ -85,9 +107,15 @@ async fn play(runner: Arc<Runner<CapabilityContext, String>>, ctx: CapabilityCon
         ends: Vec::new(),
         nudges: Vec::new(),
         messages: Vec::new(),
+        labels: Vec::new(),
+        printed: Vec::new(),
     };
     while let Some(event) = rx.recv().await {
         match event {
+            RunEvent::ToolStart { call_id, label, .. } => seen.labels.push((call_id, label)),
+            RunEvent::ToolProgress { call_id, chunk, .. } => {
+                seen.printed.push((call_id, chunk));
+            }
             RunEvent::ToolEnd {
                 call_id,
                 result,
@@ -141,6 +169,50 @@ async fn a_background_job_is_waited_on_until_it_ends() {
     // The model waited on it and answered with nothing running: no hold.
     assert_eq!(seen.nudged(NudgeKind::JobRunning), 0);
     assert_eq!(seen.nudged(NudgeKind::JobEnded), 0);
+    end_job(&ctx);
+}
+
+/// A `wait` and a `stop` take no arguments, so the run names the job they are
+/// about when they start (`Wait for the command`), a `wait` streams the lines
+/// the job writes while it blocks, and the number of the job they are about
+/// reaches the frontend and never the model.
+#[tokio::test]
+async fn a_wait_and_a_stop_name_their_job_and_a_wait_streams_its_lines() {
+    use model::tool_display::command_label;
+    let (dir, ctx) = workspace(&[]);
+    set_session_mode(&ctx, Mode::Bypass);
+    // It ends a while after the `background` call returns (its 2 s grace),
+    // inside the `wait`, which blocks for up to 10 s.
+    let job = "echo building; sleep 4; echo built-ok";
+    let second = "sleep 30; echo never";
+    let model = ScriptedModel::new(vec![
+        call_turn("b1", "bash", &background(job)),
+        call_turn("w1", "wait", "{}"),
+        call_turn("b2", "bash", &background(second)),
+        call_turn("s1", "stop", "{}"),
+        text_turn("Done."),
+    ]);
+
+    let seen = play(jobs_runner(model, &dir, 10), ctx.clone()).await;
+
+    assert_eq!(seen.label("b1"), format!("Run {}", command_label(job)));
+    assert_eq!(seen.label("w1"), format!("Wait for {}", command_label(job)));
+    assert_eq!(seen.label("s1"), format!("Stop {}", command_label(second)));
+    let ended = seen.result("w1");
+    assert!(ended.contains("job 1 ended"), "{ended}");
+    assert!(
+        ended.contains("\"of_job\":1"),
+        "the frontend has it: {ended}"
+    );
+    assert!(seen.result("s1").contains("\"of_job\":2"));
+    let results = tool_results(&seen.messages);
+    assert!(
+        results.iter().all(|result| !result.contains("of_job")),
+        "the model never reads it: {results:?}"
+    );
+    // The lines the job wrote since the model last saw its output stream while
+    // the call waits (`building` was in the answer to `b1`).
+    assert_eq!(seen.printed("w1"), "built-ok\n");
     end_job(&ctx);
 }
 

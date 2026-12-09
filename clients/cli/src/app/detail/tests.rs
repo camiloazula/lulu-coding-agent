@@ -200,6 +200,42 @@ fn the_copy_is_the_shown_step() {
     assert_eq!(app.detail_text().unwrap(), "$ third\n\nline 1\nline 2");
 }
 
+/// A `wait` has no arguments: the view opens it on the command of the job
+/// it is about, which the `bash` step before it started.
+#[test]
+fn a_wait_opens_on_the_command_of_its_job() {
+    let mut app = test_app();
+    let started = TurnBlock::ToolCall {
+        label: crate::registration::label_of("bash", &serde_json::json!({ "command": "make" })),
+        call_id: "b".to_string(),
+        name: "bash".to_string(),
+        args: serde_json::json!({ "command": "make", "background": true }),
+        status: ToolStatus::Done,
+        result: Some(
+            serde_json::json!({ "code": "ok", "data": { "job": 1, "output": "" } }).to_string(),
+        ),
+        progress: agent::turn::Progress::default(),
+        elapsed_ms: Some(10),
+    };
+    let waiting = TurnBlock::ToolCall {
+        label: crate::registration::label_of("wait", &serde_json::json!({})),
+        call_id: "w".to_string(),
+        name: "wait".to_string(),
+        args: serde_json::json!({}),
+        status: ToolStatus::Running,
+        result: None,
+        progress: agent::turn::Progress {
+            text: "compiling\n".to_string(),
+            spent: false,
+        },
+        elapsed_ms: None,
+    };
+    app.push_transcript_cell(started);
+    app.conversation.transcript.running_steps.push(waiting);
+    assert!(app.open_detail());
+    assert_eq!(app.detail_text().unwrap(), "$ make\n\ncompiling");
+}
+
 /// A view whose steps went (the conversation was cleared) closes.
 #[test]
 fn a_cleared_conversation_closes_the_view() {

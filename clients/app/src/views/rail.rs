@@ -61,7 +61,7 @@ pub const FADE: usize = 3;
 /// the floor, however long the session.
 pub const WINDOW: usize = 41;
 
-/// How far a transcript row's hover tint, and the band of an unfolded turn,
+/// How far a transcript row's hover tint, and the rule of an opened work,
 /// reach past the row's words: what the rail's zone at rest keeps clear of.
 pub const ROW_REACH: f32 = space::S;
 

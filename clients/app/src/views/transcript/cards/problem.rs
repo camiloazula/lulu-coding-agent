@@ -4,7 +4,7 @@
 //! nothing runs; an older one has been answered by what came after it.
 
 use agent::present::{Problem, Way};
-use agent::turn::{Block, Failure};
+use agent::turn::Block;
 use gpui_kit::component::h_flex;
 use gpui_kit::{px, AnyElement, IntoElement as _, ParentElement as _, Styled as _};
 
@@ -16,11 +16,7 @@ use super::button::pill;
 pub(in crate::views) fn problem_of(block: &Block) -> Option<Problem> {
     match block {
         Block::Incomplete { ending } => Some(Problem::incomplete(ending)),
-        Block::Failed { failure, .. } => Some(match failure {
-            Failure::Run => Problem::Failed,
-            Failure::OutOfMemory => Problem::OutOfMemory,
-            Failure::Session => Problem::NotRun,
-        }),
+        Block::Failed { failure, .. } => Some(Problem::of_failure(*failure)),
         Block::AgentGone => Some(Problem::AgentGone),
         _ => None,
     }

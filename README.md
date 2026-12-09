@@ -162,8 +162,9 @@ One binary, three ways to run it:
 provider name may contain spaces, so quote it: `-m "Local Ollama:qwen3"`); it
 is a global option, so `lulu --model <MODEL> acp` and `lulu acp --model
 <MODEL>` are both valid. `--session <ID>` (`-s`) resumes a saved
-conversation in the TUI or one-shot mode; ACP clients manage their own
-sessions, so it cannot be combined with `acp`. With `--session`, the one-shot
+conversation in the TUI or one-shot mode, in the folder it was saved in,
+whatever folder `lulu` is started from (one whose folder is gone is refused);
+ACP clients manage their own sessions, so it cannot be combined with `acp`. With `--session`, the one-shot
 prompt `/retry` runs that conversation's last question again.
 `--permission-mode <MODE>` (`manual`, `auto` or `bypass`) sets the permission
 mode for one one-shot run without changing the configured default. One-shot
@@ -336,7 +337,7 @@ A `base_url` can point at any server that speaks one of the two protocols.
 LULU works out which engine is behind it and reads that engine's own limits.
 It knows these engines:
 
-- **Local servers:** oMLX, Ollama, LM Studio, llama.cpp's server (and llamafile), mlx_lm.server, vLLM and SGLang.
+- **Local servers:** oMLX, Ollama, LM Studio, llama.cpp's server (and llamafile), mlx_lm.server, vLLM, SGLang and Splash.
 - **Gateway:** OpenRouter.
 - **The two clouds:** Anthropic and OpenAI.
 
@@ -346,7 +347,7 @@ With the provider's `engine` left at `auto` (the default), LULU detects the
 engine from the server's own answers when a model loads: its model list, and
 on a local or private network a few distinctive requests. Never from a port
 or a model name. It then asks the engine for the window it enforces: oMLX's,
-vLLM's and SGLang's `max_model_len`, Ollama's loaded `num_ctx`, LM Studio's
+vLLM's, SGLang's and Splash's `max_model_len`, Ollama's loaded `num_ctx`, LM Studio's
 loaded length, llama.cpp's slot `n_ctx`. That is often far below the model's training
 maximum, and it is what LULU budgets against.
 

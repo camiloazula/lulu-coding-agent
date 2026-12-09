@@ -168,6 +168,7 @@ async fn complete(
         PendingReplyPayload::SessionLoad {
             session_id,
             prompts,
+            saved,
             result,
         } => {
             let had_profile = app.settings.session_profile.is_some();
@@ -184,6 +185,10 @@ async fn complete(
             handle_command_result(app, resolution, "Session load", result, |app, said| {
                 restored = said;
                 app.session_id = Some(session_id.clone());
+                // The loaded session is a new conversation: the one left
+                // answers neither `/copy` nor the detail view, and its aside
+                // and `!cmd` runs go with it.
+                app.forget_conversation();
                 // A loaded session starts at the configured default, then
                 // takes what was changed for it while it loaded.
                 app.reset_session_settings();
@@ -191,16 +196,16 @@ async fn complete(
                     app.session_setting_changed(&session_id, name, value);
                 }
                 app.seed_input_history(prompts);
-                // An aside was about the conversation being left (§9.17).
-                app.dismiss_aside();
-                // So were the `!cmd` runs asking or saved for it (§9.18).
-                app.shell.clear();
                 agent::present::session_loaded(&session_id)
             });
             // Opening an archived session took it out of the archive (the
             // agent's load does it); say so.
             if let Some(said) = restored {
                 sys_msg(app, said);
+            }
+            // Its last turns, under the notices, as they ended (§9.4).
+            if loaded {
+                crate::scrollback::resume::print_saved(app, &saved);
             }
             if !loaded && !changed.is_empty() {
                 // Its notice said "for this session"; the session never came.

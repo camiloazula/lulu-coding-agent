@@ -1,5 +1,5 @@
 //! Tier 2 adapters against loopback servers replaying each engine's recorded
-//! answers: `vLLM`, `SGLang`, the two official clouds and `OpenRouter` are
+//! answers: `vLLM`, `SGLang`, Splash, the two official clouds and `OpenRouter` are
 //! detected, their limits read with the source each deserves, their count
 //! endpoints used where they have one, and their errors classified. A server
 //! shaped like an engine with no adapter is generic, and read generically.
@@ -235,6 +235,120 @@ async fn vllm() {
         http_error(503, "vllm/error-busy.json"),
         ModelError::Http { status: 503, .. }
     ));
+}
+
+/// Splash (documented from its source, `docs/design/engines/splash.md`): its
+/// model list names it on both protocols whatever `Server` header it sends,
+/// the window is the served id's or the alias's `max_model_len`, each protocol
+/// has a count endpoint, and a prompt over the window or the server's memory
+/// is a context overflow with no window to learn.
+#[tokio::test]
+async fn splash() {
+    let key = SecretString::from("k");
+    let (root, requests) = serve(
+        vec![
+            ("/v1/models", fixture("splash/models.json")),
+            (
+                "/v1/chat/completions/count_tokens",
+                fixture("splash/count.json"),
+            ),
+            (
+                "/v1/messages/count_tokens",
+                fixture("splash/count-anthropic.json"),
+            ),
+        ],
+        "server: Splash\r\n",
+    )
+    .await;
+    let base = format!("{root}/v1");
+    for (protocol, endpoint) in [
+        (BackendProtocol::OpenAi, base.as_str()),
+        (BackendProtocol::Anthropic, root.as_str()),
+    ] {
+        assert_eq!(
+            ensure_detected(protocol, endpoint, &key, EngineChoice::Auto, false).await,
+            Engine::Splash,
+            "{protocol:?}"
+        );
+        for id in ["unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M", "qwen"] {
+            let limits = read_engine_limits(protocol, endpoint, &key, id)
+                .await
+                .expect("Splash lists its window");
+            assert_eq!(limits.window, Some(engine_window(1_048_576)), "{id}");
+            // The same reading keeps the model's `reasoning.efforts`, under
+            // the protocol the provider speaks.
+            assert_eq!(
+                crate::engine::listed_effort_levels(protocol, endpoint, id),
+                Some(vec!["low", "high", "xhigh"]),
+                "{protocol:?} {id}"
+            );
+            // Splash reads the level over both APIs (beside the thinking cap
+            // over Messages), so the list is what the model is offered.
+            assert_eq!(
+                crate::engine::effort_levels_of(protocol, endpoint, id, Some(Engine::Splash), &[]),
+                crate::engine::EffortLevels::Levels(vec!["low", "high", "xhigh"]),
+                "{protocol:?} {id}"
+            );
+        }
+    }
+    // Chat Completions counts at its own path, Messages at `/v1/messages/count_tokens`,
+    // each with the reply's fields left out.
+    // The two counts differ by one on the live check ("hello there": 24 over
+    // Chat Completions, 25 over Messages).
+    for (protocol, endpoint, path, counted) in [
+        (
+            BackendProtocol::OpenAi,
+            base.as_str(),
+            "/v1/chat/completions/count_tokens",
+            24,
+        ),
+        (
+            BackendProtocol::Anthropic,
+            root.as_str(),
+            "/v1/messages/count_tokens",
+            25,
+        ),
+    ] {
+        assert_eq!(
+            count_request_tokens(protocol, endpoint, &key, &chat_request()).await,
+            Some(counted),
+            "{protocol:?}"
+        );
+        let sent = body_sent_to(&requests, path);
+        assert!(sent.get("messages").is_some(), "{sent}");
+        for field in ["stream", "max_tokens", "temperature"] {
+            assert!(sent.get(field).is_none(), "{field} sent to a count: {sent}");
+        }
+    }
+    // Over the window and over what memory holds are the same refusal, on both
+    // protocols: compact and retry. Neither names a window worth learning:
+    // the overflow's second number is one below the window, the capacity's
+    // is what memory holds now.
+    for fixture in [
+        "splash/error-overflow.json",
+        "splash/error-overflow-anthropic.json",
+        "splash/error-capacity.json",
+        "splash/error-capacity-anthropic.json",
+    ] {
+        assert!(
+            matches!(
+                http_error(400, fixture),
+                ModelError::ContextOverflow { window: None }
+            ),
+            "{fixture}"
+        );
+    }
+    // A full queue is a plain, retried failure on both protocols (`server_error`
+    // over Chat Completions, `overloaded_error` over Messages).
+    for fixture in ["splash/error-busy.json", "splash/error-busy-anthropic.json"] {
+        assert!(
+            matches!(
+                http_error(503, fixture),
+                ModelError::Http { status: 503, .. }
+            ),
+            "{fixture}"
+        );
+    }
 }
 
 #[tokio::test]

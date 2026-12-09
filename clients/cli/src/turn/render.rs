@@ -84,7 +84,8 @@ pub(crate) fn block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'stati
             in_tok,
             out_tok,
             elapsed_ms,
-        } => render_stats_block(*in_tok, *out_tok, *elapsed_ms),
+            work,
+        } => render_stats_block(*in_tok, *out_tok, *elapsed_ms, *work),
         TurnBlock::Cancelled { elapsed_ms } => render_cancelled(*elapsed_ms),
         TurnBlock::Incomplete { ending } => render_incomplete(ending, width),
         TurnBlock::Failed { failure, message } => render_failed(*failure, message, width),
@@ -307,16 +308,60 @@ pub(crate) fn buffer_rows_to_lines(buf: &Buffer) -> Vec<Line<'static>> {
     out
 }
 
-/// The turn footer, in `hint`: `5.4s · 1.8k in · 312 out`, or just the time
-/// when no tokens were counted.
-fn render_stats_block(in_tok: u32, out_tok: u32, elapsed_ms: u64) -> Vec<Line<'static>> {
-    let footer = format::footer(elapsed_ms, u64::from(in_tok), u64::from(out_tok));
+/// The turn footer (§8, §9.8) in hint: what the turn's work came to, then its
+/// time and tokens, `6 steps · +3 −3 · 24.8s · 6.1k in · 412 out`
+/// (`agent::present::work_footer`); a turn that ran no step says its time
+/// and tokens alone, and one that counted no tokens its time.
+fn render_stats_block(
+    in_tok: u32,
+    out_tok: u32,
+    elapsed_ms: u64,
+    work: agent::turn::Tally,
+) -> Vec<Line<'static>> {
+    let footer = format::work_footer(work, elapsed_ms, u64::from(in_tok), u64::from(out_tok));
     // 2-space gutter so the footer aligns with the input text (column 2,
     // after the prompt glyph).
     vec![Line::from(Span::styled(
         format!("  {footer}"),
         Style::default().fg(theme().hint),
     ))]
+}
+
+/// The one row a resumed turn's work is printed as (§9.4, Resume): `▸ 6
+/// steps · +3 −3 · 24.8s`, the glyph in `hint` where a step's glyph stands,
+/// the facts in `muted` with `+A` in `ok` and `−D` in `err`, in the words of
+/// `agent::present::WorkFacts`. `ctrl+o` opens the steps it stands for.
+pub(crate) fn work_row(facts: &agent::present::WorkFacts) -> Line<'static> {
+    let muted = Style::default().fg(theme().muted);
+    let mut spans = vec![Span::raw("  "), Glyph::Folded.span()];
+    let agent::present::WorkFacts { steps, lines, time } = facts;
+    let mut first = true;
+    let mut separate = |spans: &mut Vec<Span<'static>>| {
+        if !std::mem::take(&mut first) {
+            spans.push(Span::styled(format::FACT_SEPARATOR, muted));
+        }
+    };
+    if let Some(steps) = steps {
+        separate(&mut spans);
+        spans.push(Span::styled(steps.clone(), muted));
+    }
+    if let Some((added, removed)) = lines {
+        separate(&mut spans);
+        spans.push(Span::styled(
+            format!("+{added}"),
+            Style::default().fg(theme().ok),
+        ));
+        spans.push(Span::styled(" ", muted));
+        spans.push(Span::styled(
+            format!("−{removed}"),
+            Style::default().fg(theme().err),
+        ));
+    }
+    if let Some(time) = time {
+        separate(&mut spans);
+        spans.push(Span::styled(time.clone(), muted));
+    }
+    Line::from(spans)
 }
 
 /// A notice (design spec §9.9): `→ ` and one line in `muted`. No producer

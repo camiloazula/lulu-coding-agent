@@ -146,8 +146,9 @@ pub struct TraceTurn {
     /// tokens: `tokens_in` and `tokens_out` leave them out.
     pub unreported: usize,
     pub outcome: Outcome,
-    /// It was replayed from a saved session, which keeps your message and the
-    /// answer only (`present::SAVED_KEEPS`): its two nodes are all there is.
+    /// It was replayed from a saved session with no record of it, which
+    /// keeps your message and the answer only (`present::UNRECORDED`): its
+    /// two nodes are all there is.
     pub saved: bool,
     pub nodes: Vec<TraceNode>,
     pub edges: Vec<TraceEdge>,

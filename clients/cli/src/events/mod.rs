@@ -5,7 +5,7 @@
 use std::io;
 use std::time::{Duration, Instant};
 
-use agent::model::{Message, Part, Role};
+use agent::model::Message;
 use agent::{AgentEvent, AgentOp};
 use anyhow::Result;
 use crossterm::event::{self, Event, KeyEvent, KeyEventKind};
@@ -48,28 +48,17 @@ pub(crate) async fn agent_reply<T>(
 }
 
 /// The user's typed prompts, chronological, pulled from a loaded session's
-/// messages for seeding the input history: each message's first `Text` part,
-/// the words typed. A saved `!cmd` run is a text part after them (§9.18), never
-/// a prompt to recall. Only `User` messages carrying `Text` count: tool-result
-/// turns are also `User` role but carry `ToolResult` parts (no `Text`), and
-/// assistant/system messages are skipped. Note a prompt that
-/// used `@file` mentions is stored post-expansion, so its recalled form is what
-/// was actually sent, not the raw `@` shorthand.
+/// messages for seeding the input history: the words of each turn as
+/// `agent::turn::saved` reads them, never an image or a saved `!cmd` run
+/// (§9.18), and no tool result, assistant or system message. Note a prompt
+/// that used `@file` mentions is stored post-expansion, so its recalled form
+/// is what was actually sent, not the raw `@` shorthand.
 fn session_user_prompts(messages: &[Message]) -> Vec<String> {
-    messages
-        .iter()
-        .filter(|m| m.role == Role::User)
-        .filter_map(|m| {
-            let text = m
-                .parts
-                .iter()
-                .find_map(|p| match p {
-                    Part::Text { content } => Some(content.as_ref()),
-                    _ => None,
-                })
-                .unwrap_or_default();
-            let trimmed = text.trim();
-            (!trimmed.is_empty()).then(|| trimmed.to_string())
+    agent::turn::saved::turns(messages)
+        .into_iter()
+        .filter_map(|turn| {
+            let said = turn.said.trim();
+            (!said.is_empty()).then(|| said.to_string())
         })
         .collect()
 }

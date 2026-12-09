@@ -359,7 +359,10 @@ One formatter each (`format.rs`):
 - **Durations**: `12ms` under 1 s, `1.2s` under 60 s (`14s` when whole),
   `2m 05s` after; rounded down.
 - **Tokens**: `312`, `1.8k`, `38k`, `1.2M`. Turn footer: `5.4s · 1.8k in ·
-  312 out`.
+  312 out`, after what the turn's work came to when it ran a step: `6 steps
+  · +3 −3 · 24.8s · 6.1k in · 412 out` (the steps, then the lines its edits
+  added and removed when there were any, then the time once;
+  `agent::present::work_footer`, ACP's words too).
 - **Separators**: ` · ` between facts inside a row (meta, footer, notices);
   `  ·  ` between the welcome's facts and between key hints; the status row's
   facts stand three spaces apart, with no separator glyph (§9.3).
@@ -539,6 +542,28 @@ In full, each wrapped row behind `▌ ` in accent, in the colours the input drew
 it in (§9.1: the command, a `!cmd`, each `@path` and chip; the words in
 `text`). Over 6 rows: the first 5, then `… N more lines` in hint.
 
+**Resume.** A loaded session (`/resume`, `lulu --session <id>`) prints its
+last turns under the load's notice, each finished, so each is printed folded
+the way every frontend folds one (`agent::turn::folds_work`): your message
+as above, then its work as one row, `▸ 6 steps · +3 −3 · 24.8s` (`▸` in
+hint, the words in muted, `+A` in ok and `−D` in err:
+`agent::present::WorkFacts`), then the answer as a live answer prints
+(§9.8), then the footer, its time and tokens alone since the row above says
+the steps. Work of fewer than three rows prints its rows; the last turn, if
+it ended in a problem, prints its steps and its problem block (§9.10); an
+earlier turn that ended in one prints its work row and its problem block. A
+`!cmd` saved into a message prints before it as the step it was live
+(§9.18), never as your words. A turn whose steps the session kept no record
+of (`sessions.md`) is your message and the answer, with no row, and one
+notice over each run of such turns says so (`→ Saved without a record of
+the steps: only what you said and what lulu answered.`). By default the last
+10 turns are printed (`scrollback::resume::RESUME_TURNS`); the ones before
+are one muted line above them, `… 12 earlier turns`. Every turn is read back
+into the conversation, so `/copy`, `/copy N` and `ctrl+o` (§9.15) reach all of
+them, the folded steps included. The rows are printed once, as they will
+stay: nothing printed is folded later, and a reflow on resize prints the same
+rows (§2).
+
 ### 9.5 Reasoning
 
 Folded: `✻ Thought for 3s  ▸` in hint; `ctrl+o` shows it. Live: `✻
@@ -562,7 +587,7 @@ sentence case and the rule that takes its target from the call's arguments.
 |---|---|
 | `read`, `write`, `edit` | `Read`, `Create`, `Edit` + the path |
 | `bash`, `!cmd` | `Run` + the command's first line |
-| `wait`, `stop` | `Wait for the background job`; `Stop the background job` (the job is the session's one: neither names it) |
+| `wait`, `stop` | `Wait for <command>`; `Stop <command>`: the command of the session's one job, as a `Run` row's headline reads it and cut by width the same way (`capabilities_core::job_label`, asked as the call starts); `Wait for the background job` and `Stop the background job` when there is no job to name |
 | `text_search`, `ast_search` | `Search` + `"pattern"` (` in <path>`) |
 | `repo_map`, `detect_languages` | `Map` + the folder; `Detect languages` |
 | `web_search`, `web_fetch` | `Search web: <query>`; `Fetch` + host and path |
@@ -663,7 +688,10 @@ own:
 Markdown, streamed: a closed block is printed, the block being written is
 drawn in the live area with the same render. Inline code in accent on
 `accent_soft`; list bullets `•` in hint; fenced code in syntax colours.
-After the answer, the turn footer in hint. A rejected draft is never left
+After the answer, the turn footer in hint (§8): after a long turn it is the
+row the reader is at, so it says what the work came to (`6 steps · +3 −3 ·
+24.8s · 6.1k in · 412 out`) as well as the time and tokens; no row is folded
+or reprinted for it. A rejected draft is never left
 on screen: what it printed is taken back by a reflow and it becomes a `↻`
 row. When the run stopped only one stream of a reply it had continued after
 the length limit or asked again after (every stream the run stops names `draft_solid_bytes`,
@@ -1252,7 +1280,10 @@ a read's excerpt, a search's hit lines or a map's rows, a thought or a draft as 
 a step too, and a running command shows the lines it has printed so far
 (`ToolProgress`, put on the step by the reducer), `No output yet` before the
 first and `More output when the command ends` once the tool's budget for what
-it shows is spent, until its result replaces them; one stopped, denied or
+it shows is spent, until its result replaces them; a `wait` or a `stop` opens on
+`$ <the command of its job>` too, and a `wait` streams the job's lines the same
+way (the terminal draws no link to the `bash` step that started the job, and no
+tag on it: the app does); one stopped, denied or
 timed out keeps them under `What it printed before it ended:`); a rule; the hint row
 `↑↓ scroll · ←→ previous or next step · / search · y copy · esc back to the
 conversation`; the status row, bare, without the input's box (§9.3). `/` opens a search field on the lower rule
@@ -1359,6 +1390,19 @@ session in it, keeps it and says so; with files not committed the question card
 asks (`Delete the worktree of 3fa2c1?` over `Uncommitted: a.rs. Remove deletes
 them; the branch is kept.`, `enter` deletes, `esc` keeps). `/archive` keeps it:
 the agent stays in it.
+
+**`lulu --session <id>`** opens a saved session in the folder it was saved in,
+whatever folder `lulu` is started from (`agent::session_folder::start`,
+[sessions.md](sessions.md#a-saved-session-runs-where-it-was-saved)): before
+anything reads the working directory `lulu` moves there, as `--worktree` moves
+into its worktree, so the tools, shell, sandbox, project and its config, guide
+files and the welcome's folder are the session's own (a worktree's, for a
+session saved in one). Started elsewhere, a notice says so (`Session <id> runs
+in <folder>, the folder it was saved in.`). A folder that is gone prints the
+SDK's words (`lulu: Session <id> was saved in <folder>, which is not there any
+more; …`) and exits with status 2, before any model call; a session that
+recorded no folder runs where `lulu` started, with a notice (`Session <id> has
+no saved folder; it runs here, in <folder>.`).
 
 ### 9.17 Aside
 
@@ -1524,7 +1568,7 @@ command naming one). An entry may name the key that does the same
 | `/mcp` | Settings › Integrations, that row's sheet |
 | `/websearch [name]` | Settings › Integrations, the Web search section on the one in use: every installed plugin that declares a `web_search` alias, its value column saying where its claim stands (`plugin`, `plugin · off`, `plugin · shadowed by <plugin>`, `plugin · asks before it loads`). `enter` chooses one: the plugin is turned on and the other claimants off. `ctrl+e` opens the keys a plugin's server is owed (its key rows, as in Settings › Integrations › MCP servers › <plugin>/<server>). With no search plugin installed the section is one row, `Search plugins`, `none installed`, focused, and its detail line says `Lulu has no web search of its own. Add a plugin with `lulu plugin add lulu-tavily` (or lulu-brave, lulu-exa).` While the config switches web search off here (a project's `tools: { web_search: { enabled: false } }`), nothing is chosen and that row's detail says `The config switches web search off here, so no plugin serves it.` instead (`agent::capability_rows::web_search_notice`), and `/websearch <name>` says that as a failure. With a name (`/websearch lulu-tavily`), chooses it and reloads (`Web search uses lulu-tavily from the next turn.`), in `agent::capability_rows::web_search_ask`'s words, as ACP and the app do |
 | `/logger`, `/telemetry` | Settings › Logs |
-| `/resume [id \| --archived]` | Sessions sheet (`enter` load, `ctrl+d` delete), the pinned sessions first, in the order they were pinned and however old, each row marked `pinned`, then the newest; archived sessions left out (`--archived` lists those alone, see `/archive`; an archived session is never pinned). The terminal shows the pins but has no pin command: sessions are pinned in the desktop app (the sidebar's row menu and the palette). Aliases `/session`, `/sessions`. Until the load lands the status row shows the loading session's mode, effort and profile, and a message sent is queued (`↳`) and sent under it. A load that fails sends none: their text goes back in an empty input, each image under its chip, with an error; when the input holds text they stay in its history (`↑`) with their images, which `↑` brings back under their chips. A session being loaded is not deleted from the sheet (`ctrl+d` says it is being loaded), as the active one is not deleted mid-turn. `/clear` drops them, as it drops messages queued behind a turn. A loaded session shows no earlier turns (the agent has them as context; `↑` has your messages); its notice says what the TUI shows of it: `Session loaded: <id>. The steps of earlier turns are not shown here.` ([sessions.md](sessions.md)); `lulu --session <id>` leaves the same notice at startup |
+| `/resume [id \| --archived]` | Sessions sheet (`enter` load, `ctrl+d` delete), the pinned sessions first, in the order they were pinned and however old, each row marked `pinned`, then the newest; archived sessions left out (`--archived` lists those alone, see `/archive`; an archived session is never pinned). The terminal shows the pins but has no pin command: sessions are pinned in the desktop app (the sidebar's row menu and the palette). Aliases `/session`, `/sessions`. A session saved in another folder (a worktree of this one included) is not loaded: the agent works in the folder `lulu` started in, and the error says where the session runs and how to open it there (`Session <id> was saved in <folder> and runs there, not in <here>. Open it with lulu --session <id>.`, `agent::session_folder::load_here`); one that recorded no folder loads here, with a notice (`Session <id> has no saved folder; it runs here, in <here>.`). Until the load lands the status row shows the loading session's mode, effort and profile, and a message sent is queued (`↳`) and sent under it. A load that fails sends none: their text goes back in an empty input, each image under its chip, with an error; when the input holds text they stay in its history (`↑`) with their images, which `↑` brings back under their chips. A session being loaded is not deleted from the sheet (`ctrl+d` says it is being loaded), as the active one is not deleted mid-turn. `/clear` drops them, as it drops messages queued behind a turn. A loaded session leaves the notice `Session loaded: <id>.` and prints its last 10 turns under it, folded (§9.4, Resume); the reducer holds the session loaded and none of the one left, so `/copy`, `/copy N` and `ctrl+o` read the loaded turns ([sessions.md](sessions.md)); `lulu --session <id>` does the same at startup |
 | `/archive` | Puts this session away and starts a new one, as `/clear` does: the screen is cleared and the agent reset, and the session is kept, marked archived, and left out of the sessions sheet, the palette and every frontend's list. The words are `agent::sessions::archive_current`'s (`Archived <title>. Started a new conversation.`; while its turn runs or waits, `Session <id> is in use; finish or cancel the turn first.`; before anything is saved, `Nothing is saved yet to archive; send a message first, then archive the session.`) ([sessions.md](sessions.md)). `/resume --archived` opens the sheet (titled `Archived sessions`) on the archived sessions alone, each row marked `archived`; loading one restores it (`Restored <title>`), as `lulu --session <id>` does at startup |
 | `/title <words>` | Names this session: the sessions sheet (`/resume`) and every frontend's session list show the name instead of the first message ([sessions.md](sessions.md)). The words and the notice are `agent::title::set`'s (`Session titled: <name>`; `Usage: /title <words>, or /title --clear for the first message` with none, and `/title --clear` takes the name back (`Session title cleared; it is called its first message again.`); before anything is saved, `Nothing is saved yet to title; send a message first, then name the session.`) |
 | `/skills [text]` | Skills sheet: every skill a switch, on or off (a global one too, none locked; an off skill is in no index, no `/name` and no `use_skill`), its trust and folder on the detail line (`Asks before it loads · .lulu/skills`, `Always trusted · ~/.claude/skills · managed by Claude Code`), `ctrl+d` removing a skill in lulu's own folder after its question, then Folders (each folder the session lists, lulu's `~/.lulu/skills` and `.lulu/skills` first, then every convention's, then the ones the user added) and Reload. A convention's folder, or one the user added, is a toggle: `enter` turns it on or off and rereads the skills, its words (`2 skills`, `1 skill`, `none`, `missing`) after its name while it is on and `off` by its switch while it is off; lulu's own and a plugin's are quiet facts with their words on the right, and none of the three is deleted. `ctrl+d` on a folder the user added asks `Stop reading skills from <label>? The folder stays on disk.` and then forgets it (the folder is untouched), saying `No longer reading skills from <label>; the folder itself is untouched.`. The detail line under a folder row says how one is added, `Add a folder with /skills folder add <path>`: the sheet has no field to type it in. The sheet scrolls, so Reload is below the folders: arrow down to it, or `/skills reload`; `text` fills its filter, so `/skills reload` lands on Reload. The forms `new <name> [--project]` (lulu's global folder, or the workspace's `.lulu/skills`, trusted to the content it wrote), `remove <name>` (asks first; lulu never removes another agent's skill), `trust`, `untrust`, `on` and `off <name>`, and `folder add`, `remove`, `on` and `off <path>` (the folders skills are read from: every convention's is listed under every profile, and the user adds their own) act without the sheet, in the skills capability's words (`capability_skills::ops`), as ACP does |
@@ -1533,7 +1577,7 @@ command naming one). An entry may name the key that does the same
 | `/aside <question>` | A side question on a card (§9.17); not saved |
 | `/keys` | Keys sheet, by context, then every command and skill; `?` on an empty input is its key; alias `/help` |
 | `/expand` | The detail view on the last step (§9.15), as `ctrl+o`; runs at once, even mid-turn. Terminal only: ACP never advertises it |
-| `/clear`, `/compact`, `/copy [n]`, `/retry`, `/exit` (`/quit`) | Act, then a notice (`/copy 2` copies the response before the last, `commands::plan::copy`) |
+| `/clear`, `/compact`, `/copy [n]`, `/retry`, `/exit` (`/quit`) | Act, then a notice (`/copy 2` copies the response before the last, over the turns that have an answer; `commands::plan::copy`) |
 
 The Effort tab holds two groups (golden `screens/effort.txt`): **Thinking**,
 `on` and `off`, one chosen, only where the engine has an independent switch

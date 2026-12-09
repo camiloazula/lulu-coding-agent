@@ -1503,18 +1503,17 @@ impl Shell {
     }
 
     /// Open another folder as a project (`⌘O`, the sidebar's Open project…):
-    /// the project dialog (`project.rs`) with the platform's folder chooser
-    /// up over it, so the quick path is a folder picked and Open pressed.
-    /// With the dialog already up, the chooser alone.
+    /// the project dialog (`project.rs`) in its Open mode, with no folder
+    /// chosen and the keyboard on Choose…, so the way to a project of one
+    /// main folder and others is in view; the quick path is `⌘O`, `enter`,
+    /// a folder picked, `enter`. With the dialog already up, `⌘O` is Choose…:
+    /// the platform's chooser for the main folder.
     pub fn choose_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self
-            .project
-            .as_ref()
-            .is_some_and(|dialog| dialog.draft.opening)
-        {
+        if self.opening_project() {
+            self.choose_project_folder(project::Pick::Main, window, cx);
+        } else {
             self.open_project_dialog(Draft::opening(), window, cx);
         }
-        self.choose_project_folder(window, cx);
     }
 
     /// Add `path` to the sidebar and put a session in it in front.
@@ -1973,15 +1972,29 @@ fn title_of(meta: &SessionMeta) -> String {
         .unwrap_or_else(|| "New session".to_string())
 }
 
-/// The turn of a saved transcript that holds `find` (any case), counting your
-/// messages: the first whose message or answer does.
+/// The turn of a saved transcript that holds `find` (any case), as the
+/// window shows its turns: the first whose message or answer does, or that
+/// shows a `!cmd` run whose command or output does. A run saved into a
+/// message is shown at the end of the turn before, as it was live; one saved
+/// into the first message is a turn of its own above it.
 fn turn_holding(messages: &[agent::model::Message], find: &str) -> Option<usize> {
     let find = find.to_lowercase();
-    crate::conversation::saved_words(messages)
-        .iter()
-        .position(|turn| {
-            turn.said.to_lowercase().contains(&find) || turn.answer.to_lowercase().contains(&find)
-        })
+    let holds = |text: &str| text.to_lowercase().contains(&find);
+    let turns = crate::conversation::saved_words(messages);
+    let led = usize::from(turns.first().is_some_and(|turn| !turn.runs.is_empty()));
+    turns.iter().enumerate().find_map(|(at, turn)| {
+        let shown = at + led;
+        if turn
+            .runs
+            .iter()
+            .any(|run| holds(&run.command) || holds(&run.output))
+        {
+            // Never 0 - 1: a first message's runs lead a turn of their own.
+            Some(shown - 1)
+        } else {
+            (holds(&turn.said) || holds(&turn.answer)).then_some(shown)
+        }
+    })
 }
 
 /// An agent did not start: say why in the session in front, and let the
@@ -2283,5 +2296,52 @@ mod tests {
             "the first of two"
         );
         assert_eq!(turn_holding(&messages, "nowhere"), None);
+    }
+
+    /// A `!cmd` saved into the first message is a step above it, a turn of
+    /// its own in the window; one saved into a later message is shown at the
+    /// end of the turn before. A hit in a run opens on the turn that shows
+    /// it, never on the message that carried it.
+    #[test]
+    fn a_run_saved_into_the_first_message_moves_the_turn_a_search_opens_on() {
+        use agent::model::{Part, Role};
+
+        let run = |command: &str, output: &str| {
+            let run = agent::shell::Run {
+                block: agent::shell::local_tool_block(
+                    agent::turn::LOCAL_RUN,
+                    serde_json::json!({ "value": command }),
+                    agent::turn::ToolStatus::Done,
+                    output,
+                    None,
+                ),
+                during_turn: false,
+                printed: false,
+            };
+            Part::Text {
+                content: run.for_model(1_000).into(),
+            }
+        };
+        let said = |words: &str| Part::Text {
+            content: words.into(),
+        };
+        let messages = [
+            Message::new(
+                Role::User,
+                vec![said("what is here?"), run("echo needle", "needle")],
+            ),
+            Message::assistant_text("A project."),
+            Message::new(
+                Role::User,
+                vec![said("and the bridge?"), run("ls bridge", "haystack.rs")],
+            ),
+            Message::assistant_text("It hands calls over."),
+        ];
+        assert_eq!(turn_holding(&messages, "here"), Some(1));
+        assert_eq!(turn_holding(&messages, "bridge"), Some(1), "its run first");
+        assert_eq!(turn_holding(&messages, "calls over"), Some(2));
+        assert_eq!(turn_holding(&messages, "needle"), Some(0));
+        assert_eq!(turn_holding(&messages, "haystack"), Some(1));
+        assert_eq!(turn_holding(&messages, "shell command"), None);
     }
 }

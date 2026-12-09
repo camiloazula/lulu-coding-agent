@@ -65,6 +65,68 @@ fn the_footer_reads_time_then_tokens_in_and_out() {
     assert_eq!(footer(800, 0, 0), "800ms");
 }
 
+/// The footer of a turn that ran steps says them and the lines its edits
+/// changed before its time and tokens, its time once; one that ran none is
+/// the footer as it was.
+#[test]
+fn a_footer_says_the_work_before_the_time_and_the_tokens() {
+    use crate::turn::Tally;
+    let work = |steps, added, removed| Tally {
+        steps,
+        added,
+        removed,
+    };
+    assert_eq!(
+        super::work_footer(work(6, 3, 3), 24_800, 6_100, 412),
+        "6 steps · +3 −3 · 24.8s · 6.1k in · 412 out"
+    );
+    assert_eq!(
+        super::work_footer(work(1, 0, 0), 5_400, 1_850, 312),
+        "1 step · 5.4s · 1.8k in · 312 out"
+    );
+    assert_eq!(
+        super::work_footer(Tally::default(), 5_400, 1_850, 312),
+        footer(5_400, 1_850, 312)
+    );
+    assert_eq!(
+        super::work_footer(work(2, 0, 0), 800, 0, 0),
+        "2 steps · 800ms"
+    );
+}
+
+/// What stands for the turns a loaded session does not print, and the load's
+/// notice above them.
+#[test]
+fn a_loaded_session_says_its_earlier_turns_in_one_line() {
+    assert_eq!(super::earlier_turns(1), "… 1 earlier turn");
+    assert_eq!(super::earlier_turns(12), "… 12 earlier turns");
+    assert_eq!(super::session_loaded("3fa2c1"), "Session loaded: 3fa2c1.");
+}
+
+/// A turn's work says its steps, its lines and its time, each only when it
+/// has some, so a turn that edited nothing never reads `+0 −0`.
+#[test]
+fn a_turns_work_says_its_steps_its_lines_and_its_time() {
+    use super::WorkFacts;
+    assert_eq!(
+        WorkFacts::new(3, 0, 0, Some(8_100)).text(),
+        "3 steps · 8.1s"
+    );
+    assert_eq!(
+        WorkFacts::new(5, 4, 2, Some(24_800)).text(),
+        "5 steps · +4 −2 · 24.8s"
+    );
+    assert_eq!(WorkFacts::new(1, 0, 0, None).text(), "1 step");
+    assert_eq!(WorkFacts::new(0, 0, 0, Some(900)).text(), "900ms");
+    assert_eq!(WorkFacts::new(2, 0, 3, None).text(), "2 steps · +0 −3");
+    let facts = WorkFacts::new(5, 4, 2, Some(24_800));
+    assert_eq!(facts.steps.as_deref(), Some("5 steps"));
+    assert_eq!(facts.lines, Some((4, 2)));
+    assert_eq!(facts.time.as_deref(), Some("24.8s"));
+    assert!(WorkFacts::new(0, 0, 0, None).is_empty());
+    assert_eq!(WorkFacts::default().text(), "");
+}
+
 /// A trace says tokens as in → out, and a request's thought by its time.
 #[test]
 fn a_trace_says_tokens_in_to_out_and_a_thought_by_its_time() {

@@ -1,0 +1,1 @@
+{"error":{"message":"prompt does not fit in this server's memory: 270114 tokens > 180224 tokens it holds for this request now; shorten the conversation, or restart the server with a larger --max-memory if one was set below this Mac's memory","type":"invalid_request_error","code":"context_length_exceeded"}}

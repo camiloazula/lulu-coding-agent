@@ -1,17 +1,17 @@
 //! The transcript (`app.md` §9.4): a virtual list of rows over the turn
-//! reducer's turns (`agent::turn::Transcript::turns`). A finished turn that
-//! is not the last folds to one row; an open turn is your message behind the
-//! `accent` bar, its steps, its answer as Markdown and its footer, each its
-//! own row, so that two thousand steps cost the few rows in view. An earlier
-//! turn unfolded by a click is drawn in a band (`banded`), so that it reads
-//! apart from the last one. The list
-//! follows what streams in while the reader is at the end, and a button
-//! brings back one who scrolled up. Under it, the live area (`live`).
+//! reducer's turns (`agent::turn::Transcript::turns`). A turn is your message
+//! in a bubble at the column's right, its work, its answer as Markdown and its
+//! footer, each its own row, so that two thousand steps cost the few rows in
+//! view; the work of a finished turn is one row until a click opens it in
+//! place (the last turn's too, unless it ended in a problem). The list follows what streams in while the reader
+//! is at the end, and a button brings back one who scrolled up. Under it, the
+//! live area (`live`).
 //!
-//! Content starts where the composer's box does, at the composer's side
-//! margin (`COLUMN_MARGIN`), and ends at the turn rail's gutter
-//! (`rail::Metrics::gutter`), so no dot of the rail lands on a row's words,
-//! at every window width.
+//! Content starts where the composer's box does, and is held to the same
+//! centred measure (`super::column_side`, `app.md` §15 "The column"): the
+//! composer's side margin (`COLUMN_MARGIN`) in a narrow column, and ends at
+//! the turn rail's gutter (`rail::Metrics::gutter`) at the most, so no dot of
+//! the rail lands on a row's words, at every window width.
 
 mod button;
 mod cards;
@@ -36,7 +36,6 @@ use agent::turn::Block;
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::text::TextViewStyle;
 use gpui_kit::component::v_flex;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, App, AppContext as _, ClickEvent, Context, Entity,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -44,13 +43,13 @@ use gpui_kit::{
 };
 
 pub(in crate::views) use self::button::{icon_button, open_in_editor, openable};
-pub(in crate::views) use self::cards::button::pill;
+pub(in crate::views) use self::cards::button::{pill, pill_off};
 use self::diff::Edits;
 pub(in crate::views) use self::diff::{
     language_of, render as render_diff, DiffBlock, DiffRow, Marks,
 };
 use self::frame::Frame;
-use self::plan::{Band, Opened, Place, Row};
+use self::plan::{Opened, Place, Row};
 use self::prose::Linked;
 use self::scroller::Scroller;
 pub use self::scroller::ScrollerState;
@@ -60,8 +59,6 @@ use crate::conversation::Conversation;
 use crate::icons::Glyph;
 use crate::pictures::{Picture, Pictures};
 use crate::theme::{self, tokens, TextSize, Tokens};
-
-use super::COLUMN_MARGIN;
 
 /// What the transcript remembers between frames: its list, the reducer's
 /// turns as the list reads them, the rows, and what the person opened.
@@ -92,6 +89,9 @@ pub struct TranscriptState {
     /// A turn to bring into view once the rows are planned (a search hit
     /// opened at its turn).
     reveal: Option<usize>,
+    /// A turn whose work a scripted window opens where the reader is, with
+    /// no scroll to it ([`Self::unfold_turn`]).
+    unfold: Option<usize>,
     /// The images the turns' messages carried, decoded for their thumbnails
     /// and for the pane.
     pictures: Entity<Pictures>,
@@ -118,6 +118,7 @@ impl TranscriptState {
             stale: true,
             revision: 0,
             reveal: None,
+            unfold: None,
             pictures,
             copied: None,
         }
@@ -172,13 +173,14 @@ impl TranscriptState {
         self.stale = true;
         self.revision += 1;
         self.reveal = None;
+        self.unfold = None;
     }
 
-    /// Bring turn `at` into view, unfolded, at the next frame: a search hit
-    /// opens its session at the turn that holds it.
+    /// Bring turn `at` into view, its work open, at the next frame: a search
+    /// hit opens its session at the turn that holds it.
     pub fn reveal_turn(&mut self, at: usize) {
-        self.opened_mut().turns.insert(at);
         self.reveal = Some(at);
+        self.stale = true;
     }
 
     /// The list's scroll state: whether the reader follows the end, whether
@@ -208,19 +210,29 @@ impl TranscriptState {
         let turns = conversation.turns();
         Rc::make_mut(&mut self.frame).sync(&turns);
         drop(turns);
+        // A search hit opens the work of the turn that holds it, if that
+        // folds: read against the turns as they are now, so a turn that does
+        // not fold (one still running, or the last that ended in a problem)
+        // is not remembered as opened.
+        let reveal = self.reveal.take();
+        for turn in reveal.into_iter().chain(self.unfold.take()) {
+            Rc::make_mut(&mut self.opened).reveal(&self.frame, turn);
+        }
         self.link_answers(workspace);
         let rows = plan::plan(&self.frame, notices, &self.opened);
         let change = plan::change(&self.rows, &rows);
         self.rows = Rc::new(rows);
         self.list.update(cx, |list, cx| {
-            if let Some((old, count)) = change.splice {
+            // Last first, so the runs before each are where the old list had
+            // them.
+            for (old, count) in change.splices.into_iter().rev() {
                 list.splice(old, count, cx);
             }
             for at in change.remeasure {
                 list.remeasure_items(at..at + 1, cx);
             }
         });
-        if let Some(turn) = self.reveal.take() {
+        if let Some(turn) = reveal {
             if let Some(first) = self.first_row_of(turn) {
                 self.list.update(cx, |list, cx| {
                     list.scroll_to_item(first, cx);
@@ -236,8 +248,8 @@ impl TranscriptState {
             .position(|row| turn_of(row.place) == Some(turn))
     }
 
-    /// Scroll to turn `turn`'s first row (folded or open, as it is) and stop
-    /// following the end: the turn rail's press. Nothing is unfolded.
+    /// Scroll to turn `turn`'s first row, its message, and stop following the
+    /// end: the turn rail's press. Nothing is opened.
     pub(in crate::views) fn go_to_turn(&self, turn: usize, cx: &mut Context<Workspace>) {
         if let Some(first) = self.first_row_of(turn) {
             self.list
@@ -267,13 +279,15 @@ impl TranscriptState {
         let mut changed = false;
         let mut seen = HashSet::new();
         for (turn, kept) in self.frame.turns.iter().enumerate() {
-            if plan::folded(&self.frame, turn, &self.opened) {
-                continue;
-            }
+            // Narration in a work that is folded is not drawn.
+            let folded = plan::folded_work(&self.frame, turn, &self.opened).unwrap_or_default();
             for (block, entry) in kept.blocks.iter().enumerate() {
                 let Block::Text { text } = &*entry.block else {
                     continue;
                 };
+                if folded.contains(&block) {
+                    continue;
+                }
                 seen.insert((turn, block));
                 if linked
                     .get(&(turn, block))
@@ -305,11 +319,19 @@ impl TranscriptState {
         Rc::make_mut(&mut self.opened)
     }
 
-    /// Fold a turn the person unfolded, or unfold one that is folded.
+    /// Open the work of turn `at`, or shut it again.
     pub(super) fn toggle_turn(&mut self, at: usize) {
         let opened = self.opened_mut();
         if !opened.turns.remove(&at) {
             opened.turns.insert(at);
+        }
+    }
+
+    /// Show the message of turn `at` whole, or cut again.
+    pub(super) fn toggle_message(&mut self, at: usize) {
+        let opened = self.opened_mut();
+        if !opened.messages.remove(&at) {
+            opened.messages.insert(at);
         }
     }
 
@@ -337,9 +359,15 @@ impl TranscriptState {
         self.opened_mut().diffs.insert(CallRef::new(turn, call_id));
     }
 
-    /// Unfold the turn `at`, for a scripted window.
+    /// Open the work of turn `at`, for a scripted window, as a click on its
+    /// work row does and with the same check a reveal makes: a turn whose work
+    /// does not fold (one still running, or the last that ended in a problem)
+    /// is not remembered as opened. The reader stays where they are, at the
+    /// end if they follow it, where a search hit would bring the turn to the
+    /// top.
     pub fn unfold_turn(&mut self, at: usize) {
-        self.opened_mut().turns.insert(at);
+        self.unfold = Some(at);
+        self.stale = true;
     }
 
     /// Every step of the conversation, oldest first, each with the key the
@@ -351,6 +379,12 @@ impl TranscriptState {
             .into_iter()
             .map(|(_, key, step)| (key, step))
             .collect()
+    }
+
+    /// Which `bash` step started a background job and which `wait` and `stop`
+    /// steps are about it, as of the last [`Self::sync`].
+    pub(in crate::views) fn jobs(&self) -> &agent::turn::job::JobLinks {
+        &self.frame.jobs
     }
 
     /// [`Self::steps`], each with the turn (from 0) it is in.
@@ -369,7 +403,7 @@ impl TranscriptState {
 /// The turn (from 0) a row is part of; `None` for a notice.
 const fn turn_of(place: Place) -> Option<usize> {
     match place {
-        Place::Folded(at) | Place::Block(at, _) | Place::Member(at, _, _) => Some(at),
+        Place::Work(at) | Place::Block(at, _) | Place::Member(at, _, _) => Some(at),
         Place::Notice(_) | Place::Saved => None,
     }
 }
@@ -429,6 +463,9 @@ pub(super) struct Paint {
     files_changed: usize,
     /// The step the review pane shows, whose row is marked.
     pane_shown: Option<StepKey>,
+    /// How wide the reading column's content is: what a bubble takes its
+    /// share of.
+    measure: f32,
     /// The images each turn's message carried, and their decoded copies.
     turn_pictures: Arc<Vec<Vec<Picture>>>,
     pictures: Entity<Pictures>,
@@ -509,9 +546,20 @@ pub(super) fn sync_cards(ws: &mut Workspace, window: &mut Window, cx: &mut Conte
     cards::sync(ws, window, cx);
 }
 
-pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
+pub(super) fn render(
+    ws: &mut Workspace,
+    window: &Window,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
     keep_current(ws, cx);
     let t = *tokens(cx);
+    // The reading column: the composer's side, held to the measure and
+    // centred; at the right the rows end at the composer's too, or at the
+    // rail's gutter where that is further in.
+    let column = ws.column_width(window.viewport_size().width.as_f32());
+    let side = super::column_side(column);
+    let right = side.max(rail::Metrics::at(t.size).gutter());
+    let measure = (column - side - right).max(0.);
     ws.transcript.measured_at(t.size, theme::sans(cx), cx);
     let mono = theme::mono(cx);
     let running = ws.conversation.running_calls().into_iter().collect();
@@ -540,6 +588,7 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
         text_style: theme::text_view_style(cx),
         files_changed: ws.files_changed,
         pane_shown: ws.pane.shown_key(),
+        measure,
         turn_pictures: ws.conversation.pictures(),
         pictures: ws.transcript.pictures.clone(),
         copied: ws.transcript.copied.clone(),
@@ -552,7 +601,7 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
     // The rows carry their own spacing (`plan::Row::gap`); at the right they
     // keep the turn rail's gutter, in every session, so a second turn
     // re-flows nothing.
-    .sides(COLUMN_MARGIN, rail::Metrics::at(t.size).gutter())
+    .sides(side, right)
     .ends(24., 16.);
     // The turn rail at the list's right edge, where the plane has it.
     let (seen, spot) = ws.transcript.rail_seen(cx);
@@ -599,7 +648,9 @@ fn row_view(p: &Paint, ix: usize, row: &Row, cx: &mut App) -> AnyElement {
             agent::present::UNRECORDED.to_string(),
             ix,
         ),
-        Place::Folded(at) => turn::folded(p, ix, at, &p.frame.turns[at]),
+        Place::Work(at) => {
+            turn::work_row(p, ix, at, &p.frame.turns[at], p.opened.turns.contains(&at))
+        }
         Place::Block(turn, block) => block_view(p, ix, turn, block, cx),
         Place::Member(turn, block, member) => {
             let entry = &p.frame.turns[turn].blocks[block];
@@ -611,66 +662,35 @@ fn row_view(p: &Paint, ix: usize, row: &Row, cx: &mut App) -> AnyElement {
             }
         }
     };
-    match row.band {
-        Some(band) => banded(p, row, band, element),
-        None => div().pt(px(row.gap)).child(element).into_any_element(),
+    // Inside an opened work the rows stand behind a 1 px `line` rule, which
+    // runs through the space above each row so that it is one line (§15).
+    if row.inside {
+        div()
+            .ml(px(WORK_RULE_AT))
+            .pl(px(WORK_INDENT))
+            .pt(px(row.gap))
+            .border_l(px(1.))
+            .border_color(p.t.line)
+            .child(element)
+            .into_any_element()
+    } else {
+        div().pt(px(row.gap)).child(element).into_any_element()
     }
 }
 
-/// How far the band reaches past the column on each side, and its inner
-/// space at its top and foot.
-const BAND_PAD: f32 = 8.;
-
-/// A row of an earlier turn that was unfolded, in its part of the band
-/// (§15): `sunk` inside a 1 px `line` border, round at its top and its foot,
-/// so the turn reads as one piece of the history and apart from the last
-/// one. The space above a row inside the band is the band's, and every row
-/// but your message starts where your words do.
-fn banded(p: &Paint, row: &Row, band: Band, element: AnyElement) -> AnyElement {
-    let t = p.t;
-    let top = matches!(band, Band::First | Band::Only);
-    let foot = matches!(band, Band::Last | Band::Only);
-    let message = matches!(
-        row.place,
-        Place::Block(turn, block)
-            if matches!(*p.frame.turns[turn].blocks[block].block, Block::UserBar { .. })
-    );
-    let inner = div()
-        .mx(px(-BAND_PAD))
-        .px(px(BAND_PAD - 1.))
-        .bg(t.sunk)
-        .border_color(t.line)
-        .border_l(px(1.))
-        .border_r(px(1.))
-        .when(top, |band| {
-            band.border_t(px(1.))
-                .rounded_t(px(8.))
-                .pt(px(BAND_PAD - 1.))
-        })
-        .when(!top, |band| band.pt(px(row.gap)))
-        .when(foot, |band| {
-            band.border_b(px(1.))
-                .rounded_b(px(8.))
-                .pb(px(BAND_PAD - 1.))
-        })
-        .child(
-            div()
-                .when(!message, |body| body.pl(px(turn::WORDS_INSET)))
-                .child(element),
-        );
-    div()
-        .when(top, |row_box| row_box.pt(px(row.gap)))
-        .child(inner)
-        .into_any_element()
-}
+/// Where the rule of an opened work stands, from the column's left edge:
+/// under the middle of the work row's `▾`.
+const WORK_RULE_AT: f32 = 6.;
+/// How far the rows of an opened work are from the rule.
+const WORK_INDENT: f32 = 16.;
 
 fn block_view(p: &Paint, ix: usize, turn: usize, at: usize, cx: &mut App) -> AnyElement {
     let block = &*p.frame.turns[turn].blocks[at].block;
     match block {
         Block::UserBar { text, verb_len } => {
-            let refold = p.opened.turns.contains(&turn) && plan::foldable(&p.frame, turn);
+            let whole = p.opened.messages.contains(&turn);
             let pictures = p.turn_pictures.get(turn).map_or(&[][..], Vec::as_slice);
-            turn::user_bar(p, ix, turn, text, *verb_len, refold, pictures, cx)
+            turn::user_bubble(p, ix, turn, text, *verb_len, whole, pictures, cx)
         }
         Block::Thinking { text, elapsed_ms } => {
             step::thought_row(p, ix, turn, at, text, *elapsed_ms)

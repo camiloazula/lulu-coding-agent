@@ -44,7 +44,7 @@ pub enum Reasoning {
     /// and emitted verbatim.
     Effort(String),
     /// Reason, but for no more than `tokens` tokens, and at `effort` where
-    /// the engine honours a level beside its cap (vLLM, llama.cpp); `None`
+    /// the engine honours a level beside its cap (vLLM, Splash, llama.cpp); `None`
     /// where the cap stands in for the level (oMLX ignores it).
     Capped {
         tokens: usize,

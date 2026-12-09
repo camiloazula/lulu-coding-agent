@@ -919,6 +919,7 @@ fn the_last_answer() -> Vec<TurnBlock> {
             in_tok: 2_000,
             out_tok: 64,
             elapsed_ms: 1_100,
+            work: agent::turn::Tally::default(),
         },
     ]
 }
@@ -1091,6 +1092,10 @@ fn done() -> App {
             in_tok: 1_800,
             out_tok: 312,
             elapsed_ms: 5_400,
+            work: agent::turn::Tally {
+                steps: 1,
+                ..agent::turn::Tally::default()
+            },
         },
         message("also mention it in --help"),
         edit(
@@ -1106,6 +1111,16 @@ fn done() -> App {
         .transcript
         .pending_blocks
         .extend(the_last_answer());
+    // Its footer says the edit it made, as the reducer counts it.
+    if let Some(TurnBlock::Stats { work, .. }) =
+        app.conversation.transcript.pending_blocks.last_mut()
+    {
+        *work = agent::turn::Tally {
+            steps: 1,
+            added: 2,
+            removed: 0,
+        };
+    }
     app.finish_stream();
     app
 }

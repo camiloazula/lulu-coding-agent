@@ -576,7 +576,7 @@ Decided on 2026-11-29, each as recommended above:
   rewired or run again from it.
 - **No tool schema page** in the inspector (the screenshot has one). The
   derived tool metadata could fill it later.
-- **No way in from a turn's fold row.** A click on a folded turn's row in the
+- **No way in from a turn's work row.** A click on a folded work's row in the
   conversation (`3 steps · 8.1s`) opening Trace on that turn was proposed
   with the view, and is not built.
 

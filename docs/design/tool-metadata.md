@@ -42,7 +42,10 @@ enforces it.
   result's provenance are taken from the whole result, and the spill
   threshold and the redundant-result guard see what the model sees. `write`
   and `edit` declare `before`, `after` and `truncated`, the copies of the
-  file their diff is drawn from, so the model never reads a file twice
+  file their diff is drawn from (`wait` and `stop` declare `of_job`, the
+  number of the job they are about, and `bash` declares `again`, that its
+  result is the status of a job's command sent again, for the frontends'
+  [link to the step that started it](#what-a-wait-and-a-stop-show)), so the model never reads a file twice
   because it changed it: an edit of a 10 KB file cost the model about 5,500
   tokens and costs about 80 (Nemotron 3.5 Lightning's tokenizer,
   2026-11-06). The bad-model suite pins it
@@ -870,7 +873,12 @@ with `nohup` (`capabilities_core::history::is_running_job`). The
 results of `wait` and `stop` carry `data.command`, the command line of the job
 they are about, so that whoever reads the end of a job (the model, grounding,
 the task state) knows which command it is the end of; `exit` is there when the
-job ended by itself, and absent when it was stopped or still runs.
+job ended by itself, and absent when it was stopped or still runs. They carry
+`data.of_job` too, the job's number, whether it ended, was stopped or still
+runs: a field only the frontends read (`display_only`, so the model's copy goes
+without it), because `data.job` cannot say it, and must not: a result with a
+`job` and no `exit` reads as a command still running (`is_running_job`), which
+the result of a job that ended is not.
 
 **The limits.** The foreground budget is the setting `bash_foreground_secs`
 (default 60, 1 to 300; one row beside the sandbox settings in the capability's
@@ -971,12 +979,51 @@ alone by a late job, a second command at the hard limit, a second
 `background` refused at once, `wait` giving the result of its own job, the
 same command again, an adopted `&`, a helper a program starts for itself left
 untracked), `sdk/capabilities-core/src/jobs.rs` (the run, the board, a result
-taken by its job, a run that is over never signalled, a released run let go),
+taken by its job, a run that is over never signalled, a released run let go,
+a sink attached to a run, the board's subject, `job_label`),
 `process.rs` (`GroupWatch`), `bash.rs`'s
 tests (the hard limit keeps the partial output, the user's shell is not told
 of `background`), the golden schema
 `tests/golden/io.json` and `golden_schemas.rs` (`background` and no `timeout`),
 and the run-loop side by `runtime/tests/bad_model/jobs.rs`.
+
+## What a `wait` and a `stop` show
+
+The two tools take no arguments, so a step that read only the call would say
+`Wait for the background job` and nothing of which command it waits for. The
+step names it, in three places that each take it from one source:
+
+- **The label.** `Runner::tool_label` is fixed when the call starts, and a
+  `wait` or a `stop` is given the board's subject
+  (`JobBoard::subject`: the running job, else the newest one that ended and
+  whose result was not given, the one the tool is about to act on) through
+  `capabilities_core::job_label`: `Wait for just verify…`, `Stop just verify`.
+  The text is `command_label`, the rule a `Run` row's headline follows, so each
+  frontend cuts it by width as it cuts a `Run`. The turn record saves the
+  label, so a replay reads the same; a result's `data.command` sets it again
+  (`agent::turn::job::settle_label`) for a record made before the label named the
+  job, and for a run with no capabilities. With no job the label is the static
+  `Wait for the background job`.
+- **The output while it waits.** `wait` attaches a line reporter to the job's
+  run (`Run::attach`, the reporter `bash` uses) for the time it blocks, from the
+  end of what the model has been shown (`JobBoard::unseen_cursor`, which does
+  not move it), so the step streams the job's lines as `bash` did and a line the
+  model was given before is not shown again across two waits. The stream is
+  display only: the result clamps a large output to a head and a tail, and a
+  line it cuts may have been shown as it came. The reporter is let go when the call returns or is cancelled
+  (`Run::detach`); the run then keeps writing to its own record. `stop` has
+  nothing to stream: the job ends in the call.
+- **The link.** `data.of_job` of a result, and `data.job` of the `bash` result
+  that started the job, tie a `wait` or a `stop` to its `bash` step
+  (`agent::turn::job`). The same command sent again while its job runs gives
+  the job's status with `data.again` (display only, declared by `bash`), and
+  only such a result joins the step that started the job: a later `bash` step
+  that starts a job of the same number and command, as a resumed session does
+  (its numbers begin at 1 again), is a start of its own. The command the step
+  shows is the one the linked `bash` step sent, whole; a result's
+  `data.command` is kept cut in a saved record, so it speaks only when no
+  step is linked. A step with no result yet takes the nearest earlier
+  `bash` step that carries a job: one runs at a time, so it is the one.
 
 ## What `bash` reports while it runs
 
@@ -986,11 +1033,12 @@ and `bash` reports the whole lines its command prints as they arrive, both
 streams together, up to `MAX_EXCERPT_CHARS` bytes (the budget its result is
 clamped to) and never the wrapper's working-directory line. The run loop sends
 each chunk as `RunEvent::ToolProgress` and the session as
-`AgentEvent::ToolProgress`, between the call's start and end. The model sees
-none of it: the result is still the one record of the output, and a frontend
+`AgentEvent::ToolProgress`, between the call's start and end. A `wait` reports
+the lines of the job it waits on the same way ([above](#what-a-wait-and-a-stop-show)).
+The model sees none of it: the result is still the one record of the output, and a frontend
 shows the lines until the result replaces them
 ([frontends](frontends.md)). Pinned by `state/progress.rs` and
 `state::tests::bash_reports_a_line_before_the_command_ends` (io),
-`runtime/tests/streamed_tool_output.rs` (the order of events, and a secret
+`tools/jobs/tests.rs` (`wait` reports a job's lines once), `runtime/tests/streamed_tool_output.rs` (the order of events, and a secret
 printed mid-run never shown raw) and
 `turn/tests/progress.rs` (the reducer).

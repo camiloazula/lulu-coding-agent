@@ -729,12 +729,8 @@ fn a_bad_record_falls_back_turn_by_turn() {
     let mut back = Held::new();
     for (at, (message, run)) in turns.iter().enumerate() {
         let answer = live.t.turn_view(at).unwrap().answer();
-        if !back
-            .t
-            .replay_recorded((*message).to_string(), answer.clone(), run, &recorded)
-        {
-            back.t.replay_saved((*message).to_string(), answer);
-        }
+        back.t
+            .replay_turn((*message).to_string(), answer, Some(run), &recorded);
     }
     let trace = back.t.trace();
     let saved: Vec<bool> = trace.turns.iter().map(|turn| turn.saved).collect();
@@ -952,13 +948,10 @@ fn a_record_with_corrupted_ids_falls_back() {
         let mut back = Held::new();
         for (at, (message, run)) in turns.iter().enumerate() {
             let answer = live.t.turn_view(at).unwrap().answer();
-            let read =
-                back.t
-                    .replay_recorded((*message).to_string(), answer.clone(), run, &recorded);
+            let read = back
+                .t
+                .replay_turn((*message).to_string(), answer, Some(run), &recorded);
             assert_eq!(read, *run != "r2", "turn {run}");
-            if !read {
-                back.t.replay_saved((*message).to_string(), answer);
-            }
         }
         assert_eq!(back.t.trace().turns.len(), turns.len());
     }
@@ -1406,4 +1399,66 @@ fn a_record_with_a_kind_of_hold_this_build_does_not_know_still_loads() {
         .filter(|node| node.status == crate::turn::trace::NodeStatus::Failed)
         .count();
     assert_eq!(failed, 2);
+}
+
+/// A turn with no footer is over where it ended, and a record reads that
+/// back: your `!cmd` printed after it is no more its work than it was live,
+/// and a thought after its last step is.
+#[test]
+fn a_recorded_turn_without_a_footer_keeps_its_end() {
+    let mut rec = Rec::default();
+    let mut held = Held::new();
+    // All at one instant: no time passed, no tokens counted, no footer.
+    held.begin(0, "read it");
+    held.on(0, &start_read("c1", "src/a.rs"));
+    held.on(0, &end_ok("c1"));
+    held.on(0, &thinking("that is the file"));
+    held.on(0, &text_delta("It is a file."));
+    held.on(
+        0,
+        &AgentEvent::Done {
+            input_tokens: 0,
+            output_tokens: 0,
+        },
+    );
+    held.on(0, &idle());
+    held.t.push(Block::ToolCall {
+        call_id: "local-command-1".to_string(),
+        name: crate::turn::LOCAL_RUN.to_string(),
+        label: crate::shell::local_run_label("git status"),
+        args: serde_json::json!({ "value": "git status" }),
+        status: crate::turn::ToolStatus::Done,
+        result: Some(r#"{"code":"ok","summary":"clean"}"#.to_string()),
+        progress: crate::turn::Progress::default(),
+        elapsed_ms: Some(30),
+    });
+    rec.turn_ended(&held, 0, "ok");
+
+    let back = replayed(&held, &[("read it", "ok")], &rec.read());
+    for (what, held) in [("live", &held), ("read back", &back)] {
+        let turns = held.t.turns();
+        let view = &turns[0];
+        assert!(
+            !view
+                .blocks
+                .iter()
+                .any(|block| matches!(block, Block::Stats { .. })),
+            "{what}: no footer"
+        );
+        assert_eq!(
+            view.body,
+            view.blocks.len() - 1,
+            "{what}: the run is past its end"
+        );
+        assert!(
+            matches!(
+                view.work(),
+                [Block::ToolCall { .. }, Block::Thinking { .. }]
+            ),
+            "{what}: {:?}",
+            view.work()
+        );
+        assert_eq!(view.answer(), "It is a file.", "{what}");
+        assert_eq!(view.steps, 1, "{what}");
+    }
 }

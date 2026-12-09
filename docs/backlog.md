@@ -38,6 +38,20 @@ on their own.
   search over the store's sessions reads the index, a schema bump rebuilds
   it, and a replay without it answers the same.
 
+### ACP
+
+- **ACP sends no context gauge.** `ContextUsage` is not relayed, though ACP
+  v1 has `usage_update` (tokens in the context and the window's size), stable
+  in the pinned schema crate (1.9.1) ([acp.md](design/acp.md) §9.9). *From:*
+  the ACP replay of recorded turns (2026-12-09). *Done when:* the router sends
+  the active thread a `usage_update` from each `ContextUsage`, with a protocol
+  test.
+- **Whether Zed honours `messageId`.** lulu names every chunk's message
+  ([acp.md](design/acp.md)); nobody has checked that Zed keeps an answer apart
+  from the notice or the footer beside it by the id, or copies the answer
+  alone. *From:* the same. *Done when:* checked by hand in Zed, and what it
+  does is written in `acp.md`.
+
 ### Workspace file reads
 
 - **A FIFO swapped in for a file blocks the read.** `workspace_fs`'s no-follow
@@ -694,6 +708,21 @@ no streaming output.
   off (it crashes on this hybrid model under MLX), so `cached_tokens` is never set.
   *Where:* a run with the cache on, or a CUDA build. *Done when:* `cached_tokens` and
   a whole-prompt count are recorded from a repeated request.
+
+## Left by the Splash adapter
+
+Splash 1.8.0 was named from its source and docs ([engines/splash.md](design/engines/splash.md)); it runs on Apple silicon only. A live check on 2026-12-09 (an Apple M5 Pro) recorded its `Server: Splash` header and its real `/v1/models` item, counts on both protocols, the window read from the engine and an over-window refusal; nothing in its thinking rows is measured. A live run (`lulu engine check`, `--efforts`) settles each of these and replaces the remaining `source` fixtures in `sdk/providers/tests/fixtures/engines/splash/` with `live` ones.
+
+- **An alias's `/v1/models` item.** The live server listed one model and no alias, so the fixture's alias item is from source. *Done when:* a live list with an alias is recorded, and `max_model_len` is read against the `--max-context` it was started with.
+- **Counts against `usage`.** Neither count endpoint was compared with a reply's `usage.prompt_tokens`. *Done when:* both are, with and without tools and thinking, on one template.
+- **Both cost facts.** `cached_tokens` and whether the prompt count includes the cached prefix; the profile's `cost` is unknown. *Done when:* they are recorded from a repeated request on both protocols.
+- **The thinking rows.** `off`, `cap`, `effort` and `toggle` are documented from the API doc, on both protocols, and run on none. *Done when:* each is checked on two chat templates and promoted to measured.
+- **The adaptive row.** Over Messages a request that thinks with no cap to write is `thinking: {type: adaptive}` (`thinking.rs`, `splash`), from the source's `_thinking` and not run. *Done when:* it is run on two chat templates and shown to reason at `output_config.effort`, bounded by `max_tokens`.
+- **`reasoning.thinks` is not read.** `data[].reasoning.thinks` says whether the model thinks, but lulu does not read it, so a model that does not think still gets the thinking fields, and Flint and Inkling 2 (below), which have no off switch, are offered "thinking off". *Done when:* the list's `thinks` is read per model, a non-thinking model is sent no thinking fields, and a model with no off switch is not offered one.
+- **`remember_list` keeps old effort levels when the list becomes unreadable.** `remember_list` (`effort_levels.rs`) returns without touching what it holds when a list has no readable `data` array, and keeps a model's earlier levels when its entry no longer publishes any, so levels the server has since dropped can still be offered. *Done when:* a list that cannot be read, or an entry with no levels, clears that model's levels, or keeping them is recorded with its reason.
+- **Flint and Inkling 2.** Neither has an off switch (the doc says Flint decides each turn and Inkling 2 reasons briefly at `none`). *Done when:* `reasoning_effort: "none"` and `thinking: disabled` are run on each and the profile says what holds.
+- **The window's edge.** The source refuses a prompt of exactly the window (`>=`) and clamps a reply to what the prompt leaves (`server/frontend.py` 423-426, 1180-1190); neither is run. *Done when:* both are run.
+- **Auth.** A bearer key and `x-api-key` on `/v1/models` and the count endpoints. *Done when:* both are recorded.
 
 ## Left by the review pane (#460, PR #474)
 

@@ -11,14 +11,38 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use capabilities_core::jobs::{Finished, JobBoard, JobInfo, Output, Phase};
+use capabilities_core::jobs::{Finished, JobBoard, JobInfo, Output, Phase, Run};
 use capabilities_core::{CapabilityContext, MAX_SUMMARY_BYTES};
 
 use crate::response::{BashData, ToolResponse};
+use crate::state::progress::ProgressSink;
 use crate::state::{
     parse_trailer, BashOutput, Inner, JobSandbox, Partial, JOB_SANDBOX_SLOT, STATE_OWNER,
 };
 use crate::tools::bash;
+
+/// A `wait`'s hold on the job's output: while it lives, the lines the job
+/// writes are reported to the call as they come (`ToolProgress`), from where
+/// the model's view of its output ends, so a line the model was given before
+/// is not shown again. What is shown is display only: the result clamps a
+/// large output to a head and a tail, and a line it cuts was shown here all
+/// the same. Dropped with the call, whether it returned or was cancelled, it
+/// lets go, and the run keeps writing to its own record.
+struct Attached<'a>(&'a Run);
+
+impl<'a> Attached<'a> {
+    fn new(run: &'a Run, board: &JobBoard, ctx: &CapabilityContext) -> Option<Self> {
+        let progress = ctx.tool_progress.clone()?;
+        run.attach(Box::new(ProgressSink::new(progress)), board.unseen_cursor());
+        Some(Self(run))
+    }
+}
+
+impl Drop for Attached<'_> {
+    fn drop(&mut self) {
+        self.0.detach();
+    }
+}
 
 /// A summary cut to the envelope's limit, on a character boundary.
 fn fit(summary: String) -> String {
@@ -81,7 +105,7 @@ fn still_running(
 pub(crate) fn status_again(ctx: &CapabilityContext, job: &JobInfo) -> ToolResponse<BashData> {
     let board = JobBoard::of(&ctx.session_state);
     let output = board.take_unseen_output();
-    still_running(
+    let mut response = still_running(
         job,
         &output,
         None,
@@ -90,7 +114,11 @@ pub(crate) fn status_again(ctx: &CapabilityContext, job: &JobInfo) -> ToolRespon
              `stop` it.",
             job.id
         ),
-    )
+    );
+    if let Some(data) = response.data.as_mut() {
+        data.again = true;
+    }
+    response
 }
 
 /// The result for a job that ended. One that ran to its end reads as the
@@ -109,6 +137,7 @@ fn finished(inner: &Arc<Inner>, ctx: &CapabilityContext, job: &Finished) -> Tool
         };
         let mut data = bash::partial_data(&partial);
         data.command = Some(job.command.clone());
+        data.of_job = Some(job.id);
         data.notes.push(
             "Stopped: the job and the processes in its group were killed. One that started a \
              group of its own (`setsid`, GNU `timeout`) may still run."
@@ -153,6 +182,7 @@ fn finished(inner: &Arc<Inner>, ctx: &CapabilityContext, job: &Finished) -> Tool
     );
     if let Some(data) = response.data.as_mut() {
         data.command = Some(job.command.clone());
+        data.of_job = Some(job.id);
     }
     response.summary = fit(format!(
         "job {} ended after {secs}s, {}",
@@ -174,9 +204,13 @@ pub(crate) async fn run_wait(
     if let Some((job, run)) = board.current() {
         board.note_waited();
         let began = std::time::Instant::now();
+        let attached = Attached::new(&run, &board, ctx);
+        let phase = run.finished(cap).await;
+        // The lines it wrote while this call waited are reported by now.
+        drop(attached);
         // The result of the job waited on, not the oldest one nobody has been
         // given: another job that ended unwaited keeps its own.
-        if matches!(run.finished(cap).await, Phase::Done { .. }) {
+        if matches!(phase, Phase::Done { .. }) {
             // It ended, so it does not "still run": when its result is gone
             // (given to a call that raced this one), there is no job to say.
             return match board.take_result_of(job.id) {
@@ -198,6 +232,7 @@ pub(crate) async fn run_wait(
         );
         if let Some(data) = response.data.as_mut() {
             data.command = Some(job.command);
+            data.of_job = Some(job.id);
         }
         return response;
     }

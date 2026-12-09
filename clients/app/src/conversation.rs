@@ -250,7 +250,8 @@ impl Conversation {
 
     /// Put a saved session's turns into the conversation, settled: each is
     /// what you said, the images it carried and the answer it was saved
-    /// with, and what it did as its record (`recorded`, by the run its
+    /// with (a `!cmd` saved into its message is a step before it, as it was
+    /// live), and what it did as its record (`recorded`, by the run its
     /// messages carry) keeps it; a turn with no record is your words and
     /// the answer alone, and says so (`sessions.md`). Nothing runs.
     pub fn replay(
@@ -261,23 +262,33 @@ impl Conversation {
         for SavedTurn {
             said,
             pictures,
+            runs,
             answer,
             run,
         } in turns
         {
+            // The runs saved into the message were shown before it, after
+            // the turn before, as they ran: a step of their own.
+            self.replay_runs(&runs);
             self.has_turn = true;
             self.remember_first(&said);
             // The reducer opens, fills and settles the turn; its images go in
             // beside it, one entry to a turn like every other.
-            let read = run.as_deref().is_some_and(|run| {
-                self.transcript
-                    .replay_recorded(said.clone(), answer.clone(), run, recorded)
-            });
-            if !read {
-                self.transcript.replay_saved(said, answer);
-            }
+            self.transcript
+                .replay_turn(said, answer, run.as_deref(), recorded);
             Arc::make_mut(&mut self.pictures).push(pictures);
             self.take_all();
+        }
+    }
+
+    /// The `!cmd` runs a replayed message carried, each as the step it ended
+    /// as, the trace's too, where they ran: after the turn before, and
+    /// before the first message.
+    fn replay_runs(&mut self, runs: &[agent::shell::SavedRun]) {
+        for run in runs {
+            let block = run.block();
+            self.ran_locally(&block);
+            self.push_blocks([block]);
         }
     }
 
@@ -516,85 +527,48 @@ impl Conversation {
 }
 
 /// One turn of a saved transcript: what you said, the images that went with
-/// it and the answer.
+/// it, the `!cmd` runs saved into it and the answer.
 #[derive(Debug, Clone, Default)]
 pub struct SavedTurn {
+    /// The words you typed, with nothing attached.
     pub said: String,
     pub pictures: Vec<Picture>,
+    /// The runs that went with the message: each is shown as a step before
+    /// it, as it was live.
+    pub runs: Vec<agent::shell::SavedRun>,
     pub answer: String,
     /// The run its messages carry: what its record is kept under.
     pub run: Option<String>,
 }
 
-/// The turns a saved transcript holds: a user message begins one (its image
-/// parts are the pictures it carried) and the assistant's text after it is
-/// its answer. Messages that are neither (the system's, a tool's) are not a
-/// turn.
+/// The turns a saved transcript holds, as `agent::turn::saved` reads them,
+/// with the images of each as pictures.
 pub fn saved_turns(messages: &[agent::model::Message]) -> Vec<SavedTurn> {
-    walk(messages, true)
+    agent::turn::saved::turns(messages)
+        .into_iter()
+        .map(|turn| SavedTurn {
+            said: turn.said,
+            pictures: Picture::all(&turn.images),
+            runs: turn.runs,
+            answer: turn.answer,
+            run: turn.run,
+        })
+        .collect()
 }
 
 /// [`saved_turns`] for a reader of the words alone (a search hit's place in
 /// a session): the turns with no pictures made.
 pub fn saved_words(messages: &[agent::model::Message]) -> Vec<SavedTurn> {
-    walk(messages, false)
-}
-
-fn walk(messages: &[agent::model::Message], with_pictures: bool) -> Vec<SavedTurn> {
-    use agent::model::{Part, Role};
-
-    let text_of = |message: &agent::model::Message| {
-        message
-            .parts
-            .iter()
-            .filter_map(|part| match part {
-                Part::Text { content } => Some(content.as_ref()),
-                _ => None,
-            })
-            .collect::<Vec<&str>>()
-            .join("\n")
-    };
-    let mut turns: Vec<SavedTurn> = Vec::new();
-    for message in messages {
-        match message.role {
-            Role::User => {
-                let said = text_of(message);
-                let pictures = if with_pictures {
-                    Picture::all(&message.parts)
-                } else {
-                    Vec::new()
-                };
-                let imaged = message
-                    .parts
-                    .iter()
-                    .any(|part| matches!(part, Part::Image { .. }));
-                if !said.trim().is_empty() || imaged {
-                    turns.push(SavedTurn {
-                        said,
-                        pictures,
-                        answer: String::new(),
-                        run: message.run_id.as_deref().map(str::to_string),
-                    });
-                }
-            }
-            Role::Assistant => {
-                if let Some(turn) = turns.last_mut() {
-                    if turn.run.is_none() {
-                        turn.run = message.run_id.as_deref().map(str::to_string);
-                    }
-                    let more = text_of(message);
-                    if !more.trim().is_empty() {
-                        if !turn.answer.is_empty() {
-                            turn.answer.push_str("\n\n");
-                        }
-                        turn.answer.push_str(&more);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    turns
+    agent::turn::saved::turns(messages)
+        .into_iter()
+        .map(|turn| SavedTurn {
+            said: turn.said,
+            pictures: Vec::new(),
+            runs: turn.runs,
+            answer: turn.answer,
+            run: turn.run,
+        })
+        .collect()
 }
 
 /// A step's target in words: a path as the call gave it, or the text.
@@ -1001,6 +975,110 @@ mod tests {
         conversation.begin("and now?".to_string());
         assert!(!conversation.turns()[2].saved, "a live turn is not marked");
         assert_eq!(conversation.pictures().len(), conversation.turns().len());
+    }
+
+    /// A saved run, as the text it is sent in with the next message.
+    fn saved_run(command: &str, output: &str) -> agent::model::Part {
+        let run = agent::shell::Run {
+            block: agent::shell::local_tool_block(
+                agent::turn::LOCAL_RUN,
+                serde_json::json!({ "value": command }),
+                ToolStatus::Done,
+                output,
+                None,
+            ),
+            during_turn: false,
+            printed: false,
+        };
+        agent::model::Part::Text {
+            content: run.for_model(1_000).into(),
+        }
+    }
+
+    /// A `!cmd` saved into a message is no part of what you said: the bubble
+    /// holds your words, and the run is the step it was live, after the turn
+    /// before and above the message that carried it.
+    #[test]
+    fn a_saved_run_is_a_step_before_the_message_it_went_with() {
+        use agent::model::{Message, Part, Role};
+
+        let messages = [
+            Message::user("first?"),
+            Message::assistant_text("One."),
+            Message::new(
+                Role::User,
+                vec![
+                    Part::Text {
+                        content: "what is in src?".into(),
+                    },
+                    saved_run("ls src", "a.rs\nb.rs"),
+                ],
+            ),
+            Message::assistant_text("Two files."),
+        ];
+        let turns = saved_turns(&messages);
+        assert_eq!(turns[1].said, "what is in src?");
+        assert_eq!(turns[1].runs.len(), 1);
+        let mut conversation = Conversation::default();
+        conversation.replay(turns, &agent::turn::trace::Recorded::default());
+
+        let shown = conversation.turns();
+        assert_eq!(shown.len(), 2, "a run is no turn of its own");
+        assert_eq!(shown[1].message, Some("what is in src?"));
+        let said = |turn: &TurnView<'_>| {
+            turn.blocks
+                .iter()
+                .filter_map(|block| match block {
+                    Block::UserBar { text, .. } | Block::Text { text } => Some(text.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(said(&shown[1]), ["what is in src?", "Two files."]);
+        // The step is the first turn's tail, kept with it after its end.
+        let step = shown[0].blocks.last().expect("a tail");
+        assert!(matches!(
+            step,
+            Block::ToolCall { name, args, status: ToolStatus::Done, .. }
+                if name == agent::turn::LOCAL_RUN && args["value"] == "ls src"
+        ));
+        assert_eq!(shown[0].body, shown[0].blocks.len() - 1, "not its work");
+        assert_eq!(shown[0].steps, 0);
+        assert_eq!(conversation.pictures().len(), shown.len());
+    }
+
+    /// A run saved into the first message has no turn before it: it is a step
+    /// of its own above the message, as it was live.
+    #[test]
+    fn a_run_saved_into_the_first_message_leads_the_conversation() {
+        use agent::model::{Message, Part, Role};
+
+        let messages = [
+            Message::new(
+                Role::User,
+                vec![
+                    Part::Text {
+                        content: "what is here?".into(),
+                    },
+                    saved_run("pwd", "/work"),
+                ],
+            ),
+            Message::assistant_text("A project."),
+        ];
+        let mut conversation = Conversation::default();
+        conversation.replay(
+            saved_turns(&messages),
+            &agent::turn::trace::Recorded::default(),
+        );
+        let shown = conversation.turns();
+        assert_eq!(shown.len(), 2);
+        assert_eq!(shown[0].message, None);
+        assert!(matches!(
+            shown[0].blocks.last(),
+            Some(Block::ToolCall { name, .. }) if name == agent::turn::LOCAL_RUN
+        ));
+        assert_eq!(shown[1].message, Some("what is here?"));
+        assert_eq!(conversation.pictures().len(), shown.len());
     }
 
     /// A user message with an image, as the agent records it

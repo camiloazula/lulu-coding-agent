@@ -932,7 +932,8 @@ pub async fn preload_model_metadata(model: Option<&ModelRef>, cfg: &Config) -> O
 
 /// Detect the engine behind `model`'s endpoint, or take the one config names
 /// (`docs/design/engines.md`). Background work: run it after
-/// [`preload_model_metadata`], never before a turn.
+/// [`preload_model_metadata`]; the session's first turn after a load waits for
+/// it, two seconds at most.
 pub async fn detect_model_engine(model: Option<&ModelRef>, cfg: &Config) -> Option<model::Engine> {
     let reference = model.or(cfg.model.as_ref())?;
     providers::detect_model_engine(reference, cfg).await

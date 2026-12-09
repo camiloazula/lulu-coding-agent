@@ -46,15 +46,44 @@ fn tool_elapsed_formats_ms_seconds_and_minutes() {
 
 #[test]
 fn the_turn_footer_reads_time_then_tokens_in_and_out() {
-    let footer = |in_tok, out_tok, ms| line_text(&render_stats_block(in_tok, out_tok, ms)[0]);
+    let none = agent::turn::Tally::default();
+    let footer = |in_tok, out_tok, ms| line_text(&render_stats_block(in_tok, out_tok, ms, none)[0]);
     assert_eq!(footer(1_800, 312, 5_400), "  5.4s · 1.8k in · 312 out");
     assert_eq!(
         footer(38_000, 1_250, 125_000),
         "  2m 05s · 38k in · 1.2k out"
     );
     assert_eq!(footer(0, 0, 900), "  900ms");
-    let line = render_stats_block(1_800, 312, 5_400).remove(0);
+    let line = render_stats_block(1_800, 312, 5_400, none).remove(0);
     assert_eq!(line.spans[0].style.fg, Some(theme().hint), "§9.8: in hint");
+}
+
+/// A turn that ran steps says them and the lines its edits changed first,
+/// then its time once, then its tokens, all in `hint` (§8).
+#[test]
+fn the_turn_footer_says_the_work_before_its_time() {
+    let work = agent::turn::Tally {
+        steps: 6,
+        added: 3,
+        removed: 3,
+    };
+    let line = render_stats_block(6_100, 412, 24_800, work).remove(0);
+    assert_eq!(
+        line_text(&line),
+        "  6 steps · +3 −3 · 24.8s · 6.1k in · 412 out"
+    );
+    assert!(line
+        .spans
+        .iter()
+        .all(|span| span.style.fg == Some(theme().hint)));
+    let one = agent::turn::Tally {
+        steps: 1,
+        ..agent::turn::Tally::default()
+    };
+    assert_eq!(
+        line_text(&render_stats_block(0, 0, 900, one)[0]),
+        "  1 step · 900ms"
+    );
 }
 
 #[test]
@@ -151,6 +180,29 @@ fn long_header_drops_elapsed_instead_of_overflowing() {
         "with no room, the duration is omitted"
     );
     assert!(crate::ui_text::line_width(&line) <= 28 - RIGHT_MARGIN as usize);
+}
+
+/// A `wait` names the job it waits for, and the row cuts it by width as it
+/// cuts a Run's command.
+#[test]
+fn a_wait_row_names_its_job_and_is_cut_to_the_width() {
+    let label = agent::ToolLabel {
+        verb: "Wait".to_string(),
+        target: agent::LabelTarget::Text("for cargo test --workspace --all-features".to_string()),
+    };
+    let row = |width| {
+        line_text(
+            &render_tool_call_block("wait", &label, ToolStatus::Running, None, None, width)
+                .remove(0),
+        )
+    };
+    assert_eq!(
+        row(80),
+        "  ⊙ Wait    for cargo test --workspace --all-features"
+    );
+    let cut = row(30);
+    assert!(cut.starts_with("  ⊙ Wait    for cargo te"), "{cut}");
+    assert!(cut.ends_with('…'), "{cut}");
 }
 
 /// A running step shows how long it has run (§9.6, the working mockup's
@@ -561,6 +613,7 @@ fn finalized_turn_blocks_share_left_gutter() {
             in_tok: 12,
             out_tok: 34,
             elapsed_ms: 1_200,
+            work: agent::turn::Tally::default(),
         },
         TurnBlock::Cancelled { elapsed_ms: 900 },
         incomplete(false),
@@ -668,7 +721,7 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
             .iter()
             .chain(active_block_to_lines(block, 80).iter())
             .chain(detail.iter())
-            .chain(crate::turn::detail::body(block, 80).iter())
+            .chain(crate::turn::detail::body(block, 80, None).iter())
         {
             let text = line_text(line);
             assert!(
@@ -815,7 +868,7 @@ fn the_detail_view_shows_a_rejected_draft_under_its_row() {
     let draft = rejected_draft();
     let row = line_text(&crate::turn::detail::row(&draft, 80));
     assert!(row.ends_with('▾'), "{row:?}");
-    let body = crate::turn::detail::body(&draft, 80);
+    let body = crate::turn::detail::body(&draft, 80, None);
     let texts: Vec<String> = body.iter().map(line_text).collect();
     assert_eq!(
         texts,

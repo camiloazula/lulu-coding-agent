@@ -83,6 +83,116 @@ pub(crate) fn dialog_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 }
 
+/// The Open project board: `⌘O`'s dialog before a folder is chosen, over two
+/// workspaces: Main folder with nothing yet and Choose… (it has the keyboard),
+/// Other folders with Add folder… off, an empty Name, and Open off.
+pub(crate) fn open_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
+    let rig = two_workspaces(&mut cx, &lulu, &coco);
+    ask(&mut cx, &rig, Act::OpenWorkspace);
+    for part in [
+        "project-dialog",
+        "project-main-empty",
+        "project-choose",
+        "project-folders",
+        "project-add",
+        "project-name",
+        "project-cancel",
+        "project-save",
+    ] {
+        assert!(has(&mut cx, rig.handle, part), "{part} is drawn");
+    }
+    assert!(!has(&mut cx, rig.handle, "project-main-folder"));
+    capture(
+        &mut cx,
+        rig.handle,
+        out,
+        &super::golden::named("app-project-open", dark),
+    );
+}
+
+/// `⌘O` and the sidebar's Open project… show the dialog and nothing else: no
+/// platform chooser comes up over it, Open is off until a main folder is
+/// chosen, and Choose… has the keyboard, so `⌘O`, `enter`, a folder picked
+/// and `enter` is the quick path. With the dialog up `⌘O` is Choose….
+pub(crate) fn open_project_shows_the_dialog_before_any_chooser(mut cx: HeadlessAppContext) {
+    let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
+    let rig = two_workspaces(&mut cx, &lulu, &coco);
+    let choosing =
+        |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).project_choosing());
+    let on_choose = |cx: &mut HeadlessAppContext| {
+        cx.update_window(rig.handle.into(), |_, window, cx| {
+            rig.shell.read(cx).project_choose_focused(window)
+        })
+        .unwrap()
+    };
+
+    press(&mut cx, rig.handle, "cmd-o");
+    let empty = draft(&mut cx, &rig).expect("⌘O shows the dialog");
+    assert_eq!((empty.title(), empty.confirm()), ("Open project", "Open"));
+    assert!(empty.folders.is_empty());
+    assert!(!empty.can_confirm(), "Open is off with no main folder");
+    assert!(!choosing(&mut cx), "no chooser came up with it");
+    assert!(on_choose(&mut cx), "Choose… has the keyboard");
+    for part in ["project-main-empty", "project-choose", "project-add"] {
+        assert!(has(&mut cx, rig.handle, part), "{part} is drawn");
+    }
+
+    // `esc` on Choose… cancels, as it does on the name.
+    press(&mut cx, rig.handle, "escape");
+    assert_eq!(draft(&mut cx, &rig), None, "esc cancels");
+    press(&mut cx, rig.handle, "cmd-o");
+    assert!(on_choose(&mut cx));
+
+    // Open off: a press on it, and `enter` over the name, open nothing.
+    click(&mut cx, rig.handle, "project-save");
+    assert_eq!(draft(&mut cx, &rig).unwrap().error, None);
+
+    // `enter` on Choose… asks for the chooser, and the folder chosen is the
+    // main one: the name has the keyboard, and Open is on.
+    press(&mut cx, rig.handle, "enter");
+    assert!(choosing(&mut cx));
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        rig.shell.update(cx, |shell, cx| {
+            let generation = shell.project_generation().unwrap();
+            shell.chosen_project_folder(generation, Some(coco.clone()), window, cx);
+        });
+    })
+    .unwrap();
+    render(&mut cx, rig.handle);
+    let chosen = draft(&mut cx, &rig).unwrap();
+    assert_eq!(chosen.folders, std::slice::from_ref(&coco));
+    assert!(chosen.can_confirm() && !chosen.writes_record());
+    assert!(!choosing(&mut cx));
+    assert!(has(&mut cx, rig.handle, "project-main-folder"));
+    assert!(!has(&mut cx, rig.handle, "project-main-empty"));
+    assert!(
+        cx.update_window(rig.handle.into(), |_, window, cx| {
+            rig.shell.read(cx).project_name_focused(window, cx)
+        })
+        .unwrap(),
+        "the name has the keyboard: enter opens"
+    );
+
+    // With the dialog up `⌘O` is Choose…, and a chooser that is up is not
+    // asked for twice.
+    press(&mut cx, rig.handle, "cmd-o");
+    assert!(choosing(&mut cx));
+    press(&mut cx, rig.handle, "cmd-o");
+    assert!(choosing(&mut cx));
+    assert!(
+        draft(&mut cx, &rig).is_some(),
+        "the same dialog, not a new one"
+    );
+
+    // Escape leaves nothing up.
+    press(&mut cx, rig.handle, "escape");
+    assert_eq!(draft(&mut cx, &rig), None);
+}
+
 /// Create project and Edit project reach the dialog through the dispatcher;
 /// `esc` cancels; a refusal is said in the dialog in the SDK's words and
 /// keeps it up; a save closes it, names the workspace and tells the session
@@ -537,21 +647,45 @@ pub(crate) fn open_project_writes_a_record_only_when_one_is_asked_for(mut cx: He
     };
     let before = bytes();
 
-    // The dialog is Open project: nothing to open until a folder is picked.
+    // The dialog is Open project, and no chooser came up with it: the main
+    // folder is Choose…, Open waits for it.
     ask_on(&mut cx, handle, Act::OpenWorkspace);
     let asked = live.draft(&mut cx).expect("Open project is up");
     assert_eq!((asked.title(), asked.confirm()), ("Open project", "Open"));
-    assert!(asked.folders.is_empty() && !asked.editing);
+    assert!(asked.folders.is_empty() && !asked.editing && !asked.can_confirm());
     assert!(cx.update(|cx| live.shell.read(cx).opening_project()));
+    assert!(!cx.update(|cx| live.shell.read(cx).project_choosing()));
     click(&mut cx, handle, "project-save");
     assert_eq!(
-        live.draft(&mut cx).unwrap().error.as_deref(),
-        Some("Choose a folder to open."),
-        "no primary, nothing to open"
+        live.draft(&mut cx).unwrap().error,
+        None,
+        "Open is off: nothing was pressed"
+    );
+    // `enter` is Choose… on a dialog with no folder, and `⌘O` is Choose… on
+    // one that is up.
+    press(&mut cx, handle, "enter");
+    assert!(cx.update(|cx| live.shell.read(cx).project_choosing()));
+    live.choose(&mut cx, &lulu);
+    assert!(
+        cx.update_window(handle.into(), |_, window, cx| {
+            live.shell.read(cx).project_name_focused(window, cx)
+        })
+        .unwrap(),
+        "the name has the keyboard: enter opens"
+    );
+    ask_on(&mut cx, handle, Act::OpenWorkspace);
+    assert!(
+        cx.update(|cx| live.shell.read(cx).project_choosing()),
+        "⌘O on the dialog asks for the main folder"
+    );
+    live.choose(&mut cx, &plain);
+    assert_eq!(
+        live.draft(&mut cx).unwrap().folders,
+        std::slice::from_ref(&plain),
+        "a second main folder replaces the first"
     );
 
     // A folder and Open, nothing else: an implicit project, no config write.
-    live.choose(&mut cx, &plain);
     let picked = live.draft(&mut cx).unwrap();
     assert_eq!(picked.folders, std::slice::from_ref(&plain));
     assert!(!picked.writes_record(), "as today: the folder alone");

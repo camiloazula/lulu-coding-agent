@@ -21,6 +21,7 @@ pub const fn engine_profile(engine: Engine) -> EngineProfile {
         Engine::MlxLm => mlx_lm(),
         Engine::Vllm => vllm(),
         Engine::Sglang => sglang(),
+        Engine::Splash => splash(),
         Engine::Anthropic => anthropic(),
         Engine::OpenAi => openai(),
         Engine::OpenRouter => openrouter(),
@@ -213,6 +214,31 @@ const fn sglang() -> EngineProfile {
     }
 }
 
+/// Splash 1.8.0, every fact documented from its source
+/// (`docs/design/engines/splash.md`; a live check on 2026-12-09 recorded its
+/// model list, counts and window, and `tests/fixtures/engines/splash/` are
+/// `live` for those and `source` for the rest): a prompt at or over the window is refused with HTTP 400
+/// and only the prompt, generation stops at the window, nothing is cut, and
+/// both APIs have a count endpoint. Thinking: Chat Completions takes
+/// `reasoning_effort` (`none` turns it off) and `thinking_token_budget`;
+/// Messages takes `thinking` (`disabled`, or `enabled` with `budget_tokens`)
+/// and `output_config.effort`. Cost: not read.
+const fn splash() -> EngineProfile {
+    EngineProfile {
+        enforcement: Fact::Documented(Enforcement::RejectsPrompt),
+        stops_at_window: Fact::Documented(true),
+        silent_cut: Fact::Documented(SilentCut::Never),
+        counts_requests: Fact::Documented(true),
+        cost: TokenCost::UNKNOWN,
+        thinking: ThinkingControl {
+            off: Fact::Documented(true),
+            cap: Fact::Documented(true),
+            effort: Fact::Documented(true),
+            toggle: Fact::Documented(true),
+        },
+    }
+}
+
 /// The Anthropic API: rejects a prompt over the window, ends a reply at it
 /// with `model_context_window_exceeded`, never truncates silently.
 const fn anthropic() -> EngineProfile {
@@ -399,6 +425,7 @@ mod tests {
             Engine::LlamaCpp => (M(true), M(true), M(true), M(true)),
             Engine::MlxLm => (M(true), M(false), M(false), M(true)),
             Engine::Sglang => (D(true), D(false), D(true), D(true)),
+            Engine::Splash => (D(true), D(true), D(true), D(true)),
             Engine::Vllm => (M(true), M(true), M(true), M(true)),
             Engine::Ollama => (U, U, D(true), U),
             _ => (U, U, U, U),
@@ -416,7 +443,12 @@ mod tests {
         for engine in Engine::ALL {
             let expected = matches!(
                 engine,
-                Engine::Omlx | Engine::Vllm | Engine::LlamaCpp | Engine::MlxLm | Engine::Sglang
+                Engine::Omlx
+                    | Engine::Vllm
+                    | Engine::LlamaCpp
+                    | Engine::MlxLm
+                    | Engine::Sglang
+                    | Engine::Splash
             );
             assert_eq!(
                 engine_profile(engine).thinking.has_off_switch(),
@@ -458,7 +490,7 @@ mod tests {
     }
 
     /// A profile claims an off switch over an API only where the adapter writes
-    /// the off instruction on it: oMLX, vLLM and llama.cpp on both, `mlx_lm` and
+    /// the off instruction on it: oMLX, vLLM, Splash and llama.cpp on both, `mlx_lm` and
     /// `SGLang` on Chat Completions only, nobody else.
     #[test]
     fn an_off_switch_is_claimed_only_where_the_adapter_writes_it() {
@@ -466,8 +498,10 @@ mod tests {
             for protocol in [BackendProtocol::OpenAi, BackendProtocol::Anthropic] {
                 let expected = matches!(
                     (engine, protocol),
-                    (Engine::Omlx | Engine::Vllm | Engine::LlamaCpp, _)
-                        | (Engine::MlxLm | Engine::Sglang, BackendProtocol::OpenAi)
+                    (
+                        Engine::Omlx | Engine::Vllm | Engine::LlamaCpp | Engine::Splash,
+                        _
+                    ) | (Engine::MlxLm | Engine::Sglang, BackendProtocol::OpenAi)
                 );
                 assert_eq!(
                     crate::engine::profile_on(protocol, engine)
@@ -505,7 +539,12 @@ mod tests {
     #[test]
     fn enforcement_matches_the_design_table() {
         let kind = |engine| engine_profile(engine).enforcement.value();
-        for engine in [Engine::Omlx, Engine::LlamaCpp, Engine::Anthropic] {
+        for engine in [
+            Engine::Omlx,
+            Engine::LlamaCpp,
+            Engine::Splash,
+            Engine::Anthropic,
+        ] {
             assert_eq!(kind(engine), Some(Enforcement::RejectsPrompt), "{engine}");
         }
         for engine in [

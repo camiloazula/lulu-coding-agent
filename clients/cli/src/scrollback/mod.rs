@@ -1,6 +1,8 @@
 //! Block-boundary live commit to terminal scrollback.
 //!
-//! Two paths feed scrollback, in order:
+//! Cells taken but not printed yet come first: a loaded session's turns,
+//! read back and taken at once, printed folded ([`resume`]). Then two paths
+//! feed scrollback, in order:
 //!
 //!   1. `pending_blocks` — finalized, atomic blocks (`UserBar`, System,
 //!      Stats, `ToolCall`, and the trailing remainder of any Text/Thinking
@@ -31,6 +33,7 @@ use ratatui::{
 };
 
 pub(crate) mod fold;
+pub(crate) mod resume;
 
 use crate::app::App;
 use crate::runtime::terminal::{insert_before, Terminal};
@@ -109,6 +112,28 @@ pub(crate) fn pending_lines(app: &mut App, width: usize) -> Vec<Line<'static>> {
     let mut combined: Vec<Line<'static>> = Vec::new();
     let mut last_blank = app.conversation.last_pushed_was_blank;
     let mut last_kind = app.conversation.last_pushed_kind;
+
+    // Cells taken but not printed yet (a loaded session's turns, and the
+    // notices before them) print first, as a reflow would print them.
+    if let Some(from) = app.conversation.folds.take_unprinted() {
+        let conversation = &mut app.conversation;
+        for cell in conversation
+            .transcript
+            .transcript_cells
+            .iter()
+            .filter(|cell| cell.id >= from)
+        {
+            append_cell(
+                &mut conversation.render_cache,
+                &conversation.folds,
+                cell,
+                width,
+                &mut combined,
+                &mut last_blank,
+                &mut last_kind,
+            );
+        }
+    }
 
     let pending = app.conversation.transcript.take_pending();
     let blocks = app.conversation.transcript.fold_settle(pending);
@@ -304,38 +329,18 @@ where
     conversation
         .render_cache
         .retain(&conversation.transcript.transcript_cells);
+    // A reflow prints everything: nothing taken waits to be printed after.
+    conversation.folds.take_unprinted();
     for cell in &conversation.transcript.transcript_cells {
-        // Read the block's shape (Copy/bool) before the `&mut`-borrowing
-        // `rendered` call so the memoized lines and these don't overlap.
-        let kind = cell.block.kind();
-        let trailing_blank = block_needs_trailing_blank(&cell.block);
-        let is_text = matches!(cell.block, TurnBlock::Text { .. });
-        // Reuse the cached render when the width is unchanged; only a
-        // width miss pays for block_to_lines (pulldown-cmark / highlighting
-        // / diff).
-        let lines = conversation.render_cache.rendered(cell, width, |block, w| {
-            let mut lines = block_to_lines(block, w);
-            trim_trailing_blanks(&mut lines);
-            lines
-        });
-        if lines.is_empty() {
-            continue;
-        }
-        append_rendered_block(
+        append_cell(
+            &mut conversation.render_cache,
+            &conversation.folds,
+            cell,
+            width,
             &mut combined,
             &mut last_blank,
             &mut last_kind,
-            kind,
-            lines.iter().cloned(),
-            trailing_blank,
         );
-        // Mirror the live `pending_lines` path: consecutive same-kind
-        // Text peels need a blank between them since `section_separator`
-        // only fires on kind changes. Without this the post-resize
-        // rebuild flushes all paragraphs against each other.
-        if is_text {
-            push_with_dedup(&mut combined, &mut last_blank, Line::raw(" "));
-        }
     }
 
     emit_wrapped(terminal, combined, width)?;
@@ -343,6 +348,58 @@ where
     app.conversation.last_pushed_kind = last_kind;
 
     Ok(width as u16)
+}
+
+/// Append taken `cell`'s rows at `width` as the scrollback shows it: the rows
+/// a loaded session prints before it ([`resume::Folds`]), then its own,
+/// unless it is one that session does not print.
+fn append_cell(
+    cache: &mut crate::turn::RenderCache,
+    folds: &resume::Folds,
+    cell: &agent::turn::Cell,
+    width: usize,
+    combined: &mut Vec<Line<'static>>,
+    last_blank: &mut bool,
+    last_kind: &mut Option<BlockKind>,
+) {
+    for row in folds.before(cell.id) {
+        let mut lines = row.lines(width);
+        trim_trailing_blanks(&mut lines);
+        append_rendered_block(combined, last_blank, last_kind, row.kind(), lines, false);
+    }
+    if folds.hides(cell.id) {
+        return;
+    }
+    // Read the block's shape (Copy/bool) before the `&mut`-borrowing
+    // `rendered` call so the memoized lines and these don't overlap.
+    let kind = cell.block.kind();
+    let trailing_blank = block_needs_trailing_blank(&cell.block);
+    let is_text = matches!(cell.block, TurnBlock::Text { .. });
+    // Reuse the cached render when the width is unchanged; only a width miss
+    // pays for block_to_lines (pulldown-cmark / highlighting / diff).
+    let lines = cache.rendered(cell, width, |block, w| {
+        let mut lines = block_to_lines(block, w);
+        trim_trailing_blanks(&mut lines);
+        lines
+    });
+    if lines.is_empty() {
+        return;
+    }
+    append_rendered_block(
+        combined,
+        last_blank,
+        last_kind,
+        kind,
+        lines.iter().cloned(),
+        trailing_blank,
+    );
+    // Mirror the live `pending_lines` path: consecutive same-kind Text peels
+    // need a blank between them since `section_separator` only fires on kind
+    // changes. Without this the post-resize rebuild flushes all paragraphs
+    // against each other.
+    if is_text {
+        push_with_dedup(combined, last_blank, Line::raw(" "));
+    }
 }
 
 /// Drop trailing blank lines from a block's rendered output. Internal

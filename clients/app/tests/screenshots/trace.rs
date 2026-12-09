@@ -3960,8 +3960,8 @@ pub(crate) fn recorded_trace_board(mut cx: HeadlessAppContext, out: &Path, dark:
     );
 }
 
-/// The same session in the conversation: the saved turn folded under the
-/// quiet row, the recorded one open on its step rows, its answer and its
+/// The same session in the conversation: the saved turn as its message and
+/// answer, the recorded one open on its step rows, its answer and its
 /// footer, as a turn this launch ran is.
 pub(crate) fn recorded_chat_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
@@ -3977,11 +3977,12 @@ pub(crate) fn recorded_chat_board(mut cx: HeadlessAppContext, out: &Path, dark: 
             .collect::<Vec<_>>()
     });
     assert_eq!(turns, [(true, 0), (false, 2)]);
-    // The saved turn is folded; the recorded one, the last, is open on its
-    // step rows, its answer and its footer.
-    assert_eq!(
-        super::boards::rows_of(&mut cx, handle, "folded", 40).len(),
-        1
+    // The saved turn kept no steps, so it has no work row; the recorded one
+    // ran two steps, which is under the three rows that fold: it is shown
+    // open on its step rows, its answer and its footer, finished as it is.
+    assert!(
+        super::boards::rows_of(&mut cx, handle, "work", 40).is_empty(),
+        "no work row: the saved turn ran no step, the recorded one's work is two rows"
     );
     capture(
         &mut cx,
@@ -3989,18 +3990,17 @@ pub(crate) fn recorded_chat_board(mut cx: HeadlessAppContext, out: &Path, dark: 
         out,
         &super::golden::named("app-chat-recorded", dark),
     );
-    // Once a turn after it begins, the recorded turn folds and says its
-    // steps and its time on its row, as a turn this launch ran does.
+    // Once a turn after it begins, its work is still two rows, under the
+    // three that fold: it is left as it is, its steps still rows.
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("and the tests?", cx)));
     render(&mut cx, handle);
-    let folded = super::boards::rows_of(&mut cx, handle, "folded", 40);
-    assert_eq!(folded.len(), 2, "both turns folded");
-    let meta = super::boards::value_of(&mut cx, handle, ("folded", folded[1]));
-    assert!(meta.starts_with("2 steps"), "{meta}");
-    assert!(meta.contains('s'), "and its time: {meta}");
+    assert!(
+        super::boards::rows_of(&mut cx, handle, "work", 40).is_empty(),
+        "two rows of work are left as they are"
+    );
     assert_eq!(
-        super::boards::value_of(&mut cx, handle, ("folded", folded[0])),
-        "",
-        "the turn with no record says nothing"
+        super::boards::rows_of(&mut cx, handle, "step", 40).len(),
+        2,
+        "the recorded turn's two steps"
     );
 }

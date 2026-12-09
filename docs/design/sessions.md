@@ -291,6 +291,48 @@ transcript, which a frontend says as "send a message first").
   through the same function. The TUI's `/resume` list, ACP's `/resume list`
   and the app's sidebar and palette show the title.
 
+## A saved session runs where it was saved
+
+A session's `cwd` (`SessionMeta::cwd`, the last one its records name) is the
+folder its agent worked in, and opening the session again runs it there: its
+tools, shell, project and project config, guide files and sandbox are that
+folder's, whatever folder the frontend was started in. Its history, its spills
+and its changes record are about that folder, and its folder finds its project
+([projects.md](projects.md)). `agent::session_folder` decides it once, with
+its words:
+
+- **A frontend that starts on a session** (`lulu --session <id>`, the TUI and
+  one-shot): `session_folder::start` gives the folder, and the terminal moves
+  into it before anything reads the working directory, as `--worktree` moves
+  into its worktree. Started anywhere else, it says so once at start
+  (`Session <id> runs in <folder>, the folder it was saved in.`; on stderr in
+  one-shot). A session saved in a worktree runs in the worktree.
+- **A folder that is gone** (moved, deleted, a worktree removed, a disk not
+  mounted) is refused, never replaced by another: `Session <id> was saved in
+  <folder>, which is not there any more; a saved session runs only in the folder
+  it was saved in.` The terminal prints it as `lulu: …` and exits with status
+  2, before any model call.
+- **A session that recorded no folder** (an empty `cwd`, or a relative one: a
+  log whose records name none) runs where the frontend was started, and says so:
+  `Session <id> has no saved folder; it runs here, in <folder>.` Its next save
+  records that folder.
+- **An agent that already works in a folder** cannot move: the TUI's `/resume`
+  (the sheet, the palette and `/resume <id>`) loads a session saved in the
+  folder it works in, and refuses one saved anywhere else, a worktree of it
+  included, naming where it runs (`session_folder::load_here`: `Session <id> was
+  saved in <folder> and runs there, not in <here>. Open it with lulu --session
+  <id>.`); one that recorded no folder loads, with the notice above.
+- **The desktop app** starts a saved session's agent in its folder (a worktree's
+  under its workspace, `app.md` §7), so it never meets another.
+- **ACP** is the editor's: `session/load` carries the folder the editor names,
+  as the protocol has it, and the server's tools work in the folder it was
+  started in ([acp.md](acp.md)); the saved folder only makes a replayed diff's
+  paths absolute. Neither `session/load` nor its `/resume load` moves or
+  refuses a session saved elsewhere.
+
+`lulu --session` cannot be combined with `--worktree`: a saved session runs in
+the folder it was saved in, not in a new worktree.
+
 ## A session may run in a worktree
 
 A session's `cwd` (`SessionMeta::cwd`) is the folder its agent worked in. For a
@@ -582,7 +624,11 @@ another schema) is replayed as before: your message and the answer
 (`Transcript::replay_saved`, `TurnView::saved`). A record missing, cut short
 or garbage never stops a session from opening.
 
-**What each frontend shows.** Only the app draws an earlier turn's steps.
+**What each frontend shows.** The app, the TUI and an editor show an
+earlier turn's steps. Each puts a turn back the same way
+(`Transcript::replay_turn`: from its record where it has one, else your
+message and the answer), after the `!cmd` runs saved into its message, which
+each shows as its own step.
 
 - The app replays every turn, from its record where it has one. A recorded
   turn is drawn as it ran: Chat folds it to `N steps · time` and unfolds it
@@ -592,18 +638,23 @@ or garbage never stops a session from opening.
   answered.`): in Chat a row before the run (`Place::Saved`), in the Trace
   view one quiet row (`Plane::notices`). The Changes tab lists the files of
   the io record, as for any session.
-- The TUI shows no earlier turns on `/resume` or `lulu --session <id>` (the
-  agent has them as context; the TUI fills the input history with your
-  messages). The load notice, and a notice at startup for `--session`, say
-  `present::SAVED_KEEPS`: `Session loaded: <id>. The steps of earlier turns are not
-  shown here.`
-- ACP's `session/load` sends `present::SAVED_KEEPS` as one
-  `agent_message_chunk` ahead of the replayed turns, your messages and the
-  answers, and `/resume load` carries it in its reply.
+- The TUI, on `/resume` or `lulu --session <id>`, reads every turn back as
+  the app does and prints the last 10 under the notice `Session loaded:
+  <id>.` (`tui.md` §9.4, Resume): a recorded turn folded to `▸ N steps · +A
+  −D · time` when its work is three rows or more, then its answer and
+  footer; `present::UNRECORDED` once over each run of turns with no record;
+  the turns before the last 10 as `… N earlier turns`. `ctrl+o` opens the
+  steps of every recorded turn; the input history holds your messages.
+- ACP's `session/load` replays every turn ([acp.md](acp.md) §9.4): a
+  recorded turn as it was sent live, its steps as tool calls between your
+  message and the answer, then its footer; `present::UNRECORDED` once over
+  each run of turns with no record, as one `agent_message_chunk`. `/resume
+  load` replays nothing and says so in its reply (`present::SAVED_KEEPS`).
 - One-shot continues a session with `--session` but prints none of its turns,
   so it has nothing to say.
 
-`SAVED_KEEPS` says what shows here, never that a session keeps no more.
+`SAVED_KEEPS` says what `/resume load` shows an editor, never that a session
+keeps no more.
 
 **With the session.** Deleting a session removes `<id>.trace` with the
 log, and so do the store's prune past 500 sessions and its sweep of the

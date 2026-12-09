@@ -37,7 +37,7 @@ use super::record::{AsideLog, ChangeLog, PartKind, PartLog, Placed, TraceLog};
 use super::sent::Kept;
 use super::{steps_of, CallRef, NodeId, StepRef, Unplaced};
 use crate::sent::Version;
-use crate::turn::{Block, Failure, Progress, ToolStatus, Transcript, UserMessage};
+use crate::turn::{Block, Failure, Progress, Tally, ToolStatus, Transcript, UserMessage};
 use crate::{present, TurnIncomplete};
 
 /// The version of a turn's body this build writes and reads: a body of
@@ -220,6 +220,12 @@ struct TurnBody {
     /// The turns it refers to, itself first.
     runs: Vec<RunRef>,
     blocks: Vec<BlockRec>,
+    /// How many of `blocks` are the turn's own, when some follow its end
+    /// (your `!cmd`, printed once it was over): read back, those stay out of
+    /// its work even when it has no footer to say where it ended. Absent
+    /// when every block is its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    body: Option<usize>,
     log: TraceLog<u64>,
     counts: Vec<LineCount>,
     /// What the turn spent, written for a turn whose blocks have no footer
@@ -624,7 +630,12 @@ fn call_rec(block: &Block, is_spill: &dyn Fn(&str) -> bool) -> Option<CallRec> {
     })
 }
 
-fn call_block(rec: CallRec) -> (Block, NotKept) {
+fn call_block(mut rec: CallRec) -> (Block, NotKept) {
+    // A `wait` or a `stop` recorded before its label named the job: the
+    // result says which.
+    if let Some(result) = &rec.result {
+        super::super::job::settle_label(&rec.name, &mut rec.label, result);
+    }
     let not_kept = NotKept {
         text: false,
         args: rec.args.is_none(),
@@ -855,11 +866,8 @@ impl Transcript {
         let view = self.turn_view(turn)?;
         let base = mark.log.own_ids().into_iter().map(|id| id.0).min()?;
         let answered = view.done && view.problem.is_none();
-        let last_step = view
-            .blocks
-            .iter()
-            .rposition(|block| matches!(block, Block::ToolCall { .. } | Block::Steps { .. }))
-            .map_or(0, |at| at + 1);
+        // Where the answer begins: the one rule of the turn's work.
+        let last_step = view.blocks.len() - view.after_work().len();
         let answer_texts = view.blocks[last_step..]
             .iter()
             .filter(|block| matches!(block, Block::Text { .. }))
@@ -912,10 +920,13 @@ impl Transcript {
                         .filter_map(|step| call_rec(step, is_spill))
                         .collect(),
                 },
+                // What the work came to is read again from the turn's own
+                // blocks when it is read back.
                 Block::Stats {
                     in_tok,
                     out_tok,
                     elapsed_ms,
+                    ..
                 } => BlockRec::Stats {
                     in_tok: *in_tok,
                     out_tok: *out_tok,
@@ -1021,6 +1032,7 @@ impl Transcript {
             message: mark.message.is_some(),
             runs: table.into_inner(),
             blocks,
+            body: Some(view.body).filter(|body| *body < view.blocks.len()),
             log,
             counts,
             stats,
@@ -1370,6 +1382,7 @@ impl Transcript {
                     in_tok,
                     out_tok,
                     elapsed_ms,
+                    work: Tally::default(),
                 },
                 BlockRec::Cancelled { elapsed_ms } => Block::Cancelled { elapsed_ms },
                 BlockRec::Incomplete { ending } => Block::Incomplete { ending },
@@ -1417,19 +1430,58 @@ impl Transcript {
             Block::UserBar { text, .. } => Some(text.clone()),
             _ => None,
         });
+        let after_end = body.body.map_or(0, |own| blocks.len().saturating_sub(own));
+        let first = self.pending_blocks.len();
         self.pending_blocks.extend(blocks);
+        let closed_at = Some(self.stream_len().saturating_sub(after_end));
         self.marks.push(super::super::transcript::Mark {
             start,
             message: message.filter(|_| body.message),
             began,
             ended: Some(began + Duration::from_millis(body.elapsed_ms)),
+            closed_at,
             saved: false,
             wall: SystemTime::UNIX_EPOCH + Duration::from_millis(body.wall_ms),
             log,
             not_kept,
         });
         self.live.streaming = false;
+        // Its footer says what its work came to, as the turn's own blocks
+        // count it (the record does not keep it twice).
+        let work = self.turn_view(turn).map(|view| Tally {
+            steps: view.steps,
+            added: view.added,
+            removed: view.removed,
+        });
+        if let Some(Block::Stats { work: footer, .. }) = self.pending_blocks[first..]
+            .iter_mut()
+            .find(|block| matches!(block, Block::Stats { .. }))
+        {
+            *footer = work.unwrap_or_default();
+        }
         true
+    }
+
+    /// Put one turn of a saved session into the conversation, as every
+    /// frontend reads one back: from its record (`record`, under the run its
+    /// messages carry, `run`) where it has one ([`Self::replay_recorded`]),
+    /// else your message and the answer alone ([`Self::replay_saved`]).
+    /// `true` when the record told it. The `!cmd` runs saved into the
+    /// message are the frontend's to show first: each shows a step its own
+    /// way.
+    pub fn replay_turn(
+        &mut self,
+        message: String,
+        answer: String,
+        run: Option<&str>,
+        record: &Recorded,
+    ) -> bool {
+        let read = run
+            .is_some_and(|run| self.replay_recorded(message.clone(), answer.clone(), run, record));
+        if !read {
+            self.replay_saved(message, answer);
+        }
+        read
     }
 
     /// What the record of a turn read back did not keep of `step`, for its
