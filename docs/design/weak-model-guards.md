@@ -75,8 +75,9 @@ read as a cut reply ([below](#a-reply-cut-while-a-call-was-written)):
   non-empty piece of text, thinking or tool arguments, or a call's start. A
   keepalive, an empty delta, a usage update and a call's end are not, so a
   server that withholds a call until it is whole and sends only keepalives is
-  cut like one that sends nothing. The transport's own idle timeout (two
-  minutes with no bytes) reads the same way. Ten seconds into a quiet
+  cut like one that sends nothing. The transport's own idle timeout (30
+  minutes with no bytes, a safety net above any default budget) reads the
+  same way. Ten seconds into a quiet
   stretch after output began, the frontends are told once
   (`RunEvent::StreamQuiet`), and told again when output resumes.
 - **A call whose arguments loop** (#889). The arguments of a call that does not

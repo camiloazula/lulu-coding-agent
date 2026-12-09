@@ -661,9 +661,14 @@ fn tokenize(command: &str) -> (Vec<Token>, bool) {
     (tokens, unmodelled)
 }
 
+/// What [`tokenize_raw`] reads: the tokens, whether a construct is not
+/// modelled, each word's spelling and the descriptor written in front of a
+/// redirect (by its token's index).
+type Tokenized = (Vec<Token>, bool, Vec<String>, Vec<(usize, String)>);
+
 /// [`tokenize`], and the spelling of each word token as the line has it, quotes
 /// and escapes kept: one entry for each [`Token::Word`], in order.
-fn tokenize_raw(command: &str) -> (Vec<Token>, bool, Vec<String>, Vec<(usize, String)>) {
+fn tokenize_raw(command: &str) -> Tokenized {
     let chars: Vec<char> = command.chars().collect();
     let mut tokens: Vec<Token> = Vec::new();
     let mut raws: Vec<String> = Vec::new();

@@ -474,24 +474,35 @@ async fn a_byte_silent_gap_is_cut_only_past_the_idle_timeout() {
     let payloads: Vec<String> = data.map(|item| item.expect("not cut")).collect().await;
     assert_eq!(payloads, ["late"], "a gap under the idle timeout is no cut");
 
-    let idle = Duration::from_millis(150);
-    let url = crate::http::serve_sse_after_silence(Duration::from_secs(5), body).await;
-    let response = crate::http::build_client_with_idle(idle)
-        .get(&url)
-        .send()
-        .await
-        .expect("headers arrive");
-    let mut data = std::pin::pin!(crate::http::sse_data_with_idle(
-        response, 1024, idle, "test"
-    ));
-    match data.next().await.expect("the silence ends the stream") {
-        Err(ModelError::Stream {
-            kind, retryable, ..
-        }) => {
-            assert_eq!(kind, StreamErrorKind::Timeout);
-            assert!(retryable);
+    // Either layer's timeout is a `Timeout`: the SSE reader's (the client's is
+    // longer), and the client's (the SSE reader's is longer, so the body read
+    // fails first with reqwest's own timeout error).
+    for (client_idle, sse_idle) in [
+        (Duration::from_secs(10), Duration::from_millis(150)),
+        (Duration::from_millis(150), Duration::from_secs(10)),
+    ] {
+        let url = crate::http::serve_sse_after_silence(Duration::from_secs(5), body).await;
+        let response = crate::http::build_client_with_idle(client_idle)
+            .get(&url)
+            .send()
+            .await
+            .expect("headers arrive");
+        let mut data = std::pin::pin!(crate::http::sse_data_with_idle(
+            response, 1024, sse_idle, "test"
+        ));
+        match data.next().await.expect("the silence ends the stream") {
+            Err(ModelError::Stream {
+                kind, retryable, ..
+            }) => {
+                assert_eq!(
+                    kind,
+                    StreamErrorKind::Timeout,
+                    "{client_idle:?}/{sse_idle:?}"
+                );
+                assert!(retryable);
+            }
+            other => panic!("expected a stream error, got {other:?}"),
         }
-        other => panic!("expected a stream error, got {other:?}"),
     }
 }
 

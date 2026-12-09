@@ -1135,15 +1135,24 @@ watchdog off for the model the transport's error ends the turn as before.
 
 **The transport's idle timeout** (`STREAM_IDLE_TIMEOUT` in
 `providers/src/http/client.rs`, applied as the client's read timeout and in the
-SSE reader) is 30 minutes. It is a safety net for a connection that died
-without closing, and the watchdog owns silence: a server that sends no bytes
-while it reads a prompt must not be cut by the transport before the budget the
-watchdog allows (default up to 600 s) is spent. It was two minutes, which cut
-every first-output allowance over 120 s and capped a `silence_secs: 300`.
-A `silence_secs` or `hard_limit_secs` above 30 minutes, or `0` (off), is still
-bounded by it: the transport then ends the stream as `Timeout`, with the
-watchdog off the same as before. A test pins that the constant stays above the
-longest default budget.
+SSE reader) is 30 minutes. It is a safety net, and the watchdog owns silence:
+a server that sends no bytes while it reads a prompt must not be cut by the
+transport before the budget the watchdog allows (default up to 600 s) is
+spent. It was two minutes, which cut every first-output allowance over 120 s
+and capped a `silence_secs: 300`. It mainly catches a server that is alive but
+stuck (the operating system's TCP keepalive already catches a dead host). A
+`silence_secs` or `hard_limit_secs` above 30 minutes is still bounded by it,
+and with the watchdog off (`silence_secs: 0`) a stream with no bytes now waits
+30 minutes, not two, before the transport ends it as `Timeout` (the turn ends
+as an error, as before). A test pins that the constant stays above the longest
+default budget.
+
+**The compaction summary call** (`Model::complete`, which has no stream to
+watch) is bounded by the model's hard limit: `hard_limit_secs`, default 600 s,
+`0` for no ceiling (`capabilities/compaction/src/compactor.rs`). A call that
+gets no answer in that time falls back to the mechanical compaction, as a
+failed one does, instead of holding the turn for as long as the transport
+allows.
 
 **Quiet stretches are shown.** Once output has begun, ten seconds without any
 (`QUIET_NOTICE_AFTER`) sends `RunEvent::StreamQuiet { quiet_ms: Some(ms) }`

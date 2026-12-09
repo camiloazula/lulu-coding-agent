@@ -22,6 +22,20 @@ use tracing::{warn, Instrument};
 
 use crate::compact::{compact as mechanical_compact, SUMMARY_PROMPT};
 
+/// How long the summary call may take: the model's hard limit for a silent
+/// wait ([`model::StreamWatchdog::hard_limit_secs`], default
+/// [`model::DEFAULT_HARD_LIMIT_SECS`]), which is the whole wait for a call
+/// with no stream to watch. A hard limit of `0` sets no ceiling, as for a
+/// stream. Without it a server that is alive but stuck holds the turn for as
+/// long as the transport's safety net allows.
+fn summary_wait(settings: &model::ModelSettings) -> Option<std::time::Duration> {
+    let secs = settings
+        .stream_watchdog
+        .and_then(|watchdog| watchdog.hard_limit_secs)
+        .unwrap_or(model::DEFAULT_HARD_LIMIT_SECS);
+    (secs > 0).then(|| std::time::Duration::from_secs(secs))
+}
+
 /// LLM-backed compaction strategy. Calls the supplied model to produce a concise
 /// prose summary of the head of the conversation, then returns a
 /// `[user(prompt), assistant_text(summary)] + tail` shape — the same envelope
@@ -173,7 +187,20 @@ impl LlmSummaryCompactor {
         );
 
         let asked = std::time::Instant::now();
-        let response = match model.complete(request).instrument(span.clone()).await {
+        let call = model.complete(request).instrument(span.clone());
+        let limit = summary_wait(&model.settings());
+        let answered = match limit {
+            Some(limit) => tokio::time::timeout(limit, call).await.ok(),
+            None => Some(call.await),
+        };
+        let Some(response) = answered else {
+            warn!(
+                waited_secs = limit.map(|limit| limit.as_secs()),
+                "LLM compactor got no answer in time; falling back to mechanical"
+            );
+            return mechanical_compact(messages);
+        };
+        let response = match response {
             Ok(r) => r,
             Err(e) => {
                 warn!(error = %e, "LLM compactor failed; falling back to mechanical");
@@ -312,6 +339,98 @@ mod tests {
         fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
             Box::pin(futures::stream::empty())
         }
+    }
+
+    /// A model whose summary call never answers.
+    struct HungModel(model::ModelSettings);
+
+    #[async_trait::async_trait]
+    impl Model for HungModel {
+        fn name(&self) -> &'static str {
+            "hung-mock"
+        }
+
+        async fn complete(
+            &self,
+            _req: CompletionRequest,
+        ) -> Result<CompletionResponse, ModelError> {
+            std::future::pending().await
+        }
+
+        fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+            Box::pin(futures::stream::empty())
+        }
+
+        fn settings(&self) -> model::ModelSettings {
+            self.0.clone()
+        }
+    }
+
+    fn long_conversation() -> Vec<Message> {
+        (0..8)
+            .map(|n| {
+                if n % 2 == 0 {
+                    Message::user(format!("question {n}"))
+                } else {
+                    Message::assistant_text(format!("answer {n}"))
+                }
+            })
+            .collect()
+    }
+
+    /// A summary call that never answers is given up on at the model's hard
+    /// limit and the mechanical compaction takes over, instead of holding the
+    /// turn for as long as the transport would wait.
+    #[tokio::test(start_paused = true)]
+    async fn a_hung_summary_call_falls_back_to_the_mechanical_compaction() {
+        let settings = model::ModelSettings {
+            stream_watchdog: Some(model::StreamWatchdog {
+                silence_secs: None,
+                hard_limit_secs: Some(300),
+            }),
+            ..model::ModelSettings::default()
+        };
+        let started = tokio::time::Instant::now();
+        let mut called = None;
+        let compacted = LlmSummaryCompactor
+            .compact(
+                long_conversation(),
+                Arc::new(HungModel(settings)) as Arc<dyn Model>,
+                &mut called,
+            )
+            .await;
+        assert!(called.is_none(), "no model call was answered");
+        assert_eq!(
+            tokio::time::Instant::now() - started,
+            std::time::Duration::from_secs(300)
+        );
+        let wire = |messages: &[Message]| serde_json::to_value(messages).unwrap();
+        assert_eq!(
+            wire(&compacted),
+            wire(&mechanical_compact(long_conversation())),
+            "the mechanical version"
+        );
+    }
+
+    #[test]
+    fn the_summary_wait_is_the_hard_limit() {
+        let wait = |hard| {
+            summary_wait(&model::ModelSettings {
+                stream_watchdog: Some(model::StreamWatchdog {
+                    silence_secs: None,
+                    hard_limit_secs: hard,
+                }),
+                ..model::ModelSettings::default()
+            })
+        };
+        let secs = std::time::Duration::from_secs;
+        assert_eq!(wait(None), Some(secs(model::DEFAULT_HARD_LIMIT_SECS)));
+        assert_eq!(wait(Some(90)), Some(secs(90)));
+        assert_eq!(wait(Some(0)), None, "0 sets no ceiling");
+        assert_eq!(
+            summary_wait(&model::ModelSettings::default()),
+            Some(secs(model::DEFAULT_HARD_LIMIT_SECS))
+        );
     }
 
     #[tokio::test]
