@@ -47,3 +47,38 @@ pub(in crate::views) fn pill(
         .child(label)
         .on_click(on_click)
 }
+
+/// A button that cannot be pressed yet: [`pill`] dimmed, with no pointer and
+/// no click. `id` is still drawn, so a screen reader finds what is missing.
+pub(in crate::views) fn pill_off(
+    id: impl Into<ElementId>,
+    label: &'static str,
+    primary: bool,
+    t: &Tokens,
+) -> impl IntoElement {
+    let (fill, edge, ink) = if primary {
+        (t.accent, t.accent, t.bg)
+    } else {
+        (t.surface, t.line, t.text)
+    };
+    crate::theme::dimmed(
+        div()
+            .id(id)
+            .test_support()
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(space::control(t.size) + 2.))
+            .px(px(12.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(edge)
+            .bg(fill)
+            .text_color(ink)
+            .slot(Slot::Ui, t)
+            .strong()
+            .whitespace_nowrap()
+            .aria_label(label)
+            .child(label),
+    )
+}

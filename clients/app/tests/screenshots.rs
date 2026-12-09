@@ -483,6 +483,7 @@ mod macos {
             sessions::approval_board(context(), &out, dark);
             closing::ask_board(context(), &out, dark);
             projects::dialog_board(context(), &out, dark);
+            projects::open_board(context(), &out, dark);
             composer::model_popover(
                 context(),
                 &out,
@@ -735,6 +736,8 @@ mod macos {
         // `@` picker across a project's folders.
         if std::env::args().nth(1).as_deref() == Some("projects") {
             projects::the_acts_reach_the_dialog(context());
+            projects::open_project_shows_the_dialog_before_any_chooser(context());
+            projects::open_project_shows_the_dialog_before_any_chooser(context());
             projects::a_save_reaches_the_file_the_sidebar_and_new_agents(context());
             projects::open_project_writes_a_record_only_when_one_is_asked_for(context());
             projects::the_at_picker_lists_every_folder_of_the_project(context());
@@ -1039,6 +1042,7 @@ mod macos {
         closing::closing_a_session(context());
         closing::closing_a_workspace(context());
         projects::the_acts_reach_the_dialog(context());
+        projects::open_project_shows_the_dialog_before_any_chooser(context());
         projects::a_save_reaches_the_file_the_sidebar_and_new_agents(context());
         projects::open_project_writes_a_record_only_when_one_is_asked_for(context());
         projects::the_at_picker_lists_every_folder_of_the_project(context());
