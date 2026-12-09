@@ -1063,6 +1063,17 @@ impl Problem {
         }
     }
 
+    /// The problem a turn that failed ([`crate::turn::Block::Failed`]) is,
+    /// by where it failed.
+    #[must_use]
+    pub const fn of_failure(failure: crate::turn::Failure) -> Self {
+        match failure {
+            crate::turn::Failure::Run => Self::Failed,
+            crate::turn::Failure::OutOfMemory => Self::OutOfMemory,
+            crate::turn::Failure::Session => Self::NotRun,
+        }
+    }
+
     /// The problem an incomplete turn is.
     #[must_use]
     pub const fn incomplete(ending: &crate::TurnIncomplete) -> Self {

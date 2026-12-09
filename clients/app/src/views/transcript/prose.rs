@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use agent::present::{self, Problem, Way};
-use agent::turn::{Block, Failure};
+use agent::turn::Block;
 use gpui_kit::base::text::CodeBlock;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::{h_flex, v_flex};
@@ -387,11 +387,7 @@ pub(super) fn aside(
             )
         }
         Block::Failed { failure, message } => {
-            let which = match failure {
-                Failure::Run => Problem::Failed,
-                Failure::OutOfMemory => Problem::OutOfMemory,
-                Failure::Session => Problem::NotRun,
-            };
+            let which = Problem::of_failure(*failure);
             problem(
                 p,
                 ix,

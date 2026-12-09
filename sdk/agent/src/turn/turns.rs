@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use capabilities_core::ToolIdentity;
 
-use super::{Block, Failure, ToolStatus, Transcript};
+use super::{Block, ToolStatus, Transcript};
 use crate::present::{self, Problem};
 
 /// One turn, as the app lists it.
@@ -402,13 +402,7 @@ fn view<'a>(
 pub(super) fn problem_title(block: &Block) -> String {
     match block {
         Block::Incomplete { ending } => Problem::incomplete(ending).title().to_string(),
-        Block::Failed { failure, .. } => match failure {
-            Failure::Run => Problem::Failed,
-            Failure::OutOfMemory => Problem::OutOfMemory,
-            Failure::Session => Problem::NotRun,
-        }
-        .title()
-        .to_string(),
+        Block::Failed { failure, .. } => Problem::of_failure(*failure).title().to_string(),
         Block::Cancelled { .. } => present::STOPPED_BY_YOU.to_string(),
         _ => Problem::AgentGone.title().to_string(),
     }
