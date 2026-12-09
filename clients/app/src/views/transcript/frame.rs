@@ -69,6 +69,8 @@ pub(super) struct Frame {
     /// `stop` steps are about it (`agent::turn::job`), read from every step
     /// the frame holds.
     pub jobs: JobLinks,
+    /// What `jobs` was read from ([`jobs_stamp`]).
+    jobs_stamp: Option<u64>,
 }
 
 impl Frame {
@@ -76,23 +78,21 @@ impl Frame {
     /// holds the blocks it held has not changed; any other is compared block
     /// by block.
     pub(super) fn sync(&mut self, turns: &[TurnView<'_>]) {
-        let mut changed = self.turns.len() != turns.len();
         self.turns.truncate(turns.len());
         for (at, view) in turns.iter().enumerate() {
             match self.turns.get_mut(at) {
                 Some(kept) if kept.done && view.done && kept.holds(view) => {}
-                Some(kept) => {
-                    kept.refresh(at, view);
-                    changed = true;
-                }
-                None => {
-                    self.turns.push(FrameTurn::of(at, view));
-                    changed = true;
-                }
+                Some(kept) => kept.refresh(at, view),
+                None => self.turns.push(FrameTurn::of(at, view)),
             }
         }
-        if changed {
+        // The ties are read again only when a call or a result they come from
+        // is not what it was: not as a command prints, which is every sync
+        // while a turn runs.
+        let read = jobs_stamp(&self.turns);
+        if self.jobs_stamp != Some(read) {
             self.jobs = self.read_jobs();
+            self.jobs_stamp = Some(read);
         }
     }
 
@@ -223,6 +223,37 @@ impl FrameTurn {
         self.work = start.min(end)..end;
         self.blocks = entries;
     }
+}
+
+/// A fingerprint of what the job links are read from (`agent::turn::job`): each
+/// `bash`, `wait` and `stop` call by place, name, id and the size of its
+/// result, which only grows from none to the whole of it. What a running call
+/// has printed, and every other block, are not in it.
+fn jobs_stamp(turns: &[FrameTurn]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for turn in turns {
+        for entry in &turn.blocks {
+            let members: &[Block] = match &*entry.block {
+                Block::Steps { steps } => steps,
+                block @ Block::ToolCall { .. } => std::slice::from_ref(block),
+                _ => &[],
+            };
+            for member in members {
+                if let Block::ToolCall {
+                    call_id,
+                    name,
+                    result,
+                    ..
+                } = member
+                {
+                    (call_id, name, result.as_ref().map(String::len)).hash(&mut hasher);
+                }
+            }
+        }
+        // Where a turn ends: the same calls in other turns are other steps.
+        0xffu8.hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 /// A fingerprint of a block: what can change in it while a turn runs. A
@@ -387,6 +418,50 @@ mod tests {
             }),
             Some(run),
             "and still, once it settled"
+        );
+    }
+
+    /// The job ties are read from calls and their results: a command that
+    /// prints as it runs, which changes the frame on every sync, leaves them
+    /// as they were, and a result that arrives does not.
+    #[test]
+    fn the_job_ties_are_read_again_for_a_result_and_not_for_a_line_printed() {
+        let mut conversation = Conversation::default();
+        conversation.begin("verify".to_string());
+        conversation.apply(&AgentEvent::ToolStart {
+            name: "bash".to_string(),
+            label: agent::ToolLabel {
+                verb: "Run".to_string(),
+                target: agent::model::LabelTarget::None,
+            },
+            args: serde_json::json!({ "command": "just verify" }),
+            call_id: "b1".to_string(),
+        });
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        let running = frame.jobs_stamp;
+        assert!(running.is_some());
+        conversation.apply(&AgentEvent::ToolProgress {
+            call_id: "b1".to_string(),
+            chunk: "Compiling\n".to_string(),
+            spent: false,
+        });
+        frame.sync(&conversation.turns());
+        assert_eq!(frame.jobs_stamp, running, "a printed line is not a tie");
+        conversation.apply(&AgentEvent::ToolEnd {
+            call_id: "b1".to_string(),
+            result: serde_json::json!({ "code": "ok", "data": { "job": 1, "output": "" } })
+                .to_string(),
+            held: None,
+        });
+        frame.sync(&conversation.turns());
+        assert_ne!(frame.jobs_stamp, running, "a result is");
+        assert_eq!(
+            frame.jobs.of(&CallRef::new(0, "b1")),
+            Some(&job::JobLink::Started {
+                job: 1,
+                waited_by: Vec::new()
+            })
         );
     }
 
