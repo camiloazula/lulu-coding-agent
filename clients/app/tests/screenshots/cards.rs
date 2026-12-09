@@ -1663,7 +1663,11 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // messages and answers, so it is above the window now. Scroll to it (the
     // last notice; the start's three come first).
     let notices = super::boards::rows_anywhere(&mut cx, handle, &ws, "notice", count);
-    assert_eq!(notices.len(), 4, "the start's three and the stop's: {notices:?}");
+    assert_eq!(
+        notices.len(),
+        4,
+        "the start's three and the stop's: {notices:?}"
+    );
     let stopped = *notices.last().unwrap();
     let list = cx.update(|cx| ws.read(cx).transcript.list().clone());
     cx.update(|cx| list.update(cx, |list, cx| list.scroll_to_item(stopped, cx)));
