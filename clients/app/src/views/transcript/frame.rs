@@ -36,6 +36,9 @@ pub(super) struct FrameTurn {
     /// The turn's blocks, the person's message first.
     pub blocks: Vec<Entry>,
     pub done: bool,
+    /// How many steps its work ran, and the lines the work's edits added and
+    /// removed (`agent::turn::TurnView`): a `!cmd` printed after the turn is
+    /// not one of them.
     pub steps: usize,
     pub added: usize,
     pub removed: usize,
@@ -133,8 +136,14 @@ impl FrameTurn {
         // once, by the places the reducer's rule gives (`steps::fold_spans`).
         let spans = steps::fold_spans(blocks);
         let mut at = 0;
+        // The place in `entries` where what the turn ran ends and what was
+        // kept with it after its end begins.
+        let mut body = None;
         let mut spans = spans.into_iter().peekable();
         while at < blocks.len() {
+            if body.is_none() && at >= view.body {
+                body = Some(entries.len());
+            }
             if let Some(span) = spans.next_if(|span| span.start == at) {
                 let mut hasher = DefaultHasher::new();
                 5u8.hash(&mut hasher);
@@ -175,7 +184,8 @@ impl FrameTurn {
         // Where the work ends is the reducer's rule, read from the blocks as
         // the frame holds them (a fold of reads is a step).
         let held: Vec<&Block> = entries.iter().map(|entry| &*entry.block).collect();
-        let (start, end) = (agent::turn::work_start(&held), agent::turn::work_end(&held));
+        let own = &held[..body.unwrap_or(held.len())];
+        let (start, end) = (agent::turn::work_start(&held), agent::turn::work_end(own));
         self.work = start.min(end)..end;
         self.blocks = entries;
     }
@@ -292,6 +302,52 @@ mod tests {
         conversation.apply(&AgentEvent::SessionCleared);
         frame.sync(&conversation.turns());
         assert!(frame.turns.is_empty());
+    }
+
+    #[test]
+    fn a_command_printed_after_a_turn_is_not_the_work_and_not_a_step() {
+        let mut conversation = Conversation::default();
+        conversation.begin("q".to_string());
+        for (id, name) in [("a", "read"), ("b", "bash"), ("c", "read")] {
+            conversation.apply(&AgentEvent::ToolStart {
+                name: name.to_string(),
+                label: agent::ToolLabel {
+                    verb: "Read".to_string(),
+                    target: agent::model::LabelTarget::Path("a.rs".to_string()),
+                },
+                args: serde_json::json!({}),
+                call_id: id.to_string(),
+            });
+            conversation.apply(&AgentEvent::ToolEnd {
+                call_id: id.to_string(),
+                result: "{\"code\":\"ok\",\"data\":{}}".to_string(),
+                held: None,
+            });
+        }
+        conversation.apply(&text("Done."));
+        // The footer is written only when something was counted: with none,
+        // the turn's end is all there is to tell its work from a `!cmd`.
+        conversation.apply(&AgentEvent::Done {
+            input_tokens: 0,
+            output_tokens: 0,
+        });
+        conversation.apply(&AgentEvent::TurnIdle);
+        conversation.push_blocks([Block::ToolCall {
+            call_id: "local-command-1".to_string(),
+            name: agent::turn::LOCAL_RUN.to_string(),
+            label: agent::shell::local_run_label("git status"),
+            args: serde_json::json!({ "value": "git status" }),
+            status: ToolStatus::Done,
+            result: Some(r#"{"code":"ok","summary":"clean"}"#.to_string()),
+            progress: agent::turn::Progress::default(),
+            elapsed_ms: Some(30),
+        }]);
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        let turn = &frame.turns[0];
+        assert_eq!(turn.blocks.len(), 6, "message, three steps, answer, `!cmd`");
+        assert_eq!(turn.work, 1..4, "the three steps alone");
+        assert_eq!(turn.steps, 3, "the `!cmd` is not a step the turn took");
     }
 
     #[test]
