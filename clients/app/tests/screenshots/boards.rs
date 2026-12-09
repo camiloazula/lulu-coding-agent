@@ -1308,7 +1308,7 @@ pub(crate) fn job_wait_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     );
     assert!(has(&mut cx, handle, "pane-job"), "the link to the run");
     assert_eq!(
-        label_of(&mut cx, handle, ("pane-call", 0)),
+        label_of(&mut cx, handle, ("pane-call", 0usize)),
         "Run: just verify",
         "it names the run that started the job"
     );
@@ -1320,11 +1320,11 @@ pub(crate) fn job_wait_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     );
 
     // The link opens the run, which links back to the wait.
-    click_on(&mut cx, handle, ("pane-call", 0));
+    click_on(&mut cx, handle, ("pane-call", 0usize));
     let started = pane_lines(&mut cx, handle);
     assert_eq!(started.first().map(String::as_str), Some("$ just verify"));
     assert_eq!(
-        label_of(&mut cx, handle, ("pane-call", 0)),
+        label_of(&mut cx, handle, ("pane-call", 0usize)),
         "Wait: for just verify",
         "the run lists the waits on its job"
     );
