@@ -227,10 +227,7 @@ fn status(mut cx: HeadlessAppContext) {
                 "{route:?}"
             );
         });
-        assert!(
-            has(&mut cx, handle, "popover-row-Project/cwd"),
-            "{route:?}"
-        );
+        assert!(has(&mut cx, handle, "popover-row-Project/cwd"), "{route:?}");
         // Read only: `enter` on a fact does nothing, `esc` closes.
         press(&mut cx, handle, "enter");
         cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), Some(Which::Status)));
