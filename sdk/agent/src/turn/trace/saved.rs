@@ -855,11 +855,8 @@ impl Transcript {
         let view = self.turn_view(turn)?;
         let base = mark.log.own_ids().into_iter().map(|id| id.0).min()?;
         let answered = view.done && view.problem.is_none();
-        let last_step = view
-            .blocks
-            .iter()
-            .rposition(|block| matches!(block, Block::ToolCall { .. } | Block::Steps { .. }))
-            .map_or(0, |at| at + 1);
+        // Where the answer begins: the one rule of the turn's work.
+        let last_step = view.blocks.len() - view.after_work().len();
         let answer_texts = view.blocks[last_step..]
             .iter()
             .filter(|block| matches!(block, Block::Text { .. }))

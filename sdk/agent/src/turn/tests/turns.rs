@@ -419,6 +419,123 @@ fn a_turn_with_no_step_has_no_work_and_a_problem_is_never_work() {
     assert_eq!(crate::turn::work_start(&[]), 0);
 }
 
+/// The work is everything between your message and the answer: a thought the
+/// model had after its last step is work too, not a row of its own between
+/// the folded steps and the answer.
+#[test]
+fn a_thought_after_the_last_step_is_work() {
+    let mut turn = idle();
+    ask(&mut turn, "edit it");
+    for event in edit("src/a.rs", "a\n", "b\n") {
+        turn.apply(&event);
+    }
+    turn.apply(&AgentEvent::ThinkingDelta {
+        data: "that is done".to_string(),
+    });
+    turn.apply(&text_delta("Done: a is b."));
+    end(&mut turn);
+
+    let turns = turn.turns();
+    let view = &turns[0];
+    assert!(
+        matches!(
+            view.work(),
+            [Block::ToolCall { .. }, Block::Thinking { .. }]
+        ),
+        "{:?}",
+        view.work()
+    );
+    assert!(
+        matches!(view.after_work().first(), Some(Block::Text { text }) if text == "Done: a is b."),
+        "the answer follows the thought: {:?}",
+        view.after_work()
+    );
+    assert!(matches!(
+        view.after_work().last(),
+        Some(Block::Stats { .. })
+    ));
+    assert_eq!(view.answer(), "Done: a is b.");
+    assert_eq!(view.steps, 1, "a thought is no step");
+}
+
+/// The work stops at the first text with something in it: a thought, blank
+/// text and a rejected draft before it are work, and what follows it is not,
+/// whether or not the turn has a footer.
+#[test]
+fn the_work_runs_up_to_the_answer_and_no_further() {
+    let draft = |text: &str| Block::RejectedDraft {
+        text: text.to_string(),
+        capability: "check".to_string(),
+        reason: "too short".to_string(),
+        continues: false,
+    };
+    let thought = || Block::Thinking {
+        text: "hm".to_string(),
+        elapsed_ms: Some(1),
+    };
+    let call = || Block::ToolCall {
+        call_id: "c1".to_string(),
+        name: "edit".to_string(),
+        label: crate::shell::local_run_label("x"),
+        args: serde_json::json!({}),
+        status: crate::turn::ToolStatus::Done,
+        result: None,
+        progress: crate::turn::Progress::default(),
+        elapsed_ms: Some(1),
+    };
+    let you = Block::UserBar {
+        text: "go".to_string(),
+        verb_len: None,
+    };
+    let text = |text: &str| Block::Text {
+        text: text.to_string(),
+    };
+    let (call, thought_a, thought_b) = (call(), thought(), thought());
+    let (draft, blank, answer, late) = (draft("short"), text("  \n"), text("Done."), text("Late."));
+    let work_of = |blocks: &[&Block]| crate::turn::work_end(blocks);
+
+    // A thought, blank text, a rejected draft, then the answer, then nothing.
+    let blocks = [&you, &call, &thought_a, &blank, &draft, &answer];
+    assert_eq!(work_of(&blocks), 5);
+    // A thought after the answer is the answer's, not work.
+    let blocks = [&you, &call, &answer, &thought_b];
+    assert_eq!(work_of(&blocks), 2);
+    // A second answer text ends the work at the first.
+    let blocks = [&you, &call, &thought_a, &answer, &late];
+    assert_eq!(work_of(&blocks), 3);
+    // A turn that is still thinking after its last step: the thought is work.
+    let blocks = [&you, &call, &thought_a];
+    assert_eq!(work_of(&blocks), 3);
+}
+
+/// A turn that ran no step has no work, however it begins: a lone thought
+/// before the answer is what the turn says, so it makes no work row.
+#[test]
+fn a_turn_of_only_a_thought_has_no_work() {
+    let mut turn = idle();
+    ask(&mut turn, "what is the session id");
+    turn.apply(&AgentEvent::ThinkingDelta {
+        data: "hm".to_string(),
+    });
+    end(&mut turn);
+
+    let turns = turn.turns();
+    let view = &turns[0];
+    assert!(
+        view.blocks
+            .iter()
+            .any(|block| matches!(block, Block::Thinking { .. })),
+        "{:?}",
+        view.blocks
+    );
+    assert!(view.work().is_empty());
+    assert_eq!(view.after_work().len(), view.blocks.len() - 1);
+    assert_eq!(
+        crate::turn::work_end(&view.blocks[..view.body]),
+        crate::turn::work_start(&view.blocks)
+    );
+}
+
 /// Your `!cmd` run between turns is printed into the turn before it, after
 /// its footer: it is kept with the turn but is not its work, so the answer
 /// and the footer stay out of the work.

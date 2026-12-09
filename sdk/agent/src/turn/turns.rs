@@ -167,9 +167,10 @@ impl TurnView<'_> {
             .join("\n\n")
     }
 
-    /// The turn's work: the thoughts, steps and narration between your
-    /// message and its last step (design spec §15, Folding). Empty for a turn
-    /// that ran no step: its thoughts and text are what it says, not work.
+    /// The turn's work: everything between your message and its answer, the
+    /// thoughts, steps and narration, a thought after the last step included
+    /// (design spec §15, Folding). Empty for a turn that ran no step: its
+    /// thoughts and text are what it says, not work.
     #[must_use]
     pub fn work(&self) -> &[&Block] {
         let end = self.work_end();
@@ -196,13 +197,16 @@ pub fn work_start(blocks: &[&Block]) -> usize {
     usize::from(matches!(blocks.first(), Some(Block::UserBar { .. })))
 }
 
-/// Where a turn's work ends in `blocks`, and its answer begins: just after
-/// the last step (a call, or a fold of reads) the turn ran before it ended,
-/// or at [`work_start`] when it ran none. Blocks past it are never work, so a
-/// frontend that folds the work leaves the answer, the problem and the footer
-/// in view. A step kept with the turn after its end (your `!cmd`, printed
-/// once the turn is over) is not its work: it would take the answer and the
-/// footer into the work with it.
+/// Where a turn's work ends in `blocks`, and its answer begins: the work
+/// covers everything between your message and the answer, so it runs from
+/// the last step (a call, or a fold of reads) the turn ran through the
+/// thoughts, blank text and rejected drafts that directly follow it, and
+/// stops at the first text with something in it (the answer) or at the end
+/// of the turn. A turn that ran no step has no work: [`work_start`]. Blocks
+/// past it are never work, so a frontend that folds the work leaves the
+/// answer, the problem and the footer in view. A step kept with the turn
+/// after its end (your `!cmd`, printed once the turn is over) is not its
+/// work: it would take the answer and the footer into the work with it.
 #[must_use]
 pub fn work_end(blocks: &[&Block]) -> usize {
     let ended = blocks
@@ -218,10 +222,21 @@ pub fn work_end(blocks: &[&Block]) -> usize {
             )
         })
         .unwrap_or(blocks.len());
-    blocks[..ended]
+    let Some(last_step) = blocks[..ended]
         .iter()
         .rposition(|block| matches!(block, Block::ToolCall { .. } | Block::Steps { .. }))
-        .map_or_else(|| work_start(blocks), |at| at + 1)
+    else {
+        return work_start(blocks);
+    };
+    let after_step = blocks[last_step + 1..ended]
+        .iter()
+        .take_while(|block| match block {
+            Block::Thinking { .. } | Block::RejectedDraft { .. } => true,
+            Block::Text { text } => text.trim().is_empty(),
+            _ => false,
+        })
+        .count();
+    last_step + 1 + after_step
 }
 
 fn elapsed_ms(began: Instant, ended: Instant) -> u64 {
