@@ -177,6 +177,18 @@ pub fn run_detect_languages(
     workspace: &[std::path::PathBuf],
     path_arg: Option<&str>,
 ) -> ToolResponse<LanguagesData> {
+    run_detect_languages_with(workspace, path_arg, &WalkOptions::default())
+}
+
+/// [`run_detect_languages`] over a walk of `options`: a bounded one (depth and
+/// entries) gives a rough picture cheaply, as `repo_map`'s rows for a
+/// project's other folders want.
+#[must_use]
+pub(crate) fn run_detect_languages_with(
+    workspace: &[std::path::PathBuf],
+    path_arg: Option<&str>,
+    options: &WalkOptions,
+) -> ToolResponse<LanguagesData> {
     let root = match crate::tools::resolve_path_in(workspace, path_arg) {
         Ok(r) => r,
         Err(e) => return ToolResponse::error("detect_languages path error", e),
@@ -187,7 +199,7 @@ pub fn run_detect_languages(
     let mut ecos: BTreeMap<&'static str, (usize, String, usize)> = BTreeMap::new();
     let mut files_scanned = 0usize;
 
-    let Ok(entries) = walk_nofollow(&root, &WalkOptions::default()) else {
+    let Ok(entries) = walk_nofollow(&root, options) else {
         return ToolResponse::error(
             "detect_languages path error",
             format!("could not walk `{}`", root.display()),
@@ -281,6 +293,37 @@ pub fn run_detect_languages(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A bounded walk reads at most its entries and its depth: the rows of
+    /// `repo_map` for another folder of a project cost the same however large
+    /// the tree is.
+    #[test]
+    fn a_bounded_walk_scans_no_more_than_its_bounds() {
+        let dir = tempfile::tempdir().unwrap();
+        let deep = dir.path().join("a/b/c/d");
+        std::fs::create_dir_all(&deep).unwrap();
+        for n in 0..50 {
+            std::fs::write(dir.path().join(format!("f{n}.rs")), "fn x() {}\n").unwrap();
+            std::fs::write(deep.join(format!("g{n}.py")), "x = 1\n").unwrap();
+        }
+        let roots = [dir.path().to_path_buf()];
+        let whole = run_detect_languages(&roots, None).data.unwrap();
+        assert_eq!(whole.files_scanned, 100);
+        let bounded = WalkOptions {
+            max_depth: Some(2),
+            max_entries: Some(20),
+            ..WalkOptions::default()
+        };
+        let part = run_detect_languages_with(&roots, None, &bounded)
+            .data
+            .unwrap();
+        assert!(part.files_scanned <= 20, "{}", part.files_scanned);
+        assert!(
+            part.languages.iter().all(|l| l.language != "Python"),
+            "the deep files are not reached: {:?}",
+            part.languages
+        );
+    }
 
     #[test]
     fn ecosystem_table_maps_manifests() {

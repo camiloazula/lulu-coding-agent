@@ -93,8 +93,8 @@ shell start from; a project is what fills it with more than one.
   (branch <name>)`), so the model knows they exist and reaches them by
   absolute path, and one line more that says so: relative paths and commands
   start in the working directory, another source folder is reached by its
-  absolute path, and `text_search` and `ast_search` search every folder when
-  given no `path`. A project of one folder has neither the source lines nor
+  absolute path, and the search tools cover every folder when given no
+  `path` (it names no tool: a session may not have them all). A project of one folder has neither the source lines nor
   that one, so its prompt is what it was. It names no project: a capability
   reads the folders, never `agent` ([system prompt](system-prompt.md)).
 - **The guide files** (`AGENTS.md`, `CLAUDE.md`) are the primary's by default,

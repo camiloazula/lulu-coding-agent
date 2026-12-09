@@ -411,6 +411,20 @@ fn narrow_in_summary(facts: &str, directories: &str, root: &str) -> String {
         .unwrap_or_else(|| "Call `repo_map` again with `path` set to one directory".to_string())
 }
 
+/// How much of another folder the rows of [`other_folders`] look at: its top
+/// levels, up to a few hundred entries.
+const ROWS_WALK: capabilities_core::workspace_fs::WalkOptions =
+    capabilities_core::workspace_fs::WalkOptions {
+        max_depth: Some(3),
+        max_entries: Some(400),
+        standard_filters: true,
+        include_hidden: false,
+        skip_names: Vec::new(),
+        include_globs: Vec::new(),
+        exclude_globs: Vec::new(),
+        enter_worktrees: false,
+    };
+
 /// The project's folders besides the workspace root, one row each with its
 /// main languages (`folder: Rust 90%, TOML 10%`), or `None` when it has none.
 /// The map keeps the root's alone and its full budget; the rows are how the
@@ -420,9 +434,12 @@ fn other_folders(workspace: &[std::path::PathBuf]) -> Option<String> {
         .iter()
         .skip(1)
         .map(|folder| {
-            let languages = crate::tools::detect_languages::run_detect_languages(
+            // A bounded walk: the rows are a hint at what is in a folder, on
+            // every `repo_map` call, and a source may be a large tree.
+            let languages = crate::tools::detect_languages::run_detect_languages_with(
                 std::slice::from_ref(folder),
                 None,
+                &ROWS_WALK,
             )
             .data
             .map(|data| {
