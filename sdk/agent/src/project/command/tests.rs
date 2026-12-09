@@ -1,3 +1,5 @@
+use config::GuideScope;
+
 use super::*;
 
 /// Folders on disk, under one temporary root that goes when the test ends.
@@ -349,4 +351,35 @@ fn in_a_worktree_new_and_add_use_the_owning_primary() {
         Request::Add(lib.display().to_string()),
     );
     assert_eq!(cfg.projects, [entry("app", &[&app, &lib])]);
+}
+
+/// `/project add` and `remove` carry a name and folders: the `guides:` scope
+/// the file has for the project is not theirs to drop.
+#[test]
+fn add_and_remove_keep_the_guide_scope_of_the_record() {
+    let dirs = Folders::new();
+    let (app, lib) = (dirs.at("app"), dirs.at("lib"));
+    let mut wide = entry("app", &[&app]);
+    wide.guides = Some(GuideScope::All);
+    let mut cfg = config(vec![wide]);
+
+    run(
+        &mut cfg,
+        &app,
+        &[],
+        None,
+        Request::Add(lib.display().to_string()),
+    );
+    assert_eq!(cfg.projects[0].folders, [app.clone(), lib.clone()]);
+    assert_eq!(cfg.projects[0].guides, Some(GuideScope::All));
+
+    run(
+        &mut cfg,
+        &app,
+        &[],
+        None,
+        Request::Remove(lib.display().to_string()),
+    );
+    assert_eq!(cfg.projects[0].folders, [app]);
+    assert_eq!(cfg.projects[0].guides, Some(GuideScope::All));
 }
