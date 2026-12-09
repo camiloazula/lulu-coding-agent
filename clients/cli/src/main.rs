@@ -59,7 +59,9 @@ struct Cli {
     )]
     model: Option<agent::ModelRef>,
 
-    /// Session ID to resume
+    /// Session ID to resume. It runs in the folder it was saved in (a
+    /// worktree's included), whatever folder lulu is started from; one whose
+    /// folder is gone is refused.
     #[arg(short, long)]
     session: Option<String>,
 
@@ -436,6 +438,9 @@ async fn main() -> Result<std::process::ExitCode> {
     // session cannot be resumed.
     let memory_capability =
         std::sync::Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
+    // What `--session` has to say at start: that the session runs in the folder
+    // it was saved in, or that it recorded none.
+    let mut resumed_notice = None;
     let loaded_session = if let Some(session_id) = cli.session.as_deref() {
         let memory = memory_capability.handle();
         // Its writer lock first: a session open in another lulu window is not
@@ -443,19 +448,32 @@ async fn main() -> Result<std::process::ExitCode> {
         // open finds the lock held.
         let opened = async {
             memory.hold_session(session_id).await?;
-            memory.load_transcript(session_id).await
+            memory.load_transcript(session_id).await?;
+            Ok::<_, agent::capabilities_core::MemoryError>(memory.session_meta(session_id).await)
         };
         let loaded = run_headless_until_termination(opened, termination.recv()).await;
         // The load only validates the session: the agent keeps the id and
         // each turn reads the transcript from session memory.
         match loaded {
             Ok(result) => {
-                result.map_err(|error| {
+                let meta = result.map_err(|error| {
                     anyhow!(
                         "cannot resume session `{session_id}`: {}",
                         agent::present::memory_failure(&error)
                     )
                 })?;
+                // A saved session runs in the folder it was saved in, so the
+                // process moves there before anything reads the working
+                // directory (the project and its config, the tools' workspace
+                // and sandbox, the guide files, the welcome), as `--worktree`
+                // moves into its worktree.
+                match enter_saved_folder(session_id, meta.as_ref()) {
+                    Ok(notice) => resumed_notice = notice,
+                    Err(refusal) => {
+                        eprintln!("lulu: {}", sanitize::sanitize_text(&refusal));
+                        return Ok(std::process::ExitCode::from(2));
+                    }
+                }
                 Some(session_id.to_string())
             }
             Err(signal) => {
@@ -503,9 +521,9 @@ async fn main() -> Result<std::process::ExitCode> {
     // independent of this list.
     //
     // The io capability works in the sources of the folder lulu starts in
-    // (after `--worktree` moved it there): that folder's project, found in
-    // the user's own config (`docs/design/projects.md`). The TUI, one-shot
-    // and ACP all build on this registry.
+    // (after `--worktree` or `--session` moved it there): that folder's
+    // project, found in the user's own config (`docs/design/projects.md`).
+    // The TUI, one-shot and ACP all build on this registry.
     let global_cfg = agent::config::load_global_config();
     let project_io = std::env::current_dir()
         .ok()
@@ -582,6 +600,9 @@ async fn main() -> Result<std::process::ExitCode> {
     key_notices.extend(agent::project::unusable(&global_cfg));
     // Telemetry was configured but cannot export this run: say so.
     key_notices.extend(telemetry.export_notice().map(str::to_string));
+    // `--session` runs in the folder the session was saved in: say so when that
+    // is not the folder lulu was started in, or when it recorded none.
+    key_notices.extend(resumed_notice);
     // Every notice holds a path or a name read from disk. They all leave from
     // here (the one-shot print, the ACP hand-off and the TUI), so this is the
     // one place that strips what a terminal would obey.
@@ -983,6 +1004,25 @@ const fn application_shutdown_timeout_exit_code(
         Some(signal) => signal.exit_code(),
         None => 1,
     }
+}
+
+/// Move the process into the folder the saved session `id` was saved in
+/// (`agent::session_folder::start`), and say what to print once at start: that
+/// it runs there and not in the folder `lulu` was started in, or that it
+/// recorded no folder and runs here. A folder that is gone is refused, in
+/// words that name it.
+fn enter_saved_folder(
+    id: &str,
+    meta: Option<&agent::capabilities_core::SessionMeta>,
+) -> Result<Option<String>, String> {
+    let here = std::env::current_dir().unwrap_or_default();
+    let cwd = meta.map_or("", |meta| meta.cwd.as_str());
+    let start = agent::session_folder::start(id, cwd, &here)?;
+    if start.folder != here {
+        std::env::set_current_dir(&start.folder)
+            .map_err(|error| format!("cannot enter {}: {error}", start.folder.display()))?;
+    }
+    Ok(start.notice)
 }
 
 /// The io capability for a session that runs in `cwd`: its project's sources
