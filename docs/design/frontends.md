@@ -170,7 +170,12 @@ How each client takes the blocks is its own, and is not a rule:
 - the TUI and the app share the detail view's behaviour: `agent::turn::detail`
   holds which steps exist, what a step opens on (`Content`), the search
   (`Search`, `occurrences`) and the text `y` copies; each frontend draws the
-  content and searches the rows it draws. The TUI steps through the steps
+  content and searches the rows it draws. A `wait` or a `stop` has no
+  arguments, so what ties it to the job it is about, and to the `bash` step
+  that started it, is read once, in `agent::turn::job` (`links`, over every
+  step of the conversation): the detail view opens such a step on its job's
+  command (`detail::content_in`), the app also draws the link and a
+  `background` tag, the TUI neither. The TUI steps through the steps
   (`step N of M`); the app's pane walks the trace's stops (the walk above),
   pages and steps alike.
 

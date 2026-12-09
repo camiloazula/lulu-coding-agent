@@ -1555,7 +1555,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.3 | Status line | The tray (§7) | own row in the composer |
 | 9.4 | Your message, and the turn | A turn is the unit: your message, its work, its answer and its footer. **Your message** is a bubble at the column's right edge (§15): as wide as its words and no wider than 78% of the column, on `surface`, 12 px round, no bar; it never folds. A message over six lines shows its first five and `… N more lines` in `hint`, a click shows it whole (`Show less` cuts it again); a message that carried images shows a thumbnail each in a row under its words inside the bubble (§15), and a click opens the image whole in the pane (§14). **The work** is everything between your message and the answer: the thoughts, steps and narration, up to the first text with something in it after the turn's last step, so a thought after the last step is work too (`agent::turn::TurnView::work`); the answer is that text and what follows, in full Markdown (§9.8), then the footer, with `N files changed` linking to the Changes tab on the last turn. A finished turn whose work is three rows or more shows its work as one row, the last turn the moment its answer is done: `▸ N steps · +A −D · time` in `muted` (a turn replayed from its record has them as it had them live; a saved turn with no record has no steps, so no work row, and the notice `Saved without a record of the steps: only what you said and what lulu answered.` is said once above each run of such turns, §13); a click opens the work's own rows in place, the same rows the turn showed while it ran, behind a 1 px `line` rule between your message and the answer, the row's `▸` turned `▾`, and another click shuts them. Less than three rows are left as they are, a turn with no step has no work row, and a turn that still runs, or waits on you (a question or an approval card), is not finished: its steps stay in view as they come. A turn that ended in a problem (stopped by you, stopped early, failed, the agent gone) shows your message, its work and the problem block where the answer would be (§9.10), which never folds; its work is open while it is the last turn, so what went wrong can be read from its steps, and folds like any other once the next message begins. A click on the work row of the last turn opens it, and what you opened stays open, through every redraw and once the next turn begins. 28 px of space lies between turns. A click that opens or shuts a row leaves the rows in view where they are, the clicked one with them: a reader at the end is held there, not taken to the new end, and the way back shows | GPUI's `list` over a `ListState` the transcript owns (`views/transcript/scroller.rs`: gpui-kit's `MessageScroller` drawn here, since it cannot hold the reader's place), over own rows |
 | 9.5 | Reasoning | `◇ Thought for 3s ▸` in hint; live, `◇ Thinking…` and its last three rows; click opens it in the pane | own row |
-| 9.6 | Step | One row: glyph, verb medium, target muted (a path or a command in mono), meta hint. A path in the target is a link to the editor, except on a failed step (the file may not exist), where it is plain mono text; hover shows open-in-editor for a path that is a link and a copy of the target on any row (§15); a running `Run` says `output in the pane`, where its command shows and the lines it has printed so far, then its result once it ends (§14); click opens the step in the pane; three reads fold | own row |
+| 9.6 | Step | One row: glyph, verb medium, target muted (a path or a command in mono), meta hint. A path in the target is a link to the editor, except on a failed step (the file may not exist), where it is plain mono text; hover shows open-in-editor for a path that is a link and a copy of the target on any row (§15); a running `Run` or `Wait` says `output in the pane`, where its command shows and the lines it has printed so far, then its result once it ends (§14); a `Wait` or a `Stop` names the command of the job it is about, `Wait for just verify` (the words in the UI face, the command in mono as a `Run`'s, cut by width), and the `Run` that sent a command to the background wears a small `background` tag after its command; click opens the step in the pane; three reads fold | own row |
 | 9.7 | Edit and diff | A `surface` block with a 1 px `line` border: number, sign, code in syntax colours; row and word tints; hunk headers; folded after 12 rows with the whole in the pane | `SyntaxHighlighter` (tree-sitter) over the diff's lines |
 | 9.8 | Assistant text | Markdown in Inter 14 px on a 22 px line (`Body`), in the app's own scale: headings h1 18 px, h2 16 px, h3 and below 14 px, semibold in `text`; a 10 px gap between blocks; inline code on `raised` in `text`, in mono one pixel under the body (13 px); fenced code in `surface` with a 1 px `line` border and syntax colours; links in `accent` (a path that exists is one: the same chip in `accent`, with the library's faint underline); lists, a block quote behind a 2 px `line` bar in `muted`, a rule and a table in `line` under a `hint` header (§15); the footer under it | `TextView::markdown`, styled in `theme::text_view_style` |
 | 9.9 | Notice | `→ ` and one line in muted | own row |
@@ -2611,9 +2611,11 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the eighty-four boards again and writes the references that no longer match
+renders the ninety boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
-before committing it, as the TUI's goldens are read. A board that shows a path
+before committing it, as the TUI's goldens are read. `-- job` renders only the two
+boards of a wait on a background job (`-- job bless` writes their references).
+A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
 run's home (`HOME`) is `/tmp/lulu-boards/user`, and its Lulu home is `.lulu` in
 it, where a user's is, so a board spells the Lulu home's folders as a user
@@ -2635,7 +2637,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Eighty-four boards, a hundred and sixty-eight references (each board is `app-<name>-dark.png` and
+Ninety boards, a hundred and eighty references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -2646,6 +2648,8 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 | Done | `app-done-dark.png`, `app-done-light.png` | 1288 × 900 | The finished turn, its work folded to one row (`▸ 6 steps · +A −D · 24.8s`) between its message and its answer, its answer and footer saying `2 files changed`; its message, a bubble at the column's right, carries a dropped PNG, a thumbnail inside it under the words (§15); the two earlier turns keep their answers and footers under their folded work as it does; its answer has a paragraph that wraps around two inline code spans |
 | Working, unfolded | `app-working-unfolded-dark.png`, `app-working-unfolded-light.png` | 1288 × 900 | The Working board with the first turn's work opened: its work row turned `▾`, and the work's rows, a read, a line of narration and two reads, behind a 1 px `line` rule between the message and the answer (§15) |
 | Working, with the pane | `app-working-pane-dark.png`, `app-working-pane-light.png` | 1440 × 900 | The review pane beside the transcript on the running `Run`: the Steps tab, the step row and where it is in the walk (`17 of 17 · turn 3`), the Details section under it (`Running`, when it started, `14s so far`), and the lines the command has printed so far under its command (§14) |
+| Wait on a job | `app-job-wait-dark.png`, `app-job-wait-light.png` | 1288 × 900 | The third turn on a background job: the `Run` that sent `just verify` to the background, with the `background` tag after its command, and the `Wait` after it reading `Wait for just verify` (the command in mono, as a `Run`'s, cut by the row's width), running, its meta `running 14s · output in the pane` (§9.6) |
+| Wait on a job, with the pane | `app-job-wait-pane-dark.png`, `app-job-wait-pane-light.png` | 1440 × 900 | The review pane on that running `Wait`: the Steps tab, the step row `Wait for just verify`, a `Started by` row under it that opens the `Run` (`Run: just verify`), and the content `$ just verify`, a blank row and the lines the job has printed since the model last saw its output; the `Run`'s own pane lists `Waited on by` the waits (§14) |
 | Done, with the pane | `app-done-pane-dark.png`, `app-done-pane-light.png` | 1440 × 900 | The footer's `2 files changed` opened on the Changes tab: the toolbar with Revert all… and Commit 2 files…, two files, the first one open on its diff against its base, each with its `…` menu (§14) |
 | Approval | `app-approval-dark.png`, `app-approval-light.png` | 1288 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop |
 | Approval, risky | `app-approval-risky-dark.png`, `app-approval-risky-light.png` | 1288 × 900 | The question card on a command the gate judged risky: a `warn` row under the command for each finding, `<reason> · <target>`, and two choices, Allow once and Deny, since no rule covers it (§9.11) |
@@ -3400,7 +3404,7 @@ Where the pane differs from the first design, and why:
   result replaces the lines when the command ends with its output. A step that
   settles without it (stopped, denied, timed out) keeps what it printed: its
   content says why, then `What it printed before it ended:` in `hint` and the
-  lines. The transcript's row still says `output in the pane`. The same
+  lines. The transcript's row still says `output in the pane`. A `wait` streams the lines of the job it waits on in the same way, from where the model's view of the job's output ends (`tool-metadata.md`, "What a wait and a stop show"), and its content opens on `$ <the job's command>` as a `Run`'s does. A `wait` or a `stop` has a row under its title, `Started by`, that opens the `Run` that started its job (the row of a call a page lists, `pane-call-N`), and a `Run` that started a job has `Waited on by` and its first three `wait` and `stop` steps, then `+N more`; the ties are `agent::turn::job`'s, read once per frame (`Frame::jobs`). The same
   content is in the TUI's detail view, which now lists a running step too and
   follows it by its call id (a parallel call that settles ahead of it does not
   move the view); ACP does not send it.
@@ -3644,7 +3648,7 @@ How the transcript differs from the first design, and what it adds:
   files ▸ 31ms` and a click opens the members one level in.
 - **Steps.** The meta is `present`'s: `+1 −1 · 12ms` for an edit (`+12` for a
   new file, which has nothing removed), `112 lines · 12ms`, `running 14s ·
-  output in the pane` for a `Run`, in whole seconds as the TUI's live line
+  output in the pane` for a `Run` and a `Wait`, in whole seconds as the TUI's live line
   counts them (`present::whole_seconds`). A `write` over a file that was
   there says `Edit`, as the TUI's row does. A settled `Run` shows its time
   only, not the first design's `41 lines · 18.2s`: no size is defined for a run that

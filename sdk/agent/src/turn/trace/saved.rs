@@ -630,7 +630,12 @@ fn call_rec(block: &Block, is_spill: &dyn Fn(&str) -> bool) -> Option<CallRec> {
     })
 }
 
-fn call_block(rec: CallRec) -> (Block, NotKept) {
+fn call_block(mut rec: CallRec) -> (Block, NotKept) {
+    // A `wait` or a `stop` recorded before its label named the job: the
+    // result says which.
+    if let Some(result) = &rec.result {
+        super::super::job::settle_label(&rec.name, &mut rec.label, result);
+    }
     let not_kept = NotKept {
         text: false,
         args: rec.args.is_none(),

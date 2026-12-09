@@ -6,6 +6,7 @@
 //! run of reads (`✓ Read    3 files  ▸`) is each of its reads.
 
 use agent::turn::detail::{self as shared, Content, Tone};
+use agent::turn::job::JobLink;
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -42,9 +43,11 @@ pub(crate) fn row(step: &TurnBlock, width: usize) -> Line<'static> {
 }
 
 /// The step's whole content at `width`, one screen row per line: every row
-/// starts in the content column and ends before the right margin.
-pub(crate) fn body(step: &TurnBlock, width: usize) -> Vec<Line<'static>> {
-    let mut lines = sanitize_lines(match shared::content(step) {
+/// starts in the content column and ends before the right margin. A step tied
+/// to a background job (`job`: a `wait` or a `stop`) opens on the command of
+/// its job; the terminal draws no link to the step that started it.
+pub(crate) fn body(step: &TurnBlock, width: usize, job: Option<&JobLink>) -> Vec<Line<'static>> {
+    let mut lines = sanitize_lines(match shared::content_in(step, job) {
         Content::Diff(change) => diff_render::whole(&change, width).rows,
         Content::Markdown(text) => render_text_block(&text, width),
         Content::Draft { reason, text } => {

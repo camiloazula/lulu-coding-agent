@@ -20,6 +20,10 @@
       "$defs": {
         "BashData": {
           "properties": {
+            "again": {
+              "description": "`true` only when this `bash` call sent the command of the job that still runs again: the result is that job's status and the command was not started a second time. For the frontends, which show it with the run that started the job and not as another job. Shown to the person, never sent to the model (`display_only`).",
+              "type": "boolean"
+            },
             "command": {
               "description": "Present only in the result of `wait` or `stop`: the command line of the job the result is about. When `exit` is also present, that command has ended and this is its result.",
               "type": "string"
@@ -47,6 +51,11 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            "of_job": {
+              "description": "Present only in the result of `wait` or `stop`: the number of the job the result is about, whether it ended or still runs. For the frontends, which link the result to the `bash` step that started the job. Shown to the person, never sent to the model (`display_only`).",
+              "minimum": 0,
+              "type": "integer"
             },
             "output": {
               "description": "Stdout, then a `[stderr]` line and the stderr text when the command wrote any. In a test run, passing tests are replaced by a count line. When `truncated` is true it is a head and a tail with the middle omitted: to see the rest, re-run the command through `head`, `tail` or `grep` for the part you need, or write the output to a file and `read` that.",
@@ -386,6 +395,10 @@
       "$defs": {
         "BashData": {
           "properties": {
+            "again": {
+              "description": "`true` only when this `bash` call sent the command of the job that still runs again: the result is that job's status and the command was not started a second time. For the frontends, which show it with the run that started the job and not as another job. Shown to the person, never sent to the model (`display_only`).",
+              "type": "boolean"
+            },
             "command": {
               "description": "Present only in the result of `wait` or `stop`: the command line of the job the result is about. When `exit` is also present, that command has ended and this is its result.",
               "type": "string"
@@ -413,6 +426,11 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            "of_job": {
+              "description": "Present only in the result of `wait` or `stop`: the number of the job the result is about, whether it ended or still runs. For the frontends, which link the result to the `bash` step that started the job. Shown to the person, never sent to the model (`display_only`).",
+              "minimum": 0,
+              "type": "integer"
             },
             "output": {
               "description": "Stdout, then a `[stderr]` line and the stderr text when the command wrote any. In a test run, passing tests are replaced by a count line. When `truncated` is true it is a head and a tail with the middle omitted: to see the rest, re-run the command through `head`, `tail` or `grep` for the part you need, or write the output to a file and `read` that.",
@@ -682,6 +700,10 @@
       "$defs": {
         "BashData": {
           "properties": {
+            "again": {
+              "description": "`true` only when this `bash` call sent the command of the job that still runs again: the result is that job's status and the command was not started a second time. For the frontends, which show it with the run that started the job and not as another job. Shown to the person, never sent to the model (`display_only`).",
+              "type": "boolean"
+            },
             "command": {
               "description": "Present only in the result of `wait` or `stop`: the command line of the job the result is about. When `exit` is also present, that command has ended and this is its result.",
               "type": "string"
@@ -709,6 +731,11 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            "of_job": {
+              "description": "Present only in the result of `wait` or `stop`: the number of the job the result is about, whether it ended or still runs. For the frontends, which link the result to the `bash` step that started the job. Shown to the person, never sent to the model (`display_only`).",
+              "minimum": 0,
+              "type": "integer"
             },
             "output": {
               "description": "Stdout, then a `[stderr]` line and the stderr text when the command wrote any. In a test run, passing tests are replaced by a count line. When `truncated` is true it is a head and a tail with the middle omitted: to see the rest, re-run the command through `head`, `tail` or `grep` for the part you need, or write the output to a file and `read` that.",

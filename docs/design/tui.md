@@ -562,7 +562,7 @@ sentence case and the rule that takes its target from the call's arguments.
 |---|---|
 | `read`, `write`, `edit` | `Read`, `Create`, `Edit` + the path |
 | `bash`, `!cmd` | `Run` + the command's first line |
-| `wait`, `stop` | `Wait for the background job`; `Stop the background job` (the job is the session's one: neither names it) |
+| `wait`, `stop` | `Wait for <command>`; `Stop <command>`: the command of the session's one job, as a `Run` row's headline reads it and cut by width the same way (`capabilities_core::job_label`, asked as the call starts); `Wait for the background job` and `Stop the background job` when there is no job to name |
 | `text_search`, `ast_search` | `Search` + `"pattern"` (` in <path>`) |
 | `repo_map`, `detect_languages` | `Map` + the folder; `Detect languages` |
 | `web_search`, `web_fetch` | `Search web: <query>`; `Fetch` + host and path |
@@ -1252,7 +1252,10 @@ a read's excerpt, a search's hit lines or a map's rows, a thought or a draft as 
 a step too, and a running command shows the lines it has printed so far
 (`ToolProgress`, put on the step by the reducer), `No output yet` before the
 first and `More output when the command ends` once the tool's budget for what
-it shows is spent, until its result replaces them; one stopped, denied or
+it shows is spent, until its result replaces them; a `wait` or a `stop` opens on
+`$ <the command of its job>` too, and a `wait` streams the job's lines the same
+way (the terminal draws no link to the `bash` step that started the job, and no
+tag on it: the app does); one stopped, denied or
 timed out keeps them under `What it printed before it ended:`); a rule; the hint row
 `↑↓ scroll · ←→ previous or next step · / search · y copy · esc back to the
 conversation`; the status row, bare, without the input's box (§9.3). `/` opens a search field on the lower rule

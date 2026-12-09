@@ -677,7 +677,6 @@ fn calls(
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
-    let raised = t.raised;
     v_flex()
         .id("pane-calls")
         .test_support()
@@ -694,40 +693,55 @@ fn calls(
                 .text_color(t.muted)
                 .child(title),
         )
-        .children(rows.into_iter().enumerate().map(|(at, row)| {
-            let key = row.key.clone();
-            h_flex()
-                .id(("pane-call", at))
-                .test_support()
-                .aria_label(SharedString::from(format!("{}: {}", row.word, row.title)))
+        .children(
+            rows.into_iter()
+                .enumerate()
+                .map(|(at, row)| call_row(at, row, t, cx)),
+        )
+        .into_any_element()
+}
+
+/// One call a page lists (`pane-call-N`): its tile and word, its title and
+/// what qualifies it; a press opens its step.
+pub(super) fn call_row(
+    at: usize,
+    row: CallRow,
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let raised = t.raised;
+    let key = row.key.clone();
+    h_flex()
+        .id(("pane-call", at))
+        .test_support()
+        .aria_label(SharedString::from(format!("{}: {}", row.word, row.title)))
+        .flex_none()
+        .gap(px(space::S))
+        .items_center()
+        .px(px(space::S))
+        .py(px(space::XS))
+        .rounded(px(6.))
+        .cursor_pointer()
+        .hover(move |row| row.bg(raised))
+        .on_click(cx.listener(move |ws, _, window, cx| {
+            ws.open_step(key.clone(), window, cx);
+        }))
+        .child(kind_word(row.kind, &row.word, t))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .slot(Slot::Ui, t)
+                .text_color(t.text)
+                .child(SharedString::from(row.title)),
+        )
+        .children(row.meta.map(|meta| {
+            div()
                 .flex_none()
-                .gap(px(space::S))
-                .items_center()
-                .px(px(space::S))
-                .py(px(space::XS))
-                .rounded(px(6.))
-                .cursor_pointer()
-                .hover(move |row| row.bg(raised))
-                .on_click(cx.listener(move |ws, _, window, cx| {
-                    ws.open_step(key.clone(), window, cx);
-                }))
-                .child(kind_word(row.kind, &row.word, t))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .slot(Slot::Ui, t)
-                        .text_color(t.text)
-                        .child(SharedString::from(row.title)),
-                )
-                .children(row.meta.map(|meta| {
-                    div()
-                        .flex_none()
-                        .slot(Slot::Meta, t)
-                        .text_color(t.muted)
-                        .child(SharedString::from(meta))
-                }))
+                .slot(Slot::Meta, t)
+                .text_color(t.muted)
+                .child(SharedString::from(meta))
         }))
         .into_any_element()
 }
@@ -946,6 +960,7 @@ pub(super) fn tab(
             key: key.clone(),
             block: size,
             progress: None,
+            link: None,
             dark: t.dark,
             lines: Rc::new(lines),
             diff,

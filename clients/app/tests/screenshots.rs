@@ -471,6 +471,8 @@ mod macos {
             welcome::workspace_menu_board(context(), &out, dark);
             boards::working(context(), &out, dark);
             boards::working_pane(context(), &out, dark);
+            boards::job_wait(context(), &out, dark);
+            boards::job_wait_pane(context(), &out, dark);
             boards::done_board(context(), &out, dark, false);
             boards::done_board(context(), &out, dark, true);
             boards::done_board_large(context(), &out, dark);
@@ -923,6 +925,20 @@ mod macos {
         // compared).
         if std::env::args().nth(1).as_deref() == Some("long") {
             boards::two_thousand_steps(context(), &out_dir(), true);
+            return;
+        }
+        // `-- job`: the two boards of a `wait` on a background job
+        // (`app-job-wait`, `app-job-wait-pane`); `-- job bless` writes their
+        // references.
+        if std::env::args().nth(1).as_deref() == Some("job") {
+            if std::env::args().nth(2).as_deref() == Some("bless") {
+                golden::bless();
+            }
+            for dark in [true, false] {
+                boards::job_wait(context(), &out_dir(), dark);
+                boards::job_wait_pane(context(), &out_dir(), dark);
+            }
+            golden::finish(false);
             return;
         }
         // `-- line`: the running line's boards, where it lies and what it costs.

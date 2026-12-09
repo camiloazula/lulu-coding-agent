@@ -180,13 +180,13 @@ fn whole_chars(bytes: &[u8]) -> usize {
 }
 
 /// The two streams of a run, reported as lines to the call that holds it.
-pub(super) struct ProgressSink {
+pub(crate) struct ProgressSink {
     out: Lines,
     err: Lines,
 }
 
 impl ProgressSink {
-    pub(super) fn new(progress: ToolProgress) -> Self {
+    pub(crate) fn new(progress: ToolProgress) -> Self {
         let reporting = Reporting::new(progress);
         Self {
             out: reporting.lines(),

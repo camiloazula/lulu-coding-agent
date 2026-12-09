@@ -13,6 +13,7 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::Arc;
 
+use agent::turn::job::{self, JobLinks};
 use agent::turn::trace::{steps_of, CallRef, StepRef};
 use agent::turn::{steps, Block, ToolStatus, TurnView};
 
@@ -64,6 +65,12 @@ pub(super) struct FrameTurn {
 #[derive(Debug, Clone, Default)]
 pub(super) struct Frame {
     pub turns: Vec<FrameTurn>,
+    /// Which `bash` step started a background job and which `wait` and
+    /// `stop` steps are about it (`agent::turn::job`), read from every step
+    /// the frame holds.
+    pub jobs: JobLinks,
+    /// What `jobs` was read from ([`jobs_stamp`]).
+    jobs_stamp: Option<u64>,
 }
 
 impl Frame {
@@ -79,6 +86,32 @@ impl Frame {
                 None => self.turns.push(FrameTurn::of(at, view)),
             }
         }
+        // The ties are read again only when a call or a result they come from
+        // is not what it was: not as a command prints, which is every sync
+        // while a turn runs.
+        let read = jobs_stamp(&self.turns);
+        if self.jobs_stamp != Some(read) {
+            self.jobs = self.read_jobs();
+            self.jobs_stamp = Some(read);
+        }
+    }
+
+    /// The ties of every step of the conversation to its background job,
+    /// each step by the name the trace gives it.
+    fn read_jobs(&self) -> JobLinks {
+        let steps = self
+            .turns
+            .iter()
+            .flat_map(|turn| &turn.blocks)
+            .flat_map(|entry| {
+                let members: &[Block] = match &*entry.block {
+                    Block::Steps { steps } => steps,
+                    block @ Block::ToolCall { .. } => std::slice::from_ref(block),
+                    _ => &[],
+                };
+                entry.calls.iter().cloned().zip(members.iter())
+            });
+        job::links(steps)
     }
 }
 
@@ -192,6 +225,37 @@ impl FrameTurn {
     }
 }
 
+/// A fingerprint of what the job links are read from (`agent::turn::job`): each
+/// `bash`, `wait` and `stop` call by place, name, id and the size of its
+/// result, which only grows from none to the whole of it. What a running call
+/// has printed, and every other block, are not in it.
+fn jobs_stamp(turns: &[FrameTurn]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for turn in turns {
+        for entry in &turn.blocks {
+            let members: &[Block] = match &*entry.block {
+                Block::Steps { steps } => steps,
+                block @ Block::ToolCall { .. } => std::slice::from_ref(block),
+                _ => &[],
+            };
+            for member in members {
+                if let Block::ToolCall {
+                    call_id,
+                    name,
+                    result,
+                    ..
+                } = member
+                {
+                    (call_id, name, result.as_ref().map(String::len)).hash(&mut hasher);
+                }
+            }
+        }
+        // Where a turn ends: the same calls in other turns are other steps.
+        0xffu8.hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
 /// A fingerprint of a block: what can change in it while a turn runs. A
 /// streamed text is told by its length and its end (it only grows); a step
 /// by its state, the size of its result and of what it has printed so far
@@ -284,6 +348,121 @@ mod tests {
             &*frame.turns[0].blocks[1].block,
             Block::Text { text } if text == "One two"
         ));
+    }
+
+    /// The frame ties a `wait` to the `bash` step that started its job
+    /// across turns, by the names the trace gives the steps, and reads
+    /// again when a step settles.
+    #[test]
+    fn the_frame_ties_a_wait_to_the_run_that_started_its_job() {
+        use agent::turn::job::JobLink;
+        let start = |id: &str, name: &str, args: serde_json::Value| AgentEvent::ToolStart {
+            name: name.to_string(),
+            label: agent::ToolLabel {
+                verb: name.to_string(),
+                target: agent::model::LabelTarget::None,
+            },
+            args,
+            call_id: id.to_string(),
+        };
+        let end = |id: &str, data: serde_json::Value| AgentEvent::ToolEnd {
+            call_id: id.to_string(),
+            result: serde_json::json!({ "code": "ok", "data": data }).to_string(),
+            held: None,
+        };
+        let mut conversation = Conversation::default();
+        conversation.begin("verify".to_string());
+        conversation.apply(&start(
+            "b1",
+            "bash",
+            serde_json::json!({ "command": "just verify", "background": true }),
+        ));
+        conversation.apply(&end("b1", serde_json::json!({ "job": 1, "output": "" })));
+        conversation.apply(&text("Started."));
+        conversation.apply(&AgentEvent::Done {
+            input_tokens: 1,
+            output_tokens: 1,
+        });
+        conversation.apply(&AgentEvent::TurnIdle);
+        // The wait is in the next turn, still running.
+        conversation.begin("and?".to_string());
+        conversation.apply(&start("w1", "wait", serde_json::json!({})));
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        let run = CallRef::new(0, "b1");
+        let wait = CallRef::new(1, "w1");
+        assert_eq!(
+            frame.jobs.of(&wait),
+            Some(&JobLink::About {
+                command: Some("just verify".to_string()),
+                started_by: Some(run.clone()),
+            }),
+            "a step with no result yet is the nearest earlier job's"
+        );
+        assert_eq!(
+            frame.jobs.of(&run),
+            Some(&JobLink::Started {
+                job: 1,
+                waited_by: vec![wait.clone()]
+            })
+        );
+        conversation.apply(&end(
+            "w1",
+            serde_json::json!({ "of_job": 1, "command": "just verify", "exit": 0, "output": "" }),
+        ));
+        frame.sync(&conversation.turns());
+        assert_eq!(
+            frame.jobs.of(&wait).and_then(|link| match link {
+                JobLink::About { started_by, .. } => started_by.clone(),
+                JobLink::Started { .. } => None,
+            }),
+            Some(run),
+            "and still, once it settled"
+        );
+    }
+
+    /// The job ties are read from calls and their results: a command that
+    /// prints as it runs, which changes the frame on every sync, leaves them
+    /// as they were, and a result that arrives does not.
+    #[test]
+    fn the_job_ties_are_read_again_for_a_result_and_not_for_a_line_printed() {
+        let mut conversation = Conversation::default();
+        conversation.begin("verify".to_string());
+        conversation.apply(&AgentEvent::ToolStart {
+            name: "bash".to_string(),
+            label: agent::ToolLabel {
+                verb: "Run".to_string(),
+                target: agent::model::LabelTarget::None,
+            },
+            args: serde_json::json!({ "command": "just verify" }),
+            call_id: "b1".to_string(),
+        });
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        let running = frame.jobs_stamp;
+        assert!(running.is_some());
+        conversation.apply(&AgentEvent::ToolProgress {
+            call_id: "b1".to_string(),
+            chunk: "Compiling\n".to_string(),
+            spent: false,
+        });
+        frame.sync(&conversation.turns());
+        assert_eq!(frame.jobs_stamp, running, "a printed line is not a tie");
+        conversation.apply(&AgentEvent::ToolEnd {
+            call_id: "b1".to_string(),
+            result: serde_json::json!({ "code": "ok", "data": { "job": 1, "output": "" } })
+                .to_string(),
+            held: None,
+        });
+        frame.sync(&conversation.turns());
+        assert_ne!(frame.jobs_stamp, running, "a result is");
+        assert_eq!(
+            frame.jobs.of(&CallRef::new(0, "b1")),
+            Some(&job::JobLink::Started {
+                job: 1,
+                waited_by: Vec::new()
+            })
+        );
     }
 
     #[test]

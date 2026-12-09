@@ -12,10 +12,12 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
 
+use agent::capabilities_core::ToolIdentity;
 use agent::model::LabelTarget;
 use agent::present;
 use agent::turn::detail::{self, Content, Tone};
 use agent::turn::diff::Extent;
+use agent::turn::job::JobLink;
 use agent::turn::{Block, ToolStatus};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{h_flex, v_flex, Sizable as _};
@@ -26,8 +28,10 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledText, TestSupportExt as _, Window,
 };
 
+use super::page::{call_row, CallRow};
 use super::{row as row_height, Drawn, Pane, StepKey};
 use crate::conversation::target_words;
+use crate::icons::Kind;
 use crate::icons::{self, Glyph};
 use crate::theme::{highlight_theme, mono, space, Slot, TextSize, Tokens, Type, STRONG};
 use crate::views::transcript::{render_diff, DiffBlock, DiffRow, Marks};
@@ -97,6 +101,16 @@ pub(super) fn tab(
         );
     };
     let (key, block) = (&steps[at].0, steps[at].1);
+    // The background job a `wait`, a `stop` or the `bash` step that started
+    // it is about: a `wait` opens on its command, and each links to the
+    // other steps of the job.
+    let link = match key {
+        StepKey::Call(call) => transcript.jobs().of(call).cloned(),
+        _ => None,
+    };
+    let linked = link
+        .as_ref()
+        .and_then(|link| job_links(link, &steps, t, cx));
     // A running command that printed more while the reader was at the end of
     // what it had printed: the tab goes on showing the end.
     let following = block.is_running_step() && at_end(&pane.scroll, t.size);
@@ -104,7 +118,7 @@ pub(super) fn tab(
     let not_kept = key
         .step_ref()
         .and_then(|step| conversation.transcript().not_kept(&step).cloned());
-    if refresh(pane, key, block, not_kept.as_ref(), t, cx) && following {
+    if refresh(pane, key, block, link.as_ref(), not_kept.as_ref(), t, cx) && following {
         pane.scroll.scroll_to_bottom();
     }
     if pane.drawn.is_none() {
@@ -116,6 +130,7 @@ pub(super) fn tab(
         .flex_1()
         .min_h_0()
         .child(head(block, &place, running, tick, t))
+        .children(linked)
         .children(upper)
         .child(body)
         .children(lower)
@@ -451,6 +466,91 @@ pub(super) fn notice(pane: &Pane, t: &Tokens) -> Option<AnyElement> {
     })
 }
 
+/// Most of a job's `wait` and `stop` steps its `bash` step lists; the rest are
+/// counted.
+const WAITS_LISTED: usize = 3;
+
+/// What links a step to the others of its background job (`agent::turn::job`),
+/// under its title: a `wait` or a `stop` the `bash` step that started the job
+/// (`Started by`), a `bash` step the `wait` and `stop` steps about its job
+/// (`Waited on by`). Each is a row that opens its step. Nothing when the other
+/// steps are not in the conversation.
+fn job_links(
+    link: &JobLink,
+    steps: &[(StepKey, &Block)],
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> Option<AnyElement> {
+    let row = |call: &agent::turn::trace::CallRef| -> Option<CallRow> {
+        let key = StepKey::Call(call.clone());
+        let (_, Block::ToolCall { name, label, .. }) =
+            steps.iter().find(|(step, _)| *step == key)?
+        else {
+            return None;
+        };
+        let run = ToolIdentity::parse(name) == Some(ToolIdentity::Bash);
+        Some(CallRow {
+            key,
+            kind: if run { Kind::Run } else { Kind::Tool },
+            word: label.verb.clone(),
+            title: target_words(&label.target),
+            meta: None,
+        })
+    };
+    let (title, rows, more) = match link {
+        JobLink::About { started_by, .. } => {
+            let rows: Vec<CallRow> = started_by.iter().filter_map(row).collect();
+            (present::STARTED_BY, rows, 0)
+        }
+        JobLink::Started { waited_by, .. } => {
+            let rows: Vec<CallRow> = waited_by
+                .iter()
+                .take(WAITS_LISTED)
+                .filter_map(row)
+                .collect();
+            (
+                present::WAITED_BY,
+                rows,
+                waited_by.len().saturating_sub(WAITS_LISTED),
+            )
+        }
+    };
+    if rows.is_empty() {
+        return None;
+    }
+    Some(
+        v_flex()
+            .id("pane-job")
+            .test_support()
+            .flex_none()
+            .px(px(space::L - space::S))
+            .pt(px(space::XS))
+            .child(
+                div()
+                    .px(px(space::S))
+                    .slot(Slot::Meta, t)
+                    .strong()
+                    .text_color(t.muted)
+                    .child(title),
+            )
+            .children(
+                rows.into_iter()
+                    .enumerate()
+                    .map(|(at, row)| call_row(at, row, t, cx)),
+            )
+            .when(more > 0, |section| {
+                section.child(
+                    div()
+                        .px(px(space::S))
+                        .slot(Slot::Meta, t)
+                        .text_color(t.hint)
+                        .child(format!("+{more} more")),
+                )
+            })
+            .into_any_element(),
+    )
+}
+
 /// Whether the content is scrolled to its end, or too short to scroll.
 fn at_end(scroll: &ScrollHandle, size: TextSize) -> bool {
     let (offset, max) = (scroll.offset().y, scroll.max_offset().y);
@@ -479,6 +579,7 @@ fn refresh(
     pane: &mut Pane,
     key: &StepKey,
     block: &Block,
+    link: Option<&JobLink>,
     not_kept: Option<&agent::turn::trace::NotKept>,
     t: &Tokens,
     cx: &App,
@@ -486,12 +587,16 @@ fn refresh(
     let id = std::ptr::from_ref(block).addr();
     let progress = printed(block);
     let same = pane.drawn.as_ref().is_some_and(|drawn| {
-        drawn.key == *key && drawn.block == id && drawn.progress == progress && drawn.dark == t.dark
+        drawn.key == *key
+            && drawn.block == id
+            && drawn.progress == progress
+            && drawn.link.as_ref() == link
+            && drawn.dark == t.dark
     });
     if same {
         return false;
     }
-    let content = detail::content(block);
+    let content = detail::content_in(block, link);
     let diff = match &content {
         Content::Diff(change) => Some(Rc::new(DiffBlock::build(
             change,
@@ -505,6 +610,7 @@ fn refresh(
         key: key.clone(),
         block: id,
         progress,
+        link: link.cloned(),
         dark: t.dark,
         lines: Rc::new(kept_lines(content.lines(), not_kept)),
         diff,

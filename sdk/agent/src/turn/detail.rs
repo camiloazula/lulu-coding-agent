@@ -13,6 +13,7 @@ use capabilities_core::ToolIdentity;
 use serde_json::Value;
 
 use super::diff::{self, Extent, Item, Sign};
+use super::job::JobLink;
 use super::steps::{Verb, LOCAL_RUN};
 use super::{Block, Progress, ToolStatus};
 use crate::field::Field;
@@ -117,7 +118,8 @@ pub enum Content {
     /// draft as Markdown.
     Draft { reason: String, text: String },
     /// Everything else. A run starts with its `$ command` (in full), then a
-    /// blank; then what the step returned. While it runs, the lines it has
+    /// blank, and so does a `wait` or a `stop` with the command of its job;
+    /// then what the step returned. While it runs, the lines it has
     /// printed so far, or `No output yet` (a hint) before the first.
     Pieces(Vec<Piece>),
 }
@@ -145,8 +147,18 @@ pub fn not_kept(kept: &super::trace::NotKept) -> Vec<Piece> {
 }
 
 /// The content of the step `block`; nothing for a block that is not one.
+/// [`content_in`] with no job known.
 #[must_use]
 pub fn content(block: &Block) -> Content {
+    content_in(block, None)
+}
+
+/// The content of the step `block`, which `job` ties to a background job when
+/// it is about one ([`super::job::links`]): a `wait` or a `stop` opens on the
+/// command of its job, as a `bash` step does, then the lines the job prints
+/// while it waits, then its result.
+#[must_use]
+pub fn content_in(block: &Block, job: Option<&JobLink>) -> Content {
     match block {
         Block::Thinking { text, .. } => Content::Markdown(text.clone()),
         Block::RejectedDraft { text, reason, .. } => Content::Draft {
@@ -160,7 +172,7 @@ pub fn content(block: &Block) -> Content {
             result,
             progress,
             ..
-        } => tool(name, args, *status, result.as_deref(), progress),
+        } => tool(name, args, *status, result.as_deref(), progress, job),
         _ => Content::Pieces(Vec::new()),
     }
 }
@@ -173,6 +185,7 @@ fn tool(
     status: ToolStatus,
     result: Option<&str>,
     progress: &Progress,
+    job: Option<&JobLink>,
 ) -> Content {
     if let Some(change) = settled_change(name, status, result) {
         return Content::Diff(change);
@@ -182,7 +195,8 @@ fn tool(
         .get("command")
         .or_else(|| args.get("value"))
         .and_then(Value::as_str)
-        .filter(|_| Verb::of(name) == Some(Verb::Run));
+        .filter(|_| Verb::of(name) == Some(Verb::Run))
+        .or(jobs_command(name, job));
     if let Some(command) = command {
         out.push(Piece::new(format!("$ {command}"), Tone::Strong));
         out.push(Piece::blank());
@@ -211,6 +225,21 @@ fn tool(
         }
     }
     Content::Pieces(out)
+}
+
+/// The command of the job a `wait` or a `stop` is about, in full, when the
+/// step's link says it.
+fn jobs_command<'a>(name: &str, job: Option<&'a JobLink>) -> Option<&'a str> {
+    match (ToolIdentity::parse(name), job) {
+        (
+            Some(ToolIdentity::Wait | ToolIdentity::Stop),
+            Some(JobLink::About {
+                command: Some(command),
+                ..
+            }),
+        ) => Some(command.as_str()),
+        _ => None,
+    }
 }
 
 /// The file change of a settled edit or write that carries its text.

@@ -6,9 +6,10 @@
 //! three reads are one row that unfolds; an edit's chevron shows its diff
 //! (§9.7); a failure's reasons sit under it behind a rule.
 
-use agent::capabilities_core::ToolIdentity;
+use agent::capabilities_core::{split_job_label, ToolIdentity};
 use agent::model::LabelTarget;
 use agent::present;
+use agent::turn::job::JobLink;
 use agent::turn::trace::CallRef;
 use agent::turn::{steps, Block, ToolStatus, Verb};
 use gpui_kit::component::{h_flex, v_flex};
@@ -57,7 +58,10 @@ fn meta_text(p: &Paint, block: &Block, edit: Option<&EditInfo>) -> String {
             "running {}",
             present::whole_seconds(p.running.get(call_id).copied().unwrap_or_default() / 1_000)
         );
-        if Verb::of(name) == Some(Verb::Run) {
+        // A `wait` streams its job's lines to the pane as a Run does its own.
+        if Verb::of(name) == Some(Verb::Run)
+            || ToolIdentity::parse(name) == Some(ToolIdentity::Wait)
+        {
             words.push_str(present::FACT_SEPARATOR);
             words.push_str("output in the pane");
         }
@@ -146,6 +150,20 @@ fn target(p: &Paint, ix: usize, block: &Block) -> AnyElement {
     };
     let words: SharedString = target_words(&label.target).into();
     let command = Verb::of(name) == Some(Verb::Run);
+    // A `wait` or a `stop` that names its job: the words before the command
+    // in the UI face, the command in code as a Run's.
+    if let Some((lead, job)) = job_words(name, label) {
+        return h_flex()
+            .min_w_0()
+            .child(div().flex_none().whitespace_nowrap().child(lead))
+            .child(
+                div()
+                    .truncate()
+                    .code(Slot::Ui, &p.t, p.mono.clone())
+                    .child(job.to_string()),
+            )
+            .into_any_element();
+    }
     match &label.target {
         LabelTarget::Path(path) if path_opens(*status) => {
             let (view, path) = (p.view.clone(), path.clone());
@@ -174,6 +192,32 @@ fn target(p: &Paint, ix: usize, block: &Block) -> AnyElement {
             .child(words)
             .into_any_element(),
     }
+}
+
+/// The words before the command, and the command, of a `wait` or a `stop`
+/// that names the job it is about.
+fn job_words<'a>(name: &str, label: &'a agent::ToolLabel) -> Option<(&'static str, &'a str)> {
+    split_job_label(ToolIdentity::parse(name)?, label)
+}
+
+/// The small tag a `bash` step that started a background job wears after its
+/// command (§9.6).
+fn background_tag(p: &Paint, ix: usize) -> AnyElement {
+    let t = p.t;
+    div()
+        .id(("background-tag", ix))
+        .test_support()
+        .flex_none()
+        .ml(px(8.))
+        .px(px(6.))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(t.line)
+        .slot(Slot::Meta, &t)
+        .text_color(t.hint)
+        .aria_label(present::BACKGROUND)
+        .child(present::BACKGROUND)
+        .into_any_element()
 }
 
 /// What a row shows under the pointer, after its target: open in editor for
@@ -297,7 +341,11 @@ pub(super) fn step_row(
     let verb = verb_of(name, label, edit.as_deref(), result.as_deref());
     let group: SharedString = format!("step-{ix}").into();
     let path = matches!(label.target, LabelTarget::Path(_));
-    let words = target_words(&label.target);
+    let words = job_words(name, label).map_or_else(
+        || target_words(&label.target),
+        |(_, command)| command.to_string(),
+    );
+    let started = matches!(p.frame.jobs.of(call), Some(JobLink::Started { .. }));
     let copy_key: SharedString = format!("copy-step-{turn}-{call_id}-{}", call.nth).into();
     let toggle = edit.is_some().then(|| {
         let call = call.clone();
@@ -348,6 +396,7 @@ pub(super) fn step_row(
                 .min_w_0()
                 .text_color(t.muted)
                 .child(target(p, ix, block))
+                .when(started, |row| row.child(background_tag(p, ix)))
                 .when(!words.trim().is_empty(), |row| {
                     row.child(hover_actions(
                         p,
@@ -567,6 +616,22 @@ pub(super) fn thought_row(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `wait` that names its job sets the command in code after its `for`;
+    /// a `stop` is the command alone; the label of a step that names no job,
+    /// and any other tool's, is plain words.
+    #[test]
+    fn a_wait_or_a_stop_that_names_its_job_splits_its_command_from_its_words() {
+        use agent::capabilities_core::job_label;
+        let wait = job_label(ToolIdentity::Wait, "just verify");
+        assert_eq!(job_words("wait", &wait), Some(("for ", "just verify")));
+        let stop = job_label(ToolIdentity::Stop, "just verify");
+        assert_eq!(job_words("stop", &stop), Some(("", "just verify")));
+        let unnamed = job_label(ToolIdentity::Wait, "");
+        assert_eq!(job_words("wait", &unnamed), None);
+        assert_eq!(job_words("bash", &wait), None);
+        assert_eq!(job_words("not_a_tool", &wait), None);
+    }
 
     #[test]
     fn a_path_is_a_link_unless_its_call_failed() {

@@ -61,7 +61,8 @@ The seam to understand first is **agent -> capabilities**.
   [frontends.md](frontends.md)):
   - `turn` - the turn reducer, `Transcript`: `AgentEvent`s in, blocks and
     turns out, with the diff model (`turn::diff`) and the detail view's
-    behaviour (`turn::detail`). The one place a turn's rules live.
+    behaviour (`turn::detail`, with `turn::job`, which ties a `wait` or a `stop` to the
+    job it is about). The one place a turn's rules live.
   - `typed` and `paste` - which characters of a line are a command, a path, an
     image chip or a held paste, and what a long paste becomes when sent;
     `field` - a one-line field with a caret (a sheet's filter, a field being

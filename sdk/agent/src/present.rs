@@ -663,6 +663,18 @@ pub const OUTPUT_AT_END: &str = "More output when the command ends";
 /// lines it printed before.
 pub const PARTIAL_OUTPUT: &str = "What it printed before it ended:";
 
+/// The tag of a `bash` step that started a background job, for a frontend
+/// that tags it.
+pub const BACKGROUND: &str = "background";
+
+/// What a `wait` or a `stop` step's link to the `bash` step that started its
+/// job reads before the step.
+pub const STARTED_BY: &str = "Started by";
+
+/// What a `bash` step's link to the `wait` and `stop` steps of its job reads
+/// before the steps.
+pub const WAITED_BY: &str = "Waited on by";
+
 /// The words a turn you stopped closes on (§9.10), before how long it ran:
 /// a choice of yours, not a failure.
 pub const STOPPED_BY_YOU: &str = "Stopped by you";

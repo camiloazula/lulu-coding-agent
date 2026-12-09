@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use agent::field::{Edit, Field};
 use agent::turn::detail::{self as shared, Search};
+use agent::turn::job;
 use ratatui::text::Line;
 
 use crate::app::App;
@@ -242,7 +243,11 @@ impl App {
                 progress,
                 row: detail::row(block, row_width),
                 counter,
-                body: Arc::new(detail::body(block, usize::from(width))),
+                body: Arc::new(detail::body(
+                    block,
+                    usize::from(width),
+                    job::about_at(&steps, step).as_ref(),
+                )),
             }
         });
         let view = self.detail.as_mut()?;
@@ -381,7 +386,7 @@ impl App {
         self.detail_content()?;
         let step = self.detail.as_ref()?.step;
         let steps = self.detail_steps();
-        Some(shared::content(steps.get(step)?).plain())
+        Some(shared::content_in(steps.get(step)?, job::about_at(&steps, step).as_ref()).plain())
     }
 }
 

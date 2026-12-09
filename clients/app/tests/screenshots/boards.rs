@@ -8,6 +8,7 @@ use crate::Settle as _;
 use std::path::{Path, PathBuf};
 
 use super::theme::Part;
+use super::trace::label_of;
 use lulu_app::theme::Role;
 use std::time::{Duration, Instant};
 
@@ -1171,6 +1172,162 @@ fn pane_lines(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> Vec<St
             .collect()
     })
     .unwrap()
+}
+
+/// The third turn, up to a `wait` on a background job: the thought, a `Run`
+/// that sent `just verify` to the background and came back with its job, and
+/// a `Wait` that has blocked for 14 s and has heard two stretches of the job's
+/// output. The run gives the `Wait` its label as the call starts: it names
+/// the job's command.
+fn job_wait_turn() -> Vec<Beat> {
+    let mut start = run("c1", "just verify");
+    if let AgentEvent::ToolStart { args, .. } = &mut start {
+        *args = json!({ "command": "just verify", "background": true });
+    }
+    vec![
+        Beat::Events(vec![thought("The edits are in; the gate decides. ")]),
+        wait(2_000),
+        Beat::Events(vec![start]),
+        wait(2_000),
+        Beat::Events(vec![AgentEvent::ToolEnd {
+            call_id: "c1".to_string(),
+            result: json!({
+                "code": "ok",
+                "summary": "still running as job 1 after 2s, no new output",
+                "data": { "job": 1, "output": "" },
+            })
+            .to_string(),
+            held: None,
+        }]),
+        wait(1_000),
+        Beat::Events(vec![
+            AgentEvent::ToolStart {
+                name: "wait".to_string(),
+                label: ToolLabel {
+                    verb: "Wait".to_string(),
+                    target: agent::model::LabelTarget::Text("for just verify".to_string()),
+                },
+                args: json!({}),
+                call_id: "c2".to_string(),
+            },
+            AgentEvent::UsageUpdate {
+                input_tokens: 6_100,
+                output_tokens: 3_100,
+            },
+        ]),
+        wait(9_000),
+        Beat::Events(vec![printed(
+            "c2",
+            "cargo fmt --all --check\n    Checking lulu v0.1.0 (clients/cli)\n    Finished `dev` profile in 6.41s\n",
+        )]),
+        wait(5_000),
+        Beat::Events(vec![printed(
+            "c2",
+            "cargo clippy --workspace --all-targets\n    Checking lulu-app v0.1.0 (clients/app)\n",
+        )]),
+    ]
+}
+
+/// The job board (§9.6): a `Run` that sent its command to the background
+/// wears the `background` tag, and the `Wait` after it names the command,
+/// `Wait for just verify`, in the face a `Run`'s command has, with the pane
+/// the lines come to.
+pub(crate) fn job_wait(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = session(&mut cx, job_wait_turn());
+    render_twice(&mut cx, handle);
+    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let steps = rows_of(&mut cx, handle, "step", count);
+    assert_eq!(steps.len(), 2, "the run and the wait: {steps:?}");
+    assert_eq!(
+        label_of(&mut cx, handle, ("step", steps[0])),
+        "Run just verify"
+    );
+    assert_eq!(
+        label_of(&mut cx, handle, ("step", steps[1])),
+        "Wait for just verify",
+        "the wait names the job it waits for"
+    );
+    assert!(
+        has(&mut cx, handle, ("background-tag", steps[0])),
+        "the run that started the job is tagged"
+    );
+    assert!(
+        !has(&mut cx, handle, ("background-tag", steps[1])),
+        "the wait is not"
+    );
+    assert_eq!(
+        value_of(&mut cx, handle, ("step", steps[1])),
+        "running 14s · output in the pane",
+        "a wait sends its output to the pane, as a run does"
+    );
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-job-wait", dark),
+    );
+}
+
+/// The job board's pane (§14): 1440 px wide, on the running `Wait`: the
+/// job's command at the top of the content, the lines the job has printed
+/// since the model last saw its output under it, and a row that opens the
+/// `Run` that started the job; that `Run`'s pane in turn links back to the
+/// wait.
+pub(crate) fn job_wait_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = session_at(&mut cx, 1440., repo(), job_wait_turn(), &[]);
+    render_twice(&mut cx, handle);
+    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let steps = rows_of(&mut cx, handle, "step", count);
+    click_on(&mut cx, handle, ("step", steps[1]));
+    assert!(cx.update(|cx| ws.read(cx).pane_open()));
+    assert!(
+        value_of(&mut cx, handle, "pane-head").ends_with("· turn 3"),
+        "the wait is the last step of the third turn"
+    );
+    let printing = pane_lines(&mut cx, handle);
+    assert_eq!(
+        printing.first().map(String::as_str),
+        Some("$ just verify"),
+        "the command of the job the wait is about: {printing:?}"
+    );
+    assert!(
+        printing
+            .iter()
+            .any(|line| line.contains("Checking lulu-app")),
+        "the job's lines stream into the wait's pane: {printing:?}"
+    );
+    assert!(
+        !printing.iter().any(|line| line.contains("No output yet")),
+        "{printing:?}"
+    );
+    assert!(has(&mut cx, handle, "pane-job"), "the link to the run");
+    assert_eq!(
+        label_of(&mut cx, handle, ("pane-call", 0usize)),
+        "Run: just verify",
+        "it names the run that started the job"
+    );
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-job-wait-pane", dark),
+    );
+
+    // The link opens the run, which links back to the wait.
+    click_on(&mut cx, handle, ("pane-call", 0usize));
+    let started = pane_lines(&mut cx, handle);
+    assert_eq!(started.first().map(String::as_str), Some("$ just verify"));
+    assert_eq!(
+        label_of(&mut cx, handle, ("pane-call", 0usize)),
+        "Wait: for just verify",
+        "the run lists the waits on its job"
+    );
 }
 
 /// The Working board's pane (§14): 1440 px wide,
