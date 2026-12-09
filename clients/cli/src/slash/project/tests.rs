@@ -100,6 +100,46 @@ fn add_saves_a_record_to_the_users_config_only_and_says_to_restart() {
     );
 }
 
+/// The app (or an edit by hand) may have changed the user's projects since the
+/// session read them: a save writes `projects` whole, so it is built on the
+/// file's list, never on the one held.
+#[test]
+fn a_save_keeps_what_another_process_wrote_to_the_projects_meanwhile() {
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("config.yaml");
+    let (app_dir, lib) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let other = tempfile::tempdir().unwrap();
+    // The session started with no projects at all.
+    let mut app = app_in(&[app_dir.path()], &file);
+    assert!(app.settings.global_config.projects.is_empty());
+    // Then the app saved a project of another folder to the same file.
+    std::fs::write(
+        &file,
+        format!(
+            "projects:\n  - name: elsewhere\n    folders: ['{}']\n",
+            other.path().display()
+        ),
+    )
+    .unwrap();
+
+    project(&mut app, &format!("add {}", lib.path().display()));
+
+    let (error, text) = last(&app);
+    assert!(!error, "{text}");
+    let projects = saved(&app, &file).projects;
+    let names: Vec<&str> = projects.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(
+        names.contains(&"elsewhere"),
+        "the app's edit stays: {names:?}"
+    );
+    let mine = projects
+        .iter()
+        .find(|p| p.folders[0] == app_dir.path())
+        .expect("this folder's record");
+    assert_eq!(mine.folders[1], lib.path());
+}
+
 #[test]
 fn a_refusal_is_said_in_the_sdks_words_and_nothing_is_written() {
     let home = tempfile::tempdir().unwrap();

@@ -32,6 +32,17 @@ pub(crate) fn project(app: &mut App, arg: &str) {
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_default();
     let mut config = (*app.settings.global_config).clone();
+    // The list is read from the file again, after what was handed to the
+    // writer has reached it: the app, or an edit by hand, may have changed it
+    // since this session read it, and the save writes `projects` whole, so the
+    // list held would put back what they took out. An unreadable file keeps
+    // the list held (the writer says what is wrong with it when it writes).
+    if app.settings.config_writer.flush().is_ok() {
+        if let Ok(read) = agent::config::load_config_files(app.settings.config_writer.path(), None)
+        {
+            config.projects = read.projects;
+        }
+    }
     let home = std::env::home_dir();
     let outcome = command::run(
         &mut config,
