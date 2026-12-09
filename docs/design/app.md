@@ -2998,6 +2998,12 @@ Where several sessions and projects differ from the first design, and why:
   what it did, matched by its run, where the record holds it
   (`Transcript::replay_recorded`, `sessions.md`), else as your message and the
   answer (the journal is not drawn from, `sessions.md`, which says why). A
+  `!cmd` saved into a message is not in its bubble: the bubble holds the
+  words typed, and the run is the step row it was live, kept after the turn
+  before and above the message that carried it (a run saved into the first
+  message leads the conversation as a turn of its own, as it did live); the
+  reader is `agent::turn::saved`, and the app's `saved_turns` only adds the
+  pictures. A
   recorded turn is in the state a live turn ends in: its work, folded, reads
   `3 steps · +4 −2 · 8.1s` and opens into its step rows, the Trace view
   draws its nodes, and its times of day are real. Where the record did not keep a text,

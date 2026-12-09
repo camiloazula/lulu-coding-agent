@@ -28,13 +28,18 @@ are settled as stopped and the held text, thoughts and notices are not sent.
 ## §9.4 Your message
 
 The editor draws the prompt it sent; ACP echoes nothing during a turn. On
-`session/load` the saved transcript replays (`history.rs`), each user
-message as one `user_message_chunk`, after one `agent_message_chunk` that says
+`session/load` the saved transcript replays (`history.rs`, over
+`agent::turn::saved`), each user message as one `user_message_chunk` of the
+words typed, after one `agent_message_chunk` that says
 what the replay shows (`The steps of earlier turns are not shown here.`; a message, not a thought, since an
 editor folds thoughts, and first, so it does not join the last answer; none
 for a session reopened empty). An editor gets no earlier turn's steps: the
 session's record of them is drawn by the app alone
-([sessions.md](sessions.md)).
+([sessions.md](sessions.md)). A `!cmd` that a session saved into a message
+(ACP never saves one, but the terminal and the app do) is no part of that
+chunk: it is replayed before the message as the call the editor saw for a live
+`!cmd`, an `execute` call titled `Run <command>` and the update that ends it
+(`terminal::replayed_run`), `completed` or `failed` and without a time.
 
 ## §9.5 Reasoning
 
