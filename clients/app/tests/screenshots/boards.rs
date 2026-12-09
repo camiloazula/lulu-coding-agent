@@ -650,6 +650,14 @@ fn clicks(
         has(cx, handle, ("user", 0usize)),
         "its message stays where it was"
     );
+    // The reader was at the end and is held there: the rows the work opened
+    // pushed the running step below the window, so the way back is offered
+    // (§9.4). Its button fades in over 200 ms of the window's clock, which a
+    // board holds still, so the picture does not show it.
+    assert!(
+        cx.update(|cx| ws.read(cx).transcript.list().read(cx).is_scrolled_up()),
+        "the reader is held above the end, and the way back is offered"
+    );
     // The rows of the work stand behind a 1 px rule, between the message and
     // the answer, in place of a band.
     capture(
