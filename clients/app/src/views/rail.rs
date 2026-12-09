@@ -6,17 +6,17 @@
 //! turn is at the middle of what it shows and which are on screen
 //! ([`Seen`]).
 //!
-//! - At rest it is the dots alone, round, on one vertical line, evenly
-//!   spaced and centred down the content: 4 px across, the current turn's 8 px
-//!   and in `text`, the others on screen in `muted`, the rest in `hint`; a
-//!   turn that runs, waits on you or failed in its colour (the SDK says which,
-//!   `agent::turn::trace::Standing`).
+//! - It is the dots alone, never on a ground: round, all one size (6 px at
+//!   the default text size), on one vertical line, evenly spaced and centred
+//!   down the content. The current turn's is in `text`, the others on screen
+//!   in `muted`, the rest in `hint`; a turn that runs, waits on you or failed
+//!   in its colour (the SDK says which, `agent::turn::trace::Standing`).
 //! - A long session tightens the spacing down to a floor, then shows a
 //!   window of dots round the current turn, its open ends fading in steps.
-//! - Under the pointer the rail gets a ground, every dot grows, and a
-//!   caption beside the dot under the pointer says the turn's title and the
-//!   first line of your message, in the SDK's words
-//!   (`Transcript::turn_summary`).
+//! - Under the pointer nothing grows and nothing is painted behind the
+//!   dots: the dot under it takes `text`, and a short caption card beside it
+//!   gives your message (up to two lines) over `2 of 7` and a fact of the
+//!   turn, in the SDK's words (`Transcript::turn_summary`).
 //! - A press on a dot goes to its turn (the plane reveals its frame, the
 //!   list scrolls to its first row) and stops following; a drag scrubs. The
 //!   rail never pans the plane, chooses a node, starts a window drag or
@@ -50,6 +50,9 @@ use crate::theme::{space, tokens, Colour, Slot, TextSize, Tokens, Type as _};
 /// The fewest turns the rail is drawn for: one turn has nowhere to go.
 pub const LEAST: usize = 2;
 
+/// How many lines of a turn's message its caption shows, cut with `…`.
+pub const CAPTION_LINES: usize = 2;
+
 /// How many dots at an open end of the window fade, the end's the faintest.
 pub const FADE: usize = 3;
 
@@ -68,31 +71,27 @@ pub const ROW_REACH: f32 = space::S;
 pub struct Metrics {
     /// A dot's row, the height a dot is centred in.
     pub thick: f32,
-    /// A dot's diameter at rest, and the current turn's: always even.
-    pub rest: f32,
-    pub current: f32,
-    /// The same while the pointer is on the rail.
-    pub grown: f32,
-    pub grown_current: f32,
-    /// What the rail's old ticks reached, at rest and grown: the width the
-    /// zone at rest, the gutter and the room are still counted from, so
-    /// nothing outside the rail re-flows.
+    /// A dot's diameter, every dot's: always even.
+    pub dot: f32,
+    /// What the rail's old ticks reached at rest, and what the hovered hit
+    /// area is counted from: the widths the zone at rest, the gutter and the
+    /// room are still counted from, so nothing outside the rail re-flows.
     pub reach: f32,
-    pub reach_grown: f32,
+    pub reach_hover: f32,
     /// The most from one dot to the next, and the least before the rail
     /// shows a window of its turns.
     pub pitch: f32,
     pub floor: f32,
-    /// The ground's room round the dots.
+    /// The hit area's room round the dots.
     pub pad: f32,
     /// Kept free at the content's top and foot: a row of controls (the
     /// plane's zoom and Fit at its top, its `Follow` chip and the list's
     /// `Latest` at its foot).
     pub reserve: f32,
-    /// From the column's right edge to the ground's: clear of the list's
+    /// From the column's right edge to the hit area's: clear of the list's
     /// scrollbar and of the pane's resize edge.
     pub right: f32,
-    /// The caption, across: the plane's caption's width.
+    /// The caption, across: twenty-one of the chrome's letters.
     pub caption_w: f32,
 }
 
@@ -107,40 +106,37 @@ impl Metrics {
         let dot = |at_default: f32| (at_default * letter / 2.).round() * 2.;
         Self {
             thick: 2.,
-            rest: dot(4.),
-            current: dot(8.),
-            grown: dot(6.),
-            grown_current: dot(10.),
+            dot: dot(6.),
             reach: scaled(26.),
-            reach_grown: scaled(32.),
-            pitch: scaled(16.),
-            floor: scaled(6.),
+            reach_hover: scaled(32.),
+            pitch: scaled(12.),
+            floor: scaled(8.),
             pad: space::S,
             reserve: space::M + space::control(size) + space::S,
             right: Scrollbar::width().as_f32() + space::XS,
-            caption_w: geometry::Metrics::caption_w_at(size),
+            caption_w: geometry::Metrics::letters(21., size),
         }
     }
 
-    /// How wide the ground is: the grown [`reach`](Self::reach) and its room
-    /// each side, the dots in its middle.
+    /// How wide the hit area under the pointer is (the ground, never
+    /// painted): the [`reach_hover`](Self::reach_hover) and its room each
+    /// side, the dots in its middle.
     #[must_use]
     pub fn ground_w(&self) -> f32 {
-        self.reach_grown + 2. * self.pad
+        self.reach_hover + 2. * self.pad
     }
 
     /// The zone that hears the pointer while it is not on the rail, across:
     /// the [`reach`](Self::reach) of the old current tick, 4 px before it
-    /// and the ground's room after it. Under the pointer the zone is the
-    /// whole ground.
+    /// and the room after it. Under the pointer the zone is the whole
+    /// ground.
     #[must_use]
     pub fn rest_zone_w(&self) -> f32 {
         self.reach + space::XS + self.pad
     }
 
     /// The room the rail keeps at the column's right edge, across: what the
-    /// plane places its content clear of when the rail is drawn. It is what
-    /// the rail's ground takes.
+    /// plane places its content clear of when the rail is drawn.
     #[must_use]
     pub fn room(&self) -> f32 {
         self.right + self.ground_w() + space::S
@@ -167,18 +163,6 @@ impl Metrics {
     #[must_use]
     pub fn tallest(&self) -> f32 {
         (WINDOW - 1) as f32 * self.floor + self.thick
-    }
-
-    /// A dot's diameter: the current turn's or another's, the pointer on
-    /// the rail or not.
-    #[must_use]
-    pub const fn diameter(&self, current: bool, grown: bool) -> f32 {
-        match (current, grown) {
-            (true, true) => self.grown_current,
-            (true, false) => self.current,
-            (false, true) => self.grown,
-            (false, false) => self.rest,
-        }
     }
 }
 
@@ -274,8 +258,8 @@ pub struct Layout {
     /// The zone that hears the pointer at rest, inside the transcript's
     /// gutter ([`Metrics::rest_zone_w`]).
     pub zone: Rect,
-    /// The ground under the dots while the pointer is on the rail, and the
-    /// zone that hears it then.
+    /// The zone that hears the pointer while it is on the rail, wider than
+    /// the one at rest. It is never painted.
     pub ground: Rect,
 }
 
@@ -400,7 +384,7 @@ pub enum Ink {
     /// A turn off screen.
     Rest,
     /// A turn that runs, waits on you, or failed: the colour wins over the
-    /// greys, and the current turn is still the larger dot.
+    /// greys, and over `text` under the pointer.
     Running,
     Waiting,
     Failed,
@@ -420,6 +404,13 @@ pub const fn ink(standing: Standing, current: bool, on_screen: bool) -> Ink {
 }
 
 impl Ink {
+    /// Whether it is one of the greys, which the pointer's `text` replaces,
+    /// and not a turn's own colour.
+    #[must_use]
+    pub const fn is_grey(self) -> bool {
+        matches!(self, Self::Current | Self::Seen | Self::Rest)
+    }
+
     /// Its colour.
     #[must_use]
     pub const fn colour(self, t: &Tokens) -> Colour {
@@ -434,32 +425,36 @@ impl Ink {
     }
 }
 
-/// How tall the caption of a turn is: its title, and its message when it
-/// has one, each on one line.
+/// How tall the caption of a turn is at most: its message at two lines (a
+/// turn with none says `Turn N` on one) over its footer line.
 #[must_use]
 pub fn caption_h(message: bool, size: TextSize) -> f32 {
-    let title = Slot::Meta.line_at(size);
-    let words = if message {
-        space::S + Slot::Ui.line_at(size)
-    } else {
-        0.
-    };
-    2. * space::M + 2. + title + words
+    let lines = if message { CAPTION_LINES } else { 1 };
+    2. * space::M
+        + 2.
+        + lines as f32 * Slot::Ui.line_at(size)
+        + space::XS
+        + Slot::Meta.line_at(size)
+}
+
+/// How wide a caption is, in a rail whose ground is `ground`: as wide as it
+/// is, or as the room left of the ground less a gap each side, so it never
+/// covers the rail or leaves the column. `None` when that room is under
+/// [`Metrics::caption_least`].
+#[must_use]
+pub fn caption_across(ground: Rect, m: &Metrics) -> Option<f32> {
+    let across = m.caption_w.min(ground.x - 2. * CAPTION_GAP);
+    (across >= m.caption_least()).then_some(across)
 }
 
 /// Where a caption `high` tall sits for the dot whose row is at `y` of a
 /// rail whose ground is `ground`, in an area of `area`, and how wide it is: to
 /// the rail's left, its middle level with the dot, between the rows kept free
-/// at the area's top and foot (never over the controls there); as wide as
-/// the caption is, or as the room left of the ground less a gap each side,
-/// so it never covers the rail or leaves the column. `None` when that room
-/// is under [`Metrics::caption_least`].
+/// at the area's top and foot (never over the controls there), `CAPTION_GAP`
+/// clear of the ground. `None` when there is no room ([`caption_across`]).
 #[must_use]
 pub fn caption_at(y: f32, ground: Rect, high: f32, area: View, m: &Metrics) -> Option<(Pt, f32)> {
-    let across = m.caption_w.min(ground.x - 2. * CAPTION_GAP);
-    if across < m.caption_least() {
-        return None;
-    }
+    let across = caption_across(ground, m)?;
     let left = ground.x - CAPTION_GAP - across;
     let foot = (area.h - m.reserve - high).max(m.reserve);
     let top = (y + m.thick / 2. - high / 2.).clamp(m.reserve, foot);
@@ -817,10 +812,19 @@ pub(super) fn render(
         let caption = pointer.zip(area).and_then(|(turn, area)| {
             let summary = summaries.get(turn)?;
             let y = layout.y_of(turn)?;
-            caption(summary, y, &layout, area, &m, &t)
+            caption(summary, count, y, &layout, area, &m, &t)
         });
         (
-            dots(&summaries, &layout, &seen, ws.rail.hovered, &m, &t, cx),
+            dots(
+                &summaries,
+                &layout,
+                &seen,
+                pointer,
+                ws.rail.hovered,
+                &m,
+                &t,
+                cx,
+            ),
             caption,
         )
     });
@@ -875,22 +879,23 @@ fn measure(ws: &Workspace, drawn: Seen, spot: Spot, recheck: Option<Recheck>) ->
     .into_any_element()
 }
 
-/// The dots on their zone: the ground while the pointer is on it, a dot a
-/// turn shown, each its turn's size and ink, faded near an open end. The
-/// current turn's is drawn last, so it lies over a neighbour at the floor.
+/// The dots on their zone, which is never painted: the wider ground's while
+/// the pointer is on the rail, else the rest zone. A dot a turn shown, all
+/// one size, each its turn's ink, faded near an open end; the one under the
+/// pointer (`under`) in `text` unless its turn has a colour of its own.
+#[allow(clippy::too_many_arguments, reason = "the rail's one drawing")]
 fn dots(
     summaries: &[TurnSummary],
     layout: &Layout,
     seen: &Seen,
+    under: Option<usize>,
     hovered: bool,
     m: &Metrics,
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let zone = if hovered { layout.ground } else { layout.zone };
-    let others = layout.shown.clone().filter(|turn| *turn != seen.current);
-    let last = layout.shown.clone().filter(|turn| *turn == seen.current);
-    let dots = others.chain(last).filter_map(|turn| {
+    let dots = layout.shown.clone().filter_map(|turn| {
         let summary = summaries.get(turn)?;
         let y = layout.y_of(turn)?;
         let current = turn == seen.current;
@@ -899,8 +904,12 @@ fn dots(
             Some(step) => t.rail_fade(ink.colour(t), step),
             None => ink.colour(t),
         };
-        let across = m.diameter(current, hovered);
-        // Centred on its row, inside the zone's 1 px border.
+        let colour = if under == Some(turn) && ink.is_grey() {
+            t.text
+        } else {
+            colour
+        };
+        // Centred on its row.
         Some(
             div()
                 .id(("rail-tick", turn))
@@ -909,9 +918,9 @@ fn dots(
                 .aria_value(SharedString::from(summary.standing.words()))
                 .aria_selected(current)
                 .absolute()
-                .left(px(layout.column - across / 2. - zone.x - 1.))
-                .top(px(y + layout.thick / 2. - across / 2. - zone.y - 1.))
-                .size(px(across))
+                .left(px(layout.column - m.dot / 2. - zone.x))
+                .top(px(y + layout.thick / 2. - m.dot / 2. - zone.y))
+                .size(px(m.dot))
                 .rounded_full()
                 .bg(colour),
         )
@@ -925,10 +934,6 @@ fn dots(
         .top(px(zone.y))
         .w(px(zone.w))
         .h(px(zone.h))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(if hovered { t.line } else { t.clear() })
-        .bg(if hovered { t.surface } else { t.clear() })
         .cursor_pointer()
         // What is under it neither hovers nor takes a press; the wheel still
         // reaches the plane or the list.
@@ -966,14 +971,17 @@ fn dots(
         .into_any_element()
 }
 
-/// The caption of `summary`'s turn beside its dot at `y`: the plane's
-/// caption's card, its head the turn's title in `muted` and, for a turn
-/// that waits on you or failed, the SDK's word for it in its colour (one
-/// that runs says so in its title), over the first line of your message,
-/// each one line cut with `…`. It takes no press and no hover; a column too
-/// narrow for it shows none.
+/// The caption of `summary`'s turn (the `count`th is the last) beside its
+/// dot at `y`: a short card, to the dot's left and level with it, with your
+/// message in `text` (the first line, two lines at most, cut with `…`; a
+/// turn nobody asked for says `Turn N` in `muted`) over a footer in `muted`:
+/// `N of M` at the left and, at the right, the SDK's word for a turn that
+/// failed or waits on you in its colour, else the facts of its title after
+/// `Turn N` (`1.2s · 19k → 140`). It takes no press and no hover; a column
+/// too narrow for it shows none.
 fn caption(
     summary: &TurnSummary,
+    count: usize,
     y: f32,
     layout: &Layout,
     area: Rect,
@@ -997,30 +1005,41 @@ fn caption(
         Some(words) => format!("{}{}{words}", summary.title, agent::present::FACT_SEPARATOR),
         None => summary.title.clone(),
     };
-    let head = h_flex()
+    let words = div().slot(Slot::Ui, t);
+    let words = if message {
+        words
+            .text_color(t.text)
+            .line_clamp(CAPTION_LINES)
+            .child(SharedString::from(summary.message.clone()))
+    } else {
+        words
+            .text_color(t.muted)
+            .truncate()
+            .child(SharedString::from(format!("Turn {}", summary.n)))
+    };
+    let right: Option<(&str, Colour)> = match said {
+        Some(words) => Some((words, ink(summary.standing, false, false).colour(t))),
+        None => facts_of(&summary.title).map(|facts| (facts, t.muted)),
+    };
+    let foot = h_flex()
         .min_w_0()
+        .justify_between()
+        .gap(px(space::M))
         .slot(Slot::Meta, t)
+        .text_color(t.muted)
         .child(
             div()
-                .min_w_0()
-                .text_color(t.muted)
-                .truncate()
-                .child(SharedString::from(summary.title.clone())),
+                .flex_none()
+                .whitespace_nowrap()
+                .child(SharedString::from(format!("{} of {count}", summary.n))),
         )
-        .when_some(said, |head, words| {
-            head.child(
+        .when_some(right, |foot, (words, colour)| {
+            foot.child(
                 div()
-                    .flex_none()
-                    .whitespace_nowrap()
-                    .text_color(t.muted)
-                    .child(agent::present::FACT_SEPARATOR),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .whitespace_nowrap()
-                    .text_color(ink(summary.standing, false, false).colour(t))
-                    .child(words),
+                    .min_w_0()
+                    .truncate()
+                    .text_color(colour)
+                    .child(SharedString::from(words.to_string())),
             )
         });
     let card = super::trace::card_look(v_flex(), t)
@@ -1029,30 +1048,35 @@ fn caption(
         .aria_label(SharedString::from(label))
         .aria_value(SharedString::from(summary.message.clone()))
         .w(px(across))
-        .child(head)
-        .when(message, |card| {
-            card.child(
-                div()
-                    .slot(Slot::Ui, t)
-                    .text_color(t.text)
-                    .truncate()
-                    .child(SharedString::from(summary.message.clone())),
-            )
-        });
+        .gap(px(space::XS))
+        .child(words)
+        .child(foot);
+    // The card is as tall as its words, centred in the tallest it can be,
+    // so it stays level with the dot whether its message takes one line or
+    // two.
     Some(
         deferred(
             anchored()
                 .position_mode(AnchoredPositionMode::Local)
                 .position(point(px(at.x), px(at.y)))
-                .child(card),
+                .child(v_flex().w(px(across)).h(px(h)).justify_center().child(card)),
         )
         .into_any_element(),
     )
 }
 
-/// What a caption's head says of a turn standing as `standing`, beside its
-/// title: the SDK's words for a turn that waits on you or failed; nothing
-/// for a quiet turn, or one that runs (its title says `running`).
+/// The facts of a turn's title after its `Turn N`: `1.2s · 19k → 140`; none
+/// for a title that is only that.
+fn facts_of(title: &str) -> Option<&str> {
+    title
+        .split_once(agent::present::FACT_SEPARATOR)
+        .map(|(_, facts)| facts)
+        .filter(|facts| !facts.is_empty())
+}
+
+/// What a caption's footer says of a turn standing as `standing`, in place
+/// of its facts: the SDK's words for a turn that waits on you or failed;
+/// nothing for a quiet turn, or one that runs (its title says `running`).
 #[must_use]
 pub const fn said_of(standing: Standing) -> Option<&'static str> {
     match standing {
@@ -1071,27 +1095,25 @@ mod tests {
 
     const AREA: View = View { w: 900., h: 600. };
 
-    /// At the default size: a dot is 4 px at rest and the current turn's
-    /// 8 px (6 and 10 px grown), 16 px apart, a 6 px floor; every size grows
-    /// with the text and the current dot is the largest, at rest and grown.
-    /// The gutter and the room are what the old ticks took.
+    /// At the default size: every dot is 6 px, 12 px apart with an 8 px
+    /// floor; every size grows with the text, and the floor always clears
+    /// the dot, so dots never touch. The gutter and the room are what the
+    /// old ticks took, at every size.
     #[test]
     fn the_sizes_follow_the_text() {
         let m = m();
-        assert_eq!((m.rest, m.current, m.pitch, m.floor), (4., 8., 16., 6.));
-        assert_eq!((m.grown, m.grown_current), (6., 10.));
+        assert_eq!((m.dot, m.pitch, m.floor), (6., 12., 8.));
         assert_eq!(m.gutter(), 66., "the transcript's right margin");
         assert_eq!(m.room(), 76., "the plane's room");
         assert_eq!(m.ground_w(), 48.);
+        assert_eq!(m.caption_w, 274.);
         assert!(Metrics::at(TextSize::MAX).gutter() > m.gutter());
         let (small, large) = (Metrics::at(TextSize::MIN), Metrics::at(TextSize::MAX));
-        assert!(small.rest <= m.rest && m.rest <= large.rest);
-        assert!(m.grown_current < large.grown_current);
+        assert!(small.dot <= m.dot && m.dot <= large.dot);
         assert!(small.pitch <= m.pitch && m.pitch < large.pitch);
+        assert!(small.caption_w < m.caption_w && m.caption_w < large.caption_w);
         for m in [small, m, large] {
-            assert!(m.rest < m.current && m.grown < m.grown_current);
-            assert!(m.current < m.grown_current && m.rest < m.grown);
-            assert!(m.grown < m.current, "the current one stays the largest");
+            assert!(m.dot < m.floor && m.floor <= m.pitch, "{m:?}: no overlap");
             assert!(
                 m.right >= Scrollbar::width().as_f32(),
                 "clear of the scrollbar"
@@ -1099,15 +1121,40 @@ mod tests {
         }
     }
 
+    /// Nothing outside the rail reflows: the gutter and the room are what
+    /// the old ticks' reach, 26 px and 32 px grown at the default size, made
+    /// them, at every text size.
+    #[test]
+    fn the_gutter_and_the_room_are_what_they_were() {
+        for px in TextSize::RANGE {
+            let size = TextSize::new(px).expect("in range");
+            let m = Metrics::at(size);
+            let letter = Slot::Ui.size_at(size) / Slot::Ui.size_at(TextSize::DEFAULT);
+            let right = Scrollbar::width().as_f32() + space::XS;
+            let reach = (26. * letter).round();
+            let grown = (32. * letter).round();
+            assert_eq!(
+                m.gutter(),
+                right + reach + space::XS + space::S + ROW_REACH,
+                "{px} px text: the gutter"
+            );
+            assert_eq!(
+                m.room(),
+                right + grown + 2. * space::S + space::S,
+                "{px} px: the room"
+            );
+        }
+    }
+
     /// Every dot's diameter is an even number of pixels at every text size,
     /// so its centre is on a whole pixel and it draws crisp.
     #[test]
-    fn every_diameter_is_even_at_every_size() {
+    fn the_diameter_is_even_at_every_size() {
         for px in TextSize::RANGE {
             let m = Metrics::at(TextSize::new(px).expect("in range"));
-            for d in [m.rest, m.current, m.grown, m.grown_current] {
-                assert!(d > 0. && d % 2. == 0., "{px} px text: a dot of {d}");
-            }
+            assert!(m.dot > 0. && m.dot % 2. == 0., "{px} px text: {}", m.dot);
+            assert!(m.caption_w % 2. == 0., "{px} px text: {}", m.caption_w);
+            assert!(m.dot < m.floor, "{px} px text: dots clear each other");
         }
     }
 
@@ -1126,23 +1173,23 @@ mod tests {
                 layout.zone.x
             );
             assert!(
-                layout.column - m.current / 2. > layout.zone.x,
+                layout.column - m.dot / 2. > layout.zone.x,
                 "{size:?}: the dot in its zone"
             );
             assert!(
-                layout.column + m.grown_current / 2. < layout.ground.right(),
-                "{size:?}: and grown, in its ground"
+                layout.column + m.dot / 2. < layout.zone.right(),
+                "{size:?}: the dot in its zone's right"
             );
             assert!(layout.zone.right() <= AREA.w - Scrollbar::width().as_f32());
             assert!(layout.ground.right() <= AREA.w - Scrollbar::width().as_f32());
             assert!(
                 layout.ground.x < layout.zone.x,
-                "{size:?}: under the pointer it grows"
+                "{size:?}: under the pointer the hit area is wider"
             );
         }
     }
 
-    /// A few turns are 16 px apart, centred down the area, their centres on
+    /// A few turns are 12 px apart, centred down the area, their centres on
     /// one line clear of the scrollbar; one turn has no rail.
     #[test]
     fn a_few_turns_are_evenly_spaced_and_centred() {
@@ -1150,10 +1197,10 @@ mod tests {
         assert!(Layout::of(1, 0, None, AREA, &m).is_none(), "one turn");
         let layout = Layout::of(5, 2, None, AREA, &m).unwrap();
         assert_eq!(layout.shown, 0..5);
-        assert_eq!(layout.pitch, 16.);
-        let span = 4. * 16. + 2.;
+        assert_eq!(layout.pitch, 12.);
+        let span = 4. * 12. + 2.;
         assert_eq!(layout.top, ((AREA.h - span) / 2.).round());
-        assert_eq!(layout.y_of(1), Some(layout.top + 16.));
+        assert_eq!(layout.y_of(1), Some(layout.top + 12.));
         assert!(layout.zone.right() <= AREA.w - Scrollbar::width().as_f32());
         assert_eq!(layout.column, layout.ground.x + layout.ground.w / 2.);
         assert!(layout.zone.y >= m.reserve, "under the controls");
@@ -1234,8 +1281,8 @@ mod tests {
         let layout = Layout::of(5, 0, None, AREA, &m).unwrap();
         let at = |turn: usize| layout.y_of(turn).unwrap() + 1.;
         assert_eq!(layout.turn_at(at(3)), 3);
-        assert_eq!(layout.turn_at(at(1) + 7.), 1, "nearer the first");
-        assert_eq!(layout.turn_at(at(1) + 9.), 2, "nearer the second");
+        assert_eq!(layout.turn_at(at(1) + 5.), 1, "nearer the first");
+        assert_eq!(layout.turn_at(at(1) + 7.), 2, "nearer the second");
         assert_eq!(layout.turn_at(-100.), 0, "over the rail");
         assert_eq!(layout.turn_at(5_000.), 4, "under it");
         let long = Layout::of(400, 200, None, AREA, &m).unwrap();
@@ -1336,8 +1383,9 @@ mod tests {
         assert_eq!(caption_at(y, layout.ground, h, narrower, &m), None);
     }
 
-    /// A caption's head says a turn failed or waits on you, in the SDK's
-    /// words; a running turn's title says it, and a quiet turn says nothing.
+    /// A caption's footer says a turn failed or waits on you, in the SDK's
+    /// words; a running turn's title says it, and a quiet turn says nothing
+    /// there but its facts.
     #[test]
     fn a_caption_says_a_failed_or_waiting_turn() {
         assert_eq!(said_of(Standing::Failed), Some("failed"));
@@ -1347,6 +1395,53 @@ mod tests {
         let t = Tokens::dark();
         assert_eq!(ink(Standing::Failed, false, false).colour(&t), t.err);
         assert_eq!(ink(Standing::Waiting, false, false).colour(&t), t.warn);
+    }
+
+    /// The footer's facts are the title's after `Turn N`, whole; a title that
+    /// is only the number has none.
+    #[test]
+    fn the_facts_follow_the_turns_number() {
+        assert_eq!(
+            facts_of("Turn 3 · 1.2s · 19k → 140"),
+            Some("1.2s · 19k → 140")
+        );
+        assert_eq!(facts_of("Turn 5 · running"), Some("running"));
+        assert_eq!(facts_of("Turn 2"), None);
+        assert_eq!(facts_of("Turn 2 · "), None);
+    }
+
+    /// Only the greys give way to `text` under the pointer: a turn's own
+    /// colour (running, waiting, failed) stays.
+    #[test]
+    fn only_a_grey_dot_takes_text_under_the_pointer() {
+        for (standing, current, on_screen, grey) in [
+            (Standing::Quiet, true, true, true),
+            (Standing::Quiet, false, true, true),
+            (Standing::Quiet, false, false, true),
+            (Standing::Running, false, true, false),
+            (Standing::Waiting, true, true, false),
+            (Standing::Failed, false, false, false),
+        ] {
+            assert_eq!(ink(standing, current, on_screen).is_grey(), grey);
+        }
+    }
+
+    /// The caption is short: its message takes at most two lines over one
+    /// footer line, a turn with no message one line less; about 270 px wide
+    /// at the default size, and never wider than the room left of the rail.
+    #[test]
+    fn the_caption_is_short() {
+        let size = TextSize::DEFAULT;
+        let (long, none) = (caption_h(true, size), caption_h(false, size));
+        assert_eq!(
+            long - none,
+            Slot::Ui.line_at(size),
+            "a second line of the message"
+        );
+        assert!(long < 100., "two lines and a footer, in a card: {long} px");
+        assert!((260. ..=280.).contains(&m().caption_w));
+        let layout = Layout::of(5, 0, None, AREA, &m()).unwrap();
+        assert_eq!(caption_across(layout.ground, &m()), Some(m().caption_w));
     }
 
     /// A turn the rail went to is current while the view stays where it

@@ -183,14 +183,29 @@ pub(crate) fn span_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 }
 
-/// The rail under the pointer: its ground, every dot grown, and the
-/// caption of the failed turn beside its dot.
+/// The colour `colour` is, as the bytes a picture holds.
+fn rgb(colour: lulu_app::theme::Colour) -> [u8; 3] {
+    let c = colour.to_rgb();
+    [c.r, c.g, c.b].map(|channel| (channel * 255.).round() as u8)
+}
+
+/// A dot's colour is `want`, within what the anti-aliased circle's middle and
+/// the rounding move.
+fn assert_within(got: [u8; 3], want: [u8; 3], what: &str) {
+    let off = got.iter().zip(want).map(|(a, b)| a.abs_diff(b)).max();
+    assert!(off <= Some(3), "{what}: drawn {got:?}, want {want:?}");
+}
+
+/// The rail under the pointer: no ground behind the dots, no dot grown, the
+/// dot under it in `text`, and the caption of the failed turn beside it: its
+/// message over `3 of 5` and `failed`.
 pub(crate) fn caption_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     let (handle, ws) = session(&mut cx, 1440.);
     let before = bounds_of(&mut cx, handle, ("rail-tick", 0usize));
+    let at_rest = bounds_of(&mut cx, handle, "turn-rail");
     cx.update_window(handle.into(), |_, window, cx| {
         window.hover(("rail-tick", 2usize), cx);
     })
@@ -205,18 +220,62 @@ pub(crate) fn caption_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     );
     assert_eq!(value_of(&mut cx, handle, "rail-caption"), PROMPTS[2]);
     let after = bounds_of(&mut cx, handle, ("rail-tick", 0usize));
-    assert!(after.size.width > before.size.width, "every dot grows");
+    assert_eq!(after.size, before.size, "no dot grows");
+    assert_eq!(after.size.width, px(6.), "every dot is 6 px");
     assert_eq!(
         after.center(),
         before.center(),
         "and stays where it was, centred"
     );
-    capture(
-        &mut cx,
-        handle,
-        out,
-        &super::golden::named("app-rail-caption", dark),
+    let ground = bounds_of(&mut cx, handle, "turn-rail");
+    assert!(
+        ground.size.width > at_rest.size.width,
+        "the hit area is wider under the pointer: {ground:?} from {at_rest:?}"
     );
+    // The card is short: two lines of message and a footer, and as wide as
+    // a short card.
+    let card = bounds_of(&mut cx, handle, "rail-caption");
+    assert!(
+        card.size.width >= px(260.) && card.size.width <= px(280.),
+        "{card:?}"
+    );
+    assert!(card.size.height <= px(100.), "{card:?}");
+    let image = cx
+        .capture_screenshot(handle.into())
+        .expect("Metal rendering");
+    // The scale of the picture to the window, and the colour it holds at a
+    // point of the window.
+    let scale = image.width() as f32 / 1440.;
+    let colour = |x: f32, y: f32| *image.get_pixel((x * scale) as u32, (y * scale) as u32);
+    // Never a ground: between two dots and at the hit area's right edge (the
+    // caption's shadow reaches its left), the picture holds what it does just
+    // above the rail, over the same column of the list.
+    let between = bounds_of(&mut cx, handle, ("rail-tick", 2usize)).center();
+    for (x, y) in [
+        (between.x.as_f32(), between.y.as_f32() + 6.),
+        (ground.right().as_f32() - 5., between.y.as_f32()),
+    ] {
+        assert_eq!(
+            colour(x, y),
+            colour(x, ground.top().as_f32() - 12.),
+            "nothing behind the dots, hovered: at {x}, {y}"
+        );
+    }
+    // The dot under the pointer keeps the colour of its own: this turn
+    // failed, so `err`; the others stay as they were.
+    let tokens = cx.update(|cx| *lulu_app::theme::tokens(cx));
+    let dot = |turn: usize, cx: &mut HeadlessAppContext| {
+        let at = bounds_of(cx, handle, ("rail-tick", turn)).center();
+        let [r, g, b, _] = colour(at.x.as_f32(), at.y.as_f32()).0;
+        [r, g, b]
+    };
+    assert_within(
+        dot(2, &mut cx),
+        rgb(tokens.err),
+        "the failed dot under the pointer",
+    );
+    assert_within(dot(1, &mut cx), rgb(tokens.muted), "another on screen");
+    super::golden::record(&image, out, &super::golden::named("app-rail-caption", dark));
 }
 
 /// Chat: the same session on the conversation, the rail in the same place.
@@ -455,6 +514,28 @@ pub(crate) fn hover_shows_the_caption_and_leaving_hides_it(mut cx: HeadlessAppCo
     .unwrap();
     render(&mut cx, handle);
     assert!(has(&mut cx, handle, "rail-caption"));
+    // The dot under the pointer is `text`, the one beside it `muted`.
+    let tokens = cx.update(|cx| *lulu_app::theme::tokens(cx));
+    let image = cx
+        .capture_screenshot(handle.into())
+        .expect("Metal rendering");
+    let scale = image.width() as f32 / 1440.;
+    let dot = |cx: &mut HeadlessAppContext, turn: usize| {
+        let at = bounds_of(cx, handle, ("rail-tick", turn)).center();
+        let [r, g, b, _] = image
+            .get_pixel(
+                (at.x.as_f32() * scale) as u32,
+                (at.y.as_f32() * scale) as u32,
+            )
+            .0;
+        [r, g, b]
+    };
+    assert_within(
+        dot(&mut cx, 1),
+        rgb(tokens.text),
+        "the dot under the pointer",
+    );
+    assert_within(dot(&mut cx, 0), rgb(tokens.muted), "its neighbour");
     let title = cx.update(|cx| ws.read(cx).rail_state().summaries()[1].title.clone());
     assert_eq!(label_of(&mut cx, handle, "rail-caption"), title);
     assert_eq!(value_of(&mut cx, handle, "rail-caption"), PROMPTS[1]);
