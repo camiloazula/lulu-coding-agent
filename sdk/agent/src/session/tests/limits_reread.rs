@@ -5,7 +5,7 @@
 //! `reasoning_effort` of every chat request too (`rename_effort.rs` reuses it).
 
 use model::ProviderName;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde_json::json;
@@ -23,7 +23,8 @@ const LONG: Duration = Duration::from_secs(5);
 /// for one that ended.
 const QUIET: Duration = Duration::from_secs(2);
 
-/// A loopback Ollama: its model list, `/api/ps` (empty until a chat loaded
+/// A loopback Ollama (or, by [`FakeOllama::start_engine`], another engine's
+/// model list): its model list, `/api/ps` (empty until a chat loaded
 /// the model), and a streamed chat answer reporting `prompt_tokens`. While
 /// not `up` it closes every connection unanswered, as a server not started
 /// yet gives nothing to read.
@@ -40,6 +41,13 @@ pub(super) struct FakeOllama {
     /// The `reasoning_effort` of each `POST /v1/chat/completions` the server
     /// saw, in order (`None` when the request carried none).
     chats: Arc<Mutex<Vec<Option<String>>>>,
+    /// How long the model list takes to answer, in milliseconds.
+    pub(super) list_delay_ms: Arc<AtomicU64>,
+    /// The model list never answers (the connection stays open).
+    pub(super) list_hangs: Arc<AtomicBool>,
+    /// The whole body of each `POST /v1/chat/completions` and
+    /// `POST /v1/messages` the server saw, in order.
+    bodies: Arc<Mutex<Vec<serde_json::Value>>>,
 }
 
 impl FakeOllama {
@@ -47,7 +55,17 @@ impl FakeOllama {
         Self::start_up(true).await
     }
 
+    /// A server whose model list is the fixture `engine` holds under
+    /// `sdk/providers/tests/fixtures/engines/` (`vllm`, `splash`).
+    pub(super) async fn start_engine(engine: &'static str) -> Self {
+        Self::start_with(true, engine).await
+    }
+
     async fn start_up(up: bool) -> Self {
+        Self::start_with(up, "ollama").await
+    }
+
+    async fn start_with(up: bool, engine: &'static str) -> Self {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await
             .expect("bind the fake Ollama");
@@ -65,6 +83,10 @@ impl FakeOllama {
         let stays_empty = never_loads.clone();
         let chats = Arc::new(Mutex::new(Vec::new()));
         let record = chats.clone();
+        let list_delay_ms = Arc::new(AtomicU64::new(0));
+        let list_hangs = Arc::new(AtomicBool::new(false));
+        let bodies = Arc::new(Mutex::new(Vec::new()));
+        let (delay, hangs, whole) = (list_delay_ms.clone(), list_hangs.clone(), bodies.clone());
         tokio::spawn(async move {
             while let Ok((mut socket, _)) = listener.accept().await {
                 let (reads, tokens, loaded) = (reads.clone(), tokens.clone(), loaded.clone());
@@ -72,6 +94,7 @@ impl FakeOllama {
                 let fails = fails.clone();
                 let stays_empty = stays_empty.clone();
                 let record = record.clone();
+                let (delay, hangs, whole) = (delay.clone(), hangs.clone(), whole.clone());
                 tokio::spawn(async move {
                     let (head, body) = read_request(&mut socket).await;
                     let mut line = head.split_whitespace();
@@ -83,11 +106,20 @@ impl FakeOllama {
                         return;
                     }
                     let (status, kind, body) = match (method, path) {
-                        ("GET", "/v1/models") => (200, "application/json", fixture("models.json")),
+                        ("GET", "/v1/models") => {
+                            if hangs.load(Ordering::SeqCst) {
+                                return std::future::pending().await;
+                            }
+                            let wait = delay.load(Ordering::SeqCst);
+                            if wait > 0 {
+                                tokio::time::sleep(Duration::from_millis(wait)).await;
+                            }
+                            (200, "application/json", fixture(engine, "models.json"))
+                        }
                         ("GET", "/api/ps") => {
                             reads.fetch_add(1, Ordering::SeqCst);
                             let ps = if loaded.load(Ordering::SeqCst) {
-                                fixture("api-ps.json")
+                                fixture(engine, "api-ps.json")
                             } else {
                                 json!({"models": []}).to_string()
                             };
@@ -96,6 +128,10 @@ impl FakeOllama {
                         ("POST", "/v1/chat/completions") => {
                             let request: serde_json::Value =
                                 serde_json::from_str(&body).unwrap_or_default();
+                            whole
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .push(request.clone());
                             record
                                 .lock()
                                 .unwrap_or_else(PoisonError::into_inner)
@@ -123,6 +159,15 @@ impl FakeOllama {
                             );
                             (200, "text/event-stream", body)
                         }
+                        ("POST", "/v1/messages") => {
+                            let request: serde_json::Value =
+                                serde_json::from_str(&body).unwrap_or_default();
+                            whole
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .push(request);
+                            (200, "text/event-stream", MESSAGES_ANSWER.to_string())
+                        }
                         _ => (404, "application/json", String::new()),
                     };
                     answer(&mut socket, status, kind, &body).await;
@@ -138,7 +183,19 @@ impl FakeOllama {
             chat_fails,
             never_loads,
             chats,
+            list_delay_ms,
+            list_hangs,
+            bodies,
         }
+    }
+
+    /// The whole body of each chat request (either protocol) the server saw,
+    /// in order.
+    pub(super) fn bodies(&self) -> Vec<serde_json::Value> {
+        self.bodies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// The `reasoning_effort` of each chat request the server saw, in order.
@@ -222,10 +279,19 @@ async fn answer(socket: &mut tokio::net::TcpStream, status: u16, kind: &str, bod
     let _ = socket.write_all(response.as_bytes()).await;
 }
 
-fn fixture(name: &str) -> String {
+/// A streamed Messages answer: one word, then the end of the turn.
+const MESSAGES_ANSWER: &str = concat!(
+    "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}\n\n",
+    "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n",
+    "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n",
+    "data: {\"type\":\"message_stop\"}\n\n",
+);
+
+fn fixture(engine: &str, name: &str) -> String {
     std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../providers/tests/fixtures/engines/ollama")
+            .join("../providers/tests/fixtures/engines")
+            .join(engine)
             .join(name),
     )
     .unwrap_or_else(|error| panic!("{name}: {error}"))

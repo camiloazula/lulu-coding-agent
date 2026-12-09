@@ -157,6 +157,13 @@ pub struct Agent {
     /// normal op queue so only the live bundle may refresh context accounting.
     metadata_generation: u64,
     metadata_task: Option<tokio::task::JoinHandle<()>>,
+    /// A load's reading was scheduled and no turn has started since: the next
+    /// turn waits for it, a little (`await_first_reading`). Set only by
+    /// [`Agent::schedule_model_metadata_preload`], never by the re-read after
+    /// a turn.
+    first_reading_pending: bool,
+    /// How long that wait may last ([`FIRST_READING_WAIT`]; tests shorten it).
+    first_reading_wait: std::time::Duration,
     /// Re-reads in a row made only because the window is still unknown or
     /// a training maximum: after
     /// [`UNSETTLED_REREADS`] of them the window is left alone until the
@@ -202,6 +209,8 @@ impl Agent {
             deferred: VecDeque::new(),
             metadata_generation: 0,
             metadata_task: None,
+            first_reading_pending: false,
+            first_reading_wait: FIRST_READING_WAIT,
             unsettled_rereads: 0,
             internal_op_tx: None,
             pending_build: None,
@@ -213,6 +222,13 @@ impl Agent {
         }
     }
 
+    /// Shorten how long the first turn waits for the load's reading.
+    #[cfg(test)]
+    pub(crate) fn with_first_reading_wait(mut self, wait: std::time::Duration) -> Self {
+        self.first_reading_wait = wait;
+        self
+    }
+
     /// `session_id` is the conversation whose gauge a successful probe
     /// republishes.
     async fn schedule_model_metadata_preload(&mut self, session_id: &str) {
@@ -221,9 +237,11 @@ impl Agent {
             let _ = task.await;
         }
         self.metadata_generation = self.metadata_generation.wrapping_add(1).max(1);
+        self.first_reading_pending = false;
         let Some(reading) = self.limits_reading(session_id) else {
             return;
         };
+        self.first_reading_pending = true;
         self.metadata_task = Some(tokio::spawn(async move {
             if crate::preload_model_metadata(Some(&reading.model), &reading.cfg)
                 .await
@@ -929,6 +947,14 @@ async fn shutdown_requested(shutdown_rx: &mut watch::Receiver<bool>) {
 /// names the window by then, and one that never does would cost a request
 /// every turn.
 const UNSETTLED_REREADS: u32 = 3;
+
+/// How long the first turn after a load waits for the load's reading of the
+/// engine (what it is, its window, its effort levels) before it goes out as
+/// it is: the bound of one adapter request (`ADAPTER_TIMEOUT`). The reading is
+/// a few such requests in a row (the model list, detection's probes, the
+/// limits), so a server slow to answer may outlast it; one that does not
+/// answer costs a turn this much at most, once per load.
+const FIRST_READING_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// What a learned memory limit belongs to: the server and model a request
 /// goes to, and the settings it goes with.

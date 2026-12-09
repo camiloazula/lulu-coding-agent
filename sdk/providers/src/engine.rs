@@ -3,9 +3,11 @@
 //! Engine knowledge lives here and nowhere else: what each server answers,
 //! where it keeps its limits, how it words its errors. Each engine is detected
 //! from the server's own answers ([`detect`]), once per endpoint, in the
-//! background, and cached; a provider section that names an engine skips
-//! detection. Eleven engines have an adapter; any other server is
-//! [`Engine::Generic`] and is read by the generic adapter ([`generic`]).
+//! background, and cached (the agent's first turn after a load waits up to two
+//! seconds for that reading, unless the endpoint is an official cloud); a
+//! provider section that names an engine skips detection. Eleven engines have
+//! an adapter; any other server is [`Engine::Generic`] and is read by the
+//! generic adapter ([`generic`]).
 
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
@@ -297,7 +299,8 @@ pub(crate) fn settle_known_engine(
 /// official cloud's own ([`settle_known_engine`]), a cached detection, or a
 /// detection made now from the server's model list and, on a local endpoint,
 /// a few distinctive probes. Anything that fails leaves the engine `Generic`;
-/// nothing here blocks a turn (callers run it as background work).
+/// callers run it as background work, and the only wait on it is the agent's:
+/// the first turn after a load, for two seconds at most.
 pub async fn ensure_detected(
     provider: BackendProtocol,
     base_url: &str,

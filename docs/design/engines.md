@@ -232,8 +232,9 @@ As built (PR 7, `providers::engine::adapter`): an adapter is two functions per
 engine rather than a trait object, `limits` (the enforced window from the
 engine's own endpoint) and `count_path` (the endpoint that counts a whole
 request in a protocol). They run after detection, in the same background
-task, and what they read is remembered for the endpoint and model; the
-gauge refreshes when it names a window, or when the engine was detected here
+task (the one the first turn after a load waits for, see "Detection"), and
+what they read is remembered for the endpoint and model; the gauge
+refreshes when it names a window, or when the engine was detected here
 (a frontend offers settings by engine, #325). The session reads the limits again
 after a turn while the window is unknown or a training maximum, or when a
 response reported a prompt larger than it: Ollama and LM Studio name the
@@ -352,8 +353,18 @@ every engine in the table is recognised now (`providers::engine::detect`),
 though only PR 7 and PR 8 give them adapters; until then each is named and
 read by the generic adapter. Detection runs after the window preload, in the
 same tracked task, so a model switch cancels it and it never delays the
-window. Probes go to a loopback or private-network `base_url` (10/8,
-172.16/12, 192.168/16, `.local`). Rules the
+window. Nothing else waits for it, with one exception: the first turn after a
+load (the start, a model switch, a rebuild) waits up to 2 s (the adapters'
+own request timeout) for that whole reading, detection and the adapter's
+limits and effort levels, so its request already carries the engine's
+thinking fields, cap and off switch; a reading that takes longer goes on in
+the background and the turn goes out as it is. It waits for an endpoint left
+to detection and for one an engine is named for in config (the task still
+reads its window and levels), and never for an official cloud. Later turns
+never wait, and neither does the reading after a turn
+(`session::turn_flow::await_first_reading`, pinned by
+`sdk/agent/src/session/tests/first_reading.rs`). Probes go to a loopback or
+private-network `base_url` (10/8, 172.16/12, 192.168/16, `.local`). Rules the
 research forces:
 
 1. **Shape, never status.** LM Studio answers `200` to unknown paths;
@@ -566,8 +577,9 @@ guessed cut costs). The clean way to bound thinking there is the cap (a
 `reasoning_budget` of about 256 and up: a budget of 64 cost two of four models
 some answers), which the adapter now writes (`engines/omlx.md`, "Thinking cap
 on Chat Completions"). The cap is sent once the engine is known (named in
-config, or found by the background detection: the first request of a session
-can go out before detection and carry none), sized by the model's
+config, or found by the background detection, which the first turn after a
+load waits for, 2 s at most: a server too slow for that gets that request
+with none), sized by the model's
 `reasoning_budget` or else the default allowance (a quarter of the output cap:
 8,192 tokens on oMLX, 2,048 when the window is unknown). `reasoning_budget` is
 set in the home config or `/model` only; a project's config strips it.

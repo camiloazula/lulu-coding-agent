@@ -18,7 +18,8 @@ use serde_json::{json, Value};
 use super::{cloud, gateway, listed_thinking};
 
 /// How long one adapter or detection request may take: both run in the
-/// background and never hold up a turn.
+/// background, and the first turn after a load waits for them no longer than
+/// this (the agent's `FIRST_READING_WAIT` is the same two seconds).
 const ADAPTER_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The most pages of an Anthropic-shaped model list read to find one model.
