@@ -299,7 +299,10 @@ pub(crate) fn chat_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // problem block, in the app-rail-chat reference, sits at the middle of
     // the list's height, a little above the gap before the fourth turn's
     // message).
-    assert_eq!(seen.current, 2, "the failed turn holds the middle: {seen:?}");
+    assert_eq!(
+        seen.current, 2,
+        "the failed turn holds the middle: {seen:?}"
+    );
     assert!(seen.on_screen.contains(&seen.current), "{seen:?}");
     assert_eq!(value_of(&mut cx, handle, ("rail-tick", 2usize)), "failed");
     capture(
