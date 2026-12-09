@@ -351,9 +351,12 @@ impl TranscriptState {
         self.opened_mut().diffs.insert(CallRef::new(turn, call_id));
     }
 
-    /// Open the work of turn `at`, for a scripted window.
+    /// Open the work of turn `at`, for a scripted window: as a search hit
+    /// does ([`Self::reveal_turn`]), so the last turn, which is drawn open
+    /// anyway, is not remembered as opened and does not come back open once
+    /// another turn follows it.
     pub fn unfold_turn(&mut self, at: usize) {
-        self.opened_mut().turns.insert(at);
+        self.reveal_turn(at);
     }
 
     /// Every step of the conversation, oldest first, each with the key the
