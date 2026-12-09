@@ -180,18 +180,28 @@ impl App {
         self.conversation.transcript.mark_taken(block);
     }
 
+    /// Empty the reducer's conversation and what reads it: `/copy`, `/copy N`,
+    /// the detail view and the reflow's source of truth. A load of another
+    /// session does this alone: what it keeps (the screen's spacing, queued
+    /// messages, which go out under the session loaded) is not the old
+    /// conversation's.
+    pub(crate) fn forget_conversation(&mut self) {
+        self.conversation.transcript.clear();
+        self.conversation.render_cache = crate::turn::RenderCache::default();
+        self.turn.redo = None;
+        // The steps it showed are gone.
+        self.detail = None;
+    }
+
     /// Reset the TUI-side conversation source of truth for a new session.
     /// This mirrors the agent's `NewSession` history reset so terminal
     /// reflow cannot resurrect blocks that were visible before `/clear`.
     pub(crate) fn clear_conversation_view(&mut self) {
-        self.conversation.transcript.clear();
-        self.conversation.render_cache = crate::turn::RenderCache::default();
-        self.turn.redo = None;
+        self.forget_conversation();
         self.conversation.last_pushed_was_blank = true;
         self.conversation.last_pushed_kind = None;
-        // The steps it showed are gone, and so is the conversation an aside
-        // was about (§9.17); an answer still on its way is dropped by id.
-        self.detail = None;
+        // The conversation an aside was about is gone (§9.17); an answer
+        // still on its way is dropped by id.
         self.dismiss_aside();
         // `!cmd` runs asking or saved went with that conversation (§9.18).
         self.shell.clear();

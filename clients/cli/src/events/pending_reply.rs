@@ -354,6 +354,66 @@ mod tests {
         );
     }
 
+    /// A loaded session replaces the conversation the reducer held: `/copy`,
+    /// `/copy N` and the detail view read the session loaded, not the one
+    /// left. A load that fails leaves the conversation as it was.
+    #[tokio::test]
+    async fn a_loaded_session_leaves_none_of_the_one_left_in_the_reducer() {
+        let mut app = test_app();
+        app.conversation
+            .transcript
+            .replay_saved("first?".to_string(), "One.".to_string());
+        app.conversation
+            .transcript
+            .replay_saved("second?".to_string(), "Two.".to_string());
+        assert_eq!(app.conversation.transcript.answer_count(), 2);
+
+        let generation = app
+            .begin_agent_reply(PendingAgentReplyKind::SessionLoad)
+            .unwrap();
+        deliver_to(&mut app, generation, Err("gone".to_string())).await;
+        assert_eq!(
+            app.conversation.transcript.answer_count(),
+            2,
+            "a load that failed keeps the conversation"
+        );
+
+        let generation = app
+            .begin_agent_reply(PendingAgentReplyKind::SessionLoad)
+            .unwrap();
+        deliver_to(&mut app, generation, Ok(None)).await;
+        let transcript = &app.conversation.transcript;
+        assert_eq!(transcript.reply(), "");
+        assert_eq!(transcript.answer_count(), 0);
+        assert!(transcript.turns().is_empty());
+        assert!(matches!(
+            agent::commands::plan::copy("2", transcript),
+            agent::commands::plan::CopyAsk::Notice(_)
+        ));
+        assert!(matches!(
+            agent::commands::plan::copy("", transcript),
+            agent::commands::plan::CopyAsk::Notice(_)
+        ));
+    }
+
+    /// A message queued while a load was pending is not part of the
+    /// conversation the load replaces: it goes out under the session loaded.
+    #[tokio::test]
+    async fn a_loaded_session_keeps_the_messages_queued_for_it() {
+        let (op_tx, mut op_rx) = mpsc::channel(8);
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        let mut app = loading_from_a_bypass_session(&op_tx, &pending_tx).await;
+        let _load = op_rx.recv().await;
+        app.conversation
+            .transcript
+            .replay_saved("first?".to_string(), "One.".to_string());
+        submit_text(&mut app, "hello");
+
+        deliver_load(&mut app, Ok(None)).await;
+        assert_eq!(app.conversation.transcript.answer_count(), 0);
+        assert_eq!(app.turn.pending_user_msgs.len(), 1, "still queued");
+    }
+
     /// A setting changed while a `/resume` load is pending lands on the
     /// session being loaded: the op names it (no fresh id is reserved),
     /// what the agent confirms for it is kept, and the loaded session shows

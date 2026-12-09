@@ -184,6 +184,9 @@ async fn complete(
             handle_command_result(app, resolution, "Session load", result, |app, said| {
                 restored = said;
                 app.session_id = Some(session_id.clone());
+                // The loaded session is a new conversation to the reducer;
+                // the one left must not answer `/copy` or the detail view.
+                app.forget_conversation();
                 // A loaded session starts at the configured default, then
                 // takes what was changed for it while it loaded.
                 app.reset_session_settings();
