@@ -1444,7 +1444,10 @@ by default.
   when the first message is sent), centred in the column. In a column
   narrower than 760 px and its two margins nothing is capped: the composer's
   side margin (16 px, `COLUMN_MARGIN`) in from the column's left edge, as
-  before. The message's bubble, the work row, the answer, the steps, the
+  before. The same holds under the Trace view (§16): the plane takes the
+  whole column, but the composer under it is capped at 760 px and centred in
+  the column, as under the transcript, so the box does not change width when
+  the view is switched. The message's bubble, the work row, the answer, the steps, the
   live area and the composer's box start on the same line
   (`views::column_side`), at every window width. The live area and the
   composer's box end on the same line too; the transcript's rows end at the
@@ -3503,15 +3506,19 @@ How the transcript differs from the first design, and what it adds:
   footer), one for a work that is folded and one per step of an opened fold
   of reads, so a session of two thousand steps costs the rows in view.
   `plan.rs` says which rows exist and how much space sits above each (28 px
-  between turns, 12 px inside a turn, 6 px between steps, and between the
-  work row and the first row of the work); after an event only the rows that
+  between turns, 12 px inside a turn, 6 px between one step and the next,
+  and between the work row and the work's first row when that is a step; 12
+  px when the work opens on a thought or a line of narration, as anywhere
+  else in a turn); after an event only the rows that
   changed are measured again. The reducer's turns are read once per batch of
   events into a frame that shares every block the batch left alone
   (`frame.rs`), because `Transcript::turns` costs the whole conversation per
   call; a turn that is done is read again only if the reducer gave it another
   block (a command's output lands in the turn before it), and a new
   conversation resets the list. The frame also holds where each turn's work
-  ends in its blocks (`FrameTurn::work`, `agent::turn::work_end`).
+  ends in its blocks (`FrameTurn::work`, `agent::turn::work_end`), bounded by
+  where the turn itself ended (`TurnView::body`): a `!cmd` printed after the
+  turn, kept with it, is neither work nor one of the steps its work row counts.
 - **The turn rail.** A conversation of two turns or more has the turn rail
   (§7) at the list's right edge, left of its scrollbar: the turn whose rows
   hold the middle of the list's view is current, and a press on a dot
@@ -3836,7 +3843,8 @@ only places and draws them (`views/trace/`).
   session's (each session in the window has its own, and a new one starts on
   the chat), and a cleared conversation goes back to the chat. The live area
   stays under the plane exactly as under the transcript, the question card,
-  the live line and the queued messages, and the composer under it,
+  the live line and the queued messages, and the composer under it (capped at
+  760 px and centred in the column, whatever the plane's width, §7),
   so a turn is sent, watched and answered from the plane. An empty session
   shows its welcome on either view; where the pane takes the centre column's
   place (expanded) it does so on either view too.

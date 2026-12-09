@@ -18,7 +18,8 @@ a rule it wants changed is changed there (below).
   of itself (the answer's first sentence, or the problem's title when it ended
   in one; its steps, `+A −D` and time) and where its work ends and its answer
   begins (`TurnView::work`, `work_end`: the thoughts, steps and narration up
-  to its last step, then the answer). The TUI, ACP and one-shot read the flat
+  to its last step, then the answer; both stop where the turn ended, `body`,
+  so a `!cmd` printed after it is neither work nor one of its steps). The TUI, ACP and one-shot read the flat
   stream of blocks; the app reads the turns.
 - What the conversation is doing as a whole is `Transcript::activity`: idle,
   working, waiting on a question, or stopped (by you, or failed). A cancel is
