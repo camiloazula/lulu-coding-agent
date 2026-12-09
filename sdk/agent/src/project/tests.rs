@@ -20,6 +20,7 @@ fn entry(name: &str, folders: &[&Path]) -> ProjectConfig {
     ProjectConfig {
         name: name.to_string(),
         folders: folders.iter().map(|folder| folder.to_path_buf()).collect(),
+        guides: None,
     }
 }
 
@@ -43,6 +44,7 @@ fn a_primary_finds_its_project() {
             name: "app".to_string(),
             folders: vec![app.clone(), lib],
             defined: true,
+            guides: GuideScope::Primary,
         }
     );
     // Spelled as the file system names it (`/private/var/...` on macOS) or
@@ -93,6 +95,7 @@ fn another_projects_source_finds_nothing() {
             name: "lib".to_string(),
             folders: vec![lib],
             defined: false,
+            guides: GuideScope::Primary,
         }
     );
 }
@@ -107,6 +110,7 @@ fn a_folder_with_no_project_is_its_own_implicit_one() {
             name: "lulu-coding-agent".to_string(),
             folders: vec![PathBuf::from("/work/lulu-coding-agent")],
             defined: false,
+            guides: GuideScope::Primary,
         }
     );
     // A folder with no name of its own is named by its whole path.
@@ -424,4 +428,55 @@ fn set_drops_the_later_entries_with_the_same_primary() {
         [entry("app", &[&app, &lib]), entry("docs", &[&docs])]
     );
     assert!(unusable(&cfg).is_empty());
+}
+
+#[test]
+fn a_project_carries_its_guide_scope_and_an_implicit_one_has_the_primarys() {
+    let dirs = Folders::new();
+    let (app, lib) = (dirs.at("app"), dirs.at("lib"));
+    let mut wide = entry("app", &[&app, &lib]);
+    wide.guides = Some(GuideScope::All);
+    let cfg = config(vec![wide]);
+
+    assert_eq!(Project::find(&cfg, &app).guides, GuideScope::All);
+    // A worktree of the primary is the same project.
+    let tree = dirs.at("app/.lulu/worktrees/3fa2c1d0");
+    assert_eq!(Project::find(&cfg, &tree).guides, GuideScope::All);
+    assert_eq!(Project::find(&cfg, &lib).guides, GuideScope::Primary);
+    assert_eq!(
+        Project::find(&Config::default(), &app).guides,
+        GuideScope::Primary
+    );
+    // An entry that does not set it has the primary's.
+    let plain = config(vec![entry("app", &[&app])]);
+    assert_eq!(Project::find(&plain, &app).guides, GuideScope::Primary);
+}
+
+/// A save from the dialog or a command hands over a name and folders; the
+/// `guides:` the file has is not theirs to drop.
+#[test]
+fn set_keeps_the_guide_scope_the_entry_had_and_takes_one_it_is_given() {
+    let dirs = Folders::new();
+    let (app, lib) = (dirs.at("app"), dirs.at("lib"));
+    let mut wide = entry("app", &[&app]);
+    wide.guides = Some(GuideScope::All);
+    let mut cfg = config(vec![wide]);
+
+    set(&mut cfg, entry("renamed", &[&app, &lib])).unwrap();
+    assert_eq!(cfg.projects.len(), 1);
+    assert_eq!(cfg.projects[0].name, "renamed");
+    assert_eq!(cfg.projects[0].folders, [app.clone(), lib.clone()]);
+    assert_eq!(cfg.projects[0].guides, Some(GuideScope::All), "kept");
+
+    // One that is given its own: taken.
+    let mut narrow = entry("renamed", &[&app, &lib]);
+    narrow.guides = Some(GuideScope::Primary);
+    set(&mut cfg, narrow).unwrap();
+    assert_eq!(cfg.projects[0].guides, Some(GuideScope::Primary));
+
+    // A new entry has what it carries.
+    let mut fresh = entry("lib", &[&lib]);
+    fresh.guides = Some(GuideScope::All);
+    set(&mut cfg, fresh).unwrap();
+    assert_eq!(cfg.projects[1].guides, Some(GuideScope::All));
 }

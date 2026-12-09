@@ -224,6 +224,25 @@ pub fn is_error_result(result: &str) -> bool {
     code == Some("error") || value.get("error").is_some_and(|e| !e.is_null())
 }
 
+/// `result` with `note` added as a top-level `note`, the rest as it was: the
+/// code, the data and the error stay what the tool said. A note the result
+/// already has stays, and this one follows it after a `;`. A result that is
+/// not an envelope gets the note on a line after it.
+#[must_use]
+pub fn with_note(result: String, note: &str) -> String {
+    match serde_json::from_str::<serde_json::Value>(&result) {
+        Ok(serde_json::Value::Object(mut envelope)) => {
+            let note = match envelope.get("note").and_then(serde_json::Value::as_str) {
+                Some(said) => format!("{said}; {note}"),
+                None => note.to_string(),
+            };
+            envelope.insert("note".to_string(), note.into());
+            serde_json::Value::Object(envelope).to_string()
+        }
+        _ => format!("{result}\n({note})"),
+    }
+}
+
 /// A failed call's `result` cut to its `code` and `summary`: what failed and
 /// in one line why, without the detail (`error`, partial `data`) the model
 /// read once already. A refusal ([`error_envelope`]), which has no summary,

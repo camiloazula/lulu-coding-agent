@@ -16,7 +16,7 @@
 
 use std::path::{Path, PathBuf};
 
-use config::{Config, ProjectConfig};
+use config::{Config, GuideScope, ProjectConfig};
 
 use crate::present;
 use crate::worktree::{self, same_folder};
@@ -34,6 +34,9 @@ pub struct Project {
     /// Whether it is an entry of the user's config (`false`: the implicit
     /// project of a folder no entry names, of which nothing is written).
     pub defined: bool,
+    /// Whose guide files are named and required read (`guides:` of the entry;
+    /// an implicit project has the primary's alone).
+    pub guides: GuideScope,
 }
 
 impl Project {
@@ -60,6 +63,7 @@ impl Project {
                     name: entry.name.trim().to_string(),
                     folders: entry.folders.clone(),
                     defined: true,
+                    guides: entry.guide_scope(),
                 };
             }
         }
@@ -77,6 +81,7 @@ impl Project {
             name,
             folders: vec![folder.to_path_buf()],
             defined: false,
+            guides: GuideScope::default(),
         }
     }
 
@@ -270,10 +275,6 @@ pub fn set(config: &mut Config, project: ProjectConfig) -> Result<(), ProjectErr
     if let Some(folder) = project.folders.iter().find(|folder| !folder.is_dir()) {
         return Err(ProjectError::NotAFolder(folder.clone()));
     }
-    let project = ProjectConfig {
-        name: project.name.trim().to_string(),
-        folders: project.folders,
-    };
     let primary = project.folders[0].clone();
     let mut project = Some(project);
     config.projects = std::mem::take(&mut config.projects)
@@ -283,13 +284,33 @@ pub fn set(config: &mut Config, project: ProjectConfig) -> Result<(), ProjectErr
                 return Some(entry);
             }
             // The first entry with the primary takes the new one; the rest go.
-            project.take()
+            // The entry it replaces is cloned and changed, not rebuilt from
+            // a name and folders, so a setting the caller does not carry (a
+            // dialog's record has only those two) stays as the file has it.
+            let incoming = project.take()?;
+            Some(replacing(entry, incoming))
         })
         .collect();
     if let Some(project) = project {
-        config.projects.push(project);
+        config.projects.push(ProjectConfig {
+            name: project.name.trim().to_string(),
+            ..project
+        });
     }
     Ok(())
+}
+
+/// `existing` with the name and folders of `incoming` (the name trimmed). A
+/// setting `incoming` sets (`guides`) is taken; one it leaves unset stays as
+/// `existing` has it.
+fn replacing(existing: ProjectConfig, incoming: ProjectConfig) -> ProjectConfig {
+    let mut kept = existing;
+    kept.name = incoming.name.trim().to_string();
+    kept.folders = incoming.folders;
+    if incoming.guides.is_some() {
+        kept.guides = incoming.guides;
+    }
+    kept
 }
 
 /// Remove the project whose primary folder is `primary` (every entry with it:

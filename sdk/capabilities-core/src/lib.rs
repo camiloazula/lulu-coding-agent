@@ -74,7 +74,7 @@ pub use code_intelligence::{
 pub use context::{AsyncCleanupTracker, CapabilityContext};
 pub use defaults::materialize_defaults;
 pub use external_content::{mark_external_content, EXTERNAL_CONTENT_NOTICE};
-pub use held::Held;
+pub use held::{GuideFiles, Held};
 pub use history_maintenance::{
     CompactionEstimate, HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
     HistoryMaintenanceTrigger, SummaryCall,
@@ -129,8 +129,8 @@ pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
 pub use tool_progress::{ProgressChunk, ToolProgress};
 pub use tool_response::{
     error_envelope, error_essentials, is_error_result, is_unchanged_result, model_body,
-    result_summary_line, spill_body, unchanged_summary, ToolCode, ToolResponse, MAX_ERROR_BYTES,
-    MAX_NEXT_BYTES, MAX_SUMMARY_BYTES,
+    result_summary_line, spill_body, unchanged_summary, with_note, ToolCode, ToolResponse,
+    MAX_ERROR_BYTES, MAX_NEXT_BYTES, MAX_SUMMARY_BYTES,
 };
 pub use turn_frozen::TurnFrozen;
 pub use turn_markers::TURN_MARKER_TAGS;
