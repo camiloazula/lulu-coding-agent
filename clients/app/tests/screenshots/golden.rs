@@ -45,7 +45,7 @@ use image::RgbaImage;
 /// facts block in a 320 px pane at the largest text size, the first Prompt
 /// node's page, a later one's Diff and its Tools, the timeline (`app-trace-timeline`) and a span marked on it (`app-trace-span`), the turn rail's three (`app-rail-caption`, `-chat`,
 /// `-long`, §7): five turns on the plane, the same under the pointer with a
-/// caption, on the conversation, and a long session's window of ticks, and
+/// caption, on the conversation, and a long session's window of dots, and
 /// the running line's three
 /// (`app-line-running`, `-waiting`, `-failed`, §7): a turn running on a held
 /// clock, a question with the pane open beside, a failure under Trace, and

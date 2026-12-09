@@ -592,7 +592,7 @@ mod macos {
 
     /// The navigators' flows: where the rail and the timeline come, a press
     /// and a drag on each, what the rail keeps clear of, its caption and its
-    /// ticks' words.
+    /// dots' words.
     fn rail_flows() {
         rail::it_comes_with_a_second_turn_and_stays_put(context());
         rail::a_press_goes_to_its_turn_and_a_drag_scrubs(context());

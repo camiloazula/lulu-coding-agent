@@ -321,7 +321,7 @@ impl Tokens {
         at(paint, 0.55)
     }
 
-    /// A tick of the turn rail near an open end of its window, `step` ticks
+    /// A dot of the turn rail near an open end of its window, `step` dots
     /// from that end (0 the end itself): `paint` at 25 %, 50 % and 75 %, so
     /// the rail reads as going on past what it shows. Stepped, never drawn
     /// on a frame of its own.
