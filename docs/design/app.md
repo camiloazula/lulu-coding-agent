@@ -3570,8 +3570,9 @@ How the transcript differs from the first design, and what it adds:
 - **Folding.** What folds is a turn's work, never the turn. A done turn that
   is not the last splits at its last step (`agent::turn::TurnView::work`):
   your message first, then the thoughts, steps and narration up to that step,
-  then the answer, the problem if it ended in one, and the footer. When the
-  work is three rows or more (`plan::WORK_FOLDS_AT`; a fold of reads is one
+  then the answer, the problem if it ended in one, and the footer (a `!cmd`
+  printed into the turn after it ended stays after the footer: it is not
+  work). When the work is three rows or more (`plan::WORK_FOLDS_AT`; a fold of reads is one
   row, a thought one, a narration one) it is drawn as one row,
   `▸ 52 steps · +167 −5 · 5m 59s` (`turn::work_row`: the facts as
   `agent::present` says them, `+A` in `ok` and `−D` in `err`, the rest in

@@ -419,6 +419,48 @@ fn a_turn_with_no_step_has_no_work_and_a_problem_is_never_work() {
     assert_eq!(crate::turn::work_start(&[]), 0);
 }
 
+/// Your `!cmd` run between turns is printed into the turn before it, after
+/// its footer: it is kept with the turn but is not its work, so the answer
+/// and the footer stay out of the work.
+#[test]
+fn a_command_printed_after_a_turn_is_not_its_work() {
+    let mut turn = idle();
+    ask(&mut turn, "edit it");
+    for event in edit("src/a.rs", "a\n", "b\n") {
+        turn.apply(&event);
+    }
+    turn.apply(&text_delta("Done: a is b."));
+    end(&mut turn);
+    turn.push(Block::ToolCall {
+        call_id: "local-command-1".to_string(),
+        name: crate::turn::LOCAL_RUN.to_string(),
+        label: crate::shell::local_run_label("git status"),
+        args: serde_json::json!({ "value": "git status" }),
+        status: crate::turn::ToolStatus::Done,
+        result: Some(r#"{"code":"ok","summary":"clean"}"#.to_string()),
+        progress: crate::turn::Progress::default(),
+        elapsed_ms: Some(30),
+    });
+
+    let turns = turn.turns();
+    let view = &turns[0];
+    assert!(
+        matches!(view.work(), [Block::ToolCall { name, .. }] if name == "edit"),
+        "the edit alone: {:?}",
+        view.work()
+    );
+    assert!(
+        matches!(view.after_work().first(), Some(Block::Text { text }) if text == "Done: a is b."),
+        "the answer follows the work: {:?}",
+        view.after_work()
+    );
+    assert!(
+        matches!(view.after_work().last(), Some(Block::ToolCall { name, .. }) if name == crate::turn::LOCAL_RUN),
+        "and the run stays with the turn, after its footer"
+    );
+    assert_eq!(view.answer(), "Done: a is b.");
+}
+
 /// A turn replayed from a saved session holds your message and its answer and
 /// says it is only that: no steps, no lines, no time to count. It holds no
 /// notice of its own: what a session keeps is said once, by the frontend that

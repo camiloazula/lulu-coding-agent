@@ -182,15 +182,31 @@ pub fn work_start(blocks: &[&Block]) -> usize {
 }
 
 /// Where a turn's work ends in `blocks`, and its answer begins: just after
-/// the last step (a call, or a fold of reads), or at [`work_start`] when the
-/// turn ran none. Blocks past it are never work, so a frontend that folds the
-/// work leaves the answer, the problem and the footer in view.
+/// the last step (a call, or a fold of reads) the turn ran before it ended,
+/// or at [`work_start`] when it ran none. Blocks past it are never work, so a
+/// frontend that folds the work leaves the answer, the problem and the footer
+/// in view. A step kept with the turn after its end (your `!cmd`, printed
+/// once the turn is over) is not its work: it would take the answer and the
+/// footer into the work with it.
 #[must_use]
 pub fn work_end(blocks: &[&Block]) -> usize {
-    blocks
+    let ended = blocks
+        .iter()
+        .position(|block| {
+            matches!(
+                block,
+                Block::Stats { .. }
+                    | Block::Incomplete { .. }
+                    | Block::Failed { .. }
+                    | Block::Cancelled { .. }
+                    | Block::AgentGone
+            )
+        })
+        .unwrap_or(blocks.len());
+    blocks[..ended]
         .iter()
         .rposition(|block| matches!(block, Block::ToolCall { .. } | Block::Steps { .. }))
-        .map_or(0, |at| at + 1)
+        .map_or_else(|| work_start(blocks), |at| at + 1)
 }
 
 fn elapsed_ms(began: Instant, ended: Instant) -> u64 {
