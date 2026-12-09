@@ -773,7 +773,7 @@ fn the_last_turns_work_opens_and_shuts(
     click_on(cx, handle, ("work", work));
     assert_eq!(rows(cx), before, "a second click shuts them");
     let list = cx.update(|cx| ws.read(cx).transcript.list().clone());
-    cx.update(|cx| list.update(cx, |list, cx| list.scroll_to_end(cx)));
+    cx.update(|cx| list.update(cx, lulu_app::views::ScrollerState::scroll_to_end));
     render_twice(cx, handle);
 }
 
