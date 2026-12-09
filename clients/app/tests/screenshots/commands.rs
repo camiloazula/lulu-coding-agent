@@ -695,6 +695,21 @@ fn project(mut cx: HeadlessAppContext) {
         press(&mut cx, handle, "escape");
         assert!(!has(&mut cx, handle, "project-dialog"), "esc closes it");
     }
+    // Typed with words after it, the app does not do them: it says so, and
+    // opens the dialog that does.
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.set_composer_text("/project add /Users/you/guards", window, cx);
+        });
+    })
+    .unwrap();
+    press(&mut cx, handle, "enter");
+    assert!(has(&mut cx, handle, "project-dialog"));
+    assert_eq!(
+        saying(&mut cx, &ws).as_deref(),
+        Some("In the app, /project opens the project dialog; add and remove folders there.")
+    );
+    press(&mut cx, handle, "escape");
 }
 
 fn archive(mut cx: HeadlessAppContext) {

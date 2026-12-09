@@ -2099,6 +2099,11 @@ fn same_folders(saved: &[std::path::PathBuf], in_effect: &[std::path::PathBuf]) 
         })
 }
 
+/// `/project` typed in the app with words after it: the app has no `add` or
+/// `remove`, its dialog does them.
+pub const PROJECT_IN_APP: &str =
+    "In the app, /project opens the project dialog; add and remove folders there.";
+
 /// A skill or plugin command is named `project`, a name `/project` keeps for
 /// itself: the command is not offered.
 pub const PROJECT_COMMAND_HIDDEN: &str =

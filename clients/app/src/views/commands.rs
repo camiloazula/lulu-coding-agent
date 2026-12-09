@@ -307,6 +307,11 @@ impl Workspace {
             Builtin::Websearch if !arg.trim().is_empty() => self.websearch_command(arg, cx),
             Builtin::Title => self.title_command(arg, cx),
             Builtin::Copy => self.copy_command(arg, cx),
+            // The dialog does what the terminal's words do: say so, and open it.
+            Builtin::Project if !arg.trim().is_empty() => {
+                self.notice(agent::present::PROJECT_IN_APP.to_string(), cx);
+                self.run(Act::Command(builtin), window, cx);
+            }
             _ => self.run(Act::Command(builtin), window, cx),
         }
     }

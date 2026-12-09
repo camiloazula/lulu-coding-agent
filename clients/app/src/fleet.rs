@@ -92,6 +92,9 @@ pub struct Started {
     /// TUI's words: given with the folder's first agent only, so a second
     /// session does not repeat them.
     pub notices: Vec<String>,
+    /// The notice that a skill or plugin command named `project` is hidden
+    /// (`/project` is lulu's own), if one is: said once, with the app's start.
+    pub hidden_command: Option<String>,
 }
 
 impl std::fmt::Debug for Started {
@@ -347,6 +350,7 @@ impl Fleet {
         let folders = bundle.workspace_dirs().to_vec();
         let folder = folders.first().cloned().unwrap_or(workspace);
         let facts = Facts::new((*bundle.config).clone(), bundle.model.clone());
+        let hidden_command = agent::project::hidden_command_notice(&bundle.slash_commands(""));
         let catalog = Catalog::of(&bundle);
         let (op_tx, events, task) = Agent::new(bundle).start();
         self.saver.add_agent(op_tx.clone(), key.clone());
@@ -373,6 +377,7 @@ impl Fleet {
             facts,
             catalog,
             notices,
+            hidden_command,
         })
     }
 

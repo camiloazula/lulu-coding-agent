@@ -166,6 +166,7 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
         facts,
         catalog,
         notices: _,
+        hidden_command,
     } = fleet.start(workspace).await?;
     Ok(Booted {
         op_tx,
@@ -178,7 +179,11 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
         saver,
         integrations,
         catalog,
-        notices: notices.iter().map(|notice| shown(notice)).collect(),
+        notices: notices
+            .iter()
+            .map(|notice| shown(notice))
+            .chain(hidden_command)
+            .collect(),
         telemetry,
     })
 }
