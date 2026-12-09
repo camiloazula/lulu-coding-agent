@@ -318,8 +318,7 @@ fn render_stats_block(
     elapsed_ms: u64,
     work: agent::turn::Tally,
 ) -> Vec<Line<'static>> {
-    let footer =
-        agent::present::work_footer(work, elapsed_ms, u64::from(in_tok), u64::from(out_tok));
+    let footer = format::work_footer(work, elapsed_ms, u64::from(in_tok), u64::from(out_tok));
     // 2-space gutter so the footer aligns with the input text (column 2,
     // after the prompt glyph).
     vec![Line::from(Span::styled(
