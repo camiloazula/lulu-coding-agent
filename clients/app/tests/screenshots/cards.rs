@@ -1631,12 +1631,18 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         !has(&mut cx, handle, ("way", base + 3)),
         "three buttons for the memory problem"
     );
-    let all = (0..400_usize)
-        .filter(|ix| has(&mut cx, handle, ("way", ix * 8)))
-        .count();
+    // The earlier turns keep their message and answer, so the earlier
+    // stop's problem is above the window: look over the whole list.
+    let row_count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let with_buttons = super::boards::found_anywhere(&mut cx, handle, &ws, row_count, |cx| {
+        (0..row_count)
+            .filter(|ix| has(cx, handle, ("way", ix * 8)))
+            .collect()
+    });
     assert_eq!(
-        all, 1,
-        "the earlier stop was answered by what came after it"
+        with_buttons.len(),
+        1,
+        "the earlier stop was answered by what came after it: {with_buttons:?}"
     );
     // The shell card: the run's row, its tail, Save (primary) and Skip.
     assert_eq!(

@@ -431,7 +431,7 @@ pub(crate) fn rows_of(
 }
 
 /// Like [`rows_of`], but over the whole transcript, not only the rows in
-/// view: the list is scrolled to each row in turn and then back to its last.
+/// view: see [`found_anywhere`].
 /// Turns that keep their message and answer are tall, so an earlier turn's
 /// rows can sit above the window.
 pub(crate) fn rows_anywhere(
@@ -441,14 +441,41 @@ pub(crate) fn rows_anywhere(
     name: &'static str,
     count: usize,
 ) -> Vec<usize> {
+    found_anywhere(cx, handle, ws, count, |cx| rows_of(cx, handle, name, count))
+}
+
+/// What `find` finds in the window with the list scrolled to each of its
+/// `count` rows in turn: the union of those, in order. The list is put back
+/// afterwards, to follow its end if it did, else to the row it showed at its
+/// top.
+pub(crate) fn found_anywhere(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    ws: &Entity<Workspace>,
+    count: usize,
+    mut find: impl FnMut(&mut HeadlessAppContext) -> Vec<usize>,
+) -> Vec<usize> {
     let list = cx.update(|cx| ws.read(cx).transcript.list().clone());
+    let (following, (top, _)) = cx.update(|cx| {
+        let list = list.read(cx);
+        (list.is_following_tail(), list.spot())
+    });
     let mut found = std::collections::BTreeSet::new();
-    for at in (0..count).chain([count.saturating_sub(1)]) {
+    for at in 0..count {
         cx.update(|cx| list.update(cx, |list, cx| list.scroll_to_item(at, cx)));
         cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
             .unwrap();
-        found.extend(rows_of(cx, handle, name, count));
+        found.extend(find(cx));
     }
+    cx.update(|cx| {
+        list.update(cx, |list, cx| {
+            if following {
+                list.scroll_to_end(cx);
+            } else {
+                list.scroll_to_item(top, cx);
+            }
+        });
+    });
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();
     found.into_iter().collect()
