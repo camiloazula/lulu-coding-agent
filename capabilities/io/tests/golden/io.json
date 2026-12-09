@@ -500,7 +500,7 @@
           "type": "boolean"
         },
         "path": {
-          "description": "Directory or file to search, relative to the workspace root, or absolute for a project's other folders. Defaults to all the project's folders, the workspace root first.",
+          "description": "Directory or file to search, relative to the workspace root, or absolute for a project's other folder. Defaults to all folders.",
           "type": "string"
         },
         "pattern": {

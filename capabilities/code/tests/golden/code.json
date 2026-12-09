@@ -41,7 +41,7 @@
           "type": "integer"
         },
         "path": {
-          "description": "Directory to search, relative to the workspace root, or absolute for a project's other folders. Defaults to all the project's folders, the workspace root first.",
+          "description": "Directory to search, relative to the workspace root, or absolute for a project's other folder. Defaults to all folders.",
           "type": "string"
         },
         "pattern": {
@@ -338,7 +338,7 @@
           "type": "integer"
         },
         "path": {
-          "description": "Directory to scan, relative to the workspace root, or absolute for a project's other folders. Defaults to the workspace root.",
+          "description": "Directory to scan, relative to the workspace root, or absolute for a project's other folder. Defaults to the workspace root.",
           "type": "string"
         }
       },
