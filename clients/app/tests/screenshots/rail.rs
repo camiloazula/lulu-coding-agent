@@ -286,7 +286,15 @@ pub(crate) fn chat_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let (handle, ws) = session(&mut cx, 1440.);
     assert!(has(&mut cx, handle, "transcript"));
     assert!(has(&mut cx, handle, "turn-rail"));
-    assert_eq!(current(&mut cx, &ws), 4, "the list ends on the last turn");
+    // Earlier turns keep their answers now, so the five no longer fit in
+    // the view: the list ends on the last turn, and the current one is
+    // whichever holds the view's middle.
+    let seen = cx.update(|cx| ws.read(cx).rail_state().seen().expect("drawn"));
+    assert_eq!(
+        seen.on_screen.end, 5,
+        "the list ends on the last turn: {seen:?}"
+    );
+    assert!(seen.on_screen.contains(&seen.current), "{seen:?}");
     assert_eq!(value_of(&mut cx, handle, ("rail-tick", 2usize)), "failed");
     capture(
         &mut cx,
