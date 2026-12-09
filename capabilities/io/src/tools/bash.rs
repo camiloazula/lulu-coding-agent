@@ -238,7 +238,7 @@ pub(crate) fn add_notes(
     let data = response.data.as_mut()?;
     let mut failed_search = None;
     let searches = bash_notes::search_stages(command, output.pipe_status.len());
-    if let Some(failure) = bash_notes::pipe_failure(&output.pipe_status, &searches) {
+    if let Some(mut failure) = bash_notes::pipe_failure(&output.pipe_status, &searches) {
         data.pipe_status.clone_from(&failure.stages);
         // Only an exit of 0 hides it: a non-zero exit is already a failure.
         if output.exit_code == 0 {
@@ -259,6 +259,7 @@ pub(crate) fn add_notes(
             // matches before it failed showed them: a note says there may
             // be more.
             if let Some(&stage) = failure.failed_searches.first() {
+                failure.discarded = search_failure::stage_discards_stderr(command, stage);
                 let printed = bash_notes::search_printed(command, stage, &output.stdout);
                 // The call's stderr is one for every stage: its `grep:` line is
                 // this stage's only when no other search could have said it.
@@ -906,6 +907,54 @@ mod tests {
         let out = ran("grep -E 'eval(' /dev/null | grep -v target | head -3").await;
         let error = out.error.as_deref().unwrap_or_default();
         assert!(error.contains("it said `grep: "), "{error}");
+    }
+
+    /// An earlier search `&&` leads to the failing one exited 0 and wrote no
+    /// error: grep's own line in the result is the failing stage's, `cd`
+    /// before it or not (a line that moves the shell is not run again), and
+    /// nothing says the error output was discarded.
+    #[tokio::test]
+    async fn a_search_that_succeeded_before_the_failing_one_does_not_hide_its_error() {
+        let out = ran("mkdir -p src && printf 'TODO\\n' > src/a.rs && cd . \
+                       && grep -rln TODO src && grep -E 'eval(' -rn . | head")
+        .await;
+        // The first search's `-l` listing is on stdout, so this is the note of
+        // a search that printed before it failed, not the error.
+        let notes = out.data.expect("ran").notes.join("\n");
+        assert!(notes.contains("it said `grep: "), "{notes}");
+        assert!(notes.contains("write `eval\\(` or use `-F`"), "{notes}");
+        assert!(!notes.contains("discarded"), "{notes}");
+    }
+
+    /// A search behind a wrapper (`nice grep`) is still a search whose error
+    /// is in the same stderr: its line is not quoted for the failing stage,
+    /// which is run on its own.
+    #[tokio::test]
+    async fn a_wrapped_search_before_the_failing_one_is_not_quoted_for_it() {
+        let out = ran("nice grep -rn foo missing_dir_xyz; \
+                       grep -E 'eval(' -rn . 2>/dev/null | head")
+        .await;
+        assert_eq!(out.code, ToolCode::Error, "{out:?}");
+        let error = out.error.as_deref().unwrap_or_default();
+        assert!(!error.contains("missing_dir_xyz"), "{error}");
+        assert!(error.contains("that stage said `grep: "), "{error}");
+        assert!(error.contains("write `eval\\(` or use `-F`"), "{error}");
+    }
+
+    /// Only a stage that sends its stderr away "discarded" it: when the line
+    /// moves the shell, so the stage cannot be run again, and its stderr is
+    /// not sent away but other searches share it, the result says the lines
+    /// cannot be tied to the stage.
+    #[tokio::test]
+    async fn an_unexplained_failure_says_discarded_only_of_a_stage_that_discarded() {
+        let out = ran("cd . && grep a nothere_xyz; grep -E 'x(' -rn . | head").await;
+        let error = out.error.as_deref().unwrap_or_default();
+        assert!(!error.contains("discarded"), "{error}");
+        assert!(error.contains("cannot be tied to that stage"), "{error}");
+        assert!(!error.contains("stderr says"), "{error}");
+        let out = ran("cd . && grep a nothere_xyz; grep -E 'x(' -rn . 2>/dev/null | head").await;
+        let error = out.error.as_deref().unwrap_or_default();
+        assert!(error.contains("its error output was discarded"), "{error}");
     }
 
     /// A path the stage names that is not there is named from its words,

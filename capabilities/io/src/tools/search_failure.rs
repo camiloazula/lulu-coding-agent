@@ -543,34 +543,84 @@ fn fragment(fixed: &str, at: usize) -> String {
     )
 }
 
+/// Whether `words` name a search program anywhere: as the program, or behind
+/// a wrapper that runs it (`timeout 5 grep`, `xargs grep`, `find -exec grep`).
+fn mentions_search(words: &[String]) -> bool {
+    words
+        .iter()
+        .any(|word| is_search(word.rsplit('/').next().unwrap_or(word)))
+}
+
 /// Whether an error line of the call's output can be put to the failing
 /// search stage, the last pipeline's. The output of a call is one stderr (and
 /// one stdout) for every stage of the line, so a `grep: …` line is the failing
-/// stage's only when no other search could have said it: none runs in an
-/// earlier pipeline of the line (`grep a missing; grep -E 'eval(' …` has two
-/// errors in one stderr), and none of the others in the last pipeline failed
-/// itself (a search that exited 0 or 1 printed no error). A line whose
-/// pipelines are not known from its separators (a subshell, a group) is not
-/// attributed. When it is not, [`explain`] looks at the stage on its own.
+/// stage's only when no other search could have said it:
+///
+/// - the stage's own stderr reaches the output (no `2>/dev/null`);
+/// - no search runs in a pipeline that is not part of the `&&` chain that ends
+///   at the failing one. A search in that chain exited 0 (or the chain would
+///   not have gone on) and wrote no error, if its status is the search's: it
+///   is the last stage of its pipeline, and run by name, not behind a
+///   wrapper whose status is not its own;
+/// - none of the other stages of the last pipeline that name a search
+///   exited with a failure of its own.
+///
+/// A line whose pipelines are not known from its separators (a subshell, a
+/// group) is not attributed. When it is not, [`explain`] looks at the stage on
+/// its own.
 pub(crate) fn error_is_stage_s(command: &str, stage: usize, pipe_status: &[i32]) -> bool {
     let line = ShellLine::parse(command);
-    let Some(pipelines) = line.pipelines() else {
+    let (Some(pipelines), Some(ends), Some(aways)) = (
+        line.pipelines(),
+        line.pipeline_ends(),
+        line.pipeline_stderr_away(),
+    ) else {
         return false;
     };
     let Some((last, earlier)) = pipelines.split_last() else {
         return false;
     };
-    let searches = |words: &Vec<String>| program_of(words).is_some_and(|(name, _)| is_search(name));
-    if last.len() != pipe_status.len()
-        || stage == 0
-        || earlier.iter().any(|pipeline| pipeline.iter().any(searches))
+    let direct = |words: &Vec<String>| program_of(words).is_some_and(|(name, _)| is_search(name));
+    if stage == 0
+        || last.len() != pipe_status.len()
+        || stage > last.len()
+        || aways.last().is_some_and(|away| away[stage - 1])
     {
         return false;
     }
-    last.iter().enumerate().all(|(at, words)| {
-        // 141 is `SIGPIPE`: the stage was ended, it did not fail.
-        at + 1 == stage || !searches(words) || pipe_status[at] < 2 || pipe_status[at] == 141
-    })
+    // The pipelines `&&` joins, in an unbroken run, to the last one.
+    let mut chain = earlier.len();
+    while chain > 0 && ends[chain - 1] == "&&" {
+        chain -= 1;
+    }
+    let earlier_is_quiet = earlier.iter().enumerate().all(|(at, pipeline)| {
+        pipeline.iter().enumerate().all(|(index, words)| {
+            !mentions_search(words) || (at >= chain && index + 1 == pipeline.len() && direct(words))
+        })
+    });
+    earlier_is_quiet
+        && last.iter().enumerate().all(|(at, words)| {
+            // 141 is `SIGPIPE`: the stage was ended, it did not fail.
+            at + 1 == stage
+                || !mentions_search(words)
+                || pipe_status[at] < 2
+                || pipe_status[at] == 141
+        })
+}
+
+/// Whether the failing search stage `stage` of the last pipeline of `command`
+/// sends its own stderr away (`2>/dev/null`), so nothing of what it said is in
+/// the result.
+pub(crate) fn stage_discards_stderr(command: &str, stage: usize) -> bool {
+    ShellLine::parse(command)
+        .pipeline_stderr_away()
+        .and_then(|aways| {
+            aways
+                .last()
+                .and_then(|away| away.get(stage.checked_sub(1)?))
+                .copied()
+        })
+        .unwrap_or(false)
 }
 
 /// The explanation the result holds on its own: the search's error line, with
@@ -691,10 +741,63 @@ mod tests {
         // Another search failed in the same pipeline, or ran before it.
         assert!(!own("grep a . | grep -E 'b(' | head", 2, &[2, 2, 0]));
         assert!(!own("grep a missing; grep -E 'b(' . | head", 1, &[2, 0]));
-        assert!(!own("grep a . && grep -E 'b(' . | head", 1, &[2, 0]));
+        assert!(!own("grep a . || grep -E 'b(' . | head", 1, &[2, 0]));
+        assert!(!own(
+            "grep a . ; grep b . && grep -E 'b(' . | head",
+            1,
+            &[2, 0]
+        ));
+        // An earlier search `&&` leads to the failing one exited 0 and wrote
+        // nothing, behind a `cd` or not.
+        assert!(own("grep a . && grep -E 'b(' . | head", 1, &[2, 0]));
+        assert!(own(
+            "cd /r && grep -rln TODO src && grep -E 'b(' -rn . | head",
+            1,
+            &[2, 0]
+        ));
+        // Not when its status is not its own: it was not the last stage, or
+        // it ran behind a wrapper.
+        assert!(!own("grep a . | head && grep -E 'b(' . | head", 1, &[2, 0]));
+        assert!(!own(
+            "timeout 5 grep a . && grep -E 'b(' . | head",
+            1,
+            &[2, 0]
+        ));
+        assert!(!own(
+            "find . -exec grep a {} + && grep -E 'b(' . | head",
+            1,
+            &[2, 0]
+        ));
+        assert!(!own(
+            "timeout 5 grep -rn foo missing_dir; grep -E 'eval(' -rn . 2>/dev/null | head",
+            1,
+            &[2, 0]
+        ));
+        assert!(!own(
+            "timeout 5 grep a missing | grep -E 'b(' . | head",
+            2,
+            &[2, 2, 0]
+        ));
+        // The stage's own stderr does not reach the result.
+        assert!(!own("grep -E 'a(' . 2>/dev/null | head", 1, &[2, 0]));
+        assert!(own("grep -E 'a(' . 2>&1 | head", 1, &[2, 0]));
         // Not known which stage is which.
         assert!(!own("(grep -E 'b(' . | head)", 1, &[2, 0]));
         assert!(!own("grep -E 'b(' . | head", 1, &[2]));
+    }
+
+    #[test]
+    fn only_a_stage_that_sends_its_stderr_away_discards_it() {
+        assert!(stage_discards_stderr(
+            "grep -E 'a(' . 2>/dev/null | head",
+            1
+        ));
+        assert!(!stage_discards_stderr(
+            "grep -E 'a(' . | head 2>/dev/null",
+            1
+        ));
+        assert!(!stage_discards_stderr("cd r && grep -E 'a(' . | head", 1));
+        assert!(!stage_discards_stderr("(grep -E 'a(' . 2>/dev/null)", 1));
     }
 
     #[test]
