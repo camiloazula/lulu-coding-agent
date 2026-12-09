@@ -1448,6 +1448,35 @@ mod tests {
         assert!(next.contains("(3)") && next.contains("(2)"), "{next}");
     }
 
+    /// The `[test]` marker of a hit is judged by its own file, not by a file
+    /// of the same relative path in another folder of the project.
+    #[test]
+    fn a_source_files_test_marker_is_its_own_not_the_primarys() {
+        let (primary, source) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        for (root, text) in [
+            (&primary, "fn shared_name() {}\n"),
+            (
+                &source,
+                "fn first() {}\n#[cfg(test)]\nmod tests {\n    fn shared_name() {}\n}\n",
+            ),
+        ] {
+            std::fs::create_dir_all(root.path().join("src")).unwrap();
+            std::fs::write(root.path().join("src/lib.rs"), text).unwrap();
+        }
+        let roots = vec![primary.path().to_path_buf(), source.path().to_path_buf()];
+        let data = run_text_search_in(&roots, ts_args("shared_name", false, None))
+            .data
+            .expect("hits");
+        let lines: Vec<&str> = data.hits.lines().collect();
+        assert_eq!(lines.len(), 2, "{}", data.hits);
+        assert!(lines[0].starts_with("src/lib.rs:1: "), "{}", data.hits);
+        assert!(
+            lines[1].contains(":4 [test]: "),
+            "the source's own test module: {}",
+            data.hits
+        );
+    }
+
     /// A project of one folder reads as it always did: no totals by folder, no
     /// list of folders in a zero.
     #[test]

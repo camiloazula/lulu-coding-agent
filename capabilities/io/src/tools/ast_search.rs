@@ -151,7 +151,13 @@ pub fn run_ast_search(
             search(&query, root, &opts),
         ));
     }
-    let mut response = format_hits_folders(&searched, language_str, limit, roots.len());
+    // The folders the limit was spent before: they are said, not left out.
+    let unsearched: Vec<String> = roots[searched.len()..]
+        .iter()
+        .map(|root| root.to_string_lossy().into_owned())
+        .collect();
+    let mut response =
+        format_hits_folders(&searched, &unsearched, language_str, limit, roots.len());
     if let Some(data) = response.data.as_mut().filter(|data| data.count == 0) {
         let named: Vec<String> = roots
             .iter()
@@ -168,23 +174,25 @@ pub fn run_ast_search(
 /// folders the call meant to search; `searched` holds those it got to.
 fn format_hits_folders(
     searched: &[(ResultPaths, SearchOutcome)],
+    unsearched: &[String],
     language: &str,
     limit: usize,
     asked: usize,
 ) -> ToolResponse<AstSearchData> {
     let [(paths, outcome)] = searched else {
-        return format_hits_across(searched, language, limit);
+        return format_hits_across(searched, unsearched, language, limit);
     };
     if asked == 1 {
         return format_hits_json(outcome, paths, language, limit);
     }
     // A project of several folders whose first filled the limit: say so as
     // for several.
-    format_hits_across(searched, language, limit)
+    format_hits_across(searched, unsearched, language, limit)
 }
 
 fn format_hits_across(
     searched: &[(ResultPaths, SearchOutcome)],
+    unsearched: &[String],
     language: &str,
     limit: usize,
 ) -> ToolResponse<AstSearchData> {
@@ -200,6 +208,13 @@ fn format_hits_across(
         ));
         hits.extend(found);
     }
+    // A folder the limit was spent before is listed as such: a zero or a
+    // short count in it would otherwise read as a search that found nothing.
+    folders.extend(
+        unsearched
+            .iter()
+            .map(|folder| format!("{folder}: not searched")),
+    );
     let files_scanned: usize = searched
         .iter()
         .map(|(_, outcome)| outcome.files_scanned)
@@ -239,11 +254,21 @@ fn format_hits_across(
             .filter(|(_, outcome)| !outcome.hits.is_empty())
             .map(|(paths, _)| format!("`{}`", paths.root().to_string_lossy()))
             .collect();
-        let next = format!(
+        let mut next = format!(
             "{} The hits are in these folders, each a `path` to search by itself: {}.",
             capped_next(limit),
             places.join(", ")
         );
+        if !unsearched.is_empty() {
+            let skipped: Vec<String> = unsearched
+                .iter()
+                .map(|folder| format!("`{folder}`"))
+                .collect();
+            next.push_str(&format!(
+                " Not searched at all, the limit was spent before them: {}.",
+                skipped.join(", ")
+            ));
+        }
         ToolResponse::truncated(summary, data, next)
     } else {
         ToolResponse::ok(summary, data)
@@ -688,6 +713,59 @@ fn exercise(value: Option<u8>, ptr: *const u8) {
         assert!(
             next.contains(&format!("`{}`", primary.path().display())),
             "{next}"
+        );
+        // The folder the limit was spent before is said, not left out.
+        let skipped = source.path().display().to_string();
+        assert_eq!(
+            data.folders,
+            [
+                format!("{}: 3", primary.path().display()),
+                format!("{skipped}: not searched"),
+            ]
+        );
+        assert!(
+            next.contains(&format!(
+                "Not searched at all, the limit was spent before them: `{skipped}`"
+            )),
+            "{next}"
+        );
+        // A search that reaches the source lists it with its count and
+        // says nothing of folders not searched.
+        let roomy = run_ast_search(&roots, "fn $NAME() {}", "rust", None, Some(10))
+            .data
+            .expect("data");
+        assert!(roomy
+            .folders
+            .iter()
+            .all(|row| !row.contains("not searched")));
+    }
+
+    /// The `[test]` marker of a hit is judged by its own file, not by a file
+    /// of the same relative path in another folder of the project.
+    #[test]
+    fn a_source_files_test_marker_is_its_own_not_the_primarys() {
+        let (primary, source) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        for (root, text) in [
+            (&primary, "fn shared_name() {}\n"),
+            (
+                &source,
+                "fn first() {}\n#[cfg(test)]\nmod tests {\n    fn shared_name() {}\n}\n",
+            ),
+        ] {
+            std::fs::create_dir_all(root.path().join("src")).unwrap();
+            std::fs::write(root.path().join("src/lib.rs"), text).unwrap();
+        }
+        let roots = vec![primary.path().to_path_buf(), source.path().to_path_buf()];
+        let data = run_ast_search(&roots, "fn shared_name() {}", "rust", None, None)
+            .data
+            .expect("data");
+        let lines: Vec<&str> = data.hits.lines().collect();
+        assert_eq!(lines.len(), 2, "{}", data.hits);
+        assert!(lines[0].starts_with("src/lib.rs:1: "), "{}", data.hits);
+        assert!(
+            lines[1].contains(":4 [test]: "),
+            "the source's own test module: {}",
+            data.hits
         );
     }
 
