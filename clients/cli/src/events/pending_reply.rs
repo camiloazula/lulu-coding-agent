@@ -175,7 +175,7 @@ mod tests {
     use super::*;
     use crate::app::App;
     use crate::events::key_action::{submit_route, SubmitRoute};
-    use agent::AgentOp;
+    use agent::{AgentEvent, AgentOp};
     use std::sync::Arc;
 
     fn test_app() -> App {
@@ -368,10 +368,33 @@ mod tests {
         app.conversation
             .transcript
             .replay_saved("first?".to_string(), "One.".to_string());
-        app.conversation
-            .transcript
-            .replay_saved("second?".to_string(), "Two.".to_string());
+        let transcript = &mut app.conversation.transcript;
+        transcript.begin(Some(agent::turn::UserMessage {
+            text: "second?".to_string(),
+            verb_len: None,
+        }));
+        let args = serde_json::json!({ "command": "ls" });
+        for event in [
+            AgentEvent::ToolStart {
+                name: "bash".to_string(),
+                label: agent::capabilities_core::tool_label("bash", &args),
+                args: args.clone(),
+                call_id: "b1".to_string(),
+            },
+            AgentEvent::ToolEnd {
+                call_id: "b1".to_string(),
+                result: r#"{"code":"ok","data":{"stdout":"a.rs"}}"#.to_string(),
+                held: None,
+            },
+            AgentEvent::TextDelta {
+                data: "Two.".to_string(),
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            transcript.apply(&event);
+        }
         assert_eq!(app.conversation.transcript.answer_count(), 2);
+        assert!(app.open_detail(), "the step the conversation left ran");
 
         let generation = app
             .begin_agent_reply(PendingAgentReplyKind::SessionLoad)
@@ -386,7 +409,10 @@ mod tests {
         let generation = app
             .begin_agent_reply(PendingAgentReplyKind::SessionLoad)
             .unwrap();
+        assert!(app.detail.is_some(), "a load that failed keeps the view");
         deliver_to(&mut app, generation, Ok(None)).await;
+        assert!(app.detail.is_none(), "its steps are gone");
+        assert!(!app.open_detail(), "and none is left to open");
         let transcript = &app.conversation.transcript;
         assert_eq!(transcript.reply(), "");
         assert_eq!(transcript.answer_count(), 0);

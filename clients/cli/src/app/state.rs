@@ -180,11 +180,14 @@ impl App {
         self.conversation.transcript.mark_taken(block);
     }
 
-    /// Empty the reducer's conversation and what reads it: `/copy`, `/copy N`,
-    /// the detail view and the reflow's source of truth. A load of another
-    /// session does this alone: what it keeps (the screen's spacing, queued
-    /// messages, which go out under the session loaded) is not the old
-    /// conversation's.
+    /// Leave the conversation: empty the reducer and everything that reads
+    /// it or was about it. `/copy`, `/copy N`, the detail view and the
+    /// reflow's source of truth read the reducer; an aside (§9.17) and the
+    /// `!cmd` runs asking or saved (§9.18) were about the conversation. Both
+    /// ways out of one, `/clear` and a load of another session, do this; a
+    /// load does it alone, as what it keeps (the screen's spacing, the
+    /// messages queued for it, which go out under the session loaded) is
+    /// not the old conversation's.
     pub(crate) fn forget_conversation(&mut self) {
         self.conversation.transcript.clear();
         self.conversation.render_cache = crate::turn::RenderCache::default();
@@ -192,6 +195,9 @@ impl App {
         self.turn.redo = None;
         // The steps it showed are gone.
         self.detail = None;
+        // An aside's answer still on its way is dropped by id.
+        self.dismiss_aside();
+        self.shell.clear();
     }
 
     /// Reset the TUI-side conversation source of truth for a new session.
@@ -201,11 +207,6 @@ impl App {
         self.forget_conversation();
         self.conversation.last_pushed_was_blank = true;
         self.conversation.last_pushed_kind = None;
-        // The conversation an aside was about is gone (§9.17); an answer
-        // still on its way is dropped by id.
-        self.dismiss_aside();
-        // `!cmd` runs asking or saved went with that conversation (§9.18).
-        self.shell.clear();
         self.turn.pending_user_msgs.clear();
     }
 

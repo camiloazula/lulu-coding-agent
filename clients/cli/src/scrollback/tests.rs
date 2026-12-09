@@ -258,3 +258,45 @@ fn reflow_prints_a_loaded_session_as_it_was_first_printed() {
         "nothing is left to print after a reflow"
     );
 }
+
+/// A reflow after a load prints the session loaded and none of the
+/// conversation left: its blocks went with the reducer, so a resize cannot
+/// bring them back above the loaded turns.
+#[test]
+fn reflow_after_a_load_prints_none_of_the_conversation_left() {
+    let mut terminal = test_terminal();
+    let mut app = test_app();
+    let left = resume::Saved {
+        messages: vec![
+            agent::model::Message::user("left behind?"),
+            agent::model::Message::assistant_text("Gone."),
+        ],
+        recorded: agent::turn::trace::Recorded::default(),
+    };
+    resume::print_saved(&mut app, &left);
+    let printed: Vec<String> = pending_lines(&mut app, 80).iter().map(line_text).collect();
+    assert!(printed.iter().any(|row| row.contains("left behind?")));
+
+    app.forget_conversation();
+    let loaded = resume::Saved {
+        messages: vec![
+            agent::model::Message::user("loaded?"),
+            agent::model::Message::assistant_text("Here."),
+        ],
+        recorded: agent::turn::trace::Recorded::default(),
+    };
+    resume::print_saved(&mut app, &loaded);
+    let _ = pending_lines(&mut app, 80);
+
+    reflow_now(&mut terminal, &mut app).unwrap();
+    terminal.send().unwrap();
+    let written = String::from_utf8_lossy(&terminal.backend().output);
+    assert!(
+        written.contains("loaded?") && written.contains("Here."),
+        "{written}"
+    );
+    assert!(
+        !written.contains("left behind") && !written.contains("Gone."),
+        "{written}"
+    );
+}

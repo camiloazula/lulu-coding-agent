@@ -185,8 +185,9 @@ async fn complete(
             handle_command_result(app, resolution, "Session load", result, |app, said| {
                 restored = said;
                 app.session_id = Some(session_id.clone());
-                // The loaded session is a new conversation to the reducer;
-                // the one left must not answer `/copy` or the detail view.
+                // The loaded session is a new conversation: the one left
+                // answers neither `/copy` nor the detail view, and its aside
+                // and `!cmd` runs go with it.
                 app.forget_conversation();
                 // A loaded session starts at the configured default, then
                 // takes what was changed for it while it loaded.
@@ -195,10 +196,6 @@ async fn complete(
                     app.session_setting_changed(&session_id, name, value);
                 }
                 app.seed_input_history(prompts);
-                // An aside was about the conversation being left (§9.17).
-                app.dismiss_aside();
-                // So were the `!cmd` runs asking or saved for it (§9.18).
-                app.shell.clear();
                 agent::present::session_loaded(&session_id)
             });
             // Opening an archived session took it out of the archive (the
