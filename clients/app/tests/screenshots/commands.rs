@@ -228,7 +228,7 @@ fn status(mut cx: HeadlessAppContext) {
             );
         });
         assert!(
-            has(&mut cx, handle, "popover-row-Workspace/cwd"),
+            has(&mut cx, handle, "popover-row-Project/cwd"),
             "{route:?}"
         );
         // Read only: `enter` on a fact does nothing, `esc` closes.
@@ -242,7 +242,7 @@ fn status(mut cx: HeadlessAppContext) {
     // report is handed in.
     ask(&mut cx, handle, &ws, Builtin::Status, Route::Menu);
     assert!(has(&mut cx, handle, "popover"));
-    assert!(!has(&mut cx, handle, "popover-row-Workspace/cwd"));
+    assert!(!has(&mut cx, handle, "popover-row-Project/cwd"));
 }
 
 /// `/copy` puts the reducer's last answer on the clipboard, scrubbed of what
@@ -838,7 +838,7 @@ pub(crate) fn then_run_them_live(
     typed(cx, "/status");
     wait(cx, "the report", &|cx| {
         cx.update_window(handle, |_, window, _| {
-            window.try_find("popover-row-Workspace/cwd").is_some()
+            window.try_find("popover-row-Project/cwd").is_some()
         })
         .unwrap()
     });
