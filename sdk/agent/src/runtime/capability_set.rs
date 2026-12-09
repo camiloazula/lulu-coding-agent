@@ -337,6 +337,14 @@ impl CapabilitySet {
     /// One walk of every capability's pure [`Capability::before_tool`], in
     /// registration order. `Some` is the verdict that ends the call; `None`
     /// means every gate abstained or allowed.
+    ///
+    /// Two holds that each ask the model to read something first (the guide
+    /// guard's and grounding's read-before-edit, [`crate::Held::asks_for_a_read`])
+    /// are one refusal: the walk goes on past the first, and a later one of
+    /// the other kind is added to it, so the model reads every read it owes
+    /// at once and does not learn of the second after doing the first. A later
+    /// refusal no read can lift (a permission rule, a protected path) wins
+    /// over the wait; nothing else a later gate says changes it.
     async fn before_tool_phase(
         &self,
         ctx: &CapabilityContext,
@@ -345,6 +353,7 @@ impl CapabilitySet {
         args: &mut serde_json::Value,
         authorized: &mut bool,
     ) -> Option<GateOutcome> {
+        let mut owed: Option<(String, Vec<model::RiskFinding>, crate::Held)> = None;
         for cap in self.caps.iter() {
             let gate = catch_hook(
                 cap.before_tool(ctx, name, read_only, args),
@@ -353,11 +362,43 @@ impl CapabilitySet {
             )
             .await
             .unwrap_or_else(|| gate_failed(cap.name(), "before_tool"));
-            if let Some(stop) = apply_verdict(gate, authorized) {
-                return Some(stop);
+            if let Some((reason, risks, held)) = owed.as_mut() {
+                match gate {
+                    ToolGate::Deny {
+                        reason: more,
+                        risks: more_risks,
+                        held: Some(more_held),
+                    } if more_held.asks_for_a_read() && !held.same_kind(more_held) => {
+                        merge_reads(reason, held, more, more_held);
+                        risks.extend(more_risks);
+                    }
+                    // Another wait of the kind already owed adds nothing.
+                    ToolGate::Deny {
+                        held: Some(more_held),
+                        ..
+                    } if more_held.asks_for_a_read() => {}
+                    // A refusal that no read can lift (a permission rule, a
+                    // protected path) wins over the wait for a read: reading
+                    // would only lead the model to the same refusal.
+                    deny @ ToolGate::Deny { .. } => return apply_verdict(deny, &mut false),
+                    _ => {}
+                }
+                continue;
+            }
+            match gate {
+                ToolGate::Deny {
+                    reason,
+                    risks,
+                    held: Some(held),
+                } if held.asks_for_a_read() => owed = Some((reason, risks, held)),
+                gate => {
+                    if let Some(stop) = apply_verdict(gate, authorized) {
+                        return Some(stop);
+                    }
+                }
             }
         }
-        None
+        owed.map(|(reason, risks, held)| GateOutcome::Denied(reason, risks, Some(held)))
     }
 
     /// [`Capability::after_tool`] in registration order; each capability sees
@@ -796,6 +837,19 @@ fn gate_failed(cap_name: &str, hook: &str) -> ToolGate {
         "the {cap_name} gate failed ({hook} panicked) and did not clear this call, \
          so it was not run"
     ))
+}
+
+/// Add the refusal `more` (of kind `more_held`) to the one the walk holds
+/// (`reason`, `held`): one text, the guide's first, and the kind of the guide
+/// hold when there is one, since its notice names what was not read.
+fn merge_reads(reason: &mut String, held: &mut crate::Held, more: String, more_held: crate::Held) {
+    if matches!(more_held, crate::Held::GuideFirst(_)) {
+        *reason = format!("{more} Also, {reason}");
+        *held = more_held;
+    } else {
+        reason.push_str(" Also, ");
+        reason.push_str(&more);
+    }
 }
 
 /// Fold one gate verdict into the walk. `Deny` and `Defer` end it (the

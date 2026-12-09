@@ -5,8 +5,11 @@ use std::path::{Path, PathBuf};
 use capabilities_core::budget::WindowPlan;
 
 use crate::context::{discover_project_context, parse_head, render_context, truncate_guide};
+use crate::guides::Rules;
 use crate::state::ProjectContext;
 use crate::WorkspaceContextCapability;
+
+mod nested_guides;
 
 const TEST_GUIDE_FILE: &str = "AGENTS.md";
 
@@ -23,7 +26,15 @@ const TRUNCATED: &str = "… (truncated)";
 /// Render the block `configure` would produce for `root` under `profile`.
 async fn rendered_block(root: &Path, profile: config::Profile, window: usize) -> String {
     let dirs = [root.to_path_buf()];
-    let project = discover_project_context(&dirs, profile, None);
+    let project = discover_project_context(
+        &dirs,
+        config::GuideScope::Primary,
+        Rules {
+            profile,
+            fallback: false,
+        },
+        None,
+    );
     render_context(
         &dirs,
         &project,
@@ -128,7 +139,10 @@ async fn configure_refreshes_project_guide_for_new_workspace() {
 
 /// The block `before_request` adds to the system prompt for a session whose
 /// context is `ctx`.
-async fn injected_block(cap: &WorkspaceContextCapability, ctx: &CapabilityContext) -> String {
+pub(super) async fn injected_block(
+    cap: &WorkspaceContextCapability,
+    ctx: &CapabilityContext,
+) -> String {
     let mut messages = Vec::new();
     let mut suffix = String::new();
     let mut tool_defs = Vec::new();
@@ -222,25 +236,43 @@ fn truncate_guide_caps_on_line_boundary() {
 
 #[test]
 fn a_missing_guide_candidate_does_not_hide_the_next_one() {
-    use crate::context::read_first_guide;
+    use crate::guides::find_in;
 
     let ws = tempfile::TempDir::new().unwrap();
-    std::fs::write(ws.path().join("AGENTS.md"), "guide body").unwrap();
-    let dirs = [ws.path().to_path_buf()];
+    let rules = Rules {
+        profile: config::Profile::Claude,
+        fallback: true,
+    };
 
-    // The first name does not exist: it must be skipped, not abort the search.
-    let guide = read_first_guide(&dirs, &["MISSING.md", "AGENTS.md"]).unwrap();
-    assert_eq!(guide.file, "AGENTS.md");
-    assert_eq!(guide.body, "guide body");
+    // The profile's own file does not exist: skipped, not an abort of the
+    // search, and the other convention's is what the folder has.
+    std::fs::write(ws.path().join("AGENTS.md"), "guide body").unwrap();
+    let found = find_in(ws.path(), rules).unwrap();
+    assert_eq!(found.name, "AGENTS.md");
+    assert!(found.fallback);
 
     // An empty candidate is skipped the same way.
-    std::fs::write(ws.path().join("EMPTY.md"), "  \n").unwrap();
-    let guide = read_first_guide(&dirs, &["EMPTY.md", "AGENTS.md"]).unwrap();
-    assert_eq!(guide.file, "AGENTS.md");
+    std::fs::write(ws.path().join("CLAUDE.md"), "").unwrap();
+    assert_eq!(find_in(ws.path(), rules).unwrap().name, "AGENTS.md");
 
-    // Nothing resolves: no guide, no panic.
-    assert!(read_first_guide(&dirs, &["MISSING.md"]).is_none());
-    assert!(read_first_guide(&[], &["AGENTS.md"]).is_none());
+    // With text in it, the profile's own file comes first.
+    std::fs::write(ws.path().join("CLAUDE.md"), "claude body").unwrap();
+    let found = find_in(ws.path(), rules).unwrap();
+    assert_eq!(found.name, "CLAUDE.md");
+    assert!(!found.fallback);
+
+    // Nothing resolves: no guide, no panic; the off profile names none.
+    let empty = tempfile::TempDir::new().unwrap();
+    assert!(find_in(empty.path(), rules).is_none());
+    assert!(find_in(&empty.path().join("gone"), rules).is_none());
+    assert!(find_in(
+        ws.path(),
+        Rules {
+            profile: config::Profile::Off,
+            fallback: true
+        }
+    )
+    .is_none());
 }
 
 #[tokio::test]
@@ -319,7 +351,7 @@ async fn a_missing_or_empty_guide_adds_no_line() {
     let ws = tempfile::TempDir::new().unwrap();
     let block = rendered_block(ws.path(), config::Profile::Agents, 0).await;
     assert!(!block.contains("Project guide"), "{block}");
-    std::fs::write(ws.path().join("AGENTS.md"), "  \n").unwrap();
+    std::fs::write(ws.path().join("AGENTS.md"), "").unwrap();
     let block = rendered_block(ws.path(), config::Profile::Agents, 0).await;
     assert!(!block.contains("Project guide"), "{block}");
 }
@@ -423,14 +455,19 @@ async fn this_repository_names_its_guide_and_injects_none_of_it() {
 fn guide_files_name_the_profiles_guide() {
     let ws = tempfile::tempdir().unwrap();
     let dirs = [ws.path().to_path_buf()];
-    assert!(crate::guide_files(&dirs, config::Profile::Claude).is_empty());
+    let names = |profile, fallback| {
+        crate::guide_files(&dirs, profile, config::GuideScope::Primary, fallback)
+    };
+    assert!(names(config::Profile::Claude, true).is_empty());
     std::fs::write(ws.path().join("CLAUDE.md"), "Read `GUIDELINES.md` first.").unwrap();
     assert_eq!(
-        crate::guide_files(&dirs, config::Profile::Claude),
+        names(config::Profile::Claude, false),
         ["CLAUDE.md"],
         "the file it names is not followed"
     );
-    assert!(crate::guide_files(&dirs, config::Profile::Agents).is_empty());
+    assert!(names(config::Profile::Agents, false).is_empty());
+    // With the fallback, the other convention's file stands in.
+    assert_eq!(names(config::Profile::Agents, true), ["CLAUDE.md"]);
 }
 
 /// The guide rides in the system prompt, so its framing says it is untrusted
@@ -1285,7 +1322,10 @@ mod guide_guard {
                 panic!("{tool} must be refused before the guide is read");
             };
             // lulu's own refusal, not the user's: shown as held.
-            assert_eq!(held, Some(capabilities_core::Held::GuideFirst));
+            assert!(
+                matches!(held, Some(capabilities_core::Held::GuideFirst(_))),
+                "{held:?}"
+            );
             assert!(reason.contains(TEST_GUIDE_FILE), "names the file: {reason}");
             assert!(
                 !reason.contains(GUIDE_BODY),
@@ -1493,7 +1533,7 @@ mod off_profile {
     async fn off_names_no_guide_and_holds_no_write() {
         let (_dir, cap, ctx) = with_profile(config::Profile::Off, None);
         let block = cap.state.project_for(&ctx);
-        assert!(block.guide.is_none(), "no guide is discovered under off");
+        assert!(block.guides.is_empty(), "no guide is discovered under off");
         let gate = cap
             .before_tool(&ctx, "write", false, &mut json!({ "path": "x.txt" }))
             .await;
@@ -1503,7 +1543,7 @@ mod off_profile {
     #[tokio::test]
     async fn a_session_that_chooses_off_drops_the_guide_of_the_default() {
         let (_dir, cap, ctx) = with_profile(config::Profile::Agents, Some("off"));
-        assert!(cap.state.project_for(&ctx).guide.is_none());
+        assert!(cap.state.project_for(&ctx).guides.is_empty());
         let gate = cap
             .before_tool(&ctx, "edit", false, &mut json!({ "path": "x.txt" }))
             .await;

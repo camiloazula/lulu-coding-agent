@@ -231,8 +231,9 @@ pub(crate) struct Welcome {
     pub(crate) branch: Option<String>,
     /// The workspace's languages, most files first.
     pub(crate) languages: Vec<String>,
-    /// The profile's guide file, named in the prompt and shown here
-    /// (`CLAUDE.md`). Empty when the workspace has none.
+    /// The root guides the prompt names, shown here: the primary's file
+    /// (`CLAUDE.md`), and with `guides: all` each source folder's by its path.
+    /// Empty when the workspace has none.
     pub(crate) guide: Vec<String>,
     /// Whether the terminal is macOS Terminal.app, which gets its own neuron.
     pub(crate) terminal_app: bool,
@@ -245,8 +246,19 @@ impl Welcome {
     pub(crate) fn gather(app: &App, languages: Vec<String>) -> Self {
         let workspace = app.settings.workspace_dirs.first().cloned();
         let home = std::env::home_dir();
-        let guide =
-            capability_workspace_context::guide_files(&app.settings.workspace_dirs, app.profile());
+        // Whose guides count is the project's setting; the fallback to the
+        // other convention's file is the config's (the merged one: a project
+        // file may turn it off).
+        let scope = workspace
+            .as_deref()
+            .map(|dir| agent::project::Project::find(&app.settings.global_config, dir).guides)
+            .unwrap_or_default();
+        let guide = capability_workspace_context::guide_files(
+            &app.settings.workspace_dirs,
+            app.profile(),
+            scope,
+            capability_workspace_context::guide_fallback(&app.settings.config),
+        );
         // The name is from the user's config file: cleaned like any text
         // printed into scrollback.
         let project = workspace
@@ -381,6 +393,20 @@ impl Welcome {
             .collect()
     }
 
+    /// The root guides as the facts row says them: the file's name when the
+    /// primary has the only one, else how many there are (`2 guides`, the
+    /// source folders' counted).
+    fn guide_words(&self) -> String {
+        match self.guide.as_slice() {
+            [one] if std::path::Path::new(one).components().count() == 1 => one.clone(),
+            [one] => {
+                let _ = one;
+                "1 guide".to_string()
+            }
+            many => format!("{} guides", many.len()),
+        }
+    }
+
     /// The branch (`text`), the languages and the guide file or files (`hint`),
     /// joined by `  ·  `; a part there is none of is left out with its
     /// separator, and with none the row is empty.
@@ -390,7 +416,7 @@ impl Welcome {
         let parts = [
             self.branch.clone().map(|branch| (branch, text)),
             (!self.languages.is_empty()).then(|| (self.languages.join(", "), hint)),
-            (!self.guide.is_empty()).then(|| (self.guide.join(" → "), hint)),
+            (!self.guide.is_empty()).then(|| (self.guide_words(), hint)),
         ];
         let mut spans = Vec::new();
         for (part, style) in parts.into_iter().flatten() {

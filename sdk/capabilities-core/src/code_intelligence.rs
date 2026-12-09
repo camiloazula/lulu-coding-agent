@@ -118,6 +118,7 @@ pub struct CapabilityResources {
     plugin_skill_roots: Option<Arc<dyn PluginSkillRoots>>,
     plugin_mcp_servers: Option<Arc<dyn PluginMcpServers>>,
     credentials: Option<Arc<dyn config::credentials::CredentialStore>>,
+    guide_scope: config::GuideScope,
 }
 
 impl CapabilityResources {
@@ -131,6 +132,7 @@ impl CapabilityResources {
             plugin_skill_roots: None,
             plugin_mcp_servers: None,
             credentials: None,
+            guide_scope: config::GuideScope::Primary,
         }
     }
 
@@ -138,6 +140,21 @@ impl CapabilityResources {
     pub fn with_workspace_dirs(mut self, workspace_dirs: Vec<PathBuf>) -> Self {
         self.workspace_dirs = Arc::from(workspace_dirs);
         self
+    }
+
+    /// Whose guide files the session names and requires read: the project's
+    /// `guides:` setting (`docs/design/projects.md`), which only the agent
+    /// knows how to find. The primary's alone unless said.
+    #[must_use]
+    pub fn with_guide_scope(mut self, guide_scope: config::GuideScope) -> Self {
+        self.guide_scope = guide_scope;
+        self
+    }
+
+    /// The scope of the guide files (see [`Self::with_guide_scope`]).
+    #[must_use]
+    pub fn guide_scope(&self) -> config::GuideScope {
+        self.guide_scope
     }
 
     #[must_use]

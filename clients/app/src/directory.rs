@@ -1626,6 +1626,7 @@ mod tests {
             projects: vec![agent::config::ProjectConfig {
                 name: "lulu".to_string(),
                 folders: vec![folder.clone(), here.path().to_path_buf()],
+                guides: None,
             }],
             ..agent::Config::default()
         };

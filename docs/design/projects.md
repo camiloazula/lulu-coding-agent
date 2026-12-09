@@ -22,6 +22,10 @@ projects:
 - `name` is what the sidebar's header and the status sheet call it. `folders`
   are absolute paths; the first is the primary. A project with one folder is
   just a name for it.
+- `guides` (optional) says whose guide files count: `primary` (the default) or
+  `all` ([Guide files](#guide-files)). It is the user's, set here and nowhere
+  else: the project merge drops the whole `projects:` key, so a repository's
+  `.lulu/config.yaml` cannot set it. An unknown value reads as `primary`.
 - The record is the user's alone (`config::Config::projects`,
   `config::ProjectConfig`). A repository's `.lulu/config.yaml` may not set it:
   the folders are what the agent may write, which is a permission, and a cloned
@@ -39,7 +43,10 @@ projects:
   `project::set`, which adds an entry or replaces the first with the same
   primary (dropping any later one, which was skipped), and `project::remove`;
   `set` refuses, in the same words, an entry with no name, no folders, a
-  relative folder, or a folder that is not a folder on this machine.
+  relative folder, or a folder that is not a folder on this machine. A
+  replaced entry keeps what the dialog does not edit (`guides`): `set` clones
+  the entry it replaces and sets the name and the folders, so saving from the
+  dialog never turns `guides: all` back to the default.
 
 ## A folder finds its project
 
@@ -80,9 +87,11 @@ shell start from; a project is what fills it with more than one.
   (branch <name>)`), so the model knows they exist and reaches them by
   absolute path. It names no project: a capability reads the folders, never
   `agent` ([system prompt](system-prompt.md)).
-- **The guide file** (`AGENTS.md`, `CLAUDE.md`) and the **project config**
-  (`.lulu/config.yaml`) are the primary's only: one project, one voice, and a
-  second repository's instructions would be a second untrusted author.
+- **The guide files** (`AGENTS.md`, `CLAUDE.md`) are the primary's by default,
+  and each source's with `guides: all` ([Guide files](#guide-files)). The
+  **project config** (`.lulu/config.yaml`) is the primary's only: one project,
+  one voice, and a second repository's instructions would be a second
+  untrusted author.
 - **The shell** starts in the first source; relative paths resolve there
   (`io`'s rule). `@` (the file picker) scans the first source
   ([backlog](../backlog.md)).
@@ -91,7 +100,78 @@ shell start from; a project is what fills it with more than one.
   folder groups them by primary, and a worktree's under its primary, as it
   did.
 - **`/status`** (every frontend, through `agent::status_report`) has a
-  `project` row and a `sources` row when the project is defined.
+  `project` row and a `sources` row when the project is defined, and the
+  workspace-context capability adds a `guide` row naming the root guides the
+  prompt names (`none` without one; `AGENTS.md (sources' guides off)` when the
+  project has sources whose guides are not read).
+
+## Guide files
+
+A guide is a file named for the session's profile: `AGENTS.md` under the
+`agents` profile, `CLAUDE.md` under `claude` (the `off` profile has none). The
+prompt names guides and never inlines them; the model `read`s them, and the
+write guard makes sure it did ([weak-model guards](weak-model-guards.md#the-project-guide)).
+What counts is a rule of the project, not of the file system:
+
+- **Root guides, named at start.** The root of each folder whose guides count
+  is looked at once, when the capability is configured: the primary's, and with
+  `guides: all` each source's. The prompt has one line per root guide that
+  exists (`- Project guide: ...` for the primary, `- Guide of the source folder
+  <dir>: ...` for a source) and one fixed line, the same for every workspace of
+  a profile: `Subfolders may have their own <name>; lulu asks you to read it
+  before you change files there`. Nothing walks a tree, so the block is the same
+  bytes whatever a root holds below it, and a guide added or removed in a
+  subfolder never changes a request's start (the cache-stable part of the
+  prompt, [system prompt](system-prompt.md)).
+- **Nested guides, found when a file is changed.** On a `write` or `edit` of a
+  file, the folders from the file up to its folder's root are looked at for a
+  guide: that is a handful of `stat`s each time, not a scan, and there is no
+  cap to hit. A change waits for two reads: the **root guide** of the file's
+  folder, and the **nearest guide** above the file (the deepest one, which
+  builds on the root's; the root's own is never the nearest). A file with no
+  guide above it but the root's needs only the root's.
+- **Primary or all.** With `guides: primary` (the default) only the primary's
+  guides count: a file in a source folder waits for nothing, and a source's
+  `AGENTS.md` is not in the prompt. With `all`, each source folder is a folder
+  like the primary: its root guide is named by its path and its files wait for
+  it and for the nearest nested one. The folder that covers a file is the
+  deepest one of the project that holds it, so a source listed inside the
+  primary (`folders: [/p, /p/lib]`) is source-level too. A guide is known by its
+  real path, never by its name: reading a source's `AGENTS.md` unlocks nothing
+  in the primary. A repository nested in a folder (a `.git` below its root, a
+  submodule) is another author's, as a source is, and acts as one: with `all`
+  it is a root of its own, so its files wait for its root guide and the nearest
+  one and not the outer folder's; with `primary` its files wait for nothing.
+  With `all`, a read of a guide that is not the primary's carries a `note`
+  saying which folder it is for, so the model does not carry one folder's
+  conventions to another.
+- **The other convention's file.** A folder with no file of the profile's
+  convention but one of the other's (a `CLAUDE.md` under `agents`) uses that
+  one, and the prompt says which it is. It is on by default and the capability
+  setting `guide_fallback` turns it off (`capabilities.workspace-context.
+  configurations.guide_fallback: false`, also `0`, `no`, `off`). A project file
+  may turn it off but never back on over the user's off (`NARROW_ONLY`: the
+  project merge keeps only an off value of it). Whether a guide is a fallback is
+  decided by the name that matched, not by the file it leads to. A guide that
+  is a symlink to a file in the same folder is that file (the `read` tool
+  refuses a link as the last component, so the guide is named by the real
+  file); a link to anywhere else is no guide, and an empty file is skipped. A
+  guide is only `stat`ed on a change, never read, so a file with nothing but
+  blanks counts. A `read` is recorded as a guide read when it is the file
+  `find_in` gives for its folder, so `agents.md` on a case-folding disk and the
+  file a link `AGENTS.md` leads to count, by name or not.
+- **One refusal.** A change that waits for the root guide, the nearest one, or
+  a file the read-before-edit gate wants is refused once, naming everything it
+  waits for (`Held::GuideFirst` carries the guide files, `ReadFirst` is merged
+  into the same refusal). The refusal names the files and never carries their
+  text.
+- **The record survives.** The guides read are kept by their real paths in the
+  session's state, so a compaction does not lose them, and a resume rebuilds
+  them from the session's journal the first time a turn runs in the process
+  (as grounding rebuilds what it showed); a journal that lost its oldest lines
+  to its bound asks again, which is safe.
+- **Frontends.** The terminal's welcome row names the root guide, by name when
+  the primary has the only one and as a count (`2 guides`) otherwise.
 
 ## What each frontend does
 

@@ -231,7 +231,11 @@ where
         let (end, result, freshness_basis, found, held) = match gate {
             GateOutcome::Deferred(risks) => return Dispatch::Deferred(risks),
             GateOutcome::Denied(reason, risks, held) => (
-                CallEnd::Denied,
+                if matches!(held, Some(crate::Held::GuideFirst(_))) {
+                    CallEnd::GuideHeld
+                } else {
+                    CallEnd::Denied
+                },
                 error_result(format!("denied: {reason}")),
                 capabilities_core::spill::FreshnessBasis::Historical,
                 risks,
@@ -378,6 +382,12 @@ pub(super) enum CallEnd {
     /// A gate refused the call, so the tool did not run. A call another call
     /// can follow and forgive: what the gate wanted may have happened since.
     Denied,
+    /// The guide guard held the call until the model reads the guide files
+    /// that cover it ([`crate::Held::GuideFirst`]). A denial that waits for the
+    /// model to read, like any other, but one the retry guard does not take for
+    /// a failed edit and the repeat guard does not count: the model was told
+    /// what to read first, not that its call was wrong.
+    GuideHeld,
     /// The call's arguments do not decode into the tool's argument type, so
     /// it could not run, and no gate refused it. It is neither a call that
     /// ran (it forgives no denial and is no result to guard) nor a denial (it

@@ -143,7 +143,10 @@ fn the_trace_says_held_and_why() {
             .map(|fact| fact.value.clone())
     };
     assert_eq!(fact("Status").as_deref(), Some("Held by lulu"));
-    assert_eq!(fact("Why").as_deref(), Some(Held::NoProgress.notice()));
+    assert_eq!(
+        fact("Why").as_deref(),
+        Some(Held::NoProgress.notice().as_ref())
+    );
 
     // Its bar is the held tone, not the failure's.
     let lanes = turn.lanes();

@@ -232,10 +232,12 @@ mod tests {
                 agent::config::ProjectConfig {
                     name: "lulu".to_string(),
                     folders: vec![PathBuf::from("/work/lulu")],
+                    guides: None,
                 },
                 agent::config::ProjectConfig {
                     name: String::new(),
                     folders: vec![PathBuf::from("/work/guards")],
+                    guides: None,
                 },
             ],
             ..Config::default()

@@ -1,18 +1,22 @@
 use std::path::{Path, PathBuf};
 
+use config::GuideScope;
+
+use crate::guides::{root_guides, RootGuide, Rules};
 use crate::state::{ProjectContext, ProjectGuide};
 
 /// How the project config file's `instructions` are named in their frame.
 pub(crate) const PROJECT_CONFIG_FILE: &str = ".lulu/config.yaml";
 
-/// `profile`'s project context: the guides `profile` names, and the `instructions` a
-/// project config adds (`config::Config::project_instructions`).
+/// `rules.profile`'s project context: the root guide of each folder whose
+/// guides count under `scope` (`docs/design/projects.md`), and the
+/// `instructions` a project config adds (`config::Config::project_instructions`).
 pub(crate) fn discover_project_context(
     workspace_dirs: &[PathBuf],
-    profile: config::Profile,
+    scope: GuideScope,
+    rules: Rules,
     project_instructions: Option<&str>,
 ) -> ProjectContext {
-    let guide = read_first_guide(workspace_dirs, profile.instruction_files());
     let instructions = project_instructions
         .map(str::trim)
         .filter(|text| !text.is_empty())
@@ -21,43 +25,10 @@ pub(crate) fn discover_project_context(
             body: text.to_string(),
         });
     ProjectContext {
-        guide,
+        guides: root_guides(workspace_dirs, scope, rules),
+        subfolder_name: rules.subfolder_name(),
         instructions,
     }
-}
-
-/// The first of `files` that resolves inside the workspace and reads as
-/// non-empty text. A candidate that is missing, a symlink, or unreadable is
-/// skipped, not fatal: the next name in the list still gets its turn. The
-/// body is kept whole; [`render_context`] caps it for the model's window.
-pub(crate) fn read_first_guide<S: AsRef<str>>(
-    workspace_dirs: &[PathBuf],
-    files: &[S],
-) -> Option<ProjectGuide> {
-    workspace_dirs.first()?;
-    for file in files {
-        let file = file.as_ref();
-        let Ok(resolved) = capabilities_core::workspace_fs::resolve_existing(
-            workspace_dirs,
-            Some(Path::new(file)),
-        ) else {
-            continue;
-        };
-        let Ok(raw) = capabilities_core::workspace_fs::read_to_string_nofollow(
-            &resolved.path,
-            "project guide",
-        ) else {
-            continue;
-        };
-        let trimmed = raw.trim();
-        if !trimmed.is_empty() {
-            return Some(ProjectGuide {
-                file: file.to_string(),
-                body: trimmed.to_string(),
-            });
-        }
-    }
-    None
 }
 
 /// Characters a reader does not see and a spelling can hide behind: the Unicode
@@ -279,10 +250,48 @@ pub(crate) fn truncate_guide(s: &str, max_bytes: usize) -> String {
 
 /// How the model is told where the project's conventions are: the file, never
 /// its text. The model `read`s it when it needs it, so the guide costs nothing
-/// per request.
-pub(crate) fn guide_line(file: &str) -> String {
+/// per request. `file` is the real file's name; when the profile's own file
+/// (`wanted`) is not in the folder and `file` is another convention's, the line
+/// says so.
+fn guide_line(file: &str, wanted: Option<&str>) -> String {
+    let file = one_line(file);
+    match wanted {
+        Some(wanted) => format!(
+            "- Project guide: `{file}` (this folder's guide is {file}, not {wanted}; read for \
+             architecture and conventions, before your first change)"
+        ),
+        None => format!(
+            "- Project guide: `{file}` (read for architecture and conventions, before your first change)"
+        ),
+    }
+}
+
+/// How the model is told of the root guide of a source folder: by its path,
+/// since it reaches the folder by absolute path, and for what it covers.
+fn source_guide_line(guide: &RootGuide, wanted: Option<&str>) -> String {
+    let (dir, path) = (
+        one_line(&guide.folder.dir.display().to_string()),
+        one_line(&guide.found.path.display().to_string()),
+    );
+    let note = match wanted {
+        Some(wanted) if guide.found.fallback => format!(
+            "this folder has no {wanted}, its guide is {}; ",
+            one_line(&guide.found.name)
+        ),
+        _ => String::new(),
+    };
     format!(
-        "- Project guide: `{file}` (read for architecture and conventions, before your first change)"
+        "- Guide of the source folder {dir}: `{path}` ({note}read before your first change there)"
+    )
+}
+
+/// The one line about guides below a root, the same for every workspace of a
+/// profile: what is below a root is looked for when a file is changed, and
+/// never when the block is made, so the block does not change with the tree.
+fn subfolder_line(name: &str) -> String {
+    format!(
+        "- Subfolders may have their own `{name}`; lulu asks you to read it before you change \
+         files there"
     )
 }
 
@@ -421,8 +430,17 @@ pub(crate) async fn render_context(
     for (dir, branch) in workspace_dirs.iter().skip(1).zip(branches) {
         lines.push(source_line(dir, branch.await.ok().flatten().as_deref()));
     }
-    if let Some(guide) = &project.guide {
-        lines.push(guide_line(&guide.file));
+    // The profile's own file is what a fallback names as missing.
+    let wanted = project.subfolder_name;
+    for guide in &project.guides {
+        lines.push(if guide.folder.primary {
+            guide_line(&guide.found.name, wanted.filter(|_| guide.found.fallback))
+        } else {
+            source_guide_line(guide, wanted)
+        });
+    }
+    if let Some(name) = project.subfolder_name {
+        lines.push(subfolder_line(name));
     }
     let mut block = lines.join("\n");
     if let Some(instructions) = &project.instructions {

@@ -136,8 +136,10 @@ async fn a_workspace_with_no_guide_writes_at_once() {
     assert!(dir.path().join("out.txt").exists());
 }
 
+/// A guide hold still counts as a call: the same write sent again with
+/// nothing between is stopped as a repeat, as any refused call is.
 #[tokio::test]
-async fn a_refused_write_sent_again_with_nothing_between_is_still_a_repeat() {
+async fn a_write_held_for_the_guide_and_resent_unchanged_is_still_a_repeat() {
     let (dir, ctx, cap) = workspace_with_a_guide();
     set_session_mode(&ctx, Mode::Bypass);
     let model = ScriptedModel::new(vec![
@@ -158,6 +160,104 @@ async fn a_refused_write_sent_again_with_nothing_between_is_still_a_repeat() {
     );
     assert!(repeated(&results[1]), "{results:?}");
     assert!(!dir.path().join("out.txt").exists());
+}
+
+/// Held edits do not build the streak that asks for a read of the file: after
+/// the guide is read the edit runs.
+#[tokio::test]
+async fn edits_held_for_the_guide_do_not_make_an_edit_retry() {
+    let (dir, ctx) = workspace(&[
+        ("CLAUDE.md", "Guide-marker: be careful.\n"),
+        ("notes.md", "alpha-marker\n"),
+    ]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let cap = capability_workspace_context::register();
+    cap.bind_resources(
+        &capabilities_core::CapabilityResources::new(None)
+            .with_workspace_dirs(vec![dir.path().to_path_buf()]),
+    );
+    let mut cfg = config::Config::default();
+    cfg.set_profile(config::Profile::Claude);
+    cap.configure(&cfg);
+    let edit = |new: &str| {
+        serde_json::json!({
+            "path": "notes.md",
+            "old_str": "alpha-marker",
+            "new_str": new,
+        })
+        .to_string()
+    };
+    let model = ScriptedModel::new(vec![
+        call_turn("r0", "read", &read_args("notes.md")),
+        call_turn("e1", "edit", &edit("one-marker")),
+        call_turn("e2", "edit", &edit("two-marker")),
+        call_turn("e3", "edit", &edit("three-marker")),
+        call_turn("r1", "read", &read_args("CLAUDE.md")),
+        call_turn("e4", "edit", &edit("beta-marker")),
+        text_turn("changed"),
+    ]);
+
+    let result = runner_with(model, &dir, vec![cap])
+        .run(ctx, "change alpha to beta in notes.md", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    for held in &results[1..4] {
+        assert!(held.contains("denied: read the project guide"), "{held}");
+        assert!(!repeated(held), "{held}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("notes.md")).expect("fixture"),
+        "beta-marker\n",
+        "{results:?}"
+    );
+}
+
+/// A change under a folder with its own guide is held for both the root guide
+/// and the nearer one, in one refusal that names them; reading the two lets it
+/// run.
+#[tokio::test]
+async fn a_nested_guide_is_asked_for_with_the_root_one_in_one_refusal() {
+    let (dir, ctx) = workspace(&[("CLAUDE.md", "Root-marker.\n")]);
+    std::fs::create_dir(dir.path().join("svc")).expect("a subfolder");
+    std::fs::write(dir.path().join("svc/CLAUDE.md"), "Nested-marker.\n").expect("its guide");
+    set_session_mode(&ctx, Mode::Bypass);
+    let cap = capability_workspace_context::register();
+    cap.bind_resources(
+        &capabilities_core::CapabilityResources::new(None)
+            .with_workspace_dirs(vec![dir.path().to_path_buf()]),
+    );
+    let mut cfg = config::Config::default();
+    cfg.set_profile(config::Profile::Claude);
+    cap.configure(&cfg);
+    let args = serde_json::json!({ "path": "svc/out.txt", "content": "done\n" }).to_string();
+    let model = ScriptedModel::new(vec![
+        call_turn("w1", "write", &args),
+        call_turn("r1", "read", &read_args("CLAUDE.md")),
+        call_turn("w2", "write", &args),
+        call_turn("r2", "read", &read_args("svc/CLAUDE.md")),
+        call_turn("w3", "write", &args),
+        text_turn("written"),
+    ]);
+
+    let result = runner_with(model, &dir, vec![cap])
+        .run(ctx, "create svc/out.txt", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert!(
+        results[0].contains("`CLAUDE.md` and `svc/CLAUDE.md`"),
+        "{}",
+        results[0]
+    );
+    assert!(
+        results[2].contains("svc/CLAUDE.md") && !results[2].contains("`CLAUDE.md` and"),
+        "only the nested one is left: {}",
+        results[2]
+    );
+    assert!(dir.path().join("svc/out.txt").exists(), "{results:?}");
 }
 
 /// A refusal that the model fixes by reading is not a repeat when the same call

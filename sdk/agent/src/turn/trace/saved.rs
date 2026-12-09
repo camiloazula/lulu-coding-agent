@@ -172,7 +172,7 @@ enum BlockRec {
         reason: String,
         continues: bool,
     },
-    Call(CallRec),
+    Call(Box<CallRec>),
     Steps {
         steps: Vec<CallRec>,
     },
@@ -333,7 +333,7 @@ impl Recorded {
             };
             for block in body.blocks {
                 let calls = match block {
-                    BlockRec::Call(call) => vec![call],
+                    BlockRec::Call(call) => vec![*call],
                     BlockRec::Steps { steps } => steps,
                     _ => continue,
                 };
@@ -714,7 +714,7 @@ impl TurnBody {
         self.blocks
             .iter_mut()
             .flat_map(|block| match block {
-                BlockRec::Call(call) => std::slice::from_mut(call).iter_mut(),
+                BlockRec::Call(call) => std::slice::from_mut(&mut **call).iter_mut(),
                 BlockRec::Steps { steps } => steps.iter_mut(),
                 _ => [].iter_mut(),
             })
@@ -904,9 +904,8 @@ impl Transcript {
                         continues: *continues,
                     }
                 }
-                Block::ToolCall { .. } => {
-                    call_rec(block, is_spill).map_or(BlockRec::AgentGone, BlockRec::Call)
-                }
+                Block::ToolCall { .. } => call_rec(block, is_spill)
+                    .map_or(BlockRec::AgentGone, |call| BlockRec::Call(Box::new(call))),
                 Block::Steps { steps } => BlockRec::Steps {
                     steps: steps
                         .iter()
@@ -1349,7 +1348,7 @@ impl Transcript {
                     continues,
                 },
                 BlockRec::Call(rec) => {
-                    let (block, not_kept) = call_block(rec);
+                    let (block, not_kept) = call_block(*rec);
                     calls.push(not_kept);
                     block
                 }

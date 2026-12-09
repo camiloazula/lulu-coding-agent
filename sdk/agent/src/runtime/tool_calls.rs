@@ -11,7 +11,7 @@ use capabilities_core::guard_paths::{canonical, tool_home};
 use capabilities_core::sandbox::hides;
 use capabilities_core::shell_read::{plain_read, MAX_UNRANGED_READ_BYTES};
 use capabilities_core::workspace_fs::{resolve_existing, tool_path, ToolSpelling};
-use capabilities_core::{history, ShellScope, ToolIdentity};
+use capabilities_core::{history, with_note, ShellScope, ToolIdentity};
 use model::{Decision, DeferredCall, Message, Part, Role, Usage};
 
 use super::call_memory::{CallMemory, SameBody, Settling};
@@ -70,24 +70,6 @@ const SAME_AFTER_CHANGE: &str = "same output as before your last change";
 /// What a plain file read sent to `bash` is told when `read` served it.
 const SERVED_BY_READ: &str = "served by `read`, not run in the shell: this line only reads a \
      file. Next time call `read` with `path` (and `start_line`/`end_line`).";
-
-/// `result` with `note` added as a top-level `note`, the rest as it was: the
-/// code, the data and the error stay what the tool said. A note the result
-/// already has stays, and this one follows it after a `;`. A result that is
-/// not an envelope gets the note on a line after it.
-fn with_note(result: String, note: &str) -> String {
-    match serde_json::from_str::<serde_json::Value>(&result) {
-        Ok(serde_json::Value::Object(mut envelope)) => {
-            let note = match envelope.get("note").and_then(serde_json::Value::as_str) {
-                Some(said) => format!("{said}; {note}"),
-                None => note.to_string(),
-            };
-            envelope.insert("note".to_string(), note.into());
-            serde_json::Value::Object(envelope).to_string()
-        }
-        _ => format!("{result}\n({note})"),
-    }
-}
 
 /// Whether `read` may serve a plain read of `place`, a path made absolute
 /// against the shell's folder: the real file is a regular file that
@@ -606,6 +588,25 @@ where
                     match end {
                         CallEnd::Denied => {
                             edit_streaks.record(identity, &args, &body, true);
+                            memory.mark_denied(&call_sig);
+                            memory.settle(&Settling {
+                                id,
+                                signature: &call_sig,
+                                name,
+                                args: args_str,
+                                result_hash: None,
+                                gathered: None,
+                                body: &body,
+                                summary: CallMemory::summarise(&body),
+                            });
+                        }
+                        // A guide hold waits like a denial (the next call that
+                        // runs forgives it, and gathering stays open for the
+                        // read it asks for), but it is no failed edit: it
+                        // does not feed the edit streak. It still counts as
+                        // a call, so a model that resends it unchanged
+                        // without reading is stopped as a repeat.
+                        CallEnd::GuideHeld => {
                             memory.mark_denied(&call_sig);
                             memory.settle(&Settling {
                                 id,

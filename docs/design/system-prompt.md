@@ -30,8 +30,14 @@
   project with more than one
   source ([projects](projects.md)), one `Other source folder` line per other
   source with its branch when it has one. The block names no project: the
-  capability reads the folders, not the record. The project guide is named,
-  never inlined.
+  capability reads the folders, not the record. The root guide of the primary
+  folder (and with the project's `guides: all`, of each source) is named, never
+  inlined, and one fixed line says that subfolders may have their own
+  (`Subfolders may have their own <name>; lulu asks you to read it before you
+  change files there`, with the profile's file name). Only the roots are
+  looked at, when the capability is configured, so the block is byte-stable
+  whatever the tree below holds; the guides below a root are found when a file
+  there is changed ([projects](projects.md#guide-files)).
 - Lists that change go in the tool-search note, the skills index or the tail.
 
 `sdk/agent/src/system_prompt.rs` pins it.

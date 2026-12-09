@@ -527,6 +527,7 @@ async fn a_defined_project_has_its_name_and_sources_after_cwd() {
         projects: vec![config::ProjectConfig {
             name: "lulu".to_string(),
             folders: vec![primary.path().to_path_buf(), library.path().to_path_buf()],
+            guides: None,
         }],
         ..Config::default()
     };

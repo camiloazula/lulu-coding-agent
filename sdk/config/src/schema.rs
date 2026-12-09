@@ -8,6 +8,7 @@ mod access;
 mod agent;
 mod app;
 mod changed;
+mod guides;
 mod key_for_route;
 mod logger;
 mod model_access;
@@ -24,6 +25,7 @@ pub use access::{DEFAULT_EFFORT, DEFAULT_THINKING};
 pub use agent::AgentSettings;
 pub use app::{AppSettings, AppearanceSettings, ColourSettings, ThemePreset};
 pub use changed::{Address, SessionChanges, Settlement};
+pub use guides::{switched_off, GuideScope};
 pub use logger::LoggerSettings;
 pub use model_access::{api_key_env_var, is_key_variable_name, is_variable_name, SECRET_ENV_VARS};
 pub use profile::{Profile, DEFAULT_PROFILE};
@@ -239,6 +241,26 @@ pub struct ProjectConfig {
     pub name: String,
     #[serde(default, deserialize_with = "null_is_default")]
     pub folders: Vec<PathBuf>,
+    /// Whose guide files (`AGENTS.md`, `CLAUDE.md`) the session names and
+    /// requires read: the primary's alone when unset, or every folder's
+    /// (`guides: all`). Read it with [`ProjectConfig::guide_scope`]. Part of
+    /// the user's record like the folders: a repository's file cannot set it
+    /// (the project merge drops `projects` whole), and a save keeps it.
+    #[serde(
+        default,
+        deserialize_with = "guides::lenient_scope",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub guides: Option<GuideScope>,
+}
+
+impl ProjectConfig {
+    /// The scope of the guide files the project's sessions name and require
+    /// read: [`GuideScope::Primary`] unless `guides` says otherwise.
+    #[must_use]
+    pub fn guide_scope(&self) -> GuideScope {
+        self.guides.unwrap_or_default()
+    }
 }
 
 /// A value that may be written as `null` (`folders:` with nothing after it):

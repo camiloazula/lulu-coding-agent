@@ -596,6 +596,7 @@ mod tests {
             projects: vec![agent::config::ProjectConfig {
                 name: "lulu".to_string(),
                 folders: vec![a.clone(), b.clone()],
+                guides: None,
             }],
             ..Config::default()
         };

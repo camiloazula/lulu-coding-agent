@@ -1170,10 +1170,18 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         .into_iter()
         .next()
         .map(|(_, servers)| servers);
+    // Whose guide files are named and required read is the project's setting,
+    // found from the folder the session runs in as every frontend finds it.
+    let guide_scope = workspace_roots
+        .first()
+        .map_or_else(Default::default, |folder| {
+            crate::project::Project::find(&cfg, folder).guides
+        });
     let resources = CapabilityResources::new(code_intelligence.clone())
         .with_plugin_skill_roots(plugin_skill_roots)
         .with_plugin_mcp_servers(plugin_mcp_servers)
         .with_workspace_dirs(workspace_roots.clone())
+        .with_guide_scope(guide_scope)
         .with_session_memory(session_memory.clone())
         .with_storage(opts.storage.clone())
         .with_credentials(opts.secret_store.clone());
