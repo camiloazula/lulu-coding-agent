@@ -223,7 +223,9 @@ impl TranscriptState {
         let change = plan::change(&self.rows, &rows);
         self.rows = Rc::new(rows);
         self.list.update(cx, |list, cx| {
-            if let Some((old, count)) = change.splice {
+            // Last first, so the runs before each are where the old list had
+            // them.
+            for (old, count) in change.splices.into_iter().rev() {
                 list.splice(old, count, cx);
             }
             for at in change.remeasure {

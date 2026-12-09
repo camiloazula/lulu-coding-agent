@@ -3601,10 +3601,12 @@ How the transcript differs from the first design, and what it adds:
   footer): its steps are in view while it runs, even while a question waits on
   you, and are one work row the moment its answer is complete. Its answer, its
   footer and what you were reading stay: the rows of the work leave the list in
-  one splice, so a reader at the end stays at the end, and one who scrolled up
-  into the work is kept in the row they were in (the list moves the view to the
-  work row when the row under it goes, as it does when a click shuts it), never
-  taken to the end. A turn that ended in a problem (`FrameTurn::problem`: a stop,
+  one splice, so a reader at the end stays at the end; one reading the answer
+  keeps their place in it, even when its last words, the footer and the fold
+  come in one frame (`plan::change` keeps a row whose place is in both lists
+  and measures it again); and one who scrolled up into the work has the work
+  row at the top of the view (the list moves the view to it when the rows
+  under the reader go, as when a click shuts it), never taken to the end. A turn that ended in a problem (`FrameTurn::problem`: a stop,
   an early end, a failure, the agent gone) stays open while it is the last turn
   (`plan::foldable_work`), and folds its work like any other once the next turn
   begins, keeping its message and its problem block, which stands where the

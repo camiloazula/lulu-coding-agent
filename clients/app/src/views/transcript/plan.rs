@@ -9,7 +9,7 @@
 //! a stamp of what it shows, so the list can tell which rows to measure
 //! again after an event, and the spacing that goes above it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use agent::turn::trace::CallRef;
@@ -48,7 +48,7 @@ impl Opened {
 }
 
 /// A row's place.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Place {
     /// One of the start's notices, above the conversation.
     Notice(usize),
@@ -258,17 +258,22 @@ fn gap_between(above: Class, row: Class) -> f32 {
 /// How the rows of a list that held `old` become `new`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Change {
-    /// Rows of the old list taken out, and how many replace them.
-    pub splice: Option<(Range<usize>, usize)>,
-    /// Rows that stay but show something else now: measure them again.
+    /// Runs of rows of the old list taken out, each with how many rows
+    /// replace it: in the old list's order and apart, so they are made last
+    /// first.
+    pub splices: Vec<(Range<usize>, usize)>,
+    /// Rows that stay but show something else now, by where they are in the
+    /// new list: measure them again once the splices are made.
     pub remeasure: Vec<usize>,
 }
 
-/// The least that turns `old` into `new`: rows alike at both ends stay, the
-/// rows that open the middle in the same places are measured again where
-/// they differ (a fold's row whose chevron turned), and the rest of the
-/// middle is replaced. A row measured again keeps the reader's place in it;
-/// a row replaced does not.
+/// The least that turns `old` into `new`: rows alike at both ends stay; in
+/// the middle, a row whose place is in both lists, in the same order, stays
+/// too and is measured again where it differs (a fold's row whose chevron
+/// turned, an answer that grew), and the runs between such rows are replaced.
+/// A row measured again keeps the reader's place in it; a row replaced does
+/// not, so the answer of a turn that finishes, its work folding above it and
+/// its footer coming in below it in the same frame, is kept.
 pub(super) fn change(old: &[Row], new: &[Row]) -> Change {
     let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     let suffix = old[prefix..]
@@ -278,17 +283,34 @@ pub(super) fn change(old: &[Row], new: &[Row]) -> Change {
         .take_while(|(a, b)| a == b)
         .count();
     let (old_end, new_end) = (old.len() - suffix, new.len() - suffix);
-    let kept = old[prefix..old_end]
-        .iter()
-        .zip(&new[prefix..new_end])
-        .take_while(|(a, b)| a.place == b.place)
-        .count();
-    let remeasure = (prefix..prefix + kept)
-        .filter(|at| old[*at] != new[*at])
+    // Where each place of the new middle is; the saved-session notice can
+    // stand more than once, so it is never one to hold on to.
+    let in_new: HashMap<Place, usize> = (prefix..new_end)
+        .filter(|at| new[*at].place != Place::Saved)
+        .map(|at| (new[at].place, at))
         .collect();
-    let start = prefix + kept;
-    let splice = (start < old_end || start < new_end).then(|| (start..old_end, new_end - start));
-    Change { splice, remeasure }
+    let mut splices = Vec::new();
+    let mut remeasure = Vec::new();
+    let (mut from_old, mut from_new) = (prefix, prefix);
+    for (at, row) in old.iter().enumerate().take(old_end).skip(prefix) {
+        let Some(&to) = in_new.get(&row.place) else {
+            continue;
+        };
+        if to < from_new {
+            continue;
+        }
+        if from_old < at || from_new < to {
+            splices.push((from_old..at, to - from_new));
+        }
+        if *row != new[to] {
+            remeasure.push(to);
+        }
+        (from_old, from_new) = (at + 1, to + 1);
+    }
+    if from_old < old_end || from_new < new_end {
+        splices.push((from_old..old_end, new_end - from_new));
+    }
+    Change { splices, remeasure }
 }
 
 #[cfg(test)]
@@ -471,10 +493,10 @@ mod tests {
         );
         let opening = change(&shut, &open);
         assert_eq!(opening.remeasure, [1]);
-        assert_eq!(opening.splice, Some((2..2, 4)));
+        assert_eq!(opening.splices, [(2..2, 4)]);
         let closing = change(&open, &shut);
         assert_eq!(closing.remeasure, [1]);
-        assert_eq!(closing.splice, Some((2..6, 0)));
+        assert_eq!(closing.splices, [(2..6, 0)]);
     }
 
     #[test]
@@ -619,10 +641,10 @@ mod tests {
         // starts inside it keeps their place; its reads come in below it.
         let opening = change(&shut, &open);
         assert_eq!(opening.remeasure, [1]);
-        assert_eq!(opening.splice, Some((2..2, 3)));
+        assert_eq!(opening.splices, [(2..2, 3)]);
         let closing = change(&open, &shut);
         assert_eq!(closing.remeasure, [1]);
-        assert_eq!(closing.splice, Some((2..5, 0)));
+        assert_eq!(closing.splices, [(2..5, 0)]);
     }
 
     #[test]
@@ -774,15 +796,15 @@ mod tests {
         frame.sync(&conversation.turns());
         let settled = plan(&frame, 0, &Opened::default());
         let c = change(&before, &settled);
-        assert_eq!(c.splice, None);
+        assert!(c.splices.is_empty());
         assert_eq!(c.remeasure, [1], "the step settled");
         conversation.apply(&text("Done."));
         frame.sync(&conversation.turns());
         let answered = plan(&frame, 0, &Opened::default());
         let c = change(&settled, &answered);
-        assert_eq!(c.splice, Some((2..2, 1)), "one row appended");
+        assert_eq!(c.splices, [(2..2, 1)], "one row appended");
         assert!(c.remeasure.is_empty());
-        assert_eq!(change(&answered, &answered).splice, None);
+        assert_eq!(change(&answered, &answered).splices, []);
     }
 
     /// The places of the rows of `frame`, for what the list shows.
@@ -829,23 +851,32 @@ mod tests {
     }
 
     /// What the finishing does to the list: the steps leave in one splice
-    /// after the work row, so the list can keep the reader's place.
+    /// after the work row, so the list can keep the reader's place. The
+    /// answer's last words, the footer and the idle come in one frame, as one
+    /// batch of the agent's events: the answer is kept and measured again, not
+    /// replaced, so a reader inside it stays where they are.
     #[test]
     fn a_turn_that_finishes_swaps_its_steps_for_the_work_row() {
         let mut conversation = Conversation::default();
         conversation.begin("only".to_string());
         ran(&mut conversation, 4);
-        conversation.apply(&text("Answered."));
+        conversation.apply(&text("Answered"));
         let mut frame = Frame::default();
         frame.sync(&conversation.turns());
         let running = plan(&frame, 0, &Opened::default());
+        conversation.apply(&text("."));
         finish(&mut conversation);
         frame.sync(&conversation.turns());
         let done = plan(&frame, 0, &Opened::default());
         let c = change(&running, &done);
         assert_eq!(running.len(), 6, "message, four steps, answer");
-        assert_eq!(done.len(), 4);
-        assert!(c.splice.is_some(), "the steps go as one splice: {c:?}");
+        assert_eq!(done.len(), 4, "message, work, answer, footer");
+        assert_eq!(
+            c.splices,
+            [(1..5, 1), (6..6, 1)],
+            "the steps go for the work row, the footer comes in under the answer"
+        );
+        assert_eq!(c.remeasure, [2], "the answer, grown, is measured again");
     }
 
     /// A last turn that ended in a problem keeps its steps in view, for the
@@ -945,5 +976,60 @@ mod tests {
         conversation.begin("next".to_string());
         frame.sync(&conversation.turns());
         assert_eq!(folded_work(&frame, 0, &opened), None);
+    }
+
+    /// The splices of a change, made last first on the old rows, give as many
+    /// rows as the new list has, and every row neither spliced in nor measured
+    /// again is already the new one: over a
+    /// turn that runs, finishes, is opened and shut, and is followed by
+    /// another.
+    #[test]
+    fn a_change_made_on_the_old_rows_gives_the_new() {
+        fn made(old: &[Row], new: &[Row]) {
+            let c = change(old, new);
+            // A row the list measures anew is `None` until it is drawn.
+            let mut rows: Vec<Option<Row>> = old.iter().copied().map(Some).collect();
+            for (range, count) in c.splices.iter().rev() {
+                rows.splice(range.clone(), std::iter::repeat_n(None, *count));
+            }
+            assert_eq!(rows.len(), new.len(), "{c:?}");
+            for at in &c.remeasure {
+                rows[*at] = None;
+            }
+            for (at, (row, new)) in rows.iter().zip(new).enumerate() {
+                if let Some(row) = row {
+                    assert_eq!(row, new, "row {at} is kept as it is: {c:?}");
+                }
+            }
+        }
+        let mut conversation = Conversation::default();
+        conversation.begin("first".to_string());
+        let mut frame = Frame::default();
+        let mut shown: Vec<Row> = Vec::new();
+        let mut step = |conversation: &Conversation, opened: &Opened, shown: &mut Vec<Row>| {
+            frame.sync(&conversation.turns());
+            let rows = plan(&frame, 0, opened);
+            made(shown, &rows);
+            *shown = rows;
+        };
+        let shut = Opened::default();
+        step(&conversation, &shut, &mut shown);
+        ran(&mut conversation, 4);
+        step(&conversation, &shut, &mut shown);
+        conversation.apply(&text("Answered"));
+        step(&conversation, &shut, &mut shown);
+        conversation.apply(&text("."));
+        finish(&mut conversation);
+        step(&conversation, &shut, &mut shown);
+        let mut open = Opened::default();
+        open.turns.insert(0);
+        step(&conversation, &open, &mut shown);
+        step(&conversation, &shut, &mut shown);
+        conversation.begin("second".to_string());
+        ran(&mut conversation, 3);
+        step(&conversation, &shut, &mut shown);
+        conversation.apply(&text("Again."));
+        finish(&mut conversation);
+        step(&conversation, &open, &mut shown);
     }
 }
