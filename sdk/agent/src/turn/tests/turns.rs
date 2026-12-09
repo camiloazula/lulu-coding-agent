@@ -292,6 +292,16 @@ fn turns_survive_the_cap_and_a_rejection() {
         .iter()
         .any(|block| matches!(block, Block::RejectedDraft { text, .. } if text == "Draft one.")));
     assert_eq!(turns[3].summary, "Final.");
+    // One turn read alone is the same turn, past the cap and with blocks
+    // taken, waiting and streaming.
+    ask(&mut turn, "and one more");
+    turn.apply(&text_delta("Stream"));
+    let turns = turn.turns();
+    for (at, whole) in turns.iter().enumerate() {
+        let alone = turn.turn_view(at).expect("a turn");
+        assert_eq!(format!("{alone:?}"), format!("{whole:?}"), "turn {at}");
+    }
+    assert!(turn.turn_view(turns.len()).is_none());
 }
 
 /// The first sentence is the first paragraph up to its first full stop that

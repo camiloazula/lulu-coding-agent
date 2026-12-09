@@ -66,9 +66,9 @@ impl Transcript {
     /// (a command's output) belong to the turn before them.
     #[must_use]
     pub fn turns(&self) -> Vec<TurnView<'_>> {
-        let stream = self.stream();
+        let stream = self.stream(0);
         (0..self.marks.len())
-            .map(|turn| self.view_of(turn, &stream))
+            .map(|turn| self.view_of(turn, &stream, 0))
             .collect()
     }
 
@@ -84,24 +84,39 @@ impl Transcript {
     /// again of the one that runs.
     #[must_use]
     pub fn turn_view(&self, turn: usize) -> Option<TurnView<'_>> {
-        (turn < self.marks.len()).then(|| self.view_of(turn, &self.stream()))
+        let mark = self.marks.get(turn)?;
+        // The blocks before the turn's are not read.
+        let from = mark.start.saturating_sub(self.dropped);
+        Some(self.view_of(turn, &self.stream(from), from))
     }
 
-    /// Every block in the order it arrived, from the first one kept.
-    fn stream(&self) -> Vec<&Block> {
-        self.transcript_cells
+    /// Every block in the order it arrived, from the first one kept, past
+    /// the first `from` of them.
+    fn stream(&self, from: usize) -> Vec<&Block> {
+        let taken = self.transcript_cells.len();
+        let rest = self
+            .held_steps
             .iter()
-            .map(|cell| &cell.block)
-            .chain(&self.held_steps)
             .chain(&self.pending_blocks)
             .chain(&self.running_steps)
             .chain(self.active_block.as_ref())
+            .skip(from.saturating_sub(taken));
+        self.transcript_cells[from.min(taken)..]
+            .iter()
+            .map(|cell| &cell.block)
+            .chain(rest)
             .collect()
     }
 
-    /// Turn `turn` of `stream`.
-    fn view_of<'a>(&'a self, turn: usize, stream: &[&'a Block]) -> TurnView<'a> {
-        let at = |index: usize| index.saturating_sub(self.dropped).min(stream.len());
+    /// Turn `turn` of `stream`, which starts `from` blocks into the blocks
+    /// kept.
+    fn view_of<'a>(&'a self, turn: usize, stream: &[&'a Block], from: usize) -> TurnView<'a> {
+        let at = |index: usize| {
+            index
+                .saturating_sub(self.dropped)
+                .saturating_sub(from)
+                .min(stream.len())
+        };
         let mark = &self.marks[turn];
         let end = self
             .marks
