@@ -1478,7 +1478,7 @@ pub(crate) fn then_two_workspaces(
         shell.update(cx, |shell, cx| shell.switch_to(1, window, cx));
     })
     .unwrap();
-    say(cx, handle, "edit a note in this workspace");
+    say(cx, handle, "edit a note in this project");
     cx.update_window(handle, |_, window, cx| {
         shell.update(cx, |shell, cx| shell.switch_to(0, window, cx));
     })

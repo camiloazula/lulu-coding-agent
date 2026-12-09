@@ -360,7 +360,7 @@ fn the_windows_chords_are_not_heard_under_a_sheet(mut cx: HeadlessAppContext) {
     cx.update(|cx| {
         assert!(rig.ws.read(cx).palette().is_none(), "⌘K opened no palette");
         assert!(!rig.shell.read(cx).sidebar_hidden(), "⌘B hid nothing");
-        assert!(!rig.shell.read(cx).choosing(), "⌘O asked for no folder");
+        assert!(!rig.shell.read(cx).opening_project(), "⌘O opened no dialog");
     });
     // `⌘,` asked for again shows Settings again; `⌘W` closes it.
     rig.press(&mut cx, "cmd-,");
@@ -398,7 +398,12 @@ fn the_windows_chords_are_not_heard_under_a_sheet(mut cx: HeadlessAppContext) {
     rig.press(&mut cx, "cmd-b");
     cx.update(|cx| assert!(rig.shell.read(cx).sidebar_hidden()));
     rig.press(&mut cx, "cmd-o");
-    cx.update(|cx| assert!(rig.shell.read(cx).choosing(), "⌘O is heard"));
+    cx.update(|cx| {
+        assert!(
+            rig.shell.read(cx).opening_project(),
+            "⌘O opens Open project"
+        );
+    });
     rig.press(&mut cx, "cmd-k");
     cx.update(|cx| assert!(rig.ws.read(cx).palette().is_some(), "⌘K is heard"));
 }
@@ -681,7 +686,7 @@ fn the_corner_opens_settings_and_help(mut cx: HeadlessAppContext) {
     assert_eq!(
         label(&mut cx, "open-workspace-button"),
         Act::OpenWorkspace.name(),
-        "Open workspace on the sidebar's search row"
+        "Open project on the sidebar's search row"
     );
     let corner_has_it = cx
         .update_window(rig.handle.into(), |_, window, _| {
@@ -690,7 +695,7 @@ fn the_corner_opens_settings_and_help(mut cx: HeadlessAppContext) {
             corner.intersects(&button)
         })
         .unwrap();
-    assert!(!corner_has_it, "Open workspace is not in the corner");
+    assert!(!corner_has_it, "Open project is not in the corner");
     assert_eq!(label(&mut cx, "settings-button"), "Settings");
     assert_eq!(label(&mut cx, "help-button"), "Help");
 

@@ -731,6 +731,16 @@ mod macos {
             golden::finish(false);
             return;
         }
+        // `-- projects`: the project dialog's flows, Open project, and the
+        // `@` picker across a project's folders.
+        if std::env::args().nth(1).as_deref() == Some("projects") {
+            projects::the_acts_reach_the_dialog(context());
+            projects::a_save_reaches_the_file_the_sidebar_and_new_agents(context());
+            projects::open_project_writes_a_record_only_when_one_is_asked_for(context());
+            projects::the_at_picker_lists_every_folder_of_the_project(context());
+            golden::finish(false);
+            return;
+        }
         // `-- sidebar`: the sidebar's boards and flows.
         if std::env::args().nth(1).as_deref() == Some("sidebar") {
             for dark in [true, false] {
@@ -1030,6 +1040,8 @@ mod macos {
         closing::closing_a_workspace(context());
         projects::the_acts_reach_the_dialog(context());
         projects::a_save_reaches_the_file_the_sidebar_and_new_agents(context());
+        projects::open_project_writes_a_record_only_when_one_is_asked_for(context());
+        projects::the_at_picker_lists_every_folder_of_the_project(context());
         sidebar_flows();
         markdown::the_column_and_the_composer_share_a_measure(context());
         viewer::clicks_open_the_viewer(context());
@@ -1058,6 +1070,7 @@ mod macos {
         neurons::the_neurons_go_with_the_first_message(context());
         neurons::a_held_clock_holds_the_neurons_still(context());
         welcome::the_setup_row_tells_where_the_session_is(context());
+        welcome::the_project_chip_is_a_menu_of_the_project(context());
         welcome::the_menus_open_fully_with_the_composer_in_the_middle(context());
         welcome::the_welcome_stays_beside_the_pane(context());
         welcome::choosing_another_workspace_moves_the_empty_session(context());

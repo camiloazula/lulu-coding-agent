@@ -256,7 +256,7 @@ impl StatusReport {
     #[must_use]
     pub fn groups(&self) -> [(&'static str, &[StatusRow]); 6] {
         [
-            ("Workspace", &self.workspace),
+            ("Project", &self.workspace),
             ("Model", &self.model),
             ("Limits", &self.limits),
             ("OpenAI", &self.openai),
@@ -278,7 +278,7 @@ impl StatusReport {
     #[must_use]
     pub fn to_markdown(&self) -> String {
         let mut lines = vec![
-            "## Workspace".to_string(),
+            "## Project".to_string(),
             String::new(),
             markdown_rows(&["Field", "Value"], &self.workspace),
             String::new(),

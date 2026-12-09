@@ -293,7 +293,7 @@ fn a_tool_start_frame_carries_the_calls_title() {
         json!({
             "type": "tool_start",
             "name": "repo_map",
-            "title": "Map workspace",
+            "title": "Map project",
             "args": args,
             "call_id": "c1",
         })

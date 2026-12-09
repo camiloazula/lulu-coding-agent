@@ -97,7 +97,7 @@ impl Palette {
         let state = cx.new(|cx| CommandState::new(window, cx));
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("commands, settings, skills, sessions across workspaces")
+                .placeholder("commands, settings, skills, sessions across projects")
         });
         input.update(cx, |input, cx| input.focus(window, cx));
         let typing = cx.subscribe_in(&input, window, Self::on_typing);

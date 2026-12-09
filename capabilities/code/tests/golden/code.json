@@ -41,7 +41,7 @@
           "type": "integer"
         },
         "path": {
-          "description": "Directory to search, relative to the workspace root. Defaults to the workspace root.",
+          "description": "Directory to search, relative to the workspace root, or absolute for a project's other folder. Defaults to all folders.",
           "type": "string"
         },
         "pattern": {
@@ -69,6 +69,13 @@
               "description": "Number of files searched.",
               "minimum": 0,
               "type": "integer"
+            },
+            "folders": {
+              "description": "Present only when the search ran in more than one folder of the project (no `path`, and the project has folders besides the workspace root): each folder with the number of hits kept from it, as `folder: N`, the workspace root first. A folder after a full limit was not searched.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             "hits": {
               "description": "The matches, up to the limit, one a line: `file:line: code`, or `file:line-end: code` for a match over several lines, its code on one line with runs of whitespace as one space and cut at 256 characters; `[test]` follows the line when the match sits in test code, as in `file:line [test]: code`. The file is written as the path `read` takes: relative to the primary workspace root when the file is under it, absolute otherwise.",
@@ -331,7 +338,7 @@
           "type": "integer"
         },
         "path": {
-          "description": "Directory to scan, relative to the workspace root. Defaults to the workspace root.",
+          "description": "Directory to scan, relative to the workspace root, or absolute for a project's other folder. Defaults to the workspace root.",
           "type": "string"
         }
       },
@@ -357,6 +364,10 @@
             },
             "map": {
               "description": "The public symbols, one row per file: `file: name:line, name:line, …`, in line order. The file is written as the path `read` takes: relative to the primary workspace root when the file is under it, absolute otherwise. Empty when `directories` is present.",
+              "type": "string"
+            },
+            "other_folders": {
+              "description": "Present only when no `path` was given and the project has folders besides the workspace root: one row per other folder, `folder: its main languages` (the folder as an absolute path). `map` is the workspace root's alone; call `repo_map` again with `path` set to one of these folders to map it.",
               "type": "string"
             },
             "root": {

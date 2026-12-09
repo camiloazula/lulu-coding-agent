@@ -1128,6 +1128,7 @@ async fn the_other_sources_are_named_each_with_its_branch() {
             )
             .as_str(),
             format!("- Other source folder: {}", notes.path().display()).as_str(),
+            crate::context::SOURCES_LINE,
         ],
         "{block}"
     );
@@ -1141,6 +1142,10 @@ async fn the_other_sources_are_named_each_with_its_branch() {
     )
     .await;
     assert!(!one.contains("Other source folder"), "{one}");
+    assert!(
+        !one.contains("absolute path") && !one.contains(crate::context::SOURCES_LINE),
+        "a project of one folder has no line about reaching others: {one}"
+    );
 }
 
 /// A folder's path and another repository's `HEAD` are untrusted text: a

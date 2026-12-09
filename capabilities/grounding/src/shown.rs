@@ -97,13 +97,14 @@ pub(super) async fn rebuild(ctx: &CapabilityContext) {
     else {
         return;
     };
+    let dirs = ctx.workspace_dirs.to_vec();
     let shown = tokio::task::spawn_blocking(move || {
         let journal = match history::read_journal_nofollow(&workspace, &layout) {
             Ok(journal) => Some(journal),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Journal::default()),
             Err(_) => None,
         };
-        Shown::from_journal(journal.as_ref(), &workspace)
+        Shown::from_journal_in(journal.as_ref(), &dirs)
     })
     .await
     .unwrap_or_else(|_| Shown::from_journal(None, Path::new("")));
@@ -130,6 +131,14 @@ impl Shown {
     /// file). A journal that could not be read (`None`), or may have lost its
     /// oldest lines, may have held anything.
     pub(super) fn from_journal(journal: Option<&Journal>, workspace: &Path) -> Self {
+        Self::from_journal_in(journal, &[workspace.to_path_buf()])
+    }
+
+    /// [`Self::from_journal`] for a project's `folders`, the first the
+    /// workspace root the paths are relative to: a search or a `repo_map` that
+    /// was given no `path` looked in every one of them.
+    pub(super) fn from_journal_in(journal: Option<&Journal>, folders: &[PathBuf]) -> Self {
+        let workspace = folders.first().map_or(Path::new(""), PathBuf::as_path);
         let mut shown = Self::default();
         let Some(journal) = journal else {
             shown.looked_anywhere_before = true;
@@ -168,8 +177,16 @@ impl Shown {
                     }
                 }
                 Some(tool) if tool.is_search() || tool == ToolIdentity::RepoMap => {
-                    let looked = event.path.as_deref().unwrap_or(".");
-                    shown.looked_before.push(key(looked));
+                    if let Some(looked) = event.path.as_deref() {
+                        shown.looked_before.push(key(looked));
+                    } else {
+                        // No `path`: the workspace root and, in a project, the
+                        // other folders too.
+                        shown.looked_before.push(key("."));
+                        for folder in folders.iter().skip(1) {
+                            shown.looked_before.push(key_at(".", folder));
+                        }
+                    }
                 }
                 Some(tool @ (ToolIdentity::Bash | ToolIdentity::Wait | ToolIdentity::Stop)) => {
                     let Some(command) = &event.command else {
@@ -780,6 +797,31 @@ mod tests {
         assert!(full.may_have_shown_before("/ws/a.rs"));
         let short = Shown::from_journal(Some(&few(JOURNAL_KEEP_LINES - 1)), ws);
         assert!(!short.may_have_shown_before("/ws/a.rs"));
+    }
+
+    /// A search or a `repo_map` given no `path` looked in every folder of the
+    /// project: after a resume, a file of a source folder it showed is not
+    /// flagged as never shown.
+    #[test]
+    fn a_search_with_no_path_looked_in_every_folder_of_the_project() {
+        let mut search = HistoryEvent::new("s", "r", 1, HistoryKind::ToolCompleted);
+        search.tool = Some("text_search".to_string());
+        search.status = Some("ok".to_string());
+        let events = vec![
+            HistoryEvent::new("s", "r", 0, HistoryKind::UserRequest),
+            search,
+        ];
+        let folders = [PathBuf::from("/ws"), PathBuf::from("/other")];
+        let shown = Shown::from_journal_in(Some(&journal(events.clone())), &folders);
+        assert!(shown.may_have_shown_before("/ws/a.rs"));
+        assert!(
+            shown.may_have_shown_before("/other/lib/b.rs"),
+            "a source's file"
+        );
+        assert!(!shown.may_have_shown_before("/elsewhere/c.rs"));
+        // With the workspace alone, as before, the source is not covered.
+        let alone = Shown::from_journal(Some(&journal(events)), Path::new("/ws"));
+        assert!(!alone.may_have_shown_before("/other/lib/b.rs"));
     }
 
     /// The journal of `events`, one line each.

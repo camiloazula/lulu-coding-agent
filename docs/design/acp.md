@@ -399,7 +399,8 @@ there, where the TUI's card answers during it.
 ## §10 Commands
 
 ACP speaks the builtin table (`agent::commands::Builtin`): it advertises
-every row but the terminal's own (`CommandScope::Tui`), then the agent's
+every row but the terminal's own (`CommandScope::Tui`) and the one the terminal
+and the app share (`/project`, `CommandScope::TuiAndApp`: an editor names the folders it works in itself), then the agent's
 and the skills' commands, each name and alias once
 (`merge_command_lists`). It runs them by variant (`commands/handlers.rs`),
 under the canonical names with the old ones as aliases, as the TUI does:

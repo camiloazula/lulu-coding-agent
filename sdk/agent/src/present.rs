@@ -1862,10 +1862,10 @@ pub fn shell_folder_gone(folder: &str) -> String {
 }
 
 /// A saved session ran in a worktree whose folder is gone: it runs in the
-/// workspace's folder now.
+/// project's folder now.
 #[must_use]
 pub fn worktree_gone(folder: &str) -> String {
-    format!("The worktree of this session is gone ({folder}); it runs in the workspace's folder.")
+    format!("The worktree of this session is gone ({folder}); it runs in the project's folder.")
 }
 
 /// A session's worktree was removed; its branch stays.
@@ -1993,6 +1993,121 @@ pub fn project_saved(name: &str) -> String {
 pub fn project_not_found(folder: &str) -> String {
     format!("No project has {folder} as its primary folder.")
 }
+
+/// Why a project cannot be saved: a folder is listed twice.
+#[must_use]
+pub fn project_duplicate_folder(folder: &str) -> String {
+    format!("{folder} is listed twice")
+}
+
+/// Why a project cannot be saved: the primary folder is listed again as a
+/// source.
+#[must_use]
+pub fn project_primary_as_source(folder: &str) -> String {
+    format!("{folder} is the primary folder, which is not a source as well")
+}
+
+/// Why a project cannot be saved: `inner` is a folder inside `outer`, which
+/// the project lists as well, so a search would find each hit in it twice.
+#[must_use]
+pub fn project_nested_folder(inner: &str, outer: &str) -> String {
+    format!("{inner} is inside {outer}, which the project lists too")
+}
+
+/// Why a source cannot be removed: the project does not list the folder.
+#[must_use]
+pub fn project_not_a_source(folder: &str) -> String {
+    format!("{folder} is not a source folder of this project")
+}
+
+/// Why a source cannot be removed: the folder is the project's primary.
+#[must_use]
+pub fn project_remove_primary(folder: &str) -> String {
+    format!("{folder} is the primary folder, which stays with the project")
+}
+
+/// What `/project` takes.
+pub const PROJECT_USAGE: &str =
+    "Usage: /project, /project add <path>, /project remove <path> or /project new <name>";
+
+/// `/project add`, `remove` or `new` has saved the project `name`: a running
+/// session works in the folders it started with, so these reach the next
+/// start. The name is the user's, so a client passes the words through its
+/// sanitiser.
+#[must_use]
+pub fn project_saved_restart(name: &str) -> String {
+    format!(
+        "Saved project \"{}\". Restart lulu to use its folders.",
+        name.trim()
+    )
+}
+
+/// `/project`: the project's name, primary and sources, then the folders in
+/// effect when the session started with others than a start now would give
+/// (`saved`: the saved ones, the session's own folder first). `home` shortens
+/// the paths ([`folder`]).
+#[must_use]
+pub fn project_report(
+    name: &str,
+    defined: bool,
+    folders: &[std::path::PathBuf],
+    saved: &[std::path::PathBuf],
+    in_effect: &[std::path::PathBuf],
+    home: Option<&std::path::Path>,
+) -> String {
+    let mut lines = vec![if defined {
+        format!("Project: {name}")
+    } else {
+        format!("Project: {name} (this folder alone; nothing is saved for it)")
+    }];
+    if let Some((primary, sources)) = folders.split_first() {
+        lines.push(format!("Primary folder: {}", folder(primary, home)));
+        lines.push(if sources.is_empty() {
+            "Source folders: none".to_string()
+        } else {
+            let named: Vec<String> = sources.iter().map(|path| folder(path, home)).collect();
+            format!("Source folders: {}", named.join(", "))
+        });
+    }
+    if !in_effect.is_empty() && !same_folders(saved, in_effect) {
+        lines.push(format!(
+            "In effect in this session: {}",
+            in_effect
+                .iter()
+                .map(|path| folder(path, home))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+        lines.push("Restart lulu to use the saved folders.".to_string());
+    }
+    if !defined {
+        lines.push(
+            "Add a folder with /project add <path>, or name this project with /project new <name>."
+                .to_string(),
+        );
+    }
+    lines.join("\n")
+}
+
+/// Whether two lists of folders hold the same folders, in any order.
+fn same_folders(saved: &[std::path::PathBuf], in_effect: &[std::path::PathBuf]) -> bool {
+    saved.len() == in_effect.len()
+        && saved.iter().all(|path| {
+            in_effect
+                .iter()
+                .any(|other| crate::worktree::same_folder(path, other))
+        })
+}
+
+/// `/project` typed in the app with words after it: the app has no `add` or
+/// `remove`, its dialog does them.
+pub const PROJECT_IN_APP: &str =
+    "In the app, /project opens the project dialog; add and remove folders there.";
+
+/// A skill or plugin command is named `project`, a name `/project` keeps for
+/// itself: the command is not offered.
+pub const PROJECT_COMMAND_HIDDEN: &str =
+    "A skill or plugin command named /project is hidden: /project is lulu's own.";
 
 /// A count of tokens in full, its thousands grouped: `262,144`. A limit is
 /// shown exactly, since it is compared with the engine's own settings.
@@ -2198,10 +2313,7 @@ pub const NOTHING_TO_COMPACT: &str = "Nothing to compact yet.";
 /// the skills add to every request.
 #[must_use]
 pub fn workspace_share(tokens: usize) -> String {
-    format!(
-        "{} of it is the workspace and skills",
-        approx_tokens(tokens)
-    )
+    format!("{} of it is the project and skills", approx_tokens(tokens))
 }
 
 /// The note under the messages' count: the turns the conversation carries.

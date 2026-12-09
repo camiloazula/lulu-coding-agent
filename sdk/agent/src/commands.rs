@@ -87,6 +87,9 @@ pub enum Builtin {
     Plugins,
     /// `/profile`: Settings › Profile.
     Profile,
+    /// `/project`: the project's name and folders; the terminal edits them,
+    /// the app opens its dialog. Not offered over ACP.
+    Project,
     /// `/provider`: Settings › Providers; alias `/providers`.
     Provider,
     /// `/resume`: the sessions sheet; aliases `/session`, `/sessions`.
@@ -163,6 +166,13 @@ impl Entry {
         self
     }
 
+    /// Offered by the terminal UI and the desktop app, never over ACP: an
+    /// editor manages its own open folders.
+    const fn tui_and_app(mut self) -> Self {
+        self.scope = CommandScope::TuiAndApp;
+        self
+    }
+
     /// Waits for the turn in flight instead of running at once.
     const fn waits(mut self) -> Self {
         self.waits = true;
@@ -172,7 +182,7 @@ impl Entry {
 
 impl Builtin {
     /// Every builtin once, in the order a list shows them (alphabetical).
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::Archive,
         Self::Aside,
         Self::Capabilities,
@@ -190,6 +200,7 @@ impl Builtin {
         Self::Model,
         Self::Plugins,
         Self::Profile,
+        Self::Project,
         Self::Provider,
         Self::Resume,
         Self::Retry,
@@ -264,6 +275,17 @@ impl Builtin {
                 "The convention profile, kept for new sessions (Profile tab)",
             )
             .usage("agents | claude | off"),
+            // The project's record is the user's own, kept in their config
+            // (`docs/design/projects.md`): the terminal edits it with
+            // arguments, the app opens its dialog, and an editor, which
+            // manages the folders it opens itself, never lists it.
+            Self::Project => Entry::new(
+                "project",
+                "Show or change this project's folders: add or remove one, or make a new project",
+            )
+            .usage("[add <path> | remove <path> | new <name>]")
+            .keywords(&["folders", "sources", "folder"])
+            .tui_and_app(),
             Self::Provider => Entry::new(
                 "provider",
                 "The providers lulu talks to: add, edit or remove one (Providers tab)",
@@ -299,7 +321,7 @@ impl Builtin {
             .usage(
                 "[text | new <name> [--project] | remove | trust | untrust | on | off <name> | folder add | remove | on | off <path>]",
             ),
-            Self::Status => Entry::new("status", "Show workspace, model, and configuration status"),
+            Self::Status => Entry::new("status", "Show project, model, and configuration status"),
             Self::Telemetry => Entry::new("telemetry", "OpenTelemetry span export (Logs tab)"),
             Self::Thinking => Entry::new(
                 "thinking",
@@ -351,7 +373,9 @@ impl Builtin {
     }
 
     /// The frontends that offer it: [`CommandScope::Tui`] for a command
-    /// that acts on what the terminal draws, which an editor never lists.
+    /// that acts on what the terminal draws, [`CommandScope::TuiAndApp`] for
+    /// one that acts on the folders lulu itself opens; an editor lists
+    /// neither.
     #[must_use]
     pub const fn scope(self) -> CommandScope {
         self.entry().scope
@@ -374,9 +398,11 @@ impl Builtin {
         if let Some(usage) = self.usage() {
             spec = spec.input_hint(usage);
         }
-        if self.scope() == CommandScope::Tui {
-            spec = spec.tui_only();
-        }
+        spec = match self.scope() {
+            CommandScope::Every => spec,
+            CommandScope::Tui => spec.tui_only(),
+            CommandScope::TuiAndApp => spec.tui_and_app(),
+        };
         spec
     }
 

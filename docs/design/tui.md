@@ -571,7 +571,7 @@ sentence case and the rule that takes its target from the call's arguments.
 | `mcp_*` | `List MCP tools on <server>`, `Read <uri> on <server>`, `Get prompt <name> on <server>` |
 | an MCP server's tool | its name made readable (`search_issues` → `Search issues`) + `<server>: <main argument>` |
 
-The workspace root (a path of `.` or nothing) reads `workspace`; other paths
+The project root (a path of `.` or nothing) reads `project`; other paths
 follow §8. A URL drops its scheme. A tool that declares nothing (a call to a
 tool that does not exist) shows its name made readable. Meta is the
 result's size and time (`112 lines · 12ms`, `4 matches · 8ms`, a failed
@@ -1227,7 +1227,7 @@ box in the status row's place (§7); the moves act on it and the box stays
 
 ### 9.14 File picker
 
-A sheet titled `Files`, scoped `in ~/…` (the workspace), opened by `@`.
+A sheet titled `Files`, scoped `in ~/…` (the project), opened by `@`.
 Folders end in `/` with `folder` on the right; a path's folder in muted,
 the typed part bold. Keys: `↑↓ move · tab insert · enter insert and keep
 typing · ctrl+c clear · esc close` (`ctrl+c` clears the input, which closes
@@ -1317,7 +1317,7 @@ after the neuron; no width tier changes them.
 - **Who**: `lulu` (accent bold), the version and, only when the whole row
   fits in the room, `coding agent for local LLMs` (hint); the tagline is
   never cut, so a narrower row is `lulu  0.1.0` alone.
-- **The folder**: the workspace in muted, shortened from the left behind `…/`
+- **The folder**: the project in muted, shortened from the left behind `…/`
   to the width of the row, never past its own name. In a defined project's
   primary (or a worktree of it, [projects.md](projects.md)) the project's
   name leads it, in text, then ` · ` in hint and the path (`lulu ·
@@ -1343,7 +1343,7 @@ after the neuron; no width tier changes them.
 worktree, `app.md` §7): before anything reads the working directory `lulu`
 makes `<folder>/.lulu/worktrees/<name>` on a new branch `lulu/<name>` from
 `HEAD` and moves into it, so the session's tools, shell, project config and
-saved `cwd` are the worktree's and the welcome's workspace and branch are its
+saved `cwd` are the worktree's and the welcome's project and branch are its
 own (`lulu: worktree lulu/ab12cd34 at <path>` is printed first, on stderr).
 `/title` renames the branch to `lulu/<title-slug>` while it has no commit of its
 own and is not pushed. Outside a repository, without git or with no commit it
@@ -1517,6 +1517,7 @@ command naming one). An entry may name the key that does the same
 | `/effort [level]` | Settings › Effort: the reasoning effort level, the provider's own levels (no `off`) |
 | `/thinking [on\|off]` | Settings › Effort: thinking on or off, apart from the effort level, which is kept while it is off and applies again when it is on. Only where the engine has an independent switch (its `EngineProfile`): elsewhere the sheet's Thinking row is locked and the command says so (`present::THINKING_UNSUPPORTED`) instead of mapping `on` or `off` onto an effort level |
 | `/profile [name]` | Settings › Profile |
+| `/project [add <path> \| remove <path> \| new <name>]` | The project of the folder lulu started in, in `agent::project::command`'s words (the app's `/project` opens its dialog instead and says so when typed with words, [app.md](app.md) §9.20; ACP does not list it, `CommandScope::TuiAndApp`). Alone it shows the project: its name, its folders (the first is the primary, `~` for the home) and, for a folder no project has, that it is its folder alone. `add <path>` and `remove <path>` change the folders and `new <name>` names the project (a folder with no record gets one), each saved to the user's own `config.yaml` through `project::set` (never a project file's) with the SDK's refusals (`The project is not saved: …`: a folder twice, the primary as a source, a folder inside another or containing one, a path that is not absolute or not a folder, `remove` of a folder the project does not have or of its primary); in a worktree the project is the owning primary's. A save says `Saved project "lulu". Restart lulu to use its folders.` (`present::project_saved_restart`): the running session's folders were fixed when it started, and `/project` alone says `In effect in this session:` beside the saved ones while the two differ (`present::project_report`). At start a project name another command already has is noticed once (`agent::project::hidden_command_notice`, in the app too) |
 | `/settings` | Settings, on the tab last shown (Model at first) |
 | `/capabilities` | Settings › Capabilities |
 | `/sandbox [on \| off \| network on\|off \| secrets on\|off \| processes on\|off]` | Settings › Capabilities on io, `locked ▸`, whose settings are the OS sandbox's switches ([sandbox.md](sandbox.md)); a form waits for a turn in flight, then sets one, saved as the default each session's next turn runs under, in `agent::commands::sandbox`'s words (`Sandbox network off. Applies from each session's next turn.`); on Windows every form says `The sandbox is unavailable on Windows: commands run without it.` A capability with settings is a link even when locked: its own switch is what is locked |

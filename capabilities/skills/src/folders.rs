@@ -110,7 +110,7 @@ impl FolderPath {
         }
     }
 
-    /// Whether it is read in every project (Global) or in each workspace.
+    /// Whether it is read in every project (Global) or in each project.
     #[must_use]
     pub const fn kind(&self) -> SkillRoot {
         self.kind

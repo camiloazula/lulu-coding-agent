@@ -71,7 +71,7 @@ pub const WHERE: [(&str, &str); 2] = [
     ),
     (
         "Project",
-        "This workspace's .lulu/skills: this project only, trusted to what lulu writes",
+        "This project's .lulu/skills: this project only, trusted to what lulu writes",
     ),
 ];
 /// A skill's row, and a folder's.
@@ -366,7 +366,7 @@ impl SettingsSheet {
             (
                 PROJECT,
                 capability_skills::SkillRoot::Project,
-                "No project skills in this workspace.",
+                "No project skills in this project.",
             ),
             (
                 GLOBAL,

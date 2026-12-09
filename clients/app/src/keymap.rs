@@ -127,7 +127,7 @@ impl Act {
             Self::AttachFiles => "Add files or photos".to_string(),
             Self::NewSession => "New session".to_string(),
             Self::NewWorktreeSession => "New session in a worktree".to_string(),
-            Self::OpenWorkspace => "Open workspace".to_string(),
+            Self::OpenWorkspace => "Open project…".to_string(),
             Self::CreateProject => "Create project".to_string(),
             Self::EditProject => "Edit project".to_string(),
             Self::SearchSessions => "Search sessions".to_string(),
@@ -136,7 +136,7 @@ impl Act {
             Self::Commit => "Commit changes".to_string(),
             Self::CloseTop => "Close".to_string(),
             Self::CloseSession => "Close session".to_string(),
-            Self::CloseWorkspace => "Close workspace".to_string(),
+            Self::CloseWorkspace => "Close project".to_string(),
             Self::ArchiveSession => "Archive session".to_string(),
             Self::PinSession => "Pin session".to_string(),
             Self::UnpinSession => "Unpin session".to_string(),
@@ -404,7 +404,7 @@ pub const BINDINGS: &[Binding] = &[
         Composer,
         "",
         "Commands",
-        "Commands, settings, skills, sessions across workspaces",
+        "Commands, settings, skills, sessions across projects",
     )
     .chords(&[chord("cmd-k", Act::Palette)]),
     Binding::new(
@@ -448,21 +448,21 @@ pub const BINDINGS: &[Binding] = &[
         "Deny",
         "The safe choice; stops the turn so you can say why",
     ),
-    Binding::new(Sessions, "", "New session", "In the current workspace")
+    Binding::new(Sessions, "", "New session", "In the current project")
         .chords(&[chord("cmd-n", Act::NewSession)]),
     Binding::new(
         Sessions,
         "",
         "New session in a worktree",
-        "A checkout and a branch of its own under the workspace; the folder is left alone",
+        "A checkout and a branch of its own under the project; the folder is left alone",
     )
     .chords(&[chord("alt-cmd-n", Act::NewWorktreeSession)]),
-    Binding::new(Sessions, "", "Open workspace", "").chords(&[chord("cmd-o", Act::OpenWorkspace)]),
+    Binding::new(Sessions, "", "Open project…", "").chords(&[chord("cmd-o", Act::OpenWorkspace)]),
     Binding::new(
         Sessions,
         "",
         "Search sessions",
-        "Titles and transcripts, every workspace",
+        "Titles and transcripts, every project",
     )
     .chords(&[chord("cmd-shift-f", Act::SearchSessions)]),
     Binding::new(Sessions, "", "Switch session", "In the sidebar's order").chords(&[
@@ -480,7 +480,7 @@ pub const BINDINGS: &[Binding] = &[
         Sessions,
         "",
         "Next recent session",
-        "Across workspaces, in the order they were last in front: the one before this, then further back while ⌃ is held, with a chooser; ⌃ let go ends it",
+        "Across projects, in the order they were last in front: the one before this, then further back while ⌃ is held, with a chooser; ⌃ let go ends it",
     )
     .chords(&[chord("ctrl-tab", Act::RecentNext)]),
     Binding::new(
@@ -507,7 +507,7 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(
         Sessions,
         "",
-        "Close workspace",
+        "Close project",
         "Its sessions close with it; a turn or a question waiting asks first",
     )
     .chords(&[chord("cmd-shift-w", Act::CloseWorkspace)]),
@@ -522,13 +522,13 @@ pub const BINDINGS: &[Binding] = &[
         Sessions,
         "⇥ ↑ ↓",
         "Move between rows",
-        "In the sidebar: ⇥ or ↓ from the search goes to its workspaces and rows; ⏎ opens the row the keyboard is on, esc goes back to the composer",
+        "In the sidebar: ⇥ or ↓ from the search goes to its projects and rows; ⏎ opens the row the keyboard is on, esc goes back to the composer",
     ),
     Binding::new(
         Sessions,
         "← →",
-        "Collapse a workspace",
-        "On a workspace's header in the sidebar: ← collapses it to its header, → opens it, ⏎ or space (or a click) collapses or opens it; Needs you still lists what waits in it. Pinned's heading collapses the same way",
+        "Collapse a project",
+        "On a project's header in the sidebar: ← collapses it to its header, → opens it, ⏎ or space (or a click) collapses or opens it; Needs you still lists what waits in it. Pinned's heading collapses the same way",
     ),
     Binding::new(
         Sessions,
@@ -540,7 +540,7 @@ pub const BINDINGS: &[Binding] = &[
         Sessions,
         "esc",
         "Back to sessions",
-        "On a row of the Archived view; the view menu at the search field, or View in the menu bar, goes there. By workspace and By time are in the same menu, and the choice is kept",
+        "On a row of the Archived view; the view menu at the search field, or View in the menu bar, goes there. By project and By time are in the same menu, and the choice is kept",
     ),
     Binding::new(
         Sessions,

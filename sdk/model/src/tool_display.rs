@@ -15,8 +15,8 @@ mod command;
 
 pub use command::{command_headline, command_label, strip_banners, Headline};
 
-/// What a step shows for the workspace root: a path of `.`, `./` or nothing.
-pub const WORKSPACE: &str = "workspace";
+/// What a step shows for the project root: a path of `.`, `./` or nothing.
+pub const WORKSPACE: &str = "project";
 
 /// The arguments, in order, an MCP call's main argument is looked for in
 /// when it has more than one string argument.
@@ -41,10 +41,10 @@ pub struct ToolDisplay {
 pub enum ToolTarget {
     /// Nothing beyond the verb.
     None,
-    /// The path in this argument, as given; the workspace root (`.`, `./`
+    /// The path in this argument, as given; the project root (`.`, `./`
     /// or empty) reads [`WORKSPACE`], and an omitted one shows nothing.
     Path(&'static str),
-    /// A folder argument that, omitted, means the workspace root: as
+    /// A folder argument that, omitted, means the project root: as
     /// [`Self::Path`], but an omitted one reads [`WORKSPACE`] too.
     Folder(&'static str),
     /// A shell command in this argument, as [`command_label`] shows it: the

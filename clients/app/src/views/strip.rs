@@ -5,7 +5,7 @@
 //! sidebar is not beside it (hidden, or floating in a narrow window) and Back
 //! and Forward,
 //! the session's title (a click opens the session's menu, hung from it), the
-//! workspace's folder (a click reveals it) and its branch; at the right the
+//! project's name and its other folders (a click opens the project's menu) and its branch; at the right the
 //! view switch (Chat and Trace, icon buttons), the changes the session's tools made (`2 files · +14 −3`, a
 //! click opens the pane on Changes), the window's corner (Open workspace,
 //! Settings and Help) and the review pane's toggle. With the pane beside the
@@ -24,7 +24,7 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::shell::{Shell, STRIP_TITLE};
+use super::shell::{Shell, STRIP_PROJECT, STRIP_TITLE};
 use super::sidebar::{corner_button, corner_choice, panel_toggle, title_buttons};
 use super::View;
 use crate::icons::{Chrome, Glyph};
@@ -79,14 +79,13 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         .as_ref()
         .map(|_| shell.title_of_slot(shell.front_index(), cx))
         .unwrap_or_default();
-    // The workspace's folder (its primary, whatever its project is called),
-    // and the branch of the session in front: its own when it works in a
-    // worktree, else the workspace's.
-    let folder = shell
+    // The project's name, with how many other folders it has, and the branch
+    // of the session in front: its own when it works in a worktree, else the
+    // workspace's.
+    let project = shell
         .front_group()
-        .map_or_else(String::new, crate::directory::Group::folder_name);
+        .map(|group| (group.name.clone(), group.extra_words()));
     let branch = shell.front_branch();
-    let folder_path = shell.front_group().map(|group| group.path.clone());
     let roomy = front
         .as_ref()
         .is_none_or(|ws| ws.read(cx).column_width(viewport) >= ROOMY);
@@ -168,8 +167,9 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         })
         .child(title_el)
         .children(
-            (roomy && front.is_some())
-                .then(|| folder_button(&folder, folder_path, &t, cx).into_any_element()),
+            project
+                .filter(|_| roomy && front.is_some())
+                .map(|(name, extra)| project_chip(&name, extra, shell, &t, cx).into_any_element()),
         )
         .children(
             branch
@@ -429,18 +429,41 @@ fn rename_field(
         )
 }
 
-/// The workspace's folder, muted: a click reveals it.
-fn folder_button(
-    folder: &str,
-    path: Option<std::path::PathBuf>,
+/// The project's name, muted, with how many other folders it has (`lulu +1
+/// folder`) and a chevron: a click opens its menu, hung from it (Switch
+/// project, Edit project…, Reveal folder).
+fn project_chip(
+    name: &str,
+    extra: Option<String>,
+    shell: &Shell,
     t: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let (raised, muted, text) = (t.raised, t.muted, t.text);
+    let bounds = {
+        // Where the chip is laid out, for the menu to hang from.
+        let map = shell.row_bounds();
+        gpui_kit::canvas(
+            move |chip, _, _| {
+                map.borrow_mut().insert(STRIP_PROJECT.to_string(), chip);
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    };
+    let label = match &extra {
+        Some(extra) => format!("{name} {extra}"),
+        None => name.to_string(),
+    };
     no_drag(
         h_flex()
-            .id("strip-folder")
+            .id("strip-project")
+            .relative()
             .items_center()
+            .gap(px(4.))
             .h(px(space::compact(t.size)))
             .px(px(6.))
             .rounded(px(4.))
@@ -449,12 +472,20 @@ fn folder_button(
             .cursor_pointer()
             .hover(move |button| button.bg(raised).text_color(text)),
     )
-    .aria_label(SharedString::from(format!("Reveal {folder}")))
-    .child(SharedString::from(folder.to_string()))
-    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-        if let Some(path) = &path {
-            cx.reveal_path(path);
-        }
+    .aria_label(SharedString::from(label))
+    .child(bounds)
+    .child(SharedString::from(name.to_string()))
+    .children(extra.map(|extra| {
+        div()
+            .id("strip-project-extra")
+            .test_support()
+            .text_color(t.hint)
+            .child(SharedString::from(extra))
+    }))
+    .child(Glyph::Unfolded.element(t))
+    .on_click(cx.listener(|shell, _: &ClickEvent, window, cx| {
+        cx.stop_propagation();
+        shell.open_project_menu(window, cx);
     }))
     .test_support()
 }

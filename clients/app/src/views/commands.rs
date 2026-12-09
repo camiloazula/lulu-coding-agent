@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use agent::capabilities_core::{CommandScope, SessionMeta, SlashOutcome, SEARCH_SCOPE};
+use agent::capabilities_core::{SessionMeta, SlashOutcome, SEARCH_SCOPE};
 use agent::commands::Builtin;
 use agent::AgentOp;
 use gpui_kit::{
@@ -281,7 +281,7 @@ impl Workspace {
             // The terminal's name for the review pane: typed, it opens it on
             // the last step; it is not listed (`⇧⌘O` is the window's way).
             Some(Builtin::Expand) => self.expand(window, cx),
-            Some(builtin) if builtin.scope() != CommandScope::Tui => {
+            Some(builtin) if builtin.scope().in_app() => {
                 self.command(builtin, arg, window, cx);
             }
             Some(_) => self.notice(format!("/{verb} is the terminal's"), cx),
@@ -307,6 +307,11 @@ impl Workspace {
             Builtin::Websearch if !arg.trim().is_empty() => self.websearch_command(arg, cx),
             Builtin::Title => self.title_command(arg, cx),
             Builtin::Copy => self.copy_command(arg, cx),
+            // The dialog does what the terminal's words do: say so, and open it.
+            Builtin::Project if !arg.trim().is_empty() => {
+                self.say(agent::present::PROJECT_IN_APP, cx);
+                self.run(Act::Command(builtin), window, cx);
+            }
             _ => self.run(Act::Command(builtin), window, cx),
         }
     }
@@ -611,6 +616,9 @@ impl Workspace {
             Builtin::Title => self.title_command("", cx),
             // The sidebar's search is how the app finds a session to resume.
             Builtin::Resume => self.ask_shell(Act::SearchSessions, window, cx),
+            // The project of the session in front: Edit project, or Create
+            // project for a folder no project has (`app.md` §9.20).
+            Builtin::Project => self.ask_shell(Act::EditProject, window, cx),
             // The terminal's name for the review pane: typed, it opens it on
             // the last step; it is not listed (`⇧⌘O` is the window's way).
             Builtin::Expand => self.expand(window, cx),

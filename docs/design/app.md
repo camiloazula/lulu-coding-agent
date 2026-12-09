@@ -13,7 +13,7 @@ departs from the first design, the section that describes it says how and why.
 | #455 | #472 | the composer, attachments, the tray and the four popovers | §9.1, §9.12 |
 | #456 | #473 | the context inspector, now the meter's card | §9.19 |
 | #457 | #475 | the question card, problem buttons, the shell and aside cards | §9.10, §9.11, §9.17, §9.18 |
-| #458 | #477 | several sessions and workspaces, search, notifications, the dock badge, the empty session | §9.16, §13 |
+| #458 | #477 | several sessions and projects, search, notifications, the dock badge, the empty session | §9.16, §13 |
 | #459 | #465 | the io capability's record of a session's writes, with revert | [sessions.md](sessions.md) |
 | #460 | #474 | the review pane: Steps and Changes | §14 |
 | #461 | #470 | the keymap, the menu bar, the palette, the Help window (a sheet now) | §6, §9.13, §10 |
@@ -53,7 +53,7 @@ something; the app changes each:
 
 | The terminal's constraint | The TUI's answer | The app's answer |
 |---|---|---|
-| One session per process | `/resume` | Several sessions at once, grouped by workspace, each with its live state; the app holds more than one workspace (§7, §13) |
+| One session per process | `/resume` | Several sessions at once, grouped by project, each with its live state; the app holds more than one project (§7, §13) |
 | Printed rows cannot change | A flat transcript | Turns fold to one row; steps group under their turn (§9.4) |
 | No second column | `ctrl+o` on the alternate screen | A review pane beside the conversation: Steps, and Changes with per-file diffs, revert, open in editor, commit (§14) |
 | A sheet must replace the screen | The one sheet below the input | The tray's facts open popovers, centred in the window; Settings and Help are one sheet over the window (§9.12, §10) |
@@ -78,7 +78,7 @@ something; the app changes each:
    never more; nothing is mouse-only or hover-only.
 5. **One icon, one meaning** (§5), the TUI's meanings. Colour always comes
    with an icon or a word.
-6. **State stays visible and live.** Workspace and branch as the sidebar's
+6. **State stays visible and live.** Project and branch as the sidebar's
    group header; mode, model, effort, profile and the meter in the tray;
    each session's state beside its name; what the next request carries
    in the meter's card.
@@ -111,7 +111,7 @@ the TUI).
 | `mode_manual` / `mode_auto` / `mode_bypass` | `#b5d46a` / `#5b9cff` / `#ff5c5c` | `#5e7f12` / `#2563eb` / `#d92d20` | The permission mode's icon and word |
 | `tag_path` / `chip_image` / `chip_paste` | `#86aaf5` / `#f2c4a2` / `#7fcfc8` | `#1e4ed0` / `#7a3514` / `#146e68` | Typed text's colours (tui.md §9.1); the meter card's messages are `tag_path` |
 | `diff_*`, `sign_*` | from `ok` and `err` at 12% and 32% | the same at 10% and 28% | Row and word tints and the sign cell |
-| `scrim` | black 35% | black 20% | What an overlay dims the workspace with (§9.12) |
+| `scrim` | black 35% | black 20% | What an overlay dims the project with (§9.12) |
 | `shadow` | black 45% | black 18% | The shadow under a notification and a menu (an overlay's is `Tokens::shadow()`, §4) |
 | `trace_edge()` | `hint` 55% | `hint` 55% | The Trace view's edges and ports at rest (§16) |
 | `trace_frame()` | `hint` 55% | `hint` 70% | The dashed border of a turn's frame in the Trace view (§16) |
@@ -383,7 +383,7 @@ window, that each icon is 14 px wide and high.
 | none | three dots (`ellipsis`), the button's colour | a session row's menu (§7), drawn where the row's slot is |
 | none | a trash can (`trash`), `err` in the menu | Delete a session (§7) |
 | none | a folder (`folder`), the button's colour | Reveal a session's folder (§7) |
-| none | a folder, closed (`folder`) or open (`folder-open`), `muted` | a workspace's header, collapsed or open (§7) |
+| none | a folder, closed (`folder`) or open (`folder-open`), `muted` | a project's header, collapsed or open (§7) |
 | none | a git branch (`git-branch`), `hint` | the branch in the strip (§7) |
 | none | the same branch, `hint`, `warn` or `ahead` | a session's git status at the right end of its row (§7): clean, changed and not committed, or clean with commits not pushed; a state that needs you takes the slot instead |
 
@@ -514,7 +514,7 @@ window, that each icon is 14 px wide and high.
   session's menu: the one pencil), remove, close, a pasted text's file, a
   starter's arrow (`accent`), and the
   session row's own (#517; the table above): `Chrome::More`, `Delete`, `Folder`,
-  `FolderOpen` and `PaneToggle` (Trash, Folder and FolderOpen, the open folder of a workspace's header, are added in `assets.rs`), the
+  `FolderOpen` and `PaneToggle` (Trash, Folder and FolderOpen, the open folder of a project's header, are added in `assets.rs`), the
   window corner's (§7): `Chrome::OpenWorkspace` (a folder with a plus),
   `Settings` (a gear) and `Help` (a badge with a question mark, apart from the
   circled one that waits on you), Lucide's `folder-plus`, `settings` and
@@ -528,7 +528,7 @@ window, that each icon is 14 px wide and high.
   and `pin-off`, added in `assets.rs`. `▸ N more` and
   `▾ Show fewer` use the fold's chevrons, right while the list is folded to the
   newest six and down once it lists all, as a turn's do. (The list folds; a
-  workspace collapses, and shows it with its folder, not a chevron.)
+  project collapses, and shows it with its folder, not a chevron.)
   The appearance's (Settings › Appearance): `Chrome::Import` (a download arrow,
   `download`, added in `assets.rs`) brings a theme in from the clipboard. It
   shares `Copy` (which copies a theme) and `Revert` (which puts a preset's
@@ -615,7 +615,7 @@ The grammar is tui.md §6 with the platform modifier: `⌘` where the TUI
 says `ctrl`. `esc` is the same ladder; letters filter where a list has a filter
 (§9.12 says which) and jump to a row elsewhere; `enter` is the one key that
 acts on the focused row. New to the app: `⌘N` a session in the
-current workspace, `⌥⌘N` one in a worktree of its own (§7), `⌘O` open a workspace, `⇧⌘F` search sessions, `⌘1…9`
+current project, `⌥⌘N` one in a worktree of its own (§7), `⌘O` open a project, `⇧⌘F` search sessions, `⌘1…9`
 switch session, `⇧⌘O` the review pane, `⌘⏎` commit from the Changes tab,
 `⌘[` and `⌘]` Back and Forward along the sessions that were in front (§7),
 `⇧⌘T` the Trace view and back (§16; on its plane, once a press gave it the
@@ -631,7 +631,7 @@ text size (the View menu's three items; they work over Settings too, §10),
 open sessions in the order they were last in front (§7), `⌘W` closes the Settings or Help sheet when one is up, else the palette, the composer's `/` or `@`
 list, the meter's card, a tray popover, the pane's top layer (the commit dialog, the revert question, its
 search) or the pane, then the session in front (the window, when it is the
-only one and has said nothing), in that order, `⇧⌘W` the workspace of the
+only one and has said nothing), in that order, `⇧⌘W` the project of the
 session in front with its sessions. The sheet has a short
 ladder of its own: in Settings `esc` clears the search field (below), then closes
 the colour picker with the colour it shows kept (§10), then closes the Protocol or
@@ -657,8 +657,8 @@ ways the terminal lacked, and the app uses all three:
   bar. An item asks for the same action the key does (`keymap::Do`), so the
   system draws the key beside it and the two cannot disagree. Menus: Lulu
   (About, Settings…, Quit), File (sessions, the next and previous recent
-  session, Back and Forward, workspaces, Add files or photos, Archive session, Close), View (the
-  palette, the sidebar, the review pane, the Trace view, commit, the sidebar's views By workspace, By time and
+  session, Back and Forward, projects, Add files or photos, Archive session, Close), View (the
+  palette, the sidebar, the review pane, the Trace view, commit, the sidebar's views By project, By time and
   Archived, the mode) and Help. There is no Commands menu: it repeated the
   palette's list, so the commands live in the palette and Help alone.
 - **The composer's `+`**, the one visible entry point: its Add menu's
@@ -694,7 +694,7 @@ actions (open in editor, copy); every one of them has a key too.
 window is not in front posts a notification with the session's name and,
 for a question, its title and Allow once / Deny; the dock badge counts
 sessions waiting on you. Window size, the pane's width and the sidebar's
-state, which workspaces are collapsed among it, are kept between launches, and so are whether the pane was open and on
+state, which projects are collapsed among it, are kept between launches, and so are whether the pane was open and on
 which tab (of the session in front when the app was left; it comes back on the
 first session of the next launch). Sound is off
 by default.
@@ -731,7 +731,7 @@ by default.
   its top as its list shrinks (§9.13). One at a time: opening
   one closes the others. The window is the room, so a panel is never taller
   than it less a 24 px margin and its list scrolls inside it. The first design
-  centred them on the workspace (the conversation and the pane beside it,
+  centred them on the project (the conversation and the pane beside it,
   under the strip), which put them right of the window's middle by half the
   sidebar.
 - **No header, a strip.** The sidebar runs to the window's top edge and holds
@@ -744,10 +744,16 @@ by default.
   window reads as one surface. It says where you
   are and acts on it (#521): at the left the **session's title** with a chevron
   (the name its sidebar row shows; a click opens the session's menu, the row's
-  `…` menu hung from the title: Rename, Pin or Unpin, Reveal folder, Copy session id, Archive, Close,
-  Delete…; Rename edits the title there, in the strip, since the row may be
-  hidden) and, muted, the workspace's **folder** (a click reveals it)
-  and its **branch** with the branch icon in `hint`, mono, from the same live
+  `…` menu hung from the title: Rename, Pin or Unpin, Copy session id, Archive, Close,
+  Delete…, about the session itself; Rename edits the title there, in the strip, since the row may be
+  hidden; Reveal folder is the chip's, not here) and, muted, the project's **chip**: its name, then
+  `+1 folder` or `+2 folders` in `hint` when the project has sources, then a chevron. A click opens its menu,
+  hung from the chip: **Switch project** (the welcome's project list, with Open project… in it,
+  §9.16; only while the session has said nothing, since a session cannot change its folders
+  once it has started: after its first message the item is shown disabled, with `only before
+  the first message` beside it), **Edit project…** (the dialog of §9.20; Create project for a folder no project has) and **Reveal
+  folder** (the primary, in the platform's file manager). The strip also shows the project's
+  **branch** with the branch icon in `hint`, mono, from the same live
   reading as the sidebar's header (both are left out when the centre column is
   under 640 px, `strip::ROOMY`, so the title keeps its words); at the right, first, the **view switch**
   (§16): two icon buttons, Chat and Trace (`Chrome::ViewChat`, `ViewTrace`),
@@ -901,27 +907,27 @@ by default.
   and the toggle do. A floating sidebar has no edge to drag. Then a search field over every
   session's title and transcript, with the **view menu**'s button (a sliders
   icon, 28 px with a 16 px icon, `hint`, `accent` while the column is not
-  the workspaces') at its right, and after it **Open workspace** (a folder with
-  a plus, the corner buttons' 28 px, tooltip `Open workspace`): it adds a
-  workspace to this list, so it sits with the list, not in the window's
+  the projects') at its right, and after it **Open project** (a folder with
+  a plus, the corner buttons' 28 px, tooltip `Open project…`): it opens the project dialog (§9.20) in its Open mode and adds a
+  project to this list, so it sits with the list, not in the window's
   corner (the memory capability's search, `SessionMemory::search_transcripts`: no capability named history exists; the palette's Sessions group reads the same);
-  then **Needs you**, then **Pinned**, then each open workspace as a group, a folder icon, its name and branch (the workspace of the session in front has its folder in `accent` and its name in `text`; the others are `muted`; every heading is in sentence case, never capitals)
+  then **Needs you**, then **Pinned**, then each open project as a group, a folder icon, its name and branch (the project of the session in front has its folder in `accent` and its name in `text`; the others are `muted`; every heading is in sentence case, never capitals)
   and a new-session button, its sessions under it (or, in the By time view
-  below, every workspace's sessions under the day groups). A workspace is a
+  below, every project's sessions under the day groups). A project is a
   **project** ([projects.md](projects.md)): its name is the project's, from
   the user's `projects:` (`agent::project::Project::find` on its folder), and
   the folder's own for a folder no project has, so with no `projects:` entry
   nothing changes. Needs you, Pinned and By time name it the same
   way; the strip keeps the folder and the branch is the primary's. The name is
-  read when the workspace is added and each time the lists are read, so a
+  read when the project is added and each time the lists are read, so a
   saved project renames it. A header's branch gives way, under
   the pointer or with the keyboard on it, to `…` in the same place (nothing is
   drawn over anything): its menu is New session, Reveal folder, Edit
   project… (§9.20) and, after a
-  separator, Archive all done and Close workspace (it asks when a turn runs or a question waits, §13;
+  separator, Archive all done and Close project (it asks when a turn runs or a question waits, §13;
   the bare `×` it replaces is gone), on `…` and on a right click, and `⇥` `↑` `↓`
   reach a header as a row, `⌘.` (the context-menu key, `⇧F10`) opening its menu.
-  **One list per workspace, by last activity** (#534): a session is a row and
+  **One list per project, by last activity** (#534): a session is a row and
   its state is on the row; whether an agent is loaded is never shown and never
   sorts. Open and saved sessions are one list, newest activity first, where
   the activity is the newer of when the transcript was saved and when its agent
@@ -934,95 +940,95 @@ by default.
   is not kept between launches (search reaches every session either way). A
   session that comes to the front (a click, the palette, a search hit, a
   notification, Needs you's row) always has its row in sight: if the list's fold hides
-  it, the fold opens, and if its workspace is collapsed, that opens
+  it, the fold opens, and if its project is collapsed, that opens
   (`Shell::switch_to`, as Rename opens them), and the person folds or collapses
   them again if they like. The list runs to the window's bottom edge: the
-  sidebar has no foot. Open workspace, Settings and Help are the window's
+  sidebar has no foot. Open project, Settings and Help are the window's
   corner (the strip, above); Skills is `/skills` and the palette's (§10).
   Create project is in the File menu and the palette (§10).
-  - **Every workspace collapses** (#549). (The word is the workspace's: the
-    list of sessions *folds*, `▸ N more`; a workspace *collapses* to its
+  - **Every project collapses** (#549). (The word is the project's: the
+    list of sessions *folds*, `▸ N more`; a project *collapses* to its
     header.) A header begins with a folder icon (14 px,
-    `muted` as the name, `folder-open` while the workspace is open and `folder`,
+    `muted` as the name, `folder-open` while the project is open and `folder`,
     closed, while it is collapsed). A click on the
-    header collapses the workspace to it, or opens it: its session rows and its
+    header collapses the project to it, or opens it: its session rows and its
     `▸ N more` row are not drawn, the header keeps its gap, its branch, `…` and
     `+`. The `+` and the `…` are buttons of their own and do not collapse, and
     neither does a `⌘`- or `⇧`-click, which is the selection's; a drag of
-    the header, which arranges the workspaces, collapses nothing. From the keyboard,
+    the header, which arranges the projects, collapses nothing. From the keyboard,
     with the header focused, `⏎` and space collapse or open, `←` collapses and `→` opens;
     `↑` `↓` `⇥` go on to the next stop, which is the next header while the
-    workspace is collapsed (the keyboard's order is what is drawn), and `esc`
+    project is collapsed (the keyboard's order is what is drawn), and `esc`
     clears a selection before it leaves the rows. Needs you still
-    mirrors the workspace's waiting rows (nothing leaves it), and `⌘1…9` counts
-    the rows drawn, so a collapsed workspace has no number. A session that comes
-    to the front opens its workspace (a row of Needs you, `⌘N`, `⌃⇥`, a search
+    mirrors the project's waiting rows (nothing leaves it), and `⌘1…9` counts
+    the rows drawn, so a collapsed project has no number. A session that comes
+    to the front opens its project (a row of Needs you, `⌘N`, `⌃⇥`, a search
     hit, a new session, Rename), except the first session of a launch, which
-    leaves the workspace as it was kept; archiving or deleting the session in
-    front opens only the workspace the window lands in, never another it passes
-    through. Which workspaces are collapsed is kept:
+    leaves the project as it was kept; archiving or deleting the session in
+    front opens only the project the window lands in, never another it passes
+    through. Which projects are collapsed is kept:
     `collapsed`, the paths as `workspaces` keeps them, in `app-state.json` (an
     empty list is not written, and one that cannot be read is none: the rest of
     the file is kept), and the next launch draws them collapsed. The By time
     view has no headers and nothing to collapse, so the session in front may be
-    in a workspace that was collapsed before; coming back to By workspace opens
-    that workspace.
+    in a project that was collapsed before; coming back to By project opens
+    that project.
   - **Needs you** (`hint`, 12 px, medium, as every heading, with the count in
-    an `accent_soft` pill) is a section above the workspace groups that lists,
-    across every workspace, the rows whose state is `waiting on you`, `stopped
-    early` or `done` (unseen), newest activity first, each naming its workspace
+    an `accent_soft` pill) is a section above the project groups that lists,
+    across every project, the rows whose state is `waiting on you`, `stopped
+    early` or `done` (unseen), newest activity first, each naming its project
     in a label of `hint` between its title and its slot (`coco-mcp`). The title,
     which says which session wants you, keeps at least 120 px, and the
-    workspace's name takes what is left, at most 90 px, cut to `…`. A mirrored
+    project's name takes what is left, at most 90 px, cut to `…`. A mirrored
     row never
     carries the `accent` bar: it marks the one session in front, in its
-    workspace's row. It **mirrors** them: each row is in
-    its workspace too, collapsed or not, and nothing leaves it. A click opens
+    project's row. It **mirrors** them: each row is in
+    its project too, collapsed or not, and nothing leaves it. A click opens
     the session and the states clear as they always do (`done` when the session
     is in front with the window in front, `stopped early` with the next turn,
     `waiting on you` with the answer), so the row goes with them; the section is
     not drawn when it is empty. A mirrored row's menu has no
-    Rename (the title is edited in the row of its workspace, which the fold
+    Rename (the title is edited in the row of its project, which the fold
     or the collapse opens if it hides it); the dock badge is unchanged.
-  - **Pinned** (#539) is a section under Needs you and above the workspace
+  - **Pinned** (#539) is a section under Needs you and above the project
     groups, in By time too, that lists the pinned sessions of every
-    workspace. The pin is the memory capability's (`SessionMeta::pinned`,
+    project. The pin is the memory capability's (`SessionMeta::pinned`,
     `sessions.md`), so a pin is the same in every frontend, and a session
     pinned from the app is first in the TUI's `/resume` and in an editor's
     `session/list`. **A pinned session moves there**: its row leaves its
-    workspace's list (and in By time its day group), and the row in Pinned is
+    project's list (and in By time its day group), and the row in Pinned is
     its own, not a mirror. Pinning is a lasting choice of where a session
     lives, and a pin is meant to hold a session still, which a second row
-    moving by activity in its workspace would undo (the first build mirrored
+    moving by activity in its project would undo (the first build mirrored
     it, as Needs you does, and was changed on the day of use: Needs you stays
     a mirror because what waits on you passes). The row still names its
-    workspace, which is what the Claude app loses when it detaches a pin from
+    project, which is what the Claude app loses when it detaches a pin from
     its project (Sources, below). A pinned row is drawn as Needs you's rows
-    are: its title, its workspace's name in `hint` 12 px between the title and
+    are: its title, its project's name in `hint` 12 px between the title and
     the slot (the title keeps at least 120 px, the name at most 90 px, cut to
     `…`), and the slot; being the session's own row, it carries the `accent`
     bar when the session is in front, Rename is in its menu (and `F2`), and
     `⌘1…9` counts it. The rows are **in pin order**, the order the pins were
     made in, never by activity, so a pin keeps its place while the session
     runs, waits or is used. A pinned session that waits is in Needs you too
-    (a mirror of its row in Pinned). A workspace whose sessions are all
+    (a mirror of its row in Pinned). A project whose sessions are all
     pinned is its header alone, and its fold counts the others; Archive all
     done still reaches its pinned sessions. Unpinning puts the session back in
-    its workspace's list in its place by activity. A pin past the sidebar's
-    fifty rows of its workspace is read too (`SessionMemory::pinned_sessions`),
+    its project's list in its place by activity. A pin past the sidebar's
+    fifty rows of its project is read too (`SessionMemory::pinned_sessions`),
     so the section holds every pin. A reading of the sidebar is one
-    listing of the store, however many workspaces it lists (`sessions::lists`),
-    grown until each workspace has its fifty or the store has no more, and one
+    listing of the store, however many projects it lists (`sessions::lists`),
+    grown until each project has its fifty or the store has no more, and one
     read of the pins, since each read brings the store's index up to date.
     The heading, `Pinned` in `hint` 12 px medium after a pin icon, is not
-    drawn while nothing is pinned. It **collapses** as a workspace's header
+    drawn while nothing is pinned. It **collapses** as a project's header
     does: a click on it, or `⏎` or space
     with the keyboard on it, collapses the section to its heading, which then
     says how many it holds at its right in `hint` (`3`), or opens it; `←`
     collapses, `→` opens, and it has no menu. Whether it is collapsed is kept
     between launches (`pinned_collapsed` in `app-state.json`, written only when
     it is); a pinned session that comes to the front opens it, except the
-    first session of a launch, as for a workspace. **Pin** and **Unpin** are in
+    first session of a launch, as for a project. **Pin** and **Unpin** are in
     a saved session's row menu after Rename (on the session's row and on its
     mirror in Needs you) and so in the strip's menu, and in the palette for the
     session in front (`Sessions › Pin session`, or `Sessions › Unpin session`
@@ -1034,7 +1040,7 @@ by default.
     does not pin it again. The
     keyboard's order and a `⇧` range follow what is drawn: Needs you's
     mirrors, Pinned's heading and its rows (none while it is collapsed), then
-    the workspaces; `⌘1…9` counts Pinned's rows and the workspaces', never a
+    the projects; `⌘1…9` counts Pinned's rows and the projects', never a
     mirror.
   - **One row.** An open or a saved session is drawn the same: a 3 px bar, its
     title (what it was named, else its first message) and, at the right end, one
@@ -1058,13 +1064,13 @@ by default.
     commits ahead`, `running · main · 3 files changed`.
     **The git icon** is the branch icon (§5) in one of three colours by where the
     folder the session works in stands with git. That folder is the session's
-    worktree, else its workspace's, so sessions that share a folder share the
+    worktree, else its project's, so sessions that share a folder share the
     state. `hint` is clean: nothing changed and nothing ahead. `warn` is any
     file changed and not committed (an untracked file counts). `ahead`, a
     violet, is clean with commits not pushed: commits ahead of the branch's
     upstream, or, for a branch with no upstream, the commits a worktree's
-    branch has that its workspace's branch does not (a worktree's branch is its
-    work to ship); the workspace's own branch with no upstream is ahead of
+    branch has that its project's branch does not (a worktree's branch is its
+    work to ship); the project's own branch with no upstream is ahead of
     nothing. A folder that is not a repository, is gone or is not read yet has
     no icon. It is read offline with the `git` CLI, never on the window's
     thread nor while drawing, and kept fresh as §13 says.
@@ -1074,10 +1080,10 @@ by default.
     three seconds and comes round again. A session that waits on you, a title
     being renamed and a held clock show none, and neither does
     a session that is not running; its slot holds the git icon like any other
-    row's. A row that is away from its workspace's header, one of Needs you or of By
-    time, also names its workspace, in `hint` and 12 px between the title and the
+    row's. A row that is away from its project's header, one of Needs you or of By
+    time, also names its project, in `hint` and 12 px between the title and the
     slot. The title, which says which session it is, keeps at least 120 px, and
-    the workspace's name takes what is left, at most 90 px, cut to `…` (a name
+    the project's name takes what is left, at most 90 px, cut to `…` (a name
     that fits in that room shows whole, and in a 260 px column the room is
     small, so a long name is cut). A test measures that the title is the wider. The
     row is `space::row(size)`, 32 px at the default text size, and never
@@ -1085,9 +1091,9 @@ by default.
     on the row, or with its menu open, the slot's content is **replaced** (not
     covered) by one 22 px icon button in the same box, `…` (More), the one place
     a row's actions are: the menu holds Rename, so there is no pencil. The
-    workspace's name stays where it is. The menu, on
+    project's name stays where it is. The menu, on
     `…` and on a right click, is a `surface` sheet with a `line` border, 8 px
-    radius, 180 px wide at the default text size (219 px on a workspace
+    radius, 180 px wide at the default text size (219 px on a project
     header's, for `New session in a worktree`; the key is in the bar, Help
     and the palette), its room for words growing with the text so no item
     runs past it, hung from the row's `…` (its right edge on the button's,
@@ -1102,7 +1108,7 @@ by default.
     row; each row is a tab stop; `↑` `↓` and `⇥` `⇧⇥` move along the rows (past the
     last, to the composer; before the first, to the search field); `⏎` or space
     opens the row's session, `F2` renames, `⌘⌫` asks to delete, `⌘.` (also the
-    context-menu key and `⇧F10`) opens its menu (on a workspace's header `⏎`,
+    context-menu key and `⇧F10`) opens its menu (on a project's header `⏎`,
     space, `←` and `→` collapse and open it, above), `⇧↓` `⇧↑` and `⌘A` select
     (below), `esc` goes back to the composer; with the menu up, `esc` closes it
     first, and with rows selected it clears them first. Help names each.
@@ -1128,7 +1134,7 @@ by default.
     asks nothing of an idle session), its row leaves the column at once, and the
     lists are read again after, so the row does not come back for the moment
     between the read and the mark. The notice is `Archived <title>`. A
-    workspace header's **Archive all done** archives the workspace's sessions
+    project header's **Archive all done** archives the project's sessions
     that are saved and not running or waiting (`directory::archivable`), every one
     of them: the ones the fold hides and the ones past the sidebar's fifty too,
     read for the ask and again for the answer (`agent::sessions::workspace_sessions_up_to`
@@ -1138,7 +1144,7 @@ by default.
     stays.` or `2 sessions in use stay.` when some run), Archive and Keep; only the button archives (`⏎`,
     `esc` and the close keys keep). The sessions are read again when the answer
     comes, the open ones are closed, and when the session in front was one of
-    them the window lands on an empty session of the workspace (the one
+    them the window lands on an empty session of the project (the one
     already there, else a new one), as closing the last one does; the notice is
     `Archived 12 sessions`, or the first thing that went wrong. With nothing to
     archive it says `Nothing to archive in <workspace>.` and asks nothing.
@@ -1159,11 +1165,11 @@ by default.
     goes back to the composer (on a header and at the search row's buttons too).
     Only a saved session can be selected: `⌘`-click
     on a row that has said nothing does nothing, and a range skips it. The
-    selection is kept by id, so a session in Needs you and in its workspace is
+    selection is kept by id, so a session in Needs you and in its project is
     selected in both rows; a selected row is `accent_soft` (the row in front
     alone is `raised`), and a selection is never more than the rows drawn: a
     session that is archived or deleted, a fold that hides it, a collapsed
-    workspace, a search and another view take it out. With two or more selected,
+    project, a search and another view take it out. With two or more selected,
     the menu of a selected row (`…`, a right click, `⌘.`) is the selection's:
     `Archive 3 sessions`, `Close 2 sessions` (the open ones, only when one is
     open), a separator and `Delete 3 sessions…` in `err`; a right click on a row
@@ -1185,13 +1191,13 @@ by default.
     view the selection is the same (`⌘`-click, `⇧`-click, `⌘A`, `esc`) and its
     menu is `Restore 2 sessions` and `Delete 2 sessions…`; Restore says
     `Restored 2 sessions`. The selection clears when one of these is chosen.
-  - **A session in a worktree** (#538). Every session of a workspace shares its
+  - **A session in a worktree** (#538). Every session of a project shares its
     working tree and its branch, so two of them edit the same files; a worktree
     gives a session a checkout and a branch of its own. **New session in a
-    worktree** (`⌥⌘N`, the workspace header's menu after New session, File ›,
+    worktree** (`⌥⌘N`, the project header's menu after New session, File ›,
     and the palette's `Sessions › New session in a worktree`) makes
     `<workspace>/.lulu/worktrees/<name>` on a new branch `lulu/<name>` from the
-    workspace's `HEAD` and starts a session there: its io, shell, branch and
+    project's `HEAD` and starts a session there: its io, shell, branch and
     project config are the worktree's (`Fleet::start` takes the folder). The
     code is `agent::worktree`, which the terminal's `lulu --worktree` calls too
     (`add`, `list`, `remove`, `rename_branch`, and the one rule for leaving:
@@ -1200,17 +1206,17 @@ by default.
     `<name>` is a short id of its own (eight characters), and `.lulu/` is
     written once to the repository's `.git/info/exclude`, after the worktree is
     made, when the repository does not ignore it, so the worktrees are never
-    untracked files of the workspace. Outside a repository, without git, or in
+    untracked files of the project. Outside a repository, without git, or in
     a repository with no commit, the ask is refused with a notice (`A worktree
     needs a git repository; this folder is not in one.`) and nothing is made or
     asked of a model. The worktree is a checkout of the whole repository: for a
-    workspace that is a folder inside one the session starts at the
+    project that is a folder inside one the session starts at the
     repository's root (`docs/backlog.md`). The session is **listed under its
-    workspace**, never as a workspace of its own (`agent::sessions::same_directory`
+    project**, never as a project of its own (`agent::sessions::same_directory`
     folds a `cwd` under `<workspace>/.lulu/worktrees/`; `⌘O` stays a folder you
     chose), with the git icon of its own folder in its slot and its branch in
     its tooltip (above); the strip's
-    branch is the session's (`Shell::front_branch`) and the workspace header's
+    branch is the session's (`Shell::front_branch`) and the project header's
     stays the folder's. The branch of an open session and of each saved row is
     read from its worktree off the window's thread every few seconds and after
     a title. **Titling renames the branch**: `agent::title::set` (Rename,
@@ -1244,40 +1250,40 @@ by default.
     worktrees kept: other sessions work in them`). A typed `/archive` in the
     app keeps the worktree, since the agent stays in it. **A session closed
     with nothing saved** (`⌘W` on the empty session `⌥⌘N` made, closing its
-    workspace, quitting, or an agent that did not start) leaves its worktree
+    project, quitting, or an agent that did not start) leaves its worktree
     nobody's: a clean one is removed with its branch (`abandon`: `git branch
     -d`, which refuses a branch with a commit), one the person put a file in is
     kept and counted. Closing a session that saved something leaves the
     worktree alone. The terminal's `lulu --worktree` does the same when it ends
     with nothing saved. A saved session whose worktree folder is gone says so in a
     notice when it is opened (`The worktree of this session is gone (<folder>);
-    it runs in the workspace's folder.`) and runs in the workspace's folder. A
+    it runs in the project's folder.`) and runs in the project's folder. A
     worktree is a folder of its own to the fleet (its own MCP and plugins
     capabilities, its project config read from it) and is forgotten with its
     last agent.
   - **The view menu, By time and the Archived view.** The button at the search
     row's right opens a menu hung from it (the View menu of the bar and the
     palette's Settings group, `Sidebar › By time` and `Sidebar › Archived`, ask
-    for the same): **By workspace** (the column as above), **By time**, a
+    for the same): **By project** (the column as above), **By time**, a
     separator, **Archived** (a check marks the one in use). One axis at a time,
     never both.
   - **By time** (#537) lists the same rows under the day groups of
     `sessions::Age` (Today, Yesterday, Last 7 days, Older, by calendar day in
     the person's zone; a group with nothing in it is not drawn) across every
-    open workspace, newest activity first (`directory::by_time`). A row is in
+    open project, newest activity first (`directory::by_time`). A row is in
     the day its last activity (the newer of its save and its agent's last event)
     falls in as of now, by calendar day in the person's zone (`Age::of`, worked
     out each time the column is drawn): a question that has waited since 23:50
     is yesterday's at 00:10, and an open session not saved yet, whose time is
-    ahead of now, is today's. There are no workspace headers: each row names its
-    workspace in the label of a row away from its header (`lulu-coding-agent`:
+    ahead of now, is today's. There are no project headers: each row names its
+    project in the label of a row away from its header (`lulu-coding-agent`:
     the title keeps at least 120 px and the name takes what is left, at most
-    90 px, cut to `…`), since the workspace is the one thing the row
+    90 px, cut to `…`), since the project is the one thing the row
     says that its day group does not; the time or the state is the row's
     tooltip, as everywhere. A `+` sits on the search
     row, after the field and before the view button, and starts a
-    session in the workspace of the one in front (`⌘N`'s: the empty session
-    already there outside a worktree, else a new one; with none in front the first workspace's,
+    session in the project of the one in front (`⌘N`'s: the empty session
+    already there outside a worktree, else a new one; with none in front the first project's,
     and its label, `New session in <workspace>`, names the folder it will use,
     or `Open a workspace` when none is open); like the view
     button it is a stop of the keyboard (`⇥` from the search field lands on it
@@ -1288,22 +1294,22 @@ by default.
     Pinned sits under Needs you here too, in pin order, and a pinned session
     is in no day group: its row is in Pinned.
     By time has no headers, so it has nothing to collapse either; coming back
-    to By workspace opens the workspace of the session in front, if it was
+    to By project opens the project of the session in front, if it was
     collapsed, so its row is in sight.
-    The row is the workspaces' row (title, workspace, slot or `…`, the same
+    The row is the projects' row (title, project, slot or `…`, the same
     menu), so Rename, Archive, Close and Delete… work in it. `⌘1…9` counts the
-    rows as drawn, Needs you's never. The choice between By workspace
+    rows as drawn, Needs you's never. The choice between By project
     and By time is **kept**: `group_by` (`workspace` | `time`) in
     `app-state.json`, read leniently (a value this build does not know is by
-    workspace and costs nothing else; the default is not written). Choosing
+    project and costs nothing else; the default is not written). Choosing
     any view (the menu, the bar, the palette) brings the sidebar back if it was
     hidden and leaves the search, whose results would replace the column.
   - **The Archived view** lists the archived
-    sessions of the open workspaces alone (the newest 200 of each, the palette's
-    reach; search finds the rest), by time across workspaces under the
+    sessions of the open projects alone (the newest 200 of each, the palette's
+    reach; search finds the rest), by time across projects under the
     day groups of `sessions::Age` (Today, Yesterday, Last 7 days, Older; one with
     nothing in it is not drawn), newest first, each row 32 px with its title,
-    its workspace's name (`coco-mcp`, in `hint`: the title keeps at least 120 px
+    its project's name (`coco-mcp`, in `hint`: the title keeps at least 120 px
     and the name takes what is left, at most 90 px, cut to `…`) and an empty
     slot at the right end: no icon says a row is archived, since every row of
     the view is, and the time (`2h ago`, or none for a session with no time) is
@@ -1313,15 +1319,15 @@ by default.
     Delete… (it asks, as in the column); under the pointer or with the keyboard
     on it the slot gives way to `…`, whose menu holds Restore (no button of its
     own). Restore puts it back in its
-    workspace's list (`Restored <title>`); a click on the row opens it, which
+    project's list (`Restored <title>`); a click on the row opens it, which
     restores it too and returns the column to the grouping it came from (by
-    workspace or by time), with the row in sight. `⇥` or `↓` from the search
+    project or by time), with the row in sight. `⇥` or `↓` from the search
     field reaches the rows (the way back first), `↑` `↓` move, `esc` on a row
     or the way back goes back (it clears a selection first), `⌘.` opens a row's menu
     and `⌘⌫` asks to delete.
     The Archived view is not kept between launches (it is a place to look, not
     a way of grouping).
-    A workspace's archived sessions are read
+    A project's archived sessions are read
     (`agent::sessions::listed`, the one place that tells them apart, so the
     archived do not use up the list's room) only while the Archived view is
     shown: the read costs the store a pass of its own, and nothing else draws
@@ -1339,7 +1345,7 @@ by default.
     archiving or deleting a session takes it out (every one goes through
     `Shell::take_slots`), and neighbours that become the same session are one;
     when the one in front is closed, the session the history then stands on
-    comes to the front (else its workspace's nearest), so what is ahead of it
+    comes to the front (else its project's nearest), so what is ahead of it
     is not lost. Per window, in memory, at most 100 entries. Settings and Help
     are not entries (a sheet, with its own keys: Back and Forward are not heard
     under it), nor are the sidebar's view, the review pane or a popover. In the
@@ -1352,15 +1358,15 @@ by default.
   - **`⌃⇥` and `⌃⇧⇥` cycle the recent sessions** (#537). The window keeps the
     open sessions in the order they were last in front, the one in front first
     (`Shell::recent`, by the key of each session's slot, so a close or a move of
-    a workspace does not disturb it). `⌃⇥` brings the session before this one
-    to the front, across workspaces, and puts up the **chooser**: the overlay
+    a project does not disturb it). `⌃⇥` brings the session before this one
+    to the front, across projects, and puts up the **chooser**: the overlay
     shell of §9.12, centred in the window, 420 px, a `RECENT SESSIONS`
     heading and one 32 px row for each open session in that order, the shape
-    of a sidebar row (the title, which keeps at least 120 px, the workspace's
+    of a sidebar row (the title, which keeps at least 120 px, the project's
     name in `hint` in what is left, and at the right end the slot, with the
     icon of a state that needs you, else the git icon of its folder), the one
     reached `raised` with the `accent` bar. A row's value for a
-    screen reader is the state's words and the workspace after them (`running ·
+    screen reader is the state's words and the project after them (`running ·
     coco-mcp`), or the workspace alone while the session is idle. Each press after it, `⌃` still held, goes one further
     along the list as it was when the cycle began (`⌃⇧⇥` the other way, and a
     first `⌃⇧⇥` reaches the session least recently in front); the list is not
@@ -1375,15 +1381,15 @@ by default.
     leaves the session reached in front. With fewer than two sessions open the
     keys do nothing. Help lists both under Sessions, the group of the sidebar's
     keys.
-  - **Nothing is arranged by hand but the workspaces.** A workspace is dragged
+  - **Nothing is arranged by hand but the projects.** A project is dragged
     by its header to another place in the list; the order is the list the
     window keeps (`workspaces` in `app-state.json`). A session is not dragged
     and no order of sessions is kept. `⌘1…9` counts the rows in the order
-    drawn (the workspace groups', or the day groups', the rows the fold shows,
-    none of a collapsed workspace), never Needs you's, which would count them
-    twice. Collapsing a workspace is not arranging it: it is kept as a state of
-    the workspace, not as a place in the list.
-  - **No count on a workspace.** The header carries no unread pill: Needs you
+    drawn (the project groups', or the day groups', the rows the fold shows,
+    none of a collapsed project), never Needs you's, which would count them
+    twice. Collapsing a project is not arranging it: it is kept as a state of
+    the project, not as a place in the list.
+  - **No count on a project.** The header carries no unread pill: Needs you
     says which session, not how many turns.
   - **The branch of a worktree.** A linked worktree's `.git` is a file whose
     `gitdir:` line names its own git folder; `capability_workspace_context::
@@ -1397,7 +1403,7 @@ by default.
     width; the strip's left holds the window controls, the sidebar's toggle
     (`Show sidebar`), Back and Forward, as when the sidebar is hidden. The
     toggle or `⌘B` draws the same sidebar, whole (search, views, Needs you,
-    Pinned, the workspaces), over the window's left side with a shadow, at the
+    Pinned, the projects), over the window's left side with a shadow, at the
     width its edge was dragged to; the session under it does not move or
     narrow. It closes when a session is chosen, on `esc` (a search that holds
     words has the field clear them first), on a press outside it (which
@@ -1526,16 +1532,16 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.9 | Notice | `→ ` and one line in muted | own row |
 | 9.10 | Problem states | A block: glyph and medium title in its colour, the cause, then buttons: Resume / Start over / Try another model…; Try again / Compact the conversation / Cap the context window…; the first is primary. `enter` on an empty composer is still the first button | own block, own button (`cards/button.rs`) |
 | 9.11 | Question card | In the live area: `warn` border, title by verb, the mode's reason and `why am I asked?`, the preview (a diff, `$ command in dir`, or one line), the choices as buttons with their letter (a revert's question has two, Allow once and Deny: no rule covers a revert, so it never offers to allow it for the session; neither does a command the gate judged risky, which also shows a `warn` row under the command for each finding, `<reason> · <target>`, the target only where the finding has one). A question in another session shows as a notification with Allow once / Deny / Open session (§13) | own card; the notification is own too (`views/toast.rs`) and, with the window behind, gpui's system one |
-| 9.12 | Sheet | Every choice from the tray (the mode, the provider, the model, the effort and thinking, the profile) is a **menu** over its fact, not a centred popover, and so is the composer's Add menu over its `+`: a `surface` sheet with a `line` border, 8 px radius and a shadow, 220 px wide (the provider's 240 px, the Add menu's 260 px, the model's 320 px), its bottom 6 px over the fact and its left edge on the fact's (over the model when the tray shows no reasoning or no provider, over the mode when it drops the profile), no scrim, no title, detail line or keys row; a row is the choice's icon where it has one (the mode's shield or bolt), its name and an `accent` tick on the one in use (the one mark of the row in use in every menu, the sidebar's too: no row is filled), `raised` under the pointer and under the keyboard, what it means is its tooltip, a locked row is `hint` (and left out of the effort menu while another row there can be chosen); a group's name over its rows only where every row has a group, and a rule between groups (no name over a group of one row that repeats it). The **model** menu lists one provider's models, as a plain list: the provider in use's, or the one chosen on the provider menu, which opens it; over the list a search field (a magnifier in `hint`, `Search models` in `hint` until something is typed, a 2 px `accent` caret, a `line` rule under it) takes every letter typed, and the list is what scrolls, never taller than the room above the fact less a 24 px margin. A menu opens above its fact, as the tray is at the bottom of the window; where the composer is not (the welcome's, in the middle of the column, §9.16) and the list whole would be cut above while there is more room below, it drops from under the fact instead (`popover::Side`), and so do its submenu, the `/` and `@` lists (§9.14) and the meter's card, a list never taller than the room on the side it opens on. A filtered list chooses its side once, for the list at its tallest, so it does not change sides as it is typed to. The **workspace** menu of the welcome's setup row (§9.16) is the same menu hung from the workspace button: each workspace open in the sidebar with its branch in `hint` mono on the right and the `accent` tick on the one the session is in, then, under a rule, `Open folder…` with `⌘O`; 300 px. A provider that lists no model has one row instead: its reason, in `err` behind the alert icon when it failed, or `loading models…`, `no models`, with `fix in Providers` as its tooltip, and a press opens Providers on it. The **provider** menu lists every provider by name, one that does not work in `err` with the alert icon after its name and its reason as its tooltip, and, under a rule, `Providers…` behind the gear, which opens that Settings section. It has the keyboard as a popover does; a press outside closes it, and a press on its own fact closes it without opening it again. Two shapes otherwise. A **popover** (`/status`, and `/clear` while a turn runs): 540 px, `surface`, `hint` border, an **overlay**: centred in the window, both ways, on a scrim (`scrim`) over all of it, the sidebar and the strip too (it is drawn deferred, anchored at the window's corner, so it covers the window whichever view draws it), never taller than the window less a 24 px margin, so its list is what scrolls and it cannot leave the window at any size; a press on the scrim closes it and is not passed to what is under it (the tray's facts and the meter under it cannot be pressed while it is open). Every overlay, the palette, the image lightbox, the commit dialog, the recent sessions chooser and the Close ask too, is this one shell (`popover::overlay`, with a placement: centred, or centred at a fixed tallest height so its top stays put) and shows one at a time; a title row with its scope; rows in groups; a detail line (the focused row's, else the sheet's note, as the TUI's: `/status` the Warnings note); a keys row (the image lightbox has none: `esc` is its one key).
+| 9.12 | Sheet | Every choice from the tray (the mode, the provider, the model, the effort and thinking, the profile) is a **menu** over its fact, not a centred popover, and so is the composer's Add menu over its `+`: a `surface` sheet with a `line` border, 8 px radius and a shadow, 220 px wide (the provider's 240 px, the Add menu's 260 px, the model's 320 px), its bottom 6 px over the fact and its left edge on the fact's (over the model when the tray shows no reasoning or no provider, over the mode when it drops the profile), no scrim, no title, detail line or keys row; a row is the choice's icon where it has one (the mode's shield or bolt), its name and an `accent` tick on the one in use (the one mark of the row in use in every menu, the sidebar's too: no row is filled), `raised` under the pointer and under the keyboard, what it means is its tooltip, a locked row is `hint` (and left out of the effort menu while another row there can be chosen); a group's name over its rows only where every row has a group, and a rule between groups (no name over a group of one row that repeats it). The **model** menu lists one provider's models, as a plain list: the provider in use's, or the one chosen on the provider menu, which opens it; over the list a search field (a magnifier in `hint`, `Search models` in `hint` until something is typed, a 2 px `accent` caret, a `line` rule under it) takes every letter typed, and the list is what scrolls, never taller than the room above the fact less a 24 px margin. A menu opens above its fact, as the tray is at the bottom of the window; where the composer is not (the welcome's, in the middle of the column, §9.16) and the list whole would be cut above while there is more room below, it drops from under the fact instead (`popover::Side`), and so do its submenu, the `/` and `@` lists (§9.14) and the meter's card, a list never taller than the room on the side it opens on. A filtered list chooses its side once, for the list at its tallest, so it does not change sides as it is typed to. The **project** menu of the welcome's setup row (§9.16) is the same menu hung from the project button: each project open in the sidebar with its branch in `hint` mono on the right and the `accent` tick on the one the session is in, then, under a rule, `Open folder…` with `⌘O`; 300 px. A provider that lists no model has one row instead: its reason, in `err` behind the alert icon when it failed, or `loading models…`, `no models`, with `fix in Providers` as its tooltip, and a press opens Providers on it. The **provider** menu lists every provider by name, one that does not work in `err` with the alert icon after its name and its reason as its tooltip, and, under a rule, `Providers…` behind the gear, which opens that Settings section. It has the keyboard as a popover does; a press outside closes it, and a press on its own fact closes it without opening it again. Two shapes otherwise. A **popover** (`/status`, and `/clear` while a turn runs): 540 px, `surface`, `hint` border, an **overlay**: centred in the window, both ways, on a scrim (`scrim`) over all of it, the sidebar and the strip too (it is drawn deferred, anchored at the window's corner, so it covers the window whichever view draws it), never taller than the window less a 24 px margin, so its list is what scrolls and it cannot leave the window at any size; a press on the scrim closes it and is not passed to what is under it (the tray's facts and the meter under it cannot be pressed while it is open). Every overlay, the palette, the image lightbox, the commit dialog, the recent sessions chooser and the Close ask too, is this one shell (`popover::overlay`, with a placement: centred, or centred at a fixed tallest height so its top stays put) and shows one at a time; a title row with its scope; rows in groups; a detail line (the focused row's, else the sheet's note, as the TUI's: `/status` the Warnings note); a keys row (the image lightbox has none: `esc` is its one key).
  A **sheet** for Settings and Help (§10), on the same overlay (`popover::Place::Margin`) drawn by `Shell` (`views/shell/sheet.rs`): centred in the window, 1040 × 720 at most and never nearer than 40 px to its edges, and under 760 px of window width it fills the window with no margin and no rounding; 10 px radius, `surface`, a `line` border and the popovers' shadow; sections on the left (220 px, both pages) under a search field (§10), each with its icon (§5: 14 px, before its name, in the row's text colour), content on the right, no title bar, a 24 px close `×` at the page's top right (the panel toggles' button, `sidebar::corner_button`, tooltip `Close`), fields that save as you leave them. One sheet at a time: Settings asked for while Help is up replaces it, and the other way round; asked for again, it shows the section asked for. Overlays show one at a time too, so opening a sheet (the one place `Shell` makes it, whoever asked: `⌘,`, the menu bar, the palette, a link) first closes what else is up, as `esc` would: the session's palette, the composer's `/` list (its text kept), tray popover, meter card, image lightbox, `@` list (its text kept) and the pane's commit dialog or question, and the shell's own, a row's menu, the `⌃⇥` chooser, a title being renamed, and a Close ask, which is kept, as `esc` keeps it. Nothing is left drawn behind the scrim, and when the sheet closes the keyboard is in the composer. It closes on `esc` (after the search field's text, then what is open in it, §6), `⌘W`, the `×` and a press on the scrim, a field in hand being saved or refused as leaving it does (a settings sheet saves as it goes, so a press on the scrim loses nothing). It is modal: it is drawn beside the window's root, outside the key context the conversation's chords are bound in, so `⌘N`, `⌘O`, `⌘1…9`, `⌘K` and `⌘B` are not heard while it is up, and `⌘,`, `⌘W`, `esc`, `⌘Q` and the menu bar's Settings, Help and About are; `⌘Q` goes through the session in front, which guards a revert or a commit queued for the end of the turn (the first `⌘Q` with one queued closes the sheet, so that the guard's notice is seen, and the second quits); a turn goes on underneath, and a question that arrives does not take the keyboard from it, with the review pane open too (the pane gives way without moving the keyboard; the window tells the session, `Workspace::surface_open`, as it does for the palette, and `esc` that did reach the conversation under a sheet denies nothing: the ladder counts the sheet as a surface), while the sidebar's row and the system notification still say it. `⌘,`, the menu bar and the other openers find the one main window (closing it quits the app), bring it forward and open the sheet on it. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch on its row's right with no word (the Settings pages' rows, §9 "The Settings sheet") | own popover shell (`views/popover.rs`) over a `popover::Sheet` model; Settings and Help are pages of that sheet with their own sections and controls (`views/settings/kit.rs`) and gpui-component's `Switch` and `Input` |
-| 9.13 | Palette | The overlay of §9.12 on its scrim, 640 px, centred in the window at its tallest (at the default text size: a 36 px filter row, the 430 px list, a 40 px keys row; `palette::tallest(size)`), and its top stays there as the list shrinks while you type, so the filter never moves (the first design put it 120 px from the top); filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens it, on every group. Commands are picked into the text by the `/` list (below), not by the palette: `/` in the composer and the Add menu's Slash commands both show that list. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. `tab` puts the command at the start of the text, before what is written (in place of a word a leading slash starts), the caret after it. **The `/` list** (`views/slash_menu.rs`), the one way to pick a command into the text: a `/` typed at the start of the composer, or the Add menu's Slash commands (which writes the `/` at the start, before what is written with a space, the caret after it), and while the caret is in the word after that leading slash (`agent::commands::verb_at`: up to the first whitespace, so `/as why` lists `/aside` with the caret after `as`) a list shows over the composer's top edge, 6 px above it, as wide as the box up to 560 px and 320 px tall at most before it scrolls: the commands and skills the word matches, ranked as the palette ranks them (`palette::matching` in `Scope::Commands`), each row the name with the typed letters in `accent`, what it does in `muted` on one line, and on the right `Skill` or a command's key. It has no filter of its own: the composer's text is the filter and keeps the keyboard. `↑↓` move round the ends, `enter`, `⇥` or a press puts the focused one in place of the word as `/model ` with its space, what followed kept and the caret after the command, and runs nothing; `enter` again sends the line. It follows the caret, which may move without an edit, and goes when the caret leaves the word. `esc` hides it until the next edit, and `⌘W` closes it before the session; nothing matching hides it; a line put in by code (a recalled message) does not show it; a sheet opening closes it, the text kept. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` in `⌘K` goes into the composer. A session chosen opens in the window (`Shell::open_session`); a setting opens the Settings sheet where it shows it: the rows are `Section › Row` over §10's fourteen sections, named by `sections::Section`, the one list the window's navigation reads too. With an empty filter the Settings group lists one headline row for each section (with the value the tray holds, where it holds one); with text in it the group also finds every other row the sheet's index holds (§10: `views/settings/index.rs`, the one source the sheet's search reads too), by a query of three characters or more that starts a word of the row's own name, after the `Section › ` (or by the row's whole name, however short: a server called `gh`) (`Entry::tail`: never by letters apart, never by the section's name, so `e` or `pr` lists none of it and Sessions stay in view), and `enter` goes to that row as the sheet's own search does; only rows the sheet can land on now are listed (§10). The filter is the first and largest thing in it: a search icon in `hint`, the typed text at 15 px (`Slot::Filter`, the Files dialog's too) and a placeholder in `hint`, not the first design's `⌘K` label | `Command` (`filterable(false)`, `searchable(false)`, the TUI's rules) under a header of its own: an `Input` at `Slot::Filter`, because `Command` fixes the size of the field it draws itself; a bordered key cap of its own (`views/keycap.rs`) |
-| 9.14 | `@` list | The list of §9.13's `/` list (`views/composer_list.rs`), over the composer's top edge, 6 px above it (under its bottom edge where the composer is in the middle of the column and the room is below), as wide as the box up to 560 px and 320 px tall at most (less in a short window, 8 px from its edge) before it scrolls; it has no filter, title or footer of its own: the text keeps the keyboard and is the filter. It shows while the caret is in a mention, an `@` that starts a word (the start of the text or after whitespace: `me@home` is an address) up to the caret, whatever put the caret there (typing, a press, an arrow, a recalled message), while nothing else is over the composer and no question waits, and lists what follows the `@` (`agent::file_picker::Picker` driven inline, `follow` on every edit and every frame, the terminal's state and rules): the top level with nothing typed, folders first; a folder's contents after `dir/`; else the names that start with it, hold it or have its letters apart, best first, 20 at most. A mention just started reads the workspace again off the window's thread (`workspace_fs::walk_nofollow`, six folders deep, 5,000 entries, hidden files, build folders and the repository's own nested linked worktrees left out), so a file made a moment ago is found. Each row is a folder's or a file's icon in `hint`, then the path in mono at the body size, the folder it sits in `muted` and the part the mention matched in `accent` bold; the focused row in `raised`. `↑↓` move (stopping at the ends), `enter` or a press writes the focused row in place of the mention up to the caret as `@path` and a space, the text after the caret kept and the caret after the space, so the list goes; `⇥` writes it without the space, the caret against it; a folder is written `@dir/` either way and the list goes on inside it. A path's spaces, backslashes and a leading `~` are written escaped as a dropped file's are (`agent::file_picker::mention`), so the model reads the file and the composer colours it whole. `esc` hides the list until the text changes (the ladder's first rung, `agent::ladder`'s surface, above a running turn's stop), and `⌘W` closes it before the session. A popover, the palette, the meter's card, the lightbox or a question coming up takes it away; a sheet opening closes it, the text kept. Help lists its keys under File picker | `views::files` (the rows and the keys) and `views::composer_list` (the panel), over `agent::file_picker::Picker` (`follow`, `rows`, `move_focus`, `choose`, `close`), which the terminal drives the same way, its goldens unchanged |
+| 9.13 | Palette | The overlay of §9.12 on its scrim, 640 px, centred in the window at its tallest (at the default text size: a 36 px filter row, the 430 px list, a 40 px keys row; `palette::tallest(size)`), and its top stays there as the list shrinks while you type, so the filter never moves (the first design put it 120 px from the top); filter, groups (Commands, Settings, Skills, Sessions across every project, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens it, on every group. Commands are picked into the text by the `/` list (below), not by the palette: `/` in the composer and the Add menu's Slash commands both show that list. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every project are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. `tab` puts the command at the start of the text, before what is written (in place of a word a leading slash starts), the caret after it. **The `/` list** (`views/slash_menu.rs`), the one way to pick a command into the text: a `/` typed at the start of the composer, or the Add menu's Slash commands (which writes the `/` at the start, before what is written with a space, the caret after it), and while the caret is in the word after that leading slash (`agent::commands::verb_at`: up to the first whitespace, so `/as why` lists `/aside` with the caret after `as`) a list shows over the composer's top edge, 6 px above it, as wide as the box up to 560 px and 320 px tall at most before it scrolls: the commands and skills the word matches, ranked as the palette ranks them (`palette::matching` in `Scope::Commands`), each row the name with the typed letters in `accent`, what it does in `muted` on one line, and on the right `Skill` or a command's key. It has no filter of its own: the composer's text is the filter and keeps the keyboard. `↑↓` move round the ends, `enter`, `⇥` or a press puts the focused one in place of the word as `/model ` with its space, what followed kept and the caret after the command, and runs nothing; `enter` again sends the line. It follows the caret, which may move without an edit, and goes when the caret leaves the word. `esc` hides it until the next edit, and `⌘W` closes it before the session; nothing matching hides it; a line put in by code (a recalled message) does not show it; a sheet opening closes it, the text kept. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` in `⌘K` goes into the composer. A session chosen opens in the window (`Shell::open_session`); a setting opens the Settings sheet where it shows it: the rows are `Section › Row` over §10's fourteen sections, named by `sections::Section`, the one list the window's navigation reads too. With an empty filter the Settings group lists one headline row for each section (with the value the tray holds, where it holds one); with text in it the group also finds every other row the sheet's index holds (§10: `views/settings/index.rs`, the one source the sheet's search reads too), by a query of three characters or more that starts a word of the row's own name, after the `Section › ` (or by the row's whole name, however short: a server called `gh`) (`Entry::tail`: never by letters apart, never by the section's name, so `e` or `pr` lists none of it and Sessions stay in view), and `enter` goes to that row as the sheet's own search does; only rows the sheet can land on now are listed (§10). The filter is the first and largest thing in it: a search icon in `hint`, the typed text at 15 px (`Slot::Filter`, the Files dialog's too) and a placeholder in `hint`, not the first design's `⌘K` label | `Command` (`filterable(false)`, `searchable(false)`, the TUI's rules) under a header of its own: an `Input` at `Slot::Filter`, because `Command` fixes the size of the field it draws itself; a bordered key cap of its own (`views/keycap.rs`) |
+| 9.14 | `@` list | The list of §9.13's `/` list (`views/composer_list.rs`), over the composer's top edge, 6 px above it (under its bottom edge where the composer is in the middle of the column and the room is below), as wide as the box up to 560 px and 320 px tall at most (less in a short window, 8 px from its edge) before it scrolls; it has no filter, title or footer of its own: the text keeps the keyboard and is the filter. It shows while the caret is in a mention, an `@` that starts a word (the start of the text or after whitespace: `me@home` is an address) up to the caret, whatever put the caret there (typing, a press, an arrow, a recalled message), while nothing else is over the composer and no question waits, and lists what follows the `@` (`agent::file_picker::Picker` driven inline, `follow` on every edit and every frame, the terminal's state and rules): the top level with nothing typed, folders first; a folder's contents after `dir/`; else the names that start with it, hold it or have its letters apart, best first, 20 at most. A mention just started reads the project again off the window's thread (`workspace_fs::walk_nofollow`, six folders deep, 5,000 entries, hidden files, build folders and the repository's own nested linked worktrees left out), so a file made a moment ago is found. Each row is a folder's or a file's icon in `hint`, then the path in mono at the body size, the folder it sits in `muted` and the part the mention matched in `accent` bold; the focused row in `raised`. `↑↓` move (stopping at the ends), `enter` or a press writes the focused row in place of the mention up to the caret as `@path` and a space, the text after the caret kept and the caret after the space, so the list goes; `⇥` writes it without the space, the caret against it; a folder is written `@dir/` either way and the list goes on inside it. A path's spaces, backslashes and a leading `~` are written escaped as a dropped file's are (`agent::file_picker::mention`), so the model reads the file and the composer colours it whole. `esc` hides the list until the text changes (the ladder's first rung, `agent::ladder`'s surface, above a running turn's stop), and `⌘W` closes it before the session. A popover, the palette, the meter's card, the lightbox or a question coming up takes it away; a sheet opening closes it, the text kept. Help lists its keys under File picker | `views::files` (the rows and the keys) and `views::composer_list` (the panel), over `agent::file_picker::Picker` (`follow`, `rows`, `move_focus`, `choose`, `close`), which the terminal drives the same way, its goldens unchanged |
 | 9.15 | Detail view | The review pane's Steps tab (§14) | own panel (§14 says why not `Dock`) |
-| 9.16 | Welcome | None. An empty session is drawn as the welcome: the centre column holds one block, 760 px wide at most and a little above the middle of the column, with, from the top, lulu's **mark** (§4; the outlined look, 56 px wide and 44 px high, centred, 16 px above the setup row, on the welcome's ground; the composer stays where it was without it, since the block's room under it grows by the mark's height and its gap, and the neurons' quiet middle reaches up over it too), a **setup row**, the composer with its tray (the same `composer::render`, so its editor, focus, text, history and attachments are the ones it has at the bottom; its text wraps at the block's width) and under it the **chip**. Every other state has the layout of §7 (the transcript over the composer at the bottom), and the first message goes from the welcome to it: the setup row and the chip go, and the composer comes down to the bottom at the column's width. The pane beside does not end it: the welcome keeps the column left of the pane, its block in the middle of that column and the neurons under that column only; the pane expanded takes the column, the welcome with it, and closed or put back beside, the welcome is there again. The setup row (`views/setup.rs`) is 13 px `muted` text, its controls 28 px tall and 4 px in from the box's edges: at the left the **workspace** button (the open folder icon in `accent`, the workspace's name medium in `text`, cut with an ellipsis before it pushes the branch or the box out of the row, a chevron in `hint`; a press opens the workspace menu of §9.12, listing every workspace open in the sidebar with its branch and, under a rule, `Open folder…` with `⌘O`, which does what `⌘O` does; choosing another workspace, a row addressed by its folder and not by its place in the list, replaces the empty session with a session of that workspace (`Shell::begin_session` with a carry: it reuses an empty session already there that is not in a worktree and has nothing written in its composer, else starts an agent), which takes what the composer holds, its text and its images and long pastes under the chips they had, and closes the empty one left behind, so the sidebar keeps no stray `New session`), then the session's **branch** (the git branch icon and its name in mono, read only: its worktree's, else the workspace's) and, at the right end, the **Worktree** box (16 px, a `hint` outline, filled `accent` with a tick when ticked, with its label in one 28 px hit area). The box always shows the truth: it is ticked while the session is in a worktree of its workspace. Ticking it starts a session in a worktree of its own (`Shell::begin_tree_session` with a carry, as `⌥⌘N` starts one), which takes what the composer holds and closes the plain empty one; unticking is `begin_session` in the workspace with a carry, and closes the empty worktree one; closing an empty session in a worktree leaves its clean worktree nobody's, so it is removed with its branch (`abandon_all`, §7). What goes along is read from the empty session when the new one is there, not when the move was asked for, so what is typed while it starts goes too, with the caret at the end of the text; a session that has said something since is left as it is, nothing is taken from it and it keeps the front, and the new session stays empty beside it. One move of a session is on its way at a time: while it is, the row is busy (the workspace button and the box in `hint`, no press) and a second move of that session asked of the window is ignored; a start already on its way for the same place (`⌘N` there) takes the first carry asked for. In a folder that is not a repository the box is disabled (`hint`, no press, the words of the `⌥⌘N` refusal as its tooltip). The window knows the workspaces and the branch, not the session: it hands them down as a `Setup` when they change (`Shell::setup`, before the session draws, as the sidebar's width is), and a choice is asked of the window once the session's update is over. The chip is the one thing the workspace suggests, with no group label, centred under the composer: a review of the files the last session changed (from the io capability's record), only when it changed some; otherwise there is none, and the welcome is the setup row and the composer alone. It is as wide as its words, on `surface` with a `line` border and `raised` under the pointer, an `accent` arrow at its left; one click sends it. It is on the keyboard too: `tab` in the composer of an empty session goes to it (it has a `hint` border while it holds the keys, as any focused box), `enter` runs it and `esc` or `tab` returns to the composer (the window's tab stop is taken away on the chip, `keymap::bind`); Help lists it under Composer. The welcome's ground is `sunk`, the sidebar's colour, and the strip over it is `sunk` too, so the window reads as one surface; a session with turns is on `bg` again. Behind the block lies a field of neurons drawn as a ghost (`views::neurons` over `neurons::Field`): cells at three depths, the far ones small and faint, the middle ones and five near ones larger with a membrane and a nucleus, each with tapering, forking dendrites and one or two long, winding axons to a neighbour, all in `muted` mixed into `sunk` (at most 10 %), the middle where the block is quieter still (the ground at 72 % laid softly over it). Every two seconds or so a cell fires: its body glows, a signal runs down its axons to the next cell, which may fire in turn, and out along its dendrites to a flash at their tips, in `accent` with a `glint` heart (`glint` with an `accent` heart in a light set); the lit fibres fade over about three seconds and each depth drifts a few pixels by its own amount. The pointer wakes the cell it passes, and each key typed in the composer lights a cell a little way past one side of its box or the other, at its height. The session draws no ground of its own while empty: the field is its ground, a view of its own mounted cached in the shell under it, which moves thirty frames a second only while the empty session is in front of the active window on a moving clock with no less motion asked for (`App::reduce_motion`), so a frame draws the field and the shell and never the session. The resting cells are built once for a size and a look as solid triangles, with no tessellation, and are a cached view of their own drawn again only when a depth has drifted a quarter pixel; a frame builds only the light. Otherwise the field stands still as it was, or, on a held clock or with less motion from the start, with every sixth cell lit, as the boards show it. The same window size gives the same field; a far or middle cell's place and shape come from its own cell of a grid, so a window that grows keeps them, and the field is built for the size rounded up to 64 px, so a window being resized builds it again only every 64 px and goes on from the old one's time. No version, tagline or path: those are About's (§10); the workspace is the setup row's and the sidebar's | own |
+| 9.16 | Welcome | None. An empty session is drawn as the welcome: the centre column holds one block, 760 px wide at most and a little above the middle of the column, with, from the top, lulu's **mark** (§4; the outlined look, 56 px wide and 44 px high, centred, 16 px above the setup row, on the welcome's ground; the composer stays where it was without it, since the block's room under it grows by the mark's height and its gap, and the neurons' quiet middle reaches up over it too), a **setup row**, the composer with its tray (the same `composer::render`, so its editor, focus, text, history and attachments are the ones it has at the bottom; its text wraps at the block's width) and under it the **chip**. Every other state has the layout of §7 (the transcript over the composer at the bottom), and the first message goes from the welcome to it: the setup row and the chip go, and the composer comes down to the bottom at the column's width. The pane beside does not end it: the welcome keeps the column left of the pane, its block in the middle of that column and the neurons under that column only; the pane expanded takes the column, the welcome with it, and closed or put back beside, the welcome is there again. The setup row (`views/setup.rs`) is 13 px `muted` text, its controls 28 px tall and 4 px in from the box's edges: at the left the **project** button (the open folder icon in `accent`, the project's name medium in `text`, cut with an ellipsis before it pushes the branch or the box out of the row, a chevron in `hint`; a press opens the project menu of §9.12, listing every project open in the sidebar with its branch and, under a rule, `Open folder…` with `⌘O`, which does what `⌘O` does; choosing another project, a row addressed by its folder and not by its place in the list, replaces the empty session with a session of that project (`Shell::begin_session` with a carry: it reuses an empty session already there that is not in a worktree and has nothing written in its composer, else starts an agent), which takes what the composer holds, its text and its images and long pastes under the chips they had, and closes the empty one left behind, so the sidebar keeps no stray `New session`), then the session's **branch** (the git branch icon and its name in mono, read only: its worktree's, else the project's) and, at the right end, the **Worktree** box (16 px, a `hint` outline, filled `accent` with a tick when ticked, with its label in one 28 px hit area). The box always shows the truth: it is ticked while the session is in a worktree of its project. Ticking it starts a session in a worktree of its own (`Shell::begin_tree_session` with a carry, as `⌥⌘N` starts one), which takes what the composer holds and closes the plain empty one; unticking is `begin_session` in the project with a carry, and closes the empty worktree one; closing an empty session in a worktree leaves its clean worktree nobody's, so it is removed with its branch (`abandon_all`, §7). What goes along is read from the empty session when the new one is there, not when the move was asked for, so what is typed while it starts goes too, with the caret at the end of the text; a session that has said something since is left as it is, nothing is taken from it and it keeps the front, and the new session stays empty beside it. One move of a session is on its way at a time: while it is, the row is busy (the project button and the box in `hint`, no press) and a second move of that session asked of the window is ignored; a start already on its way for the same place (`⌘N` there) takes the first carry asked for. In a folder that is not a repository the box is disabled (`hint`, no press, the words of the `⌥⌘N` refusal as its tooltip). The window knows the projects and the branch, not the session: it hands them down as a `Setup` when they change (`Shell::setup`, before the session draws, as the sidebar's width is), and a choice is asked of the window once the session's update is over. The chip is the one thing the project suggests, with no group label, centred under the composer: a review of the files the last session changed (from the io capability's record), only when it changed some; otherwise there is none, and the welcome is the setup row and the composer alone. It is as wide as its words, on `surface` with a `line` border and `raised` under the pointer, an `accent` arrow at its left; one click sends it. It is on the keyboard too: `tab` in the composer of an empty session goes to it (it has a `hint` border while it holds the keys, as any focused box), `enter` runs it and `esc` or `tab` returns to the composer (the window's tab stop is taken away on the chip, `keymap::bind`); Help lists it under Composer. The welcome's ground is `sunk`, the sidebar's colour, and the strip over it is `sunk` too, so the window reads as one surface; a session with turns is on `bg` again. Behind the block lies a field of neurons drawn as a ghost (`views::neurons` over `neurons::Field`): cells at three depths, the far ones small and faint, the middle ones and five near ones larger with a membrane and a nucleus, each with tapering, forking dendrites and one or two long, winding axons to a neighbour, all in `muted` mixed into `sunk` (at most 10 %), the middle where the block is quieter still (the ground at 72 % laid softly over it). Every two seconds or so a cell fires: its body glows, a signal runs down its axons to the next cell, which may fire in turn, and out along its dendrites to a flash at their tips, in `accent` with a `glint` heart (`glint` with an `accent` heart in a light set); the lit fibres fade over about three seconds and each depth drifts a few pixels by its own amount. The pointer wakes the cell it passes, and each key typed in the composer lights a cell a little way past one side of its box or the other, at its height. The session draws no ground of its own while empty: the field is its ground, a view of its own mounted cached in the shell under it, which moves thirty frames a second only while the empty session is in front of the active window on a moving clock with no less motion asked for (`App::reduce_motion`), so a frame draws the field and the shell and never the session. The resting cells are built once for a size and a look as solid triangles, with no tessellation, and are a cached view of their own drawn again only when a depth has drifted a quarter pixel; a frame builds only the light. Otherwise the field stands still as it was, or, on a held clock or with less motion from the start, with every sixth cell lit, as the boards show it. The same window size gives the same field; a far or middle cell's place and shape come from its own cell of a grid, so a window that grows keeps them, and the field is built for the size rounded up to 64 px, so a window being resized builds it again only every 64 px and goes on from the old one's time. No version, tagline or path: those are About's (§10); the project is the setup row's and the sidebar's | own |
 | 9.17 | Aside | A card in the live area, `line` border, `Aside` and `not saved`, the answer, then Keep in the conversation / Dismiss as buttons | own card |
 | 9.18 | Shell card | The same card: the run's row with `open in the pane`, the output's tail, then Save into the conversation (primary) / Skip | own card |
 | 9.19 | Context meter card | A press on the meter or `/context` opens it over the meter, its right edge on the meter's, 300 px: a `surface` card with a `line` border, 10 px radius and the menus' shadow. `14% of context used` (the percent strong, the words `muted`) with `~39.1K / 262K` on the right; a 4 px bar on the `raised` track, each part its share of the window in its colour; a row for each part, a 10 px swatch, its name and its count on the right: System prompt (`muted`), Tool definitions (`ahead`), Messages (`tag_path`). Under the parts, a rule and one row, `Context details…` behind the gear (`agent::present::CONTEXT_DETAILS`), `hint` with `raised` under the pointer, the shape of the provider menu's `Providers…` row (§9.12), inset 5 px from the card's sides and foot as a menu item is, its gear in line with the swatches: a press closes the card and opens Settings on the Context page (§10). No title or keys; it never has the keyboard. `esc`, `⌘W`, a press outside it or a second press on the meter closes it | `views::meter`, what it says `meter::Card` |
-| 9.20 | Project dialog | An overlay of §9.12, centred, 480 px, that writes the user's record of a project ([projects.md](projects.md)). Titled `Create project` (from the File menu or the palette's `Sessions › Create project`, empty, or from a header whose folder no project has) or `Edit project` (a header's Edit project…, or `Sessions › Edit project` for the workspace in front, when the record exists). Opening it closes what else is up, a sheet included, as a sheet opening does. A **Name** field (the record's name, or the folder's for a new one; it has the keyboard, `enter` saves); then **Folders**, one 30 px row each in mono with `~` for the home, the first marked `primary` in `hint` and each other with a remove `×`; **Add folder…** opens the platform's folder chooser, and with no folder yet it picks the primary (the dialog then becomes that folder's record if it has one); a chooser that answers after its dialog closed adds nothing. Cancel, and Create or Save (primary). A save runs off the window's thread (`Saver::save_project`): it reads the file's `projects:` again through the SDK's loader, since the window does not watch the file and an entry removed by hand must stay removed, applies `agent::project::set` to that list, and writes it through the saver's config writer, as a provider is saved. A refusal is said under the name in `err`, in the SDK's words (`The project is not saved: it has no name.`; a folder not on this machine adds that such an entry can be kept in `config.yaml`), as is a file that could not be written (`agent::present::config_not_saved`), and nothing is written. After a save the workspaces are named again from the file, a primary not in the sidebar is opened as a workspace, and, when the folders changed, the session in front says `Saved project "lulu". Its folders apply to new sessions.` (`agent::present`: a running session's folders were fixed when it started; a rename alone says nothing). `esc`, `⌘W`, Cancel and the scrim cancel. No Delete: a record is removed in `config.yaml` ([backlog](../backlog.md)) | `views/shell/project.rs` over `project_dialog::Draft`, which holds the name, the folders and the refusal, with its own tests |
+| 9.20 | Project dialog | An overlay of §9.12, centred, 480 px, that writes the user's record of a project ([projects.md](projects.md)). **Open project** (`⌘O`, the File menu, the sidebar's button, the welcome's `Open project…`, the project chip's Switch project) is the same dialog in its Open mode, titled `Open project` with Open for its button: only the primary is required. Pick a folder and press Open with nothing else changed and the folder is opened as the implicit project it is, with no write to the config; naming the project or adding a folder writes the record (`Draft::writes_record`) and then opens the primary. A primary that already has a record opens the dialog filled in with it (Edit project's, Open for its button): opened as it is, nothing is written. With no folder picked Open says `Choose a folder to open.`. Otherwise it is titled `Create project` (from the File menu or the palette's `Sessions › Create project`, empty, or from a header whose folder no project has) or `Edit project` (a header's Edit project…, or `Sessions › Edit project` for the project in front, when the record exists). Opening it closes what else is up, a sheet included, as a sheet opening does. A **Name** field (the record's name, or the folder's for a new one; it has the keyboard, `enter` saves); then **Folders**, one 30 px row each in mono with `~` for the home, the first marked `primary` in `hint` and each other with a remove `×`; **Add folder…** opens the platform's folder chooser, and with no folder yet it picks the primary (the dialog then becomes that folder's record if it has one); a chooser that answers after its dialog closed adds nothing. Cancel, and Create or Save (primary). A save runs off the window's thread (`Saver::save_project`): it reads the file's `projects:` again through the SDK's loader, since the window does not watch the file and an entry removed by hand must stay removed, applies `agent::project::set` to that list, and writes it through the saver's config writer, as a provider is saved. A refusal is said under the name in `err`, in the SDK's words (`The project is not saved: it has no name.`; a folder not on this machine adds that such an entry can be kept in `config.yaml`), as is a file that could not be written (`agent::present::config_not_saved`), and nothing is written. After a save the projects are named again from the file, a primary not in the sidebar is opened as a project, and, when the folders changed, the session in front says `Saved project "lulu". Its folders apply to new sessions.` (`agent::present`: a running session's folders were fixed when it started; a rename alone says nothing). `esc`, `⌘W`, Cancel and the scrim cancel. No Delete: a record is removed in `config.yaml` ([backlog](../backlog.md)) | `views/shell/project.rs` over `project_dialog::Draft`, which holds the name, the folders and the refusal, with its own tests |
 
 Steps' words, the problem titles, footers and notices are `agent::present`'s;
 the app says nothing of its own except its chrome.
@@ -1949,23 +1955,23 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   folder…** that opens the system's folder chooser, folders only and one, one
   chooser at a time, and refuses while a key is being saved. What a chosen folder
   comes to is `capability_skills::ops::pick`, the same for any frontend with a
-  chooser: a folder inside the session's first workspace folder is added as a
-  project folder by its path from the workspace (so picking a repository's
+  chooser: a folder inside the session's first project folder is added as a
+  project folder by its path from the project (so picking a repository's
   content never makes it always trusted), any other as a global one, and with no
-  workspace every one is global; one already listed is not added twice, an off
+  project every one is global; one already listed is not added twice, an off
   folder with a switch is switched on, and one that is on, lulu's own or a
   plugin's is refused in words that name its row (`<label> is listed already.`,
   `<label> is lulu's own folder; lulu always reads it.`, `<label> is a plugin's
   folder; its skills follow the plugin.`), said in the status line; so are the
-  workspace itself, which is no skills folder, a folder in another of the
-  project's workspace folders (`<path> is in <folder>, another folder of this
+  project itself, which is no skills folder, a folder in another of the
+  project's folders (`<path> is in <folder>, another folder of this
   project; lulu reads project skills only in <first>.`: as a global folder its
   content would be always trusted), and a folder whose spelling the
   config would read back as another one (inside the workspace, one named `~`
   would come back as the home's). The answer is dropped when the sheet is gone. The typed form
   `/skills folder add <path>` keeps its own rule (an absolute path is global).
   Under **Add a skill**, a Name, where it goes (Global: lulu's own folder in
-  the Lulu home; Project: the workspace's
+  the Lulu home; Project: the project's
   `.lulu/skills`, trusted to what lulu writes) and **Create skill** (or
   `enter` in the Name field), which writes it and opens its `SKILL.md` in the
   editor (`app.editor`; when nothing opens it, the status line says so). The
@@ -2262,7 +2268,7 @@ card, and how they differ from the first design:
   the app draws the buttons on the last one only.
 - **`!cmd`** runs at once with no approval, in a turn or between turns. It runs
   in the folder of the session it was typed in (`Workspace::folder`, where the
-  session's `bash` starts). A window has one folder for each workspace, so the
+  session's `bash` starts). A window has one folder for each project, so the
   same `!pwd` prints two folders, and never the one the app was started in,
   which is `/` when the Finder starts it. A session whose folder is gone ends
   the run as a failed step that says so and runs nothing. The run is its own
@@ -2302,11 +2308,15 @@ tui.md §10's enum is the app's: one list in `sdk/agent`; the palette and
 the menu bar read it; the app advertises what the TUI advertises.
 
 Two of the window's own acts have no command and no key: **Create project**
-(`Act::CreateProject`: the File menu under Open workspace, the palette's `Sessions › Create project`) and **Edit project**
+(`Act::CreateProject`: the File menu under Open project…, the palette's `Sessions › Create project`) and **Edit project**
 (`Act::EditProject`: the palette's `Sessions › Edit project`, for the
-workspace in front; a header's Edit project… asks for its own). Both open
-the dialog of §9.20; there is no `/project` (the terminal edits the record in
-`config.yaml`, [projects.md](projects.md)).
+project in front; a header's Edit project… asks for its own). Both open
+the dialog of §9.20. `/project` is the same dialog from the composer and the palette
+(`Builtin::Project`, scope `TuiAndApp`: the terminal shows and edits the record
+with it, [tui.md](tui.md) §10, and ACP does not list it); it is Edit project for a folder
+with a record and Create project for one with none. Typed with words after it
+(`/project add <path>`), it says `In the app, /project opens the project dialog; add and remove folders there.`
+and opens the dialog. A worktree's dialog is its owning primary's. A skill or plugin command named `project` is hidden, as in the terminal, and said so once at the start.
 
 `/model`, `/mode`, `/effort`, `/thinking`, `/profile` and `/context` open
 the tray's popovers. `/settings`, `/provider`, `/capabilities`, `/mcp`,
@@ -2429,7 +2439,7 @@ palette:
   tray says `Restored <title>` (the agent's load does it,
   `AgentOp::LoadSession`).
 - **`/status`** opens a read-only popover (§9.12, "read only") of `agent::status_report`'s rows, the groups of the terminal's
-  sheet in its order (Workspace, Model, Limits, OpenAI, Capabilities, Checks,
+  sheet in its order (Project, Model, Limits, OpenAI, Capabilities, Checks,
   then Warnings), each fact a labelled row: `changed files` is among the
   capabilities', counted from the io capability's record alone
   ([frontends.md](frontends.md)). The agent is asked (`AgentOp::StatusSnapshot`)
@@ -2459,7 +2469,7 @@ palette:
   reload` does, and asks the registry for its index again) and **Add plugin**,
   a split button. Its face opens the Add panel at the top of the page: one
   text box (a name from the registry, a folder or a git address), **Global** or
-  **Project** (Project only when the session has a workspace), **Install**
+  **Project** (Project only when the session has a project), **Install**
   (it reads `Installing…` while it runs) and the install's report, the lines of
   `AddReport` (in `err` when the check failed or nothing was installed). Its
   chevron opens a menu: **New plugin…** (a name box, then
@@ -2601,8 +2611,8 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 
 | Board | Reference files | Window | Shows |
 |---|---|---|---|
-| Empty session | `app-empty-dark.png`, `app-empty-light.png` | 1440 × 900 | Two workspaces in the sidebar, one session running and one waiting in the other workspace (Needs you above them lists the waiting one); the welcome: the mark above the setup row (the workspace button, its branch, the Worktree box), the composer with its tray in the middle of the column and a little above its middle, and the chip under it (the files the last session changed), over the neurons held still on the sidebar's colour |
-| Workspace menu | `app-workspace-menu-dark.png`, `app-workspace-menu-light.png` | 1440 × 900 | The welcome with its workspace button pressed: the menu over it listing the two workspaces with their branches in mono on the right, the session's ticked, and `Open folder…` with `⌘O` under a rule |
+| Empty session | `app-empty-dark.png`, `app-empty-light.png` | 1440 × 900 | Two projects in the sidebar, one session running and one waiting in the other project (Needs you above them lists the waiting one); the welcome: the mark above the setup row (the project button, its branch, the Worktree box), the composer with its tray in the middle of the column and a little above its middle, and the chip under it (the files the last session changed), over the neurons held still on the sidebar's colour |
+| Project menu | `app-workspace-menu-dark.png`, `app-workspace-menu-light.png` | 1440 × 900 | The welcome with its project button pressed: the menu over it listing the two projects with their branches in mono on the right, the session's ticked, and `Open folder…` with `⌘O` under a rule |
 | Working | `app-working-dark.png`, `app-working-light.png` | 1288 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line (the critter hammering, its still frame, 44 px wide, then the word and the time) and a queued message with edit and remove |
 | Done | `app-done-dark.png`, `app-done-light.png` | 1288 × 900 | The finished turn, its answer and footer saying `2 files changed`; its message carries a dropped PNG, a thumbnail under the words (§15); its answer has a paragraph that wraps around two inline code spans |
 | Working, unfolded | `app-working-unfolded-dark.png`, `app-working-unfolded-light.png` | 1288 × 900 | The Working board with its first folded turn opened: its message behind the bar with the `▾` that folds it again before the bar, where the `▸` was, so the bar lines up with the folded rows' bars (§15), and its steps |
@@ -2610,9 +2620,9 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 | Done, with the pane | `app-done-pane-dark.png`, `app-done-pane-light.png` | 1440 × 900 | The footer's `2 files changed` opened on the Changes tab: the toolbar with Revert all… and Commit 2 files…, two files, the first one open on its diff against its base, each with its `…` menu (§14) |
 | Approval | `app-approval-dark.png`, `app-approval-light.png` | 1288 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop |
 | Approval, risky | `app-approval-risky-dark.png`, `app-approval-risky-light.png` | 1288 × 900 | The question card on a command the gate judged risky: a `warn` row under the command for each finding, `<reason> · <target>`, and two choices, Allow once and Deny, since no rule covers it (§9.11) |
-| Approval, two workspaces | `app-approval-sessions-dark.png`, `app-approval-sessions-light.png` | 1440 × 900 | The sidebar marking this session and another workspace's as waiting, both in Needs you and in their workspaces, and that session's question as a notification with Allow once / Deny / Open session |
+| Approval, two projects | `app-approval-sessions-dark.png`, `app-approval-sessions-light.png` | 1440 × 900 | The sidebar marking this session and another project's as waiting, both in Needs you and in their projects, and that session's question as a notification with Allow once / Deny / Open session |
 | Close ask | `app-close-ask-dark.png`, `app-close-ask-light.png` | 1440 × 900 | `⌘W` pressed on a session whose turn runs: the card centred in the window on its scrim asking `Close “Refactor the bridge”?`, with Close session, Keep open and the keys `⌘W` closes and `⏎` or `esc` keeps (§13) |
-| Project dialog | `app-project-dialog-dark.png`, `app-project-dialog-light.png` | 1440 × 900 | Edit project over two workspaces, the first named `LULU` by its project in the sidebar: the name `lulu`, the folders `~/Development/lulu-coding-agent` marked `primary` and `~/Development/milo-guards` with its remove `×`, Add folder…, Cancel and Save (§7, §9.20) |
+| Project dialog | `app-project-dialog-dark.png`, `app-project-dialog-light.png` | 1440 × 900 | Edit project over two projects, the first named `LULU` by its project in the sidebar: the name `lulu`, the folders `~/Development/lulu-coding-agent` marked `primary` and `~/Development/milo-guards` with its remove `×`, Add folder…, Cancel and Save (§7, §9.20) |
 | Model popover | `app-model-popover-dark.png`, `app-model-popover-light.png` | 1440 × 900 | The tray's model pressed: the model menu over it, the search field with its placeholder, the server in use's models as a plain list, the one in use ticked in `accent`, the pointer's row `raised`; the tray's `openai ⌄ │ model ⌄` |
 | Provider popover | `app-provider-popover-dark.png`, `app-provider-popover-light.png` | 1440 × 900 | The tray's provider pressed while the server in use does not answer: the provider in `err` with the alert icon in the tray, and the provider menu over it with the one in use ticked in `accent`, the providers that do not work (no key, a key not used, the server down) in `err` with the alert icon, and `Providers…` under a rule |
 | Effort popover | `app-effort-popover-dark.png`, `app-effort-popover-light.png` | 1440 × 900 | The tray's reasoning pressed on a server that declares its levels: the brain before `Low` in the tray, and the effort menu over it, `None` to `Extra` by their titles, `Low` ticked; no title, filter, detail line or keys row (§9.12) |
@@ -2620,10 +2630,10 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 | Context meter card | `app-context-card-dark.png`, `app-context-card-light.png` | 1440 × 900 | The meter pressed at 14% of a 262K window: the ring's arc in `accent`, the card over the meter with `14% of context used` and `~39.1K / 262K`, the bar of its three parts and their rows, `~1.4K`, `~7.6K`, `~30.1K`, and under a rule `Context details…` behind the gear (§9.19) |
 | Image lightbox | `app-composer-image-dark.png`, `app-composer-image-light.png` | 1440 × 900 | A press on the first attachment's card in the composer: the lightbox centred in the window over its scrim, a panel that fits its image (the 160 × 112 image drawn at its own size in a box, the panel the title row's least width, 320 px), `Image` in semibold and `shot.png · PNG · 160×112 · weight` in `hint` on its title row (§9.1, §9.12) |
 | States | `app-states-dark.png`, `app-states-light.png` | 1100 × 900 | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray |
-| Palette | `app-palette-dark.png`, `app-palette-light.png` | 1280 × 820 | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |
+| Palette | `app-palette-dark.png`, `app-palette-light.png` | 1280 × 820 | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across projects matching transcript text |
 | Settings sheet | `app-settings-providers-dark.png`, `app-settings-providers-light.png` | 1280 × 820 | The main window under its scrim and the sheet at 1040 × 720 in the middle of it: the search field over the sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
 | Settings sheet, Defaults | `app-settings-defaults-problem-dark.png`, `app-settings-defaults-problem-light.png` | 1280 × 820 | The Defaults page with the default's provider down: the Provider select showing `Local Ollama` in `err` with the faulty glyph, the Model select showing `qwen3-coder` dimmed, the `Not reachable at 127.0.0.1:11434` pill with its details open in the mono face and **Fix in Providers** beside it |
-| Settings sheet, Context | `app-settings-context-dark.png`, `app-settings-context-light.png` | 1280 × 820 | The sheet on the Context page of a session at 14% of a 262K window: the headline, the window's source, the bar, the three parts with the workspace's share and the turns, the plan's rows, where it compacts, what compacting now frees with its button, the three limits with their automatic values, and the compaction switch (§10) |
+| Settings sheet, Context | `app-settings-context-dark.png`, `app-settings-context-light.png` | 1280 × 820 | The sheet on the Context page of a session at 14% of a 262K window: the headline, the window's source, the bar, the three parts with the project's share and the turns, the plan's rows, where it compacts, what compacting now frees with its button, the three limits with their automatic values, and the compaction switch (§10) |
 | Settings sheet, Editor and notifications | `app-settings-editor-dark.png`, `app-settings-editor-light.png` | 1280 × 820 | The sheet, with the Editor box, the Notifications switch and, under it, the macOS row in its outside-a-bundle state (the headless boards run outside one): notifications need the Lulu app, no button; the other states are asserted, not drawn |
 | Settings sheet, Appearance | `app-settings-appearance-dark.png`, `app-settings-appearance-light.png` | 1280 × 820 | The sheet on Lulu's Appearance page with the Theme menu open: the four presets, each with its `Aa` chip |
 | Appearance, Tokyo Night | `app-appearance-tokyo-night-dark.png`, `app-appearance-tokyo-night-light.png` | 1280 × 820 | The Appearance page under Tokyo Night, with the accent typed as `#3d59a1` and drawn stepped (its dot shows the colour drawn), over the Done session behind the sheet's scrim |
@@ -2634,19 +2644,19 @@ Eighty-four boards, a hundred and sixty-eight references (each board is `app-<na
 | Settings sheet, Plugins | `app-plugins-dark.png`, `app-plugins-light.png` | 1280 × 820 | The header with Refresh and the Add plugin split button; under Project three plugins in three states (`redact-paths` opened as a card: Trust with Untrust, its hooks with their last check, what it runs, what it contains, its folder, and Uninstall beside its switch), under Global one, and under From the registry the plugins to install, from a fixed index |
 | Settings sheet, Plugins, none installed | `app-plugins-empty-dark.png`, `app-plugins-empty-light.png` | 1280 × 820 | The empty line, the registry's plugins, each with Install, and the Add plugin menu open under its chevron (right edges aligned): New plugin…, Open plugins folder |
 | Settings sheet, Plugins, keys | `app-plugins-keys-dark.png`, `app-plugins-keys-light.png` | 1280 × 820 | Two global plugins opened, each with a server owed a key: `lulu-exa` with its key set (`Set` under its box, Forget beside it), `lulu-tavily` with none (the `Needs key` pill on its row, and `Missing` in `err` under its box with where to get one) |
-| Settings sheet, Skills | `app-skills-dark.png`, `app-skills-light.png` | 1280 × 820 | The page scrolled to its Folders, the heading whole at the top, from a fixed home and workspace: lulu's own `~/.lulu/skills` (`missing`), `~/.claude/skills` with its switch off (`off` under its name), `~/shared-skills` (global) with `2 skills`, `.lulu/skills`, `.agents/skills` and `.codex/skills` (the profile's), `.claude/skills` (off) and `.github/skills` (project, `1 skill`), the two the user added with Remove beside their switches, then the Add folder row with its plain `Add folder…` button, and Reload |
+| Settings sheet, Skills | `app-skills-dark.png`, `app-skills-light.png` | 1280 × 820 | The page scrolled to its Folders, the heading whole at the top, from a fixed home and project: lulu's own `~/.lulu/skills` (`missing`), `~/.claude/skills` with its switch off (`off` under its name), `~/shared-skills` (global) with `2 skills`, `.lulu/skills`, `.agents/skills` and `.codex/skills` (the profile's), `.claude/skills` (off) and `.github/skills` (project, `1 skill`), the two the user added with Remove beside their switches, then the Add folder row with its plain `Add folder…` button, and Reload |
 | Settings sheet, Skills, crowded | `app-skills-crowded-dark.png`, `app-skills-crowded-light.png` | 1280 × 820 | The same with a dozen more folders added, global and project, with long paths: a path wraps at its slashes inside its row, which stays under the one before it, with its switch and Remove inside it; the page is scrolled to Reload at its foot, the first row shown whole at the top edge and the Add folder row above Reload |
 | Help sheet | `app-help-dark.png`, `app-help-light.png` | 1280 × 820 | The sheet, with the search field over the sections, Keys by context with the key first on each row |
 | Help sheet, search | `app-help-search-dark.png`, `app-help-search-light.png` | 1280 × 820 | `file` typed in the search field: the rows Keys, Commands and What each tool does kept, each under its section's heading |
 | `@` list | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@clients/cli/src/tu` typed in a message: the list over the composer's top edge as the `/` list is, no filter or footer of its own, the names that start with it first, a folder among them, each with its icon, the matched letters in `accent` bold and their folder muted, the second row focused by `↓` |
-| Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, #534, §7): Needs you with a session that ended and one that waits, each naming its workspace; the first workspace's sessions in one list by last activity (the running one, the one that ended, the one in front, one being renamed in its row) with the newest six and `▸ 38 more`; the second workspace with its waiting session; no day heading; each workspace's header with the open folder before its name; no row with a glyph column or a time; the git icon at the right end of every row whose folder is a repository, `warn` in the first workspace's (three files changed), `ahead` in the second's (two commits ahead), `hint` in a clean worktree and `ahead` in one with commits of its own (each with its branch in its tooltip), while the sessions that wait or ended show their state's icon in its place; the running session's title with the light on three of its letters; a row under the pointer with its `…` alone in the slot's place and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
-| Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with the toggle, Back and Forward, the first workspace collapsed to its header (the closed folder, its branch, no row) and the pointer on the second workspace's header, which is open (the open folder): its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Edit project…, Archive all done, Close workspace) (§7) |
-| Sidebar, selection | `app-sidebar-selection-dark.png`, `app-sidebar-selection-light.png` | 1440 × 900 | The Sidebar board's window with two open sessions selected (#549, §7): the one that ended and the one in front, `accent_soft` in their rows and the first also in Needs you, each workspace's header with its open folder, the pointer on one of them and the selection's menu open (Archive 2 sessions, Close 2 sessions, a separator, Delete 2 sessions… in `err`) |
-| Sidebar, pinned | `app-sidebar-pinned-dark.png`, `app-sidebar-pinned-light.png` | 1440 × 900 | The Sidebar board's window with three sessions pinned (#539, §7): Pinned with its pin icon under Needs you, its rows in pin order, not by activity (the waiting session, which is in Needs you too, then one from behind its workspace's fold, then the session in front, with the `accent` bar), each naming its workspace in `hint` before its slot (the waiting one's state icon, the others' git icon); the three gone from their workspaces' lists (the first workspace's fold says `▸ 36 more`, the second lists its one other session); the pointer on a pinned row, its `…` in the slot's place and its menu open (Rename, Unpin, Reveal folder, Copy session id, Archive, Delete…) |
-| Sidebar, archived | `app-sidebar-archived-dark.png`, `app-sidebar-archived-light.png` | 1440 × 900 | The Archived view (#536, §7), reached from the view menu at the search field: `← Back to sessions` on top, seven archived sessions of both workspaces by time under Today, Yesterday, Last 7 days and Older, each naming its workspace with an empty slot at the right (its time is the tooltip), Needs you not drawn though a session waits, and a row's menu open (Restore, Reveal folder, Copy session id, Delete…) |
-| Sidebar, by time | `app-sidebar-time-dark.png`, `app-sidebar-time-light.png` | 1440 × 900 | The By time view (#537, §7), reached from the view menu at the search field: Needs you on top with a session that ended and one that waits (a mirror: both are in their day group too), no workspace header, Today with its newest six of eight rows and `▸ 2 more` (a session running, one done and one waiting lead because their agents did something, then the saved ones by time), then Yesterday, Last 7 days and Older, each row naming its workspace (`lulu-coding-agent`, in what the title's 120 px leave, cut to `…`) before its slot, with no time or state in words (they and the branch and counts are the tooltip: `2h ago · lulu/link-files · 2 commits ahead`), the git icon at the right end of every row that does not need you, as on the Sidebar board (`warn` for the first workspace's three changed files, `ahead` for the second's two commits and for a worktree with commits of its own, `hint` for a clean worktree), the running session's title with the light on three letters, the session in front marked, the pointer on a row (its `…` alone in the slot's place, the workspace's name still there), and the `+` at the search row before the view button |
-| Strip | `app-strip-dark.png`, `app-strip-light.png` | 1440 × 900 | The strip with its rule and, in the sidebar's title row, the toggle with Back and Forward (both `line`: one session is open): the session's title with its menu open (Rename, Pin, Reveal folder, Copy session id, Archive, Close, Delete…), the folder and the branch, then `3 files +184 −15`, the corner's Open workspace, Settings and Help, and the pane's toggle (§7) |
-| Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 900 × 900 | The states rig (two workspaces, a session in each state: running, waiting on you, stopped early, two done) in a window too narrow to dock the sidebar, with the floating sidebar opened from the strip's toggle over the welcome: the whole sidebar, Needs you's rows first, then the workspaces with their sessions, over the window's left side with its shadow, the notifications at the right (§7) |
+| Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, #534, §7): Needs you with a session that ended and one that waits, each naming its project; the first project's sessions in one list by last activity (the running one, the one that ended, the one in front, one being renamed in its row) with the newest six and `▸ 38 more`; the second project with its waiting session; no day heading; each project's header with the open folder before its name; no row with a glyph column or a time; the git icon at the right end of every row whose folder is a repository, `warn` in the first project's (three files changed), `ahead` in the second's (two commits ahead), `hint` in a clean worktree and `ahead` in one with commits of its own (each with its branch in its tooltip), while the sessions that wait or ended show their state's icon in its place; the running session's title with the light on three of its letters; a row under the pointer with its `…` alone in the slot's place and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
+| Sidebar, project | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with the toggle, Back and Forward, the first project collapsed to its header (the closed folder, its branch, no row) and the pointer on the second project's header, which is open (the open folder): its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Edit project…, Archive all done, Close project) (§7) |
+| Sidebar, selection | `app-sidebar-selection-dark.png`, `app-sidebar-selection-light.png` | 1440 × 900 | The Sidebar board's window with two open sessions selected (#549, §7): the one that ended and the one in front, `accent_soft` in their rows and the first also in Needs you, each project's header with its open folder, the pointer on one of them and the selection's menu open (Archive 2 sessions, Close 2 sessions, a separator, Delete 2 sessions… in `err`) |
+| Sidebar, pinned | `app-sidebar-pinned-dark.png`, `app-sidebar-pinned-light.png` | 1440 × 900 | The Sidebar board's window with three sessions pinned (#539, §7): Pinned with its pin icon under Needs you, its rows in pin order, not by activity (the waiting session, which is in Needs you too, then one from behind its project's fold, then the session in front, with the `accent` bar), each naming its project in `hint` before its slot (the waiting one's state icon, the others' git icon); the three gone from their projects' lists (the first project's fold says `▸ 36 more`, the second lists its one other session); the pointer on a pinned row, its `…` in the slot's place and its menu open (Rename, Unpin, Reveal folder, Copy session id, Archive, Delete…) |
+| Sidebar, archived | `app-sidebar-archived-dark.png`, `app-sidebar-archived-light.png` | 1440 × 900 | The Archived view (#536, §7), reached from the view menu at the search field: `← Back to sessions` on top, seven archived sessions of both projects by time under Today, Yesterday, Last 7 days and Older, each naming its project with an empty slot at the right (its time is the tooltip), Needs you not drawn though a session waits, and a row's menu open (Restore, Reveal folder, Copy session id, Delete…) |
+| Sidebar, by time | `app-sidebar-time-dark.png`, `app-sidebar-time-light.png` | 1440 × 900 | The By time view (#537, §7), reached from the view menu at the search field: Needs you on top with a session that ended and one that waits (a mirror: both are in their day group too), no project header, Today with its newest six of eight rows and `▸ 2 more` (a session running, one done and one waiting lead because their agents did something, then the saved ones by time), then Yesterday, Last 7 days and Older, each row naming its project (`lulu-coding-agent`, in what the title's 120 px leave, cut to `…`) before its slot, with no time or state in words (they and the branch and counts are the tooltip: `2h ago · lulu/link-files · 2 commits ahead`), the git icon at the right end of every row that does not need you, as on the Sidebar board (`warn` for the first project's three changed files, `ahead` for the second's two commits and for a worktree with commits of its own, `hint` for a clean worktree), the running session's title with the light on three letters, the session in front marked, the pointer on a row (its `…` alone in the slot's place, the project's name still there), and the `+` at the search row before the view button |
+| Strip | `app-strip-dark.png`, `app-strip-light.png` | 1440 × 900 | The strip with its rule and, in the sidebar's title row, the toggle with Back and Forward (both `line`: one session is open): the session's title with its menu open (Rename, Pin, Copy session id, Archive, Close, Delete…), the project's chip and the branch, then `3 files +184 −15`, the corner's Open project, Settings and Help, and the pane's toggle (§7) |
+| Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 900 × 900 | The states rig (two projects, a session in each state: running, waiting on you, stopped early, two done) in a window too narrow to dock the sidebar, with the floating sidebar opened from the strip's toggle over the welcome: the whole sidebar, Needs you's rows first, then the projects with their sessions, over the window's left side with its shadow, the notifications at the right (§7) |
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
 | Markdown | `app-markdown-dark.png`, `app-markdown-light.png` | 1100 × 1000 | One answer with every element once (§9.8): h1, h2 and h3 (and an h4, drawn as h3), a paragraph that wraps around two inline code spans (one a link to a file), fenced code, a list nested three deep and a numbered one, a link, a block quote, a rule and a table |
 | File viewer | `app-file-viewer-dark.png`, `app-file-viewer-light.png` | 1440 × 820 | The answer's `src/bridge.rs:81` clicked (§14): the Files tab (`Files 2`) with the toolbar (search, copy, previous and next file) and its row of sub-tabs, `lib.rs` open before and `bridge.rs` shown (each with its icon and a close button), the path as a breadcrumb (`src / bridge.rs`) with Open in editor at the right, and the code read-only in syntax colours on `surface` with line numbers, wrapped, scrolled so line 81 sits a third of the way down as the current line |
@@ -2711,12 +2721,12 @@ Partial runs, `cargo test -p lulu-app --test screenshots -- settings`, `-- sessi
 
 ## 12. What the window adds, and what it does not
 
-Added: several sessions and workspaces at once with live state,
+Added: several sessions and projects at once with live state,
 notifications and a dock badge; folded turns; the review pane with Changes,
 revert, open in editor and commit; menus from the tray; the context
 meter's card; Settings and Help as windows; thumbnails and drag and drop in the
 composer, and thumbnails of a sent message's images in its turn; links on paths and hover actions; buttons on problems and cards;
-session search; an editable queue; the welcome with its setup row and chips from the workspace; Back and
+session search; an editable queue; the welcome with its setup row and chips from the project; Back and
 Forward along the sessions that were in front; the Trace view, a plane of what
 ran (§16), drawn from the SDK's trace, which the TUI and ACP could draw too.
 
@@ -2726,7 +2736,7 @@ same. What only a window can do is the list above: several sessions at once
 with their notifications, the review pane's Changes with Revert and Commit,
 links, hover and drag and drop. No toolbar, no icons where a glyph has a meaning, no badges in the
 transcript; the window's corner holds its two panel toggles and its two doors
-(Settings, Help) as icons with tooltips (Open workspace is the sidebar's,
+(Settings, Help) as icons with tooltips (Open project is the sidebar's,
 beside the list it adds to), the title row holds the sidebar's toggle with
 Back and Forward, and nothing else is ever added to either
 of them (no "what's new", no `…` menu, no mark); no hover-only controls, no modal dialogs beyond the platform's
@@ -2749,8 +2759,8 @@ What the app adds is running several at once:
 - Each session is its own agent on the bridge's runtime, with its own
   state, queue, pane and composer text; switching sessions switches all of
   it and loses nothing.
-- A workspace is a folder; the sidebar groups sessions by it; `⌘O` opens
-  another. The session in front sets the folder its tools, shell and branch use.
+- A project is a folder and any others it names; the sidebar groups sessions by its primary; `⌘O` opens
+  another, through the project dialog (§9.20). The session in front sets the folder its tools, shell and branch use.
 - A session's state in the sidebar is the agent's: a light across its title
   while a turn runs, `⊘` while an approval or a question waits, `▲` after a
   turn stopped early, `✓` for a turn finished since you last looked, else (and
@@ -2760,22 +2770,22 @@ What the app adds is running several at once:
   (§6) whose Allow once and Deny answer it there, through the permission
   capability, and whose Open session switches to it. Nothing is answered
   for you.
-- Search (`⇧⌘F`) runs over titles and transcripts of every workspace and
+- Search (`⇧⌘F`) runs over titles and transcripts of every project and
   opens the match's session at the turn.
 - A session can be put away (Archive, §7): the memory capability's mark, out of
   the lists, kept, found by search and brought back by Restore or by opening it.
 - A session can be pinned (Pin, §7): the memory capability's pin, kept in pin
   order. A pinned session moves to the sidebar's Pinned section under Needs
-  you, naming its workspace, and leaves its workspace's list until it is
+  you, naming its project, and leaves its project's list until it is
   unpinned; archiving a session unpins it.
 - A session can run in a worktree of its own (§7): `⌥⌘N` makes
   `<workspace>/.lulu/worktrees/<name>` on `lulu/<name>` and starts the session
-  there. It is listed under its workspace, with its branch on the row, and
+  there. It is listed under its project, with its branch on the row, and
   leaving it asks only when files are not committed.
 
-### How sessions and workspaces are built
+### How sessions and projects are built
 
-Where several sessions and workspaces differ from the first design, and why:
+Where several sessions and projects differ from the first design, and why:
 
 - **One agent per open session** (`fleet.rs`). An `agent::Agent` runs one turn
   at a time (the ops that arrive during one wait), so two sessions run at once
@@ -2792,9 +2802,9 @@ Where several sessions and workspaces differ from the first design, and why:
   window says `present::session_open_elsewhere`). The window lists, searches
   and loads through another, which takes no writer lock.
   Each gets an io capability rooted in the folder of its session
-  (`LocalIo::with_workspace`), which is how a second workspace's tools, shell and
+  (`LocalIo::with_workspace`), which is how a second project's tools, shell and
   git branch are that folder's (and a session in a worktree's: `Fleet::start`
-  takes the worktree's folder, while the session is listed under the workspace
+  takes the worktree's folder, while the session is listed under the project
   it was made from, `views/shell/trees.rs`), and an MCP capability of its own for each
   folder (a server has one list of roots, set by whichever agent bound the
   capability last, so one for all would hand a folder's servers another's
@@ -2810,20 +2820,20 @@ Where several sessions and workspaces differ from the first design, and why:
   agent that is being started is counted: asking again for the same saved session (a double
   click, `⌘N` twice, a saved session opened twice and a search hit) starts nothing, and the session
   is the new agent's from the moment it is adopted, before its turns are read.
-- **Closing a session or a workspace** (`views/shell/closing.rs`,
+- **Closing a session or a project** (`views/shell/closing.rs`,
   `Fleet::close`). `⌘W` (once the palette, the meter's card, a popover and the
   pane have nothing open), Close in a session's row menu (`…` or a right click,
-  #517), or File › Close closes a session; `⇧⌘W`, Close workspace in a
-  workspace header's menu (#519) or File › Close workspace closes a workspace and every session open in
+  #517), or File › Close closes a session; `⇧⌘W`, Close project in a
+  project header's menu (#519) or File › Close project closes a project and every session open in
   it. A turn running or a question waiting asks first, on a card centred in the
   window on a scrim, the overlay of §9.12 (the Close ask board: a press on the
   scrim keeps, as `esc` does; `⌘W` again or its button closes; `⏎`, which is the
   composer's own key, `esc` or Keep open leave everything as it was, so a send
   typed past the card never closes anything; `⇧⌘W` with a session's ask up asks
-  about its workspace instead; the card says what else is dropped, the messages
+  about its project instead; the card says what else is dropped, the messages
   queued behind the turn, the draft, and a revert or a commit held for the
   turn's end (none of them is sent or run; nothing was touched on disk), and a
-  workspace's card counts what runs and waits); nothing asks of a session that is
+  project's card counts what runs and waits); nothing asks of a session that is
   doing nothing. Closing stops the session's
   agent without the agent's own shutdown, which would tear down every capability
   in its bundle, the shared MCP and plugins among them: its turn is cancelled
@@ -2831,24 +2841,24 @@ Where several sessions and workspaces differ from the first design, and why:
   only what the agent owns alone, its memory capability's writer locks, is
   let go. The other sessions run on; a waiting
   question is not answered for you, its turn is stopped. The session stays the
-  memory capability's, saved as it was and listed in its workspace: the sidebar
-  reads the workspaces again once the agents have stopped, since the cancelled
+  memory capability's, saved as it was and listed in its project: the sidebar
+  reads the projects again once the agents have stopped, since the cancelled
   turn is saved while they do. Quitting waits for a close in progress, so the
   save and the letting go of its locks are not cut off. A start that was on
-  its way into a workspace when it closed does not bring it back (its agent is
-  stopped), and a workspace's project config, MCP and plugins capabilities are
+  its way into a project when it closed does not bring it back (its agent is
+  stopped), and a project's config, MCP and plugins capabilities are
   forgotten only when no agent of the folder is running or starting, so reopening it while
-  its sessions settle loses neither. A workspace
+  its sessions settle loses neither. A project
   closed leaves the sidebar, its sessions leave the window, its MCP servers and
   egress proxy stop (the first folder's are the Settings sheet's and stay), and
   `app-state.json` forgets it with the next write. The window is never left with no session
-  while it has a workspace: closing the last open session starts an empty one
-  in its workspace, and the nearest session of the workspace comes to the front
+  while it has a project: closing the last open session starts an empty one
+  in its project, and the nearest session of the project comes to the front
   when the one in front closes. `⌘W` on the only session, when it has said
-  nothing, closes the window as it did; closing the last workspace leaves the
-  window saying `No workspace is open` with `⌘O`. With nothing left to hold
+  nothing, closes the window as it did; closing the last project leaves the
+  window saying `No project is open` with `⌘O`. With nothing left to hold
   the keyboard the shell takes it (an empty element of its own, so a press
-  never moves the keyboard there), and `⌘O` and the corner's Open workspace
+  never moves the keyboard there), and `⌘O` and the corner's Open project
   still reach it; a second `⌘O` while the chooser is up does nothing. The app's
   own acts work there too: `⌘,`, `⌘Q`, `⌘W` and the menu bar's Settings, Help
   and About. The shell, with no session in front to give an act to, lets it
@@ -2858,24 +2868,24 @@ Where several sessions and workspaces differ from the first design, and why:
   transcript list, pane (and its width), composer text, queue, popovers, facts
   and question, so switching loses nothing and a turn goes on behind. `Shell`
   (`views/shell.rs`) is the window's root: it draws the sidebar and the
-  session in front, lists each workspace's saved sessions and branch, and
+  session in front, lists each project's saved sessions and branch, and
   watches every session. The Settings sheet acts on the session in front; a
   saved config is handed to every other agent too (`AgentOp::RefreshConfig`, so
   it rebuilds when idle, never under a turn) and a session's tray follows it
   when it comes to the front.
 - **The folder** the first session works in is the one the app was started in,
-  unless that is `/` (what the Finder starts an app in): then the workspace it
+  unless that is `/` (what the Finder starts an app in): then the project it
   was last left on, else the home folder. The config an agent runs on is the
   user's file with the project config of its own folder over it, read from that
   folder (`agent::project_config::read_folder`, which `Fleet::start` calls for
   every folder but the first, whose config is read at boot): a cloned
-  repository's `instructions` are added to the prompt as workspace content and
+  repository's `instructions` are added to the prompt as project content and
   must not follow a session into another repository, so a folder never has
   another's. What a folder's project config may not set (telemetry, a program,
   an address, a credential, a permission, a slot's backend) is ignored and said
   in the TUI's words (tui.md §9.9) as notices on the folder's first session,
-  once for each time the workspace is opened (a start that fails does not use
-  them up; the launch folder's are given again when its workspace is closed and
+  once for each time the project is opened (a start that fails does not use
+  them up; the launch folder's are given again when its project is closed and
   reopened). A config saved in Settings is
   handed to every agent with the renames, each for its own folder (the user's
   file with that folder's project config over it, never the first folder's) and
@@ -2888,15 +2898,15 @@ Where several sessions and workspaces differ from the first design, and why:
   three that need you take the row's slot; any other state leaves it to the git
   icon of the session's folder (`Shell::git`, below). A
   session not saved yet is as new as it was opened, so it is first in its
-  workspace, named by its first message. A workspace lists its sessions by last
+  project, named by its first message. A project lists its sessions by last
   activity (`directory::entries`): the newer of the save time (`SessionRow::at`)
   and the agent's last event (`Workspace::active_at`, set when a turn starts
   or a question arrives, from `Clock::stamp`, which a held clock puts after
   every saved time, so a scripted window's ties keep the order the memory
   capability lists them in); `directory::needs_you` mirrors the rows that wait
-  (`State::needs_you`), `directory::listing` folds a workspace's list after
+  (`State::needs_you`), `directory::listing` folds a project's list after
   `SHOWN`, six, and `Group::show_all` is the open fold, kept in memory only. `Group::archived`
-  holds the workspace's archived sessions, read from `agent::sessions::listed`
+  holds the project's archived sessions, read from `agent::sessions::listed`
   while the Archived view is shown. Reads of the lists are not ordered on the
   bridge, so each is stamped when it is issued and a change (an archive, a
   restore, a delete) makes every read issued before it out of date
@@ -2936,9 +2946,9 @@ Where several sessions and workspaces differ from the first design, and why:
   style: the actions replace the slot's content by being drawn instead of it. A key that
   reaches the window from a sidebar row (`⌘W`) is handed to the session after
   the window's update ends.
-- **`⌘1…9`** is the nth row the workspaces' groups draw, in order across
-  workspaces (never Needs you's mirror, and not a row a fold or a collapse hides), and
-  opens the session if it is only saved. **`⌘N`** is a session in the workspace
+- **`⌘1…9`** is the nth row the projects' groups draw, in order across
+  projects (never Needs you's mirror, and not a row a fold or a collapse hides), and
+  opens the session if it is only saved. **`⌘N`** is a session in the project
   of the one in front (the empty one already there if there is one); **`⌥⌘N`**
   makes it a worktree's, never reusing an empty one. **`⌘O`**
   is the platform's folder chooser; the folder joins the sidebar with a session
@@ -2946,9 +2956,9 @@ Where several sessions and workspaces differ from the first design, and why:
 - **Search** (`⇧⌘F`, `/resume`) is the field at the top of the sidebar: titles
   match at once, transcripts through the memory capability's search 150 ms
   after the typing pauses (every match is asked for, and those of the open
-  workspaces kept: the best twenty of all of them may be in closed folders), both
-  limited to sessions of the open workspaces (the palette's Sessions group stays
-  across all of them). Folders are resolved once, when a workspace or a hit is
+  projects kept: the best twenty of all of them may be in closed folders), both
+  limited to sessions of the open projects (the palette's Sessions group stays
+  across all of them). Folders are resolved once, when a project or a hit is
   read (off the window's thread), never while drawing. `enter` or a click
   opens the match; a transcript match opens at the first turn whose message or
   answer holds the words, unfolded and scrolled to. A session opened from
@@ -2991,7 +3001,7 @@ Where several sessions and workspaces differ from the first design, and why:
   with each; the badge does not depend on either. The finished-turn card goes by itself after eight seconds.
 - **The empty session** draws as the welcome (§9.16) when a session has no turn
   and nothing runs, waits or is open at its side. What its chips offer is read
-  once the workspace's saved sessions have been listed (those the sidebar lists:
+  once the project's saved sessions have been listed (those the sidebar lists:
   an archived session is never offered), so it is there in the first session
   and after `⌘O`: one chip, a review of the files the last session changed
   (read from the io capability's saved record,
@@ -3006,7 +3016,7 @@ Where several sessions and workspaces differ from the first design, and why:
   (it updates the sessions, this one among them): `Shell::move_empty` starts
   the session that replaces it (`begin_session` or `begin_tree_session`, what
   the new session takes along kept under the marker of the agent on its way: a
-  start that fails, or whose workspace was closed meanwhile, takes nothing and
+  start that fails, or whose project was closed meanwhile, takes nothing and
   leaves the empty session where it is), sets the text in it once it is in
   front and closes the one left behind if it is still empty and has saved
   nothing.
@@ -3016,9 +3026,9 @@ Where several sessions and workspaces differ from the first design, and why:
   them back, a session opened later starts closed), whether the sidebar is
   shown and its width (`sidebar_width`, as its edge was left; the default is
   not written, a width that is not a number or not above 0 is dropped and one
-  outside 200 to 420 px is brought inside), the workspaces and how the sidebar groups the
+  outside 200 to 420 px is brought inside), the projects and how the sidebar groups the
   sessions (`group_by`: `workspace` or `time`; the default is not written, an
-  unknown value reads as it), and which workspaces are collapsed (`collapsed`, the
+  unknown value reads as it), and which projects are collapsed (`collapsed`, the
   paths of the collapsed ones, read leniently like `group_by`; an empty list is not written), in
   `app-state.json` in the Lulu home, written off the window's thread 400 ms
   after a change (the sessions' content, and how they are listed, is the memory
@@ -3028,15 +3038,15 @@ Where several sessions and workspaces differ from the first design, and why:
   grouping that is).
 - **The sidebar** (`views/sidebar.rs`) draws `Shell::sidebar`: Needs you
   (`directory::needs_you`, a mirror: its rows are keyed `needs-…` and have ids
-  of their own, `needs-session` and the like, so the row in the workspace keeps
-  the plain ones and `⌘1…9` and the row numbers count the workspaces' rows
-  only), then each workspace's list (`directory::entries` and `listing`: one
+  of their own, `needs-session` and the like, so the row in the project keeps
+  the plain ones and `⌘1…9` and the row numbers count the projects' rows
+  only), then each project's list (`directory::entries` and `listing`: one
   list by last activity, the newest six unless `Group::show_all`); it has the
   row's menu, rename and delete (§13) and the panel toggles, names a
   worktree's branch, shows each folder's git state, floats over the window where it does not
   dock (`shell::docks_in`, read from the window's width each time it is
   drawn) and marks a search's words (§7).
-  `views/shell/arranging.rs` holds the workspace moves (`move_workspace` moves
+  `views/shell/arranging.rs` holds the project moves (`move_workspace` moves
   the open sessions' places with it; an agent on its way is named by its folder
   and how many times it was closed, never its place). A session's tick
   (`Workspace::tick`) is read by its own transcript and pane, and by `Shell::changed`
@@ -3058,15 +3068,15 @@ Where several sessions and workspaces differ from the first design, and why:
   tray's compact widths and the pane's drag limit all subtract).
 - **The git state of a row** (`views/shell/git.rs`, `agent::worktree::status`).
   A row shows the state of the folder its session works in: its worktree's, else
-  its workspace's (`directory::entries` looks it up in `Shell::git`, a map from
+  its project's (`directory::entries` looks it up in `Shell::git`, a map from
   folder to `Status`, and puts it on `Entry::git`; Needs you's and By time's
   mirrors are clones of the row, so they carry it). The read is in the SDK, where
   `git` is already run for worktrees: one `git status --porcelain=v2 --branch`
   gives the branch, the changed files (untracked ones too) and, when the branch has
   an upstream, `branch.ab`; a branch with none costs one `git branch
   --show-current` in the workspace and one `git rev-list --count
-  refs/heads/<workspace's branch>..HEAD`, and is measured against the workspace's
-  own branch, and the workspace's own branch with no upstream is 0. It runs
+  refs/heads/<project's branch>..HEAD`, and is measured against the project's
+  own branch, and the project's own branch with no upstream is 0. It runs
   offline, takes no repository lock (`GIT_OPTIONAL_LOCKS=0`), and is a blocking
   call the shell makes with `spawn_blocking` on the bridge's runtime, never on the
   window's thread and never while drawing. Each `git` is stopped after five
@@ -3085,27 +3095,27 @@ Where several sessions and workspaces differ from the first design, and why:
   state with `Shell::set_git`.
 - Tests: `tests/screenshots/sessions.rs` draws the two boards and walks the
   states, `⌘1…9`, the cards and the system notices with a stand-in agent, and, in
-  the live test, runs two sessions in two workspaces at once on real agents
+  the live test, runs two sessions in two projects at once on real agents
   against a loopback fake model, answers a question from the other session's
-  card (the file is written in that workspace only), opens a session found by
+  card (the file is written in that project only), opens a session found by
   search at its turn and reads back what the window kept.
   `tests/screenshots/closing.rs` draws the Close ask board, walks the asks on
   scripted sessions and, in the live test, closes a session mid-turn on a real
   agent (it asks, `⏎` and `esc` keep, then it closes and the agent stops while the
   others still answer; the session is listed again and opens; a start on its way
-  into a closed workspace does not bring it back), closes a workspace and checks `app-state.json`, and
-  opens a workspace whose own `.lulu/config.yaml` chooses the model (the
+  into a closed project does not bring it back), closes a project and checks `app-state.json`, and
+  opens a project whose own `.lulu/config.yaml` chooses the model (the
   request names it) and sets what a project may not (the notices);
   `fleet.rs` checks that closing one agent leaves the other running.
   `tests/screenshots/sidebar.rs` draws the Sidebar boards (full, the floating
   sidebar at 900 px, a search with its words marked, the Archived view, By time), walks
   By time (the switch from the view menu, the bar's View menu and the palette's
   Settings group, the fold of each day group, `⌘1…9`, the way back from
-  Archived, the `+` at the search row in the workspace in front and
+  Archived, the `+` at the search row in the project in front and
   as a stop of the keyboard, the choice read back from `app-state.json` after a
   relaunch), walks Back and Forward (`⌘[`, `⌘]`, the buttons and the mouse's,
   the composer and a sheet, a cycle, closing a session), walks `⌃⇥` and `⌃⇧⇥`
-  across two workspaces (the chooser while `⌃` is held, the list unchanged on
+  across two projects (the chooser while `⌃` is held, the list unchanged on
   the way, `⌃` released), walks Archive
   (the menu and `⇧⌘A` on real memory: the row gone at once, the mark on disk, an
   open session closed first, the refusal while a turn runs), Archive all done
@@ -3114,12 +3124,12 @@ Where several sessions and workspaces differ from the first design, and why:
   or waiting session stays and refuses, and on fifty-seven sessions it reaches
   every one past the fold and the sidebar's fifty), the Archived view
   (Restore, Delete…, the keys) and search finding an archived
-  session, marking it and restoring it on opening, walks a workspace collapsing (a click on the header, `⏎`, space, `←` and `→`, the
+  session, marking it and restoring it on opening, walks a project collapsing (a click on the header, `⏎`, space, `←` and `→`, the
   `+` and `…` and the `⌘`- and `⇧`-click that do not collapse, a drag of a header that collapses
   nothing, the next header as the keyboard's next stop, Needs you
-  still listing a waiting row of a collapsed workspace, `⌘1…9` and `⌘A` counting what is drawn,
-  a selection losing the rows a collapse hides, a session that comes to the front opening its workspace, Rename too, no collapsing by
-  time and the way back from it opening the workspace in front, and `collapsed` kept in `app-state.json` and read at the next launch, not
+  still listing a waiting row of a collapsed project, `⌘1…9` and `⌘A` counting what is drawn,
+  a selection losing the rows a collapse hides, a session that comes to the front opening its project, Rename too, no collapsing by
+  time and the way back from it opening the project in front, and `collapsed` kept in `app-state.json` and read at the next launch, not
   written when empty, not undone by the launch's first session, and read leniently), walks selecting (`⌘`-click
   and `⇧`-click over the rows as drawn, a range that replaces the one before it, a session that waits and is two rows,
   a plain click, `esc`, `⌘A` and `⇧↓` `⇧↑` clearing and extending, a row not saved that the keyboard moves past, a session not saved
@@ -3134,19 +3144,19 @@ Where several sessions and workspaces differ from the first design, and why:
   composer measure, and
   `arranging::tests::the_sidebar_docks_while_the_transcript_and_a_pane_fit_beside_it`
   the docking width), the light on a running title (stepped by the headless
-  clock in its workspace: a draw of the shell for each step of the sweep and
+  clock in its project: a draw of the shell for each step of the sweep and
   none while the light rests or the sidebar is hidden, none of the session in
   front, none at all while idle), the slot (a state that needs you wins it,
   the git icon in `warn`, `ahead` and `hint` otherwise, `…` in its place under
   the pointer), Needs you (nothing, a session that
-  ended in each workspace, a click that clears the row, the section gone
+  ended in each project, a click that clears the row, the section gone
   when empty, `⌘1…9` never counting it, a waiting row the fold or a collapse hides), that
   a click moves no row and a turn started puts a session on top,
-  and, on real memory, a worktree's branch, a drag of a workspace that moves
+  and, on real memory, a worktree's branch, a drag of a project that moves
   no session, and what `app-state.json` keeps of it (no `order`, no
   `show_all`) and the next launch lists; `directory.rs`, `sessions.rs` and
   `window_state.rs` test the pure parts (the activity order, the fold, the
-  mirror and its count, the By time groups with the workspace named in each row and
+  mirror and its count, the By time groups with the project named in each row and
   a fold of their own, the keys a file from an earlier build still holds and a
   `group_by` this build does not know). The Sidebar board is the design board (#517); the same file walks
   the rows from the keyboard (`⇥` from the search field, `↓`, `F2`, `⌘.`, `⌘⌫`),
@@ -3160,7 +3170,7 @@ Where several sessions and workspaces differ from the first design, and why:
   it. `tests/screenshots/worktrees.rs` walks a session in a worktree: its row,
   strip and the header's menu on scripted sessions (the Sidebar board has one
   such row), and on a real repository `⌥⌘N` (the worktree, its branch and the
-  exclude line, the session started in it and listed under the one workspace,
+  exclude line, the session started in it and listed under the one project,
   the branch read onto the strip and the row, a second beside it with its own
   copy of a file, the title renaming the branch while it may and not once it has
   a commit), the refusal outside a repository, what archiving and deleting ask
@@ -3278,7 +3288,7 @@ image, so `⇧⌘O` opens it again on the steps. `←→`, search and copy have
 nothing to do there and are left unbound until a step is chosen again.
 
 A click on a path in the transcript (a step's target, or a code span of an
-answer that names a file of the workspace, §9.8) opens that file in the pane's third tab, **Files** (its count is the files
+answer that names a file of the project, §9.8) opens that file in the pane's third tab, **Files** (its count is the files
 open), where each open file is a sub-tab in a row under the toolbar: the file's
 icon, its name and a close button, its path in the tooltip, the one shown on
 `surface` with a `line` border; a sub-tab keeps its width and a row longer than
@@ -3437,8 +3447,8 @@ Where the pane differs from the first design, and why:
   message field, every changed file checked, Cancel and Commit (`⌘⏎`). The
   message is a plain field: a draft from the aside agent would be a model call
   with the diff in it each time the dialog opens, and is left for later. It
-  runs `git -C <workspace> --literal-pathspecs add -A -- <files> && git -C
-  <workspace> --literal-pathspecs commit -m <message> -- <files>` through
+  runs `git -C <project> --literal-pathspecs add -A -- <files> && git -C
+  <project> --literal-pathspecs commit -m <message> -- <files>` through
   `AgentOp::RunShell` (`-C`, because the shell keeps the directory a model's own
   `cd` left it in; literal, because a file named `[id].tsx` is that file and not
   a pattern that takes `i.tsx` with it), which the permission gate sees as a `bash` call (a rule
@@ -3601,7 +3611,7 @@ How the transcript differs from the first design, and what it adds:
   `links` key allows one tree-sitter in the lockfile; ast-grep 0.45.3 and later
   ask for tree-sitter 0.27, which gpui-component 0.7.3 does not accept).
 - **Answer** (§9.8). A code span that names an existing file of the
-  workspace (`path` or `path:line`) is a link; fenced code is on `surface`
+  project (`path` or `path:line`) is a link; fenced code is on `surface`
   with the syntax colours. The links are made once, when an answer's text
   changes, never while drawing.
 - **The column** (#515). The rows of the transcript and the live area take the
@@ -3693,7 +3703,7 @@ How the transcript differs from the first design, and what it adds:
   the palette turns its own field off (`searchable(false)`) and draws an
   `Input` of its own in the header, which feeds the same query to the same
   rows and clears on `esc` before it closes. The Files dialog moved the
-  workspace to the footer and the current folder into the filter as a muted
+  project to the footer and the current folder into the filter as a muted
   prefix; the picker's state, the multiple selection and what `enter` writes
   are as before. `FileEntry` gained `len`, the size the walk already read,
   for a file's row.
@@ -4287,7 +4297,7 @@ gives one a worktree (the design proposal that listed it was folded into §7 and
 lost worktree threads from the project-grouped view for months (a thread in a
 worktree is a thread of its project, and is listed under it, §7); the Claude app
 detaches a pinned session from its project, and users ask for it back (so
-a row in lulu's Pinned section names its workspace; #539 decided pin: yes);
+a row in lulu's Pinned section names its project; #539 decided pin: yes);
 Zed's history was once cut loose from its projects.
 
 - Codex app: [overview](https://developers.openai.com/codex/app), [projects
@@ -4309,9 +4319,9 @@ Zed's history was once cut loose from its projects.
   and group order).
 - Zed: [agent panel](https://zed.dev/docs/ai/agent-panel), [parallel agents](https://zed.dev/docs/ai/parallel-agents);
   history cut from projects zed-industries/zed [#55005](https://github.com/zed-industries/zed/issues/55005).
-- Conductor: [docs](https://conductor.build/docs), [workspaces and branches](https://conductor.build/docs/concepts/workspaces-and-branches),
+- Conductor: [docs](https://conductor.build/docs), [projects and branches](https://conductor.build/docs/concepts/projects-and-branches),
   [workflow](https://conductor.build/docs/concepts/workflow), [changelog](https://conductor.build/changelog)
-  (Pinned 2025-12-05, Mark as unread 2025-12-13, Workspace status 2026-02-11,
+  (Pinned 2025-12-05, Mark as unread 2025-12-13, Project status 2026-02-11,
   Group by repo 2026-02-12, Better archiving 2026-02-03, New sidebar
   2026-03-24).
 - Cursor: [Agents Window](https://cursor.com/docs/agent/agents-window),

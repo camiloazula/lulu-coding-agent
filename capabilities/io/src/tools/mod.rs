@@ -73,6 +73,32 @@ pub(crate) fn resolve_path_in(
         })
 }
 
+/// The folders a search with this `path` runs in: the one `path` names, or,
+/// with no `path`, every folder of the project, the workspace root (the
+/// first) before the others. A folder of the project that is gone is left
+/// out, and one that is the same place as another is searched once.
+pub(crate) fn search_roots(
+    workspace: &[PathBuf],
+    path_arg: Option<&str>,
+) -> Result<Vec<PathBuf>, String> {
+    let first = resolve_path_in(workspace, path_arg)?;
+    let mut roots = vec![first];
+    if path_arg.is_some() {
+        return Ok(roots);
+    }
+    for folder in workspace.iter().skip(1) {
+        let Some(named) = folder.to_str() else {
+            continue;
+        };
+        if let Ok(root) = resolve_path_in(workspace, Some(named)) {
+            if !roots.contains(&root) {
+                roots.push(root);
+            }
+        }
+    }
+    Ok(roots)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

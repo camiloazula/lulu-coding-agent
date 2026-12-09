@@ -91,7 +91,7 @@ impl Capability for CodeCapability {
 #[derive(Debug, Clone, Deserialize, ToolArgs)]
 struct RepoMapArgs {
     #[field(
-        description = "Directory to scan, relative to the workspace root. Defaults to the workspace root."
+        description = "Directory to scan, relative to the workspace root, or absolute for a project's other folder. Defaults to the workspace root."
     )]
     path: Option<String>,
     #[field(
@@ -125,7 +125,7 @@ struct AstSearchArgs {
     )]
     language: String,
     #[field(
-        description = "Directory to search, relative to the workspace root. Defaults to the workspace root."
+        description = "Directory to search, relative to the workspace root, or absolute for a project's other folder. Defaults to all folders."
     )]
     path: Option<String>,
     #[field(

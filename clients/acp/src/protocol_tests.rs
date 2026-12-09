@@ -4717,7 +4717,7 @@ async fn the_advertised_commands_are_the_table_and_the_agents() {
         .expect("the commands are advertised");
     let mut expected: Vec<String> = agent::commands::Builtin::ALL
         .into_iter()
-        .filter(|builtin| builtin.scope() != agent::CommandScope::Tui)
+        .filter(|builtin| builtin.scope().in_acp())
         .flat_map(|builtin| {
             std::iter::once(builtin.name().to_string())
                 .chain(builtin.aliases().iter().map(ToString::to_string))
@@ -4949,7 +4949,7 @@ async fn skills_folder_forms_save_the_folder_and_refuse_in_words() {
     let text = all_agent_text(&client);
     assert!(
         text.contains(
-            "Reading skills from tools in each workspace: its skills ask before they load."
+            "Reading skills from tools in each project: its skills ask before they load."
         ),
         "{text}"
     );

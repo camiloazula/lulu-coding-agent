@@ -27,6 +27,30 @@ pub enum CommandScope {
     /// The terminal UI alone: the command acts on what the terminal draws
     /// (`/expand` opens its detail view). An editor never lists it.
     Tui,
+    /// The terminal UI and the desktop app, never an editor over ACP: the
+    /// command acts on the folders a person opens in lulu itself
+    /// (`/project`), which an editor manages for its own sessions.
+    TuiAndApp,
+}
+
+impl CommandScope {
+    /// Whether the terminal UI offers it.
+    #[must_use]
+    pub const fn in_tui(self) -> bool {
+        matches!(self, Self::Every | Self::Tui | Self::TuiAndApp)
+    }
+
+    /// Whether the desktop app offers it.
+    #[must_use]
+    pub const fn in_app(self) -> bool {
+        matches!(self, Self::Every | Self::TuiAndApp)
+    }
+
+    /// Whether an editor over ACP lists it.
+    #[must_use]
+    pub const fn in_acp(self) -> bool {
+        matches!(self, Self::Every)
+    }
 }
 
 /// Owned command metadata used by frontends whose command set can change at
@@ -80,6 +104,14 @@ impl SlashCommandSpec {
     #[must_use]
     pub fn tui_only(mut self) -> Self {
         self.scope = CommandScope::Tui;
+        self
+    }
+
+    /// Offer this command in the terminal UI and the desktop app, not over
+    /// ACP ([`CommandScope::TuiAndApp`]).
+    #[must_use]
+    pub fn tui_and_app(mut self) -> Self {
+        self.scope = CommandScope::TuiAndApp;
         self
     }
 

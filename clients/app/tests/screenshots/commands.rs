@@ -186,7 +186,7 @@ fn status(mut cx: HeadlessAppContext) {
         cx.update(|cx| ws.update(cx, |ws, cx| ws.show_status_report(&report, cx)));
         frame(&mut cx, handle);
         for row in [
-            "Workspace/cwd",
+            "Project/cwd",
             "Model/max tokens",
             "Limits/context window",
             "Capabilities/changed files",
@@ -227,10 +227,7 @@ fn status(mut cx: HeadlessAppContext) {
                 "{route:?}"
             );
         });
-        assert!(
-            has(&mut cx, handle, "popover-row-Workspace/cwd"),
-            "{route:?}"
-        );
+        assert!(has(&mut cx, handle, "popover-row-Project/cwd"), "{route:?}");
         // Read only: `enter` on a fact does nothing, `esc` closes.
         press(&mut cx, handle, "enter");
         cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), Some(Which::Status)));
@@ -242,7 +239,7 @@ fn status(mut cx: HeadlessAppContext) {
     // report is handed in.
     ask(&mut cx, handle, &ws, Builtin::Status, Route::Menu);
     assert!(has(&mut cx, handle, "popover"));
-    assert!(!has(&mut cx, handle, "popover-row-Workspace/cwd"));
+    assert!(!has(&mut cx, handle, "popover-row-Project/cwd"));
 }
 
 /// `/copy` puts the reducer's last answer on the clipboard, scrubbed of what
@@ -679,6 +676,42 @@ fn block_on<F: std::future::Future>(work: F) -> F::Output {
 /// kept and marked, the view is cleared as `/clear` clears it, and the tray says
 /// what the SDK says. A turn that runs refuses it, and with nothing saved yet
 /// it says to send a message first.
+/// `/project` is the Edit project dialog (Create project for an implicit
+/// one) by every route: the composer, the palette and the menu act; `esc`
+/// closes it and saves nothing.
+fn project(mut cx: HeadlessAppContext) {
+    let (handle, ws) = window(&mut cx, PathBuf::from("/Users/you/lulu"));
+    assert!(
+        Builtin::Project.scope().in_app(),
+        "the app lists it, as the TUI does"
+    );
+    for route in ROUTES {
+        assert!(!has(&mut cx, handle, "project-dialog"));
+        ask(&mut cx, handle, &ws, Builtin::Project, route);
+        assert!(
+            has(&mut cx, handle, "project-dialog"),
+            "{route:?} opens the project dialog"
+        );
+        press(&mut cx, handle, "escape");
+        assert!(!has(&mut cx, handle, "project-dialog"), "esc closes it");
+    }
+    // Typed with words after it, the app does not do them: it says so, and
+    // opens the dialog that does.
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.set_composer_text("/project add /Users/you/guards", window, cx);
+        });
+    })
+    .unwrap();
+    press(&mut cx, handle, "enter");
+    assert!(has(&mut cx, handle, "project-dialog"));
+    assert_eq!(
+        saying(&mut cx, &ws).as_deref(),
+        Some("In the app, /project opens the project dialog; add and remove folders there.")
+    );
+    press(&mut cx, handle, "escape");
+}
+
 fn archive(mut cx: HeadlessAppContext) {
     let (link, log, _dir) = stand_in(true, Ok(None));
     let memory = Arc::clone(&link.memory);
@@ -755,6 +788,7 @@ fn archive(mut cx: HeadlessAppContext) {
 }
 
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
+    project(context());
     status(context());
     copy(context());
     copy_each_part(context());
@@ -816,7 +850,7 @@ pub(crate) fn then_run_them_live(
     typed(cx, "/status");
     wait(cx, "the report", &|cx| {
         cx.update_window(handle, |_, window, _| {
-            window.try_find("popover-row-Workspace/cwd").is_some()
+            window.try_find("popover-row-Project/cwd").is_some()
         })
         .unwrap()
     });

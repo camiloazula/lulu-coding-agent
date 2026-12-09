@@ -99,7 +99,7 @@ mod tests {
         let sheet = StatusSheet::new(report(&[]));
         let rows = sheet.sheet.rows();
         let groups: Vec<_> = rows.iter().filter_map(|row| row.group.as_deref()).collect();
-        assert_eq!(groups, ["Workspace", "Model", "Capabilities", "Checks"]);
+        assert_eq!(groups, ["Project", "Model", "Capabilities", "Checks"]);
         let labels: Vec<_> = rows.iter().map(|row| row.label.as_str()).collect();
         assert_eq!(labels, ["Git", "Max tokens", "Profile", "Tools"]);
         assert!(labels.iter().all(|label| crate::format::is_label(label)));
@@ -109,9 +109,9 @@ mod tests {
     }
 
     /// A defined project's rows reach the sheet from the shared report, under
-    /// Workspace right after the folder: what `/status` shows in the TUI.
+    /// Project right after the folder: what `/status` shows in the TUI.
     #[tokio::test]
-    async fn a_defined_project_is_shown_under_workspace() {
+    async fn a_defined_project_is_shown_under_project() {
         let primary = tempfile::tempdir().unwrap();
         let library = tempfile::tempdir().unwrap();
         let cfg = Config {
@@ -129,7 +129,7 @@ mod tests {
         let rows = sheet.sheet.rows();
         let labels: Vec<_> = rows.iter().map(|row| row.label.as_str()).collect();
         assert_eq!(labels[..3], ["Cwd", "Project", "Sources"], "{labels:?}");
-        assert_eq!(rows[1].group.as_deref(), Some("Workspace"));
+        assert_eq!(rows[1].group.as_deref(), Some("Project"));
     }
 
     /// Warnings come last, in their own group, and the sheet opens on the

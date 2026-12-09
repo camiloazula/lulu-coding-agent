@@ -395,7 +395,7 @@ struct TextSearchArgs {
     #[serde(default)]
     case_insensitive: bool,
     #[field(
-        description = "Directory or file to search, relative to the workspace root. Defaults to the workspace root."
+        description = "Directory or file to search, relative to the workspace root, or absolute for a project's other folder. Defaults to all folders."
     )]
     path: Option<String>,
 }

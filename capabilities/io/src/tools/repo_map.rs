@@ -96,6 +96,14 @@ pub struct RepoMapData {
     )]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files: Option<String>,
+    #[field(
+        description = "Present only when no `path` was given and the project has folders besides \
+                       the workspace root: one row per other folder, `folder: its main languages` \
+                       (the folder as an absolute path). `map` is the workspace root's alone; \
+                       call `repo_map` again with `path` set to one of these folders to map it."
+    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_folders: Option<String>,
     #[field(description = "Present only when `symbol_count == 0` — the structured caveat.")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zero_result_reason: Option<RepoMapZeroReason>,
@@ -403,6 +411,53 @@ fn narrow_in_summary(facts: &str, directories: &str, root: &str) -> String {
         .unwrap_or_else(|| "Call `repo_map` again with `path` set to one directory".to_string())
 }
 
+/// How much of another folder the rows of [`other_folders`] look at: its top
+/// levels, up to a few hundred entries.
+const ROWS_WALK: capabilities_core::workspace_fs::WalkOptions =
+    capabilities_core::workspace_fs::WalkOptions {
+        max_depth: Some(3),
+        max_entries: Some(400),
+        standard_filters: true,
+        include_hidden: false,
+        skip_names: Vec::new(),
+        include_globs: Vec::new(),
+        exclude_globs: Vec::new(),
+        enter_worktrees: false,
+    };
+
+/// The project's folders besides the workspace root, one row each with its
+/// main languages (`folder: Rust 90%, TOML 10%`), or `None` when it has none.
+/// The map keeps the root's alone and its full budget; the rows are how the
+/// model learns the others are there and what is in them.
+fn other_folders(workspace: &[std::path::PathBuf]) -> Option<String> {
+    let rows: Vec<String> = workspace
+        .iter()
+        .skip(1)
+        .map(|folder| {
+            // A bounded walk: the rows are a hint at what is in a folder, on
+            // every `repo_map` call, and a source may be a large tree.
+            let languages = crate::tools::detect_languages::run_detect_languages_with(
+                std::slice::from_ref(folder),
+                None,
+                &ROWS_WALK,
+            )
+            .data
+            .map(|data| {
+                data.languages
+                    .iter()
+                    .take(3)
+                    .map(|l| format!("{} {}%", l.language, l.percent))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .filter(|languages| !languages.is_empty())
+            .unwrap_or_else(|| "no recognized source languages".to_string());
+            format!("{}: {languages}", folder.display())
+        })
+        .collect();
+    (!rows.is_empty()).then(|| rows.join("\n"))
+}
+
 pub fn run_repo_map(
     workspace: &[std::path::PathBuf],
     path_arg: Option<&str>,
@@ -545,6 +600,10 @@ pub fn run_repo_map(
         map: fitted.map,
         directories: fitted.directories,
         files: fitted.files,
+        other_folders: path_arg
+            .is_none()
+            .then(|| other_folders(workspace))
+            .flatten(),
         zero_result_reason,
     };
     if capped || fitted.cut {
@@ -1285,5 +1344,41 @@ mod tests {
             assert!(data.map.contains("a.rs"), "{path:?}: {}", data.map);
             assert_eq!(data.symbol_count, 1, "{path:?}");
         }
+    }
+
+    /// A project of two folders: the primary's map is its own with its whole
+    /// budget, and each other folder is one row naming it and its languages;
+    /// a `path` maps one folder and adds none; a project of one folder has no
+    /// such row.
+    #[test]
+    fn the_map_is_the_primarys_with_a_row_for_each_other_folder() {
+        let (primary, source) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::write(primary.path().join("main.rs"), "pub fn here() {}\n").unwrap();
+        std::fs::write(source.path().join("lib.rs"), "pub fn there() {}\n").unwrap();
+        let roots = vec![primary.path().to_path_buf(), source.path().to_path_buf()];
+
+        let both = run_repo_map(&roots, None, None, None).data.expect("data");
+        assert_eq!(both.symbol_count, 1, "the primary's map alone");
+        assert!(both.map.contains("here"), "{}", both.map);
+        assert!(!both.map.contains("there"), "{}", both.map);
+        let rows = both.other_folders.expect("a row for the other folder");
+        assert!(
+            rows.starts_with(&format!("{}: ", source.path().display())),
+            "{rows}"
+        );
+        assert!(rows.to_lowercase().contains("rust"), "{rows}");
+        assert_eq!(rows.lines().count(), 1);
+
+        // Asked for the source by its path: its own map, and no rows.
+        let named = source.path().to_str().unwrap();
+        let there = run_repo_map(&roots, Some(named), None, None)
+            .data
+            .expect("data");
+        assert!(there.map.contains("there"), "{}", there.map);
+        assert!(there.other_folders.is_none());
+
+        let alone = run_repo_map(&roots[..1], None, None, None);
+        let json: Value = serde_json::from_str(&alone.to_json()).unwrap();
+        assert!(json["data"].get("other_folders").is_none(), "{json}");
     }
 }

@@ -48,7 +48,8 @@ pub fn local_command_names() -> Vec<String> {
 
 /// Every name and alias ACP advertises when the agent offers `commands`:
 /// the builtin table's, then the agent's, each but those scoped to the
-/// terminal UI alone (`CommandScope::Tui`). The `lulu` catalog test passes the TUI's
+/// terminal UI alone (`CommandScope::Tui`) or to the terminal and the app
+/// (`CommandScope::TuiAndApp`, `/project`). The `lulu` catalog test passes the TUI's
 /// catalog through it, so a terminal-only command never reaches an editor.
 #[must_use]
 pub fn advertised_command_names(commands: Vec<SlashCommandSpec>) -> Vec<String> {

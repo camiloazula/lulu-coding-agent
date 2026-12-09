@@ -500,7 +500,7 @@
           "type": "boolean"
         },
         "path": {
-          "description": "Directory or file to search, relative to the workspace root. Defaults to the workspace root.",
+          "description": "Directory or file to search, relative to the workspace root, or absolute for a project's other folder. Defaults to all folders.",
           "type": "string"
         },
         "pattern": {
@@ -532,6 +532,13 @@
               "description": "Number of files searched.",
               "minimum": 0,
               "type": "integer"
+            },
+            "folders": {
+              "description": "Present only when the search ran in more than one folder of the project (no `path`, and the project has folders besides the workspace root): each folder with the number of lines that matched in it, as `folder: N`, the workspace root first. The folders after it are written as absolute paths, as are the files in them in `hits`.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             "hits": {
               "description": "The matching lines, up to the hit limit, one a line: `file:line: text`, the text without its indentation; `file:line [test]: text` when the line sits in test code. The file is written as the path `read` takes: relative to the primary workspace root when the file is under it, absolute otherwise. Read the file at that line with `read` when a hit needs more.",
@@ -583,6 +590,13 @@
           "properties": {
             "exclude": {
               "description": "Effective exclude globs. Absent when there are none.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "folders": {
+              "description": "Every folder the search ran in, the workspace root first, when the project has folders besides it and no `path` narrowed the search. A zero says nothing of a folder not listed here.",
               "items": {
                 "type": "string"
               },

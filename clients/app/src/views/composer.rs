@@ -99,7 +99,7 @@ pub enum Which {
     /// and the plugins (§9.1).
     Add,
     /// The welcome's workspace button: the workspaces open in the sidebar
-    /// and Open folder… (`views::setup`).
+    /// and Open project… (`views::setup`).
     Workspace,
 }
 

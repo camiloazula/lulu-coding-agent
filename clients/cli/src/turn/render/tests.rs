@@ -215,7 +215,7 @@ fn a_step_row_is_a_verb_a_target_and_its_meta() {
             "repo_map",
             serde_json::json!({}),
             None,
-            "  ✓ Map     workspace",
+            "  ✓ Map     project",
             "12ms",
         ),
         (

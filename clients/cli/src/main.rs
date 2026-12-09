@@ -841,7 +841,13 @@ async fn main() -> Result<std::process::ExitCode> {
             runtime: cfg,
             global: global_cfg,
             credentials,
-            notices: key_notices.into_iter().chain(restored).collect(),
+            // `/project` is lulu's own: a skill or plugin command of that
+            // name is hidden, and said so once.
+            notices: key_notices
+                .into_iter()
+                .chain(agent::project::hidden_command_notice(&slash_commands))
+                .chain(restored)
+                .collect(),
             workspace_dirs,
             capabilities: app::CapabilityHandles::new(
                 mcp_capability.clone(),

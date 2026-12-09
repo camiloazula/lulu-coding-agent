@@ -99,6 +99,10 @@ pub struct Workspace {
     /// How many files the session's tools have changed, from the io
     /// capability's record: the last turn's footer says so.
     pub files_changed: usize,
+    /// The folders the session's agent started with (the project's, the
+    /// workspace first): the `@` list reads these, not the file's present
+    /// word.
+    run_folders: Vec<PathBuf>,
     /// The review pane: Steps and Changes (`app.md` §14).
     pane: Pane,
     /// The window's tick, once every 80 ms while a turn runs (as the TUI's):
@@ -230,6 +234,7 @@ impl Workspace {
             trace: TraceState::new(),
             rail: rail::RailState::new(),
             files_changed: 0,
+            run_folders: Vec::new(),
             pane: Pane::new(cx),
             tick: 0,
             signaller: agent::turn::Signaller::new(),

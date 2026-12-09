@@ -6,7 +6,6 @@
 //! [`model`] is the bar as data, for the test that walks the keymap;
 //! [`menus`] turns it into what GPUI hands the system.
 
-use agent::capabilities_core::CommandScope;
 use agent::commands::Builtin;
 use gpui_kit::{Menu, MenuItem};
 
@@ -54,11 +53,12 @@ pub fn command_name(builtin: Builtin) -> String {
 }
 
 /// The commands the window offers: every builtin the terminal alone does not
-/// keep (`/expand` acts on what the terminal draws).
+/// keep (`/expand` acts on what the terminal draws); `/project` is the
+/// window's too, and opens its dialog.
 pub fn commands() -> impl Iterator<Item = Builtin> {
     Builtin::ALL
         .into_iter()
-        .filter(|builtin| builtin.scope() != CommandScope::Tui)
+        .filter(|builtin| builtin.scope().in_app())
 }
 
 /// The bar: the app's menu, File, View, Help.
@@ -224,7 +224,7 @@ mod tests {
         for builtin in Builtin::ALL {
             assert_eq!(
                 commands().any(|offered| offered == builtin),
-                builtin.scope() != CommandScope::Tui,
+                builtin.scope().in_app(),
                 "{}",
                 builtin.name()
             );
@@ -245,7 +245,7 @@ mod tests {
         };
         assert!(items("File").contains(&"Archive session".to_string()));
         let view = items("View");
-        assert!(view.contains(&"By workspace".to_string()));
+        assert!(view.contains(&"By project".to_string()));
         assert!(view.contains(&"By time".to_string()));
         assert!(view.contains(&"Archived".to_string()));
         assert!(acts().contains(&Act::View(View::Archived)));

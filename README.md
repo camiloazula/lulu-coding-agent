@@ -184,7 +184,7 @@ commands below open their tab. Old names (`/permissions`,
 
 | Command | Purpose |
 | --- | --- |
-| `/keys`, `/status`, `/context` | List every key and command; inspect workspace, model, configuration and context usage. |
+| `/keys`, `/status`, `/context` | List every key and command; inspect project, model, configuration and context usage. |
 | `/clear`, `/compact`, `/copy`, `/retry` | Manage conversation history, copy the latest response, or run the last question again from scratch. |
 | `/aside <question>`, `/expand` | Ask a side question on a card, answered once without touching the conversation (not saved); open the last step in full (output, diff, reasoning), as `ctrl+o` does. |
 | `/settings`, `/provider`, `/model`, `/mode`, `/effort`, `/thinking`, `/profile` | Add, edit and delete providers (`/provider`), and configure the model, approval mode, reasoning effort (`/effort`), thinking on or off (`/thinking`, where the engine has a switch) and agent conventions. The mode, the effort, thinking and the profile (`AGENTS.md` or `CLAUDE.md` conventions, or `off` for neither) apply to the session at once and are saved as the default, so a new session starts with them. |

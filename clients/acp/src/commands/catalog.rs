@@ -3,7 +3,6 @@ use std::fmt::Write as _;
 use std::sync::atomic::Ordering;
 
 use agent::commands::Builtin;
-use agent::CommandScope;
 
 use super::super::{
     oneshot, AcpState, ActiveSession, AgentOp, AvailableCommand, AvailableCommandInput,
@@ -259,8 +258,9 @@ pub(crate) fn command_parts(text: &str) -> Option<(String, String)> {
 
 /// What ACP advertises and routes: the builtin table (§10,
 /// `agent::commands::Builtin`), then the agent's commands, each but those
-/// scoped to the terminal UI alone ([`CommandScope::Tui`]), which act on
-/// what the terminal draws.
+/// scoped to the terminal UI ([`agent::CommandScope::Tui`]), which act on what the
+/// terminal draws, or to the terminal and the app ([`agent::CommandScope::TuiAndApp`],
+/// `/project`): an editor manages its own open folders.
 pub(crate) fn merge_command_lists(commands: Vec<SlashCommandSpec>) -> Vec<SlashCommandSpec> {
     let mut merged = Vec::new();
     let mut claimed = HashSet::new();
@@ -270,13 +270,13 @@ pub(crate) fn merge_command_lists(commands: Vec<SlashCommandSpec>) -> Vec<SlashC
     // TUI's do.
     for builtin in Builtin::ALL
         .into_iter()
-        .filter(|builtin| builtin.scope() != CommandScope::Tui)
+        .filter(|builtin| builtin.scope().in_acp())
     {
         push_command_spec(&mut merged, &mut claimed, builtin.spec());
     }
     for command in commands
         .into_iter()
-        .filter(|command| command.scope != CommandScope::Tui)
+        .filter(|command| command.scope.in_acp())
     {
         push_command_spec(&mut merged, &mut claimed, command);
     }
@@ -402,7 +402,7 @@ impl CommandHelpSection {
             Some(Builtin::Archive | Builtin::Exit | Builtin::Resume | Builtin::Title) => {
                 Self::Sessions
             }
-            Some(Builtin::Expand) | None => Self::Skills,
+            Some(Builtin::Expand | Builtin::Project) | None => Self::Skills,
         }
     }
 }

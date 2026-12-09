@@ -110,8 +110,9 @@ fn first_cfg_test_line(text: &str) -> Option<usize> {
 /// finds the file. Rules 1 and 2 read `judged_by`, the file's path from the
 /// workspace root that holds it (`ResultPaths::judged_path`), so that the same file is judged the same
 /// from whichever folder it was searched. Rule 3 reads the file; results are
-/// cached in `cfg_test_cache` (keyed by `file_rel`) so a file is read at most
-/// once per formatting pass. A file that can't be read is treated as
+/// cached in `cfg_test_cache` (keyed by the file's path under `root`, so the
+/// same relative path under another folder's root is another entry) so a file
+/// is read at most once per formatting pass. A file that can't be read is treated as
 /// not-test-context rather than erroring.
 pub(crate) fn is_test_context(
     root: &Path,
@@ -137,7 +138,7 @@ pub(crate) fn is_test_context(
         return false;
     }
     let first = cfg_test_cache
-        .entry(file_rel.to_string())
+        .entry(root.join(file_rel).to_string_lossy().into_owned())
         .or_insert_with(|| {
             // Resolve against the same base hit paths are relative to: when the
             // search root is a single file the hit paths strip to its parent,
@@ -270,7 +271,8 @@ mod tests {
             "line 1 (doc comment) is production code"
         );
         // The cache memoized the first-cfg-test line for this file.
-        assert_eq!(cache.get(rel), Some(&Some(cfg)));
+        let key = root.join(rel).to_string_lossy().into_owned();
+        assert_eq!(cache.get(&key), Some(&Some(cfg)));
     }
 
     #[test]
@@ -278,14 +280,16 @@ mod tests {
         // A `.rs` file that can't be read falls through rules 1/2 and rule 3
         // can't apply → not test context, and no panic.
         let mut cache = HashMap::new();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         assert!(!is_test_context(
-            Path::new(env!("CARGO_MANIFEST_DIR")),
+            root,
             "src/does-not-exist-xyz.rs",
             "src/does-not-exist-xyz.rs",
             999,
             &mut cache,
         ));
         // Cached as `None` so a re-query doesn't re-read.
-        assert_eq!(cache.get("src/does-not-exist-xyz.rs"), Some(&None));
+        let key = root.join("src/does-not-exist-xyz.rs");
+        assert_eq!(cache.get(key.to_string_lossy().as_ref()), Some(&None));
     }
 }

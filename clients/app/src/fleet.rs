@@ -81,6 +81,9 @@ pub struct Started {
     pub events: mpsc::Receiver<AgentEvent>,
     /// The folder the agent works in.
     pub workspace: PathBuf,
+    /// Every folder it works in, the workspace first: the project's folders as
+    /// they were when it started, whatever the file says since.
+    pub folders: Vec<PathBuf>,
     /// The tray's facts at the configured defaults.
     pub facts: Facts,
     /// The skills and tools the palette and Help list.
@@ -89,6 +92,9 @@ pub struct Started {
     /// TUI's words: given with the folder's first agent only, so a second
     /// session does not repeat them.
     pub notices: Vec<String>,
+    /// The notice that a skill or plugin command named `project` is hidden
+    /// (`/project` is lulu's own), if one is: said once, with the app's start.
+    pub hidden_command: Option<String>,
 }
 
 impl std::fmt::Debug for Started {
@@ -341,12 +347,10 @@ impl Fleet {
                 )
             })?
             .map_err(|error| anyhow::anyhow!("cannot build the agent: {error}"))?;
-        let folder = bundle
-            .workspace_dirs()
-            .first()
-            .cloned()
-            .unwrap_or(workspace);
+        let folders = bundle.workspace_dirs().to_vec();
+        let folder = folders.first().cloned().unwrap_or(workspace);
         let facts = Facts::new((*bundle.config).clone(), bundle.model.clone());
+        let hidden_command = agent::project::hidden_command_notice(&bundle.slash_commands(""));
         let catalog = Catalog::of(&bundle);
         let (op_tx, events, task) = Agent::new(bundle).start();
         self.saver.add_agent(op_tx.clone(), key.clone());
@@ -369,9 +373,11 @@ impl Fleet {
             op_tx,
             events,
             workspace: folder,
+            folders,
             facts,
             catalog,
             notices,
+            hidden_command,
         })
     }
 

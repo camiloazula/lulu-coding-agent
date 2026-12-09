@@ -310,7 +310,7 @@ mod tests {
                 "c",
                 &tree(elsewhere.path(), "ef56ab78"),
                 "2026-10-17T11:30:00Z",
-                Some("in another workspace's worktree"),
+                Some("in another project's worktree"),
             ),
             meta(
                 "d",

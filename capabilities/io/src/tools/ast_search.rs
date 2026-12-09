@@ -68,6 +68,14 @@ pub struct AstSearchData {
     pub language: String,
     #[field(description = "The directory searched, after path resolution.")]
     pub scanned_root: String,
+    #[field(
+        description = "Present only when the search ran in more than one folder of the project \
+                       (no `path`, and the project has folders besides the workspace root): \
+                       each folder with the number of hits kept from it, as `folder: N`, the \
+                       workspace root first. A folder after a full limit was not searched."
+    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<String>,
     #[field(description = "Present only when `count == 0` — the structured zero-hit caveat.")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zero_result_reason: Option<AstZeroReason>,
@@ -117,29 +125,153 @@ pub fn run_ast_search(
              `unsafe`, or use text_search for the literal symbol.",
         );
     }
-    let root = match crate::tools::resolve_path_in(workspace, path_arg) {
+    // With no `path`, every folder of the project, the workspace root first.
+    let roots = match crate::tools::search_roots(workspace, path_arg) {
         Ok(r) => r,
         Err(e) => return ToolResponse::error("ast_search path error", e),
     };
     // The schema's range is 1 to `MAX_HITS`; a `limit` of 0 would return
     // nothing from a search that has matches.
     let limit = limit.unwrap_or(DEFAULT_HITS).clamp(1, MAX_HITS);
-    let opts = SearchOptions {
-        text_budget: 256,
-        limit: Some(limit),
-        ..SearchOptions::default()
-    };
-    let outcome = search(&query, &root, &opts);
-    let mut response = format_hits_json(
-        &outcome,
-        &ResultPaths::new(workspace, &root),
-        language_str,
-        limit,
-    );
+    // A folder after the first searches with what is left of the limit, and
+    // none is searched once it is spent.
+    let mut searched: Vec<(ResultPaths, SearchOutcome)> = Vec::new();
+    for root in &roots {
+        let kept: usize = searched.iter().map(|(_, found)| found.hits.len()).sum();
+        if kept >= limit {
+            break;
+        }
+        let opts = SearchOptions {
+            text_budget: 256,
+            limit: Some(limit - kept),
+            ..SearchOptions::default()
+        };
+        searched.push((
+            ResultPaths::new(workspace, root),
+            search(&query, root, &opts),
+        ));
+    }
+    // The folders the limit was spent before: they are said, not left out.
+    let unsearched: Vec<String> = roots[searched.len()..]
+        .iter()
+        .map(|root| root.to_string_lossy().into_owned())
+        .collect();
+    let mut response =
+        format_hits_folders(&searched, &unsearched, language_str, limit, roots.len());
     if let Some(data) = response.data.as_mut().filter(|data| data.count == 0) {
-        data.worktrees_not_searched = not_searched(&root, workspace);
+        let named: Vec<String> = roots
+            .iter()
+            .filter_map(|root| not_searched(root, workspace))
+            .collect();
+        data.worktrees_not_searched = (!named.is_empty()).then(|| named.join(" "));
     }
     response
+}
+
+/// [`format_hits_json`] of one folder's search, or of the project's: the hits
+/// of each folder in turn, the folders listed with their hits when there are
+/// several, and a capped result's `next` naming them. `asked` is how many
+/// folders the call meant to search; `searched` holds those it got to.
+fn format_hits_folders(
+    searched: &[(ResultPaths, SearchOutcome)],
+    unsearched: &[String],
+    language: &str,
+    limit: usize,
+    asked: usize,
+) -> ToolResponse<AstSearchData> {
+    let [(paths, outcome)] = searched else {
+        return format_hits_across(searched, unsearched, language, limit);
+    };
+    if asked == 1 {
+        return format_hits_json(outcome, paths, language, limit);
+    }
+    // A project of several folders whose first filled the limit: say so as
+    // for several.
+    format_hits_across(searched, unsearched, language, limit)
+}
+
+fn format_hits_across(
+    searched: &[(ResultPaths, SearchOutcome)],
+    unsearched: &[String],
+    language: &str,
+    limit: usize,
+) -> ToolResponse<AstSearchData> {
+    let mut cfg_test_cache: HashMap<String, Option<usize>> = HashMap::new();
+    let mut hits: Vec<String> = Vec::new();
+    let mut folders: Vec<String> = Vec::new();
+    for (paths, outcome) in searched {
+        let found = hit_lines(outcome, paths, &mut cfg_test_cache);
+        folders.push(format!(
+            "{}: {}",
+            paths.root().to_string_lossy(),
+            found.len()
+        ));
+        hits.extend(found);
+    }
+    // A folder the limit was spent before is listed as such: a zero or a
+    // short count in it would otherwise read as a search that found nothing.
+    folders.extend(
+        unsearched
+            .iter()
+            .map(|folder| format!("{folder}: not searched")),
+    );
+    let files_scanned: usize = searched
+        .iter()
+        .map(|(_, outcome)| outcome.files_scanned)
+        .sum();
+    let zero_result_reason = hits.is_empty().then_some(if files_scanned == 0 {
+        AstZeroReason::NoFilesScanned
+    } else {
+        AstZeroReason::NoStructuralMatch
+    });
+    let count = hits.len();
+    let truncated = count >= limit;
+    let summary = if truncated {
+        format!(
+            "{count} hit(s) across {files_scanned} file(s) in {} folders, stopped at the hit limit",
+            searched.len()
+        )
+    } else {
+        format!(
+            "{count} hit(s) across {files_scanned} file(s) in {} folders",
+            searched.len()
+        )
+    };
+    let data = AstSearchData {
+        hits: hits.join("\n"),
+        count,
+        truncated,
+        files_scanned,
+        language: language.to_string(),
+        scanned_root: searched[0].0.root().to_string_lossy().into_owned(),
+        folders,
+        zero_result_reason,
+        worktrees_not_searched: None,
+    };
+    if truncated {
+        let places: Vec<String> = searched
+            .iter()
+            .filter(|(_, outcome)| !outcome.hits.is_empty())
+            .map(|(paths, _)| format!("`{}`", paths.root().to_string_lossy()))
+            .collect();
+        let mut next = format!(
+            "{} The hits are in these folders, each a `path` to search by itself: {}.",
+            capped_next(limit),
+            places.join(", ")
+        );
+        if !unsearched.is_empty() {
+            let skipped: Vec<String> = unsearched
+                .iter()
+                .map(|folder| format!("`{folder}`"))
+                .collect();
+            next.push_str(" Not searched at all, the limit was spent before them: ");
+            next.push_str(&skipped.join(", "));
+            next.push('.');
+        }
+        ToolResponse::truncated(summary, data, next)
+    } else {
+        ToolResponse::ok(summary, data)
+    }
 }
 
 /// What a search that stopped at `limit` hits says to do next: a larger
@@ -160,6 +292,34 @@ fn capped_next(limit: usize) -> String {
     }
 }
 
+/// The lines of `outcome`'s hits, each as the result writes it.
+fn hit_lines(
+    outcome: &SearchOutcome,
+    paths: &ResultPaths,
+    cfg_test_cache: &mut HashMap<String, Option<usize>>,
+) -> Vec<String> {
+    outcome
+        .hits
+        .iter()
+        .map(|h| {
+            let lines = if h.end_line > h.line {
+                format!("{}-{}", h.line, h.end_line)
+            } else {
+                h.line.to_string()
+            };
+            // Inline the test/production fact so the model needn't infer it.
+            // The file is opened from where the engine found it.
+            let marker = if paths.is_test_context(&h.file, h.line, cfg_test_cache) {
+                " [test]"
+            } else {
+                ""
+            };
+            let code = h.text.split_whitespace().collect::<Vec<_>>().join(" ");
+            format!("{}:{lines}{marker}: {code}", paths.name(&h.file))
+        })
+        .collect()
+}
+
 /// Every file the result names is written as the path the file tools take
 /// ([`ResultPaths`]).
 fn format_hits_json(
@@ -171,26 +331,7 @@ fn format_hits_json(
     // Cache the first-`#[cfg(test)]` line per file so a file is read at most
     // once across all its hits (rule 3 of the shared test-context check).
     let mut cfg_test_cache: HashMap<String, Option<usize>> = HashMap::new();
-    let hits: Vec<String> = outcome
-        .hits
-        .iter()
-        .map(|h| {
-            let lines = if h.end_line > h.line {
-                format!("{}-{}", h.line, h.end_line)
-            } else {
-                h.line.to_string()
-            };
-            // Inline the test/production fact so the model needn't infer it.
-            // The file is opened from where the engine found it.
-            let marker = if paths.is_test_context(&h.file, h.line, &mut cfg_test_cache) {
-                " [test]"
-            } else {
-                ""
-            };
-            let code = h.text.split_whitespace().collect::<Vec<_>>().join(" ");
-            format!("{}:{lines}{marker}: {code}", paths.name(&h.file))
-        })
-        .collect();
+    let hits = hit_lines(outcome, paths, &mut cfg_test_cache);
 
     // Zero structural hits is the single most-misread ast_search result: the
     // model treats it as "X does not exist". Carry the cause as a TYPED variant
@@ -221,6 +362,7 @@ fn format_hits_json(
         files_scanned: outcome.files_scanned,
         language: language.to_string(),
         scanned_root: paths.root().to_string_lossy().into_owned(),
+        folders: Vec::new(),
         zero_result_reason,
         worktrees_not_searched: None,
     };
@@ -501,5 +643,146 @@ fn exercise(value: Option<u8>, ptr: *const u8) {
             matches!(data.zero_result_reason, Some(AstZeroReason::NoFilesScanned)),
             "out={out}"
         );
+    }
+
+    /// A project of two folders with a function each: `fn only_here() {}` in
+    /// the primary, `fn only_there() {}` in the source.
+    fn project() -> (tempfile::TempDir, tempfile::TempDir, Vec<PathBuf>) {
+        let (primary, source) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::write(primary.path().join("main.rs"), "fn only_here() {}\n").unwrap();
+        std::fs::write(source.path().join("lib.rs"), "fn only_there() {}\n").unwrap();
+        let roots = vec![primary.path().to_path_buf(), source.path().to_path_buf()];
+        (primary, source, roots)
+    }
+
+    /// With no `path` the structural search goes on into the project's other
+    /// folders, the primary first: a function only in the source is found by
+    /// its absolute path; a `path` keeps to its one folder; a project of one
+    /// folder says nothing of folders.
+    #[test]
+    fn a_search_with_no_path_goes_on_into_the_projects_other_folders() {
+        let (primary, source, roots) = project();
+        let data = run_ast_search(&roots, "fn only_there() {}", "rust", None, None)
+            .data
+            .expect("data");
+        assert_eq!(data.count, 1);
+        let wanted = source.path().join("lib.rs");
+        assert!(
+            data.hits.starts_with(&format!("{}:1: ", wanted.display())),
+            "{}",
+            data.hits
+        );
+        assert_eq!(
+            data.folders,
+            [
+                format!("{}: 0", primary.path().display()),
+                format!("{}: 1", source.path().display()),
+            ]
+        );
+        // The primary's own function reads as it always did.
+        let here = run_ast_search(&roots, "fn only_here() {}", "rust", None, None)
+            .data
+            .expect("data");
+        assert!(here.hits.starts_with("main.rs:1: "), "{}", here.hits);
+
+        let narrowed = run_ast_search(&roots, "fn only_there() {}", "rust", Some("."), None)
+            .data
+            .expect("data");
+        assert_eq!(narrowed.count, 0, "a `path` is one folder");
+        assert!(narrowed.folders.is_empty());
+
+        let alone = vec![primary.path().to_path_buf()];
+        let one = run_ast_search(&alone, "fn only_here() {}", "rust", None, None);
+        let json: Value = serde_json::from_str(&one.to_json()).unwrap();
+        assert!(json["data"].get("folders").is_none(), "{json}");
+    }
+
+    /// The limit is spent primary first; a folder after a full limit is not
+    /// searched, and the capped result's `next` names the folders hit.
+    #[test]
+    fn the_limit_is_spent_primary_first_and_the_next_names_the_folders() {
+        let (primary, source, roots) = project();
+        std::fs::write(primary.path().join("more.rs"), "fn a() {}\nfn b() {}\n").unwrap();
+        std::fs::write(source.path().join("more.rs"), "fn c() {}\n").unwrap();
+        let out = run_ast_search(&roots, "fn $NAME() {}", "rust", None, Some(3));
+        let data = out.data.expect("data");
+        assert_eq!(data.count, 3);
+        assert!(data.truncated);
+        let next = out.next.expect("next");
+        assert!(
+            next.contains(&format!("`{}`", primary.path().display())),
+            "{next}"
+        );
+        // The folder the limit was spent before is said, not left out.
+        let skipped = source.path().display().to_string();
+        assert_eq!(
+            data.folders,
+            [
+                format!("{}: 3", primary.path().display()),
+                format!("{skipped}: not searched"),
+            ]
+        );
+        assert!(
+            next.contains(&format!(
+                "Not searched at all, the limit was spent before them: `{skipped}`"
+            )),
+            "{next}"
+        );
+        // A search that reaches the source lists it with its count and
+        // says nothing of folders not searched.
+        let roomy = run_ast_search(&roots, "fn $NAME() {}", "rust", None, Some(10))
+            .data
+            .expect("data");
+        assert!(roomy
+            .folders
+            .iter()
+            .all(|row| !row.contains("not searched")));
+    }
+
+    /// The `[test]` marker of a hit is judged by its own file, not by a file
+    /// of the same relative path in another folder of the project.
+    #[test]
+    fn a_source_files_test_marker_is_its_own_not_the_primarys() {
+        let (primary, source) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        for (root, text) in [
+            (&primary, "fn shared_name() {}\n"),
+            (
+                &source,
+                "fn first() {}\n#[cfg(test)]\nmod tests {\n    fn shared_name() {}\n}\n",
+            ),
+        ] {
+            std::fs::create_dir_all(root.path().join("src")).unwrap();
+            std::fs::write(root.path().join("src/lib.rs"), text).unwrap();
+        }
+        let roots = vec![primary.path().to_path_buf(), source.path().to_path_buf()];
+        let data = run_ast_search(&roots, "fn shared_name() {}", "rust", None, None)
+            .data
+            .expect("data");
+        let lines: Vec<&str> = data.hits.lines().collect();
+        assert_eq!(lines.len(), 2, "{}", data.hits);
+        assert!(lines[0].starts_with("src/lib.rs:1: "), "{}", data.hits);
+        assert!(
+            lines[1].contains(":4 [test]: "),
+            "the source's own test module: {}",
+            data.hits
+        );
+    }
+
+    /// A zero from a search of the whole project says which folder is the
+    /// root and that none of the folders had a match.
+    #[test]
+    fn a_zero_hit_search_of_the_project_lists_its_folders() {
+        let (primary, source, roots) = project();
+        let data = run_ast_search(&roots, "fn nowhere() {}", "rust", None, None)
+            .data
+            .expect("data");
+        assert_eq!(data.count, 0);
+        assert!(matches!(
+            data.zero_result_reason,
+            Some(AstZeroReason::NoStructuralMatch)
+        ));
+        assert_eq!(data.scanned_root, primary.path().display().to_string());
+        assert_eq!(data.folders.len(), 2, "{:?}", data.folders);
+        assert!(data.folders[1].starts_with(&source.path().display().to_string()));
     }
 }

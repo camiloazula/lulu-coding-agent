@@ -150,6 +150,7 @@ pub fn run() -> anyhow::Result<()> {
         fleet,
         memory,
         workspace,
+        folders,
         facts,
         saver,
         integrations,
@@ -222,6 +223,7 @@ pub fn run() -> anyhow::Result<()> {
                     let mut ws =
                         Workspace::new(Some(link), Some(events), facts, workspace, window, cx);
                     ws.notices = notices;
+                    ws.set_run_folders(folders);
                     ws
                 });
                 let shell = cx.new(|cx| {

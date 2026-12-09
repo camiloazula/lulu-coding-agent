@@ -192,6 +192,36 @@ fn every_unusable_entry_is_named_with_why_and_skipped() {
     assert!(unusable(&config(vec![entry("app", &[&app])])).is_empty());
 }
 
+/// A record written by hand (or before `set` looked) whose folders overlap is
+/// skipped with a notice, as `set` refuses it, so no folder is searched twice.
+#[test]
+fn an_entry_with_overlapping_folders_is_skipped_and_named() {
+    let dirs = Folders::new();
+    let (app, lib) = (dirs.at("app"), dirs.at("lib"));
+    let nested = dirs.at("lib/vendor");
+    let cfg = config(vec![
+        entry("nested", &[&app, &lib, &nested]),
+        // Listed twice is not nested: it is a source once.
+        entry("twice", &[&app, &lib, &lib]),
+        entry("fine", &[&lib]),
+    ]);
+    let notices = unusable(&cfg);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(
+        notices[0].contains("Project \"nested\" in your config is skipped")
+            && notices[0].contains("is inside"),
+        "{notices:?}"
+    );
+    // The nested one finds nothing: the next entry with its primary is the
+    // project; the one listing a folder twice is one with it once.
+    assert_eq!(Project::find(&cfg, &app).name, "twice");
+    assert_eq!(
+        Project::find(&cfg, &app).sources(&app),
+        [app.clone(), lib.clone()]
+    );
+    assert_eq!(Project::find(&cfg, &lib).name, "fine");
+}
+
 #[test]
 fn a_skipped_entry_leaves_its_primary_to_the_next() {
     let dirs = Folders::new();
@@ -479,4 +509,111 @@ fn set_keeps_the_guide_scope_the_entry_had_and_takes_one_it_is_given() {
     fresh.guides = Some(GuideScope::All);
     set(&mut cfg, fresh).unwrap();
     assert_eq!(cfg.projects[1].guides, Some(GuideScope::All));
+}
+
+/// Folders that overlap are refused in the SDK's words, with nothing
+/// changed: the same folder twice (the primary again named as such), and a
+/// folder inside another, either way round, however the file system spells
+/// them.
+#[test]
+fn set_refuses_a_folder_twice_the_primary_as_a_source_and_nested_folders() {
+    let dirs = Folders::new();
+    let (app, lib, inner) = (dirs.at("app"), dirs.at("lib"), dirs.at("lib/vendor/deep"));
+    let mut cfg = config(vec![entry("app", &[&app])]);
+    let before = cfg.projects.clone();
+    let spelled = lib.canonicalize().unwrap();
+
+    let refusals = [
+        (
+            entry("x", &[&app, &app.join(".")]),
+            ProjectError::PrimaryAsSource(app.join(".")),
+        ),
+        (
+            entry("x", &[&app, &lib, &spelled]),
+            ProjectError::DuplicateFolder(spelled.clone()),
+        ),
+        (
+            entry("x", &[&app, &lib, &inner]),
+            ProjectError::NestedFolder {
+                inner: inner.clone(),
+                outer: lib.clone(),
+            },
+        ),
+        (
+            entry("x", &[&inner, &app, &lib]),
+            ProjectError::NestedFolder {
+                inner: inner.clone(),
+                outer: lib.clone(),
+            },
+        ),
+        (
+            entry("x", &[&lib, &inner]),
+            ProjectError::NestedFolder {
+                inner: inner.clone(),
+                outer: lib.clone(),
+            },
+        ),
+    ];
+    for (project, refusal) in refusals {
+        assert_eq!(set(&mut cfg, project), Err(refusal));
+        assert_eq!(cfg.projects, before);
+    }
+
+    // A folder whose name only starts like another's is no folder inside it.
+    let libs = dirs.at("lib-extra");
+    set(&mut cfg, entry("y", &[&app, &lib, &libs])).unwrap();
+
+    assert_eq!(
+        ProjectError::PrimaryAsSource(PathBuf::from("/w/app")).to_string(),
+        "The project is not saved: /w/app is the primary folder, which is not a source as well."
+    );
+    assert_eq!(
+        ProjectError::DuplicateFolder(PathBuf::from("/w/lib")).to_string(),
+        "The project is not saved: /w/lib is listed twice."
+    );
+    assert_eq!(
+        ProjectError::NestedFolder {
+            inner: PathBuf::from("/w/lib/src"),
+            outer: PathBuf::from("/w/lib"),
+        }
+        .to_string(),
+        "The project is not saved: /w/lib/src is inside /w/lib, which the project lists too."
+    );
+}
+
+/// A worktree finds the primary its project is found by, however deep the
+/// worktrees go; any other folder is its own.
+#[test]
+fn the_owning_primary_of_a_worktree_is_the_folder_it_was_made_from() {
+    let dirs = Folders::new();
+    let app = dirs.at("app");
+    let tree = dirs.at("app/.lulu/worktrees/3fa2c1d0");
+    let inner = dirs.at("app/.lulu/worktrees/3fa2c1d0/.lulu/worktrees/9b0e44aa");
+    assert_eq!(owning_primary(&tree), app);
+    assert_eq!(owning_primary(&inner), app);
+    assert_eq!(owning_primary(&app), app);
+    let src = dirs.at("app/src");
+    assert_eq!(owning_primary(&src), src);
+}
+
+/// A skill or plugin command named `project`, or aliased so, is hidden by the
+/// builtin: one notice says so, and none when no command takes the name.
+#[test]
+fn a_command_that_takes_the_name_project_is_said_to_be_hidden() {
+    use capabilities_core::SlashCommandSpec;
+    assert_eq!(hidden_command_notice(&[]), None);
+    assert_eq!(
+        hidden_command_notice(&[SlashCommandSpec::new("deploy", "A skill")]),
+        None
+    );
+    let notice = "A skill or plugin command named /project is hidden: /project is lulu's own.";
+    assert_eq!(
+        hidden_command_notice(&[SlashCommandSpec::new("Project", "A skill")]).as_deref(),
+        Some(notice)
+    );
+    assert_eq!(
+        hidden_command_notice(&[SlashCommandSpec::new("deploy", "A skill").aliases(["project"])])
+            .as_deref(),
+        Some(notice)
+    );
 }

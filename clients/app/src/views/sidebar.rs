@@ -281,7 +281,7 @@ fn search_field(
 }
 
 /// Open workspace's name: its accessibility label and its tooltip.
-const OPEN_WORKSPACE: &str = "Open workspace";
+const OPEN_WORKSPACE: &str = "Open project…";
 
 /// The `+` at the search row in the By time view, where no workspace header
 /// has one: a session in the workspace of the one in front (`⌘N`). A stop of
@@ -308,7 +308,7 @@ fn new_button(
             )
         )
         .into(),
-        None => "Open a workspace".into(),
+        None => "Open a project".into(),
     };
     div()
         .id("search-new")

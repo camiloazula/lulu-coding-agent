@@ -97,6 +97,14 @@ fn acp_leaves_out_the_terminal_only_commands_by_their_scope() {
         .map(|command| command.name)
         .collect();
     assert_eq!(tui_only, ["expand"]);
+    // `/project` is the terminal's and the app's: the app lists it, ACP does
+    // not.
+    let with_app: Vec<&str> = COMMANDS
+        .iter()
+        .filter(|command| command.scope == CommandScope::TuiAndApp)
+        .map(|command| command.name)
+        .collect();
+    assert_eq!(with_app, ["project"]);
     let advertised =
         acp::advertised_command_names(COMMANDS.iter().map(|command| command.spec()).collect());
     for command in COMMANDS {
@@ -108,6 +116,7 @@ fn acp_leaves_out_the_terminal_only_commands_by_their_scope() {
         );
     }
     assert!(!acp::local_command_names().contains(&"expand".to_string()));
+    assert!(!acp::local_command_names().contains(&"project".to_string()));
     // An `expand` offered to every frontend would be advertised.
     assert!(
         acp::advertised_command_names(vec![SlashCommandSpec::new("expand", "Expand")])

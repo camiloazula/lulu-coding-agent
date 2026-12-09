@@ -336,7 +336,7 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
             "Reveal folder",
             "Edit project…",
             "Archive all done",
-            "Close workspace"
+            "Close project"
         ]
     );
     click(&mut cx, rig.handle, ("menu-item", 5_usize));
@@ -373,11 +373,11 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
     }
 
     // And the window still hears its keys: `⌘O` asks for a folder.
-    assert!(!cx.update(|cx| rig.shell.read(cx).choosing()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).opening_project()));
     press(&mut cx, rig.handle, "cmd-o");
     assert!(
-        cx.update(|cx| rig.shell.read(cx).choosing()),
-        "⌘O with no workspace open asks for a folder"
+        cx.update(|cx| rig.shell.read(cx).opening_project()),
+        "⌘O with no project open opens Open project"
     );
 }
 

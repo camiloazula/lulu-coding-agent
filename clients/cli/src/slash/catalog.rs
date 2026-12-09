@@ -37,7 +37,8 @@ pub(crate) struct BuiltinCommand {
     /// Words the `ctrl+k` palette also finds it by ([`Cmd::keywords`]).
     pub(crate) keywords: &'static [&'static str],
     /// The frontends that offer it: [`CommandScope::Tui`] for a command
-    /// that acts on what the terminal draws, which ACP never advertises.
+    /// that acts on what the terminal draws, [`CommandScope::TuiAndApp`] for
+    /// `/project`; ACP advertises neither.
     pub(crate) scope: CommandScope,
     pub(super) handler: BuiltinHandler,
 }
@@ -62,6 +63,7 @@ pub(crate) enum BuiltinHandler {
     Model,
     Plugins,
     Profile,
+    Project,
     Provider,
     Resume,
     Retry,
@@ -98,6 +100,7 @@ impl BuiltinCommand {
             Builtin::Model => (BuiltinHandler::Model, None),
             Builtin::Plugins => (BuiltinHandler::Plugins, None),
             Builtin::Profile => (BuiltinHandler::Profile, None),
+            Builtin::Project => (BuiltinHandler::Project, None),
             Builtin::Provider => (BuiltinHandler::Provider, None),
             Builtin::Resume => (BuiltinHandler::Resume, None),
             Builtin::Retry => (BuiltinHandler::Retry, None),
@@ -136,9 +139,11 @@ impl BuiltinCommand {
         if !self.usage.is_empty() {
             spec = spec.input_hint(self.usage);
         }
-        if self.scope == CommandScope::Tui {
-            spec = spec.tui_only();
-        }
+        spec = match self.scope {
+            CommandScope::Every => spec,
+            CommandScope::Tui => spec.tui_only(),
+            CommandScope::TuiAndApp => spec.tui_and_app(),
+        };
         spec
     }
 

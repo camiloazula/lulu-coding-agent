@@ -748,7 +748,7 @@ async fn status_slash_is_listed_and_renders_report() {
         panic!("status should render a system message");
     };
 
-    assert!(text.contains("## Workspace"));
+    assert!(text.contains("## Project"));
     assert!(text.contains("## Model"));
     assert!(text.contains("## Checks"));
     assert!(!text.contains("# /status"));

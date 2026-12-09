@@ -16,6 +16,10 @@ pub struct Draft {
     /// The user's config has a project with this primary: Save replaces it.
     /// Otherwise Create adds one.
     pub editing: bool,
+    /// The dialog is Open project's (`⌘O`): it opens the primary as a
+    /// project and writes a record only when something was changed
+    /// ([`Self::writes_record`]).
+    pub opening: bool,
     /// The name as typed.
     pub name: String,
     /// The folders, the primary first.
@@ -25,14 +29,20 @@ pub struct Draft {
     /// The folders a session in the primary works in now, before a save:
     /// the record's, or the folder alone; none for a dialog with no folder.
     pub before: Vec<PathBuf>,
+    /// The name the primary's project has before a save: the record's, or the
+    /// folder's own; empty for a dialog with no folder.
+    pub before_name: String,
 }
 
 impl Draft {
     /// The project of `folder` as `config` has it: its record to edit, or,
     /// for a folder no project has, a new one with the folder as its primary
-    /// and the folder's name.
+    /// and the folder's name. A worktree is its primary's session: the dialog
+    /// is the primary's, never the worktree folder's own.
     #[must_use]
     pub fn of(config: &Config, folder: &Path) -> Self {
+        let owner = agent::project::owning_primary(folder);
+        let folder = owner.as_path();
         let project = Project::find(config, folder);
         let folders = if project.defined {
             project.folders
@@ -41,6 +51,8 @@ impl Draft {
         };
         Self {
             editing: project.defined,
+            opening: false,
+            before_name: project.name.clone(),
             name: project.name,
             before: folders.clone(),
             folders,
@@ -48,10 +60,34 @@ impl Draft {
         }
     }
 
+    /// Open project's dialog (`⌘O`, the sidebar's button): nothing in it
+    /// until the primary is chosen, which fills it in as a folder with a
+    /// project of its own, or with none, is.
+    #[must_use]
+    pub fn opening() -> Self {
+        Self {
+            opening: true,
+            ..Self::default()
+        }
+    }
+
+    /// Whether pressing the dialog's button writes the user's record. Create
+    /// project and Edit project always do; Open project only when the name or
+    /// the folders differ from what the primary has already, so a folder
+    /// picked and opened as it is stays an implicit project, with nothing
+    /// written, and a project with a record opened as it is is not saved
+    /// again.
+    #[must_use]
+    pub fn writes_record(&self) -> bool {
+        !self.opening || self.folders != self.before || self.name.trim() != self.before_name.trim()
+    }
+
     /// The dialog's title.
     #[must_use]
     pub const fn title(&self) -> &'static str {
-        if self.editing {
+        if self.opening {
+            "Open project"
+        } else if self.editing {
             "Edit project"
         } else {
             "Create project"
@@ -61,7 +97,9 @@ impl Draft {
     /// What the button that saves says.
     #[must_use]
     pub const fn confirm(&self) -> &'static str {
-        if self.editing {
+        if self.opening {
+            "Open"
+        } else if self.editing {
             "Save"
         } else {
             "Create"
@@ -76,7 +114,9 @@ impl Draft {
         self.error = None;
         if self.folders.is_empty() {
             let typed = std::mem::take(&mut self.name);
+            let opening = self.opening;
             *self = Self::of(config, &folder);
+            self.opening = opening;
             if !self.editing && !typed.trim().is_empty() {
                 self.name = typed;
             }
@@ -150,6 +190,21 @@ mod tests {
             (draft.title(), draft.confirm()),
             ("Create project", "Create")
         );
+    }
+
+    #[test]
+    fn a_worktree_of_the_primary_is_the_primarys_dialog_even_with_no_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let primary = dir.path().join("coco");
+        let tree = primary.join(".lulu/worktrees/3fa2c1d0");
+        std::fs::create_dir_all(&tree).unwrap();
+        let draft = Draft::of(&Config::default(), &tree);
+        assert_eq!(draft.folders, std::slice::from_ref(&primary));
+        assert_eq!(
+            draft.name, "coco",
+            "named after the primary, not the worktree"
+        );
+        assert!(!draft.editing);
     }
 
     #[test]
@@ -228,5 +283,51 @@ mod tests {
         assert!(config.projects.is_empty());
         draft.add(&Config::default(), PathBuf::from("/work/b"));
         assert_eq!(draft.error, None);
+    }
+
+    /// Open project: no folder, then the primary picked and opened as it is,
+    /// writes nothing; a name or a folder changed writes the record; a primary
+    /// with a record is filled in and, opened as it is, writes nothing either.
+    #[test]
+    fn open_project_writes_a_record_only_when_something_was_changed() {
+        let none = Config::default();
+        let mut draft = Draft::opening();
+        assert_eq!((draft.title(), draft.confirm()), ("Open project", "Open"));
+        assert!(draft.folders.is_empty() && !draft.editing);
+
+        draft.add(&none, PathBuf::from("/work/coco-mcp"));
+        assert_eq!(draft.name, "coco-mcp", "named after the folder");
+        assert!(draft.opening, "still the Open dialog");
+        assert!(!draft.writes_record(), "the folder alone: nothing written");
+
+        // A folder added: the record is written.
+        let mut more = draft.clone();
+        more.add(&none, PathBuf::from("/work/guards"));
+        assert!(more.writes_record());
+        // A name given, one folder.
+        let mut named = draft.clone();
+        named.name = "coco".to_string();
+        assert!(named.writes_record());
+        // A name spaced as it was is not a change.
+        let mut spaced = draft.clone();
+        spaced.name = " coco-mcp ".to_string();
+        assert!(!spaced.writes_record());
+
+        // A primary that has a record: filled in, Open's button, and written
+        // only for a change.
+        let (a, b) = (Path::new("/work/lulu"), Path::new("/work/guards"));
+        let mut found = Draft::opening();
+        found.add(&defined(a, b), a.to_path_buf());
+        assert!(found.editing && found.opening);
+        assert_eq!(found.name, "lulu");
+        assert_eq!(found.folders, [a, b]);
+        assert_eq!((found.title(), found.confirm()), ("Open project", "Open"));
+        assert!(!found.writes_record());
+        found.remove(1);
+        assert!(found.writes_record(), "a folder taken off");
+
+        // Create and Edit always write.
+        assert!(Draft::of(&none, Path::new("/work/x")).writes_record());
+        assert!(Draft::of(&defined(a, b), a).writes_record());
     }
 }

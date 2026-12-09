@@ -360,7 +360,7 @@ pub fn statics(home: &str) -> Vec<Setting> {
             "Turn skills on or off, trust them, add or remove one",
         )
         .listed(nothing),
-        Setting::new(Skills, skills::PROJECT, "Skills found in this workspace")
+        Setting::new(Skills, skills::PROJECT, "Skills found in this project")
             .row(kit::heading_id(skills::PROJECT)),
         Setting::new(Skills, skills::GLOBAL, "Skills found in your home")
             .row(kit::heading_id(skills::GLOBAL)),
@@ -588,7 +588,7 @@ fn plugin_rows(found: &plugins::Found) -> Vec<Setting> {
         (
             Scope::Project,
             plugins::PROJECT,
-            "Plugins found in this workspace",
+            "Plugins found in this project",
         ),
         (Scope::Global, plugins::GLOBAL, "Plugins found in your home"),
     ]

@@ -23,6 +23,13 @@ use crate::tools::worktrees::not_searched;
 pub(crate) struct TextSearchScope {
     #[field(description = "The directory/file actually searched, after path resolution.")]
     pub scanned_root: String,
+    #[field(
+        description = "Every folder the search ran in, the workspace root first, when the \
+                       project has folders besides it and no `path` narrowed the search. A zero \
+                       says nothing of a folder not listed here."
+    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<String>,
     #[field(description = "Effective include globs. Absent when there are none (all files).")]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub globs: Vec<String>,
@@ -78,6 +85,15 @@ pub(crate) struct TextSearchData {
     pub truncated: bool,
     #[field(description = "Number of files searched.")]
     pub files_scanned: usize,
+    #[field(
+        description = "Present only when the search ran in more than one folder of the project \
+                       (no `path`, and the project has folders besides the workspace root): \
+                       each folder with the number of lines that matched in it, as \
+                       `folder: N`, the workspace root first. The folders after it are written \
+                       as absolute paths, as are the files in them in `hits`."
+    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<String>,
     #[field(
         description = "Present only when `count == 0`: the directory and the .gitignore rule \
                        that decided the empty result. A zero is not proof the text is absent: \
@@ -183,44 +199,240 @@ pub(crate) fn run_text_search_in(
     if args.pattern.is_empty() {
         return ToolResponse::error("empty pattern", "empty pattern");
     }
-    let root = match crate::tools::resolve_path_in(workspace, args.path_arg) {
+    // With no `path`, every folder of the project: the workspace root first.
+    let roots = match crate::tools::search_roots(workspace, args.path_arg) {
         Ok(r) => r,
         Err(e) => return ToolResponse::error("text_search path error", e),
     };
-    let opts = TextSearchOptions {
+    let limit = args.limit.unwrap_or(DEFAULT_HITS).min(MAX_HITS);
+    let mut opts = TextSearchOptions {
         regex: args.regex,
         case_insensitive: args.case_insensitive,
         whole_word: args.whole_word,
         context: args.context.unwrap_or(0).min(MAX_CONTEXT_LINES),
         include_globs: args.include_globs,
         exclude_globs: args.exclude_globs,
-        limit: Some(args.limit.unwrap_or(DEFAULT_HITS).min(MAX_HITS)),
+        limit: Some(limit),
         ..TextSearchOptions::default()
     };
     // A shell-command-shaped pattern is almost always a tool mix-up (the model
     // wanting `ls`/`find`); attach a redirect hint but still run the search.
     let hint = shell_command_hint(args.pattern);
-    match text_search(args.pattern, &root, &opts) {
-        // A path arg means we searched a sub-path, not the workspace root —
-        // one of the kinds of narrowing the zero-hit scope warns about.
-        Ok(outcome) => {
-            let paths = ResultPaths::new(workspace, &root);
-            let sub_path = args.path_arg.is_some();
-            let mut out = format_text_search_hits(&outcome, &paths, &opts, sub_path, hint);
-            // A literal search that found nothing while the pattern reads as a
-            // regex: say so, beside the scope, so the next call fixes the syntax
-            // instead of concluding the text is absent.
-            if let Some(data) = out.data.as_mut() {
-                if data.count == 0 && !data.truncated && !opts.regex {
-                    data.literal_pattern_hint = literal_pattern_hint(args.pattern);
-                }
-                if data.count == 0 && !data.truncated {
-                    data.worktrees_not_searched = not_searched(&root, workspace);
-                }
+    // A folder after the first searches with what is left of the limit; past
+    // it the folder's matches are counted and not kept.
+    let mut searched: Vec<Searched> = Vec::new();
+    for root in &roots {
+        let kept: usize = searched.iter().map(|done| done.outcome.hits.len()).sum();
+        opts.limit = Some(limit.saturating_sub(kept));
+        match text_search(args.pattern, root, &opts) {
+            Ok(outcome) => searched.push(Searched {
+                paths: ResultPaths::new(workspace, root),
+                outcome,
+            }),
+            Err(e) => {
+                return ToolResponse::error(
+                    "text_search failed",
+                    format!("text_search failed: {e}"),
+                )
             }
-            out
         }
-        Err(e) => ToolResponse::error("text_search failed", format!("text_search failed: {e}")),
+    }
+    // A path arg means we searched a sub-path, not the workspace root — one
+    // of the kinds of narrowing the zero-hit scope warns about.
+    let sub_path = args.path_arg.is_some();
+    let mut out = format_text_search_folders(&searched, &opts, sub_path, hint);
+    // A literal search that found nothing while the pattern reads as a regex:
+    // say so, beside the scope, so the next call fixes the syntax instead of
+    // concluding the text is absent.
+    if let Some(data) = out.data.as_mut() {
+        if data.count == 0 && !data.truncated && !opts.regex {
+            data.literal_pattern_hint = literal_pattern_hint(args.pattern);
+        }
+        if data.count == 0 && !data.truncated {
+            let named: Vec<String> = roots
+                .iter()
+                .filter_map(|root| not_searched(root, workspace))
+                .collect();
+            data.worktrees_not_searched = (!named.is_empty()).then(|| named.join(" "));
+        }
+    }
+    out
+}
+
+/// One folder a search ran in, with what it found and how a path in it is
+/// written.
+pub(crate) struct Searched {
+    pub(crate) paths: ResultPaths,
+    pub(crate) outcome: TextSearchOutcome,
+}
+
+/// [`format_text_search_hits`] of a search that ran in one folder, and of one
+/// that ran in several (the project's, with no `path`): the hits of each
+/// folder in turn, a total for each folder, and a zero that names every
+/// folder it searched.
+fn format_text_search_folders(
+    searched: &[Searched],
+    opts: &TextSearchOptions,
+    sub_path: bool,
+    shell_command_hint: Option<String>,
+) -> ToolResponse<TextSearchData> {
+    let [only] = searched else {
+        return format_across_folders(searched, opts, sub_path, shell_command_hint);
+    };
+    format_text_search_hits(
+        &only.outcome,
+        &only.paths,
+        opts,
+        sub_path,
+        shell_command_hint,
+    )
+}
+
+/// The result of a search in several folders: what [`format_text_search_hits`]
+/// says of one, with the lines of each folder after the last, its matches
+/// counted as the folders' sum, `folders` giving each folder's own count, and
+/// a capped result's `next` naming the folders to narrow to.
+fn format_across_folders(
+    searched: &[Searched],
+    opts: &TextSearchOptions,
+    sub_path: bool,
+    shell_command_hint: Option<String>,
+) -> ToolResponse<TextSearchData> {
+    let with_context = searched
+        .iter()
+        .flat_map(|s| &s.outcome.hits)
+        .any(|h| !h.before.is_empty() || !h.after.is_empty());
+    let mut cfg_test_cache: std::collections::HashMap<String, Option<usize>> =
+        std::collections::HashMap::new();
+    let mut lines: Vec<String> = Vec::new();
+    for folder in searched {
+        push_hit_lines(
+            &folder.outcome,
+            &folder.paths,
+            with_context,
+            &mut cfg_test_cache,
+            &mut lines,
+        );
+    }
+    let count: usize = searched.iter().map(|s| s.outcome.hits.len()).sum();
+    let total: usize = searched
+        .iter()
+        .map(|s| s.outcome.matches.max(s.outcome.hits.len()))
+        .sum();
+    let truncated = total > count;
+    let files_scanned: usize = searched.iter().map(|s| s.outcome.files_scanned).sum();
+    let named = |folder: &Searched| folder.paths.root().to_string_lossy().into_owned();
+    let folders: Vec<String> = searched
+        .iter()
+        .map(|folder| {
+            let lines = folder.outcome.matches.max(folder.outcome.hits.len());
+            format!("{}: {lines}", named(folder))
+        })
+        .collect();
+    let zero_result_scope = (total == 0).then(|| {
+        let mut scope = zero_hit_scope(searched[0].paths.root(), opts, sub_path);
+        scope.folders = searched.iter().map(named).collect();
+        scope
+    });
+    let summary = if truncated {
+        format!(
+            "the first {count} of {total} hit(s), {files_scanned} file(s) searched in {} folders",
+            searched.len()
+        )
+    } else {
+        format!(
+            "{count} hit(s) across {files_scanned} file(s) in {} folders",
+            searched.len()
+        )
+    };
+    let data = TextSearchData {
+        hits: lines.join("\n"),
+        count,
+        total: truncated.then_some(total),
+        truncated,
+        files_scanned,
+        folders,
+        zero_result_scope,
+        shell_command_hint,
+        literal_pattern_hint: None,
+        worktrees_not_searched: None,
+    };
+    if truncated {
+        ToolResponse::truncated(summary, data, narrow_next_folders(count, total, searched))
+    } else {
+        ToolResponse::ok(summary, data)
+    }
+}
+
+/// A capped search of several folders: the folders the matching lines are in
+/// are the places to narrow to, as values for `path`, each with its number of
+/// lines. A folder that holds every match is narrowed as a search of it alone
+/// is.
+fn narrow_next_folders(count: usize, total: usize, searched: &[Searched]) -> String {
+    let holding: Vec<&Searched> = searched
+        .iter()
+        .filter(|folder| folder.outcome.matches > 0)
+        .collect();
+    if let [only] = holding.as_slice() {
+        return narrow_next(count, total, &only.outcome.by_file, &only.paths);
+    }
+    let shown = format!("`hits` holds the first {count} of {total} matching lines.");
+    let (before, after) = (
+        " To see the others, call `text_search` again with the same `pattern` and `path` set to \
+         one of these folders, each with its number of matching lines: ",
+        ". Or use a `pattern` that matches less.",
+    );
+    let mut listed: Vec<(String, usize)> = holding
+        .iter()
+        .map(|folder| {
+            (
+                folder.paths.root().to_string_lossy().into_owned(),
+                folder.outcome.matches,
+            )
+        })
+        .collect();
+    // Most lines first; the folders' order (the workspace root first) keeps
+    // equal ones.
+    listed.sort_by_key(|place| std::cmp::Reverse(place.1));
+    let items: Vec<String> = listed
+        .iter()
+        .map(|(folder, lines)| format!("`{folder}` ({lines})"))
+        .collect();
+    format!("{shown}{before}{}{after}", items.join(", "))
+}
+
+/// The lines of `outcome`'s hits, written as `file:line: text` after those in
+/// `lines`: a rule between hits when there is context around them.
+fn push_hit_lines(
+    outcome: &TextSearchOutcome,
+    paths: &ResultPaths,
+    with_context: bool,
+    cfg_test_cache: &mut std::collections::HashMap<String, Option<usize>>,
+    lines: &mut Vec<String>,
+) {
+    for h in &outcome.hits {
+        if with_context && !lines.is_empty() {
+            lines.push("--".to_string());
+        }
+        let file = paths.name(&h.file);
+        let context = |c: &crate::search::ContextLine| format!("{file}-{}- {}", c.line, c.text);
+        lines.extend(h.before.iter().map(context));
+        // Inline the test/production fact so the model needn't infer it. The
+        // file is opened from where the engine found it.
+        let marker = if paths.is_test_context(&h.file, h.line, cfg_test_cache) {
+            " [test]"
+        } else {
+            ""
+        };
+        // A hit on its own needs no indentation; around context it shows
+        // where the match sits.
+        let text = if with_context {
+            h.text.as_str()
+        } else {
+            h.text.trim_start()
+        };
+        lines.push(format!("{file}:{}{marker}: {text}", h.line));
+        lines.extend(h.after.iter().map(context));
     }
 }
 
@@ -248,30 +460,13 @@ fn format_text_search_hits(
         .iter()
         .any(|h| !h.before.is_empty() || !h.after.is_empty());
     let mut lines: Vec<String> = Vec::new();
-    for h in hits {
-        if with_context && !lines.is_empty() {
-            lines.push("--".to_string());
-        }
-        let file = paths.name(&h.file);
-        let context = |c: &crate::search::ContextLine| format!("{file}-{}- {}", c.line, c.text);
-        lines.extend(h.before.iter().map(context));
-        // Inline the test/production fact so the model needn't infer it. The
-        // file is opened from where the engine found it.
-        let marker = if paths.is_test_context(&h.file, h.line, &mut cfg_test_cache) {
-            " [test]"
-        } else {
-            ""
-        };
-        // A hit on its own needs no indentation; around context it shows
-        // where the match sits.
-        let text = if with_context {
-            h.text.as_str()
-        } else {
-            h.text.trim_start()
-        };
-        lines.push(format!("{file}:{}{marker}: {text}", h.line));
-        lines.extend(h.after.iter().map(context));
-    }
+    push_hit_lines(
+        outcome,
+        paths,
+        with_context,
+        &mut cfg_test_cache,
+        &mut lines,
+    );
 
     let count = hits.len();
     // The search counts past its limit, so a capped result is one where more
@@ -295,6 +490,7 @@ fn format_text_search_hits(
         total: truncated.then_some(total),
         truncated,
         files_scanned: outcome.files_scanned,
+        folders: Vec::new(),
         zero_result_scope,
         shell_command_hint,
         literal_pattern_hint: None,
@@ -421,6 +617,7 @@ fn zero_hit_scope(root: &Path, opts: &TextSearchOptions, sub_path: bool) -> Text
     let narrowed = sub_path || !opts.include_globs.is_empty() || !opts.exclude_globs.is_empty();
     TextSearchScope {
         scanned_root: root.to_string_lossy().into_owned(),
+        folders: Vec::new(),
         globs: opts.include_globs.clone(),
         exclude: opts.exclude_globs.clone(),
         narrowed,
@@ -1112,5 +1309,185 @@ mod tests {
             assert_eq!(data.count, 1, "{path:?}: {}", data.hits);
             assert!(data.hits.contains("a.rs"), "{path:?}: {}", data.hits);
         }
+    }
+
+    /// A project of two folders: the primary with `src/main.rs`, the source
+    /// with `lib/parser.rs`. Each holds `shared_marker` and one its own.
+    fn project() -> (
+        tempfile::TempDir,
+        tempfile::TempDir,
+        Vec<std::path::PathBuf>,
+    ) {
+        let (primary, source) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        for (root, file, text) in [
+            (
+                &primary,
+                "src/main.rs",
+                "fn shared_marker() {}\nfn primary_only() {}\n",
+            ),
+            (
+                &source,
+                "lib/parser.rs",
+                "fn shared_marker() {}\nfn source_only() {}\n",
+            ),
+        ] {
+            let path = root.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let roots = vec![primary.path().to_path_buf(), source.path().to_path_buf()];
+        (primary, source, roots)
+    }
+
+    /// With no `path` the primary is searched first and then each source: a
+    /// symbol only in the source is found by its absolute path, each folder
+    /// has its total, and a `path` narrows to the one folder.
+    #[test]
+    fn a_search_with_no_path_goes_on_into_the_projects_other_folders() {
+        let (primary, source, roots) = project();
+        let found = run_text_search_in(&roots, ts_args("source_only", false, None));
+        let data = found.data.expect("hits");
+        let wanted = source.path().join("lib/parser.rs");
+        assert_eq!(data.count, 1);
+        assert!(
+            data.hits.starts_with(&format!("{}:2: ", wanted.display())),
+            "{}",
+            data.hits
+        );
+        let primary_root = primary.path();
+        assert_eq!(
+            data.folders,
+            [
+                format!("{}: 0", primary_root.display()),
+                format!("{}: 1", source.path().display()),
+            ],
+            "a total for each folder, the primary first"
+        );
+
+        // A name both hold: the primary's line first, in its relative path.
+        let both = run_text_search_in(&roots, ts_args("shared_marker", false, None))
+            .data
+            .expect("hits");
+        let lines: Vec<&str> = both.hits.lines().collect();
+        assert_eq!(lines.len(), 2, "{}", both.hits);
+        assert!(lines[0].starts_with("src/main.rs:1: "), "{}", both.hits);
+        assert!(
+            lines[1].starts_with(&wanted.display().to_string()),
+            "{}",
+            both.hits
+        );
+
+        // A `path` is the one folder: the source's symbol is not in it, and
+        // the result is the single-folder one (no totals by folder).
+        let narrowed = run_text_search_in(&roots, ts_args("source_only", false, Some("src")))
+            .data
+            .expect("data");
+        assert_eq!(narrowed.count, 0);
+        assert!(narrowed.folders.is_empty());
+        assert!(narrowed
+            .zero_result_scope
+            .expect("scope")
+            .folders
+            .is_empty());
+    }
+
+    /// A zero from a search of the whole project names every folder it
+    /// searched, the primary's first as `scanned_root`.
+    #[test]
+    fn a_zero_hit_search_names_every_folder_it_searched() {
+        let (primary, source, roots) = project();
+        let data = run_text_search_in(&roots, ts_args("nowhere_at_all", false, None))
+            .data
+            .expect("data");
+        assert_eq!(data.count, 0);
+        let scope = data.zero_result_scope.expect("a zero has its scope");
+        let (one, two) = (
+            primary.path().display().to_string(),
+            source.path().display().to_string(),
+        );
+        assert_eq!(scope.scanned_root, one, "the field the checks read");
+        assert_eq!(scope.folders, [one, two]);
+        assert!(!scope.narrowed);
+        let json = serde_json::to_value(&scope).unwrap();
+        assert_eq!(json["folders"].as_array().map(Vec::len), Some(2));
+    }
+
+    /// The hit limit is shared: the primary spends it first, a folder after it
+    /// counts its matches and keeps none, and the capped result's `next` names
+    /// the folders to narrow to with their totals.
+    #[test]
+    fn the_limit_is_spent_primary_first_and_the_next_names_folders() {
+        let (primary, source, roots) = project();
+        let many = |n: usize| "fn capped_marker() {}\n".repeat(n);
+        std::fs::write(primary.path().join("src/many.rs"), many(3)).unwrap();
+        std::fs::write(source.path().join("lib/many.rs"), many(2)).unwrap();
+        let mut args = ts_args("capped_marker", false, None);
+        args.limit = Some(4);
+        let out = run_text_search_in(&roots, args);
+        let data = out.data.expect("hits");
+        assert_eq!(data.count, 4, "the limit holds across folders");
+        assert!(data.truncated);
+        assert_eq!(data.total, Some(5));
+        let mut kept = data.hits.lines();
+        assert!(kept
+            .by_ref()
+            .take(3)
+            .all(|line| line.starts_with("src/many.rs:")));
+        assert!(
+            kept.next()
+                .unwrap()
+                .starts_with(&source.path().join("lib/many.rs").display().to_string()),
+            "{}",
+            data.hits
+        );
+        let next = out.next.expect("a capped result says what to do");
+        for folder in [&primary, &source] {
+            let folder = folder.path().display().to_string();
+            assert!(next.contains(&format!("`{folder}`")), "{next}");
+        }
+        assert!(next.contains("(3)") && next.contains("(2)"), "{next}");
+    }
+
+    /// The `[test]` marker of a hit is judged by its own file, not by a file
+    /// of the same relative path in another folder of the project.
+    #[test]
+    fn a_source_files_test_marker_is_its_own_not_the_primarys() {
+        let (primary, source) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        for (root, text) in [
+            (&primary, "fn shared_name() {}\n"),
+            (
+                &source,
+                "fn first() {}\n#[cfg(test)]\nmod tests {\n    fn shared_name() {}\n}\n",
+            ),
+        ] {
+            std::fs::create_dir_all(root.path().join("src")).unwrap();
+            std::fs::write(root.path().join("src/lib.rs"), text).unwrap();
+        }
+        let roots = vec![primary.path().to_path_buf(), source.path().to_path_buf()];
+        let data = run_text_search_in(&roots, ts_args("shared_name", false, None))
+            .data
+            .expect("hits");
+        let lines: Vec<&str> = data.hits.lines().collect();
+        assert_eq!(lines.len(), 2, "{}", data.hits);
+        assert!(lines[0].starts_with("src/lib.rs:1: "), "{}", data.hits);
+        assert!(
+            lines[1].contains(":4 [test]: "),
+            "the source's own test module: {}",
+            data.hits
+        );
+    }
+
+    /// A project of one folder reads as it always did: no totals by folder, no
+    /// list of folders in a zero.
+    #[test]
+    fn a_project_of_one_folder_reports_no_folders() {
+        let (primary, _source, _roots) = project();
+        let alone = vec![primary.path().to_path_buf()];
+        let zero = run_text_search_in(&alone, ts_args("nowhere_at_all", false, None));
+        let json: Value = serde_json::from_str(&zero.to_json()).unwrap();
+        assert!(json["data"].get("folders").is_none(), "{json}");
+        assert!(json["data"]["zero_result_scope"].get("folders").is_none());
+        let hit = run_text_search_in(&alone, ts_args("primary_only", false, None));
+        assert!(hit.data.expect("hits").folders.is_empty());
     }
 }

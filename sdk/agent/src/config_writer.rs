@@ -153,6 +153,8 @@ pub struct ConfigWriter {
     /// How many saves were handed to this writer: a client that sees the count
     /// move knows its documents were saved since it last looked.
     saves: AtomicU64,
+    /// The file it writes.
+    path: PathBuf,
 }
 
 impl ConfigWriter {
@@ -178,6 +180,7 @@ impl ConfigWriter {
 
     pub fn new(path: PathBuf) -> Self {
         let (tx, rx) = mpsc::channel();
+        let file = path.clone();
         let handle = thread::spawn(move || worker_loop(path, rx));
         let placeholder = Self::placeholder_credentials();
         Self {
@@ -188,7 +191,14 @@ impl ConfigWriter {
             settled: Settled::default(),
             response_timeout: WRITER_RESPONSE_TIMEOUT,
             saves: AtomicU64::new(0),
+            path: file,
         }
+    }
+
+    /// The file this writer writes.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
     /// The store a writer has until the client hands it the real one
@@ -380,6 +390,7 @@ impl ConfigWriter {
             settled: Settled::default(),
             response_timeout: WRITER_RESPONSE_TIMEOUT,
             saves: AtomicU64::new(0),
+            path: PathBuf::new(),
         }
     }
 

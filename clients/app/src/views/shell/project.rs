@@ -1,5 +1,5 @@
-//! The Create project and Edit project dialog (`app.md` §9.20), and the
-//! names of the workspaces (`docs/design/projects.md`).
+//! The Create project, Edit project and Open project dialog (`app.md`
+//! §9.20), and the names of the workspaces (`docs/design/projects.md`).
 //!
 //! A workspace in the sidebar is a project: its header says the project's
 //! name, the folder's for a folder no project has. The dialog edits the
@@ -33,6 +33,9 @@ use crate::views::transcript::pill;
 
 /// The dialog's width.
 const WIDTH: f32 = 480.;
+
+/// Said when Open is pressed with no folder chosen.
+const NO_FOLDER_TO_OPEN: &str = "Choose a folder to open.";
 
 /// The dialog while it is up.
 pub(super) struct Dialog {
@@ -127,6 +130,14 @@ impl Shell {
         })
     }
 
+    /// Whether Open project's dialog is up (`⌘O`).
+    #[must_use]
+    pub fn opening_project(&self) -> bool {
+        self.project
+            .as_ref()
+            .is_some_and(|dialog| dialog.draft.opening)
+    }
+
     /// Whether the dialog's name field has the keyboard.
     #[must_use]
     pub fn project_name_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
@@ -154,17 +165,23 @@ impl Shell {
     /// Add folder…: the platform's chooser, folders only, as Open workspace's.
     /// What it answers goes to the dialog that asked, or nowhere once that
     /// one has closed.
-    fn choose_project_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_project_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(dialog) = self.project.as_mut().filter(|dialog| !dialog.choosing) else {
             return;
         };
         dialog.choosing = true;
         let generation = dialog.generation;
+        // The first folder is the one that is opened.
+        let prompt = if dialog.draft.folders.is_empty() && dialog.draft.opening {
+            "Open"
+        } else {
+            "Add"
+        };
         let chosen = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Add".into()),
+            prompt: Some(prompt.into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let path = match chosen.await {
@@ -244,6 +261,23 @@ impl Shell {
             return;
         };
         dialog.draft.name = dialog.input.read(cx).value().to_string();
+        let opens = dialog.draft.opening;
+        // Open project with no primary has nothing to open.
+        if opens && dialog.draft.folders.is_empty() {
+            dialog.draft.error = Some(NO_FOLDER_TO_OPEN.to_string());
+            cx.notify();
+            return;
+        }
+        // A folder opened as it is stays an implicit project: nothing is
+        // written, the folder is only added to the sidebar.
+        if !dialog.draft.writes_record() {
+            let primary = dialog.draft.folders[0].clone();
+            self.project = None;
+            self.refocus = true;
+            self.open_workspace(primary, window, cx);
+            cx.notify();
+            return;
+        }
         let (record, generation) = (dialog.draft.record(), dialog.generation);
         let changed = dialog.draft.folders_changed();
         let Some(env) = env else {
@@ -251,7 +285,7 @@ impl Shell {
             let saved = agent::project::set(&mut config, record.clone())
                 .map(|()| config)
                 .map_err(ProjectSave::Refused);
-            self.project_saved(generation, &record, changed, saved, window, cx);
+            self.project_saved(generation, &record, (changed, opens), saved, window, cx);
             return;
         };
         dialog.saving = true;
@@ -267,7 +301,7 @@ impl Shell {
                 Err(failed) => Err(ProjectSave::NotWritten(failed.to_string())),
             };
             let _ = this.update_in(cx, |shell, window, cx| {
-                shell.project_saved(generation, &record, changed, saved, window, cx);
+                shell.project_saved(generation, &record, (changed, opens), saved, window, cx);
             });
         })
         .detach();
@@ -278,12 +312,14 @@ impl Shell {
     /// the dialog says why and stays (or, gone meanwhile, the session in
     /// front says it). Saved, the dialog goes, the workspaces are named
     /// again, the session in front is told the folders reach new sessions
-    /// when they `changed`, and a primary not in the sidebar is opened.
+    /// when they `changed`, and a primary not in the sidebar is opened (the
+    /// dialog of Open project, `opens`, brings its primary to the front
+    /// whether it was in the sidebar or not).
     fn project_saved(
         &mut self,
         generation: u64,
         record: &agent::config::ProjectConfig,
-        changed: bool,
+        (changed, opens): (bool, bool),
         saved: Result<agent::Config, ProjectSave>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -312,12 +348,13 @@ impl Shell {
         } else if let Some(primary) = record.folders.first() {
             // A scripted window's names are its own: the saved one is named.
             self.set_project_name(primary, record.name.trim());
+            self.set_project_extra(primary, record.folders.len() - 1);
         }
         if changed {
             self.say(&agent::present::project_saved(&record.name), cx);
         }
         if let Some(primary) = record.folders.first() {
-            if directory::position(&self.groups, primary).is_none() {
+            if opens || directory::position(&self.groups, primary).is_none() {
                 self.open_workspace(primary.clone(), window, cx);
             }
         }
@@ -334,7 +371,9 @@ impl Shell {
         };
         let global = env.saver.global();
         for group in &mut self.groups {
-            group.name = directory::project_name(&global, &group.path);
+            let project = agent::project::Project::find(&global, &group.path);
+            group.name = project.name;
+            group.extra = project.folders.len().saturating_sub(1);
         }
     }
 
@@ -342,6 +381,12 @@ impl Shell {
     /// workspaces no config names.
     pub fn set_project_name(&mut self, path: &std::path::Path, name: &str) {
         self.group_at(path).name = name.to_string();
+    }
+
+    /// Say the project of the workspace of `path` has `extra` folders besides
+    /// the primary; for a scripted window, as [`Self::set_project_name`].
+    pub fn set_project_extra(&mut self, path: &std::path::Path, extra: usize) {
+        self.group_at(path).extra = extra;
     }
 }
 
@@ -409,7 +454,7 @@ pub(super) fn render(
                         .children(folders),
                 )
                 .child(
-                    h_flex().child(pill("project-add", "Add folder…", false, &t, {
+                    h_flex().child(pill("project-add", add_label(draft), false, &t, {
                         let shell = cx.entity();
                         move |_, window, app| {
                             shell.update(app, |shell, cx| shell.choose_project_folder(window, cx));
@@ -448,6 +493,16 @@ pub(super) fn render(
             shell.close_project_dialog(window, cx);
         }),
     ))
+}
+
+/// What the button that picks a folder says: the first folder of Open
+/// project is the one to open.
+fn add_label(draft: &Draft) -> &'static str {
+    if draft.opening && draft.folders.is_empty() {
+        "Choose folder…"
+    } else {
+        "Add folder…"
+    }
 }
 
 /// A field's label, in `hint`.

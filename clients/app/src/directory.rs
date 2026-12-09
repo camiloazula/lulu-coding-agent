@@ -87,6 +87,9 @@ pub struct Group {
     /// has. Set when the group is made and again as the lists are read, so a
     /// saved project renames it.
     pub name: String,
+    /// How many other folders its project has besides the primary (its
+    /// sources): the strip's chip says `+1 folder`. Set with [`Self::name`].
+    pub extra: usize,
     /// The folder resolved, read once: what two spellings of it are compared
     /// by.
     pub key: PathBuf,
@@ -109,9 +112,11 @@ impl Group {
     /// The workspace of `path`, named as `config`'s projects name it.
     #[must_use]
     pub fn new(path: PathBuf, config: &agent::Config) -> Self {
+        let project = agent::project::Project::find(config, &path);
         Self {
             key: resolve(&path),
-            name: project_name(config, &path),
+            name: project.name,
+            extra: project.folders.len().saturating_sub(1),
             path,
             branch: None,
             saved: Vec::new(),
@@ -121,8 +126,20 @@ impl Group {
         }
     }
 
-    /// The folder's own name, whatever its project is called: what the strip
-    /// shows beside the session's title.
+    /// What the strip's chip says of the project's other folders: `+1 folder`,
+    /// `+2 folders`; none for a project with the primary alone.
+    #[must_use]
+    pub fn extra_words(&self) -> Option<String> {
+        (self.extra > 0).then(|| {
+            format!(
+                "+{} {}",
+                self.extra,
+                if self.extra == 1 { "folder" } else { "folders" }
+            )
+        })
+    }
+
+    /// The folder's own name, whatever its project is called.
     #[must_use]
     pub fn folder_name(&self) -> String {
         self.path.file_name().map_or_else(
@@ -594,7 +611,7 @@ impl View {
     #[must_use]
     pub const fn words(self) -> &'static str {
         match self {
-            Self::Workspaces => "By workspace",
+            Self::Workspaces => "By project",
             Self::Time => "By time",
             Self::Archived => "Archived",
         }
@@ -1409,7 +1426,7 @@ mod tests {
         assert_eq!(View::default(), View::Workspaces);
         assert_eq!(
             [View::Workspaces, View::Time, View::Archived].map(View::words),
-            ["By workspace", "By time", "Archived"]
+            ["By project", "By time", "Archived"]
         );
     }
 
@@ -1620,12 +1637,14 @@ mod tests {
         let here = tempfile::tempdir().unwrap();
         let folder = here.path().join("lulu-coding-agent");
         std::fs::create_dir(&folder).unwrap();
+        let source = here.path().join("lib");
+        std::fs::create_dir(&source).unwrap();
         let groups = [Group::new(folder.clone(), &agent::Config::default())];
         assert_eq!(groups[0].name, "lulu-coding-agent");
         let named = agent::Config {
             projects: vec![agent::config::ProjectConfig {
                 name: "lulu".to_string(),
-                folders: vec![folder.clone(), here.path().to_path_buf()],
+                folders: vec![folder.clone(), source],
                 guides: None,
             }],
             ..agent::Config::default()

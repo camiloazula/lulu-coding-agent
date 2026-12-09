@@ -314,7 +314,7 @@ fn the_status_sheet_groups_facts_and_opens_on_a_warning() {
     let sheet = StatusSheet::new(report);
     let (buffer, rows) = inner(&sheet);
     assert!(rows[1].starts_with(" Status   read-only"), "{rows:#?}");
-    for group in ["Workspace", "Model", "Checks", "Warnings"] {
+    for group in ["Project", "Model", "Checks", "Warnings"] {
         assert_eq!(line(&rows, group).1, format!(" {group}"), "{rows:#?}");
     }
     assert!(line(&rows, "Git").1.ends_with("main"), "{rows:#?}");
