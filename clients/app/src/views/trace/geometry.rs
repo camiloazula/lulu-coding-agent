@@ -156,7 +156,7 @@ impl Metrics {
 
     /// `letters` of the chrome's text across, even, so that a box on the
     /// spine is centred on it to the pixel.
-    fn letters(letters: f32, size: TextSize) -> f32 {
+    pub(in crate::views) fn letters(letters: f32, size: TextSize) -> f32 {
         (letters * Slot::Ui.size_at(size) / 2.).round() * 2.
     }
 
