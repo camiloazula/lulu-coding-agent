@@ -1,0 +1,1 @@
+{"error":{"message":"prompt exceeds the context window: 270114 tokens > 262143 maximum input tokens","type":"invalid_request_error","code":"context_length_exceeded"}}

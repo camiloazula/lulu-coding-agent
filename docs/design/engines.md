@@ -67,16 +67,16 @@ must handle all of them:
 
 | Kind | Engines | What lulu must do |
 |---|---|---|
-| **Rejects the prompt alone, up front** | oMLX, llama.cpp, Anthropic | Generation can then run past the window (oMLX never stops at it). Keep `prompt + max_tokens ≤ window` itself. |
+| **Rejects the prompt alone, up front** | oMLX, llama.cpp, Splash, Anthropic | Generation can then run past the window where the engine does not stop there (oMLX never does; llama.cpp, Splash and Anthropic do, see the last row). Keep `prompt + max_tokens ≤ window` itself. |
 | **Rejects prompt + `max_tokens`, up front** | vLLM, SGLang, OpenRouter | Send a `max_tokens` that fits, or every request near the end fails. |
 | **Rejects up front, rule open** | OpenAI (whether `max_completion_tokens` counts is a live-check question) | As the strict kind. |
 | **Cuts the prompt silently** | Ollama (drops oldest messages, then shifts), OpenRouter (compresses on endpoints ≤ 8k unless opted out), LM Studio (per-model policy), SGLang with `--allow-auto-truncate` | Stay under the window with margin; compare the reported `usage.prompt_tokens` with lulu's own count to notice a cut. |
 | **No limit at all** | mlx_lm.server, vllm-mlx | The window is only what the person configures. Measured on `mlx_lm.server` (#226): a prompt 17,571 tokens over the model's window was taken whole and a reply ran on past it. |
-| **Stops generating at the window** | llama.cpp (context shift off), Anthropic (`stop_reason: "model_context_window_exceeded"`) | A reply cut by the window looks like one cut by `max_tokens`. |
+| **Stops generating at the window** | llama.cpp (context shift off), Splash (a reply's budget is at most what its prompt leaves of the window; it clamps `max_tokens` to that), Anthropic (`stop_reason: "model_context_window_exceeded"`) | A reply cut by the window looks like one cut by `max_tokens`. |
 
 ## Engines and decisions
 
-The ten engines lulu supports. "Adapter" means a module in
+The eleven engines lulu supports. "Adapter" means a module in
 `sdk/providers/src/engine/` that knows the engine. Every other server is
 `Generic`, under either wire protocol (see "Anything else is generic" below).
 
@@ -89,15 +89,20 @@ The ten engines lulu supports. "Adapter" means a module in
 | [mlx_lm.server](engines/mlx-lm.md) | 0.32.0 | `Server: BaseHTTP/…`, bare model items | none (no limit enforced) | none | Adapter (PR 7): unknown (`None`) unless configured |
 | [vLLM](engines/vllm.md) | v0.30.0; live 0.31.0 (#223) | `owned_by: "vllm"` | `/v1/models` → `max_model_len` | `POST /tokenize` (chat), `POST /v1/messages/count_tokens` | Adapter (PR 8), measured live (#223) |
 | [SGLang](engines/sglang.md) | v0.5.21 (spec); Metal dev build measured, #224 | `owned_by: "sglang"`, `GET /` → `SGLang is running` | `/v1/models` → `max_model_len`, tightened by `/server_info` `max_req_input_len` | `POST /tokenize` (chat), `POST /v1/messages/count_tokens` | Adapter (PR 8) |
+| [Splash](engines/splash.md) | 1.8.0 (source and docs, one live check 2026-12-09) | `owned_by: "splash"` | `/v1/models` → `max_model_len` (the served id and each alias) | `POST /v1/chat/completions/count_tokens`, `POST /v1/messages/count_tokens` | Adapter, facts documented; model list, counts, window and `Server` header seen live (2026-12-09) |
 | [Anthropic](engines/anthropic.md) | API, 2026-10-02 | the official endpoint | `/v1/models` → `max_input_tokens`, `max_tokens` | `POST /v1/messages/count_tokens` (an estimate) | Adapter (PR 8) |
 | [OpenAI](engines/openai.md) | API, 2026-10-02 | the official endpoint | not in the API: a built-in table | `POST /v1/responses/input_tokens` (Responses shape) | Adapter (PR 8), table moved |
 | [OpenRouter](engines/openrouter.md) | API v1, 2026-10-02 | model items with `canonical_slug` + `top_provider` | per routed endpoint: `/api/v1/models/{author}/{slug}/endpoints` → `context_length` | none | Adapter (PR 8) |
 | [Others](engines/others.md) | — | — | — | — | **llamafile**: llama.cpp's own server, so the llama.cpp adapter. **Lemonade**: generic already reads its `context_length`. **Docker Model Runner**: generic; its only number (`dmr.context_window`) is the packaged default, not the runtime size, so no window unless configured. **vllm-mlx**: generic; it has no window to read. **TabbyAPI**: generic, not named: a rolling release with no tags, so no stable API to build on |
 
-**Anything else is generic.** Ten engines have an adapter: Ollama, llama.cpp
-(which also covers llamafile), LM Studio, vLLM, SGLang, oMLX, mlx_lm,
+**Anything else is generic.** Eleven engines have an adapter: Ollama, llama.cpp
+(which also covers llamafile), LM Studio, vLLM, SGLang, Splash, oMLX, mlx_lm,
 Anthropic, OpenAI and OpenRouter. Every other server is `Generic`, and no new
-engine is named until one has been measured. LiteLLM, TGI, KoboldCpp, LocalAI
+engine is named until one has been measured, with one exception: Splash is
+named from its source and docs (`engines/splash.md`), by decision, with every
+fact in its profile *documented*; one live check (2026-12-09) saw its model
+list, counts, window and `Server` header, and what is still open is in
+`docs/backlog.md`, "Left by the Splash adapter". LiteLLM, TGI, KoboldCpp, LocalAI
 and Jan were once named here; they are removed (#219), their research files
 with them, and `engine: litellm` (or any of the other four) no longer parses:
 the error lists the engines that are valid. Nothing is migrated.
@@ -206,7 +211,7 @@ takes the title of the model in use then.
 
 `model::Engine` is the canonical identity of the server behind a `base_url`
 (`ALL`, `as_str`, like `model::BackendProtocol`): `Generic`, `Omlx`, `Ollama`,
-`LmStudio`, `LlamaCpp`, `MlxLm`, `Vllm`, `Sglang`, `Anthropic`, `OpenAi`,
+`LmStudio`, `LlamaCpp`, `MlxLm`, `Vllm`, `Sglang`, `Splash`, `Anthropic`, `OpenAi`,
 `OpenRouter`. Config:
 `engine: auto | <engine>` in each provider section, `auto` by default.
 
@@ -227,8 +232,9 @@ As built (PR 7, `providers::engine::adapter`): an adapter is two functions per
 engine rather than a trait object, `limits` (the enforced window from the
 engine's own endpoint) and `count_path` (the endpoint that counts a whole
 request in a protocol). They run after detection, in the same background
-task, and what they read is remembered for the endpoint and model; the
-gauge refreshes when it names a window, or when the engine was detected here
+task (the one the first turn after a load waits for, see "Detection"), and
+what they read is remembered for the endpoint and model; the gauge
+refreshes when it names a window, or when the engine was detected here
 (a frontend offers settings by engine, #325). The session reads the limits again
 after a turn while the window is unknown or a training maximum, or when a
 response reported a prompt larger than it: Ollama and LM Studio name the
@@ -333,8 +339,10 @@ thinking row (2026-10-05) and the rest on 2026-10-10 (#225, "Measured" in
 `engines/omlx.md`). vLLM, every field, on 2026-10-08 (#223, "Measured" in
 `engines/vllm.md`). `mlx_lm`, every field, on 2026-10-10 (#226, "Measured" in
 `engines/mlx-lm.md`). Cost is unknown on every other engine until the live
-checks of epic #230 fill it. Thinking is documented for
-`SGLang`, the effort hint only for Ollama (its `none` turned thinking off on one model, #220),
+checks of epic #230 fill it. Splash's row is documented in every field but
+cost (unknown), from its source (`engines/splash.md`); the live check of
+2026-12-09 measured none of its thinking rows. Thinking is documented for
+`SGLang` and Splash, the effort hint only for Ollama (its `none` turned thinking off on one model, #220),
 and unknown elsewhere.
 
 ### Detection (PR 6)
@@ -345,8 +353,18 @@ every engine in the table is recognised now (`providers::engine::detect`),
 though only PR 7 and PR 8 give them adapters; until then each is named and
 read by the generic adapter. Detection runs after the window preload, in the
 same tracked task, so a model switch cancels it and it never delays the
-window. Probes go to a loopback or private-network `base_url` (10/8,
-172.16/12, 192.168/16, `.local`). Rules the
+window. Nothing else waits for it, with one exception: the first turn after a
+load (the start, a model switch, a rebuild) waits up to 2 s (the adapters'
+own request timeout) for that whole reading, detection and the adapter's
+limits and effort levels, so its request already carries the engine's
+thinking fields, cap and off switch; a reading that takes longer goes on in
+the background and the turn goes out as it is. It waits for an endpoint left
+to detection and for one an engine is named for in config (the task still
+reads its window and levels), and never for an official cloud. Later turns
+never wait, and neither does the reading after a turn
+(`session::turn_flow::await_first_reading`, pinned by
+`sdk/agent/src/session/tests/first_reading.rs`). Probes go to a loopback or
+private-network `base_url` (10/8, 172.16/12, 192.168/16, `.local`). Rules the
 research forces:
 
 1. **Shape, never status.** LM Studio answers `200` to unknown paths;
@@ -354,7 +372,7 @@ research forces:
    llama.cpp's `/props`. A probe counts only when its body has the engine's
    own shape.
 2. **The model list first.** `GET /v1/models` is fetched anyway; its
-   `owned_by` (`omlx`, `llamacpp`, `vllm`, `sglang`, `library`) settles most
+   `owned_by` (`omlx`, `llamacpp`, `vllm`, `sglang`, `splash`, `library`) settles most
    engines without another request. Headers next (`Server: llama.cpp`).
    Distinctive endpoints last (`/.well-known/localai.json`,
    `/api/v1/models`). Ollama's own probe (`GET /` → `Ollama is running`)
@@ -559,8 +577,9 @@ guessed cut costs). The clean way to bound thinking there is the cap (a
 `reasoning_budget` of about 256 and up: a budget of 64 cost two of four models
 some answers), which the adapter now writes (`engines/omlx.md`, "Thinking cap
 on Chat Completions"). The cap is sent once the engine is known (named in
-config, or found by the background detection: the first request of a session
-can go out before detection and carry none), sized by the model's
+config, or found by the background detection, which the first turn after a
+load waits for, 2 s at most: a server too slow for that gets that request
+with none), sized by the model's
 `reasoning_budget` or else the default allowance (a quarter of the output cap:
 8,192 tokens on oMLX, 2,048 when the window is unknown). `reasoning_budget` is
 set in the home config or `/model` only; a project's config strips it.
@@ -573,7 +592,7 @@ adapter's fields and one line is logged, so a wrong adapter costs one extra
 request, not a failed turn; any other error, or a second rejection, is the
 turn's. The same off switch serves `thinking off` (#203) and the length-limit
 retry (#204): a reply that was only reasoning is asked again with `Off`, which
-on oMLX, vLLM and llama.cpp, and over Chat Completions on `mlx_lm` and `SGLang`
+on oMLX, vLLM, Splash and llama.cpp, and over Chat Completions on `mlx_lm` and `SGLang`
 (#208), is their own switch and elsewhere today's request with no effort hint
 (`sdk/agent/src/runtime/tests/engine_off_switch.rs` pins the bodies through a real provider, on both protocols and on a re-sent retry).
 
@@ -593,6 +612,7 @@ promotes a row to *measured* or corrects it.
 |---|---|---|---|---|---|
 | llama.cpp | **measured** | **measured** | **measured** | **measured** | `reasoning_effort: "none"` with `thinking_budget_tokens: 0`; `Capped(n)` is `thinking_budget_tokens: n` (see "llama.cpp, measured (#221)" below). Written from the specs by #208 (`"none"` alone, which gpt-oss's template ignores); measured by #221 |
 | `mlx_lm` | **measured** | **measured** *no* | **measured** | **measured** *no* | `chat_template_kwargs: {enable_thinking: false}` (the only control, `server.py` 550-557; `reasoning_effort` and the budget fields are ignored; measured by #226, see "Measured" in `engines/mlx-lm.md`) |
+| Splash | documented | documented | documented | documented | The same fields as vLLM's, from its source and docs (`engines/splash.md`): `reasoning_effort: "none"` and `Capped(n)` as `thinking_token_budget: n` on Chat Completions; `thinking: {type: disabled}` and `{type: enabled, budget_tokens: n}` (from 1,024 up, below `max_tokens`) on Messages. Over Messages an omitted `thinking` is off on Splash, so lulu always writes it for a request that thinks, and the level rides beside it as `output_config.effort`: a cap that can be written (from 1,024 up, below `max_tokens`) is `{type: enabled, budget_tokens: n}`; with no cap (the allowance is 0, the cap is under 1,024 or not below `max_tokens`) it is `{type: adaptive}`, which reasons at the level, bounded by `max_tokens`; `Off` is `{type: disabled}`. Not run row by row |
 | `SGLang` | documented | documented | documented | documented *no* | `reasoning_effort: "none"` (it sets `enable_thinking=false`, `protocol.py` 899-911; turned thinking off on one model, #224). Messages `budget_tokens` is accepted and not enforced (`anthropic/serving.py`) |
 | vLLM | **measured** | **measured** | **measured** | **measured** | `reasoning_effort: "none"`; `Capped(n)` is `thinking_token_budget: n` (see "vLLM, measured (#223)" below). Written from the specs by #208 (nothing: `none` was not stated); measured by #223 |
 | Ollama | unknown | documented | unknown | unknown | nothing recorded: on one model (#220) `reasoning_effort: "none"` turns thinking off and the other levels turn it on; not yet a fact for every model, see "Measured" in `engines/ollama.md` |
@@ -675,14 +695,15 @@ nothing, and a provider speaking Messages to `SGLang` reports no off switch
 (`providers::engine::profile_on`, which claims the switch only where the
 adapter writes `Off` on that API, so the claim and the body cannot disagree).
 `thinking off` is refused there and the cut-off of #206 is not armed. oMLX,
-vLLM and llama.cpp have one on both APIs; over
+vLLM, Splash and llama.cpp have one on both APIs; over
 Chat Completions `mlx_lm` and `SGLang` have one too:
 `thinking off` is allowed on them and the cut-off is armed on them. The
 `effort` fact is per API too where one API drops the hint the other passes on
 (`thinking::effort_on`): llama.cpp's Messages converter drops
 `output_config.effort` (measured, #221), so over Messages it reads as ignored
 and no level is offered or sent. Elsewhere it stays the engine's, as its spec
-states it for Chat Completions.
+states it for Chat Completions; Splash keeps it over Messages too, where the
+level goes beside `thinking` (`output_config.effort` with `thinking: enabled`, or `adaptive` where no cap can be written).
 
 **The clouds stay unknown in the engine table on purpose.** Their specs do
 record thinking controls, but per model, and a profile is per engine:
@@ -1195,7 +1216,7 @@ The run sizes every budget check with it, and the conversation layer
 corrects the between-turns breakdown the same way, so the gauge, `/context`
 and the compaction trigger read the same tokens. Near a
 threshold the run asks for an exact count, and only an adapter answers: oMLX,
-llama.cpp, vLLM, SGLang and Anthropic, through the whole-request endpoints in
+llama.cpp, vLLM, SGLang, Splash and Anthropic, through the whole-request endpoints in
 the table. The generic adapter counts nothing, so a server with no adapter is never
 asked for a count. A count
 call may load a model (oMLX), so it is made only near a threshold.
@@ -1569,7 +1590,10 @@ version: <release>
 from: <docs URL, or source path@tag>
 ```
 
-All are `docs` or `source` today, except oMLX's (all but its two in-stream
+Splash's are `live` for `models.json` (its `limits` values and alias item from
+source), `count.json` and `count-anthropic.json` (2026-12-09), and `source` for
+the rest (`splash/`: numbers illustrative, the shape from the server's source at
+tag `1.8.0`). All are `docs` or `source` today, except oMLX's (all but its two in-stream
 memory aborts, `error-oom-stream-*.sse`, which a throwaway instance throttled
 instead of aborting), `mlx_lm`'s (all but `error-generation-dead.json`,
 `health-dead.json`, `models-hf-cache.json` and `chat-usage.json`), vLLM's (all but `error-oom.json` and

@@ -1,0 +1,79 @@
+# Splash
+
+Release read: 1.8.0 (tag `1.8.0`)  ·  Repo: https://github.com/incoai/splash
+
+**Read from source and docs, then checked live once.** Every fact below comes from the files at tag `1.8.0`, cited as `raw.githubusercontent.com/incoai/splash/1.8.0/<path>:<lines>`, except what the live check of 2026-12-09 saw, marked *live*: a real Splash 1.8.0 on an Apple M5 Pro (Splash runs on Apple silicon only, an M3 or newer, macOS 26.4 or later; `README.md:18`), serving `unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M`, run through `lulu engine check`. That check saw: detection on both protocols; the window, 1,048,576, read from the engine; an over-window prompt answered HTTP 400 and read as a context overflow; counts of the prompt "hello there" of 24 (Chat Completions) and 25 (Messages); and no version (Splash has no version endpoint, so "version unknown"). `just verify` passed on macOS. The profile's facts stay *documented*, none *measured*: the live check recorded what the server lists and answers, not each thinking row, and the engine is named ahead of the "measured first" rule (`engines.md`, "Anything else is generic") by decision. Fixtures under `fixtures/splash/` are `live` or `source` as listed under Fixtures.
+
+## Protocols served
+- OpenAI Chat Completions: `POST /v1/chat/completions` and text completions `POST /v1/completions`; OpenAI Responses `POST /v1/responses` (`server/server.py:1026-1031`).
+- Anthropic Messages: `POST /v1/messages` and `POST /v1/messages/count_tokens` (`server/server.py:1032-1038`).
+- Count endpoints on both: `POST /v1/chat/completions/count_tokens` and `POST /v1/messages/count_tokens` (`server/server.py:1027-1028`, `1035-1038`). Also `POST /tokenize` and `POST /apply-template` (`server.py:1039-1045`), which lulu does not use.
+- Its own: `GET /health`, `GET /ready` (public), `GET /status`, `GET /metrics`, `GET /v1/models`, `GET /v1/models/{id}` (`server.py:1008-1025`).
+- One model is resident (the list's `models[].description` says `Splash resident model`); aliases name the same model.
+
+## How to recognise it
+1. `GET /v1/models`: every item has `"owned_by": "splash"` (`server/server.py:571-591`). That settles it: no other engine in scope uses it, and no header or probe is needed. *Live*: one item, `unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M`, `owned_by: "splash"`. The list is `{"object":"list","data":[…],"models":[{"name","description":"Splash resident model","release_date":""}]}` (`server.py:608-619`); `models` is a second, differently shaped list, which lulu ignores (*live*: `models[0].description` is `Splash resident model`). Fixture: `fixtures/splash/models.json`.
+2. Each `data` item also has `max_model_len` and `context_length` (both the server's `max_context`), `vision`, `input_modalities`, `limits{request_bytes, images, image_bytes, image_aspect, pdf_bytes, pdf_pages}` (`server.py:593-606`) and `reasoning{thinks, efforts, default}`. *Live*: `max_model_len` and `context_length` 1048576, `vision: true`, `input_modalities: ["text","image","pdf"]`, `reasoning: {thinks: true, efforts: ["low","high","xhigh"], default: "high"}`. An alias is its own item, with `root` naming the served id (the live server listed none, so the fixture's alias item is from source).
+3. The `Server` header is `Splash`: `version_string` returns it (`server.py:518-519`) and Python's `BaseHTTPRequestHandler` builds the header from it; *live*, the response carried `Server: Splash`, `Connection: close` and an `x-typesafe-request-id` header. Detection does not depend on it (the tests send `uvicorn` and `BaseHTTP/0.6` as well as the real one).
+4. Every response carries `Connection: close` (`server.py:371-385`): one request per connection (*live*, seen).
+5. No version: Splash has no version endpoint, so lulu reports the version as unknown (*live*).
+
+## Limits
+- **Enforced window**: `GET /v1/models` → `data[].max_model_len`, the same for the served id and each alias (`server.py:578-579`); equal to `context_length`. It is the server's `max_context`, set by `--max-context` (`server/serve_options.py:629-640`): automatic by default, up to the model's native window, and more only when the model has YaRN, which Splash then turns on for every request. lulu reads `max_model_len` as the window (`omlx_limits`, which finds an item by id, so an alias works); *live*, `lulu engine check` read 1,048,576 from the engine.
+- **Input limit**: no separate field. A prompt at or over the window is refused (see Enforcement); the window and the prompt limit are the same number.
+- **Output cap**: none reported. Neither the list nor the count endpoint gives one.
+- **Training maximum**: not reported.
+- **Attachment limits** (`limits{…}`): `request_bytes` 128 MiB by default (`serve_options.py:36`, `--max-request-size`), `images` 64, `image_bytes` 32 MiB (`server/images.py:49`), `image_aspect` 200 (`images.py:37`), `pdf_bytes` 64 MiB (`server/documents.py:18-19`), `pdf_pages` 64 (the image span limit, `documents.py:21`, `protocol.py:50`). lulu reads none of them.
+
+## Enforcement
+- **Prompt over the window**: HTTP 400, before generation (see Error bodies); *live*, an over-window prompt answered HTTP 400 and lulu read it as a context overflow. The class is `ContextLengthError` (`server/errors.py:68-83`), raised for a prompt that reaches `max_context` (`tokens >= self.max_context`, `server/frontend.py:423-426`, `1184-1185`), so a prompt of exactly the window is refused; the maximum its message names is `max_context - 1`, one below the window. The check is on the prompt alone: a `max_tokens` past what the prompt leaves is clamped to it, not refused (`frontend.py:1180-1190`).
+- **Generation reaching the window**: the engine stops there (profile: `stops_at_window` documented true): a request's output budget is at most what its prompt leaves of the window (`server/frontend.py:1186-1190`, `server/backend.py:582-590`).
+- **Silent truncation**: none found. A prompt is taken whole or refused.
+- **Memory**: a prompt that fits the window but not the server's memory (or its SSD cache's quota) is refused the same way: HTTP 400, the same code `context_length_exceeded`, worded `prompt does not fit in this server's memory: N tokens > M tokens it holds for this request now; <remedy>` (`server/errors.py:118-163`, `CapacityError`, a subclass of `ContextLengthError` so that coding agents compact and retry). lulu treats it as the overflow it is worded as: it compacts and retries, as it does for any `ContextOverflow`. The second number there is what memory holds right now, not the model's window. lulu's shared overflow rule matches neither Splash wording as one that names the window, so none is learned from either, and no wrong window is remembered (fixtures `error-overflow*.json`, `error-capacity*.json`; `tier2_tests.rs`, `splash`).
+- **Busy**: every 503 carries `Retry-After` (`server/errors.py:11-26` `RETRY_STATUSES`, `server.py:371-374`). `frontend request capacity is exhausted` (`code: frontend_overloaded`) is the ingress queue full (`server.py:636-650`). lulu retries a 5xx and honours `Retry-After` (`http/retry.rs`); the body is not an overflow or out-of-memory (fixture `error-busy.json`).
+
+## Token counting
+- `POST /v1/chat/completions/count_tokens` takes the Chat body and `POST /v1/messages/count_tokens` the Messages body (which needs `model`, not `max_tokens`); both answer `{"input_tokens": N}` (`server/dialects/openai.py:20-23`, `dialects/anthropic.py:33-38`), images included (`docs/api.md:23-24`, `194-201`). The count is the prompt's tokens as the engine would serve it, template applied, without inference. `docs/api.md:403` says a final assistant message is still counted there though a real request refuses it.
+- The count endpoints are admitted apart from generation (`prompt_only=True`, `server.py:1027-1038`), so a count does not take a generation's slot.
+- *Live*: the prompt "hello there" counted 24 on `/v1/chat/completions/count_tokens` and 25 on `/v1/messages/count_tokens`. Not yet compared with a reply's `usage.prompt_tokens` (see Open for the live check).
+
+## Error bodies
+OpenAI paths (`ErrorDialect.payload`, `server/errors.py:166-183`):
+```json
+{"error":{"message":"prompt exceeds the context window: 270114 tokens > 262143 maximum input tokens","type":"invalid_request_error","code":"context_length_exceeded"}}
+```
+Messages (`AnthropicErrors.payload`, `server/dialects/anthropic.py:798-820`; the message in Anthropic's wording, `errors.py:85-94`, which Claude Code reads to compact):
+```json
+{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 270114 tokens > 262143 maximum input tokens"}}
+```
+The memory refusal has the same shapes with the `does not fit` wording above (`error-capacity.json`, `error-capacity-anthropic.json`). A 503 is `type: server_error` on the OpenAI paths and `overloaded_error` on Messages (`anthropic.py:803-810`). lulu's shared rules already classify all of these: the code `context_length_exceeded` and the phrase `prompt is too long` are overflow, no out-of-memory phrase matches either memory wording, and a 5xx is retried. No classifier changed for Splash.
+
+## Request quirks
+- **Reasoning, Chat Completions**: `reasoning_effort` is `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`; `off` is `none` (`docs/api.md:93-96`). A level the model's template does not tell apart is served as the nearest alias, not refused with a 400 (`docs/server.md`, "Default reasoning effort"). lulu's OpenAI scale has no `minimal` or `max`, so Chat Completions drops those two from what Splash lists and never sends them. Where a level the model does not list has to move, lulu's clamp moves it down to the strongest listed level below it (else the weakest above), where Splash's own alias moves it up: lulu's `medium` on a model that lists `low`, `high` and `xhigh` is sent as `low`, which Splash would have served as `high`. `thinking_token_budget` caps the thinking (`docs/api.md:99`). `enable_thinking` and `chat_template_kwargs.enable_thinking` also exist and may not differ.
+- **Reasoning, Messages**: `thinking: {type: disabled}` and an omitted `thinking` ask for no reasoning; `{type: enabled, budget_tokens: N}` (N at least 1,024; it caps the thinking, and a budget at or over `max_tokens` sets no cap) and `{type: adaptive}` reason at `output_config.effort`, one of `low`, `medium`, `high` (the default), `xhigh`, `max` (`docs/api.md:164-182`). Flint, whose model decides each turn, and Inkling 2, which still reasons briefly at `none`, have no off switch.
+- **How lulu writes thinking.** The adapter writes the fields vLLM's does (`thinking.rs`, `vllm`), and one more over Messages (`thinking.rs`, `splash`): `reasoning_effort: "none"` and `thinking_token_budget` on Chat Completions, `thinking: {type: disabled}` and `{type: enabled, budget_tokens}` on Messages. **Over Messages, a request that thinks always carries `thinking`, at the level the person chose in `output_config.effort`**, because Splash treats an omitted `thinking` as `disabled` and reasons at that level only under `enabled` or `adaptive` (`server/dialects/anthropic.py`, `_thinking`, 177-200, 239). With thinking on, which is the default, there are three cases:
+  1. **A cap lulu can write** (the plan's allowance is at least 1,024 and below `max_tokens`): `thinking: {type: enabled, budget_tokens: N}` (`request_cycle.rs`, `Capped`), with the level beside it. Splash caps the thinking at N and reasons at that level, `high` by default.
+  2. **No cap to write**: the allowance is 0 (a configured `max_tokens` with no `reasoning_budget`, a small window), the cap is under 1,024, or it is not below `max_tokens` (near the window's end `max_tokens` shrinks). The request is `thinking: {type: adaptive}` with the level beside it. Splash reasons at that level, bounded by `max_tokens`, which it clamps to what the prompt leaves (see Enforcement). So the UI's "thinking on" holds, where vLLM, which reasons by default, is sent no `thinking` at all here (`engine_off_switch.rs`, `splash_thinks_adaptively_over_messages_where_no_cap_can_be_written`).
+  3. **Thinking off** (the person's switch, or the retry after a reply that was only reasoning): `thinking: {type: disabled}`.
+
+  Chat Completions is unchanged: omitting the fields does not disable reasoning there, so a level alone is `reasoning_effort` and a cap is `thinking_token_budget`. The engine's effort fact holds over Messages (`effort_on` has no Splash arm, unlike llama.cpp) and the level rides beside `thinking`, as on vLLM (`engine_off_switch.rs`, `the_level_reaches_an_engine_that_takes_it_beside_the_cap`). A person's own `thinking` in `extra_body` is left as written. The fail-soft retry covers a field Splash refuses: a 400 that names `thinking` or `budget_tokens` sends the request once more without it, which is today's request (Splash then does not reason on Messages, and nothing else fails).
+- **Effort levels**: `data[].reasoning.efforts` lists the levels the model's template tells apart. It is empty where a request's level decides nothing: a model that does not think, a model that thinks whatever the level (Flint, whose levels all render alike), and any model under a server-fixed `--reasoning-effort` (`server/frontend.py:333-347`, `server/chat_templates.py:720-756`). lulu keeps it per model, for the protocol the provider speaks (`effort_levels.rs`): the levels of Chat's or of Messages' own scale it contains (Chat has no `minimal` or `max`; Messages has no `none` or `minimal`). A model with `efforts: []` is offered none.
+- **Assistant prefill on Messages is a 400**: a final assistant message is refused, `a final assistant message (prefill) is not supported; end messages with a user turn` (`server/dialects/anthropic.py:125-132`).
+- **Auth**: `--api-key` or `SPLASH_API_KEY` requires the key as a bearer token or `x-api-key` on every route but the chat page, `/health` and `/ready` (`docs/server.md:205`, `318-320`); a request that sends both needs the key in both. lulu sends the key its own way per protocol (bearer over Chat Completions, `x-api-key` over Messages), so either is accepted. Not run live (see Open).
+
+## Open for the live check
+Settled on 2026-12-09: the `Server` header, the real `/v1/models` values for the served model, a count on each protocol, the window read from the engine, an over-window refusal. Still open:
+- An alias's real `/v1/models` item (the live server listed none).
+- A count against a reply's `usage.prompt_tokens`, on both protocols, with and without tools and thinking.
+- Both cost facts (`cached_tokens` reported; the prompt count including the cached prefix): the profile's `cost` is unknown.
+- The thinking rows (`off`, `cap`, `effort`, `toggle`) on two chat templates, on both protocols, including that a Messages request with the cap reasons at the chosen level.
+- Flint and Inkling 2, which have no off switch: what `reasoning_effort: "none"` and `thinking: disabled` do on them.
+- Auth with a bearer key and with `x-api-key`.
+
+## Fixtures
+Under `fixtures/splash/`, each with a `.provenance` file:
+- `models.json`: `GET /v1/models`, `live` (2026-12-09): the served item's values and its `models` entry as the server answered; the `limits` values are the source's constants, and the `qwen` alias item is from source (`server.py:571-619`), its id made up.
+- `count.json`, `count-anthropic.json`: `{"input_tokens": N}` from the two count endpoints, `live` (24 and 25 for "hello there").
+- `error-overflow.json`, `error-overflow-anthropic.json`: a prompt over the window, `source` (numbers illustrative; `errors.py:68-94`, `166-183`; `anthropic.py:798-820`).
+- `error-capacity.json`, `error-capacity-anthropic.json`: a prompt over what memory holds, `source` (`errors.py:118-163`).
+- `error-busy.json`, `error-busy-anthropic.json`: the 503 `frontend_overloaded` (`server.py:636-650`) as `server_error` and as `overloaded_error`, `source`.

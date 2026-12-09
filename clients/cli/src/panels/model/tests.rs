@@ -423,7 +423,7 @@ fn the_settings_link_edits_the_model_in_use() {
     assert_eq!(cfg.model_settings(&model).max_tokens, Some(2048));
 }
 
-/// The picker names only the ten engines with an adapter, and `generic`:
+/// The picker names only the eleven engines with an adapter, and `generic`:
 /// none of the engines that were removed is offered, and each protocol is
 /// offered only the engines that speak it.
 #[test]
@@ -446,6 +446,7 @@ fn the_engine_picker_offers_only_the_supported_engines() {
             "mlx_lm",
             "vLLM",
             "SGLang",
+            "Splash",
             "OpenAI",
             "OpenRouter",
         ]
@@ -461,6 +462,7 @@ fn the_engine_picker_offers_only_the_supported_engines() {
             "llama.cpp",
             "vLLM",
             "SGLang",
+            "Splash",
             "Anthropic",
             "OpenRouter",
         ]

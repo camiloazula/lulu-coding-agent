@@ -18,7 +18,8 @@ use serde_json::{json, Value};
 use super::{cloud, gateway, listed_thinking};
 
 /// How long one adapter or detection request may take: both run in the
-/// background and never hold up a turn.
+/// background, and the first turn after a load waits for them no longer than
+/// this (the agent's `FIRST_READING_WAIT` is the same two seconds).
 const ADAPTER_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The most pages of an Anthropic-shaped model list read to find one model.
@@ -484,6 +485,19 @@ pub(crate) async fn limits(
             let info = server.get_json("server_info", &[]).await;
             Some(sglang_limits(limits, info.as_ref()))
         }
+        // Splash: like oMLX, its model list's `max_model_len` is the window it
+        // enforces, per model and per alias; the same list's `reasoning.efforts`
+        // is the levels the model's template tells apart, kept for the
+        // protocol the provider speaks.
+        Engine::Splash => {
+            let models = server.get_json("v1/models", &[]).await?;
+            let read = match server.provider {
+                BackendProtocol::OpenAi => super::effort_levels::splash_chat_effort_levels,
+                BackendProtocol::Anthropic => super::effort_levels::splash_messages_effort_levels,
+            };
+            server.keep_effort_levels(&models, read);
+            omlx_limits(&models, model)
+        }
         // Anthropic: the model list names the window and the output cap, and
         // each model's thinking types and effort.
         Engine::Anthropic => {
@@ -760,9 +774,19 @@ const MESSAGES_COUNT: CountEndpoint = CountEndpoint {
 pub(crate) fn count_endpoint(engine: Engine, provider: BackendProtocol) -> Option<CountEndpoint> {
     match (engine, provider) {
         (
-            Engine::Omlx | Engine::LlamaCpp | Engine::Vllm | Engine::Sglang | Engine::Anthropic,
+            Engine::Omlx
+            | Engine::LlamaCpp
+            | Engine::Vllm
+            | Engine::Sglang
+            | Engine::Splash
+            | Engine::Anthropic,
             BackendProtocol::Anthropic,
         ) => Some(MESSAGES_COUNT),
+        // Splash's counts a whole Chat Completions body the way it would serve it.
+        (Engine::Splash, BackendProtocol::OpenAi) => Some(CountEndpoint {
+            path: "v1/chat/completions/count_tokens",
+            field: "input_tokens",
+        }),
         (Engine::LlamaCpp, BackendProtocol::OpenAi) => Some(CountEndpoint {
             path: "v1/chat/completions/input_tokens",
             field: "input_tokens",
@@ -808,6 +832,14 @@ mod tests {
             ),
             Some(engine(262_144))
         );
+        // Splash: the served id and its alias, each its own item.
+        for id in ["unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M", "qwen"] {
+            assert_eq!(
+                omlx_limits(&json("splash/models.json"), id),
+                Some(engine(1_048_576)),
+                "{id}"
+            );
+        }
         assert_eq!(
             ollama_limits(&json("ollama/api-ps.json"), "qwen3-coder:30b"),
             Some(engine(32_768)),
@@ -941,6 +973,26 @@ mod tests {
         assert_eq!(
             counted(&json("llamacpp/count-anthropic.json"), "input_tokens"),
             Some(13)
+        );
+        assert_eq!(
+            counted(&json("splash/count.json"), "input_tokens"),
+            Some(24)
+        );
+        assert_eq!(
+            counted(&json("splash/count-anthropic.json"), "input_tokens"),
+            Some(25)
+        );
+        assert_eq!(
+            count_endpoint(Engine::Splash, BackendProtocol::OpenAi).map(|end| end.path),
+            Some("v1/chat/completions/count_tokens")
+        );
+        assert_eq!(
+            field(Engine::Splash, BackendProtocol::OpenAi),
+            Some("input_tokens")
+        );
+        assert_eq!(
+            count_endpoint(Engine::Splash, BackendProtocol::Anthropic),
+            Some(MESSAGES_COUNT)
         );
         assert_eq!(counted(&json("vllm/tokenize.json"), "count"), Some(55));
         assert_eq!(counted(&json("sglang/tokenize.json"), "count"), Some(13));

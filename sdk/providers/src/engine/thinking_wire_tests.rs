@@ -532,6 +532,37 @@ async fn a_rejected_documented_thinking_field_is_retried_once_without_it() {
     }
 }
 
+/// Splash, Messages: a request that thinks with no cap to write (here a level
+/// alone, as when the plan's allowance is 0) is sent `thinking: {type:
+/// adaptive}`, since an omitted `thinking` is off there; and should a server
+/// refuse the field, the request is sent once more as it was before the
+/// adapter touched it, so the turn still goes through.
+#[tokio::test]
+async fn splash_over_messages_is_sent_adaptive_thinking_and_retried_without_it() {
+    let reasoning = Some(Reasoning::Effort("high".into()));
+    let (bodies, events) =
+        anthropic_run(Some(Engine::Splash), ok_anthropic(), reasoning.clone()).await;
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0]["thinking"], json!({"type": "adaptive"}));
+    assert_eq!(bodies[0]["max_tokens"], 256);
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+
+    let rejection = (
+        400,
+        "application/json",
+        json!({"type": "error", "error": {"type": "invalid_request_error",
+            "message": "thinking.type must be enabled or disabled"}})
+        .to_string(),
+    );
+    let mut responses = vec![rejection];
+    responses.extend(ok_anthropic());
+    let (bodies, events) = anthropic_run(Some(Engine::Splash), responses, reasoning).await;
+    assert_eq!(bodies.len(), 2, "one retry");
+    assert!(bodies[1].get("thinking").is_none(), "{}", bodies[1]);
+    assert_eq!(bodies[1]["max_tokens"], 256);
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+}
+
 /// Any other 400 is the turn's error, not a reason to resend.
 #[tokio::test]
 async fn another_rejection_is_not_retried() {
