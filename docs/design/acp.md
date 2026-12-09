@@ -25,21 +25,58 @@ reducer's (`agent::turn`, [frontends.md](frontends.md)); ACP maps the blocks it
 releases to chunks. If the agent goes away mid-turn, the calls still running
 are settled as stopped and the held text, thoughts and notices are not sent.
 
+Every user, agent and thought chunk names its message (`messageId`, stable in
+ACP v1 and in the pinned schema crate, 1.9.1; `message.rs`), and the chunks
+of one message share it, so an editor can tell the answer from the notice or
+the footer beside it, and copy the answer alone, without leaning on blank
+lines and order. lulu sends most messages whole, as one chunk (an answer's
+segment, a notice, a problem, a command's reply, the footer), and each such
+chunk is a message of its own, `lulu-message-<n>`. A thought streams in
+pieces: the pieces of one thinking block share the id it began with, until
+anything else the thread shows (another chunk, a tool call) is sent. A
+replayed session names its messages by turn (§9.4). Whether an editor (Zed)
+honours the id is not checked yet.
+
 ## §9.4 Your message
 
 The editor draws the prompt it sent; ACP echoes nothing during a turn. On
-`session/load` the saved transcript replays (`history.rs`, over
-`agent::turn::saved`), each user message as one `user_message_chunk` of the
-words typed, after one `agent_message_chunk` that says
-what the replay shows (`The steps of earlier turns are not shown here.`; a message, not a thought, since an
-editor folds thoughts, and first, so it does not join the last answer; none
-for a session reopened empty). An editor gets no earlier turn's steps: the
-session's record of them is drawn by the app and the terminal
-([sessions.md](sessions.md)). A `!cmd` that a session saved into a message
-(ACP never saves one, but the terminal and the app do) is no part of that
-chunk: it is replayed before the message as the call the editor saw for a live
-`!cmd`, an `execute` call titled `Run <command>` and the update that ends it
-(`terminal::replayed_run`), `completed` or `failed` and without a time.
+`session/load` the saved transcript replays (`history.rs`), each turn read
+by `agent::turn::saved` and put back as the TUI and the app put it back
+(`Transcript::replay_turn`): from the session's trace record of what it did
+where the record has the turn ([sessions.md](sessions.md)), else your words
+and the answer.
+
+- **A recorded turn** is sent as it was live, its blocks through the mapping a
+  live turn's go through (`turn::Wire`, `turn::call_start`): your message as
+  one `user_message_chunk`, its thoughts (the first lines the record kept),
+  the text before each call, each call as a `tool_call` (`in_progress`, its
+  words, kind and kept arguments) and the `tool_call_update` that ends it in
+  its place (§9.6: `completed` or `failed`, a held call `completed` and `held
+  by lulu`, the title with the size and the time the record kept), the
+  answer, then the footer thought, or the problem (§9.10; an incomplete turn's
+  narration as a thought before it). A call the record kept as running (it
+  never should) ends `failed` as stopped, so none stays in progress.
+- **A turn without a record** (saved before the record was kept, or let go
+  past its bound) is your words, then what the model's own history holds
+  between (its calls and their results, where an old transcript kept them,
+  ended as below), then the answer. Over each run of such turns one
+  `agent_message_chunk` says so first, the TUI's and the app's words
+  (`present::UNRECORDED`: `Saved without a record of the steps: only what you
+  said and what lulu answered.`): a message, not a thought, since an editor
+  folds thoughts. A session that reopens empty says nothing.
+
+What a replay names is its own and the same at each load: a recorded turn's
+calls are `lulu-saved-<run>-call-<n>` (a model's own ids repeat across turns,
+`call_0`), and every chunk names its message by its turn's run, your message
+`lulu-saved-<run>-you` and the others `lulu-saved-<run>-<n>` in order
+(`lulu-saved-turn-<n>` for a turn whose messages carry no run). None of these
+is an id a live turn gives out.
+
+A `!cmd` that a session saved into a message (ACP never saves one, but the
+terminal and the app do) is no part of that chunk: it is replayed before the
+message as the call the editor saw for a live `!cmd`, an `execute` call titled
+`Run <command>` and the update that ends it (`terminal::replayed_run`, id
+`lulu-saved-shell-<n>`), `completed` or `failed` and without a time.
 
 ## §9.5 Reasoning
 
@@ -92,8 +129,8 @@ so no turn hears them: the router passes them over (`is_turn_event`) and
 sends nothing.
 
 `ToolProgress`, the lines a running command (`bash`) has printed, is not sent,
-as `UsageUpdate` and `ContextUsage` are not: the editor shows the step once,
-when it ends, with the result (`ToolEnd`), which holds the whole output.
+as `UsageUpdate` and `ContextUsage` are not (§9.9): the editor shows the step
+once, when it ends, with the result (`ToolEnd`), which holds the whole output.
 
 `ToolCalling`, the model starting to write a call whose arguments still
 stream, is not sent. ACP cannot take back a `tool_call` it announced, and the
@@ -127,11 +164,11 @@ A call lulu itself held back (`agent::Held`, `weak-model-guards.md`) is none
 of these: ACP has no status for it, and it is no failure, so it ends
 `completed`, titled `Read src/main.rs · held by lulu`, with lulu's one line for
 the guard as its content and no raw output (the model's text is for the
-model). A session replayed (`session/load`) reads the model's own history,
-which cannot tell a guard's refusal from a failed call, so it also reads the
-session's trace record for the calls it names as held
-(`Recorded::held_calls`) and ends each as a live one did; a session with no
-record shows what the model read.
+model). A session replayed (`session/load`) takes a recorded turn's calls, held ones
+included, from the record (§9.4); a turn read from the model's own history,
+which cannot tell a guard's refusal from a failed call, takes the calls the
+record names as held (`Recorded::held_calls`) and ends each as a live one
+did; a session with no record shows what the model read.
 Its one content:
 
 - an edit or a new file: its diff (§9.7);
@@ -140,10 +177,12 @@ Its one content:
 - anything else: the result's summary (`translate::tool_result_summary`:
   the error, else the summary, else the raw body cut at 500 characters).
 
-A replayed call (`session/load`) is the same pair, with the label built
-from its saved name and arguments; a replay has no timings, so its title
-carries the size alone (`Read src/main.rs · 112 lines`). An end whose start
-ACP never saw keeps its title and carries the summary.
+A replayed call (`session/load`) is the same pair. A recorded turn's has its
+step's words and the time the record kept (`Read src/main.rs · 112 lines ·
+12ms`); one from the model's own history has the label built from its saved
+name and arguments and no timings, so its title carries the size alone
+(`Read src/main.rs · 112 lines`). An end whose start ACP never saw keeps its
+title and carries the summary.
 
 `!cmd` runs the user's own command (`terminal.rs`) in the folder the editor
 opened that thread in: in the editor's terminal when it offers one, else
@@ -277,7 +316,10 @@ draws the diff and its counts itself, so the title carries no `+N −M`. A
 result the sandbox cut short carries its summary instead, as the TUI then
 draws a plain step row. On `session/load` the path is made absolute against
 the folder the session was saved from (its record's `cwd`), else, when that
-is not an absolute path, the load request's.
+is not an absolute path, the load request's. A recorded turn's edit carries
+no diff: the trace record keeps an edit's line counts, not the file before
+and after (the app's Changes tab shows what a session wrote), so its end
+carries the result's summary.
 
 ## §9.8 Assistant text
 
@@ -324,8 +366,10 @@ A reply stopped for repeating itself
 (`RepeatCut`) is relayed the same way: `→ The reply began to repeat itself; it
 was stopped and about 600 tokens of the loop dropped`. The held text is cut
 back to where the loop began, and the notice waits behind it, so a gate that
-rejects the text still finds it to reject. ACP has no context meter, so `ContextUsage`
-is not sent. A `/compact` between
+rejects the text still finds it to reject. `ContextUsage` (the context
+gauge) is not sent: ACP has a message for it, `usage_update` (tokens in the
+context and the window's size, stable in ACP v1 and in the pinned schema
+crate), but lulu does not send it yet ([backlog](../backlog.md)). A `/compact` between
 turns says the same words in its own reply (`present::compacted`), so its
 event, which reaches the next prompt before that turn's `Done` and is not
 `in_turn`, is dropped. A command's error takes the problem shape

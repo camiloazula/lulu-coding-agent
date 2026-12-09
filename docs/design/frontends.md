@@ -314,9 +314,14 @@ back the same way (`/resume`, and `--session` at startup) and prints its last
 turns already folded by the same rule and in the same words as the app's
 work row (`folds_work`, `WorkFacts`; `tui.md` §9.4, Resume), with
 `present::UNRECORDED` over each run of turns with no record and
-`present::earlier_turns` for the turns it leaves unprinted. ACP draws no
-earlier turn's steps and says so once (`present::SAVED_KEEPS`), as a message
-ahead of the replay on `session/load` and in the reply of `/resume load`.
+`present::earlier_turns` for the turns it leaves unprinted. ACP's
+`session/load` reads each turn back the same way and sends a recorded turn's
+blocks through the mapping a live turn's go through (`acp.md` §9.4): its
+steps as tool calls in their places, then the answer and the footer, with
+`present::UNRECORDED` over each run of turns with no record. The three share
+the rule `Transcript::replay_turn` (the record, else the words); how each
+shows a saved `!cmd` run before the message is its own. `/resume load` in an
+editor replays nothing and says so (`present::SAVED_KEEPS`).
 One-shot prints no turns of a session it continues. A change here is a change in the SDK and one drawing test per
 frontend, as for any turn.
 

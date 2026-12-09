@@ -1305,11 +1305,11 @@ pub const CONVERSATION_CLEARED: &str = "Conversation cleared.";
 /// What `/clear` says when the agent was not there to reset.
 pub const CLEARED_AGENT_GONE: &str = "The local view was cleared, but the agent is unavailable.";
 
-/// What an editor is told, once, of a saved session it opens: the first
-/// message ACP replays (`docs/design/sessions.md`). It draws no earlier
-/// turn's steps; the steps are not gone (the session keeps a record of what
-/// each turn did, the app and the TUI show it, and the model can look up the
-/// journal), only not shown there.
+/// What an editor is told of a saved session `/resume load` points its
+/// thread at (`docs/design/sessions.md`): the load replays none of its turns,
+/// so no earlier turn's steps are drawn there; the steps are not gone (the
+/// session keeps a record of what each turn did, which the app, the TUI and
+/// an editor's `session/load` show, and the model can look up the journal).
 pub const SAVED_KEEPS: &str = "The steps of earlier turns are not shown here.";
 
 /// What the app says, once over each run of saved turns that have no record

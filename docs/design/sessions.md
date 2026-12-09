@@ -582,8 +582,11 @@ another schema) is replayed as before: your message and the answer
 (`Transcript::replay_saved`, `TurnView::saved`). A record missing, cut short
 or garbage never stops a session from opening.
 
-**What each frontend shows.** The app and the TUI show an earlier turn's
-steps; an editor gets none.
+**What each frontend shows.** The app, the TUI and an editor show an
+earlier turn's steps. Each puts a turn back the same way
+(`Transcript::replay_turn`: from its record where it has one, else your
+message and the answer), after the `!cmd` runs saved into its message, which
+each shows as its own step.
 
 - The app replays every turn, from its record where it has one. A recorded
   turn is drawn as it ran: Chat folds it to `N steps · time` and unfolds it
@@ -600,14 +603,16 @@ steps; an editor gets none.
   footer; `present::UNRECORDED` once over each run of turns with no record;
   the turns before the last 10 as `… N earlier turns`. `ctrl+o` opens the
   steps of every recorded turn; the input history holds your messages.
-- ACP's `session/load` sends `present::SAVED_KEEPS` as one
-  `agent_message_chunk` ahead of the replayed turns, your messages and the
-  answers, and `/resume load` carries it in its reply.
+- ACP's `session/load` replays every turn ([acp.md](acp.md) §9.4): a
+  recorded turn as it was sent live, its steps as tool calls between your
+  message and the answer, then its footer; `present::UNRECORDED` once over
+  each run of turns with no record, as one `agent_message_chunk`. `/resume
+  load` replays nothing and says so in its reply (`present::SAVED_KEEPS`).
 - One-shot continues a session with `--session` but prints none of its turns,
   so it has nothing to say.
 
-`SAVED_KEEPS` says what an editor is shown, never that a session keeps no
-more.
+`SAVED_KEEPS` says what `/resume load` shows an editor, never that a session
+keeps no more.
 
 **With the session.** Deleting a session removes `<id>.trace` with the
 log, and so do the store's prune past 500 sessions and its sweep of the
