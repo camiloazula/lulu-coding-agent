@@ -309,7 +309,7 @@ impl Workspace {
             Builtin::Copy => self.copy_command(arg, cx),
             // The dialog does what the terminal's words do: say so, and open it.
             Builtin::Project if !arg.trim().is_empty() => {
-                self.notice(agent::present::PROJECT_IN_APP.to_string(), cx);
+                self.say(agent::present::PROJECT_IN_APP, cx);
                 self.run(Act::Command(builtin), window, cx);
             }
             _ => self.run(Act::Command(builtin), window, cx),
