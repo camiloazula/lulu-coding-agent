@@ -87,10 +87,13 @@ pub(super) fn foldable_work(frame: &Frame, at: usize) -> Option<Range<usize>> {
     (rows >= WORK_FOLDS_AT).then(|| turn.work.clone())
 }
 
-/// Whether block `block` of turn `at` is drawn: not when it is in a work
-/// that is folded.
-pub(super) fn shown(frame: &Frame, at: usize, block: usize, opened: &Opened) -> bool {
-    opened.turns.contains(&at) || foldable_work(frame, at).is_none_or(|work| !work.contains(&block))
+/// The blocks of turn `at` that are not drawn: its work, while it is folded
+/// and the person has not opened it.
+pub(super) fn folded_work(frame: &Frame, at: usize, opened: &Opened) -> Option<Range<usize>> {
+    if opened.turns.contains(&at) {
+        return None;
+    }
+    foldable_work(frame, at)
 }
 
 /// The rows of the list, top to bottom.
@@ -411,9 +414,13 @@ mod tests {
         let frame = worked(4);
         assert_eq!(foldable_work(&frame, 1), None, "the last turn");
         assert!(foldable_work(&frame, 0).is_some());
-        assert!(shown(&frame, 1, 1, &Opened::default()));
-        assert!(!shown(&frame, 0, 2, &Opened::default()), "the work is shut");
-        assert!(shown(&frame, 0, 5, &Opened::default()), "the answer is not");
+        let shut = folded_work(&frame, 0, &Opened::default()).unwrap();
+        assert!(shut.contains(&2), "the work is shut");
+        assert!(!shut.contains(&5), "the answer is not");
+        assert_eq!(folded_work(&frame, 1, &Opened::default()), None);
+        let mut opened = Opened::default();
+        opened.turns.insert(0);
+        assert_eq!(folded_work(&frame, 0, &opened), None, "opened");
     }
 
     #[test]

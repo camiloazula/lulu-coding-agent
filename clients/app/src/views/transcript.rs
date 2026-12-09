@@ -264,12 +264,13 @@ impl TranscriptState {
         let mut changed = false;
         let mut seen = HashSet::new();
         for (turn, kept) in self.frame.turns.iter().enumerate() {
+            // Narration in a work that is folded is not drawn.
+            let folded = plan::folded_work(&self.frame, turn, &self.opened).unwrap_or_default();
             for (block, entry) in kept.blocks.iter().enumerate() {
                 let Block::Text { text } = &*entry.block else {
                     continue;
                 };
-                // Narration in a work that is folded is not drawn.
-                if !plan::shown(&self.frame, turn, block, &self.opened) {
+                if folded.contains(&block) {
                     continue;
                 }
                 seen.insert((turn, block));
