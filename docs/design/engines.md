@@ -67,12 +67,12 @@ must handle all of them:
 
 | Kind | Engines | What lulu must do |
 |---|---|---|
-| **Rejects the prompt alone, up front** | oMLX, llama.cpp, Splash, Anthropic | Generation can then run past the window (oMLX never stops at it). Keep `prompt + max_tokens ≤ window` itself. |
+| **Rejects the prompt alone, up front** | oMLX, llama.cpp, Splash, Anthropic | Generation can then run past the window where the engine does not stop there (oMLX never does; llama.cpp, Splash and Anthropic do, see the last row). Keep `prompt + max_tokens ≤ window` itself. |
 | **Rejects prompt + `max_tokens`, up front** | vLLM, SGLang, OpenRouter | Send a `max_tokens` that fits, or every request near the end fails. |
 | **Rejects up front, rule open** | OpenAI (whether `max_completion_tokens` counts is a live-check question) | As the strict kind. |
 | **Cuts the prompt silently** | Ollama (drops oldest messages, then shifts), OpenRouter (compresses on endpoints ≤ 8k unless opted out), LM Studio (per-model policy), SGLang with `--allow-auto-truncate` | Stay under the window with margin; compare the reported `usage.prompt_tokens` with lulu's own count to notice a cut. |
 | **No limit at all** | mlx_lm.server, vllm-mlx | The window is only what the person configures. Measured on `mlx_lm.server` (#226): a prompt 17,571 tokens over the model's window was taken whole and a reply ran on past it. |
-| **Stops generating at the window** | llama.cpp (context shift off), Anthropic (`stop_reason: "model_context_window_exceeded"`) | A reply cut by the window looks like one cut by `max_tokens`. |
+| **Stops generating at the window** | llama.cpp (context shift off), Splash (a reply's budget is at most what its prompt leaves of the window; it clamps `max_tokens` to that), Anthropic (`stop_reason: "model_context_window_exceeded"`) | A reply cut by the window looks like one cut by `max_tokens`. |
 
 ## Engines and decisions
 
@@ -600,7 +600,7 @@ promotes a row to *measured* or corrects it.
 |---|---|---|---|---|---|
 | llama.cpp | **measured** | **measured** | **measured** | **measured** | `reasoning_effort: "none"` with `thinking_budget_tokens: 0`; `Capped(n)` is `thinking_budget_tokens: n` (see "llama.cpp, measured (#221)" below). Written from the specs by #208 (`"none"` alone, which gpt-oss's template ignores); measured by #221 |
 | `mlx_lm` | **measured** | **measured** *no* | **measured** | **measured** *no* | `chat_template_kwargs: {enable_thinking: false}` (the only control, `server.py` 550-557; `reasoning_effort` and the budget fields are ignored; measured by #226, see "Measured" in `engines/mlx-lm.md`) |
-| Splash | documented | documented | documented | documented | The same fields as vLLM's, from its source and docs (`engines/splash.md`): `reasoning_effort: "none"` and `Capped(n)` as `thinking_token_budget: n` on Chat Completions; `thinking: {type: disabled}` and `{type: enabled, budget_tokens: n}` (from 1,024 up, below `max_tokens`) on Messages. Over Messages the level rides beside the cap (`output_config.effort` with `thinking: enabled`); an omitted `thinking` is off on Splash, so a request with no cap does not reason there, unlike vLLM. Not run row by row |
+| Splash | documented | documented | documented | documented | The same fields as vLLM's, from its source and docs (`engines/splash.md`): `reasoning_effort: "none"` and `Capped(n)` as `thinking_token_budget: n` on Chat Completions; `thinking: {type: disabled}` and `{type: enabled, budget_tokens: n}` (from 1,024 up, below `max_tokens`) on Messages. Over Messages an omitted `thinking` is off on Splash, so lulu always writes it for a request that thinks, and the level rides beside it as `output_config.effort`: a cap that can be written (from 1,024 up, below `max_tokens`) is `{type: enabled, budget_tokens: n}`; with no cap (the allowance is 0, the cap is under 1,024 or not below `max_tokens`) it is `{type: adaptive}`, which reasons at the level, bounded by `max_tokens`; `Off` is `{type: disabled}`. Not run row by row |
 | `SGLang` | documented | documented | documented | documented *no* | `reasoning_effort: "none"` (it sets `enable_thinking=false`, `protocol.py` 899-911; turned thinking off on one model, #224). Messages `budget_tokens` is accepted and not enforced (`anthropic/serving.py`) |
 | vLLM | **measured** | **measured** | **measured** | **measured** | `reasoning_effort: "none"`; `Capped(n)` is `thinking_token_budget: n` (see "vLLM, measured (#223)" below). Written from the specs by #208 (nothing: `none` was not stated); measured by #223 |
 | Ollama | unknown | documented | unknown | unknown | nothing recorded: on one model (#220) `reasoning_effort: "none"` turns thinking off and the other levels turn it on; not yet a fact for every model, see "Measured" in `engines/ollama.md` |
@@ -691,7 +691,7 @@ Chat Completions `mlx_lm` and `SGLang` have one too:
 `output_config.effort` (measured, #221), so over Messages it reads as ignored
 and no level is offered or sent. Elsewhere it stays the engine's, as its spec
 states it for Chat Completions; Splash keeps it over Messages too, where the
-level goes beside the cap (`output_config.effort` with `thinking: enabled`).
+level goes beside `thinking` (`output_config.effort` with `thinking: enabled`, or `adaptive` where no cap can be written).
 
 **The clouds stay unknown in the engine table on purpose.** Their specs do
 record thinking controls, but per model, and a profile is per engine:

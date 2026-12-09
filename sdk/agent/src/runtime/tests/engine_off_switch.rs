@@ -454,3 +454,69 @@ async fn the_level_reaches_an_engine_that_takes_it_beside_the_cap() {
         );
     }
 }
+
+/// Splash treats an omitted `thinking` over Messages as disabled and reasons
+/// at `output_config.effort` only under `enabled` or `adaptive`. With a
+/// configured `max_tokens` and no `reasoning_budget` the plan leaves no
+/// allowance, so there is no cap to write; a request that thinks (the default)
+/// is then `thinking: {type: adaptive}` beside the level, bounded by
+/// `max_tokens` as configured, where vLLM sends no `thinking` at all. Chat
+/// Completions needs neither: the level alone makes it reason.
+#[tokio::test]
+async fn splash_thinks_adaptively_over_messages_where_no_cap_can_be_written() {
+    let reply_only = model::ModelSettings {
+        max_tokens: Some(4_000),
+        ..model::ModelSettings::default()
+    };
+    let messages = retry_bodies_with(
+        BackendProtocol::Anthropic,
+        Some(Engine::Splash),
+        vec![MESSAGES_ANSWER],
+        reply_only.clone(),
+        "go",
+    )
+    .await;
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert_eq!(
+        messages[0]["thinking"],
+        json!({"type": "adaptive"}),
+        "{}",
+        messages[0]
+    );
+    assert_eq!(
+        messages[0]["output_config"],
+        json!({"effort": "high"}),
+        "{}",
+        messages[0]
+    );
+    assert_eq!(messages[0]["max_tokens"], 4_000, "{}", messages[0]);
+
+    // vLLM reasons by default, so it is sent no `thinking` here.
+    let vllm = retry_bodies_with(
+        BackendProtocol::Anthropic,
+        Some(Engine::Vllm),
+        vec![MESSAGES_ANSWER],
+        reply_only.clone(),
+        "go",
+    )
+    .await;
+    assert!(vllm[0].get("thinking").is_none(), "{}", vllm[0]);
+    assert_eq!(vllm[0]["output_config"], json!({"effort": "high"}));
+
+    let chat = retry_bodies_with(
+        BackendProtocol::OpenAi,
+        Some(Engine::Splash),
+        vec![ANSWER],
+        reply_only,
+        "go",
+    )
+    .await;
+    assert_eq!(chat[0]["reasoning_effort"], "high", "{}", chat[0]);
+    assert!(chat[0].get("thinking").is_none(), "{}", chat[0]);
+    assert!(
+        chat[0].get("thinking_token_budget").is_none(),
+        "{}",
+        chat[0]
+    );
+    assert_eq!(chat[0]["max_tokens"], 4_000, "{}", chat[0]);
+}

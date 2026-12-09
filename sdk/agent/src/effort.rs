@@ -218,7 +218,7 @@ pub(crate) fn request_reasoning(
 /// The cap a request puts on the engine's thinking: the plan's allowance in
 /// `tokens`, and whether the person's effort level goes beside it
 /// (`with_level`): yes on an engine whose profile records the hint as
-/// honoured (vLLM and llama.cpp take a level and a budget as two fields), no
+/// honoured (vLLM, Splash and llama.cpp take a level and a budget as two fields), no
 /// where the cap stands in for it (oMLX ignores the level).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Cap {
@@ -880,8 +880,8 @@ mod tests {
     }
 
     /// On an engine that honours the effort hint and takes a cap (vLLM,
-    /// llama.cpp), the person's level goes beside the cap, and follows the
-    /// session's choice; `Off` still carries neither.
+    /// Splash, llama.cpp), the person's level goes beside the cap, and
+    /// follows the session's choice; `Off` still carries neither.
     #[test]
     fn the_level_goes_beside_the_cap_where_the_engine_honours_both() {
         let cfg = Config::default();
