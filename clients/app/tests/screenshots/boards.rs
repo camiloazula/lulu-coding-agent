@@ -142,6 +142,9 @@ pub(crate) fn earlier_turns() -> Vec<(&'static str, Vec<Beat>)> {
                 Beat::Events(vec![read("a1", "clients/cli/src/tui/shell.rs")]),
                 wait(30),
                 Beat::Events(vec![read_end("a1", 212)]),
+                // A line of narration between reads: the work is more than
+                // two rows, so it folds once the turn is not the last (§15).
+                Beat::Events(vec![text("Now the state it keeps.\n\n")]),
                 Beat::Events(vec![read("a2", "clients/cli/src/app/shell.rs")]),
                 wait(40),
                 Beat::Events(vec![read_end("a2", 96)]),
@@ -161,6 +164,7 @@ pub(crate) fn earlier_turns() -> Vec<(&'static str, Vec<Beat>)> {
                 Beat::Events(vec![read("b1", "clients/cli/src/tui/keys_row.rs")]),
                 wait(25),
                 Beat::Events(vec![read_end("b1", 41)]),
+                Beat::Events(vec![text("Then the rule it follows.\n\n")]),
                 Beat::Events(vec![read("b2", "docs/design/tui.md")]),
                 wait(25),
                 Beat::Events(vec![read_end("b2", 900)]),
@@ -426,7 +430,7 @@ pub(crate) fn rows_of(
     .unwrap()
 }
 
-/// The Working board: two folded turns, the third open with its thought, its
+/// The Working board: two turns with their work folded, the third open with its thought, its
 /// three reads folded, two edits and a `Run` still going, the live line
 /// and a queued message.
 pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
@@ -455,16 +459,21 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         .unwrap();
 
     let count = cx.update(|cx| ws.read(cx).transcript.row_count());
-    let folded = rows_of(&mut cx, handle, "folded", count);
-    assert_eq!(folded.len(), 2, "two folded turns: {folded:?}");
+    let works = rows_of(&mut cx, handle, "work", count);
+    assert_eq!(works.len(), 2, "two turns with folded work: {works:?}");
     assert_eq!(
-        value_of(&mut cx, handle, ("folded", folded[0])),
+        value_of(&mut cx, handle, ("work", works[0])),
         "3 steps · 8.1s",
-        "a folded turn says its steps and its time"
+        "a folded work says its steps and its time"
     );
     assert_eq!(
-        value_of(&mut cx, handle, ("folded", folded[1])),
+        value_of(&mut cx, handle, ("work", works[1])),
         "2 steps · 5.4s"
+    );
+    assert_eq!(
+        rows_of(&mut cx, handle, "answer", count).len(),
+        2,
+        "the earlier turns keep their answers in full"
     );
     let steps = rows_of(&mut cx, handle, "step", count);
     assert_eq!(steps.len(), 3, "two edits and the run: {steps:?}");
@@ -516,9 +525,10 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
     assert!(has(&mut cx, handle, ("edit-queued", 0usize)));
     assert!(has(&mut cx, handle, ("remove-queued", 0usize)));
-    assert!(
-        !has(&mut cx, handle, ("footer", 0usize)),
-        "no footer while it runs"
+    assert_eq!(
+        rows_of(&mut cx, handle, "footer", count).len(),
+        2,
+        "the earlier turns' footers, none for the one that runs"
     );
     // Each icon is painted in its role: done `ok`, the running ring `accent`,
     // the thought's sparkles and the queued row's arrow `hint` (§5), in either
@@ -546,18 +556,18 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         out,
         &super::golden::named("app-working", dark),
     );
-    clicks(&mut cx, handle, &ws, count, &folded, out, dark);
+    clicks(&mut cx, handle, &ws, count, &works, out, dark);
 }
 
-/// What a click does on the Working board: a folded turn unfolds into its
-/// steps and folds again from its message, the three reads open into three,
+/// What a click does on the Working board: a folded work opens into its rows
+/// and shuts again from its own row, the three reads open into three,
 /// an edit shows its diff, a queued message edits or goes.
 fn clicks(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     ws: &Entity<Workspace>,
     count: usize,
-    folded: &[usize],
+    works: &[usize],
     out: &Path,
     dark: bool,
 ) {
@@ -571,23 +581,34 @@ fn clicks(
     };
     let rows = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).transcript.row_count());
     let before = rows(cx);
-    click(cx, ("folded", folded[0]).into());
-    assert!(rows(cx) > before, "the turn unfolded into its blocks");
+    click(cx, ("work", works[0]).into());
+    assert_eq!(
+        rows(cx),
+        before + 4,
+        "its four rows came in, in place: a read, a line, two reads"
+    );
+    assert_eq!(
+        cx.update_window(handle.into(), |_, window, _| window
+            .try_find(("work", works[0]))
+            .and_then(|found| found.expanded()))
+            .unwrap(),
+        Some(true),
+        "the work row says it is open"
+    );
     assert!(
         has(cx, handle, ("user", 0usize)),
-        "its message, behind the bar"
+        "its message stays where it was"
     );
-    assert_eq!(rows_of(cx, handle, "folded", before + 20).len(), 1);
-    // A turn that can fold again carries its `▾` before the bar, where the
-    // folded row's `▸` was, so the bars line up.
+    // The rows of the work stand behind a 1 px rule, between the message and
+    // the answer, in place of a band.
     capture(
         cx,
         handle,
         out,
         &super::golden::named("app-working-unfolded", dark),
     );
-    click(cx, ("user", 0usize).into());
-    assert_eq!(rows(cx), before, "a click on its message folds it again");
+    click(cx, ("work", works[0]).into());
+    assert_eq!(rows(cx), before, "a click on its row shuts it again");
 
     let fold = rows_of(cx, handle, "fold", count)[0];
     click(cx, ("fold", fold).into());
@@ -714,20 +735,24 @@ fn done_scene(
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();
     let count = cx.update(|cx| ws.read(cx).transcript.row_count());
-    assert_eq!(rows_of(cx, handle, "folded", count).len(), 2);
+    assert_eq!(rows_of(cx, handle, "work", count).len(), 2);
     assert_eq!(
         rows_of(cx, handle, "step", count).len(),
         3,
         "two edits and the run"
     );
-    assert_eq!(rows_of(cx, handle, "answer", count).len(), 1);
+    assert_eq!(
+        rows_of(cx, handle, "answer", count).len(),
+        3,
+        "the answers of the two earlier turns, and this one"
+    );
     assert_eq!(
         rows_of(cx, handle, "pictures", count).len(),
         usize::from(!diff_inline),
         "the dropped PNG is a row of thumbnails under the message"
     );
     let footers = rows_of(cx, handle, "footer", count);
-    assert_eq!(footers.len(), 1, "the footer");
+    assert_eq!(footers.len(), 3, "a footer for every turn");
     assert!(!has(cx, handle, "liveline"), "the turn is over");
     assert!(has(cx, handle, "files-changed"), "2 files changed");
     assert_eq!(

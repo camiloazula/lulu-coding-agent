@@ -1,24 +1,27 @@
-//! What the list shows, row by row (`app.md` §9.4): a done turn that is not
-//! the last folds to one row, an open turn is its message, its steps and its
-//! answer, each a row of its own, so that a session of two thousand steps is
-//! two thousand cheap rows and the list draws the few in view.
+//! What the list shows, row by row (`app.md` §9.4, §15): a turn is your
+//! message, its work, its answer and its footer, each a row of its own (a
+//! step is one too), so that a session of two thousand steps is two thousand
+//! cheap rows and the list draws the few in view. The work of a finished turn
+//! that is not the last is one row until the person opens it.
 //!
 //! Nothing here draws. A [`Row`] names a place in the [`Frame`] and carries
 //! a stamp of what it shows, so the list can tell which rows to measure
 //! again after an event, and the spacing that goes above it.
 
 use std::collections::HashSet;
+use std::ops::Range;
 
 use agent::turn::trace::CallRef;
 use agent::turn::Block;
 
-use super::frame::{Frame, FrameTurn};
+use super::frame::Frame;
 
 /// What the person has opened, against the default of a transcript that
 /// shows the least that is still honest.
 #[derive(Debug, Default, Clone)]
 pub(super) struct Opened {
-    /// Finished turns that are not the last, unfolded by a click.
+    /// Finished turns that are not the last, whose work is shown in place:
+    /// opened by a click on the work row.
     pub turns: HashSet<usize>,
     /// Folds of three or more reads, as `(turn, block)`.
     pub folds: HashSet<(usize, usize)>,
@@ -26,6 +29,8 @@ pub(super) struct Opened {
     pub diffs: HashSet<CallRef>,
     /// Diffs shown past their fold, by their call.
     pub whole_diffs: HashSet<CallRef>,
+    /// Long messages shown whole, by turn.
+    pub messages: HashSet<usize>,
 }
 
 /// A row's place.
@@ -35,9 +40,9 @@ pub(super) enum Place {
     Notice(usize),
     /// What a saved session keeps, said once above its first replayed turn.
     Saved,
-    /// A finished turn folded to one row.
-    Folded(usize),
-    /// A block of an open turn: `(turn, block)`.
+    /// The one row a finished turn's work folds to: `▸ 5 steps · …`.
+    Work(usize),
+    /// A block of a turn: `(turn, block)`.
     Block(usize, usize),
     /// A step inside an unfolded run of reads: `(turn, block, step)`.
     Member(usize, usize, usize),
@@ -52,58 +57,60 @@ pub(super) struct Row {
     pub stamp: u64,
     /// The space above it, in pixels.
     pub gap: f32,
-    /// Where it sits in the band of an earlier turn that was unfolded, if it
-    /// is in one.
-    pub band: Option<Band>,
-}
-
-/// A row's part of the band an unfolded earlier turn is drawn in (§15): the
-/// band starts with the turn's first row and ends with its last.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Band {
-    /// The turn's first row: the band's top.
-    First,
-    Middle,
-    /// The turn's last row: the band's foot.
-    Last,
-    /// The turn's one row: the whole band.
-    Only,
+    /// It is part of a finished turn's work, opened in place: drawn behind a
+    /// 1 px rule (§15).
+    pub inside: bool,
 }
 
 /// The space between two turns, and above a turn's first row.
-const BETWEEN_TURNS: f32 = 18.;
+const BETWEEN_TURNS: f32 = 28.;
 /// Between one step and the next.
 const BETWEEN_STEPS: f32 = 6.;
 /// Between anything else in a turn.
 const BETWEEN: f32 = 12.;
+/// A turn's work folds to one row only if it is this many rows or more:
+/// fewer are left as they are.
+const WORK_FOLDS_AT: usize = 3;
 
-/// A finished turn that is not the last and ended well folds by default.
-pub(super) fn foldable(frame: &Frame, at: usize) -> bool {
-    frame
-        .turns
-        .get(at)
-        .is_some_and(|turn| turn.done && at + 1 < frame.turns.len() && !turn.problem)
+/// The blocks of turn `at`'s work, if it folds: the turn is done and is not
+/// the last, and its work is [`WORK_FOLDS_AT`] rows or more. The last turn is
+/// always drawn open, running or not.
+pub(super) fn foldable_work(frame: &Frame, at: usize) -> Option<Range<usize>> {
+    let turn = frame.turns.get(at)?;
+    if !turn.done || at + 1 >= frame.turns.len() {
+        return None;
+    }
+    let rows = turn.blocks[turn.work.clone()]
+        .iter()
+        .filter(|entry| !hidden(&entry.block))
+        .count();
+    (rows >= WORK_FOLDS_AT).then(|| turn.work.clone())
 }
 
-/// Whether turn `at` is drawn as one row.
-pub(super) fn folded(frame: &Frame, at: usize, opened: &Opened) -> bool {
-    foldable(frame, at) && !opened.turns.contains(&at)
+/// Whether block `block` of turn `at` is drawn: not when it is in a work
+/// that is folded.
+pub(super) fn shown(frame: &Frame, at: usize, block: usize, opened: &Opened) -> bool {
+    opened.turns.contains(&at) || foldable_work(frame, at).is_none_or(|work| !work.contains(&block))
 }
 
 /// The rows of the list, top to bottom.
 pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
-    let push =
-        |rows: &mut Vec<Row>, place: Place, stamp: u64, class: Class, prev: &mut Option<Class>| {
-            let gap = prev.map_or(0., |prev| gap_between(prev, class));
-            rows.push(Row {
-                place,
-                stamp,
-                gap,
-                band: None,
-            });
-            *prev = Some(class);
-        };
+    let push = |rows: &mut Vec<Row>,
+                place: Place,
+                stamp: u64,
+                class: Class,
+                inside: bool,
+                prev: &mut Option<Class>| {
+        let gap = prev.map_or(0., |prev| gap_between(prev, class));
+        rows.push(Row {
+            place,
+            stamp,
+            gap,
+            inside,
+        });
+        *prev = Some(class);
+    };
     let mut prev = None;
     for at in 0..notices {
         push(
@@ -111,27 +118,47 @@ pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
             Place::Notice(at),
             at as u64,
             Class::Notice,
+            false,
             &mut prev,
         );
     }
     for (at, turn) in frame.turns.iter().enumerate() {
         // Over each run of saved turns with no record of their steps.
         if turn.saved && (at == 0 || !frame.turns[at - 1].saved) {
-            push(&mut rows, Place::Saved, 0, Class::Notice, &mut prev);
+            push(&mut rows, Place::Saved, 0, Class::Notice, false, &mut prev);
         }
-        if folded(frame, at, opened) {
-            push(&mut rows, Place::Folded(at), 0, Class::Turn, &mut prev);
-            continue;
-        }
-        let start = rows.len();
+        let work = foldable_work(frame, at);
+        let open = opened.turns.contains(&at);
         for (index, entry) in turn.blocks.iter().enumerate() {
             let block = &*entry.block;
+            // The work's one row stands where its first block would.
+            if work.as_ref().is_some_and(|work| work.start == index) {
+                push(
+                    &mut rows,
+                    Place::Work(at),
+                    u64::from(open),
+                    Class::Work,
+                    false,
+                    &mut prev,
+                );
+            }
             if hidden(block) {
+                continue;
+            }
+            let inside = work.as_ref().is_some_and(|work| work.contains(&index));
+            if inside && !open {
                 continue;
             }
             let class = class_of(index, block);
             let stamp = entry.stamp ^ openness(at, index, entry.calls.first(), opened);
-            push(&mut rows, Place::Block(at, index), stamp, class, &mut prev);
+            push(
+                &mut rows,
+                Place::Block(at, index),
+                stamp,
+                class,
+                inside,
+                &mut prev,
+            );
             if let Block::Steps { steps } = block {
                 if opened.folds.contains(&(at, index)) {
                     for (member, step) in steps.iter().enumerate() {
@@ -142,32 +169,15 @@ pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
                             Place::Member(at, index, member),
                             stamp,
                             Class::Step,
+                            inside,
                             &mut prev,
                         );
                     }
                 }
             }
         }
-        // An earlier turn that was unfolded is drawn in a band, so that it
-        // reads apart from the last one, which is always open.
-        if foldable(frame, at) {
-            band(&mut rows[start..]);
-        }
     }
     rows
-}
-
-/// Mark `rows`, one turn's, as its band: top, middle and foot.
-fn band(rows: &mut [Row]) {
-    let last = rows.len().saturating_sub(1);
-    for (at, row) in rows.iter_mut().enumerate() {
-        row.band = Some(match (at == 0, at == last) {
-            (true, true) => Band::Only,
-            (true, false) => Band::First,
-            (false, true) => Band::Last,
-            (false, false) => Band::Middle,
-        });
-    }
 }
 
 /// What the list does not draw: an answer with nothing in it.
@@ -179,7 +189,7 @@ fn hidden(block: &Block) -> bool {
 /// What the person has opened in a row, folded into its stamp.
 fn openness(turn: usize, block: usize, call: Option<&CallRef>, opened: &Opened) -> u64 {
     let mut bits = 0u64;
-    if opened.turns.contains(&turn) {
+    if block == 0 && opened.messages.contains(&turn) {
         bits |= 1;
     }
     if opened.folds.contains(&(turn, block)) {
@@ -199,8 +209,10 @@ fn openness(turn: usize, block: usize, call: Option<&CallRef>, opened: &Opened) 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Class {
     Notice,
-    /// A folded turn, or the person's message that opens one.
+    /// The person's message that opens a turn.
     Turn,
+    /// A finished turn's work, folded to its one row or opened.
+    Work,
     Step,
     Other,
 }
@@ -217,8 +229,7 @@ fn class_of(index: usize, block: &Block) -> Class {
 fn gap_between(above: Class, row: Class) -> f32 {
     match (above, row) {
         (_, Class::Turn) => BETWEEN_TURNS,
-        (Class::Step, Class::Step) | (Class::Notice, Class::Notice) => BETWEEN_STEPS,
-        (Class::Turn, _) => BETWEEN,
+        (Class::Step | Class::Work, Class::Step) | (Class::Notice, Class::Notice) => BETWEEN_STEPS,
         _ => BETWEEN,
     }
 }
@@ -227,7 +238,7 @@ fn gap_between(above: Class, row: Class) -> f32 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Change {
     /// Rows of the old list taken out, and how many replace them.
-    pub splice: Option<(std::ops::Range<usize>, usize)>,
+    pub splice: Option<(Range<usize>, usize)>,
     /// Rows that stay but show something else now: measure them again.
     pub remeasure: Vec<usize>,
 }
@@ -259,11 +270,6 @@ pub(super) fn change(old: &[Row], new: &[Row]) -> Change {
     Change { splice, remeasure }
 }
 
-/// A turn's message, cut to what a folded row has room for.
-pub(super) fn message_words(turn: &FrameTurn) -> &str {
-    turn.message.as_deref().unwrap_or("")
-}
-
 #[cfg(test)]
 mod tests {
     use agent::AgentEvent;
@@ -278,8 +284,12 @@ mod tests {
     }
 
     fn call(id: &str, verb: &str, path: &str) -> AgentEvent {
+        named(id, "read", verb, path)
+    }
+
+    fn named(id: &str, name: &str, verb: &str, path: &str) -> AgentEvent {
         AgentEvent::ToolStart {
-            name: "read".to_string(),
+            name: name.to_string(),
             label: agent::ToolLabel {
                 verb: verb.to_string(),
                 target: agent::model::LabelTarget::Path(path.to_string()),
@@ -305,71 +315,127 @@ mod tests {
         conversation.apply(&AgentEvent::TurnIdle);
     }
 
-    /// Two finished turns and a third running, as a frame.
-    fn three_turns() -> Frame {
+    /// A finished turn whose work is `reads` single steps (alternating verbs
+    /// so none fold) before its answer, then another that is still running.
+    fn worked(reads: usize) -> Frame {
         let mut conversation = Conversation::default();
-        for question in ["first", "second"] {
-            conversation.begin(question.to_string());
-            conversation.apply(&text("Answered."));
-            finish(&mut conversation);
+        conversation.begin("first".to_string());
+        for n in 0..reads {
+            let id = format!("s{n}");
+            // Alternate the tool so that no three reads fold into one row.
+            let (name, verb) = if n % 2 == 0 {
+                ("read", "Read")
+            } else {
+                ("bash", "Run")
+            };
+            conversation.apply(&named(&id, name, verb, "a.rs"));
+            conversation.apply(&end(&id));
         }
-        conversation.begin("third".to_string());
-        conversation.apply(&call("a", "Read", "a.rs"));
+        conversation.apply(&text("Answered."));
+        finish(&mut conversation);
+        conversation.begin("second".to_string());
+        conversation.apply(&text("Working."));
         let mut frame = Frame::default();
         frame.sync(&conversation.turns());
         frame
     }
 
     #[test]
-    fn a_finished_turn_that_is_not_the_last_folds_and_the_last_stays_open() {
-        let frame = three_turns();
+    fn the_work_of_a_finished_turn_that_is_not_the_last_is_one_row() {
+        let frame = worked(4);
         let rows = plan(&frame, 0, &Opened::default());
-        assert_eq!(rows[0].place, Place::Folded(0));
-        assert_eq!(rows[1].place, Place::Folded(1));
-        assert_eq!(rows[2].place, Place::Block(2, 0), "the message");
-        assert_eq!(rows[3].place, Place::Block(2, 1), "the step");
-        assert_eq!(rows.len(), 4);
-    }
-
-    #[test]
-    fn a_click_unfolds_a_turn_into_its_blocks() {
-        let frame = three_turns();
-        let mut opened = Opened::default();
-        opened.turns.insert(0);
-        let rows = plan(&frame, 0, &opened);
-        assert_eq!(rows[0].place, Place::Block(0, 0));
-        assert_eq!(rows[1].place, Place::Block(0, 1));
-        assert!(
-            rows.iter().any(|row| row.place == Place::Folded(1)),
-            "the other stays folded"
+        let places: Vec<Place> = rows.iter().map(|row| row.place).collect();
+        assert_eq!(
+            places,
+            [
+                Place::Block(0, 0),
+                Place::Work(0),
+                Place::Block(0, 5),
+                Place::Block(0, 6),
+                Place::Block(1, 0),
+                Place::Block(1, 1)
+            ],
+            "the message, the work, the answer and the footer; the last turn open"
         );
     }
 
     #[test]
-    fn an_unfolded_earlier_turn_is_one_band_and_the_last_turn_is_in_none() {
-        let frame = three_turns();
+    fn the_work_opens_in_place_and_shuts_again() {
+        let frame = worked(4);
         let mut opened = Opened::default();
+        let shut = plan(&frame, 0, &opened);
         opened.turns.insert(0);
-        let rows = plan(&frame, 0, &opened);
-        let first: Vec<Option<Band>> = rows
-            .iter()
-            .filter(|row| matches!(row.place, Place::Block(0, _)))
-            .map(|row| row.band)
-            .collect();
-        assert!(first.len() >= 2, "the message and its answer: {first:?}");
-        assert_eq!(first[0], Some(Band::First));
-        assert_eq!(first[first.len() - 1], Some(Band::Last));
-        assert!(first[1..first.len() - 1]
-            .iter()
-            .all(|band| *band == Some(Band::Middle)));
-        assert!(
-            rows.iter()
-                .filter(|row| !matches!(row.place, Place::Block(0, _)))
-                .all(|row| row.band.is_none()),
-            "a folded turn and the last turn have no band"
+        let open = plan(&frame, 0, &opened);
+        let places: Vec<Place> = open.iter().map(|row| row.place).collect();
+        assert_eq!(places[1], Place::Work(0));
+        assert_eq!(
+            places[2..6],
+            [
+                Place::Block(0, 1),
+                Place::Block(0, 2),
+                Place::Block(0, 3),
+                Place::Block(0, 4)
+            ],
+            "its own rows, in place"
         );
-        let shut = plan(&frame, 0, &Opened::default());
-        assert!(shut.iter().all(|row| row.band.is_none()));
+        assert!(
+            open.iter()
+                .filter(|row| matches!(row.place, Place::Block(0, 1..=4)))
+                .all(|row| row.inside),
+            "behind the rule"
+        );
+        assert!(
+            open.iter()
+                .filter(|row| !matches!(row.place, Place::Block(0, 1..=4)))
+                .all(|row| !row.inside),
+            "and nothing else"
+        );
+        assert_ne!(
+            open[1].stamp, shut[1].stamp,
+            "the work row turned its chevron"
+        );
+        let opening = change(&shut, &open);
+        assert_eq!(opening.remeasure, [1]);
+        assert_eq!(opening.splice, Some((2..2, 4)));
+        let closing = change(&open, &shut);
+        assert_eq!(closing.remeasure, [1]);
+        assert_eq!(closing.splice, Some((2..6, 0)));
+    }
+
+    #[test]
+    fn work_of_fewer_than_three_rows_and_the_last_turn_are_left_as_they_are() {
+        let frame = worked(2);
+        assert_eq!(foldable_work(&frame, 0), None, "two steps are two rows");
+        let rows = plan(&frame, 0, &Opened::default());
+        assert!(rows.iter().all(|row| !matches!(row.place, Place::Work(_))));
+        let frame = worked(4);
+        assert_eq!(foldable_work(&frame, 1), None, "the last turn");
+        assert!(foldable_work(&frame, 0).is_some());
+        assert!(shown(&frame, 1, 1, &Opened::default()));
+        assert!(!shown(&frame, 0, 2, &Opened::default()), "the work is shut");
+        assert!(shown(&frame, 0, 5, &Opened::default()), "the answer is not");
+    }
+
+    #[test]
+    fn a_turn_with_no_step_has_no_work_row_and_a_saved_one_neither() {
+        let mut conversation = Conversation::default();
+        conversation.begin("first".to_string());
+        conversation.apply(&text("Answered."));
+        finish(&mut conversation);
+        conversation.begin("second".to_string());
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        let rows = plan(&frame, 0, &Opened::default());
+        let places: Vec<Place> = rows.iter().map(|row| row.place).collect();
+        assert_eq!(
+            places,
+            [
+                Place::Block(0, 0),
+                Place::Block(0, 1),
+                Place::Block(0, 2),
+                Place::Block(1, 0)
+            ]
+        );
     }
 
     #[test]
@@ -394,8 +460,8 @@ mod tests {
             [
                 Place::Notice(0),
                 Place::Saved,
-                Place::Folded(0),
-                Place::Folded(1)
+                Place::Block(0, 0),
+                Place::Block(0, 1)
             ]
         );
         assert_eq!(
@@ -408,9 +474,17 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_with_a_problem_stays_open() {
+    fn a_failed_turn_keeps_its_message_and_problem_and_folds_only_its_work() {
         let mut conversation = Conversation::default();
         conversation.begin("first".to_string());
+        for (id, name, verb) in [
+            ("a", "read", "Read"),
+            ("b", "bash", "Run"),
+            ("c", "read", "Read"),
+        ] {
+            conversation.apply(&named(id, name, verb, "a.rs"));
+            conversation.apply(&end(id));
+        }
         conversation.apply(&AgentEvent::Error {
             message: "connection refused".to_string(),
             source: agent::AgentErrorSource::Run,
@@ -420,9 +494,17 @@ mod tests {
         let mut frame = Frame::default();
         frame.sync(&conversation.turns());
         assert!(frame.turns[0].done && frame.turns[0].problem);
-        assert!(!foldable(&frame, 0));
         let rows = plan(&frame, 0, &Opened::default());
-        assert_eq!(rows[0].place, Place::Block(0, 0));
+        let places: Vec<Place> = rows.iter().map(|row| row.place).collect();
+        assert_eq!(
+            places[..3],
+            [Place::Block(0, 0), Place::Work(0), Place::Block(0, 4)],
+            "message, work, then the problem where the answer would be"
+        );
+        assert!(matches!(
+            &*frame.turns[0].blocks[4].block,
+            Block::Failed { .. }
+        ));
     }
 
     #[test]
@@ -466,24 +548,19 @@ mod tests {
 
     #[test]
     fn rows_are_spaced_by_what_they_are() {
-        let frame = three_turns();
-        let rows = plan(&frame, 1, &Opened::default());
-        assert_eq!(
-            rows[0].gap.to_bits(),
-            0f32.to_bits(),
-            "the first row has nothing above it"
-        );
-        assert_eq!(
-            rows[1].gap.to_bits(),
-            BETWEEN_TURNS.to_bits(),
-            "a turn after a notice"
-        );
-        assert_eq!(rows[2].gap.to_bits(), BETWEEN_TURNS.to_bits());
-        assert_eq!(
-            rows[4].gap.to_bits(),
-            BETWEEN.to_bits(),
-            "the first step under the message"
-        );
+        let frame = worked(4);
+        let mut opened = Opened::default();
+        opened.turns.insert(0);
+        let rows = plan(&frame, 1, &opened);
+        let gap = |at: usize| rows[at].gap.to_bits();
+        assert_eq!(gap(0), 0f32.to_bits(), "the first row has nothing above it");
+        assert_eq!(BETWEEN_TURNS.to_bits(), 28f32.to_bits());
+        assert_eq!(gap(1), BETWEEN_TURNS.to_bits(), "a turn after a notice");
+        assert_eq!(gap(2), BETWEEN.to_bits(), "the work row under the message");
+        assert_eq!(gap(3), BETWEEN_STEPS.to_bits(), "a step under the work row");
+        assert_eq!(gap(4), BETWEEN_STEPS.to_bits(), "and the next");
+        assert_eq!(gap(7), BETWEEN.to_bits(), "the answer under the work");
+        assert_eq!(gap(9), BETWEEN_TURNS.to_bits(), "the next turn");
     }
 
     #[test]

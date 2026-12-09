@@ -1700,7 +1700,8 @@ pub(crate) fn then_two_workspaces(
         .unwrap();
     let with_turn_open = cx.update(|cx| found.read(cx).transcript.row_count());
     // The other, opened from its row in the sidebar, has no turn opened for
-    // it: the match's turn is one row-set more.
+    // it. A saved turn kept no steps, so it has no work for the match to
+    // open: both draw the same rows.
     let other =
         if cx.update(|cx| found.read(cx).current.clone()).as_deref() == Some(ids[0].as_str()) {
             ids[1].clone()
@@ -1731,12 +1732,12 @@ pub(crate) fn then_two_workspaces(
             .transcript
             .row_count()
     });
-    assert!(
-        with_turn_open > plain,
-        "the match's turn is unfolded: {with_turn_open} rows against {plain}"
+    assert_eq!(
+        with_turn_open, plain,
+        "a saved turn has no work to open: {with_turn_open} rows against {plain}"
     );
-    // A session saves your message and the answer only: its folded turns
-    // count nothing where a live one says its steps and time, and the
+    // A session saves your message and the answer only: its turns have no
+    // work row where a live one says its steps and time, and the
     // saved-session notice is said once, above them (`sessions.md`).
     let count = cx.update(|cx| {
         shell
@@ -1747,14 +1748,13 @@ pub(crate) fn then_two_workspaces(
             .transcript
             .row_count()
     });
-    let folded = super::boards::rows_of(cx_ref(cx), handle_of(handle), "folded", count);
-    assert_eq!(folded.len(), 2, "two folded turns: {folded:?}");
-    for at in &folded {
-        assert_eq!(value_of(cx_ref(cx), handle_of(handle), ("folded", *at)), "");
-    }
+    let works = super::boards::rows_of(cx_ref(cx), handle_of(handle), "work", count);
+    assert!(works.is_empty(), "no steps, no work row: {works:?}");
+    let messages = super::boards::rows_of(cx_ref(cx), handle_of(handle), "user", count);
+    assert_eq!(messages.len(), 3, "every message stays: {messages:?}");
     let notices = super::boards::rows_of(cx_ref(cx), handle_of(handle), "notice", count);
     assert_eq!(notices.len(), 1, "one notice: {notices:?}");
-    assert!(notices[0] < folded[0], "above the saved turns");
+    assert!(notices[0] < messages[0], "above the saved turns");
     assert!(
         cx.update(|cx| {
             let ws = shell.read(cx).front().unwrap().read(cx);

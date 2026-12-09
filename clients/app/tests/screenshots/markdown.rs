@@ -96,7 +96,8 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 /// The answer, a step, the live area and the composer's box start on the
 /// same line, at every width of the window (§7); the live area and the
 /// composer end on the same line, and the transcript's rows at the turn
-/// rail's gutter before it. The transcript's column is not capped.
+/// rail's gutter before it, if that is further in. The column is held to
+/// 760 px and centred, with nothing capped below that (§15, "The column").
 pub(crate) fn the_column_and_the_composer_share_a_measure(mut cx: HeadlessAppContext) {
     let mut answers = Vec::new();
     for width in [1100., 1800.] {
@@ -133,11 +134,20 @@ pub(crate) fn the_column_and_the_composer_share_a_measure(mut cx: HeadlessAppCon
             })
             .unwrap();
         let (composer, answer, step, live, queued) = edges;
-        // The transcript's rows end at the turn rail's gutter, the live area
-        // where the composer does.
+        // The transcript's rows end at the turn rail's gutter, or where the
+        // composer does when the centred column leaves more room than that;
+        // the live area ends where the composer does. The centre column is
+        // the window less the sidebar (260 px, at both widths).
         let gutter =
             lulu_app::views::rail::Metrics::at(lulu_app::theme::TextSize::DEFAULT).gutter();
-        let rows_end = composer.1 + 16. - gutter;
+        let side = 16f32.max((width - 260. - 760.) / 2.);
+        let rows_end = width - side.max(gutter);
+        assert!(
+            (composer.0 - (260. + side)).abs() < 0.5 && (composer.1 - (width - side)).abs() < 0.5,
+            "the composer's box is the column's measure, centred: {}..{} at {width} px",
+            composer.0,
+            composer.1
+        );
         // A step's row reaches 8 px past its content on each side, which is
         // where its hover tint is drawn.
         for (name, (left, right), reach, end) in [
@@ -155,12 +165,12 @@ pub(crate) fn the_column_and_the_composer_share_a_measure(mut cx: HeadlessAppCon
         }
         answers.push(answer.1 - answer.0);
     }
-    // The old cap was 880 px; at 1800 the window leaves the column 1508 (the
-    // sidebar is 260 wide at both), and the answer is that less 16 px at its
-    // left and the turn rail's 66 px gutter at its right: 758 px at 1100,
-    // 1426 at 1800.
+    // At 1100 the window leaves the column 840 px: 40 px at each side of the
+    // 760 px measure, and the answer ends at the turn rail's gutter, 66 px
+    // from the window's edge: 734 px. At 1800 the column is 1540 px, the
+    // sides are 390 px and nothing is wider than the measure.
     assert!(
-        answers[0] > 750. && answers[1] > 1400.,
-        "the column is as wide as the window leaves it: {answers:?}"
+        (answers[0] - 734.).abs() < 1. && (answers[1] - 760.).abs() < 0.5,
+        "the column is held to the measure: {answers:?}"
     );
 }

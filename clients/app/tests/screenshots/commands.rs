@@ -336,14 +336,14 @@ fn copy_each_part(mut cx: HeadlessAppContext) {
         Some(agent::present::copied_response_back(2, 17))
     );
 
-    // The last turn is open (rows: the first turn folded, then this one's
-    // message and answer): its message, its answer (block 1), and the code
-    // in it, each alone.
+    // The last turn (rows: the first turn's message, answer and footer, then
+    // this one's message and answer): its message, its answer (block 1), and
+    // the code in it, each alone.
     assert_eq!(
         label(&mut cx, "copy-message-1").as_deref(),
         Some("Copy your message")
     );
-    hover(&mut cx, ElementId::from(("user", 1usize)));
+    hover(&mut cx, ElementId::from(("user", 3usize)));
     super::cards::click(&mut cx, handle, ElementId::Name("copy-message-1".into()));
     assert_eq!(clipboard(&mut cx).as_deref(), Some("what is it?"));
     assert_eq!(
@@ -351,7 +351,7 @@ fn copy_each_part(mut cx: HeadlessAppContext) {
         Some("Copied"),
         "the control says it copied"
     );
-    hover(&mut cx, ElementId::from(("answer", 2usize)));
+    hover(&mut cx, ElementId::from(("answer", 4usize)));
     super::cards::click(&mut cx, handle, ElementId::Name("copy-answer-1-1".into()));
     assert_eq!(
         clipboard(&mut cx).as_deref(),

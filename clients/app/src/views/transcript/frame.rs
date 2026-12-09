@@ -3,13 +3,14 @@
 //! event changed.
 //!
 //! `Transcript::turns` borrows the reducer for one call and costs the whole
-//! conversation each time it runs (a turn's summary counts every edit's
+//! conversation each time it runs (a turn's facts count every edit's
 //! lines). The list asks for a few rows at a time, many times a second, so
 //! it reads this snapshot instead and refreshes it once per batch of
 //! events. A finished turn never changes again and is not read twice.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::ops::Range;
 use std::sync::Arc;
 
 use agent::turn::trace::{steps_of, CallRef, StepRef};
@@ -43,8 +44,10 @@ pub(super) struct FrameTurn {
     pub problem: bool,
     /// Replayed from a saved session: your message and the answer only.
     pub saved: bool,
-    /// The answer's first sentence, or the problem's title.
-    pub summary: String,
+    /// The blocks of the turn's work, by place in `blocks`: from after your
+    /// message to just after its last step (`agent::turn::work_end`). Empty
+    /// for a turn that ran no step.
+    pub work: Range<usize>,
     /// How many blocks the reducer held for the turn, and the stamp of the
     /// last one when the frame last read it: a done turn that still holds
     /// the same is not read again; one that was given another (a command's
@@ -87,7 +90,7 @@ impl FrameTurn {
             elapsed_ms: None,
             problem: false,
             saved: false,
-            summary: String::new(),
+            work: 0..0,
             raw_len: 0,
             last_stamp: 0,
         };
@@ -113,7 +116,6 @@ impl FrameTurn {
         self.elapsed_ms = view.elapsed_ms;
         self.problem = view.problem.is_some();
         self.saved = view.saved;
-        self.summary.clone_from(&view.summary);
         let old = std::mem::take(&mut self.blocks);
         let blocks = &view.blocks;
         let mut entries: Vec<Entry> = Vec::with_capacity(blocks.len());
@@ -170,6 +172,11 @@ impl FrameTurn {
         for (at, call) in named {
             entries[at].calls.push(call);
         }
+        // Where the work ends is the reducer's rule, read from the blocks as
+        // the frame holds them (a fold of reads is a step).
+        let held: Vec<&Block> = entries.iter().map(|entry| &*entry.block).collect();
+        let (start, end) = (agent::turn::work_start(&held), agent::turn::work_end(&held));
+        self.work = start.min(end)..end;
         self.blocks = entries;
     }
 }
@@ -281,7 +288,7 @@ mod tests {
         let mut frame = Frame::default();
         frame.sync(&conversation.turns());
         assert!(frame.turns[0].done);
-        assert_eq!(frame.turns[0].summary, "Done.");
+        assert!(frame.turns[0].work.is_empty(), "no step, no work");
         conversation.apply(&AgentEvent::SessionCleared);
         frame.sync(&conversation.turns());
         assert!(frame.turns.is_empty());
