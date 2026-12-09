@@ -2613,7 +2613,9 @@ cargo test -p lulu-app --test screenshots -- bless
 
 renders the ninety boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
-before committing it, as the TUI's goldens are read. A board that shows a path
+before committing it, as the TUI's goldens are read. `-- job` renders only the two
+boards of a wait on a background job (`-- job bless` writes their references).
+A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
 run's home (`HOME`) is `/tmp/lulu-boards/user`, and its Lulu home is `.lulu` in
 it, where a user's is, so a board spells the Lulu home's folders as a user
