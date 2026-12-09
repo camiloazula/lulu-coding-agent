@@ -216,7 +216,9 @@ editor opens a thread elsewhere (`backlog.md`).
 the folder the server starts in finds its project ([projects.md](projects.md)),
 so the tools work in all of a defined project's sources, as in the terminal.
 A `session/new` or `session/load` folder outside that project does not change
-it: the folder the server started in decides.
+it: the folder the server started in decides, also for a session saved in
+another folder, which the terminal would open there
+([sessions.md](sessions.md#a-saved-session-runs-where-it-was-saved)).
 
 A `session/cancel` stops a `!cmd`, which the session agent's `Cancel` does
 not reach (a `!cmd` is not the agent's turn). The cancel names a thread, and

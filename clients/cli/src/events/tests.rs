@@ -194,6 +194,100 @@ async fn saved_session(
     id
 }
 
+/// An app whose agent works in `here`, with `memory`'s sessions.
+fn app_in(memory: Arc<dyn agent::capabilities_core::SessionMemory>, here: &std::path::Path) -> App {
+    App::new_with_runtime_capabilities(
+        None,
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        vec![],
+        Arc::from([here.to_path_buf()]),
+        crate::app::CapabilityHandles::new(capability_mcp::register(), memory, Arc::default()),
+    )
+}
+
+/// `/resume` of a session saved in another folder is refused, naming where it
+/// runs: this agent works in the folder lulu started in. One saved here loads,
+/// and one that recorded no folder loads here and says so
+/// (`agent::session_folder::load_here`).
+#[tokio::test]
+async fn resume_loads_a_session_saved_here_and_refuses_one_saved_elsewhere() {
+    let home = tempfile::TempDir::new().unwrap();
+    let here = tempfile::TempDir::new().unwrap();
+    let elsewhere = tempfile::TempDir::new().unwrap();
+    let memory: Arc<dyn agent::capabilities_core::SessionMemory> =
+        Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
+    let saved_here = saved_session(&memory, here.path()).await;
+    let saved_elsewhere = saved_session(&memory, elsewhere.path()).await;
+    let unrecorded = memory.reserve_session_id(here.path()).await.unwrap();
+    memory
+        .save_transcript(&unrecorded, &[Message::user("keep me")], "openai:test", "")
+        .await
+        .unwrap();
+
+    let mut app = app_in(memory.clone(), here.path());
+    let (op_tx, mut op_rx) = tokio::sync::mpsc::channel(4);
+    let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
+
+    crate::slash::handle_slash(
+        &mut app,
+        &op_tx,
+        &pending_tx,
+        &format!("/resume {saved_elsewhere}"),
+    )
+    .await;
+    assert!(op_rx.try_recv().is_err(), "nothing is loaded");
+    assert!(app.pending_reply.pending.is_none(), "nothing waits");
+    assert!(app.pending_reply.loading.is_none());
+    let (notice, message) = last_command_row(&app);
+    assert!(!notice, "a refusal of the load is an error");
+    assert_eq!(
+        message,
+        format!(
+            "Session {saved_elsewhere} was saved in {} and runs there, not in {}. Open it with \
+             lulu --session {saved_elsewhere}.",
+            elsewhere.path().display(),
+            here.path().display()
+        )
+    );
+
+    crate::events::pending_reply::start_session_load(
+        &mut app,
+        &op_tx,
+        &pending_tx,
+        saved_here.clone(),
+    )
+    .await;
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(agent::AgentOp::LoadSession { session_id, .. }) if session_id == saved_here
+    ));
+    app.pending_reply.pending = None;
+    app.pending_reply.loading = None;
+
+    crate::events::pending_reply::start_session_load(
+        &mut app,
+        &op_tx,
+        &pending_tx,
+        unrecorded.clone(),
+    )
+    .await;
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(agent::AgentOp::LoadSession { session_id, .. }) if session_id == unrecorded
+    ));
+    let (notice, message) = last_command_row(&app);
+    assert!(notice);
+    assert_eq!(
+        message,
+        format!(
+            "Session {unrecorded} has no saved folder; it runs here, in {}.",
+            here.path().display()
+        )
+    );
+}
+
 /// The last result: a notice (`true`) or an error (`false`), and its words.
 fn last_command_row(app: &App) -> (bool, String) {
     match app.conversation.transcript.pending_blocks.last() {

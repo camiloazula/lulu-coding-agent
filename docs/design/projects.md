@@ -223,7 +223,9 @@ What counts is a rule of the project, not of the file system:
 ## What each frontend does
 
 - **The terminal** resolves the project for the folder it starts in (after
-  `--worktree` has moved it) and builds the io capability on the sources. The
+  `--worktree` or `--session` has moved it: a saved session runs in the folder
+  it was saved in, [sessions.md](sessions.md#a-saved-session-runs-where-it-was-saved))
+  and builds the io capability on the sources. The
   welcome names the project when it is defined. `/project` shows it, and
   `/project add <path>`, `remove <path>` and `new <name>` edit the record
   (`agent::project::command`, in the SDK's words and refusals), saved to the
