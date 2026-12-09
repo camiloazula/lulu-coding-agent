@@ -1555,6 +1555,7 @@ mod cli_tests {
         global.projects.push(agent::config::ProjectConfig {
             name: "lulu".to_string(),
             folders: vec![primary.path().to_path_buf(), source.path().to_path_buf()],
+            guides: None,
         });
         let dirs = |cwd: &std::path::Path| {
             project_io(&global, cwd)

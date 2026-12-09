@@ -860,6 +860,7 @@ fn the_project_is_gathered_from_the_users_config() {
     global.projects.push(agent::config::ProjectConfig {
         name: "lulu".to_string(),
         folders: vec![primary.path().to_path_buf(), source.path().to_path_buf()],
+        guides: None,
     });
     let global = Arc::new(global);
     let project_in = |dir: &std::path::Path| {
@@ -875,4 +876,56 @@ fn the_project_is_gathered_from_the_users_config() {
     };
     assert_eq!(project_in(primary.path()).as_deref(), Some("lulu"));
     assert_eq!(project_in(source.path()), None);
+}
+
+/// The facts row says the guide's name when the primary has the only one,
+/// and how many root guides there are otherwise.
+#[test]
+fn the_facts_row_counts_more_than_one_root_guide() {
+    let facts = |guide: &[&str]| {
+        let welcome = Welcome {
+            guide: guide.iter().map(ToString::to_string).collect(),
+            branch: None,
+            languages: Vec::new(),
+            ..sample()
+        };
+        text(&welcome.lines(120)[3])
+            .chars()
+            .skip(21)
+            .collect::<String>()
+    };
+    assert_eq!(facts(&["CLAUDE.md"]), "CLAUDE.md");
+    assert_eq!(facts(&["CLAUDE.md", "/src/lib/AGENTS.md"]), "2 guides");
+    assert_eq!(facts(&["/src/lib/AGENTS.md"]), "1 guide");
+}
+
+/// Whose guides count is the project's `guides:` setting: with `all` the
+/// source folders' root guides are gathered with the primary's.
+#[test]
+fn the_guides_are_gathered_by_the_projects_scope() {
+    let (primary, source) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    std::fs::write(primary.path().join("AGENTS.md"), "p").unwrap();
+    std::fs::write(source.path().join("AGENTS.md"), "s").unwrap();
+    let guides = |scope| {
+        let mut global = agent::Config::default();
+        global.projects.push(agent::config::ProjectConfig {
+            name: "lulu".to_string(),
+            folders: vec![primary.path().to_path_buf(), source.path().to_path_buf()],
+            guides: Some(scope),
+        });
+        let app = App::new_with_workspace_dirs(
+            Some("openai:nemotron".parse().unwrap()),
+            Arc::new(agent::Config::default()),
+            Arc::new(global),
+            None,
+            Vec::new(),
+            Arc::from(vec![
+                primary.path().to_path_buf(),
+                source.path().to_path_buf(),
+            ]),
+        );
+        Welcome::gather(&app, Vec::new()).guide
+    };
+    assert_eq!(guides(agent::config::GuideScope::Primary), ["AGENTS.md"]);
+    assert_eq!(guides(agent::config::GuideScope::All).len(), 2);
 }

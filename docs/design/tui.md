@@ -1326,7 +1326,9 @@ after the neuron; no width tier changes them.
   entry finds shows the path alone.
 - **The facts**: the branch in text, then the languages and the profile's
   guide file in hint (`claude/x  ·  Rust, Json  ·  AGENTS.md`), joined by
-  `  ·  ` in hint; there is at most one guide file. The branch is the one the
+  `  ·  ` in hint; the guide is the primary's file name when it has the
+  only one, else a count of the root guides (`2 guides`, a project's sources
+  counted with `guides: all`). The branch is the one the
   workspace-context capability reads for every request, in a linked worktree
   too (its `.git` is a file naming its own git folder). A part there is none
   of is left out with its separator, and with none of the three the row is

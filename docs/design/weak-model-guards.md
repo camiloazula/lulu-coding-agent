@@ -218,20 +218,30 @@ the message was. `/retry` starts over.
 
 ## The project guide
 
-The system prompt only names the project guide (`CLAUDE.md` or `AGENTS.md`), so
-reading it is structural: `capability-workspace-context` refuses the session's
-first `write` or `edit` until the model has `read` the guide in that session.
-The refusal names the file and never carries its text, so the guide reaches the
-model once, as the result of its own `read`; a `cat` through `bash` does not
-count. A call under a borrowed name (`create_file`) is the same call: the name is
-resolved before any gate sees it. A workspace with no guide is unaffected, and
-so is one whose guide has gone since lulu started or a call the caller already
-approved. The `off` profile (`/profile off`, or `none` in config) turns the whole
-thing off for a session: it reads no guide and no skills, names no guide in the
-prompt and holds no write. A read of the guide made before `off` still counts
-when the session returns to a profile with a guide; one made while `off` does
-not. A new, cleared or resumed session starts unread, and so does a
-session that switches to a profile with another guide.
+The system prompt only names the project guide (`CLAUDE.md` or `AGENTS.md`) of
+each folder whose guides count, so reading it is structural:
+`capability-workspace-context` refuses a `write` or `edit` until the model has
+`read` the guides that cover the file in that session: the root guide of the
+file's folder and the nearest guide above the file, looked for when the file is
+changed ([projects](projects.md#guide-files)). Both are in one refusal, which
+names the files and never carries their text, so a guide reaches the model once,
+as the result of its own `read`; a `cat` through `bash` does not count. A guide
+is known by its real path, so a source folder's `AGENTS.md` is no read of the
+primary's. A call under a borrowed name (`create_file`) is the same call: the
+name is resolved before any gate sees it. A workspace with no guide is
+unaffected, and so is one whose guide has gone since lulu started or a call the
+caller already approved. The `off` profile (`/profile off`, or `none` in
+config) turns the whole thing off for a session: it reads no guide and no
+skills, names no guide in the prompt and holds no write. A read of the guide
+made before `off` still counts when the session returns to a profile with a
+guide; one made while `off` does not. A new or cleared session starts unread,
+and so does a session that switches to a profile with another guide; a
+resumed one has its reads rebuilt from its journal, and a compaction keeps
+them.
+
+When the same change also waits for grounding's read-before-edit, the run merges
+the two into one refusal (the guide's words first, `Held::GuideFirst`), so the
+model reads everything it owes in one round.
 
 ## Refused calls are not repeats
 
@@ -241,6 +251,12 @@ the gate wanted (a read, say) may have happened, so sending the same call again
 is not a repeat. With nothing run in between, the same refused call is still
 stopped. A call that never ran (refused as a repeat, malformed, or refused as
 bringing nothing new) forgives nothing.
+
+A guide hold is the exception: it asks for a read and nothing else, so it is
+not counted at all, neither toward the repeated-call limit nor toward the edit
+streak that asks for a read of the file (`EditRetry`). The same write sent
+again is refused again, as often as the model sends it, and it runs the moment
+the guides are read.
 
 While a refusal waits, gathering is open even if a streak of calls with nothing
 new stopped it ([Gathering calls](#gathering-calls)), and the next request still
@@ -275,7 +291,7 @@ a `ToolGate::Deny` that names its kind, which the run carries through
 | `ReadFirst` | grounding's read-before-edit | `lulu held this change: the model had not read this file in this turn` |
 | `TestWhileFailing` | grounding's rule against editing a test while a build or test check fails | `lulu held this change: it edits a test file while a failing check has not passed since` |
 | `UnknownPackage` | grounding's package check | `lulu held this command: it installs a package its registry does not have` |
-| `GuideFirst` | workspace-context's guide guard | `lulu held this change: the model had not read the project guide yet` |
+| `GuideFirst` | workspace-context's guide guard | `lulu held this change: the model had not read AGENTS.md yet` (the guide files it waits for; `the project guide` when none is named) |
 
 Not held: a call whose arguments cannot be read or decoded (the model's own
 failure), a tool that ran and failed, a gate's plain `denied:` result (the

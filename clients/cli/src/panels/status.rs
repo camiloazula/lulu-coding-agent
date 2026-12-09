@@ -118,6 +118,7 @@ mod tests {
             projects: vec![agent::config::ProjectConfig {
                 name: "lulu".to_string(),
                 folders: vec![primary.path().to_path_buf(), library.path().to_path_buf()],
+                guides: None,
             }],
             ..Config::default()
         };

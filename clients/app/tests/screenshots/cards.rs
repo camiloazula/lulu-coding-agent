@@ -581,7 +581,7 @@ fn a_held_call_is_a_notice_not_a_failure(mut cx: HeadlessAppContext) {
     assert!(
         lines
             .iter()
-            .any(|line| line == agent::Held::NoProgress.notice()),
+            .any(|line| *line == agent::Held::NoProgress.notice()),
         "the row under the step is lulu's line: {lines:?}"
     );
 

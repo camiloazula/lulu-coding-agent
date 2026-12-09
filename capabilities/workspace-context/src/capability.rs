@@ -3,13 +3,15 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use capabilities_core::budget::WindowPlan;
 use capabilities_core::{
-    Capability, CapabilityContext, Instruction, RequestEdit, ToolGate, TurnFrozen,
+    Capability, CapabilityContext, CapabilitySetting, Instruction, RequestEdit, StatusRow,
+    ToolGate, TurnFrozen,
 };
 use config::Profile;
 use serde_json::Value;
 
 use crate::context::{discover_project_context, other_checkouts_line, render_context};
 use crate::guard;
+use crate::guides::{enabled_folders, Rules};
 use crate::state::WorkspaceContextState;
 
 /// The owner of the capability's slots in a session's state, and the slot of
@@ -17,6 +19,27 @@ use crate::state::WorkspaceContextState;
 /// fixed for a turn ([`TurnFrozen`]).
 const STATE_OWNER: &str = "workspace-context";
 const CHECKOUTS_KEY: &str = "other-checkouts";
+
+/// The config key that turns the fallback to the other convention's guide
+/// off (`capabilities.workspace-context.configurations.guide_fallback`).
+pub(crate) const GUIDE_FALLBACK: &str = "guide_fallback";
+
+const SETTINGS: [CapabilitySetting; 1] = [CapabilitySetting::boolean(
+    GUIDE_FALLBACK,
+    "Fall back to the other convention's guide (CLAUDE.md for AGENTS.md)",
+    true,
+)];
+
+/// Whether `cfg` has the fallback to the other convention's guide on, as it is
+/// unless the setting says `false`.
+pub(crate) fn fallback_in(cfg: &config::Config) -> bool {
+    cfg.capability_config_value("workspace-context", GUIDE_FALLBACK)
+        .map_or(true, |value| match value {
+            Value::Bool(on) => *on,
+            Value::String(text) => !text.trim().eq_ignore_ascii_case("false"),
+            _ => true,
+        })
+}
 
 /// The workspace-context capability.
 #[derive(Clone, Default)]
@@ -55,16 +78,26 @@ impl Capability for WorkspaceContextCapability {
         self.state.bind_resources(resources);
     }
 
-    /// Read every profile's guides once, so each session injects its own
-    /// profile's on every request without touching the disk.
+    fn settings(&self) -> &'static [CapabilitySetting] {
+        &SETTINGS
+    }
+
+    /// Read every profile's root guides once, so each session injects its own
+    /// profile's on every request without touching the disk. Only the root of
+    /// each folder is looked at: what is below one is found when a file there
+    /// is changed.
     fn configure(&self, cfg: &config::Config) {
         let workspace_dirs = self.state.bound_workspace_dirs();
+        let fallback = fallback_in(cfg);
+        self.state.set_fallback(fallback);
+        let scope = self.state.scope();
         let projects = Profile::ALL
             .into_iter()
             .map(|profile| {
                 let project = discover_project_context(
                     &workspace_dirs,
-                    profile,
+                    scope,
+                    Rules { profile, fallback },
                     cfg.project_instructions.as_deref(),
                 );
                 (profile, project)
@@ -73,22 +106,36 @@ impl Capability for WorkspaceContextCapability {
         self.state.set_projects(projects, cfg.profile());
     }
 
-    /// Refuse the session's first change until it has `read` the guide its
-    /// profile names. A workspace with no guide is unaffected.
+    /// Rebuild the guides this session read from its journal, when the session
+    /// was resumed in this process.
+    async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), String> {
+        guard::rebuild(ctx).await;
+        Ok(())
+    }
+
+    /// Refuse a change until the model has `read` the root guide of the file's
+    /// folder and the nearest guide above the file. A workspace with no guide
+    /// is unaffected.
     async fn before_tool(
         &self,
         ctx: &CapabilityContext,
         name: &str,
         _read_only: bool,
-        _args: &mut Value,
+        args: &mut Value,
     ) -> ToolGate {
-        match self.state.guide_file_for(ctx) {
-            Some(file) => {
-                let workspace_dirs = self.state.workspace_dirs_for(ctx);
-                guard::gate(ctx, name, &file, &workspace_dirs)
-            }
-            None => ToolGate::Proceed,
-        }
+        let workspace_dirs = self.state.workspace_dirs_for(ctx);
+        let project = self.state.project_for(ctx);
+        guard::gate(
+            ctx,
+            name,
+            args,
+            &guard::Judging {
+                rules: self.state.rules_for(ctx),
+                scope: self.state.scope(),
+                workspace_dirs: &workspace_dirs,
+                roots: &project.guides,
+            },
+        )
     }
 
     async fn after_tool(
@@ -98,10 +145,51 @@ impl Capability for WorkspaceContextCapability {
         args: &Value,
         result: &mut String,
     ) {
-        if let Some(file) = self.state.guide_file_for(ctx) {
-            let workspace_dirs = self.state.workspace_dirs_for(ctx);
-            guard::note_tool(ctx, name, args, result, &workspace_dirs, &file);
+        if self.state.rules_for(ctx).is_off() {
+            return;
         }
+        let workspace_dirs = self.state.workspace_dirs_for(ctx);
+        let Some(place) = guard::guide_read(name, args, result, &workspace_dirs) else {
+            return;
+        };
+        // With the source folders' guides on, a guide read says which folder
+        // it is for, so the model does not carry one folder's conventions to
+        // another.
+        let primary = enabled_folders(&workspace_dirs, config::GuideScope::Primary);
+        let folder = place.parent().map(std::path::Path::to_path_buf);
+        if let (Some(folder), config::GuideScope::All) = (folder, self.state.scope()) {
+            if primary.first().is_none_or(|primary| primary.dir != folder) {
+                let covered = enabled_folders(&workspace_dirs, config::GuideScope::All)
+                    .iter()
+                    .any(|root| folder.starts_with(&root.dir));
+                if covered {
+                    let spelled = crate::guides::spelled(&workspace_dirs[0], &folder);
+                    *result = capabilities_core::with_note(
+                        std::mem::take(result),
+                        &format!(
+                            "this guide is for the folder `{spelled}` and what is under it, not \
+                             for the other folders of the project"
+                        ),
+                    );
+                }
+            }
+        }
+        guard::note_read(ctx, place);
+    }
+
+    /// The `guide` row of `/status`: the root guides named in the prompt.
+    fn status_rows(&self, ctx: &CapabilityContext) -> Vec<StatusRow> {
+        let project = self.state.project_for(ctx);
+        let workspace_dirs = self.state.workspace_dirs_for(ctx);
+        vec![StatusRow::new(
+            "guide",
+            crate::guide_row(
+                &project,
+                &workspace_dirs,
+                self.state.scope(),
+                self.state.rules_for(ctx),
+            ),
+        )]
     }
 
     async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {

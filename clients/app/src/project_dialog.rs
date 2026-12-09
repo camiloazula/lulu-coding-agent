@@ -101,6 +101,7 @@ impl Draft {
         ProjectConfig {
             name: self.name.clone(),
             folders: self.folders.clone(),
+            guides: None,
         }
     }
 
@@ -133,6 +134,7 @@ mod tests {
             projects: vec![ProjectConfig {
                 name: "lulu".to_string(),
                 folders: vec![primary.to_path_buf(), other.to_path_buf()],
+                guides: None,
             }],
             ..Config::default()
         }

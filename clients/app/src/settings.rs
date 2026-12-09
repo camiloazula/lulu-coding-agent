@@ -443,6 +443,7 @@ mod tests {
         let refused = saver.save_project(&agent::config::ProjectConfig {
             name: "  ".to_string(),
             folders: vec![dir.path().to_path_buf()],
+            guides: None,
         });
         assert_eq!(
             refused.map(|_| ()),
@@ -452,6 +453,7 @@ mod tests {
         let project = agent::config::ProjectConfig {
             name: "lulu".to_string(),
             folders: vec![dir.path().to_path_buf()],
+            guides: None,
         };
         let global = saver.save_project(&project).unwrap();
         assert_eq!(global.projects, std::slice::from_ref(&project));
@@ -478,6 +480,7 @@ mod tests {
         let project = |name: &str, folder: &std::path::Path| agent::config::ProjectConfig {
             name: name.to_string(),
             folders: vec![folder.to_path_buf()],
+            guides: None,
         };
         saver.save_project(&project("first", &a)).unwrap();
         // The person takes it out of the file by hand while the app runs.

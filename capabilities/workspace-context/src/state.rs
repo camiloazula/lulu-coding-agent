@@ -3,8 +3,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use capabilities_core::{CapabilityContext, CapabilityResources};
-use config::Profile;
+use config::{GuideScope, Profile};
 
+use crate::guides::{RootGuide, Rules};
+
+/// A text of the workspace named by its file: the project config's
+/// `instructions`, which are injected framed as untrusted.
 #[derive(Debug, Clone)]
 pub(crate) struct ProjectGuide {
     pub(crate) file: String,
@@ -13,7 +17,13 @@ pub(crate) struct ProjectGuide {
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ProjectContext {
-    pub(crate) guide: Option<ProjectGuide>,
+    /// The root guide of each folder whose guides count, the primary's first
+    /// (`GuideScope`): the files the prompt names and the guard requires.
+    pub(crate) guides: Vec<RootGuide>,
+    /// The name the prompt gives a subfolder's guide, when the profile has
+    /// guides at all (`off` has none). Fixed by the profile: the block never
+    /// depends on what is below a root.
+    pub(crate) subfolder_name: Option<&'static str>,
     /// What the project's `.lulu/config.yaml` adds as `instructions`
     /// (`Config::project_instructions`), kept with the guides because it is the
     /// same kind of text: workspace content, framed as untrusted.
@@ -28,6 +38,12 @@ pub(crate) struct WorkspaceContextState {
     projects: RwLock<HashMap<Profile, ProjectContext>>,
     /// The configured profile, for a session that chose none.
     default_profile: RwLock<Profile>,
+    /// Whose guides count (`guides:` of the project), from the agent.
+    scope: RwLock<GuideScope>,
+    /// Whether a folder with no guide of the profile's convention names the
+    /// other's (`guide_fallback`); `None` before the config was read, which
+    /// is on.
+    fallback: RwLock<Option<bool>>,
 }
 
 impl WorkspaceContextState {
@@ -36,6 +52,7 @@ impl WorkspaceContextState {
             .workspace_dirs
             .write()
             .unwrap_or_else(PoisonError::into_inner) = resources.workspace_dirs();
+        *self.scope.write().unwrap_or_else(PoisonError::into_inner) = resources.guide_scope();
     }
 
     pub(crate) fn bound_workspace_dirs(&self) -> Arc<[PathBuf]> {
@@ -51,6 +68,27 @@ impl WorkspaceContextState {
         } else {
             ctx.workspace_dirs.clone()
         }
+    }
+
+    pub(crate) fn scope(&self) -> GuideScope {
+        *self.scope.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keep `fallback` (the config's `guide_fallback`).
+    pub(crate) fn set_fallback(&self, fallback: bool) {
+        *self
+            .fallback
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = Some(fallback);
+    }
+
+    /// Whether the other convention's guide is the fallback: on unless the
+    /// config turned it off.
+    pub(crate) fn fallback(&self) -> bool {
+        self.fallback
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .unwrap_or(true)
     }
 
     /// Keep every profile's `projects`, and `default_profile` for a session
@@ -70,27 +108,26 @@ impl WorkspaceContextState {
             .unwrap_or_else(PoisonError::into_inner) = default_profile;
     }
 
-    /// The project context of the session in `ctx`: its profile's guides.
-    pub(crate) fn project_for(&self, ctx: &CapabilityContext) -> ProjectContext {
+    /// The profile of the session in `ctx`: its own choice, or the default.
+    pub(crate) fn profile_for(&self, ctx: &CapabilityContext) -> Profile {
         let default = *self
             .default_profile
             .read()
             .unwrap_or_else(PoisonError::into_inner);
-        self.project(ctx.session_state.profile(default))
+        ctx.session_state.profile(default)
     }
 
-    /// The guide file the session in `ctx` reads, by name, without cloning its text.
-    pub(crate) fn guide_file_for(&self, ctx: &CapabilityContext) -> Option<String> {
-        let default = *self
-            .default_profile
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        self.projects
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&ctx.session_state.profile(default))
-            .and_then(|project| project.guide.as_ref())
-            .map(|guide| guide.file.clone())
+    /// How the guides of the session in `ctx` are looked for.
+    pub(crate) fn rules_for(&self, ctx: &CapabilityContext) -> Rules {
+        Rules {
+            profile: self.profile_for(ctx),
+            fallback: self.fallback(),
+        }
+    }
+
+    /// The project context of the session in `ctx`: its profile's guides.
+    pub(crate) fn project_for(&self, ctx: &CapabilityContext) -> ProjectContext {
+        self.project(self.profile_for(ctx))
     }
 
     pub(crate) fn project(&self, profile: Profile) -> ProjectContext {

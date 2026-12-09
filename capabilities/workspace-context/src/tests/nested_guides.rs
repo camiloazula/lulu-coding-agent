@@ -1,0 +1,360 @@
+//! Nested guides, the project's guide scope, the fallback to the other
+//! convention's file, and what the prompt says of them (issue 891).
+
+use capabilities_core::{Capability, CapabilityContext, Held, ToolGate};
+use config::{GuideScope, Profile};
+use serde_json::{json, Value};
+
+use crate::WorkspaceContextCapability;
+
+const OK: &str = r#"{"code":"ok","data":{}}"#;
+
+/// A workspace over `dirs` (the first is the primary) and the capability
+/// configured over it under `profile` with `scope`, and a session in it.
+fn over(
+    dirs: &[&std::path::Path],
+    profile: Profile,
+    scope: GuideScope,
+    fallback: bool,
+) -> (WorkspaceContextCapability, CapabilityContext) {
+    let cap = WorkspaceContextCapability::default();
+    let dirs: Vec<_> = dirs.iter().map(|dir| dir.to_path_buf()).collect();
+    cap.bind_resources(
+        &capabilities_core::CapabilityResources::new(None)
+            .with_workspace_dirs(dirs.clone())
+            .with_guide_scope(scope),
+    );
+    let mut cfg = config::Config::default();
+    cfg.set_profile(profile);
+    cfg.set_capability_config_value("workspace-context", "guide_fallback", json!(fallback));
+    cap.configure(&cfg);
+    let mut ctx = CapabilityContext::detached();
+    ctx.workspace_dirs = std::sync::Arc::from(dirs);
+    (cap, ctx)
+}
+
+fn file(root: &std::path::Path, path: &str, body: &str) {
+    let path = root.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, body).unwrap();
+}
+
+/// A canonical temporary folder (the real path, as a guide is named by it).
+fn folder() -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().canonicalize().unwrap();
+    (dir, real)
+}
+
+async fn write(cap: &WorkspaceContextCapability, ctx: &CapabilityContext, path: &str) -> ToolGate {
+    cap.before_tool(ctx, "write", false, &mut json!({ "path": path }))
+        .await
+}
+
+async fn read(cap: &WorkspaceContextCapability, ctx: &CapabilityContext, path: &str) {
+    cap.after_tool(ctx, "read", &json!({ "path": path }), &mut OK.to_string())
+        .await;
+}
+
+fn reason(gate: ToolGate) -> (String, Option<Held>) {
+    match gate {
+        ToolGate::Deny { reason, held, .. } => (reason, held),
+        other => panic!("expected a hold, got {other:?}"),
+    }
+}
+
+fn proceeds(gate: &ToolGate) -> bool {
+    matches!(gate, ToolGate::Proceed)
+}
+
+/// A file with a guide above it waits for the root guide and the nearest one,
+/// in one refusal that names both; each read lifts its part.
+#[tokio::test]
+async fn a_nested_file_waits_for_the_root_guide_and_the_nearest_one() {
+    let (_dir, root) = folder();
+    file(&root, "AGENTS.md", "root");
+    file(&root, "web/AGENTS.md", "web");
+    file(&root, "web/ui/AGENTS.md", "ui");
+    file(&root, "web/ui/deep/x.ts", "");
+    let (cap, ctx) = over(&[&root], Profile::Agents, GuideScope::Primary, true);
+
+    let (text, held) = reason(write(&cap, &ctx, "web/ui/deep/y.ts").await);
+    assert!(
+        text.contains("`AGENTS.md` and `web/ui/AGENTS.md`"),
+        "the root and the nearest, not the one between: {text}"
+    );
+    assert!(
+        !text.contains("root") && !text.contains("web/AGENTS.md"),
+        "{text}"
+    );
+    let Some(Held::GuideFirst(files)) = held else {
+        panic!("{held:?}");
+    };
+    assert_eq!(files.as_str(), "AGENTS.md and web/ui/AGENTS.md");
+
+    read(&cap, &ctx, "AGENTS.md").await;
+    let (text, _) = reason(write(&cap, &ctx, "web/ui/deep/y.ts").await);
+    assert!(
+        text.contains("`web/ui/AGENTS.md`") && !text.contains("and"),
+        "{text}"
+    );
+    read(&cap, &ctx, "web/ui/AGENTS.md").await;
+    assert!(proceeds(&write(&cap, &ctx, "web/ui/deep/y.ts").await));
+}
+
+/// A file with no guide above it but the root's needs only the root's, and a
+/// guide of a sibling folder is not its nearest.
+#[tokio::test]
+async fn a_file_with_no_nested_guide_needs_only_the_root_guide() {
+    let (_dir, root) = folder();
+    file(&root, "AGENTS.md", "root");
+    file(&root, "web/AGENTS.md", "web");
+    file(&root, "api/main.rs", "");
+    let (cap, ctx) = over(&[&root], Profile::Agents, GuideScope::Primary, true);
+
+    let (text, _) = reason(write(&cap, &ctx, "api/y.rs").await);
+    assert!(
+        text.contains("`AGENTS.md`") && !text.contains("web"),
+        "{text}"
+    );
+    read(&cap, &ctx, "AGENTS.md").await;
+    assert!(proceeds(&write(&cap, &ctx, "api/y.rs").await));
+    assert!(
+        !proceeds(&write(&cap, &ctx, "web/y.ts").await),
+        "web has its own"
+    );
+}
+
+/// A guide is known by its path: a source folder's `AGENTS.md` unlocks
+/// nothing in the primary, and with the primary scope the source folder's
+/// files wait for nothing.
+#[tokio::test]
+async fn a_guide_is_known_by_its_path_not_its_name() {
+    let (_a, primary) = folder();
+    let (_b, source) = folder();
+    file(&primary, "AGENTS.md", "primary");
+    file(&source, "AGENTS.md", "source");
+    // Primary scope: the source folder's guide counts for nothing.
+    let (cap, ctx) = over(
+        &[&primary, &source],
+        Profile::Agents,
+        GuideScope::Primary,
+        true,
+    );
+    let in_source = source.join("lib.rs").display().to_string();
+    assert!(proceeds(&write(&cap, &ctx, &in_source).await));
+    // Reading the source's guide does not unlock the primary.
+    read(&cap, &ctx, &source.join("AGENTS.md").display().to_string()).await;
+    assert!(!proceeds(&write(&cap, &ctx, "lib.rs").await));
+
+    // All: the source folder's files wait for their folder's guide, named by
+    // its path, and the primary's reading does not unlock them.
+    let (cap, ctx) = over(&[&primary, &source], Profile::Agents, GuideScope::All, true);
+    read(&cap, &ctx, "AGENTS.md").await;
+    assert!(proceeds(&write(&cap, &ctx, "lib.rs").await));
+    let (text, _) = reason(write(&cap, &ctx, &in_source).await);
+    assert!(
+        text.contains(&source.join("AGENTS.md").display().to_string()),
+        "{text}"
+    );
+    read(&cap, &ctx, &source.join("AGENTS.md").display().to_string()).await;
+    assert!(proceeds(&write(&cap, &ctx, &in_source).await));
+}
+
+/// A repository nested in a folder is another author's, as a source folder
+/// is: its guides count with `all`, and not with `primary`.
+#[tokio::test]
+async fn a_nested_repository_counts_as_source_level() {
+    let (_dir, root) = folder();
+    file(&root, "AGENTS.md", "root");
+    file(&root, "vendor/lib/AGENTS.md", "lib");
+    file(&root, "vendor/lib/.git/HEAD", "ref: refs/heads/main\n");
+    for (scope, waits) in [(GuideScope::Primary, false), (GuideScope::All, true)] {
+        let (cap, ctx) = over(&[&root], Profile::Agents, scope, true);
+        read(&cap, &ctx, "AGENTS.md").await;
+        assert_eq!(
+            proceeds(&write(&cap, &ctx, "vendor/lib/src/x.rs").await),
+            !waits,
+            "{scope:?}"
+        );
+    }
+}
+
+/// The folder with the other convention's file only: it stands in unless the
+/// fallback is off, for the root and for a nested one.
+#[tokio::test]
+async fn the_other_conventions_file_stands_in_unless_the_fallback_is_off() {
+    let (_dir, root) = folder();
+    file(&root, "CLAUDE.md", "root");
+    file(&root, "web/CLAUDE.md", "web");
+    let (cap, ctx) = over(&[&root], Profile::Agents, GuideScope::Primary, true);
+    let (text, _) = reason(write(&cap, &ctx, "web/a.ts").await);
+    assert!(text.contains("`CLAUDE.md` and `web/CLAUDE.md`"), "{text}");
+    let block = crate::tests::injected_block(&cap, &ctx).await;
+    assert!(
+        block.contains("`CLAUDE.md`") && block.contains("not AGENTS.md"),
+        "{block}"
+    );
+
+    let (cap, ctx) = over(&[&root], Profile::Agents, GuideScope::Primary, false);
+    assert!(proceeds(&write(&cap, &ctx, "web/a.ts").await));
+    let block = crate::tests::injected_block(&cap, &ctx).await;
+    assert!(!block.contains("Project guide"), "{block}");
+}
+
+/// A guide that is a link to another file of the same folder is that file,
+/// which is what the `read` tool can read; a link out of the folder is no
+/// guide.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_symlinked_guide_is_the_file_it_links_to() {
+    let (_dir, root) = folder();
+    let (_other, outside) = folder();
+    file(&root, "AGENTS.md", "real");
+    std::os::unix::fs::symlink(root.join("AGENTS.md"), root.join("CLAUDE.md")).unwrap();
+    file(&root, "web/AGENTS.md", "web");
+    std::os::unix::fs::symlink(outside.join("elsewhere.md"), root.join("web/CLAUDE.md")).unwrap();
+    file(&outside, "elsewhere.md", "outside");
+    let (cap, ctx) = over(&[&root], Profile::Claude, GuideScope::Primary, true);
+
+    let (text, _) = reason(write(&cap, &ctx, "web/a.ts").await);
+    // The root names the real file; the link out of the folder is skipped
+    // for the folder's own file.
+    assert!(text.contains("`AGENTS.md` and `web/AGENTS.md`"), "{text}");
+    read(&cap, &ctx, "AGENTS.md").await;
+    read(&cap, &ctx, "web/AGENTS.md").await;
+    assert!(proceeds(&write(&cap, &ctx, "web/a.ts").await));
+}
+
+/// The block is the same bytes whatever the tree below a root holds, and the
+/// subfolder line is the same for every workspace of a profile.
+#[tokio::test]
+async fn the_block_does_not_depend_on_what_is_below_the_root() {
+    let (_dir, root) = folder();
+    file(&root, "AGENTS.md", "root");
+    let (cap, ctx) = over(&[&root], Profile::Agents, GuideScope::Primary, true);
+    let before = crate::tests::injected_block(&cap, &ctx).await;
+    file(&root, "a/b/c/AGENTS.md", "deep");
+    file(&root, "z/AGENTS.md", "z");
+    let after = crate::tests::injected_block(&cap, &ctx).await;
+    assert_eq!(before, after, "a guide added below a root changes nothing");
+    assert!(
+        before.contains(
+            "- Subfolders may have their own `AGENTS.md`; lulu asks you to read it before you \
+             change files there"
+        ),
+        "{before}"
+    );
+    // And the walk is on write only: configuring over a tree of many folders
+    // reads only the root's names.
+    let (cap, ctx) = over(&[&root], Profile::Agents, GuideScope::Primary, true);
+    assert_eq!(before, crate::tests::injected_block(&cap, &ctx).await);
+}
+
+/// With `all` the prompt names each source folder's root guide, by path.
+#[tokio::test]
+async fn the_scope_all_names_the_source_folders_guides() {
+    let (_a, primary) = folder();
+    let (_b, source) = folder();
+    file(&primary, "AGENTS.md", "p");
+    file(&source, "AGENTS.md", "s");
+    let (cap, ctx) = over(&[&primary, &source], Profile::Agents, GuideScope::All, true);
+    let block = crate::tests::injected_block(&cap, &ctx).await;
+    assert!(block.contains("- Project guide: `AGENTS.md`"), "{block}");
+    assert!(
+        block.contains(&format!(
+            "- Guide of the source folder {}: `{}`",
+            source.display(),
+            source.join("AGENTS.md").display()
+        )),
+        "{block}"
+    );
+    let (cap, ctx) = over(
+        &[&primary, &source],
+        Profile::Agents,
+        GuideScope::Primary,
+        true,
+    );
+    let block = crate::tests::injected_block(&cap, &ctx).await;
+    assert!(!block.contains("Guide of the source folder"), "{block}");
+}
+
+/// With `all`, reading a source folder's guide says what folder it is for.
+#[tokio::test]
+async fn reading_a_source_folders_guide_carries_a_scope_line() {
+    let (_a, primary) = folder();
+    let (_b, source) = folder();
+    file(&primary, "AGENTS.md", "p");
+    file(&source, "AGENTS.md", "s");
+    let guide = source.join("AGENTS.md").display().to_string();
+    let result = |cap: &WorkspaceContextCapability, ctx: &CapabilityContext, path: String| {
+        let (cap, ctx) = (cap.clone(), ctx.clone());
+        async move {
+            let mut out = OK.to_string();
+            cap.after_tool(&ctx, "read", &json!({ "path": path }), &mut out)
+                .await;
+            out
+        }
+    };
+    let (cap, ctx) = over(&[&primary, &source], Profile::Agents, GuideScope::All, true);
+    let out = result(&cap, &ctx, guide.clone()).await;
+    let value: Value = serde_json::from_str(&out).unwrap();
+    let note = value["note"].as_str().expect("a note");
+    assert!(note.contains("this guide is for the folder"), "{note}");
+    assert!(note.contains(&source.display().to_string()), "{note}");
+    // The primary's own guide, and the primary scope, carry none.
+    let out = result(&cap, &ctx, "AGENTS.md".to_string()).await;
+    assert_eq!(out, OK);
+    let (cap, ctx) = over(
+        &[&primary, &source],
+        Profile::Agents,
+        GuideScope::Primary,
+        true,
+    );
+    assert_eq!(result(&cap, &ctx, guide).await, OK);
+}
+
+/// `/status` has a `guide` row naming the root guides, and `none` without.
+#[tokio::test]
+async fn status_has_a_guide_row() {
+    let (_a, primary) = folder();
+    let (_b, source) = folder();
+    let row = |cap: &WorkspaceContextCapability, ctx: &CapabilityContext| {
+        cap.status_rows(ctx)
+            .into_iter()
+            .find(|row| row.field == "guide")
+            .map(|row| row.value)
+    };
+    let (cap, ctx) = over(&[&primary], Profile::Agents, GuideScope::Primary, true);
+    assert_eq!(row(&cap, &ctx).as_deref(), Some("none"));
+    file(&primary, "AGENTS.md", "p");
+    file(&source, "AGENTS.md", "s");
+    let (cap, ctx) = over(&[&primary], Profile::Agents, GuideScope::Primary, true);
+    assert_eq!(row(&cap, &ctx).as_deref(), Some("AGENTS.md"));
+    let (cap, ctx) = over(
+        &[&primary, &source],
+        Profile::Agents,
+        GuideScope::Primary,
+        true,
+    );
+    assert_eq!(
+        row(&cap, &ctx).as_deref(),
+        Some("AGENTS.md (sources' guides off)")
+    );
+    let (cap, ctx) = over(&[&primary, &source], Profile::Agents, GuideScope::All, true);
+    let all = row(&cap, &ctx).unwrap();
+    assert!(
+        all.starts_with("AGENTS.md, ") && all.contains(&source.display().to_string()),
+        "{all}"
+    );
+}
+
+/// A session that is off holds nothing and reads nothing as a guide.
+#[tokio::test]
+async fn off_holds_no_nested_guide() {
+    let (_dir, root) = folder();
+    file(&root, "AGENTS.md", "root");
+    file(&root, "web/AGENTS.md", "web");
+    let (cap, ctx) = over(&[&root], Profile::Off, GuideScope::Primary, true);
+    assert!(proceeds(&write(&cap, &ctx, "web/a.ts").await));
+}
