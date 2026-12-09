@@ -329,6 +329,96 @@ fn a_turns_answer_is_what_follows_its_last_step_and_copy_counts_back() {
     assert_eq!(turn.answer_back(3), None);
 }
 
+/// A turn splits at its last step: the thoughts, steps and narration before
+/// it are the work, what follows is the answer, the problem and the footer.
+#[test]
+fn a_turn_splits_into_its_work_and_what_follows_its_last_step() {
+    let mut turn = idle();
+    ask(&mut turn, "edit it");
+    turn.apply(&AgentEvent::ThinkingDelta {
+        data: "hm".to_string(),
+    });
+    turn.apply(&text_delta("Let me look.\n\n"));
+    for event in edit("src/a.rs", "a\n", "b\n") {
+        turn.apply(&event);
+    }
+    turn.apply(&text_delta("Done: a is b."));
+    end(&mut turn);
+
+    let turns = turn.turns();
+    let view = &turns[0];
+    let work = view.work();
+    assert!(
+        matches!(
+            work,
+            [
+                Block::Thinking { .. },
+                Block::Text { text },
+                Block::ToolCall { .. }
+            ] if text.starts_with("Let me look")
+        ),
+        "{work:?}"
+    );
+    let after = view.after_work();
+    assert!(
+        matches!(after.first(), Some(Block::Text { text }) if text == "Done: a is b."),
+        "the answer is first after the work: {after:?}"
+    );
+    assert!(
+        matches!(after.last(), Some(Block::Stats { .. })),
+        "and the footer last: {after:?}"
+    );
+    assert_eq!(
+        1 + work.len() + after.len(),
+        view.blocks.len(),
+        "the message, the work and the rest are the whole turn"
+    );
+    assert_eq!(
+        crate::turn::work_end(&view.blocks),
+        1 + work.len(),
+        "the same place a frontend finds in the blocks it holds"
+    );
+}
+
+/// A turn that ran no step has no work: its thoughts and text are what it
+/// says. One that ended in a problem keeps the problem out of the work.
+#[test]
+fn a_turn_with_no_step_has_no_work_and_a_problem_is_never_work() {
+    let mut turn = idle();
+    ask(&mut turn, "what is the session id");
+    turn.apply(&AgentEvent::ThinkingDelta {
+        data: "hm".to_string(),
+    });
+    turn.apply(&text_delta("It is a1."));
+    end(&mut turn);
+    ask(&mut turn, "again");
+    for event in edit("src/a.rs", "a\n", "b\n") {
+        turn.apply(&event);
+    }
+    turn.apply(&AgentEvent::Error {
+        message: "connection refused".to_string(),
+        source: AgentErrorSource::Run,
+    });
+    turn.apply(&AgentEvent::TurnIdle);
+
+    let turns = turn.turns();
+    assert!(turns[0].work().is_empty());
+    assert_eq!(turns[0].after_work().len(), turns[0].blocks.len() - 1);
+    let failed = &turns[1];
+    assert_eq!(failed.work().len(), 1, "the step");
+    assert!(
+        failed
+            .after_work()
+            .iter()
+            .any(|block| matches!(block, Block::Failed { .. })),
+        "the problem stands in the answer's place"
+    );
+    assert!(failed.problem.is_some());
+    // No blocks, or a turn nobody asked for: nothing to split.
+    assert_eq!(crate::turn::work_end(&[]), 0);
+    assert_eq!(crate::turn::work_start(&[]), 0);
+}
+
 /// A turn replayed from a saved session holds your message and its answer and
 /// says it is only that: no steps, no lines, no time to count. It holds no
 /// notice of its own: what a session keeps is said once, by the frontend that

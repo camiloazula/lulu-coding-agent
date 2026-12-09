@@ -146,12 +146,7 @@ impl TurnView<'_> {
     /// the last one. Narration before a step is not the answer.
     #[must_use]
     pub fn answer(&self) -> String {
-        let after = self
-            .blocks
-            .iter()
-            .rposition(|block| matches!(block, Block::ToolCall { .. } | Block::Steps { .. }))
-            .map_or(0, |at| at + 1);
-        self.blocks[after..]
+        self.after_work()
             .iter()
             .filter_map(|block| match block {
                 Block::Text { text } if !text.trim().is_empty() => Some(text.trim_end()),
@@ -160,6 +155,41 @@ impl TurnView<'_> {
             .collect::<Vec<_>>()
             .join("\n\n")
     }
+
+    /// The turn's work: the thoughts, steps and narration between your
+    /// message and its last step (design spec §15, Folding). Empty for a turn
+    /// that ran no step: its thoughts and text are what it says, not work.
+    #[must_use]
+    pub fn work(&self) -> &[&Block] {
+        let end = work_end(&self.blocks);
+        &self.blocks[work_start(&self.blocks).min(end)..end]
+    }
+
+    /// What follows the work: the answer, the problem and the footer. The
+    /// whole turn after your message when it ran no step.
+    #[must_use]
+    pub fn after_work(&self) -> &[&Block] {
+        &self.blocks[work_end(&self.blocks).max(work_start(&self.blocks))..]
+    }
+}
+
+/// Where a turn's work starts in `blocks`: after your message, which opens
+/// the turn.
+#[must_use]
+pub fn work_start(blocks: &[&Block]) -> usize {
+    usize::from(matches!(blocks.first(), Some(Block::UserBar { .. })))
+}
+
+/// Where a turn's work ends in `blocks`, and its answer begins: just after
+/// the last step (a call, or a fold of reads), or at [`work_start`] when the
+/// turn ran none. Blocks past it are never work, so a frontend that folds the
+/// work leaves the answer, the problem and the footer in view.
+#[must_use]
+pub fn work_end(blocks: &[&Block]) -> usize {
+    blocks
+        .iter()
+        .rposition(|block| matches!(block, Block::ToolCall { .. } | Block::Steps { .. }))
+        .map_or(0, |at| at + 1)
 }
 
 fn elapsed_ms(began: Instant, ended: Instant) -> u64 {
