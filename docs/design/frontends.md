@@ -23,6 +23,14 @@ a rule it wants changed is changed there (below).
   where the turn ended, `body`,
   so a `!cmd` printed after it is neither work nor one of its steps). The TUI, ACP and one-shot read the flat
   stream of blocks; the app reads the turns.
+- What a turn's work came to is said in one set of words,
+  `present::WorkFacts` (`TurnView::work_facts`: `3 steps · +4 −2 · 8.1s`,
+  each fact only when there is one, nothing for a saved turn that kept
+  none), and whether a finished turn's work folds to one row is one rule,
+  `turn::folds_work`: the turn is done, its work is `WORK_FOLDS_AT` (3) rows
+  or more, and it is not the last turn while that ended in a problem. How
+  many rows a block takes is how a frontend draws it, so each counts its own
+  rows and asks the rule; none keeps a copy of it.
 - What the conversation is doing as a whole is `Transcript::activity`: idle,
   working, waiting on a question, or stopped (by you, or failed). A cancel is
   never a failure, and a client that shows the state outside the transcript

@@ -210,6 +210,25 @@ impl TurnView<'_> {
     }
 }
 
+/// A turn's work folds to one row only if it is this many rows or more
+/// (design spec §15, Folding): fewer are left as they are, since a row that
+/// stands for one or two rows hides nothing worth its click.
+pub const WORK_FOLDS_AT: usize = 3;
+
+/// Whether a turn's work folds to one row (design spec §15, Folding): the
+/// turn is `done`, and its work is [`WORK_FOLDS_AT`] rows or more as the
+/// frontend draws it (`rows`: each frontend counts its own, since how many
+/// rows a block takes is how it draws). A turn still running (a question or
+/// an approval it waits on is part of that) is drawn open, and so is the
+/// `last` turn while it ended in a `problem` (a stop, an early end, a
+/// failure, the agent gone): what went wrong is read from its steps. Once
+/// another turn begins, a turn that ended in a problem folds like any
+/// other, and keeps its problem block in view.
+#[must_use]
+pub const fn folds_work(done: bool, problem: bool, last: bool, rows: usize) -> bool {
+    done && !(problem && last) && rows >= WORK_FOLDS_AT
+}
+
 /// Where a turn's work starts in `blocks`: after your message, which opens
 /// the turn.
 #[must_use]

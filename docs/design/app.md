@@ -3592,10 +3592,11 @@ How the transcript differs from the first design, and what it adds:
   work row and the answer; then the answer, the problem if it ended in one,
   and the footer (a `!cmd`
   printed into the turn after it ended stays after the footer: it is not
-  work). When the work is three rows or more (`plan::WORK_FOLDS_AT`; a fold of reads is one
-  row, a thought one, a narration one) it is drawn as one row,
+  work). When the work is three rows or more (the rule is every frontend's,
+  `agent::turn::folds_work` and `WORK_FOLDS_AT`; the app counts its rows, a
+  fold of reads one row, a thought one, a narration one) it is drawn as one row,
   `▸ 52 steps · +167 −5 · 5m 59s` (`turn::work_row`: the facts as
-  `agent::present` says them, `+A` in `ok` and `−D` in `err`, the rest in
+  `agent::present::WorkFacts` says them, `+A` in `ok` and `−D` in `err`, the rest in
   `muted`, `raised` under the pointer; nothing for a saved turn, which has no
   steps), between your message and the answer. A click opens the work in
   place: the row turns `▾` and the work's own rows, the ones the turn

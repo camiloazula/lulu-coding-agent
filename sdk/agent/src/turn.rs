@@ -12,7 +12,8 @@
 //! - [`Transcript::begin`] opens a turn with the person's message and
 //!   [`Transcript::turns`] groups the blocks under it, with what a done turn
 //!   says of itself and where its work ends and its answer begins
-//!   ([`TurnView`], [`work_end`]);
+//!   ([`TurnView`], [`work_end`]), and whether a finished turn's work folds
+//!   to one row ([`folds_work`]);
 //! - [`Transcript::deny`] settles a denied call and the calls it stops;
 //! - [`steps`] holds what a step is beyond its words and the fold rule;
 //! - [`detail`] holds what the detail view shows of a step: which steps exist,
@@ -50,4 +51,4 @@ pub use block::{Block, Cell, Failure, Progress, Redo, ToolStatus, Unfinished};
 pub use phase::Phase;
 pub use steps::{Verb, FOLD_AT, LOCAL_RUN};
 pub use transcript::{status_of, Applied, Live, Started, Transcript, Unstarted, UserMessage};
-pub use turns::{first_sentence, work_end, work_start, TurnView};
+pub use turns::{first_sentence, folds_work, work_end, work_start, TurnView, WORK_FOLDS_AT};
