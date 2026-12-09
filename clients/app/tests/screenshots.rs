@@ -731,6 +731,16 @@ mod macos {
             golden::finish(false);
             return;
         }
+        // `-- projects`: the project dialog's flows, Open project, and the
+        // `@` picker across a project's folders.
+        if std::env::args().nth(1).as_deref() == Some("projects") {
+            projects::the_acts_reach_the_dialog(context());
+            projects::a_save_reaches_the_file_the_sidebar_and_new_agents(context());
+            projects::open_project_writes_a_record_only_when_one_is_asked_for(context());
+            projects::the_at_picker_lists_every_folder_of_the_project(context());
+            golden::finish(false);
+            return;
+        }
         // `-- sidebar`: the sidebar's boards and flows.
         if std::env::args().nth(1).as_deref() == Some("sidebar") {
             for dark in [true, false] {

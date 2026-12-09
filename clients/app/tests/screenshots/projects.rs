@@ -650,8 +650,10 @@ pub(crate) fn the_at_picker_lists_every_folder_of_the_project(mut cx: HeadlessAp
     let front = cx.update(|cx| live.shell.read(cx).front().cloned().unwrap());
     let rows = |cx: &mut HeadlessAppContext| cx.update(|cx| front.read(cx).file_rows());
 
+    // Typed, as a person does: the caret follows the text.
     cx.update_window(handle.into(), |_, window, cx| {
-        front.update(cx, |ws, cx| ws.set_composer_text("read @pars", window, cx));
+        window.render_frame(cx);
+        window.input("read @pars", cx);
     })
     .unwrap();
     let wanted = guards.join("parser.rs");
@@ -666,7 +668,7 @@ pub(crate) fn the_at_picker_lists_every_folder_of_the_project(mut cx: HeadlessAp
     );
     // The primary's own files are as they were: relative.
     cx.update_window(handle.into(), |_, window, cx| {
-        front.update(cx, |ws, cx| ws.set_composer_text("@mai", window, cx));
+        window.input("@mai", cx);
     })
     .unwrap();
     super::cards::wait_for(&mut cx, handle, "the primary's files", |cx| {
