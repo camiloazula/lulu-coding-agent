@@ -47,6 +47,10 @@ pub struct ShellLine {
     /// without the targets of its redirects. A command with no words is left
     /// out.
     pub commands: Vec<Vec<String>>,
+    /// The words of each of [`Self::commands`] as the line spells them: quotes
+    /// and escapes kept (`'eval('`, `a\ b`), so a command can be run again
+    /// from them. Parallel to `commands`, word for word.
+    pub raw_commands: Vec<Vec<String>>,
     /// The line moves the shell (`cd`, `pushd`, `popd`), so a relative target
     /// is not under the directory the shell is in now.
     pub moves: bool,
@@ -74,7 +78,7 @@ pub struct ShellLine {
 impl ShellLine {
     #[must_use]
     pub fn parse(command: &str) -> Self {
-        let (tokens, mut unmodelled) = tokenize(command);
+        let (tokens, mut unmodelled, raws) = tokenize_raw(command);
         let mut file_outputs = Vec::new();
         let mut file_inputs = Vec::new();
         for (index, token) in tokens.iter().enumerate() {
@@ -107,10 +111,16 @@ impl ShellLine {
         unmodelled |= tokens
             .windows(3)
             .any(|window| matches!(window, [Token::Word(_), Token::Op("("), Token::Op(")")]));
-        let (commands, pipes): (Vec<Vec<String>>, Vec<bool>) = simple_commands(&tokens)
-            .into_iter()
-            .filter(|(words, _)| !words.is_empty())
-            .unzip();
+        let mut commands: Vec<Vec<String>> = Vec::new();
+        let mut raw_commands: Vec<Vec<String>> = Vec::new();
+        let mut pipes: Vec<bool> = Vec::new();
+        for (words, raw, piped) in simple_commands(&tokens, &raws) {
+            if !words.is_empty() {
+                commands.push(words);
+                raw_commands.push(raw);
+                pipes.push(piped);
+            }
+        }
         let grouped = tokens
             .iter()
             .any(|token| matches!(token, Token::Op("(" | ")")));
@@ -127,6 +137,7 @@ impl ShellLine {
         Self {
             unmodelled,
             commands,
+            raw_commands,
             moves,
             backgrounds,
             file_outputs,
@@ -143,6 +154,31 @@ impl ShellLine {
     /// ([`Self::unmodelled`]), or one with a subshell or a group.
     #[must_use]
     pub fn pipelines(&self) -> Option<Vec<&[Vec<String>]>> {
+        let ranges = self.pipeline_ranges()?;
+        Some(
+            ranges
+                .into_iter()
+                .map(|range| &self.commands[range])
+                .collect(),
+        )
+    }
+
+    /// [`Self::pipelines`], each command as its words are spelled in the line
+    /// ([`Self::raw_commands`]).
+    #[must_use]
+    pub fn raw_pipelines(&self) -> Option<Vec<&[Vec<String>]>> {
+        let ranges = self.pipeline_ranges()?;
+        Some(
+            ranges
+                .into_iter()
+                .map(|range| &self.raw_commands[range])
+                .collect(),
+        )
+    }
+
+    /// Which commands make each pipeline, as ranges of [`Self::commands`];
+    /// `None` as for [`Self::pipelines`].
+    fn pipeline_ranges(&self) -> Option<Vec<std::ops::Range<usize>>> {
         if self.unmodelled || self.grouped {
             return None;
         }
@@ -150,12 +186,12 @@ impl ShellLine {
         let mut start = 0;
         for (at, pipes) in self.pipes.iter().enumerate() {
             if !pipes {
-                found.push(&self.commands[start..=at]);
+                found.push(start..at + 1);
                 start = at + 1;
             }
         }
         if start < self.commands.len() {
-            found.push(&self.commands[start..]);
+            found.push(start..self.commands.len());
         }
         Some(found)
     }
@@ -409,25 +445,29 @@ fn tee_files(words: &[String]) -> Vec<String> {
 /// The words of each simple command, split at the separators, and whether a
 /// pipe (`|`, `|&`) ends it. The word after a redirect operator is its target,
 /// not an argument, and is left out.
-fn simple_commands(tokens: &[Token]) -> Vec<(Vec<String>, bool)> {
-    let mut commands: Vec<(Vec<String>, bool)> = vec![(Vec::new(), false)];
+fn simple_commands(tokens: &[Token], raws: &[String]) -> Vec<(Vec<String>, Vec<String>, bool)> {
+    let mut commands: Vec<(Vec<String>, Vec<String>, bool)> = vec![(Vec::new(), Vec::new(), false)];
     let mut after_redirect = false;
+    // Which word of the line a word token is: `raws` has one entry for each.
+    let mut word_at = 0;
     for token in tokens {
         match token {
             Token::Word(word) => {
                 if !std::mem::take(&mut after_redirect) {
-                    if let Some((current, _)) = commands.last_mut() {
+                    if let Some((current, raw, _)) = commands.last_mut() {
                         current.push(word.clone());
+                        raw.push(raws.get(word_at).cloned().unwrap_or_else(|| word.clone()));
                     }
                 }
+                word_at += 1;
             }
             Token::Op(op) if is_redirect(op) => after_redirect = true,
             Token::Op(op) => {
                 after_redirect = false;
-                if let Some((_, pipes)) = commands.last_mut() {
+                if let Some((_, _, pipes)) = commands.last_mut() {
                     *pipes = matches!(*op, "|" | "|&");
                 }
-                commands.push((Vec::new(), false));
+                commands.push((Vec::new(), Vec::new(), false));
             }
         }
     }
@@ -502,9 +542,19 @@ fn skip_parenthesised(chars: &[char], from: usize) -> usize {
 
 /// The tokens of `command`, and whether it holds a construct not modelled.
 fn tokenize(command: &str) -> (Vec<Token>, bool) {
+    let (tokens, unmodelled, _) = tokenize_raw(command);
+    (tokens, unmodelled)
+}
+
+/// [`tokenize`], and the spelling of each word token as the line has it, quotes
+/// and escapes kept: one entry for each [`Token::Word`], in order.
+fn tokenize_raw(command: &str) -> (Vec<Token>, bool, Vec<String>) {
     let chars: Vec<char> = command.chars().collect();
     let mut tokens: Vec<Token> = Vec::new();
+    let mut raws: Vec<String> = Vec::new();
     let mut word = String::new();
+    // Where the word being read starts in `chars`.
+    let mut word_start = 0;
     let mut unmodelled = false;
     // Whether a word is being read (it may be empty: `''`).
     let mut in_word = false;
@@ -534,6 +584,7 @@ fn tokenize(command: &str) -> (Vec<Token>, bool) {
                 } else if text == "]]" {
                     in_test = false;
                 }
+                raws.push(chars[word_start..i.min(chars.len())].iter().collect());
                 tokens.push(Token::Word(text));
                 in_word = false;
                 bare = true;
@@ -543,6 +594,7 @@ fn tokenize(command: &str) -> (Vec<Token>, bool) {
 
     while i < chars.len() {
         let c = chars[i];
+        let (was_in_word, here) = (in_word, i);
         match c {
             '\\' => match chars.get(i + 1) {
                 // A backslash before a newline joins the lines.
@@ -651,6 +703,7 @@ fn tokenize(command: &str) -> (Vec<Token>, bool) {
                 // `(( … ))`: an arithmetic command.
                 unmodelled = true;
                 let end = skip_parenthesised(&chars, i);
+                raws.push(chars[i..end].iter().collect());
                 tokens.push(Token::Word(chars[i..end].iter().collect()));
                 i = end;
             }
@@ -714,11 +767,15 @@ fn tokenize(command: &str) -> (Vec<Token>, bool) {
                 i += 1;
             }
         }
+        if in_word && !was_in_word {
+            word_start = here;
+        }
     }
     if in_word {
+        raws.push(chars[word_start..].iter().collect());
         tokens.push(Token::Word(word));
     }
-    (tokens, unmodelled)
+    (tokens, unmodelled, raws)
 }
 
 /// The redirect operator that starts at `chars[at]` (a `<` or a `>`) and its
@@ -779,6 +836,47 @@ mod tests {
     /// [`super::shell_line_writes_file`] with no workspace known.
     fn shell_line_writes_file(line: &str) -> bool {
         super::shell_line_writes_file(line, ShellScope::NONE)
+    }
+
+    /// The raw words keep the quotes and escapes of the line, one for each
+    /// word of `commands`, so a stage can be run again from them.
+    #[test]
+    fn raw_words_keep_the_spelling_of_the_line() {
+        let line = ShellLine::parse(
+            "grep -E 'eval(' -rn \"a b\" c\\ d 2>/dev/null | head -3\necho \"x\" > out.txt",
+        );
+        assert_eq!(
+            line.commands[0],
+            ["grep", "-E", "eval(", "-rn", "a b", "c d"]
+        );
+        assert_eq!(
+            line.raw_commands[0],
+            ["grep", "-E", "'eval('", "-rn", "\"a b\"", "c\\ d"]
+        );
+        assert_eq!(line.raw_commands[1], ["head", "-3"]);
+        assert_eq!(line.raw_commands[2], ["echo", "\"x\""]);
+        assert_eq!(line.commands.len(), line.raw_commands.len());
+        for (words, raw) in line.commands.iter().zip(&line.raw_commands) {
+            assert_eq!(words.len(), raw.len());
+        }
+        // A heredoc's delimiter and a redirect's target are words of the
+        // tokens too: the ones after them stay in step.
+        let line = ShellLine::parse("cat <<'EOF' > f.txt\nbody\nEOF\ngrep -F 'a(' .");
+        assert_eq!(
+            line.raw_commands.last().unwrap(),
+            &["grep", "-F", "'a('", "."]
+        );
+        // An unclosed quote is read as far as it goes, and a `$(( ))` word
+        // is whole.
+        let line = ShellLine::parse("echo $((1 + 2)) 'open");
+        assert_eq!(line.raw_commands[0], ["echo", "$((1 + 2))", "'open"]);
+        // The raw pipelines are the pipelines of the raw words.
+        let line = ShellLine::parse("grep 'a b' . | head; ls");
+        let raw = line.raw_pipelines().expect("pipelines");
+        assert_eq!(raw.len(), 2);
+        assert_eq!(raw[0][0], ["grep", "'a b'", "."]);
+        assert_eq!(raw[1][0], ["ls"]);
+        assert!(ShellLine::parse("echo $(date)").raw_pipelines().is_none());
     }
 
     /// The commands a pipe joins are one pipeline; any other separator ends

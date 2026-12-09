@@ -289,6 +289,26 @@ async fn the_sandboxed_shell_is_bash_and_reports_a_hidden_pipeline_failure() {
     );
 }
 
+/// A search whose stderr the line threw away is run again alone for its
+/// words, in the same sandbox: grep's own error comes back, the shell's
+/// folder stays where it was, and no job is left behind.
+async fn a_failed_search_is_run_again_in_the_sandbox_for_its_words() {
+    if !Path::new("/bin/bash").is_file() {
+        return;
+    }
+    let session = Session::new();
+    let out = session
+        .run("grep -E 'eval(' -rn . 2>/dev/null | head")
+        .await;
+    assert_eq!(out["code"], "error", "{out}");
+    let error = out["error"].as_str().unwrap();
+    assert!(error.contains("`grep: "), "{error}");
+    assert!(error.contains("write `eval\\(` or use `-F`"), "{error}");
+    assert!(!error.contains("stderr says"), "{error}");
+    let here = session.run("pwd").await;
+    assert_eq!(output(&here), session.source().to_str().unwrap(), "{here}");
+}
+
 async fn the_sandbox_setting_turns_it_off() {
     let session = Session::new().with(sandbox::SANDBOX, serde_json::json!(false));
     let env = session.run("env").await;
@@ -630,6 +650,11 @@ fn main() {
         run(
             "a_command_cannot_start_a_program_outside_the_sandbox",
             a_command_cannot_start_a_program_outside_the_sandbox(),
+        )
+        .await;
+        run(
+            "a_failed_search_is_run_again_in_the_sandbox_for_its_words",
+            a_failed_search_is_run_again_in_the_sandbox_for_its_words(),
         )
         .await;
         run(

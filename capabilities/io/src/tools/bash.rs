@@ -15,8 +15,9 @@ use crate::response::{BashData, ToolResponse};
 use crate::state::{BashEnd, Inner, Left, Limits, Partial, SandboxError, STATE_OWNER};
 use crate::test_output::fold_passing_tests;
 use crate::tools::bash_guard;
-use crate::tools::bash_notes;
+use crate::tools::bash_notes::{self, FailedSearch};
 use crate::tools::jobs;
+use crate::tools::search_failure;
 use crate::tools::shell_hint::{self, ShellHint};
 use crate::tools::worktrees;
 
@@ -113,13 +114,23 @@ pub(crate) async fn run_bash(
         format!("{}\n{STDERR_MARKER}\n{}", output.stdout, output.stderr)
     };
     let mut response = shape_result(&command, output.exit_code, &raw, output.sandbox.as_deref());
-    add_notes(
+    let failed_search = add_notes(
         &mut response,
         &command,
         &output,
         started_in.as_deref(),
         &inner.workspace,
     );
+    // A search stage that failed, whose result does not say why: look at the
+    // paths it names, and run that stage alone to hear it. Only then.
+    if let Some(failed) = failed_search.filter(|failed| !failed.explained) {
+        if let Some(why) =
+            search_failure::explain(inner, ctx, &command, failed.stage(), started_in.as_deref())
+                .await
+        {
+            failed.explain(&mut response, &why);
+        }
+    }
     response = cut_note(response, exec_cat_cut);
     if let Some(data) = response.data.as_mut() {
         match &left {
@@ -211,16 +222,21 @@ fn cut_note(mut response: ToolResponse<BashData>, cut: bool) -> ToolResponse<Bas
 /// (exit 2 or more) makes the call an error when the pipeline printed nothing
 /// (after the banners of its `echo`s): its output is no list of matches. One
 /// that printed matches before it failed gets a note instead.
+///
+/// A failed search says why when the result can ([`search_failure`]): its own
+/// words, when its stderr is in the result, quoted as they are. Otherwise the
+/// words say that its error output is not here, and the caller gets the
+/// [`FailedSearch`] back to look further (the paths the stage names, the
+/// stage run alone); stderr that was thrown away is never cited.
 pub(crate) fn add_notes(
     response: &mut ToolResponse<BashData>,
     command: &str,
     output: &crate::state::BashOutput,
     started_in: Option<&Path>,
     workspace: &[std::path::PathBuf],
-) {
-    let Some(data) = response.data.as_mut() else {
-        return;
-    };
+) -> Option<FailedSearch> {
+    let data = response.data.as_mut()?;
+    let mut failed_search = None;
     let searches = bash_notes::search_stages(command, output.pipe_status.len());
     if let Some(failure) = bash_notes::pipe_failure(&output.pipe_status, &searches) {
         data.pipe_status.clone_from(&failure.stages);
@@ -242,22 +258,30 @@ pub(crate) fn add_notes(
             // call is an error, not an empty result. One that printed
             // matches before it failed showed them: a note says there may
             // be more.
-            let printed = failure
-                .failed_searches
-                .first()
-                .is_some_and(|&stage| bash_notes::search_printed(command, stage, &output.stdout));
-            if printed {
-                data.notes.extend(failure.partial_search_note());
-            } else if let Some(error) = failure.search_error() {
-                response.code = capabilities_core::ToolCode::Error;
-                response.next = None;
-                response.error = Some(error);
+            if let Some(&stage) = failure.failed_searches.first() {
+                let printed = bash_notes::search_printed(command, stage, &output.stdout);
+                let why = search_failure::stage_of(command, stage).and_then(|stage| {
+                    search_failure::from_output(&stage, &output.stdout, &output.stderr)
+                });
+                if printed {
+                    data.notes.extend(failure.partial_search_note(why.as_ref()));
+                } else if let Some(error) = failure.search_error(why.as_ref()) {
+                    response.code = capabilities_core::ToolCode::Error;
+                    response.next = None;
+                    response.error = Some(error);
+                }
+                failed_search = Some(FailedSearch {
+                    failure,
+                    printed,
+                    explained: why.is_some(),
+                });
             }
         }
     } else if output.exit_code == 0 {
         data.notes
             .extend(bash_notes::failed_with_exit_zero(&output.stderr));
     }
+    let data = response.data.as_mut()?;
     data.notes
         .extend(bash_notes::head_cap_notes(command, &output.stdout));
     data.notes.extend(bash_notes::target_note(
@@ -266,6 +290,7 @@ pub(crate) fn add_notes(
         started_in,
         workspace,
     ));
+    failed_search
 }
 
 /// What a command that has not ended has written, as the model reads it:
@@ -788,6 +813,145 @@ mod tests {
             let out = ran(command).await;
             assert_eq!(out.code, ToolCode::Error, "{command}: {out:?}");
         }
+    }
+
+    /// #889: `grep -E 'eval(' … 2>/dev/null | head` threw grep's words away
+    /// and the result then said "stderr says which". The failing stage is run
+    /// again alone, and the error quotes what grep said and how to write the
+    /// pattern; the words are grep's (GNU and BSD say it differently), so the
+    /// test reads them as a line that starts `grep:`.
+    #[tokio::test]
+    async fn a_search_whose_stderr_was_discarded_is_explained_by_running_it_again() {
+        let out = ran("grep -E 'eval(' -rn . 2>/dev/null | head").await;
+        assert_eq!(out.code, ToolCode::Error, "{out:?}");
+        let error = out.error.as_deref().unwrap_or_default();
+        assert!(
+            error.starts_with("search failed (exit 2), not zero matches"),
+            "{error}"
+        );
+        let said = error
+            .split('`')
+            .find(|quoted| quoted.starts_with("grep: "))
+            .unwrap_or_else(|| panic!("grep's own line is quoted: {error}"));
+        assert!(
+            said.contains("paren") || said.contains("Unmatched ("),
+            "{said}"
+        );
+        assert!(error.contains("write `eval\\(` or use `-F`"), "{error}");
+        assert!(!error.contains("stderr says"), "{error}");
+        assert!(!error.contains("was discarded"), "{error}");
+        assert!(error.contains("that stage said `grep: "), "{error}");
+        // The probe did not touch the call's own result.
+        let data = out.data.expect("ran");
+        assert_eq!(data.exit, Some(0));
+        assert_eq!(data.pipe_status, [2, 0], "{data:?}");
+    }
+
+    /// The probe re-runs the search alone and never moves the session's folder
+    /// or leaves a job behind.
+    #[tokio::test]
+    async fn the_probe_is_no_job_and_moves_nothing() {
+        let dir = tempfile::tempdir().expect("temp workspace");
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
+        let ctx = CapabilityContext::detached();
+        let run = |command: &'static str| {
+            let (inner, ctx) = (inner.clone(), ctx.clone());
+            async move {
+                run_bash(
+                    &inner,
+                    &ctx,
+                    command.to_string(),
+                    Mode::Model { background: false },
+                )
+                .await
+            }
+        };
+        let moved = run("cd sub && pwd").await;
+        assert!(moved.data.expect("ran").output.trim().ends_with("/sub"));
+        let out = run("grep -E 'eval(' -rn . 2>/dev/null | head").await;
+        let error = out.error.as_deref().unwrap_or_default();
+        assert!(error.contains("write `eval\\(` or use `-F`"), "{error}");
+        let after = run("pwd").await.data.expect("ran").output;
+        assert!(after.trim().ends_with("/sub"), "{after}");
+        assert!(JobBoard::of(&ctx.session_state).running().is_none());
+        // A line that moved the shell before the search is not run again: the
+        // folder it ran in is not the one it started in.
+        let out = run("cd .. && grep -E 'eval(' -rn . 2>/dev/null | head").await;
+        let error = out.error.as_deref().unwrap_or_default();
+        assert!(
+            error.contains("error output was discarded") && !error.contains("write `"),
+            "{error}"
+        );
+    }
+
+    /// A path the stage names that is not there is named from its words,
+    /// with nothing run again.
+    #[tokio::test]
+    async fn a_missing_path_is_named_without_a_probe() {
+        let out = ran("grep -rn foo nothere_xyz 2>/dev/null | head").await;
+        assert_eq!(out.code, ToolCode::Error, "{out:?}");
+        let error = out.error.as_deref().unwrap_or_default();
+        assert!(error.contains("`nothere_xyz` is not there"), "{error}");
+        assert!(!error.contains("that stage said"), "{error}");
+        assert!(!error.contains("stderr says"), "{error}");
+        // Printed matches before it failed: a note that names it.
+        let partial = ran("mkdir -p src && printf 'let foo = 1;\\n' > src/a.rs\n\
+                           grep -rn foo src tests_xyz 2>/dev/null | head -5")
+        .await;
+        assert_eq!(partial.code, ToolCode::Ok, "{partial:?}");
+        let notes = partial.data.expect("ran").notes;
+        assert!(
+            notes
+                .iter()
+                .any(|note| note.contains("`tests_xyz` is not there")),
+            "{notes:?}"
+        );
+    }
+
+    /// stderr that the line did not throw away is quoted as it is, with no
+    /// second run, and what was thrown away is never cited.
+    #[tokio::test]
+    async fn stderr_that_was_kept_is_quoted_and_discarded_stderr_is_never_cited() {
+        let out = ran("grep -E 'eval(' /dev/null | grep -v target | head -3").await;
+        let error = out.error.as_deref().unwrap_or_default();
+        assert!(error.contains("it said `grep: "), "{error}");
+        assert!(error.contains("write `eval\\(` or use `-F`"), "{error}");
+        assert!(!error.contains("that stage said"), "{error}");
+        // Her words come through `2>&1` just as well.
+        let merged = ran("grep -rn foo nothere_xyz 2>&1 | head -3").await;
+        let error = merged.error.as_deref().unwrap_or_default();
+        assert!(
+            error.contains("it said `grep: nothere_xyz: No such file or directory`"),
+            "{error}"
+        );
+        // Nothing in the result that was static says what stderr said.
+        for command in [
+            "grep -E 'a(' /dev/null 2>/dev/null | head -2",
+            "grep -rn foo nothere_xyz 2>/dev/null | wc -l",
+        ] {
+            let out = ran(command).await;
+            let error = out.error.as_deref().unwrap_or_default();
+            assert!(!error.contains("stderr says"), "{command}: {error}");
+        }
+    }
+
+    /// A failure that is no search's, and a pipeline that only filters, are
+    /// left as they were: no probe, no new words.
+    #[tokio::test]
+    async fn a_failure_that_is_not_a_search_is_left_alone() {
+        let out = ran("sh -c 'echo partial; exit 2' | tail -n 5").await;
+        assert_eq!(out.code, ToolCode::Ok);
+        assert!(out.error.is_none());
+        let notes = out.data.expect("ran").notes;
+        assert!(
+            !notes.iter().any(|note| note.contains("search")),
+            "{notes:?}"
+        );
+        // `cargo test | tail`: the earlier stage failed, and is no search.
+        let tail = ran("sh -c 'echo test result: FAILED; exit 101' | tail -n 3").await;
+        assert_eq!(tail.code, ToolCode::Ok, "{tail:?}");
+        assert_eq!(tail.data.expect("ran").pipe_status, [101, 0]);
     }
 
     /// `LANG=C grep` is a search: matching nothing (exit 1) is no failure.

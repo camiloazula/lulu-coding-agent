@@ -772,3 +772,31 @@ async fn the_user_shell_keeps_its_synchronous_kill_with_partial_output() {
     assert_eq!(data(&out).job, None);
     assert!(env.board().running().is_none());
 }
+
+/// The result of a job that was a failed search says what the job's own
+/// output holds, and nothing it does not: its stderr when it kept it, else
+/// that the error output is not there. The job's end runs nothing again.
+#[tokio::test]
+async fn a_job_whose_search_failed_gets_the_static_explanation_only() {
+    let env = Env::new(300, 150, 20_000);
+    // The search fails when the job is let go, with its stderr thrown away.
+    let started = env
+        .bash(&format!(
+            "while [ ! -e {} ]; do sleep 0.05; done; grep -E 'eval(' -rn . 2>/dev/null | head",
+            env.path("go").display()
+        ))
+        .await;
+    assert_eq!(data(&started).job, Some(1), "{started:?}");
+    env.go("go");
+    env.jobs_ended(1).await;
+    let result = env.wait().await;
+    // The pipeline of the job's last line is the search: its words are not in
+    // the result, and the result does not cite what it does not hold.
+    assert_eq!(result.code, ToolCode::Error, "{result:?}");
+    let error = result.error.as_deref().unwrap_or_default();
+    assert!(error.contains("error output was discarded"), "{error}");
+    assert!(
+        !error.contains("stderr says") && !error.contains("that stage said"),
+        "{error}"
+    );
+}
