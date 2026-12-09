@@ -350,6 +350,83 @@ mod tests {
         assert_eq!(turn.steps, 3, "the `!cmd` is not a step the turn took");
     }
 
+    /// A turn read back from its record folds and says what it did as the
+    /// turn did live: its steps, and its time (`app.md` §9.4, §13).
+    #[test]
+    fn a_recorded_turn_folds_to_the_facts_it_had_live() {
+        use agent::model::Message;
+        use std::time::{Duration, Instant};
+
+        let step = |id: &str, name: &str| AgentEvent::ToolStart {
+            name: name.to_string(),
+            label: agent::ToolLabel {
+                verb: "Run".to_string(),
+                target: agent::model::LabelTarget::Path("a.rs".to_string()),
+            },
+            args: serde_json::json!({}),
+            call_id: id.to_string(),
+        };
+        let mut scratch = agent::turn::Transcript::new();
+        let t0 = Instant::now();
+        scratch.set_clock_origin(
+            t0,
+            std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_764_431_089),
+        );
+        let mut at = t0;
+        let said = |text: &str| agent::turn::UserMessage {
+            text: text.to_string(),
+            verb_len: None,
+        };
+        scratch.begin_at(Some(said("first")), at);
+        scratch.apply_at(&text("One."), at);
+        scratch.apply_at(&AgentEvent::TurnIdle, at);
+        scratch.begin_at(Some(said("second")), at);
+        // Alternating tools: no three of them fold into one row.
+        for (n, name) in ["read", "bash", "read"].into_iter().enumerate() {
+            let id = format!("c{n}");
+            scratch.apply_at(&step(&id, name), at);
+            at += Duration::from_millis(2_700);
+            scratch.apply_at(
+                &AgentEvent::ToolEnd {
+                    call_id: id,
+                    result: r#"{"code":"ok","data":{"lines":3}}"#.to_string(),
+                    held: None,
+                },
+                at,
+            );
+        }
+        scratch.apply_at(&text("Two."), at);
+        scratch.apply_at(&AgentEvent::TurnIdle, at);
+        let mut live = Frame::default();
+        live.sync(&scratch.turns());
+        let said_live = crate::views::transcript::turn::work_meta(&live.turns[1]);
+        assert!(said_live.starts_with("3 steps"), "{said_live}");
+
+        let recorded = agent::turn::trace::Recorded::of(&scratch, &["r1", "r2"]);
+        let run = |message: Message, run: &str| message.stamped(Some(&Arc::from(run)), None);
+        let messages = [
+            run(Message::user("first"), "r1"),
+            run(Message::assistant_text("One."), "r1"),
+            run(Message::user("second"), "r2"),
+            run(Message::assistant_text("Two."), "r2"),
+        ];
+        let mut back = Conversation::default();
+        back.replay(crate::conversation::saved_turns(&messages), &recorded);
+        back.begin("third".to_string());
+        let mut frame = Frame::default();
+        frame.sync(&back.turns());
+        assert!(!frame.turns[1].saved, "read back from its record");
+        assert_eq!(
+            crate::views::transcript::turn::work_meta(&frame.turns[1]),
+            said_live,
+            "the facts it had live"
+        );
+        assert!(
+            crate::views::transcript::plan::foldable_work(&frame, 1).is_some(),
+            "three rows of work fold once another turn is the last"
+        );
+    }
+
     #[test]
     fn a_block_that_lands_in_a_turn_that_is_over_is_read() {
         let mut conversation = Conversation::default();
