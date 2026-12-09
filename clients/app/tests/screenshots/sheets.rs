@@ -402,7 +402,7 @@ fn the_windows_chords_are_not_heard_under_a_sheet(mut cx: HeadlessAppContext) {
         assert!(
             rig.shell.read(cx).opening_project(),
             "⌘O opens Open project"
-        )
+        );
     });
     rig.press(&mut cx, "cmd-k");
     cx.update(|cx| assert!(rig.ws.read(cx).palette().is_some(), "⌘K is heard"));

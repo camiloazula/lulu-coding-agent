@@ -94,7 +94,7 @@ pub fn run(
             folders.push(PathBuf::from(path));
             // `guides` unset: `set` keeps the entry's own scope.
             ProjectConfig {
-                name: project.name.clone(),
+                name: project.name,
                 folders,
                 guides: None,
             }
@@ -116,7 +116,7 @@ pub fn run(
             folders.remove(at);
             // `guides` unset: `set` keeps the entry's own scope.
             ProjectConfig {
-                name: project.name.clone(),
+                name: project.name,
                 folders,
                 guides: None,
             }

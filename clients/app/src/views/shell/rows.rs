@@ -1584,7 +1584,7 @@ fn menu_item(at: usize, line: Line, t: &Tokens, cx: &mut Context<Shell>) -> impl
         .gap(px(9.))
         .items_center()
         .rounded(px(5.))
-        .when(why_not.is_none(), |row| row.cursor_pointer())
+        .when(why_not.is_none(), gpui_kit::Styled::cursor_pointer)
         .text_color(paint)
         .when(current, |row| row.bg(raised))
         .hover(move |row| row.bg(raised))

@@ -840,7 +840,7 @@ pub(crate) fn the_project_chip_is_a_menu_of_the_project(mut cx: HeadlessAppConte
     }
     cx.update(|cx| {
         rig.shell
-            .update(cx, |shell, _| shell.set_project_extra(&lulu, 0))
+            .update(cx, |shell, _| shell.set_project_extra(&lulu, 0));
     });
     render(&mut cx, handle);
     assert_eq!(

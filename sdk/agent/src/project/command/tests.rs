@@ -63,7 +63,7 @@ fn an_implicit_project_is_shown_as_its_folder_alone() {
     let dirs = Folders::new();
     let app = dirs.at("app");
     let mut cfg = config(Vec::new());
-    let words = show(&mut cfg, &app, &[app.clone()]);
+    let words = show(&mut cfg, &app, std::slice::from_ref(&app));
     assert!(words.starts_with("Project: app (this folder alone; nothing is saved for it)\n"));
     assert!(words.contains(&format!("Primary folder: {}", app.display())));
     assert!(words.contains("Source folders: none"));
@@ -89,7 +89,7 @@ fn a_defined_project_is_shown_with_its_sources_and_what_is_in_effect_when_that_d
     );
 
     // The session started before the folders were saved.
-    let stale = show(&mut cfg, &app, &[app.clone()]);
+    let stale = show(&mut cfg, &app, std::slice::from_ref(&app));
     assert!(stale.contains(&format!("In effect in this session: {}", app.display())));
     assert!(
         stale.ends_with("Restart lulu to use the saved folders."),
@@ -104,7 +104,7 @@ fn in_a_worktree_the_project_is_the_primarys_and_the_worktree_is_not_a_differenc
     let tree = dirs.at("app/.lulu/worktrees/3fa2c1d0");
     let mut cfg = config(vec![entry("lulu", &[&app, &lib])]);
 
-    let words = show(&mut cfg, &tree, &[tree.clone(), lib.clone()]);
+    let words = show(&mut cfg, &tree, &[tree.clone(), lib]);
     assert!(words.starts_with("Project: lulu\n"), "{words}");
     assert!(!words.contains("In effect"), "{words}");
 }
@@ -118,7 +118,7 @@ fn add_makes_a_record_of_an_implicit_project_and_adds_to_a_defined_one() {
     let first = run(
         &mut cfg,
         &app,
-        &[app.clone()],
+        std::slice::from_ref(&app),
         None,
         Request::Add(lib.display().to_string()),
     );

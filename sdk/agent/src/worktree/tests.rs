@@ -628,7 +628,7 @@ fn every_refusal_has_its_words() {
     );
     assert_eq!(present::worktree_removed(None), "Removed the worktree.");
     assert!(
-        present::worktree_gone("/w/.lulu/worktrees/a").contains("runs in the workspace's folder")
+        present::worktree_gone("/w/.lulu/worktrees/a").contains("runs in the project's folder")
     );
 }
 

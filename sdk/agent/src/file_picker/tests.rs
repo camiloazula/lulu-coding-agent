@@ -427,7 +427,10 @@ fn a_project_is_scanned_in_each_folder_and_the_primary_once() {
         paths(&scan.sources[0].1),
         ["src", "notes.md", "src/parser.rs"]
     );
-    assert_eq!(scan_project(&primary, &[primary.clone()]).sources, []);
+    assert_eq!(
+        scan_project(&primary, std::slice::from_ref(&primary)).sources,
+        []
+    );
 }
 
 #[test]
@@ -508,7 +511,7 @@ fn rows_of_another_folder_leave_room_in_the_limit_after_the_primarys() {
 fn a_project_of_one_folder_lists_what_it_did() {
     let (_parent, primary, _library) = two_folders();
     let mut one = Picker::default();
-    one.set_scan(scan_project(&primary, &[primary.clone()]));
+    one.set_scan(scan_project(&primary, std::slice::from_ref(&primary)));
     let mut before = Picker::default();
     before.set_index(scan_files(&primary));
     for query in ["@", "@m", "@src/", "@main"] {
