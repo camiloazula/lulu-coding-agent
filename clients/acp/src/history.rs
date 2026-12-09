@@ -43,12 +43,10 @@ pub(super) fn history_updates(
         .first()
         .map_or(messages.len(), |turn| turn.messages.start);
     replay_steps(&messages[..before], cwd, held, &mut calls, &mut out);
-    let mut shells = 0;
     for turn in &turns {
         for run in &turn.runs {
-            shells += 1;
             out.extend(terminal::replayed_run(
-                format!("lulu-saved-shell-{shells}"),
+                format!("lulu-saved-shell-{}", run.n),
                 run,
                 cwd,
             ));

@@ -2993,7 +2993,9 @@ Where several sessions and projects differ from the first design, and why:
   across all of them). Folders are resolved once, when a project or a hit is
   read (off the window's thread), never while drawing. `enter` or a click
   opens the match; a transcript match opens at the first turn whose message or
-  answer holds the words, its work open and scrolled to. A session opened from
+  answer holds the words, or that shows a `!cmd` run whose command or output
+  does (the turn before the message that carried it), its work open and
+  scrolled to. A session opened from
   disk is replayed from what is saved: each turn from the session's record of
   what it did, matched by its run, where the record holds it
   (`Transcript::replay_recorded`, `sessions.md`), else as your message and the

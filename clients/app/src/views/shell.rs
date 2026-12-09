@@ -1972,20 +1972,29 @@ fn title_of(meta: &SessionMeta) -> String {
         .unwrap_or_else(|| "New session".to_string())
 }
 
-/// The turn of a saved transcript that holds `find` (any case), counting your
-/// messages: the first whose message or answer does.
+/// The turn of a saved transcript that holds `find` (any case), as the
+/// window shows its turns: the first whose message or answer does, or that
+/// shows a `!cmd` run whose command or output does. A run saved into a
+/// message is shown at the end of the turn before, as it was live; one saved
+/// into the first message is a turn of its own above it.
 fn turn_holding(messages: &[agent::model::Message], find: &str) -> Option<usize> {
     let find = find.to_lowercase();
+    let holds = |text: &str| text.to_lowercase().contains(&find);
     let turns = crate::conversation::saved_words(messages);
-    // A run saved into the first message is a turn of its own above it, as
-    // it was live.
     let led = usize::from(turns.first().is_some_and(|turn| !turn.runs.is_empty()));
-    turns
-        .iter()
-        .position(|turn| {
-            turn.said.to_lowercase().contains(&find) || turn.answer.to_lowercase().contains(&find)
-        })
-        .map(|at| at + led)
+    turns.iter().enumerate().find_map(|(at, turn)| {
+        let shown = at + led;
+        if turn
+            .runs
+            .iter()
+            .any(|run| holds(&run.command) || holds(&run.output))
+        {
+            // Never 0 - 1: a first message's runs lead a turn of their own.
+            Some(shown - 1)
+        } else {
+            (holds(&turn.said) || holds(&turn.answer)).then_some(shown)
+        }
+    })
 }
 
 /// An agent did not start: say why in the session in front, and let the
@@ -2290,40 +2299,49 @@ mod tests {
     }
 
     /// A `!cmd` saved into the first message is a step above it, a turn of
-    /// its own in the window, and the words of the run are no hit.
+    /// its own in the window; one saved into a later message is shown at the
+    /// end of the turn before. A hit in a run opens on the turn that shows
+    /// it, never on the message that carried it.
     #[test]
     fn a_run_saved_into_the_first_message_moves_the_turn_a_search_opens_on() {
         use agent::model::{Part, Role};
 
-        let run = agent::shell::Run {
-            block: agent::shell::local_tool_block(
-                agent::turn::LOCAL_RUN,
-                serde_json::json!({ "value": "echo needle" }),
-                agent::turn::ToolStatus::Done,
-                "needle",
-                None,
-            ),
-            during_turn: false,
-            printed: false,
+        let run = |command: &str, output: &str| {
+            let run = agent::shell::Run {
+                block: agent::shell::local_tool_block(
+                    agent::turn::LOCAL_RUN,
+                    serde_json::json!({ "value": command }),
+                    agent::turn::ToolStatus::Done,
+                    output,
+                    None,
+                ),
+                during_turn: false,
+                printed: false,
+            };
+            Part::Text {
+                content: run.for_model(1_000).into(),
+            }
+        };
+        let said = |words: &str| Part::Text {
+            content: words.into(),
         };
         let messages = [
             Message::new(
                 Role::User,
-                vec![
-                    Part::Text {
-                        content: "what is here?".into(),
-                    },
-                    Part::Text {
-                        content: run.for_model(1_000).into(),
-                    },
-                ],
+                vec![said("what is here?"), run("echo needle", "needle")],
             ),
             Message::assistant_text("A project."),
-            Message::user("and the bridge?"),
+            Message::new(
+                Role::User,
+                vec![said("and the bridge?"), run("ls bridge", "haystack.rs")],
+            ),
             Message::assistant_text("It hands calls over."),
         ];
         assert_eq!(turn_holding(&messages, "here"), Some(1));
-        assert_eq!(turn_holding(&messages, "bridge"), Some(2));
-        assert_eq!(turn_holding(&messages, "needle"), None);
+        assert_eq!(turn_holding(&messages, "bridge"), Some(1), "its run first");
+        assert_eq!(turn_holding(&messages, "calls over"), Some(2));
+        assert_eq!(turn_holding(&messages, "needle"), Some(0));
+        assert_eq!(turn_holding(&messages, "haystack"), Some(1));
+        assert_eq!(turn_holding(&messages, "shell command"), None);
     }
 }

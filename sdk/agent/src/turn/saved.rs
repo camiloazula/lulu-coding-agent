@@ -29,7 +29,8 @@ pub struct SavedTurn {
     /// The images that went with them, as the message kept them.
     pub images: Vec<Part>,
     /// The `!cmd` runs saved into the message, in the order they ran. Live,
-    /// each is a step shown before the message that carried it.
+    /// each is a step shown before the message that carried it. They are
+    /// numbered over the transcript ([`SavedRun::n`]).
     pub runs: Vec<SavedRun>,
     /// What the assistant wrote in answer, its text parts apart by a blank
     /// line.
@@ -85,12 +86,17 @@ pub fn said(parts: &[Part]) -> Said {
 #[must_use]
 pub fn turns(messages: &[Message]) -> Vec<SavedTurn> {
     let mut turns: Vec<SavedTurn> = Vec::new();
+    let mut ran = 0;
     for (at, message) in messages.iter().enumerate() {
         match message.role {
             Role::User => {
-                let said = said(&message.parts);
+                let mut said = said(&message.parts);
                 if said.is_empty() {
                     continue;
+                }
+                for run in &mut said.runs {
+                    ran += 1;
+                    run.n = ran;
                 }
                 if let Some(last) = turns.last_mut() {
                     last.messages.end = at;

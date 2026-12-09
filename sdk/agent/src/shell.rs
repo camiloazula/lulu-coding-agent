@@ -344,7 +344,7 @@ impl Run {
         };
         let outcome = if self.failed() { FAILED } else { SUCCEEDED };
         format!(
-            "{PREFIX}{when}; {outcome}.\n$ {}\n{FENCE}\n{}\n```",
+            "{PREFIX}{when}; {outcome}.\n$ {}\n{FENCE}\n{}\n{CLOSE}",
             self.command(),
             clamp(&self.output(), budget),
         )
@@ -360,6 +360,7 @@ const DURING_TURN: &str =
 const SUCCEEDED: &str = "it succeeded";
 const FAILED: &str = "it failed";
 const FENCE: &str = "```text";
+const CLOSE: &str = "```";
 
 /// A saved `!cmd` run read back from the text part it was sent as
 /// ([`Runs::take_parts`]): the command, whether it failed, and its output as
@@ -373,6 +374,10 @@ pub struct SavedRun {
     pub failed: bool,
     /// What it printed, or why it failed: the words its row showed.
     pub output: String,
+    /// Which run of the transcript it is, from 1, as
+    /// `agent::turn::saved::turns` reads them, so that its step's id
+    /// ([`saved_call_id`]) is no other step's; 0 for a run read alone.
+    pub n: u64,
 }
 
 impl SavedRun {
@@ -394,15 +399,18 @@ impl SavedRun {
         Some(Self {
             command: command.to_string(),
             failed,
-            output: output.strip_suffix("\n```")?.to_string(),
+            output: output.strip_suffix(&format!("\n{CLOSE}"))?.to_string(),
+            n: 0,
         })
     }
 
     /// The step the run is shown as, the one a live run ended with
-    /// ([`run`]), with no time: a saved run kept none.
+    /// ([`run`]), with no time: a saved run kept none. Its id is its own
+    /// ([`saved_call_id`]), as a live run's is, so the trace and the detail
+    /// view never take one run's step for another's.
     #[must_use]
     pub fn block(&self) -> Block {
-        local_tool_block(
+        let mut block = local_tool_block(
             LOCAL_RUN,
             json!({ "value": self.command }),
             if self.failed {
@@ -412,7 +420,11 @@ impl SavedRun {
             },
             self.output.clone(),
             None,
-        )
+        );
+        if let Block::ToolCall { call_id, .. } = &mut block {
+            *call_id = saved_call_id(self.n);
+        }
+        block
     }
 }
 
@@ -495,6 +507,14 @@ pub struct Runs {
 #[must_use]
 pub fn local_call_id(n: u64) -> String {
     format!("local-command-{n}")
+}
+
+/// The id of the step of the `n`th `!cmd` run read back from a saved
+/// transcript ([`SavedRun::n`]): no other step shares it, a live run's
+/// ([`local_call_id`]) included.
+#[must_use]
+pub fn saved_call_id(n: u64) -> String {
+    format!("local-command-saved-{n}")
 }
 
 /// The saved runs taken for a message being sent.

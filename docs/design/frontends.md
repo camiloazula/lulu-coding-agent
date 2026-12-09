@@ -299,8 +299,10 @@ reads its messages into turns (`saved::turns`), and takes a user message apart
 was sent as, `Run::for_model`). A saved run is no part of what you said: live,
 the app prints its step after the turn before it and above the message, and ACP
 sends it as a call of its own, so a replay shows each the same way
-(`SavedRun::block` is the step). A frontend never joins a message's text parts
-itself.
+(`SavedRun::block` is the step). The runs are numbered over the transcript, so
+each step has an id of its own (`shell::saved_call_id`), as a live run's does:
+the trace and the detail view never take one run for another. A frontend never
+joins a message's text parts itself.
 
 No frontend draws a turn from the journal or from spilled output. The app
 reads the record back through the reducer: a turn matched to its line by its
