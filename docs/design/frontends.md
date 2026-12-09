@@ -16,7 +16,9 @@ a rule it wants changed is changed there (below).
 - A turn is a unit: `begin(message)` opens one, `finish` closes it, and
   `Transcript::turns()` groups the blocks under it with what a done turn says
   of itself (the answer's first sentence, or the problem's title when it ended
-  in one; its steps, `+A −D` and time). The TUI, ACP and one-shot read the flat
+  in one; its steps, `+A −D` and time) and where its work ends and its answer
+  begins (`TurnView::work`, `work_end`: the thoughts, steps and narration up
+  to its last step, then the answer). The TUI, ACP and one-shot read the flat
   stream of blocks; the app reads the turns.
 - What the conversation is doing as a whole is `Transcript::activity`: idle,
   working, waiting on a question, or stopped (by you, or failed). A cancel is
@@ -301,7 +303,7 @@ own, so some of what the TUI and the app draw is not theirs to show:
   is the TUI's and the running line over the content the app's (both on the
   SDK's `Signaller`), and ACP sends neither; one-shot prints the answer on stdout and the notices on
   stderr, so a script reads the answer alone.
-- **A folded turn, the review pane, popovers, the palette, Settings and Help.**
+- **A folded work, the review pane, popovers, the palette, Settings and Help.**
   They are drawn views. An editor has its own folding, diff review, command
   list and settings; the setting commands answer as a table, read-only where
   the TUI has a sheet ([acp.md](acp.md), §10), and a setting is changed with a
