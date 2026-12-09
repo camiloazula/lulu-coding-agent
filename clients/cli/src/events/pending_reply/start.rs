@@ -217,6 +217,27 @@ pub(crate) async fn start_session_load(
     let Some(generation) = begin(app, PendingAgentReplyKind::SessionLoad) else {
         return;
     };
+    // A saved session runs in the folder it was saved in, and this agent works
+    // in the folder lulu started in: one saved elsewhere is opened there
+    // (`lulu --session <id>`), never here. One that recorded no folder runs
+    // here, and is said.
+    if let Some(here) = app.settings.workspace_dirs.first().cloned() {
+        let memory = Arc::clone(&app.settings.capabilities.memory);
+        if let Some(meta) = memory.session_meta(&session_id).await {
+            match agent::session_folder::load_here(&session_id, &meta.cwd, &here) {
+                Ok(notice) => {
+                    if let Some(notice) = notice {
+                        sys_msg(app, notice);
+                    }
+                }
+                Err(refusal) => {
+                    let _ = app.finish_agent_reply(generation, PendingAgentReplyKind::SessionLoad);
+                    error_msg(app, refusal);
+                    return;
+                }
+            }
+        }
+    }
     let (tx, rx) = tokio::sync::oneshot::channel();
     if op_tx
         .send(AgentOp::LoadSession {
