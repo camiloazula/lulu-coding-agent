@@ -37,13 +37,11 @@ impl Opened {
     /// Open the work of turn `at` for a reveal, if it folds: a turn whose work
     /// does not fold (the last, which is drawn open anyway, or one with too
     /// little work) is not remembered as opened, or it would come back open
-    /// once the next turn began and it became one that folds. Whether it is
-    /// now open.
-    pub(super) fn reveal(&mut self, frame: &Frame, at: usize) -> bool {
+    /// once the next turn began and it became one that folds.
+    pub(super) fn reveal(&mut self, frame: &Frame, at: usize) {
         if foldable_work(frame, at).is_some() {
             self.turns.insert(at);
         }
-        self.turns.contains(&at)
     }
 }
 
@@ -380,7 +378,8 @@ mod tests {
     fn a_reveal_opens_work_that_folds_and_forgets_a_turn_that_has_none() {
         let frame = worked(4);
         let mut opened = Opened::default();
-        assert!(opened.reveal(&frame, 0), "its work folds, so it is opened");
+        opened.reveal(&frame, 0);
+        assert!(opened.turns.contains(&0), "its work folds, so it is opened");
         let rows = plan(&frame, 0, &opened);
         assert!(
             rows.iter().any(|row| row.place == Place::Block(0, 1)),
@@ -389,7 +388,7 @@ mod tests {
         assert_eq!(rows[0].place, Place::Block(0, 0), "its message is first");
         // The last turn is drawn open: nothing to remember.
         let mut opened = Opened::default();
-        assert!(!opened.reveal(&frame, 1));
+        opened.reveal(&frame, 1);
         assert!(opened.turns.is_empty(), "so it does not come back open");
         // Once another turn follows it folds as any other does.
         let mut conversation = Conversation::default();
@@ -409,9 +408,10 @@ mod tests {
         let mut frame = Frame::default();
         frame.sync(&conversation.turns());
         let mut opened = Opened::default();
+        opened.reveal(&frame, 0);
         assert!(
-            !opened.reveal(&frame, 0),
-            "the last turn, with work to fold"
+            opened.turns.is_empty(),
+            "the last turn, with work to fold, is not remembered"
         );
         conversation.begin("next".to_string());
         frame.sync(&conversation.turns());
@@ -627,6 +627,126 @@ mod tests {
         assert_eq!(gap(4), BETWEEN_STEPS.to_bits(), "and the next");
         assert_eq!(gap(7), BETWEEN.to_bits(), "the answer under the work");
         assert_eq!(gap(9), BETWEEN_TURNS.to_bits(), "the next turn");
+    }
+
+    /// A finished turn of `reads` alternating steps, a thought after the last
+    /// one, then its answer; another turn is running after it.
+    fn thought_after(reads: usize) -> Frame {
+        let mut conversation = Conversation::default();
+        conversation.begin("first".to_string());
+        for n in 0..reads {
+            let id = format!("s{n}");
+            let (name, verb) = if n % 2 == 0 {
+                ("read", "Read")
+            } else {
+                ("bash", "Run")
+            };
+            conversation.apply(&named(&id, name, verb, "a.rs"));
+            conversation.apply(&end(&id));
+        }
+        conversation.apply(&AgentEvent::ThinkingDelta {
+            data: "that is enough".to_string(),
+        });
+        conversation.apply(&text("Answered."));
+        finish(&mut conversation);
+        conversation.begin("second".to_string());
+        conversation.apply(&text("Working."));
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        frame
+    }
+
+    /// The work runs up to the answer: a thought after the last step is in
+    /// it, so it folds with it, counts toward the rule of three, and shows
+    /// behind the rule once opened, with the answer outside it.
+    #[test]
+    fn a_thought_after_the_last_step_folds_and_opens_with_the_work() {
+        let frame = thought_after(4);
+        let turn = &frame.turns[0];
+        assert!(matches!(&*turn.blocks[5].block, Block::Thinking { .. }));
+        assert_eq!(turn.work, 1..6, "the four steps and the thought");
+        let places = |opened: &Opened| -> Vec<Place> {
+            plan(&frame, 0, opened)
+                .iter()
+                .map(|row| row.place)
+                .collect()
+        };
+        assert_eq!(
+            places(&Opened::default())[..4],
+            [
+                Place::Block(0, 0),
+                Place::Work(0),
+                Place::Block(0, 6),
+                Place::Block(0, 7)
+            ],
+            "the thought is folded away: message, work, answer, footer"
+        );
+        let mut opened = Opened::default();
+        opened.reveal(&frame, 0);
+        assert!(opened.turns.contains(&0));
+        let rows = plan(&frame, 0, &opened);
+        let inside: Vec<Place> = rows
+            .iter()
+            .filter(|row| row.inside)
+            .map(|row| row.place)
+            .collect();
+        assert_eq!(
+            inside,
+            [
+                Place::Block(0, 1),
+                Place::Block(0, 2),
+                Place::Block(0, 3),
+                Place::Block(0, 4),
+                Place::Block(0, 5)
+            ],
+            "behind the rule up to the thought"
+        );
+        let at = |place: Place| rows.iter().find(|row| row.place == place).unwrap();
+        assert_eq!(
+            at(Place::Block(0, 5)).gap.to_bits(),
+            BETWEEN_STEPS.to_bits(),
+            "a thought is a step"
+        );
+        assert_eq!(
+            at(Place::Block(0, 6)).gap.to_bits(),
+            BETWEEN.to_bits(),
+            "the answer under the work"
+        );
+        assert!(
+            !at(Place::Block(0, 6)).inside,
+            "the answer is outside the rule"
+        );
+        // The answer is drawn whether the work is open or not, so it is linked.
+        assert_eq!(folded_work(&frame, 0, &Opened::default()), Some(1..6));
+        assert!(!folded_work(&frame, 0, &Opened::default())
+            .unwrap()
+            .contains(&6));
+    }
+
+    /// Two steps and a thought are three rows of work: they fold, as the
+    /// same three steps do, and a turn with only a thought has no work row.
+    #[test]
+    fn a_thought_counts_toward_the_rule_of_three() {
+        let frame = thought_after(2);
+        assert_eq!(frame.turns[0].work, 1..4);
+        let rows = plan(&frame, 0, &Opened::default());
+        assert!(rows.iter().any(|row| row.place == Place::Work(0)));
+        let frame = thought_after(1);
+        assert_eq!(foldable_work(&frame, 0), None, "a step and a thought");
+
+        let mut conversation = Conversation::default();
+        conversation.begin("first".to_string());
+        conversation.apply(&AgentEvent::ThinkingDelta {
+            data: "hm".to_string(),
+        });
+        conversation.apply(&text("Answered."));
+        finish(&mut conversation);
+        conversation.begin("second".to_string());
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        assert!(frame.turns[0].work.is_empty(), "a lone thought is no work");
+        let rows = plan(&frame, 0, &Opened::default());
+        assert!(rows.iter().all(|row| !matches!(row.place, Place::Work(_))));
     }
 
     #[test]

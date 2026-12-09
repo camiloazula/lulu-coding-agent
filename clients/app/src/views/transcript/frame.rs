@@ -48,8 +48,9 @@ pub(super) struct FrameTurn {
     /// Replayed from a saved session: your message and the answer only.
     pub saved: bool,
     /// The blocks of the turn's work, by place in `blocks`: from after your
-    /// message to just after its last step (`agent::turn::work_end`). Empty
-    /// for a turn that ran no step.
+    /// message to where its answer begins (`agent::turn::work_end`: the last
+    /// step and the thoughts right after it). Empty for a turn that ran no
+    /// step.
     pub work: Range<usize>,
     /// How many blocks the reducer held for the turn, and the stamp of the
     /// last one when the frame last read it: a done turn that still holds
