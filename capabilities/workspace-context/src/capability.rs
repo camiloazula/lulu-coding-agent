@@ -34,7 +34,7 @@ const SETTINGS: [CapabilitySetting; 1] = [CapabilitySetting::boolean(
 /// unless the setting says `false`.
 pub(crate) fn fallback_in(cfg: &config::Config) -> bool {
     cfg.capability_config_value("workspace-context", GUIDE_FALLBACK)
-        .map_or(true, |value| match value {
+        .is_none_or(|value| match value {
             Value::Bool(on) => *on,
             Value::String(text) => !text.trim().eq_ignore_ascii_case("false"),
             _ => true,
