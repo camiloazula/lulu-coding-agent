@@ -373,7 +373,7 @@ pub fn statics(home: &str) -> Vec<Setting> {
         Setting::new(
             Security,
             PROTECTED_GROUP,
-            "Lulu's own folders, which the agent cannot write unasked",
+            "Lulu's own folders, and what the mode in force does with a write or delete there",
         )
         .row(kit::heading_id(PROTECTED_GROUP)),
         Setting::new(

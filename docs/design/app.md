@@ -2048,9 +2048,15 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   that says whether the sandbox is in force here and by what. **Permission
   mode**: the Permissions page's choose-one list again (`security-mode`),
   saved as the same default. **Guards** and **Protected places** only state
-  facts (what each guard reads and what the mode does on its finding, the
-  folders no command may touch), as plain rows under a heading the search
-  finds; nothing in them can be changed. **Keys** is a choose-one list of where
+  facts (what each guard reads and what the mode in force does on its finding,
+  lulu's own folders and what that mode does with a delete or a write there:
+  Manual and Auto ask, Bypass refuses a delete and runs a write), as plain rows
+  under a heading the search finds; nothing in them can be changed. The page
+  is the session in front's: its own mode (what `⇧⇥` or the composer set, not
+  only the saved default) and its project's folders, and a choice of mode here
+  is that session's, saved as the default too. It is built once and kept
+  while the config, the registry, the mode and the folder are as they were,
+  since building it reads the disk. **Keys** is a choose-one list of where
   provider keys are kept (`security-keys`: `OS keyring` or `Environment`,
   `key_store` in the user's own config), saved without rebuilding the agent
   and saying it applies at the next start; under it an `In force now` fact while

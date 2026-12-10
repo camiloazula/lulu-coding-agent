@@ -11,12 +11,17 @@
 //! (the guards, the folders, the keyring) is a plain row under its heading:
 //! nothing in it can be changed, so the search takes you to the heading.
 
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+
 use agent::capability_rows::SettingFieldKind;
 use agent::commands::security::{
     self, Kind as RowKind, Page, Place, KEYS_ROW, MODE_GROUP, MODE_ROW, SANDBOX_GROUP,
 };
 use agent::config::KeyStore;
 use agent::present::{saved_as_default, Setting};
+use agent::{Config, Registry};
 use capability_permission::{facts, Mode, PermissionConfigExt as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
@@ -26,7 +31,6 @@ use gpui_kit::{
 
 use super::kit::{self, Tone};
 use super::SettingsSheet;
-use crate::facts::Facts;
 use crate::theme::{Slot, Tokens, Type as _};
 
 /// A fact the page states: its name and what it is on the left, its value on
@@ -67,7 +71,133 @@ fn fact(
         .into_any_element()
 }
 
+/// What the page was built from: when none of it is different, the page is
+/// the one built, and nothing is read from the disk to draw it again.
+struct Built {
+    /// The config in force, as the saver held it.
+    config: Arc<Config>,
+    /// The agent's registry the sandbox's settings are read from.
+    registry: Option<Arc<Registry>>,
+    /// The session in front's mode and folder.
+    at: At,
+}
+
+/// The session in front: its permission mode and its folder.
+#[derive(Clone, PartialEq, Eq)]
+struct At {
+    mode: Mode,
+    folder: Option<PathBuf>,
+}
+
+/// The page's own state.
+#[derive(Default)]
+pub(super) struct State {
+    /// The page, and what it was built from.
+    page: Option<(Built, Rc<Page>)>,
+}
+
+impl State {
+    /// Build the page again at the next draw.
+    pub(super) fn forget(&mut self) {
+        self.page = None;
+    }
+}
+
 impl SettingsSheet {
+    /// The session in front: the mode it runs in now (its own choice, not the
+    /// saved default) and the folder it works in. With none in front, the
+    /// saved default mode and no folder.
+    fn security_at(&self, config: &Config, cx: &gpui_kit::App) -> At {
+        self.backend
+            .workspace
+            .as_ref()
+            .and_then(gpui_kit::WeakEntity::upgrade)
+            .map_or_else(
+                || At {
+                    mode: config.default_permission_mode(),
+                    folder: None,
+                },
+                |ws| {
+                    let ws = ws.read(cx);
+                    At {
+                        mode: ws.facts.mode(),
+                        folder: Some(ws.folder().to_path_buf()),
+                    }
+                },
+            )
+    }
+
+    /// The page for the session in front. Built when something it reads has
+    /// changed (the config, the registry, the session's mode or folder, or a
+    /// save forgot it) and kept until then: building it reads the disk (the
+    /// protected places are resolved through the file system).
+    fn security_built(&mut self, cx: &gpui_kit::App) -> Rc<Page> {
+        let shared = self.backend.saver.config_shared();
+        let registry = self
+            .backend
+            .integrations
+            .as_ref()
+            .map(|integrations| integrations.registry.clone());
+        let at = self.security_at(&shared, cx);
+        if let Some((built, page)) = &self.security.page {
+            let same_registry = match (&built.registry, &registry) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            };
+            if Arc::ptr_eq(&built.config, &shared) && same_registry && built.at == at {
+                return Rc::clone(page);
+            }
+        }
+        // The folders the session works in: its project's, the one it started
+        // in first, as the agent was given them (`Fleet::sources`).
+        let folders: Vec<PathBuf> = at.folder.as_ref().map_or_else(Vec::new, |folder| {
+            agent::project::Project::find(&self.backend.saver.global(), folder).sources(folder)
+        });
+        let permission = facts(at.mode);
+        let page = Rc::new(security::page(&Place {
+            cfg: &shared,
+            registry: registry.as_deref(),
+            permission: &permission,
+            workspace_dirs: &folders,
+        }));
+        self.security.page = Some((
+            Built {
+                config: shared,
+                registry,
+                at,
+            },
+            Rc::clone(&page),
+        ));
+        page
+    }
+
+    /// The mode chosen on this page: the session in front takes it at once
+    /// and it is saved as the default, as the composer's mode choice does;
+    /// with no session in front it is the saved default alone.
+    fn choose_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let front = self
+            .backend
+            .workspace
+            .as_ref()
+            .and_then(gpui_kit::WeakEntity::upgrade);
+        if let Some(front) = front {
+            front.update(cx, |ws, cx| ws.set_mode(mode, cx));
+            // The page says which mode is in force: draw it again.
+            cx.notify();
+        } else {
+            let message = saved_as_default(Setting::Mode, mode.as_str(), None);
+            self.save_default(
+                Some(message),
+                move |cfg| cfg.set_permission_mode(mode.as_str()),
+                cx,
+            );
+        }
+    }
+
     /// Where provider keys are kept, chosen: saved to the user's own config and
     /// said to apply at the next start. The agent is not rebuilt (it reads
     /// nothing of it): the page shows the saved choice, and what is in force
@@ -80,6 +210,7 @@ impl SettingsSheet {
             .backend
             .saver
             .change(|cfg| security::apply_key_store(cfg, store));
+        self.security.forget();
         self.backend.config_saved(&config, cx);
         self.say(Tone::Ok, security::key_store_saved(store), cx);
     }
@@ -90,21 +221,7 @@ impl SettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let config = self.backend.saver.config();
-        let mode = Facts::new(config.clone(), None).mode();
-        let permission = facts(mode);
-        let registry = self
-            .backend
-            .integrations
-            .as_ref()
-            .map(|integrations| integrations.registry.clone());
-        let folders = self.skills_at(cx).folders;
-        let page: Page = security::page(&Place {
-            cfg: &config,
-            registry: registry.as_deref(),
-            permission: &permission,
-            workspace_dirs: &folders,
-        });
+        let page: Rc<Page> = self.security_built(cx);
 
         let mut body = Vec::new();
         for (at, group) in page.groups.iter().enumerate() {
@@ -193,13 +310,7 @@ impl SettingsSheet {
                             *chosen,
                             t,
                             cx.listener(move |settings, _, _, cx| {
-                                let message =
-                                    saved_as_default(Setting::Mode, choice.as_str(), None);
-                                settings.save_default(
-                                    Some(message),
-                                    move |cfg| cfg.set_permission_mode(choice.as_str()),
-                                    cx,
-                                );
+                                settings.choose_mode(choice, cx);
                             }),
                         ));
                     }

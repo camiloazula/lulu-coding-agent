@@ -889,6 +889,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     a_project_that_moves_the_address_shows_the_same_words(context());
     every_section_has_its_page(context());
     security_checks(context());
+    io_points_to_security_and_its_button_goes_there(context());
     delete_asks_first(context());
     a_key_job_finishes_when_its_sheet_closes(context());
     pressing_create_saves_the_field_being_typed(context());
@@ -1408,6 +1409,59 @@ pub(crate) fn security_checks(mut cx: HeadlessAppContext) {
         assert!(window.try_find("permissions").is_some());
     })
     .unwrap();
+}
+
+/// io's row on Capabilities keeps the foreground budget, says where the
+/// sandbox's settings went, and its button takes the person there. Where the
+/// platform has no sandbox there is nothing to point to, and no button.
+pub(crate) fn io_points_to_security_and_its_button_goes_there(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, _saver) = with_registry(&security_config(), dir.path());
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Capabilities));
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "foreground seconds",
+        Section::Capabilities,
+        "Foreground seconds",
+    );
+    frame(&mut cx, handle);
+    let button = (
+        gpui_kit::ElementId::from("capability-security-open"),
+        "io-local".to_string(),
+    );
+    let sandbox_switch = (
+        gpui_kit::ElementId::from("setting-switch"),
+        "set:io-local/sandbox".to_string(),
+    );
+    let (has_button, has_switch) = cx
+        .update_window(handle.into(), |_, window, _| {
+            (
+                window.try_find(button.clone()).is_some(),
+                window.try_find(sandbox_switch.clone()).is_some(),
+            )
+        })
+        .unwrap();
+    assert!(
+        !has_switch,
+        "the sandbox's switches are not on Capabilities"
+    );
+    #[cfg(all(unix, not(lulu_no_sandbox)))]
+    {
+        assert!(has_button, "io's row points to Security");
+        cx.update_window(handle.into(), |_, window, cx| window.click(button, cx))
+            .unwrap();
+        frame(&mut cx, handle);
+        cx.update(|cx| assert_eq!(settings.read(cx).section(), Section::Security));
+        cx.update_window(handle.into(), |_, window, _| {
+            assert!(window.try_find("security").is_some(), "the page is drawn");
+        })
+        .unwrap();
+    }
+    #[cfg(any(not(unix), lulu_no_sandbox))]
+    assert!(!has_button, "no sandbox, nothing to point to");
 }
 
 /// Each slash command that opens a section opens it, through the one

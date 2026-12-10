@@ -311,6 +311,13 @@ impl Saver {
         (*self.docs().runtime).clone()
     }
 
+    /// The same config, shared: every change puts a new one in its place, so
+    /// a reader that kept this one can tell, by [`Arc::ptr_eq`], that nothing
+    /// changed since, without cloning the config to look.
+    pub fn config_shared(&self) -> Arc<Config> {
+        Arc::clone(&self.docs().runtime)
+    }
+
     /// Change both documents with `mutate` and hand the change to the writer;
     /// the config the agent should be given is the answer. The file is
     /// written by [`Self::flush`], off the window's thread.

@@ -363,6 +363,8 @@ pub struct SettingsSheet {
     integrations: integrations::State,
     skills: skills::State,
     plugins: plugins::State,
+    /// The Security page, as last built.
+    security: security::State,
     /// The last words the sheet said, and how.
     status: Option<(Tone, String)>,
     /// Takes the keyboard when a field is left with `esc`, so the next `esc`
@@ -391,6 +393,7 @@ impl SettingsSheet {
             integrations: integrations::State::default(),
             skills: skills::State::default(),
             plugins: plugins::State::default(),
+            security: security::State::default(),
             status: None,
             focus: cx.focus_handle(),
         };
@@ -489,6 +492,7 @@ impl SettingsSheet {
         cx.set_global(now);
         match section {
             Section::Skills => self.skills.forget(),
+            Section::Security => self.security.forget(),
             Section::Plugins => self.plugins_enter(cx),
             Section::Providers => self.enter_providers(cx),
             Section::Defaults => self.enter_defaults(cx),
@@ -670,6 +674,7 @@ impl SettingsSheet {
         cx: &mut Context<Self>,
     ) {
         let config = self.backend.saver.config();
+        self.security.forget();
         self.backend.config_saved(&config, cx);
         let work = self.backend.bridge.run(jobs::reload_agent(
             self.backend.saver.clone(),
@@ -687,6 +692,7 @@ impl SettingsSheet {
                         // What the agent reports follows what it was rebuilt on.
                         let _ = window.update(cx, |settings, cx| {
                             settings.context.expire();
+                            settings.security.forget();
                             cx.notify();
                         });
                         if let Some((tone, words)) = outcome_words(&reloaded, message) {
