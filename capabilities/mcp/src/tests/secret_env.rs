@@ -117,7 +117,9 @@ async fn echo_on(
     .await
 }
 
-/// The variables the child holds, by name.
+/// The variables the child holds, by name, but those the system adds to every
+/// process: macOS's `__CF_USER_TEXT_ENCODING`, and a coverage build's
+/// `__LLVM_PROFILE_RT_INIT_ONCE`, neither of them from lulu's environment.
 async fn child_names(capability: &McpCapability, server: &str) -> Vec<String> {
     let said = echo_on(capability, server, "env-names").await.unwrap();
     let reply: Value = serde_json::from_str(&said).unwrap();
@@ -128,6 +130,7 @@ async fn child_names(capability: &McpCapability, server: &str) -> Vec<String> {
         .find_map(|text| text.strip_prefix("names="))
         .expect("the server lists its variables")
         .split(',')
+        .filter(|name| !name.starts_with("__"))
         .map(str::to_owned)
         .collect()
 }
