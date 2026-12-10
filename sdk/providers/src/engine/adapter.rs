@@ -153,16 +153,18 @@ impl<'a> Server<'a> {
     /// asked to ([`Server::remembering_thinking`]), replacing or forgetting
     /// what an earlier answer kept. Over Chat Completions only: the control
     /// is written as `reasoning_effort`, and the levels are read in the
-    /// `OpenAI` protocol's names. The caller passes an answer that was read: a
-    /// failed read changes nothing.
-    fn keep_ollama_thinking(&self, show: &Value, model: &str) {
+    /// `OpenAI` protocol's names. `version` is the server's `/api/version`,
+    /// which says whether a missing `thinking` object is a signal
+    /// ([`listed_thinking::ollama_thinking`]). The caller passes an answer that
+    /// was read: a failed read changes nothing.
+    fn keep_ollama_thinking(&self, show: &Value, version: Option<&str>, model: &str) {
         let Some(endpoint) = &self.thinking_at else {
             return;
         };
         if self.provider != BackendProtocol::OpenAi {
             return;
         }
-        listed_thinking::remember_ollama(self.provider, endpoint, model, show);
+        listed_thinking::remember_ollama(self.provider, endpoint, model, show, version);
         super::effort_levels::remember_ollama(self.provider, endpoint, model, show);
     }
 
@@ -548,15 +550,22 @@ pub(crate) async fn limits(
         // thinking control and effort levels are kept whether or not the
         // model is loaded, and its training maximum goes beside the window.
         // The two are asked together, so a model that is not loaded costs no
-        // second round trip.
+        // second round trip, and so is `/api/version`: only a server that
+        // has the `thinking` field (v0.34.3) makes a missing object mean
+        // something. Each has its own 2 second budget and fails soft.
         Engine::Ollama => {
             let ask = serde_json::json!({ "model": model });
-            let (ps, shown) = tokio::join!(
+            let (ps, shown, version) = tokio::join!(
                 server.get_json("api/ps", &[]),
                 server.post_json("api/show", &ask),
+                server.get_json("api/version", &[]),
             );
             if let Some(shown) = &shown {
-                server.keep_ollama_thinking(shown, model);
+                let version = version
+                    .as_ref()
+                    .and_then(|answer| answer.get("version"))
+                    .and_then(Value::as_str);
+                server.keep_ollama_thinking(shown, version, model);
             }
             let limits = ollama_limits(&ps?, model)?;
             Some(with_training_max(

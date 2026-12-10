@@ -103,20 +103,22 @@ lulu reads the object once per model, with the limits reading
 (`read_engine_limits`), and keeps it per endpoint and model like the clouds'
 (`providers::engine::listed_thinking::ollama_thinking`), tagged *documented*:
 the published answer, not a live run of the request. The read is fail-soft, and
-`/api/show` is asked beside `/api/ps` (one extra request, in parallel with
-`/api/ps`; the first turn's wait for the engine reading, up to 2 seconds, now
-includes it), and it does not load the model: a model `/api/ps` does not list yet
+`/api/show` and `/api/version` are asked beside `/api/ps` (two extra requests, in
+parallel with `/api/ps`; the first turn's wait for the engine reading, up to 2
+seconds, now includes them), and it does not load the model: a model `/api/ps` does not list yet
 still has its controls (and no window). A failed read changes
-nothing; a good answer replaces what was kept, and one with no usable `thinking`
-object forgets it, so a tag pulled again does not keep the old model's facts. They refresh at the
+nothing; a good answer replaces what was kept, and one that says nothing (no
+usable `thinking` object, and no `thinking` capability on a server that
+publishes the object) forgets it, so a tag pulled again does not keep the old
+model's facts. They refresh at the
 next reading (a model load or a model switch), not mid-session once the window
 has settled.
 Over `/v1/messages` nothing is kept or written.
 
 | `thinking.values` | off | toggle | effort | `Off` is written as | Levels offered |
 |---|---|---|---|---|---|
-| absent, not an array, or empty, and `capabilities` has no `thinking` | unknown | unknown | unknown (the engine's row) | nothing: today's request | the person's declared `effort_levels`, else none |
-| absent, not an array, or empty, and `capabilities` lists `thinking` | documented yes | yes | the engine's row (documented yes) | `reasoning_effort: "none"` | the person's declared `effort_levels`, else none |
+| absent, not an array, or empty, and `capabilities` has no `thinking` (or the version is older, or unread) | unknown | unknown | unknown (the engine's row) | nothing: today's request | the person's declared `effort_levels`, else none |
+| absent, not an array, or empty, `capabilities` lists `thinking`, and `/api/version` is 0.34.3 or later | documented yes | yes | the engine's row (documented yes) | `reasoning_effort: "none"` | the person's declared `effort_levels`, else none |
 | `false` and `true` only (boolean model) | documented yes | yes | documented no | `reasoning_effort: "none"` | none (unsupported) |
 | `false` and named levels | documented yes | yes | documented yes | `reasoning_effort: "none"` | the levels the protocol names, from the list |
 | named levels, no `false` (gpt-oss) | documented no | no | documented yes | nothing: it cannot be disabled | the levels the protocol names, from the list |
@@ -144,9 +146,10 @@ thinking off does. The source does: the OpenAI route maps
 `reasoning_effort: "none"` to `think: false` unconditionally, whatever the
 model published (`openai/openai.go`, `ThinkingFromReasoningEffort`), and the
 run recorded under "Measured" below saw `none` give no reasoning in three runs
-on this very model. So when `capabilities` lists `thinking` and the answer has
-no usable `thinking` object (`ollama_thinking` in `listed_thinking.rs`), lulu
-offers the on/off switch and nothing else:
+on this very model. So when `capabilities` lists `thinking`, the answer has
+no usable `thinking` object, and the server's `GET /api/version` names v0.34.3
+or later (`ollama_thinking` in `listed_thinking.rs`), lulu offers the on/off
+switch and nothing else:
 
 - off and toggle: *documented* yes, so `Off` is `reasoning_effort: "none"`,
   written by the same path as for a boolean model (Chat Completions only, never
@@ -161,13 +164,42 @@ offers the on/off switch and nothing else:
   apply and no level is invented.
 - cap: unknown, as for every row.
 
-A `thinking` object that lists a value always wins (gpt-oss lists `capabilities`
-with `thinking` and levels without `false`: still no off switch). An object
-that lists no usable value is as absent. A model that does not list `thinking`
-and has no object stays unknown, and so does one whose `capabilities` is not
-a list of strings. A model that ignores `none` anyway keeps thinking: the
-thinking-loop guard bounds it, as it bounds any model that thinks without end,
-and this fact is not what protects against that.
+**The version gate.** Before v0.34.3 `ShowResponse` has no `thinking` field at
+all, so a missing object says nothing there: every thinking model lists the
+capability and none has an object, and gpt-oss, which cannot be disabled (v0.34.2
+still runs the harmony parser with `think: false`), would be given a switch it
+does not have. The version is read from `GET /api/version` (`{"version":
+"0.40.18"}`; a `-rc` suffix is ignored), asked in the same parallel join as
+`/api/ps` and `/api/show` with the same 2 second, fail-soft budget (no extra
+wait, one more request). A version below 0.34.3, one that does not answer, and
+one that is not three numbers are the same: no control, today's request. No
+model name or family is checked.
+
+A `thinking` object that lists a value always wins, whatever the version (gpt-oss
+lists `capabilities` with `thinking` and levels without `false`: still no off
+switch). An object that lists no usable value is as absent. A model that does
+not list `thinking` and has no object stays unknown, and so does one whose
+`capabilities` is not a list of strings.
+
+**Known risk.** On a current Ollama a missing object is a real signal for most
+models, but not for all: a model run through a Go template that Ollama does not
+recognise (an unrecognised template digest), a renderer or parser that
+publishes no metadata, and a remote model may list `thinking` with no object
+and still not honour `think: false`. lulu cannot tell these from `qwen35moe`
+without a model-name check, which it does not make. The cost is bounded, and
+is not a loop:
+
+- With the switch, a reasoning request on such a model is cut at the reasoning
+  allowance and asked again with thinking off, as on every engine that has an
+  off switch (#206, "The client-side thinking cut-off" in `engines.md`). A
+  model that ignores `none` costs one wasted request: the re-ask thinks again
+  and goes on the told path (the stop is named to the model) and, past that,
+  `max_tokens`.
+- A template that ignores `.Think` streams its thinking as content. The thinking
+  watch does not see it; the text's repeat watch and `max_tokens` bound it.
+- The switch shows in the app and `/thinking off` is accepted for the model, so
+  a person can be shown a control that does nothing on it. A person's declared
+  `effort_levels` are unaffected.
 
 `default` is not stored: nothing reads it. A model whose default is off while
 lulu's thinking is on would think less than asked; acting on that (writing

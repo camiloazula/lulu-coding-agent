@@ -147,7 +147,7 @@ pub(crate) fn openrouter_thinking(item: &Value) -> Option<ThinkingControl> {
 /// The control Ollama's `POST /api/show` publishes for its model
 /// (`thinking: {values, default}`, `ShowResponse.Thinking`, first in v0.34.3),
 /// `None` when the answer has neither a usable `thinking` object nor the
-/// `thinking` capability.
+/// `thinking` capability on a server new enough to publish the object.
 ///
 /// `values` holds booleans (the model turns thinking on and off) and/or
 /// model-defined level names (gpt-oss: `low`, `medium`, `high`). The
@@ -163,12 +163,35 @@ pub(crate) fn openrouter_thinking(item: &Value) -> Option<ThinkingControl> {
 /// `capabilities` list `"thinking"` (Ollama 0.40.18's `/api/show` for
 /// `ornith-1.5:35b`, `qwen35moe`, answers `["tools", "thinking", ...]` and no
 /// object) is a thinking model that publishes no control, and the answer is
-/// [`capability_only_thinking`]. An unreadable object (`values` missing,
-/// empty or holding nothing usable) is the same as an absent one.
+/// [`capability_only_thinking`], but only when `version`, the server's
+/// `/api/version`, is one that has the field (v0.34.3 and later,
+/// [`has_thinking_field`]): before it no model has a `thinking` object, so a
+/// missing one says nothing (gpt-oss, which cannot be disabled, lists the
+/// capability there too). An unknown version (unreachable, unreadable) is the
+/// same as an older one. An unreadable object (`values` missing, empty or
+/// holding nothing usable) is the same as an absent one.
 ///
 /// The `default` is not read: nothing acts on it. No cap is ever recorded.
-pub(crate) fn ollama_thinking(show: &Value) -> Option<ThinkingControl> {
-    object_thinking(show).or_else(|| lists_thinking_capability(show).then(capability_only_thinking))
+pub(crate) fn ollama_thinking(show: &Value, version: Option<&str>) -> Option<ThinkingControl> {
+    object_thinking(show).or_else(|| {
+        (lists_thinking_capability(show) && version.is_some_and(has_thinking_field))
+            .then(capability_only_thinking)
+    })
+}
+
+/// Whether an Ollama `version` (`GET /api/version`: `0.40.18`, `0.34.3-rc0`)
+/// is one whose `/api/show` has the `thinking` field: v0.34.3 and later
+/// (v0.34.2's `ShowResponse` has none, v0.34.3-rc0's does). A version that
+/// does not start with three numbers is not known to.
+fn has_thinking_field(version: &str) -> bool {
+    let numbers: Vec<u64> = version
+        .trim()
+        .trim_start_matches('v')
+        .split(['.', '-', '+'])
+        .take(3)
+        .map_while(|part| part.parse().ok())
+        .collect();
+    matches!(numbers.as_slice(), [major, minor, patch] if (*major, *minor, *patch) >= (0, 34, 3))
 }
 
 /// What the `thinking` object of an `/api/show` answer says, `None` when it
@@ -233,21 +256,22 @@ fn capability_only_thinking() -> ThinkingControl {
     }
 }
 
-/// Keep what Ollama's `/api/show` published for `model` (see
-/// [`ollama_thinking`]), and forget what was kept when it says nothing: a tag
-/// pulled again is another model under the same name, so it must not keep the
-/// first one's facts.
+/// Keep what Ollama's `/api/show` published for `model`, read from a server
+/// of `version` (see [`ollama_thinking`]), and forget what was kept when it
+/// says nothing: a tag pulled again is another model under the same name, so
+/// it must not keep the first one's facts.
 pub(crate) fn remember_ollama(
     protocol: BackendProtocol,
     endpoint: &str,
     model: &str,
     show: &Value,
+    version: Option<&str>,
 ) {
     let Ok(mut guard) = listed_map().write() else {
         return;
     };
     let key = key(protocol, endpoint, model);
-    match ollama_thinking(show) {
+    match ollama_thinking(show, version) {
         Some(control) => guard.insert(key, control),
         None => guard.remove(&key),
     };
@@ -333,6 +357,9 @@ mod tests {
     }
 
     use Fact::{Documented as D, Unknown as U};
+
+    /// An Ollama version that publishes the `thinking` field (the local one).
+    const NEW: &str = "0.40.18";
 
     /// Anthropic's recorded list: Opus 5.5 lists `enabled` unsupported (it
     /// thinks always, adaptively) so it takes no off and no cap; Haiku 4.5
@@ -434,7 +461,7 @@ mod tests {
             effort: D(effort),
             toggle: D(off),
         };
-        let read = |name: &str| ollama_thinking(&json(&format!("ollama/{name}.json")));
+        let read = |name: &str| ollama_thinking(&json(&format!("ollama/{name}.json")), Some(NEW));
         assert_eq!(
             read("api-show-thinking-boolean"),
             Some(control(true, false))
@@ -456,7 +483,8 @@ mod tests {
                 toggle: D(true),
             })
         );
-        let values = |values: Value| ollama_thinking(&json!({"thinking": {"values": values}}));
+        let values =
+            |values: Value| ollama_thinking(&json!({"thinking": {"values": values}}), Some(NEW));
         assert_eq!(
             values(json!([false, "low", "high"])),
             Some(control(true, true))
@@ -466,14 +494,50 @@ mod tests {
         for unreadable in [json!([]), json!("low"), json!([1, null, ""]), Value::Null] {
             assert_eq!(values(unreadable.clone()), None, "{unreadable}");
         }
-        assert_eq!(ollama_thinking(&json!({"thinking": "on"})), None);
+        assert_eq!(ollama_thinking(&json!({"thinking": "on"}), Some(NEW)), None);
         assert_eq!(
-            ollama_thinking(&json!({"thinking": {"default": true}})),
+            ollama_thinking(&json!({"thinking": {"default": true}}), Some(NEW)),
             None
         );
         assert!(read("api-show-thinking-boolean").is_some_and(|c| c.has_off_switch()));
         assert!(read("api-show-thinking-levels").is_some_and(|c| !c.has_off_switch()));
         assert!(read("api-show-thinking-capability-only").is_some_and(|c| c.has_off_switch()));
+    }
+
+    /// A missing `thinking` object is a signal only from an Ollama that has
+    /// the field (v0.34.3, first with it, and later); an older, unknown or
+    /// unreadable version reads the same body as today (no control), and a
+    /// `thinking` object is read whatever the version.
+    #[test]
+    fn a_missing_thinking_object_needs_a_server_that_publishes_it() {
+        let body = json("ollama/api-show-thinking-capability-only.json");
+        let read = |version: Option<&str>| ollama_thinking(&body, version);
+        for version in [
+            "0.34.3",
+            "0.34.3-rc0",
+            "v0.35.0",
+            "0.40.18",
+            "1.0.0",
+            " 0.40.18 ",
+        ] {
+            assert!(
+                read(Some(version)).is_some_and(|c| c.has_off_switch()),
+                "{version}"
+            );
+        }
+        for version in [
+            "0.34.2", "0.33.99", "0.0.0", "0.34", "0.34.x", "dev", "", "latest",
+        ] {
+            assert_eq!(read(Some(version)), None, "{version}");
+        }
+        assert_eq!(read(None), None, "no version read");
+        // An object is read on any version, and no capability is no signal.
+        let levels = json("ollama/api-show-thinking-levels.json");
+        assert!(ollama_thinking(&levels, None).is_some());
+        assert_eq!(
+            ollama_thinking(&json("ollama/api-show.json"), Some(NEW)),
+            None
+        );
     }
 
     /// The `thinking` object wins over the capability list, and the capability
@@ -490,7 +554,7 @@ mod tests {
             if !thinking.is_null() {
                 body["thinking"] = thinking;
             }
-            ollama_thinking(&body)
+            ollama_thinking(&body, Some(NEW))
         };
         let switch = |control: Option<ThinkingControl>| control.map(|c| c.has_off_switch());
         let levels = json!({"values": ["low", "medium", "high"], "default": "medium"});
@@ -521,7 +585,7 @@ mod tests {
         // No `thinking` capability and no object: unknown.
         assert_eq!(show(Value::Null, &json!(["completion", "tools"])), None);
         assert_eq!(show(Value::Null, &json!([])), None);
-        assert_eq!(ollama_thinking(&json!({})), None);
+        assert_eq!(ollama_thinking(&json!({}), Some(NEW)), None);
         // A capabilities field that is not a list of strings says nothing.
         for odd in [
             json!("thinking"),
@@ -544,6 +608,7 @@ mod tests {
             endpoint,
             "m",
             &show("api-show-thinking-boolean"),
+            Some(NEW),
         );
         assert!(read("m").is_some_and(|c| c.has_off_switch()));
         assert_eq!(read("other"), None);
@@ -552,6 +617,7 @@ mod tests {
             endpoint,
             "m",
             &show("api-show-thinking-levels"),
+            Some(NEW),
         );
         assert!(read("m").is_some_and(|c| !c.has_off_switch() && c.effort == D(true)));
         remember_ollama(
@@ -559,6 +625,7 @@ mod tests {
             endpoint,
             "m",
             &show("api-show-thinking-capability-only"),
+            Some(NEW),
         );
         assert!(read("m").is_some_and(|c| c.has_off_switch()));
         remember_ollama(
@@ -566,20 +633,34 @@ mod tests {
             endpoint,
             "m",
             &show("api-show-thinking-levels"),
+            Some(NEW),
         );
         assert!(
             read("m").is_some_and(|c| !c.has_off_switch()),
             "an object replaces what the capability alone kept"
         );
-        remember_ollama(BackendProtocol::OpenAi, endpoint, "m", &show("api-show"));
+        remember_ollama(
+            BackendProtocol::OpenAi,
+            endpoint,
+            "m",
+            &show("api-show"),
+            Some(NEW),
+        );
         assert_eq!(read("m"), None, "an answer with no metadata forgets");
         remember_ollama(
             BackendProtocol::OpenAi,
             endpoint,
             "m",
             &show("api-show-thinking-capability-only"),
+            Some(NEW),
         );
-        remember_ollama(BackendProtocol::OpenAi, endpoint, "m", &show("api-show"));
+        remember_ollama(
+            BackendProtocol::OpenAi,
+            endpoint,
+            "m",
+            &show("api-show"),
+            Some(NEW),
+        );
         assert_eq!(read("m"), None, "a capability-only switch is forgotten too");
     }
 

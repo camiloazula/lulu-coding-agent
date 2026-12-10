@@ -763,7 +763,13 @@ mod tests {
             ("bare", "api-show"),
         ] {
             let show = ollama_show(show);
-            super::super::listed_thinking::remember_ollama(proto, endpoint, model, &show);
+            super::super::listed_thinking::remember_ollama(
+                proto,
+                endpoint,
+                model,
+                &show,
+                Some("0.40.18"),
+            );
             remember_ollama(proto, endpoint, model, &show);
         }
         assert_eq!(

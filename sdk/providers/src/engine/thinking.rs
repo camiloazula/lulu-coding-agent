@@ -313,9 +313,11 @@ fn openrouter_model(
 }
 
 /// Ollama, Chat Completions, for a model whose `/api/show` lists `false`
-/// beside another value (`thinking.values`): `Off` is `reasoning_effort:
-/// "none"`, which its OpenAI-compatible route maps to `think: false` for such
-/// a model (`docs.ollama.com/api/openai-compatibility`). A model that lists
+/// beside another value (`thinking.values`), or lists the `thinking`
+/// capability with no `thinking` object on a server that publishes the object
+/// (v0.34.3 or later): `Off` is `reasoning_effort: "none"`, which its
+/// OpenAI-compatible route maps to `think: false` for such a model
+/// (`docs.ollama.com/api/openai-compatibility`). A model that lists
 /// no `false` (gpt-oss cannot be disabled: `none` becomes `low`), one that
 /// lists nothing, a person's own `reasoning_effort` or `reasoning` object,
 /// and everything over Messages are left as today's request. An effort level
@@ -1489,7 +1491,13 @@ mod tests {
             ("capable", "api-show-thinking-capability-only"),
             ("bare", "api-show"),
         ] {
-            remember_ollama(BackendProtocol::OpenAi, endpoint, model, &show(name));
+            remember_ollama(
+                BackendProtocol::OpenAi,
+                endpoint,
+                model,
+                &show(name),
+                Some("0.40.18"),
+            );
         }
         super::super::remember_engine(BackendProtocol::OpenAi, endpoint, Engine::Ollama);
         super::super::remember_engine(BackendProtocol::Anthropic, endpoint, Engine::Ollama);
@@ -1572,12 +1580,14 @@ mod tests {
             endpoint,
             "boolean",
             &show("api-show-thinking-boolean"),
+            Some("0.40.18"),
         );
         remember_ollama(
             BackendProtocol::Anthropic,
             endpoint,
             "capable",
             &show("api-show-thinking-capability-only"),
+            Some("0.40.18"),
         );
         for model in ["boolean", "capable"] {
             assert!(write(BackendProtocol::Anthropic, model, &off, chat()).is_none());

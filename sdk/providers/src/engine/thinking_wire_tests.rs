@@ -558,6 +558,7 @@ async fn ollama_is_sent_what_the_models_show_says_it_takes() {
             &base_url,
             "m",
             &show(name),
+            Some("0.40.18"),
         );
         super::effort_levels::remember_ollama(BackendProtocol::OpenAi, &base_url, "m", &show(name));
         // The person declares levels: a model whose `/api/show` says it takes
