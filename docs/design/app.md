@@ -2045,7 +2045,11 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   sandbox settings as switches and text rows (`sandbox`, `sandbox_network`,
   `sandbox_secrets`, `sandbox_processes`, `sandbox_writable`), saved as the
   Capabilities page saves them (`capability_rows::set_setting`), under a note
-  that says whether the sandbox is in force here and by what. **Permission
+  that says whether the sandbox is in force here and by what. When it is on but
+  refuses every command (the app run from a binary inside its own workspace,
+  such as `target/debug/lulu-app`), the note says so in a few words and a first
+  fact row, `Commands cannot run`, gives the reason with the fix on its detail
+  line; the settings below stay. **Permission
   mode**: the Permissions page's choose-one list again (`security-mode`),
   saved as the same default. **Guards** and **Protected places** only state
   facts (what each guard reads and what the mode in force does on its finding,
@@ -2986,7 +2990,10 @@ Where several sessions and projects differ from the first design, and why:
   in the TUI's words (tui.md §9.9) as notices on the folder's first session,
   once for each time the project is opened (a start that fails does not use
   them up; the launch folder's are given again when its project is closed and
-  reopened). A config saved in Settings is
+  reopened). One notice is not once a folder: a session whose sandbox is on and
+  refuses every command (`agent::commands::sandbox::start_notice`,
+  [sandbox.md](sandbox.md)) says why, with the fix, as it starts, for the launch
+  folder (`boot`) and for each session `Fleet::start` opens. A config saved in Settings is
   handed to every agent with the renames, each for its own folder (the user's
   file with that folder's project config over it, never the first folder's) and
   session, and the tray of a session follows its agent's answer.

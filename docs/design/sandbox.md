@@ -127,7 +127,9 @@ protects nothing: a source that is the disk's root or holds the home folder.
 **A launcher the command could write is refused** too: lulu running from a
 folder its commands may write (its own `target/` when it works on itself)
 would let a command replace the program that sandboxes the next one. Run an
-installed lulu there.
+installed lulu there (`cargo install --path clients/cli`), or one built outside
+the workspace. The person is told why and what to do ([When it cannot be
+applied](#when-it-cannot-be-applied)), not the model.
 
 ### Folders a build writes
 
@@ -353,7 +355,12 @@ sandbox decides what a command can reach.
 `/status` has a `sandbox` row: `on (Seatbelt) · network on · credentials
 hidden · signals any process` (with `also writable: N folders` when there are
 any), `off` (said first, whatever the kernel allows), or why it cannot be on
-here (`unavailable on Windows`, a kernel without Landlock).
+here (`unavailable on Windows`, a kernel without Landlock). On, but with every
+command certain to be refused (lulu run from inside its own workspace), the row
+says so and gives the reason and the fix: `on (Landlock), but commands cannot
+run: this program runs from <path>, which its commands may write, so a command
+could replace the program that sandboxes the next one. Run an installed lulu
+(...)`.
 
 On Linux, where Landlock cannot keep a path read-only inside a writable
 folder, a Lulu home inside a writable folder (`--home ./x` in the workspace)
@@ -456,6 +463,26 @@ typed `/sandbox off git status` and the like as shell lines, six times among
 sandbox off stays the user's setting: `/sandbox`, Settings › Security, or
 `sandbox: false` in the config, the one way for a one-shot run; `/status`
 says when it cannot be applied.
+
+**A refusal has three voices** (`capabilities_core::sandbox::Refusal`). The
+`brief` is a few words with no path and no command, and is the result's
+`summary` (cut to what history keeps of a failure, 180 characters). The `why`
+is the whole reason and names the path; it is the `error`, fitted to the 400
+bytes an error holds so that the closing instructions are never the part that
+is cut. Both are model-visible and name no command, setting or retry. The
+`fix` is for the person alone (`Run an installed lulu (`cargo install --path
+clients/cli`), or one built outside the workspace.`, `Open a project folder.`)
+and never enters the tool result, whose `data` stays empty: a failure with
+`data` is kept whole in history. The user's own shell, which a person reads
+alone, gets the reason and the fix as its error.
+
+The person is told where they look, before the model's first command is
+refused, by asking the io capability's check (`refusal_now`, recorded by
+`enter()`) without running a command: the tool card, `/status`'s `sandbox`
+row, Settings › Security (the Sandbox group's note, and a first row,
+`Commands cannot run`, with the fix as its description), and one notice when a
+session opens (`The sandbox is on, but commands cannot run: <why>. <fix> See
+/security.`), at every session start, not once a folder.
 
 Claude Code's sandbox warns and runs the command without it by default; lulu
 does not. Windows is the one exception, said in its settings, its command and
