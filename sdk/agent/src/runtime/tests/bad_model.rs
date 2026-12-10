@@ -2758,6 +2758,20 @@ async fn the_model_is_told_once_when_shedding_drops_this_turns_reads() {
     assert_eq!(told(&requests[1]), 0, "nothing was shed before the cut");
     assert_eq!(told(&requests[2]), 1, "said with the results of the batch");
     assert_eq!(told(requests.last().expect("a request")), 1, "once");
+    // It reaches the model as lulu's own note, under the one label.
+    let note = requests[2]
+        .messages
+        .iter()
+        .map(Message::text_content)
+        .find(|text| text.contains(tool_calls::READS_SHED_NOTICE))
+        .expect("the note");
+    assert!(
+        note.starts_with(&capabilities_core::lulu_notice(
+            "reads_shed",
+            tool_calls::READS_SHED_NOTICE
+        )),
+        "{note}"
+    );
 }
 
 /// What the model no longer has the turn has not seen: after its reads are

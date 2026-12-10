@@ -309,7 +309,7 @@ where
         // never waited on it: the answer goes back once, with what it needs
         // to know. The news is said once; the running job is held for once.
         if let Some(board) = self.job_board(deps, iteration_n, total_usage, run_id) {
-            let news = board.take_news(run_id);
+            let news = board.take_news(&state.own_runs);
             // A job an earlier run started is that run's news: this run is
             // not told, and is not reopened for it.
             if !news.other.is_empty() {
@@ -334,7 +334,7 @@ where
             if !state.job_answer_held {
                 if let Some(job) = board
                     .running()
-                    .filter(|job| !job.waited && job.run_id == run_id)
+                    .filter(|job| !job.waited && job.concerns(&state.own_runs))
                 {
                     state.job_answer_held = true;
                     backfill_placeholder(history);

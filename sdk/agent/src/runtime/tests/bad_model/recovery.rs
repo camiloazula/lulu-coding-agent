@@ -37,12 +37,31 @@ impl Session {
 
     /// [`Self::in_mode`] with the turn's step limit set to `cap`.
     fn capped(model: ScriptedModel, id: &str, mode: Option<&str>, cap: u32) -> Self {
+        Self::built(model, id, mode, cap, None)
+    }
+
+    /// [`Self::in_mode`] with the shell's foreground budget, and so a
+    /// `wait`, `secs` long.
+    fn with_foreground(model: ScriptedModel, id: &str, mode: &str, secs: u64) -> Self {
+        Self::built(model, id, Some(mode), 60, Some(secs))
+    }
+
+    fn built(
+        model: ScriptedModel,
+        id: &str,
+        mode: Option<&str>,
+        cap: u32,
+        foreground_secs: Option<u64>,
+    ) -> Self {
         let dir = tempfile::tempdir().expect("temp workspace");
         std::fs::write(dir.path().join("notes.md"), "alpha-marker\n").expect("fixture");
         let requests = model.requests.clone();
-        let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
+        let mut io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
             .expect("a workspace root")
             .without_sandbox();
+        if let Some(secs) = foreground_secs {
+            io = io.with_foreground_secs(secs);
+        }
         let memory = capability_memory::MemoryCapability::with_file_backend(
             dir.path().join(".session-records"),
         );
@@ -165,7 +184,7 @@ impl Session {
         self.bundle.end_run_jobs(&self.id, &run_id).await;
         let record = self
             .bundle
-            .record_cancelled_turn(&self.id, &run_id, text, Vec::new())
+            .record_cancelled_turn(&self.id, &run_id, text, Vec::new(), None)
             .await
             .expect("the conversation reads");
         self.save(record).await;
@@ -690,7 +709,7 @@ async fn a_cancelled_turn_ends_the_job_it_started_and_the_journal_names_it() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     assert!(!group_alive(group), "its whole group is gone");
-    let news = board.take_news("any");
+    let news = board.take_news(&["any".to_string()]);
     assert!(
         news.own.is_empty() && news.other.is_empty(),
         "its end is no news"
@@ -711,6 +730,125 @@ async fn a_cancelled_turn_ends_the_job_it_started_and_the_journal_names_it() {
         "{}",
         transcript[1]
     );
+}
+
+/// A job that runs until the file `go` exists, writing `line` as it ends.
+fn until_go(line: &str) -> String {
+    format!("while [ ! -f go ]; do sleep 0.1; done; echo {line}")
+}
+
+fn background_call(id: &str, command: &str) -> Vec<StreamEvent> {
+    call_turn(
+        id,
+        "bash",
+        &serde_json::json!({ "command": command, "background": true }).to_string(),
+    )
+}
+
+/// Whether the model was sent a `job_ended` note in `request`, and what it
+/// says.
+fn job_ended_notes(request: &CompletionRequest) -> Vec<String> {
+    request
+        .messages
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            Part::Text { content } if content.contains("kind=\"job_ended\"") => {
+                Some(content.to_string())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A turn that fails keeps its job for the next message, and the run that
+/// resumes the turn has a new id of its own yet hears how the job ended: the
+/// job is its turn's.
+#[tokio::test]
+async fn a_failed_turns_job_survives_and_the_resuming_run_hears_of_its_end() {
+    use capabilities_core::jobs::JobBoard;
+    let model = ScriptedModel::new(vec![
+        background_call("b1", &until_go("built-ok")),
+        text_turn("never streamed"),
+        text_turn("The build is running."),
+        text_turn("The build finished."),
+    ])
+    .failing(&[1]);
+    let session = Session::in_mode(model, "20261210-failed-job", Some("bypass"));
+
+    assert!(session.turn(QUESTION, false).await.is_none(), "it failed");
+
+    let board = JobBoard::existing(&session.bundle.session_states().get(&session.id))
+        .expect("the job had a board");
+    let job = board.running().expect("a failed turn keeps its job");
+    assert_eq!(job.id, 1);
+    // It ends while nobody is running a turn.
+    std::fs::write(session.dir.path().join("go"), "").expect("the job's file");
+    for _ in 0..200 {
+        if board.ended() == 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(board.ended(), 1, "the job ended");
+
+    let resumed = session.turn("go on", false).await.expect("it settles");
+    assert_eq!(resumed.output(), "The build finished.");
+    let requests = session.requests();
+    let notes = job_ended_notes(requests.last().expect("a request"));
+    assert_eq!(notes.len(), 1, "told once: {notes:?}");
+    assert!(notes[0].contains("built-ok"), "{}", notes[0]);
+    // A later turn is not told again.
+    session.turn("and now?", false).await.expect("it settles");
+    let again = job_ended_notes(session.requests().last().expect("a request"));
+    assert!(again.is_empty(), "said once: {again:?}");
+}
+
+/// A later run that `wait`s on an earlier run's job and times out is told when
+/// the job ends, as the run that started it would be.
+#[tokio::test]
+async fn a_later_run_that_waited_on_an_earlier_runs_job_is_told_when_it_ends() {
+    let model = ScriptedModel::new(vec![
+        // Turn one starts the job, and its answer is held for it once.
+        background_call("b1", &until_go("built-ok")),
+        text_turn("The build is running."),
+        text_turn("It runs; I will check on it later."),
+        // Turn two waits (the budget is 1 s: it times out), ends the job, and
+        // answers.
+        call_turn("w1", "wait", "{}"),
+        call_turn(
+            "g1",
+            "bash",
+            &serde_json::json!({ "command": "touch go; sleep 1" }).to_string(),
+        ),
+        // The job's end reaches the run with the results of that call, and
+        // the answer follows it.
+        text_turn("The build is done."),
+    ]);
+    let session = Session::with_foreground(model, "20261210-waited-job", "bypass", 2);
+
+    session.turn(QUESTION, false).await.expect("it settles");
+    let requests = session.requests();
+    assert!(
+        job_ended_notes(requests.last().expect("a request")).is_empty(),
+        "the job still runs"
+    );
+
+    let second = session.turn("how is the build?", false).await;
+    assert_eq!(second.expect("it settles").output(), "The build is done.");
+    let requests = session.requests();
+    let waited = requests
+        .iter()
+        .flat_map(|request| &request.messages)
+        .flat_map(|message| &message.parts)
+        .any(|part| {
+            matches!(part, Part::ToolResult { call_id, content }
+                if call_id == "w1" && content.contains("still running"))
+        });
+    assert!(waited, "the wait timed out");
+    let notes = job_ended_notes(requests.last().expect("a request"));
+    assert_eq!(notes.len(), 1, "told once: {notes:?}");
+    assert!(notes[0].contains("built-ok"), "{}", notes[0]);
 }
 
 /// `/retry` runs the last question again from scratch: the question as the

@@ -51,6 +51,9 @@ pub(crate) struct Recovery {
     pub(crate) question: String,
     /// The run it resumes.
     pub(crate) resumes: String,
+    /// Every run of the unfinished turn, `resumes` last: what they started
+    /// (a job a failed turn left running) is this run's own news.
+    pub(crate) runs: Vec<String>,
     /// The question's images, sent again with it.
     pub(crate) images: Vec<Part>,
     /// The new message continues the old one, so the first request requires
@@ -139,6 +142,7 @@ where
         } = &input
         {
             state.recovering = true;
+            state.own_runs.extend(recovery.runs.iter().cloned());
             if recovery.requires_call {
                 state.next_tool_choice = model::ToolChoice::Required;
             }

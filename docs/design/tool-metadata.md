@@ -911,7 +911,10 @@ started it (`CapabilityContext::run_id`: the agent's run loop for one model
 turn's pass), and the board's `JobInfo` and `Finished` keep it as `run_id`.
 It is how a job is tied to who asked for it: what the board says of it
 (whether the next request is told of its end, and what a stopped turn takes
-with it) depends on it, below.
+with it) depends on it, below. A run that `wait`s on the job (even when it
+times out) or sends its command again is recorded on it as interested
+(`JobInfo::interested`, `JobBoard::note_waited` and `note_interest`); the job
+stays the starter's, and only a stop of that run ends it.
 
 **The same command again is the job.** A `bash` call whose command, as
 `bash_guard::is_the_jobs` compares it (`2>&1` and trailing filter stages like
@@ -978,7 +981,14 @@ all.
   as the turn is recorded cancelled (idempotent), which closes the window where
   the stop lands after the loop returned and before the task ended. A job
   ended this way is never news (the next request does not say it ended) and
-  never a `wait` result: nobody is left to be told.
+  never a `wait` result: nobody is left to be told. It is filed as ended at
+  once, while its group is going down, so it does not hold the board's one slot
+  against the next turn's job. The same stop sees the jobs of a run that is
+  stopped after the run loop's own teardown has begun: the session layer's call
+  returns what it ended, and journals the `TurnCancelled` line and names the
+  job in the saved marker when the run's own teardown did not. A turn that
+  **panics** is a failure, not a stop: the guard's drop on unwind leaves its
+  job running, as a failed turn's.
 - What a stop does not reach, said plainly: off Unix only the shell is killed
   and what it started survives (there is no Job Object, `process.rs`); a
   process that left the group (`setsid`, `setpgid`, GNU `timeout`) is out of
@@ -991,12 +1001,16 @@ all.
 **The model is told, not polled.** The run loop adds what the model must hear
 and a tool call cannot carry: a job that ended unnoticed, an answer given while
 one runs, the poll of its log ([weak-model guards](weak-model-guards.md#polling-a-job)).
-Only for a job **the run itself started** (`JobInfo::run_id`): the news of a job
-an earlier run started, which ended while no one looked, is never a message to
-the model and never reopens a finished answer (`JobBoard::take_news` splits it
-as `own` and `other`); the run records it as `NudgeKind::JobEndedEarlier` in the
-trace and the log, and `wait` still gives the result when the model asks. A
-job an earlier run left running does not hold this run's answer either.
+Only for a job **the run counts as its own**: one it started, one that a run of
+the unfinished turn it resumes started (a failed turn keeps its job, and the
+next message runs under a new id), or one it took an interest in by waiting on
+it or sending its command again (`JobInfo::run_id` and `interested`). The news
+of any other job, which ended while no one looked, is never a message to the
+model and never reopens a finished answer (`JobBoard::take_news` takes the
+run's own ids and splits the news as `own` and `other`); the run records it as
+`NudgeKind::JobEndedEarlier` in the trace and the log, and `wait` still gives
+the result when the model asks. A job an unrelated earlier run left running
+does not hold this run's answer either.
 `AgentOp::OneShot` marks a session whose process ends with its prompt (`lulu
 -1`): a job still running when the turn ends is stopped with a notice.
 

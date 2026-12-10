@@ -567,6 +567,45 @@ async fn the_same_command_sent_again_is_the_job_not_a_second_run() {
     env.stop().await;
 }
 
+/// A later run that sends the job's command again, or waits on the job, is
+/// interested in how it ends; the job stays the first run's.
+#[tokio::test]
+async fn a_later_run_that_asks_after_the_job_is_interested_in_it() {
+    let env = Env::new(300, 150, 20_000);
+    let mut first = env.ctx.clone();
+    first.run_id = Arc::from("run-1");
+    let started = run_bash(
+        &env.inner,
+        &first,
+        "sleep 30; echo one".to_string(),
+        Mode::Model { background: false },
+    )
+    .await;
+    assert_eq!(data(&started).job, Some(1), "{started:?}");
+    assert!(env.board().running().expect("a job").interested.is_empty());
+
+    let mut again = env.ctx.clone();
+    again.run_id = Arc::from("run-2");
+    let repeat = run_bash(
+        &env.inner,
+        &again,
+        "sleep 30; echo one".to_string(),
+        Mode::Model { background: false },
+    )
+    .await;
+    assert!(data(&repeat).again, "{repeat:?}");
+    let mut waits = env.ctx.clone();
+    waits.run_id = Arc::from("run-3");
+    let waited = run_wait(&env.inner, &waits).await;
+    assert_eq!(data(&waited).job, Some(1), "still running: {waited:?}");
+
+    let job = env.board().running().expect("the job runs");
+    assert_eq!(job.run_id, "run-1", "it stays the first run's");
+    assert_eq!(job.interested, ["run-2", "run-3"]);
+    assert_eq!(env.board().end_run("run-2").len(), 0);
+    assert_eq!(env.board().end_run("run-1").len(), 1);
+}
+
 #[tokio::test]
 async fn a_shell_that_leaves_a_process_behind_hands_it_over_as_the_job() {
     let env = Env::new(20_000, 5_000, 60_000);
@@ -743,7 +782,7 @@ async fn wait_gives_the_result_of_the_job_it_waited_on_not_an_older_one() {
     // The first ends while nobody waits, and the next request tells so.
     env.go("go1");
     env.jobs_ended(1).await;
-    let news = env.board().take_news("").own;
+    let news = env.board().take_news(&[String::new()]).own;
     assert_eq!(news.len(), 1);
     assert_eq!(news[0].id, 1);
     // A second job, and a `wait` on it.
@@ -781,7 +820,7 @@ async fn wait_with_no_job_running_gives_the_last_started_not_an_older_one() {
     env.go("go1");
     env.jobs_ended(1).await;
     // The first ended unwaited, and the next request told so.
-    assert_eq!(env.board().take_news("").own.len(), 1);
+    assert_eq!(env.board().take_news(&[String::new()]).own.len(), 1);
     let second = env.bash(&until("go2", "second-result")).await;
     assert_eq!(data(&second).job, Some(2), "{second:?}");
     env.go("go2");

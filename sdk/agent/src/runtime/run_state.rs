@@ -127,6 +127,10 @@ impl InTurnPass {
 /// responsible for orchestration rather than state declaration.
 pub(super) struct RunState {
     pub(super) run_id: String,
+    /// The runs whose job news is this run's own: this run, and the runs of
+    /// the unfinished turn it resumes (a failed turn keeps its job for the
+    /// next message, which runs under a new id).
+    pub(super) own_runs: Vec<String>,
     pub(super) total_usage: Usage,
     pub(super) iteration: u32,
     pub(super) terminal_history_event: Option<(history::HistoryKind, String)>,
@@ -207,6 +211,7 @@ impl RunState {
     ) -> Self {
         let memory = CallMemory::new(&run_id);
         Self {
+            own_runs: vec![run_id.clone()],
             run_id,
             total_usage: Usage::default(),
             iteration: 0,

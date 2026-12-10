@@ -23,10 +23,10 @@ pub(super) type SeenRequests = Arc<Mutex<Vec<model::CompletionRequest>>>;
 
 /// A model that replays one scripted turn per request and records the
 /// effort each request carried, and the request.
-struct ScriptedTurns {
-    turns: Mutex<VecDeque<Vec<StreamEvent>>>,
-    efforts: SeenEfforts,
-    requests: SeenRequests,
+pub(super) struct ScriptedTurns {
+    pub(super) turns: Mutex<VecDeque<Vec<StreamEvent>>>,
+    pub(super) efforts: SeenEfforts,
+    pub(super) requests: SeenRequests,
 }
 
 #[async_trait::async_trait]

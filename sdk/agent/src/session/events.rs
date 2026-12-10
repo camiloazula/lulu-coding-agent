@@ -214,9 +214,10 @@ pub enum AgentEvent {
     },
     /// The run spoke to the model on its own to make it go on, after the
     /// request before it: a guard's nudge ([`crate::nudge`]). `text` is the
-    /// note's words as the model is sent them (redacted), without the
-    /// `<lulu_notice>` label that wraps them in the request, so a trace shows
-    /// the words alone. A kind that is only recorded
+    /// note's body (redacted) before the run wraps it for the model: the
+    /// words without the `<lulu_notice>` label, and without the neutralising
+    /// of a marker tag the body quotes ([`capabilities_core::defang`]), so a
+    /// trace shows the words alone. A kind that is only recorded
     /// ([`crate::NudgeKind::JobEndedEarlier`], [`crate::NudgeKind::JobStopped`])
     /// adds nothing to the conversation: its `text` is what lulu knows and the
     /// model was not told. `None` when it added nothing and sent the same

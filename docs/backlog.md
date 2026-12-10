@@ -696,7 +696,8 @@ no streaming output.
   stays in the foreground, and a second `background` is refused at once,
   naming the running one), and a job that ended while no turn ran (the
   next turn is no longer told: the news of a job reaches the model only in
-  the run that started it, and a later run records it as
+  the run that owns it (the run that started it or took an interest in it, or
+  one of the turn it resumes), and any other run records it as
   `NudgeKind::JobEndedEarlier` and says nothing, `wait` still giving the
   result; a notice a person sees between turns, in the transcript, stays a
   follow-up, since a frontend shows nothing between turns). Stopping a turn

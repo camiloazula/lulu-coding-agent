@@ -47,7 +47,7 @@ pub fn lulu_notice(kind: &str, body: &str) -> String {
 }
 
 /// `text` with every tag of [`TURN_MARKER_TAGS`] it holds, opening or closing
-/// (`<name`, `</name`, spaces after the `<` allowed), made inert: its `<` is
+/// (`<name`, `</name`, spaces allowed after the `<` and after the `/`), made inert: its `<` is
 /// written `&lt;`. No filter reads the result as a tag. The text is returned
 /// as it is when it holds none.
 #[must_use]
@@ -73,9 +73,10 @@ pub fn defang(text: &str) -> Cow<'_, str> {
 }
 
 /// Whether `rest`, the text after a `<`, begins a marker tag's name: after an
-/// optional `/` and spaces, a listed name that no letter, digit or underscore
+/// spaces, an optional `/` and spaces, a listed name that no letter, digit or underscore
 /// continues. Case is ignored, to be safe.
 fn opens_a_marker(rest: &str) -> bool {
+    let rest = rest.trim_start();
     let rest = rest.strip_prefix('/').unwrap_or(rest).trim_start();
     TURN_MARKER_TAGS.iter().any(|tag| {
         rest.get(..tag.len())
@@ -126,5 +127,21 @@ mod tests {
             assert!(matches!(defang(text), Cow::Borrowed(_)), "{text:?}");
         }
         assert_eq!(defang("é<turn_errored>é"), "é&lt;turn_errored>é");
+    }
+
+    #[test]
+    fn spaces_around_the_slash_do_not_hide_a_marker() {
+        for text in [
+            "< /lulu_notice>",
+            "</ lulu_notice>",
+            "< / lulu_notice >",
+            "<\n/\tlulu_notice>",
+            "< turn_cancelled>",
+        ] {
+            let out = defang(text);
+            assert!(out.starts_with("&lt;"), "{text:?}: {out}");
+            assert_eq!(out.matches('<').count(), 0, "{text:?}: {out}");
+        }
+        assert!(matches!(defang("< / lulu_noticed>"), Cow::Borrowed(_)));
     }
 }

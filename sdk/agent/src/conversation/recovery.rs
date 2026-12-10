@@ -52,6 +52,35 @@ impl AgentBundle {
             .unwrap_or_default()
     }
 
+    /// Journal that the stop of `run_id` ended the background job running
+    /// `command`, as the run's own teardown does when it sees the stop: a
+    /// `TurnCancelled` line naming the job, which the marker and the note of
+    /// the next turn read ([`history::stopped_job`]). A journal that cannot be
+    /// written leaves the line out.
+    pub(crate) async fn journal_stopped_job(&self, session_id: &str, run_id: &str, command: &str) {
+        let Some(layout) = self
+            .session_memory()
+            .filter(|_| !session_id.is_empty())
+            .and_then(|memory| memory.layout(session_id))
+        else {
+            return;
+        };
+        let Some(workspace) = self.workspace_dirs().first().cloned() else {
+            return;
+        };
+        let mut event =
+            history::HistoryEvent::new(session_id, run_id, 0, history::HistoryKind::TurnCancelled);
+        event.summary = Some("turn cancelled before completion".to_string());
+        event.command = Some(crate::runtime::truncate_job_command(command));
+        event.status = Some(history::JOB_STOPPED.to_string());
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Err(error) = history::append_event_nofollow(&workspace, &layout, &event) {
+                tracing::warn!(error = %error, "failed to journal the job a stop ended");
+            }
+        })
+        .await;
+    }
+
     /// How a turn in `session_id` starts over `history`. A retry leaves the
     /// last question's attempts out and resumes nothing; a message after an
     /// unfinished turn resumes it, unless recovery is spent.
@@ -103,6 +132,7 @@ impl AgentBundle {
                 ),
                 question,
                 resumes,
+                runs: turn.runs.clone(),
                 images,
                 requires_call,
             }),

@@ -543,6 +543,9 @@ impl AgentBundle {
     /// and an interruption marker. The aborted run returned no messages, so
     /// the pair is stamped from the request: `run_id` is the id the turn's
     /// [`TurnRequest`] gave its run, and the session is the conversation.
+    /// `stopped_job` is the command of a background job the stop ended that
+    /// the journal does not say so of (a stop that landed after the run's own
+    /// teardown); the marker names the journal's job, else this one.
     /// Fails only when the saved conversation cannot be read, in which case
     /// nothing may be saved over it.
     pub async fn record_cancelled_turn(
@@ -551,9 +554,10 @@ impl AgentBundle {
         run_id: &str,
         text: &str,
         images: Vec<Part>,
+        stopped_job: Option<&str>,
     ) -> Result<TurnRecord, MemoryError> {
         self.record_unfinished_turn(session_id, run_id, text, images, |digest, job| {
-            cancelled_turn_marker(digest, job)
+            cancelled_turn_marker(digest, job.or(stopped_job))
         })
         .await
     }

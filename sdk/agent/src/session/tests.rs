@@ -1356,6 +1356,7 @@ mod record;
 mod registries;
 mod rename_effort;
 mod shell;
+mod stopped_jobs;
 mod turns;
 mod working_set;
 

@@ -155,6 +155,7 @@ mod tests {
             elapsed: Duration::from_secs(4),
             waited: false,
             run_id: "run-1".to_string(),
+            interested: Vec::new(),
         };
         let text = running_text(&job);
         assert!(text.contains("Job 3 (`npm start`)"));

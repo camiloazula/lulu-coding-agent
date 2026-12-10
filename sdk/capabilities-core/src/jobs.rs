@@ -9,7 +9,11 @@
 //! last handle of a run kills its whole process group. A job knows the run
 //! (`run_id`) that started it, and a run the user stops ends its job with it
 //! ([`JobBoard::end_run`]): stop means stop, and what that cannot reach is
-//! said there.
+//! said there. A run that `wait`s on a job or sends its command again is
+//! recorded as interested in it ([`JobInfo::interested`]); the runs a run
+//! counts as its own (itself, and the runs of the unfinished turn it resumes)
+//! are told of the end of the jobs they started or took an interest in
+//! ([`JobBoard::take_news`]).
 //!
 //! The io capability owns the process (what runs, in what sandbox, what the
 //! model is told of it); this module owns what both it and the run loop need
@@ -535,8 +539,27 @@ pub struct JobInfo {
     /// The model has called `wait` on it.
     pub waited: bool,
     /// The run (one `Run` of the agent's loop, one model turn's pass) that
-    /// started it: only that run is told of how it ended.
+    /// started it. It owns the job (a stop of that run ends it), and it is
+    /// told of how the job ended.
     pub run_id: String,
+    /// The other runs that took an interest in the job: one that `wait`ed on
+    /// it or sent its command again. They are told of its end, and its
+    /// running holds their answers, as the owner's do; they do not own it.
+    pub interested: Vec<String>,
+}
+
+impl JobInfo {
+    /// Whether the job is news to a run that counts the runs `runs` as its
+    /// own: one of them started it or took an interest in it.
+    #[must_use]
+    pub fn concerns(&self, runs: &[String]) -> bool {
+        concerns(&self.run_id, &self.interested, runs)
+    }
+}
+
+fn concerns(owner: &str, interested: &[String], runs: &[String]) -> bool {
+    runs.iter()
+        .any(|run| run == owner || interested.contains(run))
 }
 
 /// How a command became the session's job.
@@ -568,9 +591,6 @@ struct Job {
     started: Instant,
     /// How much of its output the model has been shown.
     cursor: Cursor,
-    /// Its run was stopped and ended it ([`JobBoard::end_run`]): its end is
-    /// no news, and no `wait` result.
-    quiet: bool,
 }
 
 /// The ended jobs not yet told of ([`JobBoard::take_news`]).
@@ -614,6 +634,8 @@ pub struct Finished {
     pub waited: bool,
     /// The run that started it.
     pub run_id: String,
+    /// The runs that took an interest in it ([`JobInfo::interested`]).
+    pub interested: Vec<String>,
     run: Run,
     /// Its result has been given to the model, whole.
     taken: bool,
@@ -622,6 +644,13 @@ pub struct Finished {
 }
 
 impl Finished {
+    /// Whether its end is news to a run that counts the runs `runs` as its
+    /// own ([`JobInfo::concerns`]).
+    #[must_use]
+    pub fn concerns(&self, runs: &[String]) -> bool {
+        concerns(&self.run_id, &self.interested, runs)
+    }
+
     /// Everything the job kept.
     #[must_use]
     pub fn output(&self) -> Output {
@@ -697,25 +726,31 @@ impl JobBoard {
                 Phase::Done { code, killed } => (code, killed),
                 _ => (None, false),
             };
-            state.ended += 1;
-            state.finished.push_back(Finished {
-                id: job.info.id,
-                command: job.info.command,
-                origin: job.info.origin,
-                elapsed: job.started.elapsed(),
-                code,
-                stopped,
-                waited: job.info.waited,
-                run_id: job.info.run_id,
-                run: job.run,
-                // A job that ended with its turn is never news, and never a
-                // `wait` result: nobody is left to be told.
-                taken: job.quiet,
-                told: job.quiet,
-            });
-            while state.finished.len() > KEPT_FINISHED {
-                state.finished.pop_front();
-            }
+            Self::file(state, job, code, stopped, false);
+        }
+    }
+
+    /// Move `job`, which ended, to the ended ones. A `silent` end (the job
+    /// ended with the run that owned it) is never news and never a `wait`
+    /// result: nobody is left to be told.
+    fn file(state: &mut State, job: Job, code: Option<i32>, stopped: bool, silent: bool) {
+        state.ended += 1;
+        state.finished.push_back(Finished {
+            id: job.info.id,
+            command: job.info.command,
+            origin: job.info.origin,
+            elapsed: job.started.elapsed(),
+            code,
+            stopped,
+            waited: job.info.waited,
+            run_id: job.info.run_id,
+            interested: job.info.interested,
+            run: job.run,
+            taken: silent,
+            told: silent,
+        });
+        while state.finished.len() > KEPT_FINISHED {
+            state.finished.pop_front();
         }
     }
 
@@ -746,6 +781,7 @@ impl JobBoard {
             elapsed: run.elapsed(),
             waited: false,
             run_id: run_id.to_string(),
+            interested: Vec::new(),
         };
         state.job = Some(Job {
             info: info.clone(),
@@ -754,7 +790,6 @@ impl JobBoard {
                 .checked_sub(run.elapsed())
                 .unwrap_or_else(Instant::now),
             cursor: Cursor::default(),
-            quiet: false,
         });
         Ok(info)
     }
@@ -785,10 +820,28 @@ impl JobBoard {
             .map(|job| (Self::info_of(job), job.run.clone()))
     }
 
-    /// Note that the model waits on the running job.
-    pub fn note_waited(&self) {
+    /// Note that the model waits, in the run `run_id`, on the running job:
+    /// the run is interested in it from now on ([`Self::note_interest`]).
+    pub fn note_waited(&self, run_id: &str) {
         if let Some(job) = self.lock().job.as_mut() {
             job.info.waited = true;
+            Self::add_interest(&mut job.info, run_id);
+        }
+    }
+
+    /// Note that the run `run_id` took an interest in the running job (it
+    /// sent the job's command again): it is told of the job's end, and its
+    /// answer is held for the job, as the run that started it. The job stays
+    /// the starter's: only a stop of that run ends it.
+    pub fn note_interest(&self, run_id: &str) {
+        if let Some(job) = self.lock().job.as_mut() {
+            Self::add_interest(&mut job.info, run_id);
+        }
+    }
+
+    fn add_interest(info: &mut JobInfo, run_id: &str) {
+        if info.run_id != run_id && !info.interested.iter().any(|run| run == run_id) {
+            info.interested.push(run_id.to_string());
         }
     }
 
@@ -877,14 +930,16 @@ impl JobBoard {
     }
 
     /// The ended jobs the next request has not said so of, and said now, for
-    /// the run `run_id`: the ones that run started are its `own` news, and
-    /// told to the model; the rest are `other` (a job an earlier run started
+    /// a run that counts `runs` as its own: that run, and the runs of the
+    /// unfinished turn it resumes. The jobs one of them started, or took an
+    /// interest in ([`JobInfo::interested`]), are its `own` news, and told to
+    /// the model; the rest are `other` (a job an earlier turn's run started
     /// and nobody was told of): the run records them and tells the model
     /// nothing, for the model has not asked, and a run that began after the
     /// job did must not take it for its own work. A job whose result the
     /// model took with `wait` is not news.
     #[must_use]
-    pub fn take_news(&self, run_id: &str) -> News {
+    pub fn take_news(&self, runs: &[String]) -> News {
         let mut state = self.lock();
         Self::retire(&mut state);
         let mut news = News::default();
@@ -894,7 +949,7 @@ impl JobBoard {
             .filter(|job| !job.told && !job.taken)
         {
             job.told = true;
-            if job.run_id == run_id {
+            if job.concerns(runs) {
                 news.own.push(job.clone());
             } else {
                 news.other.push(job.clone());
@@ -949,7 +1004,8 @@ impl JobBoard {
     /// End the jobs the run `run_id` started, for a run the user stopped:
     /// the running one is killed with its whole process group (a `SIGKILL`,
     /// not waited for: [`EndedWithRun::gone`] does), and its end is no news
-    /// and no `wait` result; so is the end of any job of the run that was
+    /// and no `wait` result. The job is filed as ended at once, so it does not
+    /// hold the board's one slot while its group goes down; so is the end of any job of the run that was
     /// already over and not told. Another run's job is left running. Does
     /// not block, and is safe to call again: it returns the jobs it ended
     /// this time, and one already ended is not returned twice. A run that
@@ -971,19 +1027,23 @@ impl JobBoard {
         let mut state = self.lock();
         Self::retire(&mut state);
         let mut ended = Vec::new();
-        if let Some(job) = state
+        if state
             .job
-            .as_mut()
-            .filter(|job| job.info.run_id == run_id && !job.quiet)
+            .as_ref()
+            .is_some_and(|job| job.info.run_id == run_id)
         {
-            job.quiet = true;
-            job.run.0.shared.kill();
-            ended.push(EndedWithRun {
-                id: job.info.id,
-                command: job.info.command.clone(),
-                elapsed: job.started.elapsed(),
-                run: job.run.clone(),
-            });
+            if let Some(job) = state.job.take() {
+                // Killed, and filed as ended at once: the slot is free for
+                // the next turn's job while the group is still going down.
+                job.run.0.shared.kill();
+                ended.push(EndedWithRun {
+                    id: job.info.id,
+                    command: job.info.command.clone(),
+                    elapsed: job.started.elapsed(),
+                    run: job.run.clone(),
+                });
+                Self::file(&mut state, job, None, true, true);
+            }
         }
         for job in state.finished.iter_mut().filter(|job| job.run_id == run_id) {
             job.taken = true;
@@ -1183,7 +1243,7 @@ mod tests {
         assert_eq!(busy.id, 1);
         assert_eq!(board.ended(), 0, "a job's start is no change");
         assert!(board.unattended(), "a job nobody waited on");
-        board.note_waited();
+        board.note_waited("run-1");
         assert!(!board.unattended());
         let stopped = board.stop().await.expect("stopped");
         assert!(stopped.stopped && stopped.id == 1);
@@ -1200,10 +1260,13 @@ mod tests {
             2
         );
         third.finished(Duration::from_secs(20)).await;
-        let news = board.take_news("run-1").own;
+        let news = board.take_news(&["run-1".to_string()]).own;
         assert_eq!(news.len(), 1);
         assert_eq!(news[0].code, Some(0));
-        assert!(board.take_news("run-1").own.is_empty(), "said once");
+        assert!(
+            board.take_news(&["run-1".to_string()]).own.is_empty(),
+            "said once"
+        );
         assert!(board.take_result().is_some(), "`wait` still has the result");
         assert!(board.take_result().is_none());
         assert_eq!(board.ended(), 2);
@@ -1218,7 +1281,7 @@ mod tests {
             .expect("the first job");
         first.finished(Duration::from_secs(20)).await;
         // It ended unwaited and was told with the news.
-        let news = board.take_news("run-1").own;
+        let news = board.take_news(&["run-1".to_string()]).own;
         assert_eq!(news.len(), 1);
         assert_eq!(news[0].id, 1);
         let second = start("echo second");
@@ -1353,7 +1416,7 @@ mod tests {
         assert!(!group_alive(group), "the group is dead, not only the shell");
         assert!(board.running().is_none());
         assert_eq!(board.ended(), 1, "it is an end, in the world's terms");
-        let news = board.take_news("run-1");
+        let news = board.take_news(&["run-1".to_string()]);
         assert!(
             news.own.is_empty() && news.other.is_empty(),
             "its end is no news, to any run"
@@ -1376,17 +1439,87 @@ mod tests {
             .expect("a job");
         run.finished(Duration::from_secs(20)).await;
 
-        let news = board.take_news("run-2");
+        let news = board.take_news(&["run-2".to_string()]);
         assert!(news.own.is_empty());
         assert_eq!(news.other.len(), 1);
         assert_eq!(news.other[0].run_id, "run-1");
-        let again = board.take_news("run-1");
+        let again = board.take_news(&["run-1".to_string()]);
         assert!(again.own.is_empty() && again.other.is_empty(), "said once");
         assert_eq!(
             board.take_result().expect("`wait` still has it").id,
             1,
             "the result is there for whoever asks"
         );
+    }
+
+    /// A killed job does not hold the board's one slot while its group goes
+    /// down: the next job can start, and nothing says the old one still runs.
+    #[tokio::test]
+    async fn a_job_a_stop_killed_frees_the_slot_at_once() {
+        let board = JobBoard::default();
+        let run = start("sleep 300");
+        board
+            .register(&run, "sleep 300", JobOrigin::Explicit, "run-1")
+            .expect("a job");
+        let ended = board.end_run("run-1");
+        assert_eq!(ended.len(), 1);
+        // Without waiting for the group to be gone:
+        assert!(board.running().is_none());
+        assert!(board.current().is_none());
+        assert!(board.subject().is_none());
+        assert!(!board.unattended());
+        let next = start("sleep 300");
+        let info = board
+            .register(&next, "sleep 300", JobOrigin::Explicit, "run-2")
+            .expect("the slot is free for the next turn's job");
+        assert_eq!(info.id, 2);
+        assert_eq!(board.running().map(|job| job.id), Some(2));
+        board.kill_now();
+        next.finished(Duration::from_secs(20)).await;
+        ended[0].gone().await;
+    }
+
+    /// A run that waited on, or sent the command of, another run's job is
+    /// told how it ended; the job stays the starter's for a stop.
+    #[tokio::test]
+    async fn a_run_that_took_an_interest_in_a_job_is_told_of_its_end() {
+        let board = JobBoard::default();
+        let run = start("true");
+        board
+            .register(&run, "true", JobOrigin::Explicit, "run-1")
+            .expect("a job");
+        board.note_interest("run-2");
+        board.note_interest("run-2");
+        board.note_waited("run-3");
+        assert_eq!(
+            board.running().expect("it runs").interested,
+            ["run-2", "run-3"],
+            "once each, and the starter is not listed"
+        );
+        run.finished(Duration::from_secs(20)).await;
+        let news = board.take_news(&["run-2".to_string()]);
+        assert_eq!(news.own.len(), 1, "the interested run is told");
+        assert!(news.other.is_empty());
+        // A run that resumes the starter's turn counts the starter as its own.
+        let board = JobBoard::default();
+        let run = start("true");
+        board
+            .register(&run, "true", JobOrigin::Explicit, "run-1")
+            .expect("a job");
+        run.finished(Duration::from_secs(20)).await;
+        let news = board.take_news(&["run-4".to_string(), "run-1".to_string()]);
+        assert_eq!(news.own.len(), 1, "a resumed turn's job is its own");
+        // A stop of an interested run ends nothing.
+        let board = JobBoard::default();
+        let run = start("sleep 300");
+        board
+            .register(&run, "sleep 300", JobOrigin::Explicit, "run-1")
+            .expect("a job");
+        board.note_interest("run-2");
+        assert!(board.end_run("run-2").is_empty());
+        assert!(!run.is_done());
+        board.kill_now();
+        run.finished(Duration::from_secs(20)).await;
     }
 
     #[tokio::test]
@@ -1420,7 +1553,7 @@ mod tests {
         second.finished(Duration::from_secs(20)).await;
 
         assert!(board.end_run("run-1").is_empty(), "nothing was running");
-        let news = board.take_news("run-2");
+        let news = board.take_news(&["run-2".to_string()]);
         assert!(news.other.is_empty(), "run-1's end is no news to anyone");
         assert_eq!(news.own.len(), 1, "only the other run's end is news");
         assert_eq!((news.own[0].id, news.own[0].run_id.as_str()), (2, "run-2"));

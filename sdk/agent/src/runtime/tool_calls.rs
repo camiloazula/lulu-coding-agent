@@ -1124,7 +1124,7 @@ where
         if let Some(board) =
             self.job_board(deps, state.iteration, &state.total_usage, &state.run_id)
         {
-            let news = board.take_news(&state.run_id);
+            let news = board.take_news(&state.own_runs);
             if !news.other.is_empty() {
                 // An earlier run's job: noted, never said to the model.
                 super::finish::note(

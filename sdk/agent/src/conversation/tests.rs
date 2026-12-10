@@ -272,6 +272,7 @@ async fn a_cancelled_turn_is_saved_as_an_interrupted_pair() {
             "run-cancelled",
             "please refactor the parser",
             Vec::new(),
+            None,
         )
         .await
         .expect("an unsaved session reads as empty");
@@ -453,7 +454,7 @@ async fn a_cancelled_turn_never_saves_over_an_unreadable_conversation() {
     let fixture = fixture("", 4_096, Vec::new());
     let result = fixture
         .bundle
-        .record_cancelled_turn("../escape", "run-x", "text", Vec::new())
+        .record_cancelled_turn("../escape", "run-x", "text", Vec::new(), None)
         .await;
     assert!(matches!(result, Err(MemoryError::InvalidId(_))));
 }

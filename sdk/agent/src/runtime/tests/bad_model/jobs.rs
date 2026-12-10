@@ -927,7 +927,7 @@ async fn stopping_a_turn_ends_the_job_it_started() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     assert!(!group_alive(group), "its whole group is gone");
-    let news = board.take_news("any");
+    let news = board.take_news(&["any".to_string()]);
     assert!(
         news.own.is_empty() && news.other.is_empty(),
         "its end is no news"
