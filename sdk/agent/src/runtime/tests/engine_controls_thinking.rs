@@ -262,6 +262,50 @@ async fn the_third_stop_that_lowers_the_effort_ends_the_turn() {
     assert!(cuts(&run).iter().all(|(_, limit)| *limit == 1_000));
 }
 
+/// The third stop that lowers the thinking ends the turn as `ThinkingStopped`
+/// even when a cut call came just before it: the stop is not counted with the
+/// cuts, so the reason is not the mixed `CutOff`.
+#[tokio::test]
+async fn the_third_stop_is_thinking_stopped_even_after_a_cut_call() {
+    let cut_call = vec![
+        StreamEvent::ToolCallStart {
+            id: "c1".into(),
+            name: "read_big".into(),
+        },
+        StreamEvent::ToolCallArgsDelta {
+            id: "c1".into(),
+            fragment: r#"{"path": "no"#.into(),
+        },
+        StreamEvent::Done {
+            usage: Usage::default(),
+            stop: Some(StopReason::MaxTokens),
+        },
+    ];
+    let model = ScriptedModel::new(vec![
+        varied_thinking(6_000),
+        varied_thinking(6_000),
+        cut_call,
+        varied_thinking(6_000),
+        text_turn("never asked for"),
+    ])
+    .with_context_window(WINDOW)
+    .with_engine_profile(levels_only_profile())
+    .with_effort_levels(LEVELS.to_vec())
+    .with_reasoning_budget(1_000);
+    let run = run_at(model, "xhigh").await;
+    let RunEnd::Incomplete(ending) = &run.result.end else {
+        panic!("the turn is incomplete: {:?}", run.result.end);
+    };
+    assert_eq!(ending.reason, IncompleteReason::ThinkingStopped);
+    assert_eq!(run.requests.len(), 4);
+    assert_eq!(recoveries(&run).last(), Some(&ThinkingRecovery::Ended));
+    assert!(
+        ending.detail().contains("its last attempt made no call"),
+        "{}",
+        ending.detail()
+    );
+}
+
 /// Three cuts one after another end the turn on the third, with no request
 /// after it.
 #[tokio::test]

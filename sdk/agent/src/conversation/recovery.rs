@@ -566,7 +566,8 @@ mod tests {
         );
         let note = recovery_preamble(&stopped, "q", true, None);
         assert!(
-            note.contains("its thinking was stopped repeatedly"),
+            note.contains("its thinking was stopped repeatedly")
+                && note.contains("its last attempt made no call and gave no answer"),
             "{note}"
         );
         let unknown = turn(

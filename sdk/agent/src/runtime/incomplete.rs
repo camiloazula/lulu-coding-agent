@@ -142,7 +142,7 @@ impl IncompleteReason {
                  itself or ran too long)"
                 .to_string(),
             Self::ThinkingStopped => "its thinking was stopped repeatedly, for repeating \
-                 itself or running too long, and it made no call and gave no answer"
+                 itself or running too long, and its last attempt made no call and gave no answer"
                 .to_string(),
         }
     }

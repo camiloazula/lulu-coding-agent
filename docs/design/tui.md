@@ -732,7 +732,7 @@ or answer` (`ThinkingRecovery::Told`); the second such stop in a row ends
 `; stopped it and ended the turn` (`Ended`; so does the third stop in a turn
 that lowered the reasoning) and the turn with the problem `Stopped before
 finishing: its thinking was stopped repeatedly, for repeating itself or running
-too long, and it made no call and gave no answer. Send a message to try again.`. A reply that begins to repeat itself is stopped (`RepeatCut`,
+too long, and its last attempt made no call and gave no answer. Send a message to try again.`. A reply that begins to repeat itself is stopped (`RepeatCut`,
 `present::repeat_cut`): `→ The reply began to repeat itself; it was stopped
 and about 600 tokens of the loop dropped`; the loop that had streamed is taken
 off the screen (printed paragraphs are reprinted without it), so the notice

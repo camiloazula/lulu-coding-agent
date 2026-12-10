@@ -928,7 +928,9 @@ thinking.
 `ReasoningOff`) sets `RunState::thinking_ceiling` (`effort::Ceiling`:
 `Unlowered`, `Level(level)` or `Off`), and every later request of the turn is
 built under it, including re-sends and the rebuild after an in-turn compaction;
-a new turn starts unlowered. Under a `Level` ceiling the request carries the
+a new turn starts unlowered, and so does the run that resumes a deferred
+approval (`RunInput::Resume`): it is a fresh run, with the ceiling unlowered and
+the stop count at 0. Under a `Level` ceiling the request carries the
 weaker of the session's level and the ceiling, by position in the effort
 setting's values (also beside a cap): a `/effort` to a weaker level mid-turn is
 used, a stronger one is held at the ceiling, and `/thinking off` still gives
@@ -1043,8 +1045,8 @@ before it stands.* and asks to *finish your answer*. It shares the limit of
 the replies cut while a call was written (`CUT_REPLY_LIMIT`, #889): a second
 stop of this kind in a row, with no whole reply between, ends the turn incomplete
 (`IncompleteReason::ThinkingStopped`, *its thinking was stopped repeatedly,
-for repeating itself or running too long, and it made no call and gave no
-answer*; a stopped thought after a cut call, or the other way round, is the
+for repeating itself or running too long, and its last attempt made no call
+and gave no answer*; a stopped thought after a cut call, or the other way round, is the
 mixed `cut_off`), the results of the calls that ran kept; the ending stop's own
 notice says so (`ThinkingRecovery::Ended`: *stopped it and ended the turn*, not
 *told the model*); a request that ended whole starts the count again. While the

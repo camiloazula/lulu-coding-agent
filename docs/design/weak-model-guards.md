@@ -58,7 +58,7 @@ Two stops are not retries of an unfinished reply:
   back, on any engine (the watch is armed whether or not a limit is). Where
   the engine controls the thinking (the request carries a cap, or its effort
   level goes on the wire for the model) the length limit is only the backstop,
-  what `max_tokens` leaves beyond the answer's room; a request nothing controls
+  the request's own `max_tokens`; a request nothing controls
   is held to the plan's allowance where it can be asked again differently, and
   the person's `reasoning_budget` is held on every engine. The stream is
   dropped and nothing of it is kept. Where the request can ask for less, the

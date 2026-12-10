@@ -391,7 +391,7 @@ pub(super) fn thinking_guard(
 }
 
 /// Why the run stopped a stream while the model was thinking: both are
-/// recovered the same way ([`Runner::cut_thinking`], or
+/// recovered the same way ([`Runner::recover_thinking_stop`], or
 /// [`Runner::tell_thinking_stopped`] where [`thinking_guard`] says so) and
 /// named apart.
 #[derive(Debug, Clone, Copy)]
@@ -473,11 +473,17 @@ where
         if state.reporting.is_none() {
             state.budgets.thinking_stops += 1;
             if state.budgets.thinking_stops >= super::THINKING_STOP_LIMIT {
-                let reason = state
-                    .budgets
-                    .count_cut(super::incomplete::IncompleteReason::ThinkingStopped);
-                self.end_on_thinking_stop(state, step, stop, drafted, reason, tx)
-                    .await;
+                // Not a cut counted with the others: calls cut before it
+                // would turn the reason into the mixed `CutOff`.
+                self.end_on_thinking_stop(
+                    state,
+                    step,
+                    stop,
+                    drafted,
+                    super::incomplete::IncompleteReason::ThinkingStopped,
+                    tx,
+                )
+                .await;
                 return true;
             }
         }

@@ -93,7 +93,9 @@ pub struct ModelSettings {
     /// engine's cap carries it where the engine has one, and the client-side
     /// cut-off holds a stream to it where the engine takes no budget (even one
     /// that takes effort levels and no budget: the stream is stopped at the
-    /// budget and asked again a level lower, or with thinking off). `None` is the plan's default, a quarter of
+    /// budget and asked again a level lower, or with thinking off; on an
+    /// engine with no level below and no off switch the stream is cut at the
+    /// budget and the model is told). `None` is the plan's default, a quarter of
     /// the model's output cap (at most half the window; the plain reply where
     /// there is no cap).
     #[serde(default, skip_serializing_if = "Option::is_none")]
