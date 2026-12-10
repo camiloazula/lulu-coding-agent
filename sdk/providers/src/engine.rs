@@ -38,7 +38,8 @@ pub(crate) mod tier2_tests;
 
 pub use adapter::Exchange;
 pub use effort_levels::{
-    clamp, effort_levels_of, listed_effort_levels, seed_listed_effort_levels, EffortLevels,
+    clamp, effort_levels_of, listed_effort_levels, seed_listed_effort_levels, seed_ollama_show,
+    EffortLevels,
 };
 pub use profile::engine_profile;
 pub use settings::{preset_base_url, serves, window_knob};

@@ -199,7 +199,11 @@ where
             // Only reasoning was written: nothing to continue, and the same
             // effort would spend the same budget the same way.
             let reasoning_only = reply.trim().is_empty();
-            state.answer_without_reasoning = reasoning_only;
+            state.once_ceiling = if reasoning_only {
+                crate::effort::Ceiling::Off
+            } else {
+                crate::effort::Ceiling::Unlowered
+            };
             state.continued_text.push_str(&reply);
             tracing::info!(
                 run_id,

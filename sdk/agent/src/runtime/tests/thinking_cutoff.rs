@@ -20,23 +20,23 @@ const WINDOW: usize = 8_192;
 const ALLOWANCE_TOKENS: usize = 512;
 
 /// `bytes` bytes of thinking, in chunks, as a model streams it.
-fn thinking(bytes: usize) -> Vec<StreamEvent> {
+pub(super) fn thinking(bytes: usize) -> Vec<StreamEvent> {
     (0..bytes / 256)
         .map(|_| StreamEvent::ThinkingDelta("x".repeat(256)))
         .collect()
 }
 
 /// A turn that thinks `bytes`, then answers.
-fn thinks_then_answers(bytes: usize, answer: &str) -> Vec<StreamEvent> {
+pub(super) fn thinks_then_answers(bytes: usize, answer: &str) -> Vec<StreamEvent> {
     let mut turn = thinking(bytes);
     turn.extend(text_turn(answer));
     turn
 }
 
-struct Run {
-    result: AgentResult<String>,
-    requests: Vec<CompletionRequest>,
-    events: Vec<RunEvent<String>>,
+pub(super) struct Run {
+    pub(super) result: AgentResult<String>,
+    pub(super) requests: Vec<CompletionRequest>,
+    pub(super) events: Vec<RunEvent<String>>,
 }
 
 /// Run `turns` on an engine with an off switch.
@@ -62,12 +62,41 @@ async fn run_model(model: ScriptedModel) -> Run {
 
 /// Run the scripted `model` after the conversation `history`.
 async fn run_model_after(model: ScriptedModel, history: &[Message]) -> Run {
+    run_model_with_effort(
+        model,
+        history,
+        LiveSetting::new("effort", vec!["low", "high"], "high"),
+        None,
+    )
+    .await
+}
+
+/// What a test does each time the model's `read_big` call runs: with the
+/// session's context and the call's number (0-based).
+pub(super) type OnRead = Arc<dyn Fn(&CapabilityContext, usize) + Send + Sync>;
+
+/// Run the scripted `model` after `history` with the effort setting `effort`
+/// (whose current value is the session's level), and `on_read`, if any, called
+/// with the session's state each time the model's `read_big` call runs: a
+/// stand-in for the person choosing `/effort` mid-turn.
+pub(super) async fn run_model_with_effort(
+    model: ScriptedModel,
+    history: &[Message],
+    effort: LiveSetting,
+    on_read: Option<OnRead>,
+) -> Run {
     let requests = model.requests.clone();
+    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut builder = Runner::<CapabilityContext, String>::builder();
+    if on_read.is_some() {
+        // A session is what holds a `/effort` chosen mid-turn.
+        builder = builder.capabilities(Vec::new());
+    }
     let agent = Arc::new(
-        Runner::<CapabilityContext, String>::builder()
+        builder
             .model_arc(Arc::new(model))
             .system_prompt("sys")
-            .effort(LiveSetting::new("effort", vec!["low", "high"], "high"))
+            .effort(effort)
             .tool(
                 Tool::from_def(
                     ToolDef::new(
@@ -75,8 +104,12 @@ async fn run_model_after(model: ScriptedModel, history: &[Message]) -> Run {
                         "reads a file",
                         serde_json::json!({"type":"object","properties":{}}),
                     ),
-                    |_ctx: CapabilityContext, _args: serde_json::Value| async {
-                        Ok::<String, String>("file contents".to_string())
+                    move |ctx: CapabilityContext, _args: serde_json::Value| {
+                        let nth = reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        if let Some(on_read) = &on_read {
+                            on_read(&ctx, nth);
+                        }
+                        async { Ok::<String, String>("file contents".to_string()) }
                     },
                 )
                 .read_only(),
@@ -101,7 +134,7 @@ async fn run_model_after(model: ScriptedModel, history: &[Message]) -> Run {
     }
 }
 
-fn cuts(run: &Run) -> Vec<(usize, usize)> {
+pub(super) fn cuts(run: &Run) -> Vec<(usize, usize)> {
     run.events
         .iter()
         .filter_map(|event| match event {
@@ -328,7 +361,7 @@ async fn an_engine_without_an_off_switch_is_stopped_past_the_backstop_and_told()
 }
 
 /// What the model is told in `request` about its thinking being stopped.
-fn told_in(request: &CompletionRequest) -> Vec<String> {
+pub(super) fn told_in(request: &CompletionRequest) -> Vec<String> {
     request
         .messages
         .iter()
@@ -344,7 +377,7 @@ fn told_in(request: &CompletionRequest) -> Vec<String> {
 }
 
 /// How the run went on after each thinking stop, in order.
-fn recoveries(run: &Run) -> Vec<ThinkingRecovery> {
+pub(super) fn recoveries(run: &Run) -> Vec<ThinkingRecovery> {
     run.events
         .iter()
         .filter_map(|event| match event {
@@ -357,7 +390,7 @@ fn recoveries(run: &Run) -> Vec<ThinkingRecovery> {
 }
 
 /// Thinking that does not repeat, `bytes` of it, in lines.
-fn varied_thinking(bytes: usize) -> Vec<StreamEvent> {
+pub(super) fn varied_thinking(bytes: usize) -> Vec<StreamEvent> {
     let mut thought = String::new();
     let mut line = 0_u32;
     while thought.len() < bytes {
@@ -421,88 +454,174 @@ async fn a_healthy_thought_late_in_a_turn_is_left_alone_where_the_engine_has_no_
 }
 
 /// What the guard does for a request, at the numbers of the incident (a
-/// request for 10,240 tokens, a plan allowing 2,048 of thinking).
+/// request for 10,240 tokens, a plan allowing 2,048 of thinking): where the
+/// engine controls the thinking (a cap, or a level that goes on the wire) the
+/// run adds no cut of its own, and its allowance is a fallback for a request
+/// nothing controls; the person's `reasoning_budget` is held on any engine.
 #[test]
 fn the_guard_picks_a_limit_and_a_recovery_for_each_request() {
-    use super::super::iteration::thinking_guard;
+    use super::super::iteration::{thinking_guard, ThinkingFacts};
     use capabilities_core::budget::WindowPlan;
-    use ThinkingRecovery::{ReasoningOff, Told};
+    use model::EffortStep;
+    use ThinkingRecovery::{ReasoningOff, SteppedDown, Told};
 
     let plan = WindowPlan {
         reply: 8_192,
         reasoning_allowance: 2_048,
         ..WindowPlan::new(65_536)
     };
+    let budgeted = WindowPlan {
+        reasoning_allowance: 1_000,
+        reasoning_budget_set: true,
+        ..plan
+    };
     let effort = Reasoning::Effort("high".into());
     let capped = Reasoning::capped(1_000);
-    // No off switch: the backstop is the request's own `max_tokens`, and the
-    // model is told.
+    let facts = |off_switch, step| ThinkingFacts { off_switch, step };
+    let nothing = facts(false, None);
+    let off = facts(true, None);
+    let levels = |below| {
+        facts(
+            false,
+            Some(EffortStep {
+                sent: "high",
+                below,
+            }),
+        )
+    };
+
+    // No off switch, no level on the wire: the backstop is the request's own
+    // `max_tokens`, and the model is told.
     assert_eq!(
-        thinking_guard(Some(&effort), false, &plan, Some(10_240)),
+        thinking_guard(Some(&effort), nothing, &plan, Some(10_240)),
         (Some(10_240), Told)
     );
     // Late in a turn `max_tokens` is little more than the answer's room, and
     // is still the backstop: a thought that fits in it is left alone.
     assert_eq!(
-        thinking_guard(Some(&effort), false, &plan, Some(1_692)),
+        thinking_guard(Some(&effort), nothing, &plan, Some(1_692)),
         (Some(1_692), Told)
     );
     // A capped request has half as long again as its cap where that is more.
     assert_eq!(
-        thinking_guard(Some(&capped), false, &plan, Some(800)),
+        thinking_guard(Some(&capped), nothing, &plan, Some(800)),
         (Some(1_500), Told)
     );
     assert_eq!(
-        thinking_guard(Some(&capped), false, &plan, Some(10_240)),
+        thinking_guard(Some(&capped), nothing, &plan, Some(10_240)),
         (Some(10_240), Told)
     );
     assert_eq!(
-        thinking_guard(Some(&capped), false, &plan, None),
+        thinking_guard(Some(&capped), nothing, &plan, None),
         (Some(1_500), Told)
     );
-    // An off switch and a request that reasons: the allowance, asked again
-    // with reasoning off.
+    // An off switch and a request for an effort that goes nowhere: the
+    // allowance is the fallback, asked again with reasoning off.
     assert_eq!(
-        thinking_guard(Some(&effort), true, &plan, Some(10_240)),
+        thinking_guard(Some(&effort), off, &plan, Some(10_240)),
         (Some(2_048), ReasoningOff)
     );
+    // A capped request with an off switch: half as long again as its cap, and
+    // off, never a level down.
     assert_eq!(
-        thinking_guard(Some(&capped), true, &plan, Some(10_240)),
+        thinking_guard(Some(&capped), off, &plan, Some(10_240)),
+        (Some(1_500), ReasoningOff)
+    );
+    let stepped = facts(
+        true,
+        Some(EffortStep {
+            sent: "high",
+            below: Some("medium"),
+        }),
+    );
+    assert_eq!(
+        thinking_guard(Some(&capped), stepped, &plan, Some(10_240)),
+        (Some(1_500), ReasoningOff)
+    );
+    // A level on the wire: the engine controls the thinking, the run adds no
+    // allowance cut, and the recovery is the level below, else off, else told.
+    assert_eq!(
+        thinking_guard(Some(&effort), levels(Some("medium")), &plan, Some(10_240)),
+        (Some(10_240), SteppedDown { to: "medium" })
+    );
+    assert_eq!(
+        thinking_guard(Some(&effort), levels(None), &plan, Some(10_240)),
+        (Some(10_240), Told)
+    );
+    assert_eq!(
+        thinking_guard(Some(&effort), stepped, &plan, Some(10_240)),
+        (Some(10_240), SteppedDown { to: "medium" })
+    );
+    let weakest = facts(
+        true,
+        Some(EffortStep {
+            sent: "low",
+            below: None,
+        }),
+    );
+    assert_eq!(
+        thinking_guard(Some(&effort), weakest, &plan, Some(10_240)),
+        (Some(10_240), ReasoningOff)
+    );
+    // The person's budget is held on any engine: cut at it, the recovery as
+    // the engine allows (and told where nothing can be lowered).
+    assert_eq!(
+        thinking_guard(Some(&effort), stepped, &budgeted, Some(10_240)),
+        (Some(1_000), SteppedDown { to: "medium" })
+    );
+    assert_eq!(
+        thinking_guard(Some(&effort), off, &budgeted, Some(10_240)),
+        (Some(1_000), ReasoningOff)
+    );
+    assert_eq!(
+        thinking_guard(Some(&effort), nothing, &budgeted, Some(10_240)),
+        (Some(1_000), Told)
+    );
+    // The budget is the cap's own where the request is capped.
+    assert_eq!(
+        thinking_guard(Some(&capped), off, &budgeted, Some(10_240)),
         (Some(1_500), ReasoningOff)
     );
     // The re-ask itself (reasoning already off) and a request that never
     // reasoned: the backstop again, told.
     assert_eq!(
-        thinking_guard(Some(&Reasoning::Off), true, &plan, Some(10_240)),
+        thinking_guard(Some(&Reasoning::Off), off, &plan, Some(10_240)),
         (Some(10_240), Told)
     );
     assert_eq!(
-        thinking_guard(None, true, &plan, Some(10_240)),
+        thinking_guard(Some(&Reasoning::Off), off, &budgeted, Some(10_240)),
+        (Some(10_240), Told)
+    );
+    assert_eq!(
+        thinking_guard(None, off, &plan, Some(10_240)),
         (Some(10_240), Told)
     );
     // No `max_tokens`: no length limit (the repeat watch still reads), but an
     // allowance still stands where the engine can be asked again.
     assert_eq!(
-        thinking_guard(Some(&effort), false, &plan, None),
+        thinking_guard(Some(&effort), nothing, &plan, None),
         (None, Told)
     );
     assert_eq!(
-        thinking_guard(Some(&effort), true, &plan, None),
+        thinking_guard(Some(&effort), off, &plan, None),
         (Some(2_048), ReasoningOff)
     );
-    // No allowance and an off switch: the backstop stands in, told only
-    // when it is the request that has to be asked again.
+    assert_eq!(
+        thinking_guard(Some(&effort), stepped, &plan, None),
+        (None, SteppedDown { to: "medium" })
+    );
+    // No allowance and an off switch: the backstop stands in, asked again.
     let none = WindowPlan {
         reasoning_allowance: 0,
         ..plan
     };
     assert_eq!(
-        thinking_guard(Some(&effort), true, &none, Some(10_240)),
+        thinking_guard(Some(&effort), off, &none, Some(10_240)),
         (Some(10_240), ReasoningOff)
     );
     // No room beyond the answer's: still `max_tokens`.
     assert_eq!(
-        thinking_guard(Some(&effort), false, &plan, Some(1_024)),
+        thinking_guard(Some(&effort), nothing, &plan, Some(1_024)),
         (Some(1_024), Told)
     );
 }

@@ -477,6 +477,17 @@ pub fn seed_listed_effort_levels(
     remember(protocol, endpoint, model, levels);
 }
 
+/// Keep what Ollama's `/api/show` answer `show` publishes for `model` at
+/// `endpoint`, the thinking control and the effort levels both, as the
+/// background read of a real server does, for tests of the crates above this
+/// one that cannot read one. Not for production use.
+#[doc(hidden)]
+pub fn seed_ollama_show(endpoint: &str, model: &str, show: &Value) {
+    let protocol = BackendProtocol::OpenAi;
+    super::listed_thinking::remember_ollama(protocol, endpoint, model, show, None);
+    remember_ollama(protocol, endpoint, model, show);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

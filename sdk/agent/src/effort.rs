@@ -181,31 +181,77 @@ pub fn thinking_setting(cfg: &Config, provider: &ProviderName) -> Option<LiveSet
     Some(LiveSetting { default, ..setting })
 }
 
+/// How far a turn has lowered the reasoning its requests ask for: the run
+/// does it when it stops a stream for its thinking and the engine can go on
+/// with less ([`crate::runtime::ThinkingRecovery`]). A request is built under
+/// the ceiling, whatever the session holds, so a stop's cure is not undone by
+/// the next request asking for the same effort again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Ceiling {
+    /// Nothing lowered: the session's effort stands.
+    #[default]
+    Unlowered,
+    /// No level stronger than this one (a level of the effort setting).
+    Level(&'static str),
+    /// No reasoning at all.
+    Off,
+}
+
+impl Ceiling {
+    /// The lower of two ceilings, levels ranked by their position in `scale`
+    /// (the effort setting's values, weakest first). A level `scale` has no
+    /// place for loses to one it has.
+    pub(crate) fn lower_of(self, other: Self, scale: &[&str]) -> Self {
+        let rank = |level: &str| scale.iter().position(|known| *known == level);
+        match (self, other) {
+            (Self::Off, _) | (_, Self::Off) => Self::Off,
+            (Self::Unlowered, ceiling) | (ceiling, Self::Unlowered) => ceiling,
+            (Self::Level(a), Self::Level(b)) => match (rank(a), rank(b)) {
+                (Some(a_at), Some(b_at)) if b_at < a_at => Self::Level(b),
+                (None, Some(_)) => Self::Level(b),
+                _ => Self::Level(a),
+            },
+        }
+    }
+}
+
 /// What a request means to do about reasoning for a session in `state`:
-/// `Off` when the run asks for an answer without reasoning
-/// (`answer_without_reasoning`, the retry after a reply that was only
-/// reasoning), whether or not there is an effort setting; `Off` while the
+/// `Off` when the turn has lowered reasoning to none (`ceiling`: a stop for
+/// thinking too long, or the retry after a reply that was only reasoning),
+/// whether or not there is an effort setting; `Off` while the
 /// session holds thinking `off` and the engine has an off switch
 /// (`off_switch`); else, with an effort setting, `Capped` where the engine
 /// takes a cap on its thinking (`cap`: the plan's allowance, with the effort
 /// level beside it where the engine honours one too) and the effort level,
 /// verbatim, where it does not; no instruction without an effort setting. The
-/// stored effort is never read to decide `Off`, so the toggle never touches
-/// it.
+/// level is the session's, or the turn's ceiling where that is weaker, so a
+/// stronger `/effort` mid-turn does not lift a ceiling and a weaker one is
+/// used. The stored effort is never read to decide `Off`, so the toggle never
+/// touches it.
 pub(crate) fn request_reasoning(
     effort: Option<&LiveSetting>,
     thinking: Option<&LiveSetting>,
     off_switch: bool,
     cap: Option<Cap>,
     state: &SessionState,
-    answer_without_reasoning: bool,
+    ceiling: Ceiling,
 ) -> Option<Reasoning> {
     let thinking_off =
         off_switch && thinking.is_some_and(|setting| setting.current(state) == THINKING_OFF);
-    if answer_without_reasoning || thinking_off {
+    if ceiling == Ceiling::Off || thinking_off {
         return Some(Reasoning::Off);
     }
-    let level = effort?.current(state).to_string();
+    let setting = effort?;
+    let mut level = setting.current(state).to_string();
+    if let Ceiling::Level(top) = ceiling {
+        // The weaker of the two by the setting's own order.
+        let at = |name: &str| setting.values.iter().position(|known| *known == name);
+        if let (Some(top_at), Some(level_at)) = (at(top), at(&level)) {
+            if top_at < level_at {
+                level = top.to_string();
+            }
+        }
+    }
     Some(match cap {
         Some(cap) => Reasoning::Capped {
             tokens: cap.tokens,
@@ -775,14 +821,18 @@ mod tests {
         let provider = ProviderName::openai();
         let (effort, thinking) = (setting(&cfg, &provider), thinking(&cfg, &provider));
         let state = SessionState::new();
-        let reasoning = |off_switch, answer_without_reasoning| {
+        let reasoning = |off_switch, retry: bool| {
             request_reasoning(
                 Some(&effort),
                 Some(&thinking),
                 off_switch,
                 None,
                 &state,
-                answer_without_reasoning,
+                if retry {
+                    Ceiling::Off
+                } else {
+                    Ceiling::Unlowered
+                },
             )
         };
         assert_eq!(
@@ -828,8 +878,13 @@ mod tests {
         let cfg = Config::default();
         let thinking = thinking(&cfg, &ProviderName::openai());
         let state = SessionState::new();
-        let reasoning = |thinking, off_switch, retry| {
-            request_reasoning(None, thinking, off_switch, None, &state, retry)
+        let reasoning = |thinking, off_switch, retry: bool| {
+            let ceiling = if retry {
+                Ceiling::Off
+            } else {
+                Ceiling::Unlowered
+            };
+            request_reasoning(None, thinking, off_switch, None, &state, ceiling)
         };
         assert_eq!(reasoning(None, false, false), None);
         assert_eq!(reasoning(None, false, true), Some(Reasoning::Off));
@@ -854,14 +909,18 @@ mod tests {
             tokens: 512,
             with_level: false,
         };
-        let with_cap = |effort, off_switch, retry| {
+        let with_cap = |effort, off_switch, retry: bool| {
             request_reasoning(
                 effort,
                 Some(&thinking),
                 off_switch,
                 Some(cap),
                 &state,
-                retry,
+                if retry {
+                    Ceiling::Off
+                } else {
+                    Ceiling::Unlowered
+                },
             )
         };
         assert_eq!(
@@ -899,7 +958,7 @@ mod tests {
                 true,
                 Some(cap),
                 &state,
-                false,
+                Ceiling::Unlowered,
             )
         };
         assert_eq!(
@@ -916,6 +975,93 @@ mod tests {
         );
         thinking.set(&state, "off");
         assert_eq!(reasoning(), Some(Reasoning::Off));
+    }
+
+    /// A ceiling the turn lowered holds whatever the session asks for: `Off`
+    /// is no reasoning, a level is the strongest the request may carry, the
+    /// session's own level stands where it is weaker, and a stronger `/effort`
+    /// mid-turn does not lift it. A capped request is lowered the same way,
+    /// its level beside the cap.
+    #[test]
+    fn a_ceiling_holds_the_request_at_or_under_it() {
+        let cfg = Config::default();
+        let provider = ProviderName::openai();
+        let (effort, thinking) = (setting(&cfg, &provider), thinking(&cfg, &provider));
+        let state = SessionState::new();
+        let under = |ceiling, cap| {
+            request_reasoning(Some(&effort), Some(&thinking), true, cap, &state, ceiling)
+        };
+        effort.set(&state, "xhigh");
+        assert_eq!(
+            under(Ceiling::Unlowered, None),
+            Some(Reasoning::Effort("xhigh".into()))
+        );
+        assert_eq!(
+            under(Ceiling::Level("high"), None),
+            Some(Reasoning::Effort("high".into()))
+        );
+        assert_eq!(under(Ceiling::Off, None), Some(Reasoning::Off));
+        // A weaker `/effort` is used; a stronger one is held at the ceiling.
+        effort.set(&state, "low");
+        assert_eq!(
+            under(Ceiling::Level("high"), None),
+            Some(Reasoning::Effort("low".into()))
+        );
+        effort.set(&state, "xhigh");
+        assert_eq!(
+            under(Ceiling::Level("medium"), None),
+            Some(Reasoning::Effort("medium".into()))
+        );
+        // `/thinking off` still gives `Off`, ceiling or none.
+        thinking.set(&state, "off");
+        assert_eq!(under(Ceiling::Level("medium"), None), Some(Reasoning::Off));
+        thinking.set(&state, "on");
+        // Beside a cap the level is lowered and the cap stays.
+        let cap = Cap {
+            tokens: 1_000,
+            with_level: true,
+        };
+        assert_eq!(
+            under(Ceiling::Level("high"), Some(cap)),
+            Some(Reasoning::Capped {
+                tokens: 1_000,
+                effort: Some("high".into()),
+            })
+        );
+        assert_eq!(under(Ceiling::Off, Some(cap)), Some(Reasoning::Off));
+    }
+
+    #[test]
+    fn the_lower_of_two_ceilings_is_the_one_that_reasons_less() {
+        let scale = ["none", "low", "medium", "high", "xhigh"];
+        let lower = |a: Ceiling, b: Ceiling| a.lower_of(b, &scale);
+        assert_eq!(
+            lower(Ceiling::Unlowered, Ceiling::Level("low")),
+            Ceiling::Level("low")
+        );
+        assert_eq!(
+            lower(Ceiling::Level("low"), Ceiling::Unlowered),
+            Ceiling::Level("low")
+        );
+        assert_eq!(
+            lower(Ceiling::Level("high"), Ceiling::Level("medium")),
+            Ceiling::Level("medium")
+        );
+        assert_eq!(
+            lower(Ceiling::Level("medium"), Ceiling::Level("high")),
+            Ceiling::Level("medium")
+        );
+        assert_eq!(lower(Ceiling::Level("low"), Ceiling::Off), Ceiling::Off);
+        assert_eq!(lower(Ceiling::Off, Ceiling::Unlowered), Ceiling::Off);
+        assert_eq!(
+            lower(Ceiling::Unlowered, Ceiling::Unlowered),
+            Ceiling::Unlowered
+        );
+        // A level the scale does not know loses to one it does.
+        assert_eq!(
+            lower(Ceiling::Level("bogus"), Ceiling::Level("high")),
+            Ceiling::Level("high")
+        );
     }
 
     /// A provider whose protocol cannot be resolved has no switch either.

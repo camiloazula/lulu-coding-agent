@@ -1467,7 +1467,7 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             ws.notices = vec![
                 "Permission mode is bypass for this session".to_string(),
                 "Compacted 42 messages → 6".to_string(),
-                "The model thought for 2.5k tokens, past its 2k limit; asked again without thinking"
+                "The model thought for 2.5k tokens, past its 2k limit; turned thinking off for the rest of this turn"
                     .to_string(),
             ];
             ws.set_mode(capability_permission::Mode::Bypass, cx);
