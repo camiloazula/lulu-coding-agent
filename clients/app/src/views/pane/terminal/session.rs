@@ -15,6 +15,7 @@ use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::tty;
 use alacritty_terminal::vte::ansi::Processor;
+use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle};
 
 use super::frame::Size;
 use crate::bridge::{channel, Receiver, Sender};
@@ -78,7 +79,7 @@ impl Session {
     pub(super) fn start(start: &Start) -> io::Result<(Self, Receiver<Event>)> {
         let (sender, receiver) = channel();
         let events = Events(sender);
-        let term = Term::new(Config::default(), &start.size, events.clone());
+        let term = Term::new(config(true), &start.size, events.clone());
         let term = Arc::new(FairMutex::new(term));
 
         #[allow(
@@ -120,7 +121,8 @@ impl Session {
     pub(super) fn fed(size: Size, bytes: &[u8]) -> Self {
         // Nobody hears the emulator's answers, so the receiver is dropped.
         let (sender, _) = channel();
-        let mut term = Term::new(Config::default(), &size, Events(sender));
+        // The shell's beam, held steady: a board is one frame, not a beat.
+        let mut term = Term::new(config(false), &size, Events(sender));
         let mut parser: Processor = Processor::new();
         parser.advance(&mut term, bytes);
         Self {
@@ -169,6 +171,19 @@ impl Drop for Session {
         if let Some(process) = &self.process {
             let _ = process.writer.send(Msg::Shutdown);
         }
+    }
+}
+
+/// The emulator's settings: a thin beam, as the composer's caret, blinking
+/// when `blinking`, until a program asks for another (DECSCUSR: an editor's
+/// block, a steady cursor).
+fn config(blinking: bool) -> Config {
+    Config {
+        default_cursor_style: CursorStyle {
+            shape: CursorShape::Beam,
+            blinking,
+        },
+        ..Config::default()
     }
 }
 

@@ -337,7 +337,8 @@ cyan, a keyword and a string would be one colour in fenced code.
   lulu-theme-v1:{"preset":"tokyo-night","font":"system","dark":{"accent":"#3d59a1","background":"#1a1b26","foreground":"#c0caf5"},"light":{"accent":"#2959aa","background":"#e6e7ed","foreground":"#343b58"}}
   ```
 - **Cursor**: the caret in the composer and in a field being edited is a
-  7 × 15 block in `accent`, blinking; the one thing that blinks.
+  7 × 15 block in `accent`, blinking; it and the Terminal tab's cursor
+  (§14) are the only things that blink.
 
 ## 5. Icons
 
@@ -2655,7 +2656,7 @@ Ninety boards, a hundred and eighty references (each board is `app-<name>-dark.p
 | Wait on a job | `app-job-wait-dark.png`, `app-job-wait-light.png` | 1288 × 900 | The third turn on a background job: the `Run` that sent `just verify` to the background, with the `background` tag after its command, and the `Wait` after it reading `Wait for just verify` (the command in mono, as a `Run`'s, cut by the row's width), running, its meta `running 14s · output in the pane` (§9.6) |
 | Wait on a job, with the pane | `app-job-wait-pane-dark.png`, `app-job-wait-pane-light.png` | 1440 × 900 | The review pane on that running `Wait`: the Steps tab, the step row `Wait for just verify`, a `Started by` row under it that opens the `Run` (`Run: just verify`), and the content `$ just verify`, a blank row and the lines the job has printed since the model last saw its output; the `Run`'s own pane lists `Waited on by` the waits (§14) |
 | Done, with the pane | `app-done-pane-dark.png`, `app-done-pane-light.png` | 1440 × 900 | The footer's `2 files changed` opened on the Changes tab: the toolbar with Revert all… and Commit 2 files…, two files, the first one open on its diff against its base, each with its `…` menu (§14) |
-| Terminal tab | `app-terminal-dark.png`, `app-terminal-light.png` | 1440 × 900 | The Done session with the pane open on its fourth tab (`Terminal`, active, with no count beside `Steps`, `Changes 2` and `Files`) and the keyboard in it, no toolbar: the grid is an emulator fed a fixed byte fixture, not a shell (`Workspace::feed_terminal`; no pty, nothing runs). A prompt with `ls --color` (directories bold blue, a program bold green, a link cyan, an archive red) and `git log --oneline --color` (hash yellow, refs bold cyan, green and red); the sixteen colours as text and as swatches, normal then bright, which differ between the two pictures (the palette follows the theme, §14); a strip of the cube, the 24 greys and a truecolor ramp, which are the same in both; bold, italic, underline, dim, strikethrough and inverse; and the prompt that waits with the cursor after it, a block in `accent` (the keyboard is in the tab) |
+| Terminal tab | `app-terminal-dark.png`, `app-terminal-light.png` | 1440 × 900 | The Done session with the pane open on its fourth tab (`Terminal`, active, with no count beside `Steps`, `Changes 2` and `Files`) and the keyboard in it, no toolbar: the grid is an emulator fed a fixed byte fixture, not a shell (`Workspace::feed_terminal`; no pty, nothing runs). A prompt with `ls --color` (directories bold blue, a program bold green, a link cyan, an archive red) and `git log --oneline --color` (hash yellow, refs bold cyan, green and red); the sixteen colours as text and as swatches, normal then bright, which differ between the two pictures (the palette follows the theme, §14); a strip of the cube, the 24 greys and a truecolor ramp, which are the same in both; bold, italic, underline, dim, strikethrough and inverse; and the prompt that waits with the cursor after it, a thin beam in `accent`, held steady for the picture (the keyboard is in the tab) |
 | Approval | `app-approval-dark.png`, `app-approval-light.png` | 1288 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop |
 | Approval, risky | `app-approval-risky-dark.png`, `app-approval-risky-light.png` | 1288 × 900 | The question card on a command the gate judged risky: a `warn` row under the command for each finding, `<reason> · <target>`, and two choices, Allow once and Deny, since no rule covers it (§9.11) |
 | Approval, two projects | `app-approval-sessions-dark.png`, `app-approval-sessions-light.png` | 1440 × 900 | The sidebar marking this session and another project's as waiting, both in Needs you and in their projects, and that session's question as a notification with Allow once / Deny / Open session |
@@ -3610,10 +3611,13 @@ a paste and the wheel, and nothing else of what a terminal application does
   rows of text, the styles that run along them, the fills behind them, the
   cursor, every colour resolved through the palette) and paints it: the
   fills as one quad for each run of cells with a ground of its own, the text a
-  row at a time, then the cursor. A block cursor in a shell that has the
-  keyboard is the cell drawn in the cursor's colours; without the keyboard it
-  is the outline of the cell; a beam and an underline (DECSCUSR) are drawn as
-  they are asked for, and a hidden cursor is not. Inverse swaps a cell's
+  row at a time, then the cursor. The cursor is a thin beam (1.5 px on a
+  Mac, 2 px elsewhere) that blinks at the composer's caret's beat (500 ms on, 500 ms off) while the shell has the keyboard,
+  and stays on for a beat after a key; a program can ask for another
+  (DECSCUSR: an editor's block, an underline, a steady cursor), which is drawn
+  as asked. A block cursor in a shell that has the keyboard is the cell drawn
+  in the cursor's colours; without the keyboard any cursor is the outline of
+  the cell, steady; a hidden cursor is not drawn. Inverse swaps a cell's
   colours; hidden draws nothing. The wheel scrolls back through the history
   (10,000 lines) and any key, a paste included, returns to the bottom; on the
   alternate screen of `less` or an editor, where the program has asked for it

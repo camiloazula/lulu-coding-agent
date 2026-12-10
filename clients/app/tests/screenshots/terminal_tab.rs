@@ -83,7 +83,7 @@ fn fixture() -> Vec<u8> {
 }
 
 /// The Terminal board: the pane open on its fourth tab in the Done session,
-/// the grid the fixture's, the keyboard in it (the cursor a filled block).
+/// the grid the fixture's, the keyboard in it (the cursor a steady beam).
 pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
