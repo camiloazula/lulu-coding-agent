@@ -18,6 +18,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use capabilities_core::history::{self, RunDigest};
 use capabilities_core::{
     AsyncCleanupTracker, HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
     HistoryMaintenanceTrigger, MemoryError, SessionMemory,
@@ -35,17 +36,57 @@ use crate::{AgentBundle, CapabilityContext};
 
 /// The assistant half of the durable pair a cancelled turn leaves behind, so a
 /// resumed conversation continues coherently without pretending a partial
-/// answer completed.
-const CANCELLED_TURN_MARKER: &str = "\
-<turn_cancelled>
-The previous assistant turn was cancelled by the user before completion. The user's request is preserved above for continuity, but no assistant answer was completed or saved. Any tool calls or shell commands from that interrupted turn may have partially executed.
-</turn_cancelled>";
+/// answer completed. After the fixed sentence it says what the run did
+/// before the stop (the journal's finished calls, see [`what_it_did`]) and,
+/// when the stop ended the run's background job, which one.
+fn cancelled_turn_marker(digest: &RunDigest, stopped_job: Option<&str>) -> String {
+    let job = stopped_job.map_or_else(String::new, |command| {
+        format!("\n{}", stopped_job_sentence(command))
+    });
+    format!(
+        "<turn_cancelled>\n\
+         The previous assistant turn was cancelled by the user before completion. The user's request is preserved above for continuity, but no assistant answer was completed or saved. Any tool calls or shell commands from that interrupted turn may have partially executed.{job}{}\n\
+         </turn_cancelled>",
+        what_it_did(digest, "What it did before the stop:")
+    )
+}
 
 /// The assistant half of the durable pair a failed turn leaves behind.
-const ERRORED_TURN_MARKER: &str = "\
-<turn_errored>
-The previous assistant turn failed with an error before completion. The user's request is preserved above, but no assistant answer was completed or saved. Any tool calls from that turn did run.
-</turn_errored>";
+fn errored_turn_marker(digest: &RunDigest) -> String {
+    format!(
+        "<turn_errored>\n\
+         The previous assistant turn failed with an error before completion. The user's request is preserved above, but no assistant answer was completed or saved. Any tool calls from that turn did run.{}\n\
+         </turn_errored>",
+        what_it_did(digest, "What it did before it failed:")
+    )
+}
+
+/// The sentence for a background job a stop ended: said in the saved marker
+/// and in the note a resumed turn starts with.
+pub(crate) fn stopped_job_sentence(command: &str) -> String {
+    let command: String = command.split_whitespace().collect::<Vec<_>>().join(" ");
+    // The journal's line is cut already; a command that came from the board
+    // (a stop that landed late) is cut here, the same way.
+    let command = crate::runtime::truncate_job_command(&command);
+    format!(
+        "It had started a background job, `{}`; the stop killed it; do not wait for it.",
+        capabilities_core::defang(&command)
+    )
+}
+
+/// What the run did before it stopped, as a line break and the lines of
+/// `digest` under `heading`; or, when the run made no call that finished,
+/// the sentence that says so. Nothing when the journal held nothing of the
+/// run (no journal: it is not known what ran).
+fn what_it_did(digest: &RunDigest, heading: &str) -> String {
+    if !digest.recorded {
+        return String::new();
+    }
+    if digest.lines.is_empty() {
+        return "\nIt made no tool call that finished.".to_string();
+    }
+    format!("\n{heading}\n{}", digest.list())
+}
 
 /// The assistant half of the durable pair an incomplete turn leaves behind:
 /// the turn is marked unfinished, and the model's narration (which a small
@@ -368,6 +409,11 @@ impl AgentBundle {
             .turn_plan(&session_id, &history, retry, (&text, &images))
             .await;
         let recovered = plan.recovery.is_some();
+        // The run and the turn it resumes are one user turn: a stop of the
+        // run ends the jobs of every run of it, not only its own.
+        if let Some(recovery) = &plan.recovery {
+            self.join_turn_jobs(&session_id, &run_id, &recovery.runs);
+        }
         let mut ctx = self.session_context(&session_id);
         ctx.run_id = Arc::from(run_id);
         ctx.approval = approval;
@@ -505,6 +551,9 @@ impl AgentBundle {
     /// and an interruption marker. The aborted run returned no messages, so
     /// the pair is stamped from the request: `run_id` is the id the turn's
     /// [`TurnRequest`] gave its run, and the session is the conversation.
+    /// `stopped_job` is the command of a background job the stop ended that
+    /// the journal does not say so of (a stop that landed after the run's own
+    /// teardown); the marker names the journal's job, else this one.
     /// Fails only when the saved conversation cannot be read, in which case
     /// nothing may be saved over it.
     pub async fn record_cancelled_turn(
@@ -513,9 +562,12 @@ impl AgentBundle {
         run_id: &str,
         text: &str,
         images: Vec<Part>,
+        stopped_job: Option<&str>,
     ) -> Result<TurnRecord, MemoryError> {
-        self.record_unfinished_turn(session_id, run_id, text, images, CANCELLED_TURN_MARKER)
-            .await
+        self.record_unfinished_turn(session_id, run_id, text, images, |digest, job| {
+            cancelled_turn_marker(digest, job.or(stopped_job))
+        })
+        .await
     }
 
     /// Record a turn whose run failed, the way a cancelled one is recorded:
@@ -528,24 +580,36 @@ impl AgentBundle {
         text: &str,
         images: Vec<Part>,
     ) -> Result<TurnRecord, MemoryError> {
-        self.record_unfinished_turn(session_id, run_id, text, images, ERRORED_TURN_MARKER)
-            .await
+        self.record_unfinished_turn(session_id, run_id, text, images, |digest, _| {
+            errored_turn_marker(digest)
+        })
+        .await
     }
 
+    /// The request and a marker for a turn that ended without an answer.
+    /// `marker` writes the marker from what the run's finished calls were
+    /// (the journal's, read here: the aborted run returned no messages) and
+    /// the job its stop ended, when it ended one.
     async fn record_unfinished_turn(
         &self,
         session_id: &str,
         run_id: &str,
         text: &str,
         images: Vec<Part>,
-        marker: &str,
+        marker: impl FnOnce(&RunDigest, Option<&str>) -> String,
     ) -> Result<TurnRecord, MemoryError> {
         let mut history = self.load_history(session_id).await?;
+        let journal = self.journal(session_id).await;
+        let runs = [run_id.to_string()];
+        let marker = marker(
+            &history::run_digest(&journal, &runs),
+            history::stopped_job(&journal, &runs),
+        );
         let conversation_id: Option<Arc<str>> =
             (!session_id.is_empty()).then(|| Arc::from(session_id));
         let run_id: Option<Arc<str>> = (!run_id.is_empty()).then(|| Arc::from(run_id));
         history.push(
-            Message::user_with_images(text.to_string(), images)
+            crate::text::user_message("", text, images)
                 .stamped(run_id.as_ref(), conversation_id.as_ref()),
         );
         history.push(
@@ -601,8 +665,7 @@ impl AgentBundle {
         };
         let workspace_dirs = self.workspace_dirs();
         // An unreadable journal is no evidence: the answer is historical.
-        let evidence =
-            capabilities_core::history::deliverable_evidence(&self.journal(session_id).await);
+        let evidence = history::deliverable_evidence(&self.journal(session_id).await);
         let artifact_run_id = crate::tool_offload::new_run_id();
         crate::tool_offload::spill_deliverable_in(crate::tool_offload::DeliverableOffloadRequest {
             workspace_dirs: &workspace_dirs,
@@ -769,8 +832,7 @@ fn durable_pair(
         .filter(|message| message.role == Role::User)
         .unwrap_or_else(|| {
             warn!("the turn returned no user message; rebuilding it from the request");
-            Message::user_with_images(text.to_string(), images)
-                .stamped(None, conversation_id.as_ref())
+            crate::text::user_message("", text, images).stamped(None, conversation_id.as_ref())
         });
     let (run_id, answer_conversation) =
         answer_ids.unwrap_or_else(|| (user.run_id.clone(), user.conversation_id.clone()));

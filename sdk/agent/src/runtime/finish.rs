@@ -44,7 +44,32 @@ pub(super) async fn nudge<O>(
 ) {
     let mut shown = text.clone();
     redaction::scrub_text(&mut shown);
-    history.push(Message::user(text));
+    history.push_notice(kind.id(), &text);
+    let _ = tx
+        .send(RunEvent::Nudged {
+            kind,
+            text: Some(shown),
+            calls: Vec::new(),
+        })
+        .await;
+}
+
+/// Say, in the trace and the log only, that lulu knows something it does
+/// not tell the model: no message is added to the conversation, and the
+/// next request is the one it would have been ([`RunEvent::Nudged`]). `text`
+/// goes to the trace, which keeps payloads only where they are asked for; the
+/// log gets `logged`, which names the jobs and holds no output of theirs.
+pub(super) async fn note<O>(
+    tx: &mpsc::Sender<RunEvent<O>>,
+    kind: crate::NudgeKind,
+    text: String,
+    logged: &str,
+) {
+    let mut shown = text;
+    redaction::scrub_text(&mut shown);
+    let mut logged = logged.to_string();
+    redaction::scrub_text(&mut logged);
+    tracing::info!(kind = ?kind, "{logged}");
     let _ = tx
         .send(RunEvent::Nudged {
             kind,
@@ -293,20 +318,34 @@ where
         // never waited on it: the answer goes back once, with what it needs
         // to know. The news is said once; the running job is held for once.
         if let Some(board) = self.job_board(deps, iteration_n, total_usage, run_id) {
-            let news = board.take_news();
-            if !news.is_empty() {
+            let news = board.take_news(&state.own_runs);
+            // A job an earlier run started is that run's news: this run is
+            // not told, and is not reopened for it.
+            if !news.other.is_empty() {
+                note(
+                    tx,
+                    crate::NudgeKind::JobEndedEarlier,
+                    super::job_news::ended_text(&news.other),
+                    &super::job_news::ended_log(&news.other),
+                )
+                .await;
+            }
+            if !news.own.is_empty() {
                 backfill_placeholder(history);
                 nudge(
                     tx,
                     history,
                     crate::NudgeKind::JobEnded,
-                    super::job_news::ended_text(&news),
+                    super::job_news::ended_text(&news.own),
                 )
                 .await;
                 return TerminalAction::Continue;
             }
             if !state.job_answer_held {
-                if let Some(job) = board.running().filter(|job| !job.waited) {
+                if let Some(job) = board
+                    .running()
+                    .filter(|job| !job.waited && job.concerns(&state.own_runs))
+                {
                     state.job_answer_held = true;
                     backfill_placeholder(history);
                     nudge(
@@ -347,7 +386,7 @@ where
                 )
                 .await;
                 backfill_placeholder(history);
-                history.push(veto.message(bounce::Rewrite::Text));
+                veto.send_back(history, bounce::Rewrite::Text);
                 return TerminalAction::Continue;
             }
         }
@@ -383,7 +422,7 @@ where
                 // normal terminal turn carries answer text, so this is a
                 // no-op there.)
                 backfill_placeholder(history);
-                history.push(veto.message(bounce::Rewrite::Text));
+                veto.send_back(history, bounce::Rewrite::Text);
                 return TerminalAction::Continue;
             }
         } else {
@@ -526,7 +565,7 @@ where
                             &format!("output rejected: {}", veto.feedback),
                             finish_tool,
                         ));
-                        history.push(veto.message(bounce::Rewrite::Call(finish_tool)));
+                        veto.send_back(history, bounce::Rewrite::Call(finish_tool));
                         return ReturnAction::Continue;
                     }
                 } else {

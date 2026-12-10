@@ -213,11 +213,16 @@ pub enum AgentEvent {
         summary: Option<capabilities_core::SummaryCall>,
     },
     /// The run spoke to the model on its own to make it go on, after the
-    /// request before it: a guard's nudge ([`crate::nudge`]). `text` is what
-    /// it added to the conversation, as the model is sent it (redacted);
-    /// `None` when it added nothing and sent the same request again
-    /// ([`crate::NudgeKind::Resent`], whose `calls` name the calls the
-    /// broken stream was writing). Arrives after the request's
+    /// request before it: a guard's nudge ([`crate::nudge`]). `text` is the
+    /// note's body (redacted) before the run wraps it for the model: the
+    /// words without the `<lulu_notice>` label, and without the neutralising
+    /// of a marker tag the body quotes ([`capabilities_core::defang`]), so a
+    /// trace shows the words alone. A kind that is only recorded
+    /// ([`crate::NudgeKind::JobEndedEarlier`], [`crate::NudgeKind::JobStopped`])
+    /// adds nothing to the conversation: its `text` is what lulu knows and the
+    /// model was not told. `None` when it added nothing and sent the same
+    /// request again ([`crate::NudgeKind::Resent`], whose `calls` name the
+    /// calls the broken stream was writing). Arrives after the request's
     /// `RequestEnd` (the calls it ran, for the gathering notice) and before
     /// the next `RequestStart`. The trace draws it; a frontend that draws no
     /// trace ignores it.

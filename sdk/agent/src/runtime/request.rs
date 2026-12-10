@@ -21,6 +21,13 @@ pub(super) fn fold_system_suffix(messages: &mut Vec<Message>, suffix: &str) {
     });
 }
 
+/// The work ledger as the model reads it: lulu's own note of kind
+/// `work_done`. The same string is appended to a request and found again
+/// when a shed result changes the ledger ([`swap_transient_user_context`]).
+pub(super) fn work_done(ledger: &str) -> String {
+    capabilities_core::lulu_notice("work_done", ledger)
+}
+
 pub(super) fn append_transient_user_context(messages: &mut Vec<Message>, text: &str) {
     if text.trim().is_empty() {
         return;

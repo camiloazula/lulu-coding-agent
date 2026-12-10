@@ -694,8 +694,14 @@ no streaming output.
   ([tool-metadata.md](design/tool-metadata.md#jobs-a-bash-command-that-outlives-its-call)).
   What is left of it: more than one job at a time (a plain second command
   stays in the foreground, and a second `background` is refused at once,
-  naming the running one), and a job that ended while no turn ran
-  (the next turn is told, but a frontend shows nothing between turns).
+  naming the running one), and a job that ended while no turn ran (the
+  next turn is no longer told: the news of a job reaches the model only in
+  the run that owns it (the run that started it or took an interest in it, or
+  one of the turn it resumes), and any other run records it as
+  `NudgeKind::JobEndedEarlier` and says nothing, `wait` still giving the
+  result; a notice a person sees between turns, in the transcript, stays a
+  follow-up, since a frontend shows nothing between turns). Stopping a turn
+  now ends the job it started.
 - **An idle-output timeout.** A command that prints nothing for a long time is
   not told from one that is slow: it is a job after the foreground budget
   either way, and the model polls it with `wait`. *Where:* the same wait in

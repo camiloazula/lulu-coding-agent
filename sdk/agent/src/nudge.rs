@@ -64,11 +64,15 @@ pub enum NudgeKind {
     /// A one-shot run ended with a background job still running: the run
     /// stopped it, and says so.
     JobStopped,
+    /// A background job an earlier turn started ended unnoticed: this turn is
+    /// not told, and `wait` gives the result. Recorded here and nowhere in
+    /// the conversation.
+    JobEndedEarlier,
 }
 
 impl NudgeKind {
     /// Every kind, in the order a reader meets them.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::StructuredRepair,
         Self::SchemaRepair,
         Self::LengthContinue,
@@ -87,7 +91,45 @@ impl NudgeKind {
         Self::JobEnded,
         Self::JobRunning,
         Self::JobStopped,
+        Self::JobEndedEarlier,
     ];
+
+    /// The kind's name on the wire (its `serde` name) and in the label of
+    /// the note the run sends the model for it
+    /// (`<lulu_notice kind="…">`).
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::StructuredRepair => "structured_repair",
+            Self::SchemaRepair => "schema_repair",
+            Self::LengthContinue => "length_continue",
+            Self::LengthAnswer => "length_answer",
+            Self::MalformedCall => "malformed_call",
+            Self::Announced => "announced",
+            Self::EndsWithColon => "ends_with_colon",
+            Self::BlankRun => "blank_run",
+            Self::ToolUseWithoutCall => "tool_use_without_call",
+            Self::EmptyReply => "empty_reply",
+            Self::Gathering => "gathering",
+            Self::ReadsShed => "reads_shed",
+            Self::Resent => "resent",
+            Self::CallCut => "call_cut",
+            Self::FinalReport => "final_report",
+            Self::JobEnded => "job_ended",
+            Self::JobRunning => "job_running",
+            Self::JobStopped => "job_stopped",
+            Self::JobEndedEarlier => "job_ended_earlier",
+        }
+    }
+
+    /// Whether the kind is only recorded: lulu notes it in the trace and adds
+    /// nothing to the conversation, so the model was not told
+    /// ([`Self::JobEndedEarlier`], and [`Self::JobStopped`], which the run
+    /// ended without a model request after it). Its text is what lulu knows.
+    #[must_use]
+    pub const fn recorded_only(self) -> bool {
+        matches!(self, Self::JobEndedEarlier | Self::JobStopped)
+    }
 
     /// The node's word: what lulu did.
     #[must_use]
@@ -102,6 +144,7 @@ impl NudgeKind {
             Self::JobEnded => "Lulu said a job ended",
             Self::JobRunning => "Lulu held the answer",
             Self::JobStopped => "Lulu stopped the job",
+            Self::JobEndedEarlier => "Lulu noted an earlier job ended",
             _ => "Lulu asked again",
         }
     }
@@ -128,6 +171,7 @@ impl NudgeKind {
             Self::JobEnded => "A background job ended",
             Self::JobRunning => "Answered with a job still running",
             Self::JobStopped => "A background job was stopped",
+            Self::JobEndedEarlier => "An earlier turn's job ended",
         }
     }
 
@@ -189,6 +233,10 @@ impl NudgeKind {
                 "the run ended with its prompt while a background job still ran, so the run \
                  stopped the job"
             }
+            Self::JobEndedEarlier => {
+                "a background job an earlier turn started ended, and the model was not told: \
+                 `wait` gives its result if it asks"
+            }
         }
     }
 }
@@ -196,6 +244,28 @@ impl NudgeKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The label names a kind as the wire does.
+    #[test]
+    fn a_kinds_id_is_its_serde_name() {
+        for kind in NudgeKind::ALL {
+            assert_eq!(
+                serde_json::to_value(kind).unwrap(),
+                serde_json::Value::String(kind.id().to_string()),
+                "{kind:?}"
+            );
+        }
+    }
+
+    /// Only the kinds the run notes without telling the model say so.
+    #[test]
+    fn only_the_noted_kinds_are_recorded_only() {
+        let noted: Vec<_> = NudgeKind::ALL
+            .into_iter()
+            .filter(|kind| kind.recorded_only())
+            .collect();
+        assert_eq!(noted, [NudgeKind::JobStopped, NudgeKind::JobEndedEarlier]);
+    }
 
     #[test]
     fn every_kind_has_words() {

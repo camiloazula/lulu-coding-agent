@@ -113,6 +113,11 @@ impl Tag {
         }
     }
 
+    /// Whether this is one of lulu's own markers.
+    fn is_own(&self) -> bool {
+        !self.case_insensitive
+    }
+
     /// Whether `other` is this tag: a block closes at its own closing tag.
     pub(super) fn is(&self, other: &Self) -> bool {
         std::ptr::eq(self, other)
@@ -138,21 +143,48 @@ pub(super) enum Angle {
 /// sanitizer reads one.
 pub(super) fn angle(rest: &str, last: bool) -> Angle {
     let bytes = rest.as_bytes();
+    // lulu's own markers may be written with spaces after the `<` and after
+    // the `/` (`< /lulu_notice>`), as the sanitizer strips them; the other
+    // tags only after the `/`.
+    let spaces = |from: usize| {
+        bytes.get(from..).map_or(0, |tail| {
+            tail.iter().take_while(|b| b.is_ascii_whitespace()).count()
+        })
+    };
+    let lead = spaces(1);
     let closing = bytes.get(1) == Some(&b'/');
     let mut name_at = if closing { 2 } else { 1 };
     if closing {
-        while bytes.get(name_at).is_some_and(u8::is_ascii_whitespace) {
-            name_at += 1;
-        }
+        name_at += spaces(name_at);
+    }
+    // The name of an own marker, read past any spaces after the `<`.
+    let own_closing = bytes.get(1 + lead) == Some(&b'/');
+    let mut own_at = 1 + lead;
+    if own_closing {
+        own_at += 1;
+        own_at += spaces(own_at);
+    }
+    if own_at >= MAX_TAG_LEN {
+        return Angle::Plain;
     }
     let mut undecided = false;
     let mut cut = false;
     for tag in tags() {
+        let (closing, name_at) = if tag.is_own() {
+            (own_closing, own_at)
+        } else {
+            (closing, name_at)
+        };
         if !closing && !tag.block && !tag.stray_open {
             continue;
         }
         match tag.matches(&rest[name_at..]) {
             Name::No => {}
+            // Only spaces after the `<` so far: undecided, but a stub only
+            // when more than the spaces is cut.
+            Name::Partial if tag.is_own() && lead > 0 && name_at == rest.len() => {
+                undecided |= !last;
+            }
             Name::Partial => cut = true,
             Name::Full(len) => {
                 let after = name_at + len;

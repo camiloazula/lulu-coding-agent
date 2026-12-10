@@ -403,6 +403,35 @@ impl AgentBundle {
         self.runner.capability_set().reset_session(source).await;
     }
 
+    /// End the background job the run `run_id` started in `session_id`, or a
+    /// run of the unfinished turn it resumes started, with its whole process
+    /// group, and wait a moment for the group to be gone: a run the user
+    /// stopped takes its job with it. Safe to call again.
+    /// Returns the commands it ended.
+    pub async fn end_run_jobs(&self, session_id: &str, run_id: &str) -> Vec<String> {
+        let ended = self.session_states.end_jobs_of_run(session_id, run_id);
+        for job in &ended {
+            job.gone().await;
+        }
+        ended.into_iter().map(|job| job.command).collect()
+    }
+
+    /// Say that a person's deny, not a stop, ended the run `run_id`'s turn:
+    /// [`Self::end_run_jobs`] of it ends nothing, and the turn's job stays
+    /// for the next message ([`capabilities_core::jobs::JobBoard::note_denied`]).
+    pub(crate) fn note_run_denied(&self, session_id: &str, run_id: &str) {
+        capabilities_core::jobs::JobBoard::of(&self.session_states.get(session_id))
+            .note_denied(run_id);
+    }
+
+    /// Say that the run `run_id` resumes the unfinished turn whose earlier
+    /// runs are `earlier`: its stop ends their jobs too
+    /// ([`capabilities_core::jobs::JobBoard::join_turn`]).
+    pub(crate) fn join_turn_jobs(&self, session_id: &str, run_id: &str, earlier: &[String]) {
+        capabilities_core::jobs::JobBoard::of(&self.session_states.get(session_id))
+            .join_turn(run_id, earlier);
+    }
+
     /// Say that `session_id` runs one prompt and the process ends with it:
     /// see [`crate::AgentOp::OneShot`].
     pub fn mark_one_shot(&self, session_id: &str) {

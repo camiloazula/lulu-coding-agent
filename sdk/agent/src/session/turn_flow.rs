@@ -70,6 +70,16 @@ struct TurnInput {
     retry: bool,
 }
 
+/// How a turn that made no answer ended, for the record the next message
+/// resumes.
+enum Unfinished<'a> {
+    /// The user stopped it. `stopped_job` is the command of the background job
+    /// that stop ended, when the run's own teardown did not journal it.
+    Cancelled { stopped_job: Option<&'a str> },
+    /// Its run failed.
+    Errored,
+}
+
 impl Agent {
     /// Save a recorded turn through the bundle, record the result on the turn
     /// span, and tell the frontend.
@@ -154,6 +164,8 @@ impl Agent {
         turn_span: &tracing::Span,
     ) -> TurnDisposition {
         let tx_clone = event_tx.clone();
+        self.denied_stop = false;
+        let (session_id, run_id) = (turn.request.session_id.clone(), turn.request.run_id.clone());
         let cleanup_tracker = turn.request.cleanup_tracker.clone();
         let (completion_tx, completion_rx) = tokio::sync::oneshot::channel();
         self.active_turn_completion = Some(completion_rx);
@@ -184,6 +196,13 @@ impl Agent {
             // events are drained before the caller emits the terminator — that's
             // what keeps the cancellation note race-free.
             BusyResult::Cancelled => {
+                // The stop that follows a person's deny
+                // (`AgentOp::CancelDenied`) is the deny ending the turn, not
+                // a stop: the turn's job is kept, as a failed turn's is. Said
+                // before the abort, so the run's own teardown sees it.
+                if std::mem::take(&mut self.denied_stop) {
+                    self.bundle.note_run_denied(&session_id, &run_id);
+                }
                 chat_handle.abort();
                 let _ = chat_handle.await;
                 TurnDisposition::Cancelled
@@ -210,7 +229,7 @@ impl Agent {
     /// resume it.
     async fn record_unfinished_turn(
         &self,
-        cancelled: bool,
+        ending: Unfinished<'_>,
         session_id: &str,
         run_id: &str,
         input: TurnInput,
@@ -218,14 +237,17 @@ impl Agent {
         event_tx: &impl EventOut,
     ) {
         let TurnInput { text, images, .. } = input;
-        let recorded = if cancelled {
-            self.bundle
-                .record_cancelled_turn(session_id, run_id, &text, images)
-                .await
-        } else {
-            self.bundle
-                .record_errored_turn(session_id, run_id, &text, images)
-                .await
+        let recorded = match ending {
+            Unfinished::Cancelled { stopped_job } => {
+                self.bundle
+                    .record_cancelled_turn(session_id, run_id, &text, images, stopped_job)
+                    .await
+            }
+            Unfinished::Errored => {
+                self.bundle
+                    .record_errored_turn(session_id, run_id, &text, images)
+                    .await
+            }
         };
         match recorded {
             Ok(record) => {
@@ -539,7 +561,12 @@ impl Agent {
                 // loaded cannot be saved over.
                 if source != AgentErrorSource::Agent {
                     self.record_unfinished_turn(
-                        false, session_id, &run_id, input, &turn_span, event_tx,
+                        Unfinished::Errored,
+                        session_id,
+                        &run_id,
+                        input,
+                        &turn_span,
+                        event_tx,
                     )
                     .await;
                     // The request may still have loaded the model.
@@ -553,8 +580,31 @@ impl Agent {
             // frontend to close the turn as a user stop, not an error; the
             // message is plain so each frontend renders its own marker.
             TurnDisposition::Cancelled => {
-                self.record_unfinished_turn(true, session_id, &run_id, input, &turn_span, event_tx)
-                    .await;
+                // Stop means stop: the turn's job ends with it, and so does
+                // the job of the failed run this one resumed (one user turn).
+                // The run loop's own teardown did so already; this closes the window
+                // where the stop landed after the loop returned and before
+                // the task ended.
+                let ended = self.bundle.end_run_jobs(session_id, &run_id).await;
+                let stopped_job = ended.into_iter().next();
+                if let Some(command) = &stopped_job {
+                    // The run's own teardown journals the job it ended; this
+                    // one is the stop's own, so it is journaled here.
+                    self.bundle
+                        .journal_stopped_job(session_id, &run_id, command)
+                        .await;
+                }
+                self.record_unfinished_turn(
+                    Unfinished::Cancelled {
+                        stopped_job: stopped_job.as_deref(),
+                    },
+                    session_id,
+                    &run_id,
+                    input,
+                    &turn_span,
+                    event_tx,
+                )
+                .await;
                 self.reread_limits_after_turn(session_id, false);
                 return Self::fail_turn(event_tx, AgentErrorSource::Cancel, "Cancelled").await;
             }

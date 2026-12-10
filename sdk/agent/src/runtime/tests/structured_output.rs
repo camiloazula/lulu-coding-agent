@@ -525,3 +525,58 @@ async fn an_output_off_its_schema_says_schema_repair() {
         "{said:?}"
     );
 }
+
+/// The text of the notice-shaped user messages `requests` carried, newest
+/// request last.
+fn notices_in(requests: &[CompletionRequest]) -> Vec<String> {
+    requests
+        .iter()
+        .flat_map(|request| &request.messages)
+        .filter(|message| message.role == Role::User)
+        .map(Message::text_content)
+        .filter(|text| text.starts_with("<lulu_notice kind=\""))
+        .collect()
+}
+
+/// Both repair kinds reach the model as lulu's own note under the one label,
+/// whole, in the user's role.
+#[tokio::test]
+async fn the_repair_notes_are_labelled() {
+    for (kind, turns) in [
+        (
+            "structured_repair",
+            vec![
+                text_turn("here is my answer"),
+                return_output_turn(r#"{"answer":"hi"}"#),
+            ],
+        ),
+        (
+            "schema_repair",
+            vec![
+                return_output_turn(r#"{"wrong":"field"}"#),
+                return_output_turn(r#"{"answer":"fixed"}"#),
+            ],
+        ),
+    ] {
+        let model = ScriptedModel::new(turns);
+        let requests = model.requests.clone();
+        let agent = Arc::new(
+            Runner::<(), TestOutput>::builder()
+                .model_arc(Arc::new(model))
+                .system_prompt("sys")
+                .max_repair_attempts(2)
+                .build()
+                .expect("test agent has a model"),
+        );
+        agent.run((), "go", &[]).await.expect("the run ends");
+        let requests = requests.lock().unwrap().clone();
+        let notices = notices_in(&requests[1..]);
+        assert_eq!(notices.len(), 1, "{kind}: {notices:?}");
+        assert!(
+            notices[0].starts_with(&format!("<lulu_notice kind=\"{kind}\">\n"))
+                && notices[0].ends_with("\n</lulu_notice>"),
+            "{kind}: {}",
+            notices[0]
+        );
+    }
+}

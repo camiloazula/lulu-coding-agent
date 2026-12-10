@@ -55,6 +55,24 @@ pub(super) fn ended_text(jobs: &[Finished]) -> String {
     text
 }
 
+/// What the run logs of jobs that ended and the model is not told of: each
+/// one's id, command and end, and none of what it wrote (a job's output is
+/// the user's data; the trace has it when payloads are kept).
+pub(in crate::runtime) fn ended_log(jobs: &[Finished]) -> String {
+    jobs.iter()
+        .map(|job| {
+            format!(
+                "Job {} (`{}`) {} after {}s; noted, the model is not told.",
+                job.id,
+                crate::runtime::truncate_job_command(&job.command),
+                how(job),
+                job.elapsed.as_secs()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// What the model reads when it answers while a job it never waited on
 /// still runs.
 pub(super) fn running_text(job: &JobInfo) -> String {
@@ -154,6 +172,8 @@ mod tests {
             origin: JobOrigin::Explicit,
             elapsed: Duration::from_secs(4),
             waited: false,
+            run_id: "run-1".to_string(),
+            interested: Vec::new(),
         };
         let text = running_text(&job);
         assert!(text.contains("Job 3 (`npm start`)"));

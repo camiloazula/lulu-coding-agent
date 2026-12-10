@@ -2,6 +2,14 @@ use capabilities_core::{history, CapabilityContext};
 
 use super::CapabilitySet;
 
+/// The longest job command the journal's cancelled line keeps.
+const JOB_COMMAND_CHARS: usize = 200;
+
+/// `command` as the journal's cancelled line keeps it.
+pub(crate) fn truncate_job_command(command: &str) -> String {
+    truncate_for_history(command, JOB_COMMAND_CHARS)
+}
+
 /// Runs every capability's [`Capability::after_turn`] exactly once, on whatever
 /// path the turn ends. Normal exits call [`AfterTurnGuard::run`] (awaited, so
 /// teardown completes deterministically before the turn returns); if the run
@@ -52,6 +60,17 @@ impl Drop for AfterTurnGuard {
         // tracker the agent retains across task cancellation.
         if let Some(state) = self.state.take() {
             let (caps, ctx) = *state;
+            // Stop means stop: the job this run started, or one a run of the
+            // unfinished turn it resumes started (they are one user turn),
+            // is killed now, with its whole process group, before the event
+            // is built, so the journal can name it.
+            // Not while a panic unwinds: that turn failed, it was not stopped,
+            // and a failed turn keeps its job for the next message.
+            let ended = if std::thread::panicking() {
+                Vec::new()
+            } else {
+                crate::session_states::end_run_jobs(&ctx.session_state, &ctx.run_id)
+            };
             let mut event = history::HistoryEvent::new(
                 &ctx.session_id,
                 &ctx.run_id,
@@ -59,10 +78,18 @@ impl Drop for AfterTurnGuard {
                 history::HistoryKind::TurnCancelled,
             );
             event.summary = Some("turn cancelled before completion".to_string());
+            if let Some(job) = ended.first() {
+                event.command = Some(truncate_job_command(&job.command));
+                event.status = Some(history::JOB_STOPPED.to_string());
+            }
             let tracker = ctx.cleanup_tracker();
             // Each capability's teardown is panic-isolated by the dispatcher so
             // one bad cap can't skip the others' cleanup.
             tracker.spawn(async move {
+                // "Cancelled" reaches the user after the group is dead.
+                for job in &ended {
+                    job.gone().await;
+                }
                 append_history_event(&ctx, event).await;
                 caps.after_turn(&ctx, "after_turn (cancel)").await;
             });
@@ -95,4 +122,79 @@ pub(super) fn truncate_for_history(text: &str, max: usize) -> String {
     let mut out: String = text.chars().take(max.saturating_sub(3)).collect();
     out.push_str("...");
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use capabilities_core::jobs::{JobBoard, JobOrigin, Run};
+    use capabilities_core::process::{own_process_group, process_group_id};
+    use capabilities_core::Capability;
+
+    use super::*;
+
+    struct Quiet;
+
+    #[async_trait::async_trait]
+    impl Capability for Quiet {
+        fn name(&self) -> &'static str {
+            "quiet"
+        }
+    }
+
+    /// A context whose run started a job that runs until it is killed.
+    fn with_job(run_id: &str) -> (CapabilityContext, Run) {
+        let mut command = tokio::process::Command::new("sh");
+        command
+            .arg("-c")
+            .arg("sleep 300")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+        own_process_group(&mut command);
+        let child = command.spawn().expect("sh starts");
+        let group = process_group_id(&child);
+        let run = Run::spawn(child, group, None);
+        let mut ctx = CapabilityContext::detached();
+        ctx.run_id = Arc::from(run_id);
+        JobBoard::of(&ctx.session_state)
+            .register(&run, "sleep 300", JobOrigin::Explicit, run_id)
+            .expect("no job yet");
+        (ctx, run)
+    }
+
+    fn guard(ctx: &CapabilityContext) -> AfterTurnGuard {
+        AfterTurnGuard::new(
+            CapabilitySet::from(vec![Arc::new(Quiet) as Arc<dyn Capability>]),
+            ctx.clone(),
+        )
+    }
+
+    /// A turn the user stops ends its job; a turn that panics fails, and a
+    /// failed turn keeps its job for the next message.
+    #[tokio::test]
+    async fn a_dropped_guard_ends_its_runs_job_unless_it_is_unwinding() {
+        let (ctx, run) = with_job("run-1");
+        let board = JobBoard::of(&ctx.session_state);
+        let held = guard(&ctx);
+        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let _held = held;
+            panic!("the turn panicked");
+        }));
+        assert!(unwound.is_err());
+        ctx.cleanup_tracker().wait().await;
+        assert!(
+            board.running().is_some() && !run.is_done(),
+            "a panic is a failure: the job stays"
+        );
+
+        // A drop with no panic is the stop (the task was aborted).
+        drop(guard(&ctx));
+        ctx.cleanup_tracker().wait().await;
+        assert!(board.running().is_none(), "a stop ends the job");
+        run.finished(std::time::Duration::from_secs(20)).await;
+        assert!(run.is_done());
+    }
 }

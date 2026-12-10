@@ -38,8 +38,14 @@ pub struct RequestEdit<'a> {
     pub tool_defs: &'a mut Vec<ToolDef>,
 }
 
-/// Header opening the per-request context appended to the last user message.
-pub const TAIL_CONTEXT_HEADER: &str = "Context for this request:";
+/// What opens the per-request context appended to the last user message: the
+/// label ([`crate::lulu_notice`]) of a note lulu wrote, of kind `context`. A
+/// constant cannot be built from [`crate::NOTICE_TAG`], so a test holds it to
+/// what `lulu_notice` writes.
+pub const TAIL_CONTEXT_OPEN: &str = "<lulu_notice kind=\"context\">";
+
+/// What closes it.
+pub const TAIL_CONTEXT_CLOSE: &str = "</lulu_notice>";
 
 impl RequestEdit<'_> {
     /// Append `block` to this request's system prompt, after what other
@@ -57,31 +63,38 @@ impl RequestEdit<'_> {
     }
 
     /// Append `block` to this request's tail context: text attached to the
-    /// last user message under one [`TAIL_CONTEXT_HEADER`], or a new user
+    /// last user message inside one `<lulu_notice kind="context">` block
+    /// ([`TAIL_CONTEXT_OPEN`] and [`TAIL_CONTEXT_CLOSE`]), or a new user
     /// message when the request does not end with one. Several capabilities
-    /// may call this in one request; later blocks join the same header in
-    /// registration order. A blank block is ignored.
+    /// may call this in one request; later blocks join the same label, before
+    /// its close, in registration order. A blank block is ignored, and a
+    /// marker tag the block holds is neutralised ([`crate::defang`]).
     pub fn append_tail_context(&mut self, block: &str) {
         if block.trim().is_empty() {
             return;
         }
-        let opening = format!("\n\n{TAIL_CONTEXT_HEADER}\n\n");
+        let block = crate::defang(block);
+        let opening = format!("\n\n{TAIL_CONTEXT_OPEN}\n");
+        let closing = format!("\n{TAIL_CONTEXT_CLOSE}");
         if let Some(last) = self.messages.last_mut() {
             if last.role == Role::User {
                 if let Some(Part::Text { content }) = last.parts.last_mut() {
                     if content.starts_with(&opening) {
-                        *content = format!("{content}\n\n{block}").into();
-                        return;
+                        if let Some(open) = content.strip_suffix(closing.as_str()) {
+                            *content = format!("{open}\n\n{block}{closing}").into();
+                            return;
+                        }
                     }
                 }
                 last.parts.push(Part::Text {
-                    content: format!("{opening}{block}").into(),
+                    content: format!("{opening}{block}{closing}").into(),
                 });
                 return;
             }
         }
-        self.messages
-            .push(Message::user(format!("{TAIL_CONTEXT_HEADER}\n\n{block}")));
+        self.messages.push(Message::user(format!(
+            "{TAIL_CONTEXT_OPEN}\n{block}{closing}"
+        )));
     }
 }
 

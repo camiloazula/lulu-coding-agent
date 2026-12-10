@@ -40,6 +40,16 @@ impl TurnHistory {
             .push(message.stamped(Some(&self.run_id), self.conversation_id.as_ref()));
     }
 
+    /// Append lulu's own note to the model, in the user's role: `body` under
+    /// the `<lulu_notice kind="…">` label ([`capabilities_core::lulu_notice`]),
+    /// so the model can tell it from the user's words. The way the run adds a
+    /// user-role note of its own; the user's prompt, the tool results and a
+    /// resumed turn's opening message (which leads with its own labelled
+    /// note, built in `start_turn`) go through [`Self::push`].
+    pub(super) fn push_notice(&mut self, kind: &str, body: &str) {
+        self.push(Message::user(capabilities_core::lulu_notice(kind, body)));
+    }
+
     pub(super) fn last(&self) -> Option<&Message> {
         self.tail.last().or_else(|| self.prefix.last())
     }

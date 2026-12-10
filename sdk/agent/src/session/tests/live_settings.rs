@@ -23,10 +23,10 @@ pub(super) type SeenRequests = Arc<Mutex<Vec<model::CompletionRequest>>>;
 
 /// A model that replays one scripted turn per request and records the
 /// effort each request carried, and the request.
-struct ScriptedTurns {
-    turns: Mutex<VecDeque<Vec<StreamEvent>>>,
-    efforts: SeenEfforts,
-    requests: SeenRequests,
+pub(super) struct ScriptedTurns {
+    pub(super) turns: Mutex<VecDeque<Vec<StreamEvent>>>,
+    pub(super) efforts: SeenEfforts,
+    pub(super) requests: SeenRequests,
 }
 
 #[async_trait::async_trait]
@@ -930,7 +930,7 @@ async fn a_denied_and_stopped_turn_resumes_as_unfinished_and_asks_again() {
         "the question: {asked}"
     );
     assert!(
-        asked.contains("The user now says:\n\nno, that wipes my cache"),
+        asked.contains("</lulu_notice>\n\nno, that wipes my cache"),
         "{asked}"
     );
     assert_eq!(

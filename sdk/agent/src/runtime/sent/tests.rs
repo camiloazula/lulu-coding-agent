@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use capabilities_core::RequestEdit;
+use capabilities_core::{RequestEdit, TAIL_CONTEXT_CLOSE, TAIL_CONTEXT_OPEN};
 use model::{CompletionRequest, Message, Part, ToolChoice, ToolDef};
 
 use super::*;
@@ -208,7 +208,7 @@ fn a_text_rides_only_when_its_version_is_new_to_the_session() {
 fn the_ledger_leads_and_only_what_is_sent_is_kept() {
     let messages = vec![
         Message::system("sys\n\n# Workspace"),
-        Message::user("go\n\nContext for this request:\n\nnote\n\nrecall"),
+        Message::user("go\n\n<lulu_notice kind=\"context\">\nnote\n\nrecall\n</lulu_notice>"),
     ];
     let mut added = Added::default();
     added.system.push((
@@ -285,7 +285,7 @@ fn a_rewrite_is_given_the_region_it_changed() {
                 content: "go".into(),
             },
             Part::Text {
-                content: format!("\n\nContext for this request:\n\n{tail}").into(),
+                content: format!("\n\n{TAIL_CONTEXT_OPEN}\n{tail}\n{TAIL_CONTEXT_CLOSE}").into(),
             },
         ],
         ..Message::user("")

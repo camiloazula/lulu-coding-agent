@@ -434,7 +434,7 @@ mod tests {
                     approval_id: 4,
                     answer: Deny
                 },
-                AgentOp::Cancel
+                AgentOp::CancelDenied
             ]
         ));
     }

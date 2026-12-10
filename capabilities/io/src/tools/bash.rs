@@ -1198,6 +1198,8 @@ mod tests {
             origin: JobOrigin::SoftLimit,
             elapsed: Duration::from_secs(61),
             waited: false,
+            run_id: "run-1".to_string(),
+            interested: Vec::new(),
         };
         let partial = Partial {
             stdout: String::new(),

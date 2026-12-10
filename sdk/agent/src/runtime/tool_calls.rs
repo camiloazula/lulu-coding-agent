@@ -1124,13 +1124,23 @@ where
         if let Some(board) =
             self.job_board(deps, state.iteration, &state.total_usage, &state.run_id)
         {
-            let news = board.take_news();
-            if !news.is_empty() {
+            let news = board.take_news(&state.own_runs);
+            if !news.other.is_empty() {
+                // An earlier run's job: noted, never said to the model.
+                super::finish::note(
+                    tx,
+                    crate::NudgeKind::JobEndedEarlier,
+                    super::job_news::ended_text(&news.other),
+                    &super::job_news::ended_log(&news.other),
+                )
+                .await;
+            }
+            if !news.own.is_empty() {
                 super::finish::nudge(
                     tx,
                     history,
                     crate::NudgeKind::JobEnded,
-                    super::job_news::ended_text(&news),
+                    super::job_news::ended_text(&news.own),
                 )
                 .await;
             }

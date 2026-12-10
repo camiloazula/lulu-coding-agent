@@ -906,6 +906,16 @@ job runs is **refused at once, before anything starts**, with an error naming
 the job, `wait` and `stop`, so that the model is never held for the hard limit
 by a request that could not be a job.
 
+**A job knows its run.** `JobBoard::register` takes the id of the run that
+started it (`CapabilityContext::run_id`: the agent's run loop for one model
+turn's pass), and the board's `JobInfo` and `Finished` keep it as `run_id`.
+It is how a job is tied to who asked for it: what the board says of it
+(whether the next request is told of its end, and what a stopped turn takes
+with it) depends on it, below. A run that `wait`s on the job (even when it
+times out) or sends its command again is recorded on it as interested
+(`JobInfo::interested`, `JobBoard::note_waited` and `note_interest`); the job
+stays the starter's, and only a stop of that run ends it.
+
 **The same command again is the job.** A `bash` call whose command, as
 `bash_guard::is_the_jobs` compares it (`2>&1` and trailing filter stages like
 `| tail -n 20` taken off, as the old retry guard compared), is the running
@@ -957,10 +967,81 @@ all.
   the agent for a model or a config switch keeps the session's state, and so
   its job. A cancelled call kills the whole process group of a command that is
   not yet a job, as it did.
+- Stop means stop. A job outlives the call that started it and a turn that
+  ends or **fails** (the next message resumes the turn and can `wait` for
+  it), but not a turn the user stops: a stop is `AgentOp::Cancel`, which
+  aborts the turn's task, and dropping the run loop drops its
+  `AfterTurnGuard`, which kills the job whose `run_id` is the run's, or one of
+  the runs of the unfinished turn the run resumes (`JobBoard::end_run`, a
+  `SIGKILL` to the group) before the journal's
+  `TurnCancelled` line is written, and awaits the group being gone before the
+  cleanup the session layer waits for, so "Cancelled" reaches the user after
+  it. The line names the job (`command`, `status: job_stopped`), and the turn's
+  saved marker and the note that resumes it say so
+  ([sessions.md](sessions.md)). The session layer calls it again for the run
+  as the turn is recorded cancelled (idempotent), which closes the window where
+  the stop lands after the loop returned and before the task ended. A job
+  ended this way is never news (the next request does not say it ended) and
+  never a `wait` result: nobody is left to be told, and it is marked
+  `Finished::stopped_with_turn`. A `wait` or a `stop` that finds it the newest
+  ended job says that the stop ended it and that it has no result, and does not
+  look past it for an older result (which could be a stale run of the same
+  command); the journal digest lists the call that started it as
+  `stopped with the turn`, not `running`. The jobs of the stopped runs that
+  ended on their own before the stop are only marked told, so no news reopens
+  them, and stay waitable: the next message resumes the turn and its `wait`
+  still gives their result. The job is filed as ended at
+  once, while its group is going down, so it does not hold the board's one slot
+  against the next turn's job. The same stop sees the jobs of a run that is
+  stopped after the run loop's own teardown has begun: the session layer's call
+  returns what it ended, and journals the `TurnCancelled` line and names the
+  job in the saved marker when the run's own teardown did not. **The stopped
+  run and the failed run it resumes are one user turn.** A failed turn keeps
+  its job and the next message resumes the turn under a new run id; when the
+  run that resumes it begins, it tells the board the runs of the turn it
+  resumes (`JobBoard::join_turn`, from `Recovery::runs`), and its stop, in
+  the guard and in the session layer's late call alike, ends the job of any of
+  them, journalled under the stopped run and named in the marker as for its
+  own job. A **retry** and a turn whose recovery is spent resume nothing, and
+  a failed turn's job they leave is not theirs. A turn that
+  **panics** is a failure, not a stop: the guard's drop on unwind leaves its
+  job running, as a failed turn's. **A deny is not a stop.** Denying a call
+  ends the turn, but it is the call that is refused, not the work.
+  `AgentOp::answer_approval` sends the answer and then a stop, so the user can
+  say why in the next message, and that stop is its own op,
+  `AgentOp::CancelDenied`, not `AgentOp::Cancel`. The agent tells the board
+  (`JobBoard::note_denied`) before it aborts the turn on that op, and `end_run`
+  of that run ends nothing, in the guard and in the session layer's late call
+  alike; the turn is recorded cancelled and resumed as before, only its job
+  stays, like a failed turn's. Every `Cancel` (Esc, the stop button) is a stop
+  and ends the jobs, whatever was answered before it: nothing is remembered
+  between ops, so a deny answered with no stop after it, in a turn that goes
+  on, leaves a later `Cancel` of that turn a stop.
+- What a stop does not reach, said plainly: off Unix only the shell is killed
+  and what it started survives (there is no Job Object, `process.rs`); a
+  process that left the group (`setsid`, `setpgid`, GNU `timeout`) is out of
+  reach; a run let go (`Left::Helper`, a daemon a build left; `Left::Untracked`,
+  an `&` line refused as a second job) is on no board and is not ended; a job
+  a run outside the stopped run's turn started (an earlier, completed turn's)
+  that the stopped run only waited on belongs to that turn and survives; a lulu that is killed or crashes signals nothing,
+  and the group is orphaned until it exits.
 
 **The model is told, not polled.** The run loop adds what the model must hear
 and a tool call cannot carry: a job that ended unnoticed, an answer given while
 one runs, the poll of its log ([weak-model guards](weak-model-guards.md#polling-a-job)).
+Only for a job **the run counts as its own**: one it started, one that a run of
+the unfinished turn it resumes started (a failed turn keeps its job, and the
+next message runs under a new id), or one it took an interest in by waiting on
+it or sending its command again (`JobInfo::run_id` and `interested`). The news
+of any other job, which ended while no one looked, is never a message to the
+model and never reopens a finished answer (`JobBoard::take_news` takes the
+run's own ids and splits the news as `own` and `other`); the run records it as
+`NudgeKind::JobEndedEarlier` in the trace and the log, and `wait` still gives
+the result when the model asks. A job an unrelated earlier run left running
+does not hold this run's answer either. The trace says of `JobEndedEarlier`,
+and of `JobStopped`, that it was recorded and not sent to the model
+(`NudgeKind::recorded_only`), and the log names the job (id, command, how it
+ended) and holds none of its output.
 `AgentOp::OneShot` marks a session whose process ends with its prompt (`lulu
 -1`): a job still running when the turn ends is stopped with a notice.
 
@@ -980,12 +1061,18 @@ alone by a late job, a second command at the hard limit, a second
 same command again, an adopted `&`, a helper a program starts for itself left
 untracked), `sdk/capabilities-core/src/jobs.rs` (the run, the board, a result
 taken by its job, a run that is over never signalled, a released run let go,
-a sink attached to a run, the board's subject, `job_label`),
+a sink attached to a run, the board's subject, `job_label`, a stopped run's
+job ended with its group and no news, another run's job left running, the jobs
+of the turn a stopped run resumes ended with it and an earlier turn's left
+running, news split by run),
 `process.rs` (`GroupWatch`), `bash.rs`'s
 tests (the hard limit keeps the partial output, the user's shell is not told
 of `background`), the golden schema
 `tests/golden/io.json` and `golden_schemas.rs` (`background` and no `timeout`),
-and the run-loop side by `runtime/tests/bad_model/jobs.rs`.
+and the run-loop side by `runtime/tests/bad_model/jobs.rs` (a stopped turn
+ends its job; an earlier run's job is no news, after an answer or a tool call,
+and `wait` still gives it) and `bad_model/recovery.rs` (the journal names it; stopping the resumed run
+ends the job the failed run left, in the guard and in the late call).
 
 ## What a `wait` and a `stop` show
 

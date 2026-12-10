@@ -34,6 +34,8 @@ use super::cards::{beats_to_the_question, click, press, render, wait_for, SHELL_
 pub(crate) enum Seen {
     Answer(u64, ApprovalAnswer),
     Cancel,
+    /// The stop a deny sends after its answer.
+    CancelDenied,
     Chat(String),
     /// A config handed to the agent: the session it was for, how many
     /// renames came with it, and whether it carried a project's config.
@@ -155,6 +157,7 @@ fn stand_in_with(bridge: &Bridge, saver: Arc<Saver>) -> (Link, Arc<Mutex<Vec<See
                     answer,
                 } => Seen::Answer(approval_id, answer),
                 AgentOp::Cancel => Seen::Cancel,
+                AgentOp::CancelDenied => Seen::CancelDenied,
                 AgentOp::Chat { text, .. } => Seen::Chat(text),
                 AgentOp::ReloadConfig {
                     cfg,
@@ -934,7 +937,7 @@ pub(crate) fn answers_from_afar(mut cx: HeadlessAppContext) {
     });
     assert_eq!(
         said(&seen)[1..],
-        [Seen::Answer(2, ApprovalAnswer::Deny), Seen::Cancel]
+        [Seen::Answer(2, ApprovalAnswer::Deny), Seen::CancelDenied]
     );
 
     // Open session switches and answers nothing.

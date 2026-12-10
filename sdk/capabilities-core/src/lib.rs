@@ -81,7 +81,8 @@ pub use history_maintenance::{
 };
 pub use hook_status::{HookStatus, HookStatusGuard, SHOW_AFTER};
 pub use hooks::{
-    DeferredApproval, DeniedApproval, OutputVerdict, RequestEdit, ToolGate, TAIL_CONTEXT_HEADER,
+    DeferredApproval, DeniedApproval, OutputVerdict, RequestEdit, ToolGate, TAIL_CONTEXT_CLOSE,
+    TAIL_CONTEXT_OPEN,
 };
 pub use live_setting::LiveSetting;
 pub use mcp_server_status::McpServerStatus;
@@ -133,7 +134,7 @@ pub use tool_response::{
     MAX_ERROR_BYTES, MAX_NEXT_BYTES, MAX_SUMMARY_BYTES,
 };
 pub use turn_frozen::TurnFrozen;
-pub use turn_markers::TURN_MARKER_TAGS;
+pub use turn_markers::{defang, lulu_notice, NOTICE_TAG, TURN_MARKER_TAGS};
 pub use working_set::{
     ChangeEvent, ChangeKind, ChangedFile, FileSides, Outside, RevertPlan, WorkingSet,
     WorkingSetError, REVERT_CALL,

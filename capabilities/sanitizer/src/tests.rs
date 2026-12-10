@@ -244,6 +244,29 @@ async fn turn_markers_an_answer_echoes_are_removed() {
     }
 }
 
+/// The label on lulu's own notes goes from an answer too, attribute and all:
+/// a model that was shown `<lulu_notice kind="…">` may echo it.
+#[tokio::test]
+async fn the_label_of_a_lulu_note_an_answer_echoes_is_removed() {
+    let answer = "Done.\n\n<lulu_notice kind=\"work_done\">\nDone so far: read a.rs\n</lulu_notice>\n\nSee `<lulu_notice kind=\"context\">` for how it reads.</lulu_notice>";
+    let (out, events) = after_finish(answer).await;
+    assert_eq!(
+        out,
+        "Done.\n\nSee `<lulu_notice kind=\"context\">` for how it reads."
+    );
+    assert_eq!(events[0]["markup"], "2", "{events:?}");
+}
+
+/// A label written with spaces around the `<` and the `/` goes as well, whole
+/// or stray; a plain `a < b` stays.
+#[tokio::test]
+async fn a_label_written_with_spaces_is_removed_too() {
+    let answer = "Done.\n\n< lulu_notice kind=\"work_done\">\nDone so far\n< / lulu_notice >\n\nAnd < /lulu_notice> and </ lulu_notice> and < turn_cancelled> end, with a < b.";
+    let (out, events) = after_finish(answer).await;
+    assert_eq!(out, "Done.\n\nAnd  and  and  end, with a < b.");
+    assert_eq!(events[0]["markup"], "4", "{events:?}");
+}
+
 /// Quoting a marker in a fenced code block (as an answer about lulu's own
 /// source does) keeps it, and a stray mention never takes the text after it.
 #[tokio::test]

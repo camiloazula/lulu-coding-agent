@@ -2131,7 +2131,7 @@ mod tests {
         assert!(messages[1].text_content().starts_with("redacted"));
         assert!(messages[1]
             .text_content()
-            .contains(crate::TAIL_CONTEXT_HEADER));
+            .contains(crate::TAIL_CONTEXT_OPEN));
         assert!(!messages.iter().any(|m| m.text_content().contains("secret")));
     }
 }

@@ -104,6 +104,8 @@ fn still_running(
 /// not started a second time.
 pub(crate) fn status_again(ctx: &CapabilityContext, job: &JobInfo) -> ToolResponse<BashData> {
     let board = JobBoard::of(&ctx.session_state);
+    // The run that asks after the job is told when it ends, whoever started it.
+    board.note_interest(&ctx.run_id);
     let output = board.take_unseen_output();
     let mut response = still_running(
         job,
@@ -202,7 +204,7 @@ pub(crate) async fn run_wait(
     let board = JobBoard::of(&ctx.session_state);
     let cap = inner.timing().soft;
     if let Some((job, run)) = board.current() {
-        board.note_waited();
+        board.note_waited(&ctx.run_id);
         let began = std::time::Instant::now();
         let attached = Attached::new(&run, &board, ctx);
         let phase = run.finished(cap).await;
@@ -272,6 +274,13 @@ pub(crate) async fn run_stop(
 /// The answer when there is no job to wait for or stop.
 fn no_job(board: &JobBoard) -> ToolResponse<BashData> {
     let said = match board.last_finished() {
+        // The stop killed it with no one told: it has no result, and the
+        // model must not wait for one.
+        Some(last) if last.stopped_with_turn => format!(
+            " Job {} ended when the user stopped the turn: the stop killed it, so it has no \
+             result. Do not wait for it.",
+            last.id
+        ),
         Some(last) => format!(" Job {} already ended and its result was given.", last.id),
         None => String::new(),
     };

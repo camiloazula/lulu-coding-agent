@@ -1186,7 +1186,14 @@ fn continue_nudges(request: &CompletionRequest) -> usize {
     request
         .messages
         .iter()
-        .filter(|m| m.role == Role::User && m.text_content() == finish::MAX_TOKENS_CONTINUE_NUDGE)
+        .filter(|m| {
+            m.role == Role::User
+                && m.text_content()
+                    == notice(
+                        crate::NudgeKind::LengthContinue,
+                        finish::MAX_TOKENS_CONTINUE_NUDGE,
+                    )
+        })
         .count()
 }
 
@@ -1376,7 +1383,13 @@ async fn a_reply_cut_off_while_reasoning_is_retried_without_reasoning() {
         "the retry does not reason"
     );
     let last = requests[1].messages.last().expect("a nudge");
-    assert_eq!(last.text_content(), finish::MAX_TOKENS_ANSWER_NUDGE);
+    assert_eq!(
+        last.text_content(),
+        notice(
+            crate::NudgeKind::LengthAnswer,
+            finish::MAX_TOKENS_ANSWER_NUDGE
+        )
+    );
 }
 
 /// A reply cut off in its answer keeps its effort: reasoning is not what ran
@@ -2406,17 +2419,22 @@ async fn a_tool_use_stop_with_no_call_is_nudged() {
     }
 }
 
-/// The context the capabilities added at the end of `request`: what follows
-/// the tail header in its last message, empty when there is none.
+/// The context the capabilities added at the end of `request`: what its last
+/// message holds inside the `context` label, after a blank line; empty when
+/// there is none.
 fn tail_of(request: &CompletionRequest) -> String {
     let text = request
         .messages
         .last()
         .map(Message::text_content)
         .unwrap_or_default();
-    let header = format!("\n\n{}", capabilities_core::TAIL_CONTEXT_HEADER);
-    text.split_once(&header)
-        .map(|(_, tail)| tail.to_string())
+    let open = format!("{}\n", capabilities_core::TAIL_CONTEXT_OPEN);
+    let close = format!("\n{}", capabilities_core::TAIL_CONTEXT_CLOSE);
+    text.split_once(&open)
+        .map(|(_, tail)| {
+            let tail = tail.strip_suffix(&close).unwrap_or(tail);
+            format!("\n\n{tail}")
+        })
         .unwrap_or_default()
 }
 
@@ -2428,6 +2446,7 @@ mod held_calls;
 mod jobs;
 mod missing_file_answers;
 mod nested_worktrees;
+mod notices;
 mod nudges;
 mod poisoned_results;
 mod recovery;
@@ -2739,6 +2758,20 @@ async fn the_model_is_told_once_when_shedding_drops_this_turns_reads() {
     assert_eq!(told(&requests[1]), 0, "nothing was shed before the cut");
     assert_eq!(told(&requests[2]), 1, "said with the results of the batch");
     assert_eq!(told(requests.last().expect("a request")), 1, "once");
+    // It reaches the model as lulu's own note, under the one label.
+    let note = requests[2]
+        .messages
+        .iter()
+        .map(Message::text_content)
+        .find(|text| text.contains(tool_calls::READS_SHED_NOTICE))
+        .expect("the note");
+    assert!(
+        note.starts_with(&capabilities_core::lulu_notice(
+            "reads_shed",
+            tool_calls::READS_SHED_NOTICE
+        )),
+        "{note}"
+    );
 }
 
 /// What the model no longer has the turn has not seen: after its reads are

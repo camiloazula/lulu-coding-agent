@@ -673,9 +673,10 @@ folder `.lulu/sessions/<id>/` (deleted with the session):
   180-character summary of the result, a timestamp, and for a call the gate
   refused what the guard found in it,
   [approvals.md](approvals.md#what-the-records-keep-of-a-refused-call)), and a line for a turn that
-  errored, was cancelled or ended incomplete, by `run_id`. It is
-  schema-versioned and bounded (400 lines, 512 KiB). The command line is not
-  scrubbed;
+  errored, was cancelled or ended incomplete, by `run_id` (a stop that ended
+  the run's background job names it: `status: job_stopped` and the job's
+  command). It is schema-versioned and bounded (400 lines, 512 KiB). The
+  command line is not scrubbed;
 - `tool-cache/`, the full output of any tool result over the spill threshold. The
   marker in the result names the file relative to the workspace, and a model
   may read the leading `.lulu` as the home folder's, where the same id has a
@@ -686,6 +687,24 @@ folder `.lulu/sessions/<id>/` (deleted with the session):
   ".lulu/sessions/<id>/tool-cache/<file>".` It is not served from the
   workspace instead: the gate judged the path as written;
 - `changes/`, the io record's bases ([below](#the-working-set-the-files-a-sessions-tools-wrote)).
+
+**What a stopped or failed turn saves.** An aborted run returns no messages, so
+the saved pair is the user's request and a marker (`<turn_cancelled>` for a stop,
+`<turn_errored>` for a failure), and what the turn did would be lost with it.
+The journal is what survives: the bundle reads it when it records the turn
+(`record_unfinished_turn`) and the marker lists what the turn did before it
+stopped, one line per tool call that finished in the run
+(`history::run_digest`, rendered as the journal's own `history_lookup` lines): the
+newest 12, each cut to 200 characters, and a count of the earlier ones. A turn
+that finished no call says so; when the journal holds nothing of the run, the
+marker says nothing of what ran. A stop that ended a job says which. The next
+message after an unfinished turn does not read the marker: the turn's messages
+are left out of its view and the `<lulu_notice kind="unfinished_turn">` note
+stands in for them ([weak-model guards](weak-model-guards.md#lulus-notes-wear-one-label)),
+so the same lines, from the same digest of every run that worked on the question,
+go into that note too. A later turn reads the marker in the history. The lines
+are listed with any marker tag in them made inert, and
+`conversation/tests.rs` pins the marker's bound and that it uses only listed tags.
 
 Memory's recall puts the session's task state and its spills back in front of
 the model before every request after a resume, less what the request already

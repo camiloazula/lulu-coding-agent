@@ -271,7 +271,9 @@ fn drop_markup_blocks(prose: &str) -> (String, usize) {
         let turn_markers = TURN_MARKER_TAGS
             .map(|tag| {
                 let tag = regex::escape(tag);
-                format!(r"|<{tag}\b[^>]*>.*?</{tag}\s*>")
+                // Spaces after the `<` and the `/` change nothing to a reader
+                // of the markup, so they do not hide it either.
+                format!(r"|<\s*{tag}\b[^>]*>.*?<\s*/\s*{tag}\s*>")
             })
             .concat();
         Regex::new(&format!(
@@ -321,7 +323,8 @@ fn drop_stray_markup(text: &str) -> (String, usize) {
     let markup = MARKUP.get_or_init(|| {
         Regex::new(&format!(
             concat!(
-                r"</?\s*(?:tool_call|function_calls|function|invoke|parameter|thinking|think|reasoning|{})\b[^>]*>",
+                r"</?\s*(?:tool_call|function_calls|function|invoke|parameter|thinking|think|reasoning)\b[^>]*>",
+                r"|<\s*/?\s*(?:{})\b[^>]*>",
                 r"|\[Calling tool[^\]]*\]",
                 r"|<\|[a-z_]*tool[a-z_]*\|>",
                 r"|\[/?TOOL_(?:CALLS|RESULTS)\]",

@@ -91,9 +91,14 @@ fn title_of(message: &RoleTag) -> Option<String> {
         .find(|p| p.kind == "text")?
         .content
         .as_deref()?;
+    // The context lulu appends to a prompt is a labelled block
+    // (`<lulu_notice kind="context">`); a log saved before the label has the
+    // plain header.
+    let label = format!("\n\n<{}", capabilities_core::NOTICE_TAG);
     let text = text
-        .split("\n\nContext for this request:")
+        .split(label.as_str())
         .next()
+        .and_then(|text| text.split("\n\nContext for this request:").next())
         .unwrap_or(text);
     let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
     let mut title: String = line.chars().take(MAX_CHARS).collect();
