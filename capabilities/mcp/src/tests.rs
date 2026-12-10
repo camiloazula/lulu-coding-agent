@@ -1968,7 +1968,7 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
         env,
         env_from: BTreeMap::new(),
         secrets: Vec::new(),
-        secret_env: BTreeMap::new(),
+        secret_env: capabilities_core::ServerEnv::unmapped("p/s"),
         cwd: Some(root.clone()),
         trusted: false,
         startup_timeout_secs: 5,

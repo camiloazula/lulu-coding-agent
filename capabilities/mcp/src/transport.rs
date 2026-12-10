@@ -228,7 +228,7 @@ pub(super) async fn connect_client(
                             return Some(value.expose_secret().to_owned());
                         }
                     }
-                    std::env::var(name).ok()
+                    keys.credential_var(name)
                 },
             )?;
             let transport = StreamableHttpClientTransport::from_config(transport_config);
@@ -238,6 +238,7 @@ pub(super) async fn connect_client(
                 Keyed {
                     found: Vec::new(),
                     held,
+                    sources: Vec::new(),
                 },
             ))
         }

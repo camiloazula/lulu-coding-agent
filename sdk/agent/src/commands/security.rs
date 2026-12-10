@@ -72,9 +72,10 @@ pub fn key_store_saved(store: KeyStore) -> String {
             "Provider keys will be kept in the OS keyring from the next start.".to_string()
         }
         KeyStore::Env => "Provider keys will come from the environment only (`api_key_env`) \
-             from the next start, and so will a plugin or MCP server's key (from the variable \
-             of its own name; `secret_env` in your config renames it); the OS keyring will not \
-             be touched. Keys already in it stay there until `lulu keys forget`."
+             from the next start, and so will an MCP server's key (from the variable of its \
+             own name; `secret_env` in your config renames it). A plugin's key is read only \
+             from a variable you allow (`Use $VAR` on its key row, or `secret_env`). The OS \
+             keyring will not be touched. Keys already in it stay there until `lulu keys forget`."
             .to_string(),
     }
 }

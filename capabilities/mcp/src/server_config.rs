@@ -60,7 +60,13 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
                     // shares, so a frontend names a plugin's server as the model
                     // does (`capabilities_core::read_mcp_user_server`).
                     capabilities_core::read_mcp_user_server(value)
-                        .map(|server| (id.clone(), ServerConfig::from_user(server)))
+                        .map(|server| {
+                            // Mapped by nothing yet: the manager says what the
+                            // user's `secret_env` adds.
+                            let config = ServerConfig::from_user(server)
+                                .with_secret_env(id, &capabilities_core::SecretEnv::default());
+                            (id.clone(), config)
+                        })
                         .map_err(|error| {
                             tracing::warn!(
                                 mcp.server = id.as_str(),
@@ -94,13 +100,14 @@ pub(super) enum ServerConfig {
         /// user's `secrets` list, or a plugin's `secrets` stanza for one of
         /// its servers. The value wins over an `env_from` of the same name.
         secrets: Vec<capabilities_core::SecretFromStore>,
-        /// Where the OS keyring is off by choice (`key_store: env`), the
-        /// variable of lulu's own environment each of `secrets` is read from
-        /// when the user's config maps it to one (`secret_env`): declared
-        /// variable to source variable. Never read from a server's own entry;
-        /// the manager fills it from the user's config as the servers are
-        /// built ([`ServerConfig::with_secret_env`]).
-        secret_env: BTreeMap<String, String>,
+        /// Where the OS keyring is off by choice (`key_store: env`), which
+        /// variable of lulu's own environment each of `secrets` is read from:
+        /// what the user's config maps (`secret_env`), else the variable of
+        /// its own name for a server the user configured and none for a
+        /// plugin's. Never read from a server's own entry; the manager fills
+        /// it from the user's config as the servers are built
+        /// ([`ServerConfig::with_secret_env`]).
+        secret_env: capabilities_core::ServerEnv,
         /// The folder the server starts in; the workspace's first folder when
         /// none is given.
         cwd: Option<PathBuf>,
@@ -350,12 +357,11 @@ impl ServerConfig {
     }
 
     /// Where the OS keyring is off, which variable of lulu's environment each
-    /// of the server's secrets is read from when the user's config maps it
-    /// (declared variable to source); empty for a server that has none.
-    pub(super) fn secret_env(&self) -> BTreeMap<String, String> {
+    /// of the server's secrets is read from; a server that has none maps none.
+    pub(super) fn secret_env(&self, id: &str) -> capabilities_core::ServerEnv {
         match self {
             Self::Stdio { secret_env, .. } => secret_env.clone(),
-            Self::Http { .. } | Self::Refused { .. } => BTreeMap::new(),
+            Self::Http { .. } | Self::Refused { .. } => capabilities_core::ServerEnv::unmapped(id),
         }
     }
 
@@ -429,7 +435,7 @@ impl ServerConfig {
                 env,
                 env_from,
                 secrets,
-                secret_env: BTreeMap::new(),
+                secret_env: capabilities_core::ServerEnv::unmapped(""),
                 cwd,
                 trusted,
                 startup_timeout_secs,
@@ -466,23 +472,17 @@ impl ServerConfig {
         }
     }
 
-    /// This server with the part of the user's `secret_env` that is its own:
-    /// which variable of lulu's environment each secret is read from where the
-    /// OS keyring is off. A server with no secrets has none to map.
+    /// This server with the part of the user's `secret_env` that is its own
+    /// (`id` is the server's id, which says whose it is): which variable of
+    /// lulu's environment each secret is read from where the OS keyring is off.
+    /// A server with no secrets has none to map.
     pub(super) fn with_secret_env(
         mut self,
         id: &str,
         mapped: &capabilities_core::SecretEnv,
     ) -> Self {
-        if let Self::Stdio {
-            secret_env,
-            secrets,
-            ..
-        } = &mut self
-        {
-            let mut mine = mapped.for_server(id);
-            mine.retain(|declared, _| secrets.iter().any(|secret| secret.env == *declared));
-            *secret_env = mine;
+        if let Self::Stdio { secret_env, .. } = &mut self {
+            *secret_env = mapped.for_server(id);
         }
         self
     }
@@ -493,6 +493,7 @@ impl ServerConfig {
     /// permission gate as a writable one. lulu's default timeouts apply.
     pub(super) fn from_plugin(server: capabilities_core::PluginMcpServer) -> Self {
         use capabilities_core::PluginMcpTransport;
+        let id = server.id();
         let plugin = Some(server.plugin);
         let aliases = server.aliases;
         let withheld_tools = server.withheld_tools;
@@ -514,7 +515,8 @@ impl ServerConfig {
                 env,
                 env_from: BTreeMap::new(),
                 secrets,
-                secret_env: BTreeMap::new(),
+                // Until the manager says what the user allowed: nothing.
+                secret_env: capabilities_core::ServerEnv::unmapped(&id),
                 cwd: Some(cwd),
                 trusted: false,
                 startup_timeout_secs: DEFAULT_STARTUP_TIMEOUT_SECS,

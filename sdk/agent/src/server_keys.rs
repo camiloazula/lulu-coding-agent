@@ -20,16 +20,20 @@
 //!
 //! A server's key is kept in the OS keyring, or, where the person left the
 //! keyring off (`key_store: env`), is not kept by lulu at all: each declared
-//! secret is read from lulu's own environment, from the variable of its own
-//! name or the one the user's config maps it to
-//! ([`capabilities_core::SecretEnv`]). The rows then say where it comes from
-//! and whether it is set (`From $BRAVE_API_KEY · set`, [`KeyRow::state_words`])
-//! and offer nothing to type: an edit is refused in words that name the
-//! variable ([`KeyRow::read_only`]), also in the run that was started on the
-//! keyring and has been told since to stop using it
-//! ([`KeyBook::keyring_chosen_off`]). Whether the variable is exported is read
-//! from the environment as the rows are built, which does not change during
-//! a run, and never from the keyring.
+//! secret is read from lulu's own environment
+//! ([`capabilities_core::SecretEnv`]): for a server the user configured, from
+//! the variable of its own name or the one their config maps it to; for a
+//! **plugin's** server, from the variable their config maps for it and from
+//! none until they allow it. The rows then say where it comes from and whether
+//! it is set (`From $BRAVE_API_KEY · set`, [`KeyRow::state_words`]), or that
+//! it is not read until the person chooses `Use $BRAVE_API_KEY`
+//! ([`KeyRow::allow`], which writes the mapping that is their consent, and
+//! [`KeyRow::stop_using`], which takes it away), and offer nothing to type: an
+//! edit is refused in words that name the variable ([`KeyRow::read_only`]),
+//! also in the run that was started on the keyring and has been told since to
+//! stop using it ([`KeyBook::keyring_chosen_off`]). Whether the variable is
+//! exported is read from the environment as the rows are built, which does not
+//! change during a run, and never from the keyring.
 //!
 //! Editing writes the entry, and an empty edit forgets it. The value is
 //! never held after the write: not in a row, a hint, a notice, a log or a
@@ -44,7 +48,10 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 
-use capabilities_core::{from_env_words, SecretEnv, SecretFromStore, ServerSecrets};
+use capabilities_core::{
+    from_env_words, not_allowed_words, use_words, EnvSource, SecretEnv, SecretFromStore,
+    ServerSecrets,
+};
 use config::credentials::{CredentialStore, ExposeSecret, SecretString};
 
 /// The id prefix of a key row: `key:` and the account the key is kept under.
@@ -105,6 +112,14 @@ pub const FORGET_WORD: &str = "forget";
 /// from the store again (after it was set in a terminal).
 pub const CHECK_WORD: &str = "check";
 
+/// The value of a word-only frontend's option that allows a plugin's key to be
+/// read from its variable where the keyring is off ([`KeyRow::allow`]).
+pub const USE_WORD: &str = "use";
+
+/// The value of a word-only frontend's option that takes that allowance back
+/// ([`KeyRow::stop_using`]).
+pub const STOP_WORD: &str = "stop";
+
 /// Where a frontend that cannot take a key safely sends the person to set
 /// it: `lulu keys set`, which reads it hidden from the terminal. An editor
 /// speaking ACP is one: a value sent through it sits in the editor's protocol
@@ -137,11 +152,16 @@ pub fn no_key_here_words(row: &KeyRow) -> String {
 #[must_use]
 pub fn export_words(row: &KeyRow) -> String {
     match &row.source {
-        Ok(variable) => format!(
+        EnvSource::Variable(variable) => format!(
             "Export {variable} before you start lulu: a server's key is read from lulu's \
              environment when the server starts."
         ),
-        Err(why) => format!("{why}."),
+        EnvSource::NotAllowed(variable) => format!(
+            "A plugin's key is not read from lulu's environment until you allow it: choose {} \
+             on the key, then export {variable} before you start lulu.",
+            use_words(variable)
+        ),
+        EnvSource::Unusable(why) => format!("{why}."),
     }
 }
 
@@ -161,10 +181,11 @@ pub struct KeyRow {
     /// environment ([`Self::source`]) and can be neither read from nor kept in
     /// the keyring.
     pub off: Option<String>,
-    /// The variable of lulu's environment the key is read from where the
-    /// keyring is off: the declared variable, or the one the user's config
-    /// maps it to; or why that mapping cannot be used.
-    pub source: Result<String, String>,
+    /// Where the key is read from where the keyring is off: the variable of
+    /// lulu's environment (the declared one, or the one the user's config maps
+    /// it to), none until the user allows a plugin's key, or why the mapping
+    /// cannot be used.
+    pub source: EnvSource,
 }
 
 impl KeyRow {
@@ -197,7 +218,71 @@ impl KeyRow {
     /// mapping can be used.
     #[must_use]
     pub fn variable(&self) -> Option<&str> {
-        self.source.as_deref().ok().filter(|_| self.read_only())
+        self.source.variable().filter(|_| self.read_only())
+    }
+
+    /// The variable a plugin's key would be read from once the person allows
+    /// it, where the keyring is off and it waits for that.
+    #[must_use]
+    pub fn awaiting(&self) -> Option<&str> {
+        self.source.awaiting().filter(|_| self.read_only())
+    }
+
+    /// The action that allows a plugin's key to be read from its variable:
+    /// `Use $BRAVE_API_KEY`. `None` where nothing waits for it.
+    #[must_use]
+    pub fn use_label(&self) -> Option<String> {
+        self.awaiting().map(use_words)
+    }
+
+    /// Allow the key to be read: write the mapping of the variable to itself
+    /// into `cfg`, the user's own config (`SecretEnv::allow`). The person's
+    /// act, so a frontend runs it only from an action they chose.
+    pub fn allow(&self, cfg: &mut config::Config) {
+        SecretEnv::allow(cfg, &self.server, &self.secret.env);
+    }
+
+    /// Whether the person allowed a plugin's key to be read, which they may
+    /// take back ([`Self::stop_using`]).
+    #[must_use]
+    pub fn can_stop_using(&self) -> bool {
+        self.plugin.is_some() && self.variable().is_some()
+    }
+
+    /// The action that takes the allowance back: `Stop using $BRAVE_API_KEY`.
+    #[must_use]
+    pub fn stop_label(&self) -> Option<String> {
+        self.variable()
+            .filter(|_| self.can_stop_using())
+            .map(|variable| format!("Stop using ${variable}"))
+    }
+
+    /// Take the allowance back: the mapping goes from `cfg`, and nothing is
+    /// read for the key from the next time the server starts.
+    pub fn stop_using(&self, cfg: &mut config::Config) {
+        SecretEnv::revoke(cfg, &self.server, &self.secret.env);
+    }
+
+    /// What is said once the person allowed the key.
+    #[must_use]
+    pub fn allowed_words(&self) -> String {
+        let label = self.label();
+        match &self.source {
+            EnvSource::NotAllowed(variable) => format!(
+                "Allowed {label}: it is read from ${variable} when the server starts. Export \
+                 {variable} before you start lulu if it is not set."
+            ),
+            _ => format!("{label} is already read from lulu's environment."),
+        }
+    }
+
+    /// What is said once the person took the allowance back.
+    #[must_use]
+    pub fn stopped_words(&self) -> String {
+        format!(
+            "Stopped reading {} from lulu's environment: it is not read until you allow it again.",
+            self.label()
+        )
     }
 
     /// What the row says its value is: the note `/status` prints, never the
@@ -231,10 +316,11 @@ impl KeyRow {
     pub fn state_words(&self) -> String {
         if self.read_only() {
             return match &self.source {
-                Ok(variable) => {
+                EnvSource::Variable(variable) => {
                     from_env_words(variable, self.state == KeyState::Set, self.secret.optional)
                 }
-                Err(why) => why.clone(),
+                EnvSource::NotAllowed(variable) => not_allowed_words(variable),
+                EnvSource::Unusable(why) => why.clone(),
             };
         }
         match self.state {
@@ -296,10 +382,10 @@ pub fn key_rows_in(
     for server in servers {
         for secret in &server.secrets {
             let account = secret.account(&server.server);
-            let source = env.variable_of(&server.server, secret);
+            let source = env.source_of(&server.server, secret);
             let state = if off.is_none() {
                 KeyState::Checking
-            } else if source.as_deref().is_ok_and(exported) {
+            } else if source.variable().is_some_and(exported) {
                 KeyState::Set
             } else {
                 KeyState::Missing
@@ -751,10 +837,14 @@ fn busy(label: &str) -> Done {
 /// variable to export.
 fn env_words(label: &str, row: &KeyRow, lead: &str) -> String {
     let what = match &row.source {
-        Ok(variable) => {
+        EnvSource::Variable(variable) => {
             format!("{label} is read from ${variable} and no key is kept in the OS keyring")
         }
-        Err(_) => format!("{label} cannot be read from lulu's environment"),
+        EnvSource::NotAllowed(_) => format!(
+            "{label} is not read from lulu's environment until you allow it, and no key is \
+             kept in the OS keyring"
+        ),
+        EnvSource::Unusable(_) => format!("{label} cannot be read from lulu's environment"),
     };
     format!(
         "Could not change {label}: {lead}{what}. Nothing was changed. {}",

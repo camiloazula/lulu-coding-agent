@@ -2,7 +2,6 @@
 //! credential store as it spawns, through the real stdio transport; a missing
 //! one refuses the server's tool calls before they reach it.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use capabilities_core::{Capability, CapabilityContext};
@@ -34,10 +33,25 @@ pub(super) async fn capability_with(
     store: Arc<dyn CredentialStore>,
     cfg: &config::Config,
 ) -> McpCapability {
+    capability_in(store, cfg, None, None).await
+}
+
+/// [`capability_with`] where lulu's environment is `environment` (the
+/// process's own when `None`) and `plugins` add servers.
+pub(super) async fn capability_in(
+    store: Arc<dyn CredentialStore>,
+    cfg: &config::Config,
+    environment: Option<crate::secrets::Environment>,
+    plugins: Option<Arc<dyn capabilities_core::PluginMcpServers>>,
+) -> McpCapability {
     let capability = McpCapability::default();
     let folder = scratch_folder("secrets");
     capability.manager.set_workspace_dirs(Arc::from([folder]));
     capability.manager.keys.set_store(Some(store));
+    if let Some(environment) = environment {
+        capability.manager.keys.set_environment(environment);
+    }
+    capability.manager.set_plugin_servers(plugins);
     configure_mcp_state(
         cfg,
         capability.manager.clone(),
@@ -638,7 +652,13 @@ async fn a_recheck_beside_a_running_one_waits_for_it_and_sees_the_change() {
     let secrets: Vec<capabilities_core::SecretFromStore> =
         serde_json::from_value(token_secret()).unwrap();
     let spawn = keys
-        .for_spawn("fixture", &secrets, &BTreeMap::new(), |_| false, false)
+        .for_spawn(
+            "fixture",
+            &secrets,
+            &capabilities_core::ServerEnv::unmapped("fixture"),
+            |_| false,
+            false,
+        )
         .await;
     drop(spawn.env);
     let held = spawn.keyed.held;
@@ -668,7 +688,13 @@ async fn a_store_read_that_does_not_answer_in_time_keeps_the_running_connection(
     let secrets: Vec<capabilities_core::SecretFromStore> =
         serde_json::from_value(token_secret()).unwrap();
     let spawn = keys
-        .for_spawn("fixture", &secrets, &BTreeMap::new(), |_| false, false)
+        .for_spawn(
+            "fixture",
+            &secrets,
+            &capabilities_core::ServerEnv::unmapped("fixture"),
+            |_| false,
+            false,
+        )
         .await;
     drop(spawn.env);
     let held = spawn.keyed.held;

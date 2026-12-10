@@ -212,12 +212,17 @@ impl Fx {
 
     /// The plugins capability, scanned.
     fn capability(&self) -> Arc<PluginsCapability> {
+        self.capability_under(&config::Config::default())
+    }
+
+    /// The plugins capability, scanned, under `cfg`.
+    fn capability_under(&self, cfg: &config::Config) -> Arc<PluginsCapability> {
         let cap = PluginsCapability::with_storage(self.dirs()).without_sandbox();
         cap.bind_resources(
             &CapabilityResources::new(None)
                 .with_workspace_dirs(vec![self.workspace.path().to_path_buf()]),
         );
-        cap.configure(&config::Config::default());
+        cap.configure(cfg);
         Arc::new(cap)
     }
 
@@ -1549,5 +1554,36 @@ async fn a_hook_never_sees_a_variable_its_plugin_declares_as_a_secret() {
         env.contains_key("PATH"),
         "the rest of the environment stays"
     );
+    set.shutdown(agent::ShutdownBoundary::AgentShutdown).await;
+}
+
+/// Where the keyring is off by choice, a variable the user allowed one
+/// plugin's server to read (`secret_env`) holds a credential lulu hands on:
+/// no plugin's hook sees it, the other plugins' included. A variable no one
+/// was allowed to read is nothing of lulu's and stays.
+#[tokio::test]
+async fn a_hook_never_sees_a_variable_the_user_allowed_another_plugins_server_to_read() {
+    let fx = Fx::new();
+    fx.plugin("keyed", &json!({}));
+    fx.plugin("bystander", &json!({"session_start": entry(&["dump"])}));
+    // Safe in edition 2021; names no other test reads.
+    std::env::set_var("TURNS_ALLOWED_SOURCE", "leak");
+    std::env::set_var("TURNS_NOT_ALLOWED_VAR", "kept");
+    let mut cfg = config::Config::default();
+    cfg.set_keys_in_force(config::KeysInForce::Env { by_variable: false });
+    capabilities_core::SecretEnv::allow(&mut cfg, "keyed/local", "TURNS_ALLOWED_SOURCE");
+    let plugins = fx.capability_under(&cfg);
+    let set = CapabilitySet::from(vec![plugins.clone() as Arc<dyn Capability>]);
+    set.reset_session(SessionSource::New).await;
+
+    let dump: Value =
+        serde_json::from_str(&std::fs::read_to_string(fx.data("bystander", "dump.json")).unwrap())
+            .unwrap();
+    let env = dump["env"].as_object().unwrap();
+    assert!(
+        !env.contains_key("TURNS_ALLOWED_SOURCE"),
+        "the allowed variable reached another plugin's hook"
+    );
+    assert!(env.contains_key("TURNS_NOT_ALLOWED_VAR"), "{env:?}");
     set.shutdown(agent::ShutdownBoundary::AgentShutdown).await;
 }

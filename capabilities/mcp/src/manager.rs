@@ -685,10 +685,10 @@ impl McpManager {
                     .filter(|entry| entry.config == *cfg && !entry.client.is_closed())
                 {
                     // Another spawn won: its connection, with what it found.
-                    self.keys.record(server, &entry.keyed.found);
+                    self.keys.record(server, &entry.keyed);
                     selected = Some(Connection::of(entry));
                 } else if let Some(client) = pending_client.take() {
-                    self.keys.record(server, &keyed.found);
+                    self.keys.record(server, &keyed);
                     let entry = ClientEntry {
                         config: cfg.clone(),
                         client,
@@ -748,7 +748,7 @@ impl McpManager {
                 what,
                 &missing,
                 self.keys.off_because().as_deref(),
-                &cfg.secret_env(),
+                &cfg.secret_env(server),
             ))
         }
     }

@@ -58,6 +58,11 @@ pub struct AddReport {
     /// The servers its `outside_sandbox` lets out of the OS sandbox, each as
     /// `<plugin>/<server>: <why>`: said at install, as on the sheet.
     pub outside_sandbox: Vec<String>,
+    /// The variables its servers declare a key in, each server as
+    /// `<plugin>/<server>: BRAVE_API_KEY (Brave API key)`: what the person
+    /// will be asked for, said before they are (and with `key_store: env`
+    /// what they will be asked to allow lulu to read from its environment).
+    pub secrets: Vec<String>,
     /// What the check found: the schema half always, the probe for a global
     /// plugin.
     pub check: Report,
@@ -103,6 +108,9 @@ impl AddReport {
         lines.push(parts_line("servers", &self.servers));
         for outside in &self.outside_sandbox {
             lines.push(format!("Runs outside the OS sandbox: {outside}"));
+        }
+        for asked in &self.secrets {
+            lines.push(format!("Asks for a key: {asked}"));
         }
         if self.scope == Scope::Project {
             lines.push(format!(
@@ -361,6 +369,11 @@ pub async fn add(
                     .any(|server| server.name == declared.server)
             })
             .map(|declared| format!("{}/{}: {}", plugin.name, declared.server, declared.why))
+            .collect(),
+        secrets: plugin
+            .server_secrets()
+            .iter()
+            .map(capabilities_core::ServerSecrets::asks_for)
             .collect(),
         check,
     })
@@ -829,8 +842,8 @@ fn key_lines(
             let server = format!("{}/{}", plugin.name, declared.server);
             let secret = declared.secret();
             if from_environment {
-                let source = env.variable_of(&server, &secret);
-                let set = source.as_deref().is_ok_and(|variable| {
+                let source = env.source_of(&server, &secret);
+                let set = source.variable().is_some_and(|variable| {
                     std::env::var_os(variable).is_some_and(|value| !value.is_empty())
                 });
                 return format!("  {}", secret.env_note(&source, set));

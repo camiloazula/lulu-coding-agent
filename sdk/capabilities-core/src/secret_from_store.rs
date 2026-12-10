@@ -115,6 +115,27 @@ impl ServerSecrets {
         )
     }
 
+    /// What the server asks for, said once whatever the frontend: `server:
+    /// BRAVE_API_KEY (Brave API key), GITHUB_TOKEN (Token, optional)`. Where a
+    /// plugin is installed or trusted, the person sees which variables it will
+    /// name before anything reads one. Never a value.
+    #[must_use]
+    pub fn asks_for(&self) -> String {
+        let secrets: Vec<String> = self
+            .secrets
+            .iter()
+            .map(|secret| {
+                format!(
+                    "{} ({}{})",
+                    secret.env,
+                    secret.label,
+                    if secret.optional { ", optional" } else { "" }
+                )
+            })
+            .collect();
+        format!("{}: {}", self.server, secrets.join(", "))
+    }
+
     fn collect(
         server: String,
         plugin: Option<String>,
@@ -245,21 +266,29 @@ impl SecretFromStore {
 impl SecretFromStore {
     /// [`Self::note`] where the secret is read from lulu's environment (the OS
     /// keyring is off by choice): which variable it comes from, and what to do
-    /// when it is not set. `source` is the variable ([`crate::SecretEnv`]), or
-    /// why the user's mapping cannot be used. Never the value.
+    /// when it is not set. `source` says where the user's config has it read
+    /// from ([`crate::SecretEnv`]). Never the value.
     #[must_use]
-    pub fn env_note(&self, source: &Result<String, String>, set: bool) -> String {
+    pub fn env_note(&self, source: &crate::EnvSource, set: bool) -> String {
         let label = &self.label;
+        let state = if set && source.variable().is_some() {
+            "key set"
+        } else if self.optional {
+            "no key (optional)"
+        } else {
+            "key missing"
+        };
         match source {
-            Ok(variable) if set => format!("key set: {label} (from ${variable})"),
-            Ok(variable) if self.optional => {
-                format!("no key (optional): {label} (from ${variable})")
+            crate::EnvSource::Variable(variable) if set || self.optional => {
+                format!("{state}: {label} (from ${variable})")
             }
-            Ok(variable) => {
-                format!("key missing: {label} (export ${variable} before starting lulu)")
+            crate::EnvSource::Variable(variable) => {
+                format!("{state}: {label} (export ${variable} before starting lulu)")
             }
-            Err(why) if self.optional => format!("no key (optional): {label} ({why})"),
-            Err(why) => format!("key missing: {label} ({why})"),
+            crate::EnvSource::NotAllowed(variable) => {
+                format!("{state}: {label} (not read until you allow it: use ${variable})")
+            }
+            crate::EnvSource::Unusable(why) => format!("{state}: {label} ({why})"),
         }
     }
 }
@@ -273,6 +302,7 @@ mod tests {
     use std::path::Path;
 
     use super::{SecretDeclaration, SecretFromStore};
+    use crate::EnvSource;
     use crate::{check_golden, render_golden};
 
     fn secret(env: &str, label: &str, url: Option<&str>) -> SecretFromStore {
@@ -347,7 +377,7 @@ mod tests {
     #[test]
     fn the_env_note_says_where_the_key_comes_from_and_never_a_value() {
         let required = secret("KEY", "Brave key", None);
-        let ok = Ok("WORK_KEY".to_owned());
+        let ok = EnvSource::Variable("WORK_KEY".to_owned());
         assert_eq!(
             required.env_note(&ok, true),
             "key set: Brave key (from $WORK_KEY)"
@@ -364,7 +394,16 @@ mod tests {
             optional.env_note(&ok, false),
             "no key (optional): Brave key (from $WORK_KEY)"
         );
-        let bad = Err("secret_env maps KEY to \"PATH\"".to_owned());
+        let bad = EnvSource::Unusable("secret_env maps KEY to \"PATH\"".to_owned());
+        let waiting = EnvSource::NotAllowed("KEY".to_owned());
+        assert_eq!(
+            required.env_note(&waiting, false),
+            "key missing: Brave key (not read until you allow it: use $KEY)"
+        );
+        assert_eq!(
+            optional.env_note(&waiting, false),
+            "no key (optional): Brave key (not read until you allow it: use $KEY)"
+        );
         assert_eq!(
             required.env_note(&bad, true),
             "key missing: Brave key (secret_env maps KEY to \"PATH\")"
