@@ -1,0 +1,3 @@
+provenance: docs
+version: v0.34.3
+from: https://docs.ollama.com/capabilities/thinking and api/types.go ShowResponse.Thinking (`thinking: {values, default}`, first present in v0.34.3). Hand-written from the documented shape, never recorded from a live /api/show; the rest of the body is the trimmed api-show.json.

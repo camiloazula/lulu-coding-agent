@@ -249,8 +249,11 @@ PR 6). Tier 1:
 - **oMLX**: `/v1/models` → `max_model_len`; counts on the Anthropic path
   (`/v1/messages/count_tokens`).
 - **Ollama**: `/api/ps` → a loaded model's `context_length`; unknown until
-  loaded, and then `POST /api/show` → `model_info["<architecture>.context_length"]`
-  is carried as its training maximum. No count endpoint.
+  loaded. `POST /api/show` is asked beside it (it does not load the model):
+  `model_info["<architecture>.context_length"]` is carried as the training
+  maximum of a loaded model, and its `thinking` object is kept for every model
+  it answers for (below, "The clouds' per-model thinking (#323)"). No count
+  endpoint.
 - **LM Studio**: `/api/v1/models` → a loaded instance's `context_length`;
   only `max_context_length`, labelled `TrainingMax`, while nothing is loaded.
   Loaded, the model's `max_context_length` is carried as its training maximum.
@@ -332,7 +335,7 @@ unknown. The fields:
 | `cost` | the reply reports `cached_tokens`; the reported prompt count includes the cached prefix. Per protocol where an engine differs (oMLX reports the cache over Chat Completions only, #366): the engine's row is the Chat Completions one and `profile_on` / `profile_for` give the facts as they hold over the API asked |
 | `thinking` | a request can turn thinking `off`, `cap` it, an `effort` hint is honoured, and `toggle`: thinking on/off is its own switch, not an effort level (`/thinking` reads it; unknown means it reports that, never a guess) |
 
-Only oMLX, vLLM, `mlx_lm`, llama.cpp and SGLang have measured facts in the profile (llama.cpp, every field, on 2026-10-29: #221, "Measured" in `engines/llamacpp.md`, over both APIs and two chat templates; SGLang on one model, #224: its window, overflow and count were checked on both routes and are measured; its stop at the window was checked on Chat Completions only, so it stays unknown). The promotion rule: a fact goes in the profile as measured when the run checked it on every API route the profile covers (Chat Completions, and Messages where the engine serves it), and a fact that depends on the chat template needs a second model. Ollama's run (#220) was over Chat Completions only, so its row stays documented, and its thinking facts need a second model too. Ollama's live run (#220, one model over Chat Completions: its cut, its prompt count, its cached prefix, its `none`) is recorded in `engines/ollama.md`, and its profile row stays documented until a second model confirms it. oMLX, every field: its prompt refusal
+Only oMLX, vLLM, `mlx_lm`, llama.cpp and SGLang have measured facts in the profile (llama.cpp, every field, on 2026-10-29: #221, "Measured" in `engines/llamacpp.md`, over both APIs and two chat templates; SGLang on one model, #224: its window, overflow and count were checked on both routes and are measured; its stop at the window was checked on Chat Completions only, so it stays unknown). The promotion rule: a fact goes in the profile as measured when the run checked it on every API route the profile covers (Chat Completions, and Messages where the engine serves it), and a fact that depends on the chat template needs a second model. Ollama's run (#220) was over Chat Completions only, so its row stays documented, and its thinking facts need a second model too (its per-model `/api/show` control, documented 2026-12-10, is read apart from the row: see "The clouds' per-model thinking (#323)"). Ollama's live run (#220, one model over Chat Completions: its cut, its prompt count, its cached prefix, its `none`) is recorded in `engines/ollama.md`, and its profile row stays documented until a second model confirms it. oMLX, every field: its prompt refusal
 and count endpoint (`live` fixtures), `cached_tokens` (2026-10-03; measured
 true over Chat Completions and false over Messages, per protocol since #366), its
 thinking row (2026-10-05) and the rest on 2026-10-10 (#225, "Measured" in
@@ -342,7 +345,7 @@ thinking row (2026-10-05) and the rest on 2026-10-10 (#225, "Measured" in
 checks of epic #230 fill it. Splash's row is documented in every field but
 cost (unknown), from its source (`engines/splash.md`); the live check of
 2026-12-09 measured none of its thinking rows. Thinking is documented for
-`SGLang` and Splash, the effort hint only for Ollama (its `none` turned thinking off on one model, #220),
+`SGLang` and Splash, the effort hint only for Ollama's engine row (its `none` turned thinking off on one model, #220; the per-model control it publishes is read per model, see "The clouds' per-model thinking (#323)" below),
 and unknown elsewhere.
 
 ### Detection (PR 6)
@@ -615,7 +618,7 @@ promotes a row to *measured* or corrects it.
 | Splash | documented | documented | documented | documented | The same fields as vLLM's, from its source and docs (`engines/splash.md`): `reasoning_effort: "none"` and `Capped(n)` as `thinking_token_budget: n` on Chat Completions; `thinking: {type: disabled}` and `{type: enabled, budget_tokens: n}` (from 1,024 up, below `max_tokens`) on Messages. Over Messages an omitted `thinking` is off on Splash, so lulu always writes it for a request that thinks, and the level rides beside it as `output_config.effort`: a cap that can be written (from 1,024 up, below `max_tokens`) is `{type: enabled, budget_tokens: n}`; with no cap (the allowance is 0, the cap is under 1,024 or not below `max_tokens`) it is `{type: adaptive}`, which reasons at the level, bounded by `max_tokens`; `Off` is `{type: disabled}`. Not run row by row |
 | `SGLang` | documented | documented | documented | documented *no* | `reasoning_effort: "none"` (it sets `enable_thinking=false`, `protocol.py` 899-911; turned thinking off on one model, #224). Messages `budget_tokens` is accepted and not enforced (`anthropic/serving.py`) |
 | vLLM | **measured** | **measured** | **measured** | **measured** | `reasoning_effort: "none"`; `Capped(n)` is `thinking_token_budget: n` (see "vLLM, measured (#223)" below). Written from the specs by #208 (nothing: `none` was not stated); measured by #223 |
-| Ollama | unknown | documented | unknown | unknown | nothing recorded: on one model (#220) `reasoning_effort: "none"` turns thinking off and the other levels turn it on; not yet a fact for every model, see "Measured" in `engines/ollama.md` |
+| Ollama | unknown | documented | unknown | unknown | the engine's row records nothing: on one model (#220) `reasoning_effort: "none"` turns thinking off and the other levels turn it on; not a fact for every model, see "Measured" in `engines/ollama.md`. Per model, `/api/show` `thinking.values` fills it (below): `Off` is `reasoning_effort: "none"` for a model that lists `false` beside another value |
 | LM Studio | unknown | unknown | unknown | unknown | nothing: its controls are on its native API (`/api/v1/chat` `reasoning`), not on Chat Completions |
 | Anthropic, OpenAI, OpenRouter | unknown | unknown | unknown | unknown | nothing (see below) |
 
@@ -717,7 +720,7 @@ below (#323) is what fills the gap.
 
 ### The clouds' per-model thinking (#323)
 
-Anthropic and OpenRouter publish the control in their model lists, so lulu
+Anthropic and OpenRouter publish the control in their model lists (and Ollama in `/api/show`, below the table), so lulu
 reads it from there (`providers::engine::listed_thinking`) and keeps it per
 endpoint and model, tagged *documented* (the API's published answer, not a
 live run, D2). The list is read in the background when a model is loaded,
@@ -738,7 +741,13 @@ read is fail-soft and never on the path of a turn.
 | OpenRouter | `reasoning.mandatory: true` | documented *no* | unknown | as listed | nothing: today's request |
 | either | no capability in the entry, entry not listed, list not read | unknown | unknown | unknown | nothing: today's request (D1) |
 | OpenAI | its list publishes **no** capability (`reasoning_effort` values are on the model pages only) | unknown | unknown | unknown | nothing: stays unknown |
+| Ollama | `/api/show` `thinking.values` lists `false` beside `true` (boolean model) | documented | unknown (no budget field) | documented *no* | Chat Completions: `Off` is `reasoning_effort: "none"`; no level is offered |
+| Ollama | `values` lists `false` and named levels | documented | unknown | documented | Chat Completions: `Off` is `reasoning_effort: "none"`; the named levels are offered |
+| Ollama | `values` lists named levels, no `false` (gpt-oss) | documented *no* | unknown | documented | nothing for `Off`; the named levels are offered |
+| Ollama | `values` is `[true]` or `[false]` | documented *no* | unknown | documented *no* | nothing: today's request, no level offered |
+| Ollama | no `thinking` object (an Ollama before v0.34.3, a model with no metadata) | unknown | unknown | unknown | nothing: today's request (D1) |
 
+Ollama is read from `POST /api/show` (`thinking: {values, default}`, `ShowResponse.Thinking`, first in v0.34.3), not from a model list, and by the same rule: kept per endpoint and model (replaced or forgotten by the next answer, since a tag pulled again is another model), fail soft, tagged *documented*, over Chat Completions only. `/api/show` is asked beside `/api/ps` in the limits reading (one extra request, in parallel with `/api/ps`; the first turn's wait for the engine reading, up to 2 seconds, now includes it), and does not load the model: a model `/api/ps` does not list has its controls and no window. `default` is not stored: nothing reads it (a boolean model that defaults off while lulu's thinking is on is a follow-up). A person's own `reasoning` or `reasoning_effort` is kept. The page of the engine has the derivation (`engines/ollama.md`, "Thinking per model").
 The profile a model reports (`Model::engine_profile`, and
 `providers::engine::profile_for` for a frontend with only config) carries its
 own list entry, so everything that reads the profile follows it with no new
@@ -753,8 +762,10 @@ every adapter (D13): a 400 that names the field costs one extra request.
 levels it can back, and finds them in this order
 (`providers::engine::effort_levels_of`, which the frontends and the backends
 both go by): (1) an engine whose profile says it ignores the hint (oMLX
-and `mlx_lm`, measured, and llama.cpp over Messages) takes none; (2) the levels the model's own list
-published; (3) the levels the person declared under the provider
+and `mlx_lm`, measured, and llama.cpp over Messages), or a model whose own
+thinking control says it takes no effort (Ollama's boolean-only models), takes
+none; (2) the levels the model's own list
+published (for Ollama, the level names in `/api/show` `thinking.values`; a boolean-only model takes none whatever is declared); (3) the levels the person declared under the provider
 (`effort_levels: [low, medium, high]`, the user's own config only: it decides
 whether an effort field is sent at all, so a project file cannot set it, and
 names the protocol does not have are ignored); (4) otherwise nothing. The
@@ -844,7 +855,7 @@ and an off switch (`ThinkingControl::has_off_switch`), it says `Off` and the
 engine's adapter writes it (#202). The toggle never touches the stored level,
 so turning thinking on restores it, and `/effort <level>` while thinking is
 off is stored and applies then. Where the profile records no off switch
-(unknown on LM Studio and Ollama, on OpenAI, on Anthropic and OpenRouter until their model list is read or for a model whose entry lists none, and on every engine over Messages but oMLX and a listed Anthropic model), setting thinking `off` is refused
+(unknown on LM Studio, on OpenAI, on Anthropic, OpenRouter and Ollama until their model list or `/api/show` is read or for a model whose entry lists none, and on every engine over Messages but oMLX and a listed Anthropic model), setting thinking `off` is refused
 with that reason rather than mapped onto some effort level, and a stored
 `off` is ignored. A leftover `effort = "off"` in a saved config is an
 invalid level and falls back to the default, with no migration. The TUI and
@@ -1660,7 +1671,7 @@ instead of aborting), `mlx_lm`'s (all but `error-generation-dead.json`,
 `health-dead.json`, `models-hf-cache.json` and `chat-usage.json`), vLLM's (all but `error-oom.json` and
 `error-busy.json`), which no safe request provokes, and llama.cpp's (all but
 `apply-template.json`, `tokenize.json` and `chat-stream-timings-only.sse`),
-recorded `live` from a running server.
+recorded `live` from a running server. Ollama's `api-show-thinking-{boolean,levels,unsupported}.json` are `docs`, hand-written from the documented shape of `thinking: {values, default}` (v0.34.3) onto the trimmed `api-show.json`; no live `/api/show` body is committed.
 `sdk/providers/tests/engine_fixtures.rs`
 checks every fixture has its sidecar and every `.json` parses. An adapter's
 tests replay these files from a loopback server; `lulu engine check --record`
@@ -1849,4 +1860,4 @@ The "Context window per engine" epic (#218) added these, for the same checks:
   hybrid model), and the reply carries no timing at all, so the prefill rate
   (1,830 tokens a second at 23k, 1,075 at 104k, about 680 at 280k) comes from
   lulu's own clock.
-- The clouds' per-model thinking (#323): that a model whose list entry takes `enabled` (Anthropic) or whose reasoning is not mandatory (OpenRouter) really honours `disabled` / `{enabled: false}` and the budget; whether OpenRouter's catalog should list a cap; whether OpenAI should be read from a model page table.
+- The clouds' per-model thinking (#323): that a model whose list entry takes `enabled` (Anthropic) or whose reasoning is not mandatory (OpenRouter) really honours `disabled` / `{enabled: false}` and the budget; whether OpenRouter's catalog should list a cap; whether OpenAI should be read from a model page table. Ollama's per-model control (documented, not run): that a model listing `false` in `/api/show` `thinking.values` really stops thinking for `reasoning_effort: "none"`, and whether to act on `default`.

@@ -532,6 +532,93 @@ async fn a_rejected_documented_thinking_field_is_retried_once_without_it() {
     }
 }
 
+/// Ollama, Chat Completions: a model whose `/api/show` lists `false` beside
+/// another value is sent `reasoning_effort: "none"` for `Off`; one that lists
+/// levels is sent its nearest level for an effort and nothing for `Off`
+/// (gpt-oss cannot be disabled); and an Ollama that answers 400 naming
+/// `reasoning_effort` gets the request once more without it.
+#[tokio::test]
+async fn ollama_is_sent_what_the_models_show_says_it_takes() {
+    let show = |name: &str| -> Value {
+        serde_json::from_str(&crate::engine::tier1_tests::fixture(&format!(
+            "ollama/{name}.json"
+        )))
+        .expect("a recorded /api/show body")
+    };
+    let run = |name: &'static str, reasoning: Reasoning, mut responses: Responses| async move {
+        let (root, seen) = crate::http::serve_scripted({
+            responses.extend(ok_openai());
+            responses
+        })
+        .await;
+        let base_url = unique(&root);
+        crate::engine::remember_engine(BackendProtocol::OpenAi, &base_url, Engine::Ollama);
+        super::listed_thinking::remember_ollama(
+            BackendProtocol::OpenAi,
+            &base_url,
+            "m",
+            &show(name),
+        );
+        super::effort_levels::remember_ollama(BackendProtocol::OpenAi, &base_url, "m", &show(name));
+        // The person declares levels: a model whose `/api/show` says it takes
+        // none (boolean-only) overrides them.
+        let events: Vec<_> = OpenAIProvider::with_base_url(&base_url, "k")
+            .model("m")
+            .with_declared_effort_levels(vec!["low".to_string(), "high".to_string()])
+            .stream(request(Some(reasoning)))
+            .collect()
+            .await;
+        assert!(events.iter().all(Result::is_ok), "{events:?}");
+        bodies_seen(seen)
+    };
+    let (baseline, _) = openai_run(Some(Engine::Ollama), ok_openai(), None).await;
+
+    let bodies = run("api-show-thinking-boolean", Reasoning::Off, Vec::new()).await;
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0]["reasoning_effort"], "none");
+
+    // A level on a boolean model has nothing to say; on a levels model it is
+    // the level.
+    let bodies = run(
+        "api-show-thinking-boolean",
+        Reasoning::Effort("high".into()),
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(bodies, baseline);
+    let bodies = run(
+        "api-show-thinking-levels",
+        Reasoning::Effort("high".into()),
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(bodies[0]["reasoning_effort"], "high");
+    let bodies = run(
+        "api-show-thinking-levels",
+        Reasoning::Effort("xhigh".into()),
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(
+        bodies[0]["reasoning_effort"], "high",
+        "the nearest it takes"
+    );
+    let bodies = run("api-show-thinking-levels", Reasoning::Off, Vec::new()).await;
+    assert_eq!(bodies, baseline, "gpt-oss cannot be switched off");
+    let bodies = run("api-show", Reasoning::Off, Vec::new()).await;
+    assert_eq!(bodies, baseline, "no metadata is today's request");
+
+    let rejection = (
+        400,
+        "application/json",
+        json!({"error": {"message": "invalid reasoning_effort value"}}).to_string(),
+    );
+    let bodies = run("api-show-thinking-boolean", Reasoning::Off, vec![rejection]).await;
+    assert_eq!(bodies.len(), 2, "one retry");
+    assert_eq!(bodies[0]["reasoning_effort"], "none");
+    assert_eq!(bodies[1], baseline[0], "the retry is today's request");
+}
+
 /// Splash, Messages: a request that thinks with no cap to write (here a level
 /// alone, as when the plan's allowance is 0) is sent `thinking: {type:
 /// adaptive}`, since an omitted `thinking` is off there; and should a server

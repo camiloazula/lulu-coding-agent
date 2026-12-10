@@ -74,7 +74,7 @@ pub(crate) fn write_reasoning(
 
 /// The profile of `engine` with the thinking control the endpoint's model
 /// list published for `model`, for the engines whose control is per model
-/// (Anthropic and `OpenRouter`, `listed_thinking`). A model whose entry
+/// (Anthropic, `OpenRouter` and Ollama, `listed_thinking`). A model whose entry
 /// listed nothing, or a list not read yet, keeps the engine's own row, which
 /// is unknown for them.
 fn profile_of_model(
@@ -84,7 +84,10 @@ fn profile_of_model(
     model: &str,
 ) -> EngineProfile {
     let mut profile = engine_profile(engine);
-    if matches!(engine, Engine::Anthropic | Engine::OpenRouter) {
+    if matches!(
+        engine,
+        Engine::Anthropic | Engine::OpenRouter | Engine::Ollama
+    ) {
         if let Some(listed) = super::listed_thinking::listed(protocol, base_url, model) {
             profile.thinking = listed;
         }
@@ -160,8 +163,8 @@ pub fn profile_on(protocol: BackendProtocol, engine: Engine) -> EngineProfile {
 /// [`profile_on`] for one model of the endpoint `base_url`: the same profile
 /// with the thinking control that endpoint's model list published for
 /// `model`, where the engine's control is per model (Anthropic and
-/// `OpenRouter`). The list is read in the background when the model is
-/// loaded; until then, and for a model whose entry lists nothing, the model
+/// `OpenRouter` from their model lists, Ollama from `/api/show`). The answer
+/// is read in the background when the model is loaded; until then, and for a model whose entry lists nothing, the model
 /// is unknown and sends today's request (D1 of epic #218).
 pub fn profile_for(
     protocol: BackendProtocol,
@@ -200,11 +203,13 @@ fn write_for(
         // nothing for a model that is not listed.
         Engine::Anthropic => anthropic_model(profile, protocol, reasoning, body),
         Engine::OpenRouter => openrouter_model(profile, protocol, reasoning, body),
+        // Ollama's `/api/show` publishes the control per model too.
+        Engine::Ollama => ollama_model(profile, protocol, reasoning, body),
         // Every other engine keeps today's request: its spec states no
-        // control that holds for every model it serves (Ollama has the effort
-        // hint only; LM Studio's is on its native API; `OpenAI`'s model list publishes no
-        // capability and its `reasoning_effort` values differ by model, and a
-        // profile is per engine), so no fact is recorded. See
+        // control that holds for every model it serves (LM Studio's is on
+        // its native API; `OpenAI`'s model list publishes no capability and
+        // its `reasoning_effort` values differ by model, and a profile is per
+        // engine), so no fact is recorded. See
         // `docs/design/engines.md`, "The other engines' thinking rows".
         _ => Written::default(),
     }
@@ -305,6 +310,27 @@ fn openrouter_model(
         }
         _ => Written::default(),
     }
+}
+
+/// Ollama, Chat Completions, for a model whose `/api/show` lists `false`
+/// beside another value (`thinking.values`): `Off` is `reasoning_effort:
+/// "none"`, which its OpenAI-compatible route maps to `think: false` for such
+/// a model (`docs.ollama.com/api/openai-compatibility`). A model that lists
+/// no `false` (gpt-oss cannot be disabled: `none` becomes `low`), one that
+/// lists nothing, a person's own `reasoning_effort` or `reasoning` object,
+/// and everything over Messages are left as today's request. An effort level
+/// goes out as it always did (`effort_for_wire`, from the levels the model
+/// lists).
+fn ollama_model(
+    profile: &EngineProfile,
+    protocol: BackendProtocol,
+    reasoning: &Reasoning,
+    body: &mut Value,
+) -> Written {
+    if body.get("reasoning").is_some() {
+        return Written::default();
+    }
+    effort_none(profile, protocol, reasoning, body)
 }
 
 /// Whether the body already says whether the model thinks: a top-level
@@ -1437,6 +1463,108 @@ mod tests {
             assert!(written.is_empty(), "{reasoning:?} {body}");
             assert_eq!(after, body, "{reasoning:?}");
         }
+    }
+
+    /// Ollama reads each model's control from its `/api/show`
+    /// (`listed_thinking::remember_ollama`): a model that lists `false` beside
+    /// another value has an off switch and `Off` is `reasoning_effort:
+    /// "none"`; one that lists only levels (gpt-oss) cannot be disabled, so
+    /// nothing is written; a model nothing is known about, a person's own
+    /// `reasoning_effort` or `reasoning`, and everything over Messages are
+    /// today's request.
+    #[test]
+    fn ollama_writes_what_the_models_show_says_it_takes() {
+        use super::super::listed_thinking::remember_ollama;
+        let endpoint = "http://127.0.0.1:9/ollama-thinking";
+        let show = |name: &str| -> Value {
+            serde_json::from_str(&super::super::tier1_tests::fixture(&format!(
+                "ollama/{name}.json"
+            )))
+            .expect("a recorded /api/show body")
+        };
+        for (model, name) in [
+            ("boolean", "api-show-thinking-boolean"),
+            ("levels", "api-show-thinking-levels"),
+            ("none", "api-show-thinking-unsupported"),
+            ("bare", "api-show"),
+        ] {
+            remember_ollama(BackendProtocol::OpenAi, endpoint, model, &show(name));
+        }
+        super::super::remember_engine(BackendProtocol::OpenAi, endpoint, Engine::Ollama);
+        super::super::remember_engine(BackendProtocol::Anthropic, endpoint, Engine::Ollama);
+        let write = |protocol, model: &str, reasoning: &Reasoning, body: Value| {
+            write_reasoning(protocol, endpoint, model, Some(reasoning), &body)
+        };
+        let off = Reasoning::Off;
+        // A boolean model has the switch, and `Off` is `"none"`.
+        assert!(
+            profile_for(BackendProtocol::OpenAi, endpoint, Engine::Ollama, "boolean")
+                .thinking
+                .has_off_switch()
+        );
+        let (body, written) =
+            write(BackendProtocol::OpenAi, "boolean", &off, chat()).expect("none");
+        assert_eq!(body["reasoning_effort"], "none");
+        assert!(!written.is_empty());
+        // Nothing to write for a cap, or for a level (levels go out through
+        // `effort_for_wire`).
+        for reasoning in [Reasoning::capped(512), Reasoning::Effort("high".into())] {
+            assert!(write(BackendProtocol::OpenAi, "boolean", &reasoning, chat()).is_none());
+        }
+        // A levels model cannot be turned off: no switch, nothing written.
+        let levels = profile_for(BackendProtocol::OpenAi, endpoint, Engine::Ollama, "levels");
+        assert!(!levels.thinking.has_off_switch());
+        assert_eq!(levels.thinking.effort, model::Fact::Documented(true));
+        assert!(write(BackendProtocol::OpenAi, "levels", &off, chat()).is_none());
+        // Thinking is unsupported, or the model unlisted or unread: today's request.
+        for model in ["none", "bare", "unread"] {
+            assert!(
+                write(BackendProtocol::OpenAi, model, &off, chat()).is_none(),
+                "{model}"
+            );
+            assert!(
+                !profile_for(BackendProtocol::OpenAi, endpoint, Engine::Ollama, model)
+                    .thinking
+                    .has_off_switch(),
+                "{model}"
+            );
+        }
+        assert_eq!(
+            profile_for(BackendProtocol::OpenAi, endpoint, Engine::Ollama, "bare"),
+            profile_on(BackendProtocol::OpenAi, Engine::Ollama)
+        );
+        // A person's own setting is left as set.
+        for own in [
+            json!({"reasoning_effort": "low"}),
+            json!({"reasoning": {"effort": "low"}}),
+            json!({"reasoning": {"enabled": false}}),
+        ] {
+            let mut body = chat();
+            body.as_object_mut()
+                .expect("an object")
+                .extend(own.as_object().expect("an object").clone());
+            assert!(
+                write(BackendProtocol::OpenAi, "boolean", &off, body).is_none(),
+                "{own}"
+            );
+        }
+        // Over Messages: nothing is written and no switch is claimed, even if
+        // a control were kept there.
+        remember_ollama(
+            BackendProtocol::Anthropic,
+            endpoint,
+            "boolean",
+            &show("api-show-thinking-boolean"),
+        );
+        assert!(write(BackendProtocol::Anthropic, "boolean", &off, chat()).is_none());
+        assert!(!profile_for(
+            BackendProtocol::Anthropic,
+            endpoint,
+            Engine::Ollama,
+            "boolean"
+        )
+        .thinking
+        .has_off_switch());
     }
 
     /// A model sees its own list entry and nobody else's: the profile for an
