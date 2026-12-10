@@ -59,8 +59,9 @@ impl SessionStates {
         }
     }
 
-    /// End the background job `run_id` started in `session_id`, with its
-    /// whole process group: a run the user stopped takes its job with it
+    /// End the background job `run_id` started in `session_id` (or a run of
+    /// the unfinished turn it resumes), with its whole process group: a run
+    /// the user stopped takes its job with it
     /// ([`capabilities_core::jobs::JobBoard::end_run`]). No wait.
     pub fn end_jobs_of_run(&self, session_id: &str, run_id: &str) -> Vec<EndedWithRun> {
         let state = self
@@ -146,7 +147,8 @@ impl SessionStates {
     }
 }
 
-/// End the job `run_id` started in the session `state` belongs to, and say
+/// End the job `run_id` (or a run of the turn it resumes) started in the
+/// session `state` belongs to, and say
 /// what ended ([`capabilities_core::jobs::JobBoard::end_run`]).
 pub(crate) fn end_run_jobs(state: &SessionState, run_id: &str) -> Vec<EndedWithRun> {
     capabilities_core::jobs::JobBoard::existing(state)

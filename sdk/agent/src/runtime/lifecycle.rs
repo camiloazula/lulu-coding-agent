@@ -60,9 +60,10 @@ impl Drop for AfterTurnGuard {
         // tracker the agent retains across task cancellation.
         if let Some(state) = self.state.take() {
             let (caps, ctx) = *state;
-            // Stop means stop: the job this run started is killed now, with
-            // its whole process group, before the event is built, so the
-            // journal can name it.
+            // Stop means stop: the job this run started, or one a run of the
+            // unfinished turn it resumes started (they are one user turn),
+            // is killed now, with its whole process group, before the event
+            // is built, so the journal can name it.
             // Not while a panic unwinds: that turn failed, it was not stopped,
             // and a failed turn keeps its job for the next message.
             let ended = if std::thread::panicking() {

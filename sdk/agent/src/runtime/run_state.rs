@@ -129,7 +129,8 @@ pub(super) struct RunState {
     pub(super) run_id: String,
     /// The runs whose job news is this run's own: this run, and the runs of
     /// the unfinished turn it resumes (a failed turn keeps its job for the
-    /// next message, which runs under a new id).
+    /// next message, which runs under a new id; a stop of this run ends the
+    /// jobs of them all: [`capabilities_core::jobs::JobBoard::join_turn`]).
     pub(super) own_runs: Vec<String>,
     pub(super) total_usage: Usage,
     pub(super) iteration: u32,

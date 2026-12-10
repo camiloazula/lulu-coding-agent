@@ -971,8 +971,9 @@ all.
   ends or **fails** (the next message resumes the turn and can `wait` for
   it), but not a turn the user stops: every stop is `AgentOp::Cancel`, which
   aborts the turn's task, and dropping the run loop drops its
-  `AfterTurnGuard`, which kills the job whose `run_id` is the run's
-  (`JobBoard::end_run`, a `SIGKILL` to the group) before the journal's
+  `AfterTurnGuard`, which kills the job whose `run_id` is the run's, or one of
+  the runs of the unfinished turn the run resumes (`JobBoard::end_run`, a
+  `SIGKILL` to the group) before the journal's
   `TurnCancelled` line is written, and awaits the group being gone before the
   cleanup the session layer waits for, so "Cancelled" reaches the user after
   it. The line names the job (`command`, `status: job_stopped`), and the turn's
@@ -986,7 +987,15 @@ all.
   against the next turn's job. The same stop sees the jobs of a run that is
   stopped after the run loop's own teardown has begun: the session layer's call
   returns what it ended, and journals the `TurnCancelled` line and names the
-  job in the saved marker when the run's own teardown did not. A turn that
+  job in the saved marker when the run's own teardown did not. **The stopped
+  run and the failed run it resumes are one user turn.** A failed turn keeps
+  its job and the next message resumes the turn under a new run id; when the
+  run that resumes it begins, it tells the board the runs of the turn it
+  resumes (`JobBoard::join_turn`, from `Recovery::runs`), and its stop, in
+  the guard and in the session layer's late call alike, ends the job of any of
+  them, journalled under the stopped run and named in the marker as for its
+  own job. A **retry** and a turn whose recovery is spent resume nothing, and
+  a failed turn's job they leave is not theirs. A turn that
   **panics** is a failure, not a stop: the guard's drop on unwind leaves its
   job running, as a failed turn's.
 - What a stop does not reach, said plainly: off Unix only the shell is killed
@@ -994,8 +1003,8 @@ all.
   process that left the group (`setsid`, `setpgid`, GNU `timeout`) is out of
   reach; a run let go (`Left::Helper`, a daemon a build left; `Left::Untracked`,
   an `&` line refused as a second job) is on no board and is not ended; a job
-  an earlier run started that the stopped run only waited on belongs to the
-  earlier run and survives; a lulu that is killed or crashes signals nothing,
+  a run outside the stopped run's turn started (an earlier, completed turn's)
+  that the stopped run only waited on belongs to that turn and survives; a lulu that is killed or crashes signals nothing,
   and the group is orphaned until it exits.
 
 **The model is told, not polled.** The run loop adds what the model must hear
@@ -1031,15 +1040,17 @@ same command again, an adopted `&`, a helper a program starts for itself left
 untracked), `sdk/capabilities-core/src/jobs.rs` (the run, the board, a result
 taken by its job, a run that is over never signalled, a released run let go,
 a sink attached to a run, the board's subject, `job_label`, a stopped run's
-job ended with its group and no news, another run's job left running, news split
-by run),
+job ended with its group and no news, another run's job left running, the jobs
+of the turn a stopped run resumes ended with it and an earlier turn's left
+running, news split by run),
 `process.rs` (`GroupWatch`), `bash.rs`'s
 tests (the hard limit keeps the partial output, the user's shell is not told
 of `background`), the golden schema
 `tests/golden/io.json` and `golden_schemas.rs` (`background` and no `timeout`),
 and the run-loop side by `runtime/tests/bad_model/jobs.rs` (a stopped turn
 ends its job; an earlier run's job is no news, after an answer or a tool call,
-and `wait` still gives it) and `bad_model/recovery.rs` (the journal names it).
+and `wait` still gives it) and `bad_model/recovery.rs` (the journal names it; stopping the resumed run
+ends the job the failed run left, in the guard and in the late call).
 
 ## What a `wait` and a `stop` show
 

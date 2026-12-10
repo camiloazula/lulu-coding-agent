@@ -732,6 +732,148 @@ async fn a_cancelled_turn_ends_the_job_it_started_and_the_journal_names_it() {
     );
 }
 
+/// A failed turn leaves its job running for the next message to resume, and
+/// the resumed run has an id of its own; the two are one user turn, so
+/// stopping the resumed run ends the job the failed run started, with its
+/// group, and the journal and the saved marker name it.
+#[tokio::test]
+async fn stopping_the_resumed_run_ends_the_job_a_failed_run_left() {
+    use capabilities_core::jobs::JobBoard;
+    use capabilities_core::process::group_alive;
+    let job = "echo $$ > group; sleep 300 & sleep 300";
+    let model = ScriptedModel::new(vec![
+        call_turn(
+            "b1",
+            "bash",
+            &serde_json::json!({ "command": job, "background": true }).to_string(),
+        ),
+        text_turn("never streamed"),
+        text_turn("never streamed either"),
+    ])
+    .failing(&[1])
+    .hanging(&[2]);
+    let session = Session::in_mode(model, "20261210-resumed-stop-job", Some("bypass"));
+
+    let failed = session.request(QUESTION, false);
+    let failed_run = failed.run_id.clone();
+    assert!(session.run(failed).await.is_none(), "the first run failed");
+    let group: i32 = std::fs::read_to_string(session.dir.path().join("group"))
+        .expect("the job wrote its group")
+        .trim()
+        .parse()
+        .expect("a group id");
+    let board = JobBoard::existing(&session.bundle.session_states().get(&session.id))
+        .expect("the job had a board");
+    let kept = board.running().expect("a failed turn keeps its job");
+    assert_eq!(kept.run_id, failed_run);
+    assert!(group_alive(group), "the job runs on");
+
+    // The next message resumes the turn under a new run id, and is stopped.
+    let resumed = session.request("go on", false);
+    let resumed_run = resumed.run_id.clone();
+    assert_ne!(resumed_run, failed_run);
+    let cleanup = resumed.cleanup_tracker.clone();
+    let run = session.bundle.run_turn(resumed, None);
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(500), run)
+            .await
+            .is_err(),
+        "the hanging resumed run is stopped"
+    );
+    // The run's own teardown did it: nothing else has been called yet.
+    cleanup.wait().await;
+    assert!(board.running().is_none(), "the job ended with the turn");
+    for _ in 0..200 {
+        if !group_alive(group) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(!group_alive(group), "its whole group is gone");
+    let news = board.take_news(&[resumed_run.clone(), failed_run.clone()]);
+    assert!(
+        news.own.is_empty() && news.other.is_empty(),
+        "its end is no news"
+    );
+
+    let cancelled = session
+        .journal()
+        .into_iter()
+        .find(|event| {
+            event.kind == history::HistoryKind::TurnCancelled && event.run_id == resumed_run
+        })
+        .expect("the stop is journaled under the resumed run");
+    assert_eq!(cancelled.command.as_deref(), Some(job), "{cancelled:?}");
+    assert_eq!(cancelled.status.as_deref(), Some("job_stopped"));
+
+    // The session layer's own call finds nothing more to end, and the marker
+    // it records says what the stop ended.
+    assert!(session
+        .bundle
+        .end_run_jobs(&session.id, &resumed_run)
+        .await
+        .is_empty());
+    let record = session
+        .bundle
+        .record_cancelled_turn(&session.id, &resumed_run, "go on", Vec::new(), None)
+        .await
+        .expect("the conversation reads");
+    session.save(record).await;
+    let transcript = session.transcript().await;
+    assert!(
+        transcript
+            .iter()
+            .any(|message| message.contains("It had started a background job, `echo $$ > group;")),
+        "{transcript:?}"
+    );
+}
+
+/// The session layer's late call ends the failed run's job too, when the
+/// stop landed after the run loop returned: the same set of runs.
+#[tokio::test]
+async fn the_late_stop_of_a_resumed_run_ends_the_failed_runs_job_too() {
+    use capabilities_core::jobs::JobBoard;
+    use capabilities_core::process::group_alive;
+    let job = "echo $$ > group; sleep 300 & sleep 300";
+    let model = ScriptedModel::new(vec![
+        call_turn(
+            "b1",
+            "bash",
+            &serde_json::json!({ "command": job, "background": true }).to_string(),
+        ),
+        text_turn("never streamed"),
+    ])
+    .failing(&[1]);
+    let session = Session::in_mode(model, "20261210-late-stop-job", Some("bypass"));
+    let failed = session.request(QUESTION, false);
+    let failed_run = failed.run_id.clone();
+    assert!(session.run(failed).await.is_none(), "the first run failed");
+    let group: i32 = std::fs::read_to_string(session.dir.path().join("group"))
+        .expect("the job wrote its group")
+        .trim()
+        .parse()
+        .expect("a group id");
+    let board = JobBoard::existing(&session.bundle.session_states().get(&session.id))
+        .expect("the job had a board");
+    // A run that resumes the turn, as the run's start records it.
+    board.join_turn("resumed-run", std::slice::from_ref(&failed_run));
+
+    // A run of another turn ends nothing.
+    assert!(session
+        .bundle
+        .end_run_jobs(&session.id, "another-run")
+        .await
+        .is_empty());
+    assert!(group_alive(group));
+    let ended = session
+        .bundle
+        .end_run_jobs(&session.id, "resumed-run")
+        .await;
+    assert_eq!(ended, [job]);
+    assert!(!group_alive(group), "its whole group is gone");
+    assert!(board.running().is_none());
+}
+
 /// A job that runs until the file `go` exists, writing `line` as it ends.
 fn until_go(line: &str) -> String {
     format!("while [ ! -f go ]; do sleep 0.1; done; echo {line}")

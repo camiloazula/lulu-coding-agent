@@ -406,6 +406,11 @@ impl AgentBundle {
             .turn_plan(&session_id, &history, retry, (&text, &images))
             .await;
         let recovered = plan.recovery.is_some();
+        // The run and the turn it resumes are one user turn: a stop of the
+        // run ends the jobs of every run of it, not only its own.
+        if let Some(recovery) = &plan.recovery {
+            self.join_turn_jobs(&session_id, &run_id, &recovery.runs);
+        }
         let mut ctx = self.session_context(&session_id);
         ctx.run_id = Arc::from(run_id);
         ctx.approval = approval;

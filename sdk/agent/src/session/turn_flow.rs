@@ -571,8 +571,9 @@ impl Agent {
             // frontend to close the turn as a user stop, not an error; the
             // message is plain so each frontend renders its own marker.
             TurnDisposition::Cancelled => {
-                // Stop means stop: the turn's job ends with it. The run
-                // loop's own teardown did so already; this closes the window
+                // Stop means stop: the turn's job ends with it, and so does
+                // the job of the failed run this one resumed (one user turn).
+                // The run loop's own teardown did so already; this closes the window
                 // where the stop landed after the loop returned and before
                 // the task ended.
                 let ended = self.bundle.end_run_jobs(session_id, &run_id).await;

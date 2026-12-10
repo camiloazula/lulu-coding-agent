@@ -7,9 +7,10 @@
 //! The board lives in the session's [`SessionState`], so a job outlives the
 //! call and a turn that ends or fails, and dies with the session: dropping the
 //! last handle of a run kills its whole process group. A job knows the run
-//! (`run_id`) that started it, and a run the user stops ends its job with it
-//! ([`JobBoard::end_run`]): stop means stop, and what that cannot reach is
-//! said there. A run that `wait`s on a job or sends its command again is
+//! (`run_id`) that started it, and a run the user stops ends its job with it,
+//! and the job of any run of the unfinished turn it resumes
+//! ([`JobBoard::end_run`], [`JobBoard::join_turn`]): stop means stop, and
+//! what that cannot reach is said there. A run that `wait`s on a job or sends its command again is
 //! recorded as interested in it ([`JobInfo::interested`]); the runs a run
 //! counts as its own (itself, and the runs of the unfinished turn it resumes)
 //! are told of the end of the jobs they started or took an interest in
@@ -684,6 +685,9 @@ struct State {
     finished: VecDeque<Finished>,
     /// How many jobs have ended in the session: a change in the world.
     ended: u64,
+    /// The run that resumes an unfinished turn, and the runs of that turn
+    /// ([`JobBoard::join_turn`]): a stop of the run ends the jobs of all.
+    turn: Option<(String, Vec<String>)>,
 }
 
 /// The session's one job, and the ones that ended. Kept in the session's
@@ -1001,16 +1005,28 @@ impl JobBoard {
         Some(job.clone())
     }
 
-    /// End the jobs the run `run_id` started, for a run the user stopped:
-    /// the running one is killed with its whole process group (a `SIGKILL`,
+    /// Say that the run `run_id` resumes an unfinished turn whose earlier
+    /// runs are `earlier` (`Recovery::runs`): the run and those runs are one
+    /// user turn, so a stop of the run ends what any of them started
+    /// ([`Self::end_run`]). Only the latest run's turn is kept: a later call
+    /// replaces it, and a run that resumes nothing never calls it.
+    pub fn join_turn(&self, run_id: &str, earlier: &[String]) {
+        self.lock().turn = Some((run_id.to_string(), earlier.to_vec()));
+    }
+
+    /// End the jobs the run `run_id` started, and those the runs of the
+    /// unfinished turn it resumes started ([`Self::join_turn`]), for a run
+    /// the user stopped: the stopped run and the failed run before it are one
+    /// user turn, and everything behind a stopped turn stops. The running one
+    /// is killed with its whole process group (a `SIGKILL`,
     /// not waited for: [`EndedWithRun::gone`] does), and its end is no news
     /// and no `wait` result. The job is filed as ended at once, so it does not
-    /// hold the board's one slot while its group goes down; so is the end of any job of the run that was
-    /// already over and not told. Another run's job is left running. Does
-    /// not block, and is safe to call again: it returns the jobs it ended
-    /// this time, and one already ended is not returned twice. A run that
-    /// failed (not stopped) does not call it: its job stays for the next
-    /// message to resume and `wait` on.
+    /// hold the board's one slot while its group goes down; so is the end of
+    /// any job of those runs that was already over and not told. Another
+    /// run's job is left running. Does not block, and is safe to call again:
+    /// it returns the jobs it ended this time, and one already ended is not
+    /// returned twice. A run that failed (not stopped) does not call it: its
+    /// job stays for the next message to resume and `wait` on.
     ///
     /// What it does not reach, and the limits of "stop means stop":
     /// - Off Unix only the shell is killed and what it started survives
@@ -1019,18 +1035,25 @@ impl JobBoard {
     ///   `timeout`) is not in the signal's reach.
     /// - A run let go ([`Run::release`]: a build daemon a shell left, or an `&`
     ///   line refused as a second job) is on no board and is not ended.
-    /// - A job an earlier run started, that this run only waited on, belongs
-    ///   to the earlier run and survives.
+    /// - A job a run outside the stopped run's turn started (an earlier,
+    ///   completed turn's), that this run only waited on, belongs to that
+    ///   turn and survives; so does a failed turn's job when the stopped run
+    ///   does not resume that turn (a retry, or a turn whose recovery is
+    ///   spent).
     /// - A lulu that is killed or crashes signals nothing: the group is left
     ///   running until it exits.
     pub fn end_run(&self, run_id: &str) -> Vec<EndedWithRun> {
         let mut state = self.lock();
         Self::retire(&mut state);
+        let mut own = vec![run_id.to_string()];
+        if let Some((_, earlier)) = state.turn.as_ref().filter(|(run, _)| run == run_id) {
+            own.extend(earlier.iter().cloned());
+        }
         let mut ended = Vec::new();
         if state
             .job
             .as_ref()
-            .is_some_and(|job| job.info.run_id == run_id)
+            .is_some_and(|job| own.contains(&job.info.run_id))
         {
             if let Some(job) = state.job.take() {
                 // Killed, and filed as ended at once: the slot is free for
@@ -1045,7 +1068,11 @@ impl JobBoard {
                 Self::file(&mut state, job, None, true, true);
             }
         }
-        for job in state.finished.iter_mut().filter(|job| job.run_id == run_id) {
+        for job in state
+            .finished
+            .iter_mut()
+            .filter(|job| own.contains(&job.run_id))
+        {
             job.taken = true;
             job.told = true;
         }
@@ -1534,6 +1561,69 @@ mod tests {
         assert_eq!(board.running().map(|job| job.id), Some(1));
         board.kill_now();
         run.finished(Duration::from_secs(20)).await;
+    }
+
+    /// A run that resumes an unfinished turn and is stopped ends what the
+    /// turn's earlier runs started too: they are one user turn.
+    #[tokio::test]
+    async fn ending_a_resuming_run_ends_the_jobs_of_the_turn_it_resumes() {
+        let board = JobBoard::default();
+        let failed = start("sleep 300");
+        let group = failed.0.shared.group.expect("a group");
+        board
+            .register(&failed, "sleep 300", JobOrigin::Explicit, "run-1")
+            .expect("a job");
+        board.join_turn("run-2", &["run-1".to_string()]);
+        // A run that does not resume the turn ends nothing of it.
+        assert!(board.end_run("run-3").is_empty());
+        assert!(group_alive(group));
+
+        let ended = board.end_run("run-2");
+        assert_eq!(ended.len(), 1, "the failed run's job ends with the turn");
+        ended[0].gone().await;
+        assert!(failed.is_done());
+        for _ in 0..200 {
+            if !group_alive(group) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(!group_alive(group), "the whole group is dead");
+        let news = board.take_news(&["run-1".to_string(), "run-2".to_string()]);
+        assert!(news.own.is_empty() && news.other.is_empty(), "no news");
+        assert!(board.end_run("run-2").is_empty(), "once");
+    }
+
+    /// A job of a run outside the stopped run's turn survives, even one the
+    /// stopped run waited on; what the turn's runs finished and nobody was
+    /// told is silenced.
+    #[tokio::test]
+    async fn ending_a_resuming_run_leaves_jobs_of_other_turns_running() {
+        let board = JobBoard::default();
+        let earlier = start("sleep 300");
+        board
+            .register(&earlier, "sleep 300", JobOrigin::Explicit, "run-0")
+            .expect("a job");
+        board.note_waited("run-2");
+        board.join_turn("run-2", &["run-1".to_string()]);
+        assert!(
+            board.end_run("run-2").is_empty(),
+            "run-0 is not of the turn"
+        );
+        assert!(!earlier.is_done(), "an earlier turn's job runs on");
+        board.kill_now();
+        earlier.finished(Duration::from_secs(20)).await;
+
+        let board = JobBoard::default();
+        let done = start("echo done");
+        board
+            .register(&done, "echo done", JobOrigin::Explicit, "run-1")
+            .expect("a job");
+        done.finished(Duration::from_secs(20)).await;
+        board.join_turn("run-2", &["run-1".to_string()]);
+        assert!(board.end_run("run-2").is_empty(), "nothing was running");
+        let news = board.take_news(&["run-2".to_string(), "run-1".to_string()]);
+        assert!(news.own.is_empty() && news.other.is_empty(), "silenced");
     }
 
     /// What the run's job ended with before the stop is no news either: the
