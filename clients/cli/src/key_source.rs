@@ -49,17 +49,13 @@ mod tests {
         saved_in(&serde_yaml::to_string(&cfg).unwrap())
     }
 
-    /// What the file `text` saves, read the way boot reads it.
+    /// What the file `text` saves, read the way boot reads it. Each call has a
+    /// folder of its own: the tests run at once and must not read each other's.
     fn saved_in(text: &str) -> SavedKeyStore {
-        let path = std::env::temp_dir().join(format!(
-            "lulu-key-source-{}-{}.yaml",
-            std::process::id(),
-            text.len()
-        ));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
         std::fs::write(&path, text).unwrap();
-        let read = saved_key_store(&path);
-        std::fs::remove_file(&path).ok();
-        read
+        saved_key_store(&path)
     }
 
     /// The saved setting is what runs when the variable says nothing: the
