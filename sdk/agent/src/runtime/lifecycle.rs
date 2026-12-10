@@ -68,7 +68,7 @@ impl Drop for AfterTurnGuard {
             event.summary = Some("turn cancelled before completion".to_string());
             if let Some(job) = ended.first() {
                 event.command = Some(truncate_for_history(&job.command, JOB_COMMAND_CHARS));
-                event.status = Some("job_stopped".to_string());
+                event.status = Some(history::JOB_STOPPED.to_string());
             }
             let tracker = ctx.cleanup_tracker();
             // Each capability's teardown is panic-isolated by the dispatcher so

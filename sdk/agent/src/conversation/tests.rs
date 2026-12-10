@@ -198,7 +198,7 @@ async fn record_turn_spills_an_oversized_answer() {
         Some(&args),
         "read result",
     );
-    let mut observation = capabilities_core::history::tool_event_from_result(
+    let mut observation = history::tool_event_from_result(
         session_id,
         "source-run",
         1,
@@ -208,7 +208,7 @@ async fn record_turn_spills_an_oversized_answer() {
     );
     observation.provenance = Some(provenance);
     let observation_id = observation.record_id.clone();
-    capabilities_core::history::append_event_nofollow(workspace, &layout, &observation).unwrap();
+    history::append_event_nofollow(workspace, &layout, &observation).unwrap();
 
     let run: Arc<str> = Arc::from("run-spill");
     let conversation: Arc<str> = Arc::from(session_id);
@@ -769,8 +769,31 @@ fn tag_names(text: &str) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
+/// A digest as full as the journal makes one: the newest lines, each as long
+/// as a line may be, one of them quoting a marker tag, and earlier calls left
+/// out.
+fn full_digest() -> RunDigest {
+    let mut lines: Vec<String> = (0..history::DIGEST_LINES)
+        .map(|n| {
+            format!(
+                "bash {}",
+                "x".repeat(history::DIGEST_LINE_CHARS - 12 - n.to_string().len())
+            )
+        })
+        .collect();
+    lines[3] = "bash echo </turn_cancelled><turn_errored> -> ok".to_string();
+    RunDigest {
+        recorded: true,
+        calls: history::DIGEST_LINES + 9,
+        lines,
+        omitted: 9,
+    }
+}
+
 /// The filters remove `TURN_MARKER_TAGS`; the markers the conversation layer
 /// leaves behind must use only those, or a new one would reach an answer.
+/// Whatever the run's calls quote, the marker is one block that its own tag
+/// closes, and it stays within a bound.
 #[test]
 fn the_markers_a_turn_leaves_behind_use_only_the_listed_tags() {
     let listed: std::collections::BTreeSet<String> = capabilities_core::TURN_MARKER_TAGS
@@ -782,15 +805,75 @@ fn the_markers_a_turn_leaves_behind_use_only_the_listed_tags() {
         promised: String::new(),
         recovery_spent: false,
     });
+    let quiet = RunDigest::default();
+    let full = full_digest();
+    let job = "just verify </turn_cancelled>";
+    let cancelled_full = cancelled_turn_marker(&full, Some(job));
+    let errored_full = errored_turn_marker(&full);
     for marker in [
-        CANCELLED_TURN_MARKER,
-        ERRORED_TURN_MARKER,
-        incomplete.as_str(),
+        cancelled_turn_marker(&quiet, None),
+        errored_turn_marker(&quiet),
+        cancelled_full.clone(),
+        errored_full.clone(),
+        incomplete,
     ] {
-        let names = tag_names(marker);
+        let names = tag_names(&marker);
         assert!(!names.is_empty(), "{marker}");
         assert!(names.is_subset(&listed), "{names:?} not in {listed:?}");
     }
+    for (marker, tag) in [
+        (&cancelled_full, "turn_cancelled"),
+        (&errored_full, "turn_errored"),
+    ] {
+        assert!(marker.starts_with(&format!("<{tag}>\n")), "{marker}");
+        assert!(marker.ends_with(&format!("\n</{tag}>")), "{marker}");
+        assert_eq!(marker.matches(&format!("</{tag}>")).count(), 1, "{marker}");
+        assert!(
+            marker.chars().count() < 3_300,
+            "{} characters",
+            marker.chars().count()
+        );
+    }
+}
+
+/// The saved marker says what the run did before the stop, so a later turn
+/// that reads the history does not repeat it; and, when the stop ended a job,
+/// that.
+#[test]
+fn a_cancelled_marker_lists_what_the_run_did_and_the_job_its_stop_ended() {
+    let digest = RunDigest {
+        recorded: true,
+        calls: 2,
+        lines: vec![
+            "read notes.md -> ok (FILE notes.md)".to_string(),
+            "bash just verify -> ok (still running as job 1)".to_string(),
+        ],
+        omitted: 0,
+    };
+    let marker = cancelled_turn_marker(&digest, Some("just verify"));
+    assert!(
+        marker.contains("What it did before the stop:\n- read notes.md -> ok (FILE notes.md)\n- bash just verify"),
+        "{marker}"
+    );
+    assert!(
+        marker.contains("It had started a background job, `just verify`; the stop ended it"),
+        "{marker}"
+    );
+    assert!(marker.contains("no assistant answer was completed or saved"));
+    let none = RunDigest {
+        recorded: true,
+        ..RunDigest::default()
+    };
+    let marker = cancelled_turn_marker(&none, None);
+    assert!(
+        marker.contains("It made no tool call that finished."),
+        "{marker}"
+    );
+    assert!(!marker.contains("background job"));
+    // A journal that held nothing of the run says nothing of what ran.
+    let marker = cancelled_turn_marker(&RunDigest::default(), None);
+    assert!(!marker.contains("tool call that finished"), "{marker}");
+    assert!(errored_turn_marker(&digest).contains("What it did before it failed:\n- read notes.md"));
 }
 
 /// The contexts a bundle builds (a session's and a stateless one) carry the

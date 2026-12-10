@@ -631,7 +631,7 @@ fn lookup_contains(events: &[HistoryEvent], needle: &str, path_only: bool) -> Lo
     Lookup { text, capped }
 }
 
-fn render_event(event: &HistoryEvent) -> Option<String> {
+pub(super) fn render_event(event: &HistoryEvent) -> Option<String> {
     match event.kind {
         HistoryKind::UserRequest => event.summary.as_ref().map(|s| format!("user: {s}")),
         HistoryKind::ToolCompleted => Some(format!(

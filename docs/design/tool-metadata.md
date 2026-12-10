@@ -972,7 +972,9 @@ all.
   (`JobBoard::end_run`, a `SIGKILL` to the group) before the journal's
   `TurnCancelled` line is written, and awaits the group being gone before the
   cleanup the session layer waits for, so "Cancelled" reaches the user after
-  it. The line names the job (`command`, `status: job_stopped`). The session layer calls it again for the run
+  it. The line names the job (`command`, `status: job_stopped`), and the turn's
+  saved marker and the note that resumes it say so
+  ([sessions.md](sessions.md)). The session layer calls it again for the run
   as the turn is recorded cancelled (idempotent), which closes the window where
   the stop lands after the loop returned and before the task ended. A job
   ended this way is never news (the next request does not say it ended) and

@@ -66,7 +66,8 @@ impl AgentBundle {
             view: None,
             recovery: None,
         };
-        let Some(turn) = history::last_turn(&self.journal(session_id).await) else {
+        let journal = self.journal(session_id).await;
+        let Some(turn) = history::last_turn(&journal) else {
             return none;
         };
         if retry {
@@ -92,7 +93,14 @@ impl AgentBundle {
         TurnPlan {
             view: Some(without_runs(history, &turn.runs)),
             recovery: Some(Recovery {
-                preamble: recovery_preamble(&turn, &question, requires_call, report.as_deref()),
+                preamble: recovery_preamble(
+                    &turn,
+                    &history::run_digest(&journal, &turn.runs),
+                    history::stopped_job(&journal, &turn.runs),
+                    &question,
+                    requires_call,
+                    report.as_deref(),
+                ),
                 question,
                 resumes,
                 images,
@@ -220,6 +228,8 @@ fn without_runs(history: &[Message], runs: &[String]) -> Vec<Message> {
 /// one, so the note does not push the model back into the old question.
 fn recovery_preamble(
     turn: &LastTurn,
+    digest: &history::RunDigest,
+    stopped_job: Option<&str>,
     question: &str,
     requires_call: bool,
     report: Option<&str>,
@@ -246,10 +256,23 @@ fn recovery_preamble(
     let report = report.map_or_else(String::new, |report| {
         format!("\nThe report you gave the user at the end of it (they have read it):\n{report}\n")
     });
+    // What the run did before it stopped, from the journal: the aborted run
+    // left no messages of its own, and this note is what the model sees of it.
+    let did = if digest.lines.is_empty() {
+        " ".to_string()
+    } else {
+        format!(
+            "\n\nWhat you did before it stopped, oldest first:\n{}\n\n",
+            digest.list()
+        )
+    };
+    let job = stopped_job.map_or_else(String::new, |command| {
+        format!(" {}", super::stopped_job_sentence(command))
+    });
     capabilities_core::lulu_notice(
         UNFINISHED_TURN_KIND,
         &format!(
-            "Your last turn stopped before you finished it: {}. {read} {next}\n{report}\n\
+            "Your last turn stopped before you finished it: {}.{job} {read}{did}{next}\n{report}\n\
              The question you were answering: {question}",
             how_it_ended(&turn.ending)
         ),
@@ -298,6 +321,23 @@ pub(super) fn own_words(sent: &Message, text: &str, images: Vec<Part>) -> Messag
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    /// [`super::recovery_preamble`] for a run the journal recorded nothing of.
+    fn recovery_preamble(
+        turn: &LastTurn,
+        question: &str,
+        requires_call: bool,
+        report: Option<&str>,
+    ) -> String {
+        super::recovery_preamble(
+            turn,
+            &history::RunDigest::default(),
+            None,
+            question,
+            requires_call,
+            report,
+        )
+    }
 
     fn stamped(message: Message, run: &str) -> Message {
         message.stamped(Some(&Arc::from(run)), None)
@@ -391,6 +431,45 @@ mod tests {
             None,
         );
         assert_eq!(note.matches("</lulu_notice>").count(), 1, "{note}");
+    }
+
+    /// What the run did, from the journal, is in the note; so is the job a
+    /// stop ended.
+    #[test]
+    fn the_note_lists_what_the_run_did_and_the_job_its_stop_ended() {
+        let cancelled = turn(&["r1"], TurnEnding::Cancelled, &["notes.md"]);
+        let digest = history::RunDigest {
+            recorded: true,
+            calls: 14,
+            lines: vec![
+                "read notes.md -> ok (FILE notes.md)".to_string(),
+                "bash cargo test -> ok (passed)".to_string(),
+            ],
+            omitted: 12,
+        };
+        let note =
+            super::recovery_preamble(&cancelled, &digest, Some("just verify"), "q", true, None);
+        assert!(
+            note.contains(
+                "What you did before it stopped, oldest first:\n(12 earlier calls not listed)\n\
+                 - read notes.md -> ok (FILE notes.md)\n- bash cargo test -> ok (passed)\n\n"
+            ),
+            "{note}"
+        );
+        assert!(
+            note.contains("It had started a background job, `just verify`; the stop ended it"),
+            "{note}"
+        );
+        assert!(note.ends_with("The question you were answering: q\n</lulu_notice>"));
+        let quiet = super::recovery_preamble(
+            &cancelled,
+            &history::RunDigest::default(),
+            None,
+            "q",
+            true,
+            None,
+        );
+        assert!(!quiet.contains("What you did") && !quiet.contains("background job"));
     }
 
     #[test]

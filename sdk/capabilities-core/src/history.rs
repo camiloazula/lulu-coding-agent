@@ -697,9 +697,13 @@ pub fn parse_events(contents: &str, session_id: &str) -> Vec<HistoryEvent> {
     events
 }
 
+mod digest;
 mod last_turn;
 mod state;
 
+pub use digest::{
+    run_digest, stopped_job, RunDigest, DIGEST_LINES, DIGEST_LINE_CHARS, JOB_STOPPED,
+};
 pub use last_turn::{last_turn, LastTurn, TurnEnding};
 pub use state::{
     lookup_result, render_task_state, shown_command, shown_command_in, task_state_from_events,
