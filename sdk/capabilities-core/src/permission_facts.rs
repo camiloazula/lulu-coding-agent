@@ -28,6 +28,36 @@ pub struct GuardFact {
     pub on_finding: String,
 }
 
+/// What a mode does with a call that touches a protected place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// It asks before the call runs.
+    Asks,
+    /// It runs without asking.
+    Runs,
+    /// It does not run: the gate refuses it.
+    Refused,
+}
+
+/// What is done to a protected place (lulu's own folders), as the gate tells
+/// the guards apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProtectedAct {
+    /// A shell line that deletes or moves it away.
+    Delete,
+    /// A shell line that writes to it (a redirect, `cp`, `tee`).
+    WriteByCommand,
+    /// A `write` or `edit` call on a path in it.
+    WriteByTool,
+}
+
+/// What the mode in force does with one [`ProtectedAct`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProtectedFact {
+    pub act: ProtectedAct,
+    pub outcome: Outcome,
+}
+
 /// The permission capability's facts for one mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PermissionFacts {
@@ -39,4 +69,7 @@ pub struct PermissionFacts {
     pub guards: Vec<GuardFact>,
     /// The wire names of the rules that deny a shell line even in `bypass`.
     pub denied_in_bypass: Vec<&'static str>,
+    /// What `mode` does with each act on a protected place, from the same
+    /// `stance` as the guards' findings.
+    pub protected: Vec<ProtectedFact>,
 }

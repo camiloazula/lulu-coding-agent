@@ -131,6 +131,94 @@ fn the_protected_places_are_listed_once_each() {
     }
 }
 
+/// A workspace reached through a symlinked parent has its `.lulu` under two
+/// spellings, neither of which exists yet: the page names it once, as the
+/// guard's own resolver does (`/var` and `/private/var` on macOS).
+#[cfg(unix)]
+#[test]
+fn a_protected_place_that_does_not_exist_is_listed_once_under_a_symlinked_parent() {
+    let base = tempfile::tempdir().unwrap();
+    let real = base.path().join("real");
+    std::fs::create_dir_all(real.join("ws")).unwrap();
+    let link = base.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let dirs = vec![link.join("ws")];
+    let page = page_for(&Config::default(), None, Mode::Auto, &dirs);
+    let group = page.group(PROTECTED_GROUP).unwrap();
+    let here: Vec<&str> = group
+        .rows
+        .iter()
+        .map(|row| row.label.as_str())
+        .filter(|label| label.contains("ws"))
+        .collect();
+    assert_eq!(here.len(), 1, "{:#?}", group.rows);
+    assert!(here[0].contains("link"), "shown as given: {here:?}");
+}
+
+/// The protected places' sentence is the policy's, for the mode in force: a
+/// delete is refused in Bypass, and a write runs there.
+#[test]
+fn the_protected_note_says_what_the_policy_does_in_each_mode() {
+    for mode in [Mode::Manual, Mode::Auto] {
+        let page = page_for(&Config::default(), None, mode, &[]);
+        let note = page.group(PROTECTED_GROUP).unwrap().note.clone().unwrap();
+        assert_eq!(
+            note,
+            format!(
+                "Lulu's own folders. In {}: a write or delete asks before it runs; reading is quiet.",
+                mode.title()
+            )
+        );
+    }
+    let page = page_for(&Config::default(), None, Mode::Bypass, &[]);
+    let note = page.group(PROTECTED_GROUP).unwrap().note.clone().unwrap();
+    assert_eq!(
+        note,
+        "Lulu's own folders. In Bypass: a delete is refused, a write runs without asking; \
+         reading is quiet."
+    );
+}
+
+/// The words follow the facts they are given, not a table of their own.
+#[test]
+fn the_protected_note_is_built_from_the_facts() {
+    let mut permission = facts(Mode::Auto);
+    permission.protected = vec![
+        ProtectedFact {
+            act: ProtectedAct::Delete,
+            outcome: Outcome::Refused,
+        },
+        ProtectedFact {
+            act: ProtectedAct::WriteByCommand,
+            outcome: Outcome::Asks,
+        },
+        ProtectedFact {
+            act: ProtectedAct::WriteByTool,
+            outcome: Outcome::Runs,
+        },
+    ];
+    assert_eq!(
+        protected_note(&permission),
+        "Lulu's own folders. In Auto: a delete is refused, a write by a command asks before \
+         it runs, a write or edit by a tool runs without asking; reading is quiet."
+    );
+    permission.protected.clear();
+    assert_eq!(
+        protected_note(&permission),
+        "Lulu's own folders; reading is quiet."
+    );
+}
+
+#[test]
+fn the_denied_row_does_not_say_the_rules_refuse_whatever_the_mode() {
+    let page = page_for(&Config::default(), None, Mode::Auto, &[]);
+    let row = page.row("guard:denied").unwrap();
+    assert_eq!(
+        row.description,
+        "7 shell rules are refused in Bypass too; Manual and Auto ask."
+    );
+}
+
 #[test]
 fn the_key_rows_are_the_words_status_uses() {
     let mut cfg = Config {
@@ -362,6 +450,26 @@ mod with_a_sandbox {
         };
         assert!(why.contains("not an absolute path"), "{why}");
         assert!(page.to_markdown().contains("not an absolute path"));
+    }
+
+    /// A saved path can hold a terminal control or a right-to-left override;
+    /// the Markdown an editor renders shows a mark in its place.
+    #[test]
+    fn a_stored_writable_path_carries_no_terminal_control_into_the_markdown() {
+        let mut cfg = Config::default();
+        cfg.set_capability_config_value(
+            keys::CAPABILITY,
+            WRITABLE,
+            serde_json::Value::String("/tmp/a\u{1b}[2Jb\n/tmp/c\u{202e}d".to_string()),
+        );
+        let page = page_for(&cfg, Some(&registry()), Mode::Auto, &[]);
+        let markdown = page.to_markdown();
+        assert!(!markdown.contains('\u{1b}'), "{markdown}");
+        assert!(!markdown.contains('\u{202e}'), "{markdown}");
+        assert!(
+            markdown.contains("| Also writable | /tmp/a\u{fffd}[2Jb, /tmp/c\u{fffd}d |"),
+            "{markdown}"
+        );
     }
 
     #[test]

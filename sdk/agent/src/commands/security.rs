@@ -18,7 +18,9 @@
 use std::path::PathBuf;
 
 use capabilities_core::sandbox::{self as keys, Settings, PLATFORM_HAS_SANDBOX};
-use capabilities_core::{mark_hostile, PermissionFacts, Registry};
+use capabilities_core::{
+    mark_hostile, Outcome, PermissionFacts, ProtectedAct, ProtectedFact, Registry,
+};
 use config::{Config, KeyStore, KeysInForce};
 
 use crate::capability_rows::{self, SettingFieldKind};
@@ -133,9 +135,55 @@ pub const KEYS_GROUP: &str = "Keys";
 pub const GUARDS_NOTE: &str =
     "The guards have no settings: what lulu does with a finding is the mode's.";
 
-/// What the protected places group says under its title.
-pub const PROTECTED_NOTE: &str = "Lulu's own folders: a write or delete here asks in Manual and \
-     Auto and runs in Bypass; reading is quiet.";
+/// What the protected places group says under its title: lulu's own folders,
+/// and what the mode in force does with a delete or a write there, in the
+/// words the permission capability's policy gives
+/// ([`PermissionFacts::protected`]); reading is quiet.
+#[must_use]
+pub fn protected_note(permission: &PermissionFacts) -> String {
+    let mode = permission
+        .modes
+        .iter()
+        .find(|mode| mode.id == permission.mode)
+        .map_or(permission.mode, |mode| mode.title);
+    let outcome_of = |act: ProtectedAct| {
+        permission
+            .protected
+            .iter()
+            .find(|fact| fact.act == act)
+            .map(|ProtectedFact { outcome, .. }| *outcome)
+    };
+    let words = |outcome: Outcome| match outcome {
+        Outcome::Asks => "asks before it runs",
+        Outcome::Runs => "runs without asking",
+        Outcome::Refused => "is refused",
+    };
+    let clause = |label: &str, outcome: Option<Outcome>| {
+        outcome.map(|outcome| format!("{label} {}", words(outcome)))
+    };
+    let delete = outcome_of(ProtectedAct::Delete);
+    let by_command = outcome_of(ProtectedAct::WriteByCommand);
+    let by_tool = outcome_of(ProtectedAct::WriteByTool);
+    let mut clauses = Vec::new();
+    if delete == by_command && delete == by_tool {
+        clauses.extend(clause("a write or delete", delete));
+    } else {
+        clauses.extend(clause("a delete", delete));
+        if by_command == by_tool {
+            clauses.extend(clause("a write", by_command));
+        } else {
+            clauses.extend(clause("a write by a command", by_command));
+            clauses.extend(clause("a write or edit by a tool", by_tool));
+        }
+    }
+    if clauses.is_empty() {
+        return "Lulu's own folders; reading is quiet.".to_string();
+    }
+    format!(
+        "Lulu's own folders. In {mode}: {}; reading is quiet.",
+        clauses.join(", ")
+    )
+}
 
 /// Where the page is read from: the config in force, the agent's registry
 /// (none while no agent runs), what the permission capability says for the
@@ -198,9 +246,20 @@ impl Row {
 /// The page for `place`.
 #[must_use]
 pub fn page(place: &Place<'_>) -> Page {
+    let nodes = place
+        .registry
+        .map(|registry| capability_rows::build_rows(place.cfg, registry));
+    page_with(place, nodes.as_deref())
+}
+
+/// The page for `place`, with the capability rows (`build_rows` of the
+/// config and the registry in `place`) already built: a frontend that keeps
+/// them to save a setting by builds them once for both.
+#[must_use]
+pub fn page_with(place: &Place<'_>, nodes: Option<&[capability_rows::Row]>) -> Page {
     Page {
         groups: vec![
-            sandbox_group(place),
+            sandbox_group(place, nodes),
             mode_group(place.permission),
             guards_group(place.permission),
             protected_group(place),
@@ -209,7 +268,7 @@ pub fn page(place: &Place<'_>) -> Page {
     }
 }
 
-fn sandbox_group(place: &Place<'_>) -> Group {
+fn sandbox_group(place: &Place<'_>, nodes: Option<&[capability_rows::Row]>) -> Group {
     let settings = Settings::from_config(place.cfg);
     let (support, signals_scoped) = keys::kernel();
     let note = if !PLATFORM_HAS_SANDBOX {
@@ -222,11 +281,9 @@ fn sandbox_group(place: &Place<'_>) -> Group {
             settings.status_words(&support, signals_scoped)
         )
     };
-    let mut rows: Vec<Row> = place
-        .registry
-        .map(|registry| capability_rows::build_rows(place.cfg, registry))
-        .and_then(|nodes| capability_rows::find_capability(&nodes, keys::CAPABILITY).cloned())
-        .map(|io| capability_rows::setting_fields(&io))
+    let mut rows: Vec<Row> = nodes
+        .and_then(|nodes| capability_rows::find_capability(nodes, keys::CAPABILITY))
+        .map(capability_rows::setting_fields)
         .unwrap_or_default()
         .into_iter()
         .filter(|field| SANDBOX_KEYS.contains(&field.key))
@@ -293,7 +350,7 @@ fn guards_group(permission: &PermissionFacts) -> Group {
             "Denied even in Bypass",
             &permission.denied_in_bypass.join(", "),
             &format!(
-                "{} shell rules refuse a line whatever the mode; no other finding is denied.",
+                "{} shell rules are refused in Bypass too; Manual and Auto ask.",
                 permission.denied_in_bypass.len()
             ),
         ));
@@ -313,9 +370,11 @@ fn protected_group(place: &Place<'_>) -> Group {
         capabilities_core::guard_paths::workspace_guard_paths(place.workspace_dirs).protected
     {
         // One place, two spellings (as given and as the disk names it): shown
-        // once, as given.
-        let place_on_disk =
-            std::fs::canonicalize(&protected.path).unwrap_or_else(|_| protected.path.clone());
+        // once, as given. A folder that is not there yet (a `.lulu` never
+        // made) is named by the guard's own resolver, through the symlinks
+        // of its deepest existing part (`/var` and `/private/var`).
+        let place_on_disk = capabilities_core::guard_paths::resolve_deepest(&protected.path)
+            .unwrap_or_else(|| protected.path.clone());
         if seen.contains(&place_on_disk) {
             continue;
         }
@@ -329,7 +388,7 @@ fn protected_group(place: &Place<'_>) -> Group {
     }
     Group {
         title: PROTECTED_GROUP,
-        note: Some(PROTECTED_NOTE.to_string()),
+        note: Some(protected_note(place.permission)),
         rows,
     }
 }
@@ -431,9 +490,12 @@ fn setting_words(field: &SettingFieldKind) -> String {
     match field {
         SettingFieldKind::Boolean { on } => if *on { "on" } else { "off" }.to_string(),
         SettingFieldKind::Secret { set } => if *set { "set" } else { "not set" }.to_string(),
-        SettingFieldKind::Text { stored, .. } => stored
-            .as_deref()
-            .map_or_else(|| "none".to_string(), |text| text.replace('\n', ", ")),
+        // What a person saved in a path list is not the page's own words: a
+        // path can carry a terminal control, and an editor renders Markdown.
+        SettingFieldKind::Text { stored, .. } => stored.as_deref().map_or_else(
+            || "none".to_string(),
+            |text| mark_hostile(&text.replace('\n', ", ")).into_owned(),
+        ),
     }
 }
 

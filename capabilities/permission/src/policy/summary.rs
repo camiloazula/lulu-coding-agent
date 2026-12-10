@@ -6,7 +6,9 @@
 //! table of its own: it builds a one-finding [`Judged`] for each rule of the
 //! guard and asks the real `stance`.
 
-use capabilities_core::{GuardFact, ModeFact, PermissionFacts};
+use capabilities_core::{
+    GuardFact, ModeFact, Outcome, PermissionFacts, ProtectedAct, ProtectedFact,
+};
 use milo_guards::file;
 use milo_guards::secrets;
 use milo_guards::shell::{Effect, Rule};
@@ -19,13 +21,15 @@ use crate::Mode;
 /// A guard lulu reads a call with, in the order the pages list them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Guard {
-    /// The line of a `bash` call.
+    /// The line of a `bash` call, and the commands in an MCP tool's arguments.
     Shell,
-    /// The path of a `read`, `write` or `edit`.
+    /// The path of a `read`, `write` or `edit`, and the paths in an MCP tool's
+    /// arguments.
     File,
-    /// The credentials in the text a `write` or `edit` puts in a file.
+    /// The credentials in the text a `write` or `edit` puts in a file, in a
+    /// shell line, and in an MCP tool's arguments.
     Secrets,
-    /// The address of a fetch.
+    /// The address of a fetch, and the addresses in an MCP tool's arguments.
     Url,
 }
 
@@ -48,10 +52,17 @@ impl Guard {
     #[must_use]
     pub const fn reads(self) -> &'static str {
         match self {
-            Self::Shell => "the line of a shell command",
-            Self::File => "the path of a read, write or edit",
-            Self::Secrets => "the keys and passwords in the text a write or edit puts in a file",
-            Self::Url => "the address of a fetch",
+            Self::Shell => {
+                "the line of a shell command, and the commands in an MCP tool's arguments"
+            }
+            Self::File => {
+                "the path of a read, write or edit, and the paths in an MCP tool's arguments"
+            }
+            Self::Secrets => {
+                "the keys and passwords in the text a write or edit puts in a file, in a shell \
+                 line and in an MCP tool's arguments"
+            }
+            Self::Url => "the address of a fetch, and the addresses in an MCP tool's arguments",
         }
     }
 }
@@ -127,7 +138,40 @@ pub fn facts(mode: Mode) -> PermissionFacts {
             })
             .collect(),
         denied_in_bypass: denied_in_bypass(),
+        protected: protected(mode),
     }
+}
+
+/// What `mode` does with each act on lulu's own folders (the protected
+/// places): the one-finding call each act comes to, through the real `stance`.
+/// A delete is the shell's `Delete`, which `Bypass` denies; a write by a
+/// command is its `Overwrite` and a write or edit by a tool the file guard's
+/// `WriteProtected`, which `Bypass` runs.
+fn protected(mode: Mode) -> Vec<ProtectedFact> {
+    let shell = |rule| Judged::Shell {
+        findings: vec![found(rule)],
+        effect: Effect::Changes,
+        secrets: Vec::new(),
+    };
+    let file = Judged::File {
+        file: vec![found(file::Rule::WriteProtected)],
+        secrets: Vec::new(),
+    };
+    [
+        (ProtectedAct::Delete, shell(Rule::Delete)),
+        (ProtectedAct::WriteByCommand, shell(Rule::Overwrite)),
+        (ProtectedAct::WriteByTool, file),
+    ]
+    .into_iter()
+    .map(|(act, judged)| ProtectedFact {
+        act,
+        outcome: match stance(mode, Some(&judged)) {
+            Stance::Run => Outcome::Runs,
+            Stance::Deny(_) => Outcome::Refused,
+            Stance::Ask | Stance::Classify => Outcome::Asks,
+        },
+    })
+    .collect()
 }
 
 /// The rules of the shell guard that deny a line in `Bypass`, by wire name.
@@ -257,6 +301,40 @@ mod tests {
         assert_eq!(facts.denied_in_bypass.len(), 7);
         let bypass = self::facts(Mode::Bypass);
         assert_eq!(bypass.guards[1].on_finding, "runs without asking");
+    }
+
+    /// A delete of lulu's own folders is the shell's `Delete`, which `Bypass`
+    /// denies; a write there is not denied anywhere. Manual and Auto ask for
+    /// all three.
+    #[test]
+    fn protected_places_ask_in_manual_and_auto_and_bypass_refuses_the_delete_only() {
+        use ProtectedAct::{Delete, WriteByCommand, WriteByTool};
+        let outcomes = |mode| -> Vec<(ProtectedAct, Outcome)> {
+            protected(mode)
+                .into_iter()
+                .map(|fact| (fact.act, fact.outcome))
+                .collect()
+        };
+        for mode in [Mode::Manual, Mode::Auto] {
+            assert_eq!(
+                outcomes(mode),
+                [
+                    (Delete, Outcome::Asks),
+                    (WriteByCommand, Outcome::Asks),
+                    (WriteByTool, Outcome::Asks),
+                ],
+                "{mode:?}"
+            );
+        }
+        assert_eq!(
+            outcomes(Mode::Bypass),
+            [
+                (Delete, Outcome::Refused),
+                (WriteByCommand, Outcome::Runs),
+                (WriteByTool, Outcome::Runs),
+            ]
+        );
+        assert_eq!(facts(Mode::Bypass).protected, protected(Mode::Bypass));
     }
 
     #[test]

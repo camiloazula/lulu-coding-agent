@@ -95,7 +95,9 @@ pub use memory::{
     quote_around, tidy_title, MemoryError, Quote, SessionLayout, SessionMemory, SessionMeta,
     TraceEntry, TraceFile, TraceLine, TranscriptHit, SEARCH_SCOPE, TITLE_MAX_CHARS, TRACE_VERSION,
 };
-pub use permission_facts::{GuardFact, ModeFact, PermissionFacts};
+pub use permission_facts::{
+    GuardFact, ModeFact, Outcome, PermissionFacts, ProtectedAct, ProtectedFact,
+};
 pub use plain_text::{is_hostile, mark_hostile, sanitize_text};
 pub use plugin_mcp_servers::{
     EgressHow, EgressProxy, EgressProxyHost, PluginMcpServer, PluginMcpServers, PluginMcpTransport,
