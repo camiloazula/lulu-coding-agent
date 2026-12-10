@@ -3344,8 +3344,8 @@ pub(crate) fn a_servers_key_under_env_is_one_read_only_line(mut cx: HeadlessAppC
 /// act that writes the mapping to the user's own config, after which the line
 /// says where the key is read from and **Stop using $VAR** takes it back.
 pub(crate) fn a_plugins_key_under_env_waits_for_use(mut cx: HeadlessAppContext) {
-    const VARIABLE: &str = "LULU_APP_ENVTEST_PLUGIN_KEY";
-    const ACCOUNT: &str = "key:mcp:lulu-env/local:LULU_APP_ENVTEST_PLUGIN_KEY";
+    const VARIABLE: &str = "APP_ENVTEST_PLUGIN_KEY";
+    const ACCOUNT: &str = "key:mcp:lulu-env/local:APP_ENVTEST_PLUGIN_KEY";
     std::env::remove_var(VARIABLE);
     super::sheets::plugins_home();
     super::sheets::keyed_plugin(
