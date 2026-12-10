@@ -403,6 +403,18 @@ impl AgentBundle {
         self.runner.capability_set().reset_session(source).await;
     }
 
+    /// End the background job the run `run_id` started in `session_id`, with
+    /// its whole process group, and wait a moment for the group to be gone:
+    /// a run the user stopped takes its job with it. Safe to call again.
+    /// Returns the commands it ended.
+    pub async fn end_run_jobs(&self, session_id: &str, run_id: &str) -> Vec<String> {
+        let ended = self.session_states.end_jobs_of_run(session_id, run_id);
+        for job in &ended {
+            job.gone().await;
+        }
+        ended.into_iter().map(|job| job.command).collect()
+    }
+
     /// Say that `session_id` runs one prompt and the process ends with it:
     /// see [`crate::AgentOp::OneShot`].
     pub fn mark_one_shot(&self, session_id: &str) {

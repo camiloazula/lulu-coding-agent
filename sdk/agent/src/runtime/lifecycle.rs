@@ -2,6 +2,9 @@ use capabilities_core::{history, CapabilityContext};
 
 use super::CapabilitySet;
 
+/// The longest job command the journal's cancelled line keeps.
+const JOB_COMMAND_CHARS: usize = 200;
+
 /// Runs every capability's [`Capability::after_turn`] exactly once, on whatever
 /// path the turn ends. Normal exits call [`AfterTurnGuard::run`] (awaited, so
 /// teardown completes deterministically before the turn returns); if the run
@@ -52,6 +55,10 @@ impl Drop for AfterTurnGuard {
         // tracker the agent retains across task cancellation.
         if let Some(state) = self.state.take() {
             let (caps, ctx) = *state;
+            // Stop means stop: the job this run started is killed now, with
+            // its whole process group, before the event is built, so the
+            // journal can name it.
+            let ended = crate::session_states::end_run_jobs(&ctx.session_state, &ctx.run_id);
             let mut event = history::HistoryEvent::new(
                 &ctx.session_id,
                 &ctx.run_id,
@@ -59,10 +66,18 @@ impl Drop for AfterTurnGuard {
                 history::HistoryKind::TurnCancelled,
             );
             event.summary = Some("turn cancelled before completion".to_string());
+            if let Some(job) = ended.first() {
+                event.command = Some(truncate_for_history(&job.command, JOB_COMMAND_CHARS));
+                event.status = Some("job_stopped".to_string());
+            }
             let tracker = ctx.cleanup_tracker();
             // Each capability's teardown is panic-isolated by the dispatcher so
             // one bad cap can't skip the others' cleanup.
             tracker.spawn(async move {
+                // "Cancelled" reaches the user after the group is dead.
+                for job in &ended {
+                    job.gone().await;
+                }
                 append_history_event(&ctx, event).await;
                 caps.after_turn(&ctx, "after_turn (cancel)").await;
             });

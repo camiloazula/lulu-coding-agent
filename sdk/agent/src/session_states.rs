@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use capabilities_core::jobs::EndedWithRun;
 use capabilities_core::{LiveSetting, SessionState};
 
 /// Shared map from session id to that session's capability state. Cheap to
@@ -56,6 +57,19 @@ impl SessionStates {
         if let Some(state) = state {
             end_jobs_of(&state);
         }
+    }
+
+    /// End the background job `run_id` started in `session_id`, with its
+    /// whole process group: a run the user stopped takes its job with it
+    /// ([`capabilities_core::jobs::JobBoard::end_run`]). No wait.
+    pub fn end_jobs_of_run(&self, session_id: &str, run_id: &str) -> Vec<EndedWithRun> {
+        let state = self
+            .inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(session_id)
+            .cloned();
+        state.map_or_else(Vec::new, |state| end_run_jobs(&state, run_id))
     }
 
     /// Drop every session's state, so absent state means default again.
@@ -130,6 +144,13 @@ impl SessionStates {
             .unwrap_or_else(PoisonError::into_inner)
             .contains_key(session_id)
     }
+}
+
+/// End the job `run_id` started in the session `state` belongs to, and say
+/// what ended ([`capabilities_core::jobs::JobBoard::end_run`]).
+pub(crate) fn end_run_jobs(state: &SessionState, run_id: &str) -> Vec<EndedWithRun> {
+    capabilities_core::jobs::JobBoard::existing(state)
+        .map_or_else(Vec::new, |board| board.end_run(run_id))
 }
 
 fn end_jobs_of(state: &SessionState) {

@@ -5,8 +5,11 @@
 //! on it for its foreground budget and, when the command is still going, hands
 //! it to the session's [`JobBoard`], which keeps it as the session's one job.
 //! The board lives in the session's [`SessionState`], so a job outlives the
-//! call, the turn and a cancel, and dies with the session: dropping the last
-//! handle of a run kills its whole process group.
+//! call and a turn that ends or fails, and dies with the session: dropping the
+//! last handle of a run kills its whole process group. A job knows the run
+//! (`run_id`) that started it, and a run the user stops ends its job with it
+//! ([`JobBoard::end_run`]): stop means stop, and what that cannot reach is
+//! said there.
 //!
 //! The io capability owns the process (what runs, in what sandbox, what the
 //! model is told of it); this module owns what both it and the run loop need
@@ -565,6 +568,25 @@ struct Job {
     started: Instant,
     /// How much of its output the model has been shown.
     cursor: Cursor,
+    /// Its run was stopped and ended it ([`JobBoard::end_run`]): its end is
+    /// no news, and no `wait` result.
+    quiet: bool,
+}
+
+/// A job a stopped run ended ([`JobBoard::end_run`]).
+pub struct EndedWithRun {
+    pub id: u32,
+    pub command: String,
+    /// How long it had run.
+    pub elapsed: Duration,
+    run: Run,
+}
+
+impl EndedWithRun {
+    /// Wait a moment for the job's process group to be gone.
+    pub async fn gone(&self) {
+        let _ = self.run.finished(STOP_GRACE).await;
+    }
 }
 
 /// A job that has ended, as `wait` and the next request report it.
@@ -677,8 +699,10 @@ impl JobBoard {
                 waited: job.info.waited,
                 run_id: job.info.run_id,
                 run: job.run,
-                taken: false,
-                told: false,
+                // A job that ended with its turn is never news, and never a
+                // `wait` result: nobody is left to be told.
+                taken: job.quiet,
+                told: job.quiet,
             });
             while state.finished.len() > KEPT_FINISHED {
                 state.finished.pop_front();
@@ -721,6 +745,7 @@ impl JobBoard {
                 .checked_sub(run.elapsed())
                 .unwrap_or_else(Instant::now),
             cursor: Cursor::default(),
+            quiet: false,
         });
         Ok(info)
     }
@@ -900,6 +925,52 @@ impl JobBoard {
         job.taken = true;
         job.told = true;
         Some(job.clone())
+    }
+
+    /// End the jobs the run `run_id` started, for a run the user stopped:
+    /// the running one is killed with its whole process group (a `SIGKILL`,
+    /// not waited for: [`EndedWithRun::gone`] does), and its end is no news
+    /// and no `wait` result; so is the end of any job of the run that was
+    /// already over and not told. Another run's job is left running. Does
+    /// not block, and is safe to call again: it returns the jobs it ended
+    /// this time, and one already ended is not returned twice. A run that
+    /// failed (not stopped) does not call it: its job stays for the next
+    /// message to resume and `wait` on.
+    ///
+    /// What it does not reach, and the limits of "stop means stop":
+    /// - Off Unix only the shell is killed and what it started survives
+    ///   (there is no Job Object; see `process.rs`).
+    /// - A process that left the process group (`setsid`, `setpgid`, GNU
+    ///   `timeout`) is not in the signal's reach.
+    /// - A run let go ([`Run::release`]: a build daemon a shell left, or an `&`
+    ///   line refused as a second job) is on no board and is not ended.
+    /// - A job an earlier run started, that this run only waited on, belongs
+    ///   to the earlier run and survives.
+    /// - A lulu that is killed or crashes signals nothing: the group is left
+    ///   running until it exits.
+    pub fn end_run(&self, run_id: &str) -> Vec<EndedWithRun> {
+        let mut state = self.lock();
+        Self::retire(&mut state);
+        let mut ended = Vec::new();
+        if let Some(job) = state
+            .job
+            .as_mut()
+            .filter(|job| job.info.run_id == run_id && !job.quiet)
+        {
+            job.quiet = true;
+            job.run.0.shared.kill();
+            ended.push(EndedWithRun {
+                id: job.info.id,
+                command: job.info.command.clone(),
+                elapsed: job.started.elapsed(),
+                run: job.run.clone(),
+            });
+        }
+        for job in state.finished.iter_mut().filter(|job| job.run_id == run_id) {
+            job.taken = true;
+            job.told = true;
+        }
+        ended
     }
 
     /// Kill the running job without waiting, for a session that is ending. A
@@ -1232,6 +1303,81 @@ mod tests {
         );
         assert!(group_alive(group), "what it left runs on");
         kill_process_group(group);
+    }
+
+    /// A stopped run takes its job with it: the whole group is killed, and
+    /// the end is no news and no `wait` result.
+    #[tokio::test]
+    async fn ending_a_run_kills_its_jobs_group_and_leaves_no_news() {
+        let board = JobBoard::default();
+        let run = start("sleep 300 & sleep 300");
+        let group = run.0.shared.group.expect("a group");
+        board
+            .register(&run, "sleep 300 & sleep 300", JobOrigin::Explicit, "run-1")
+            .expect("a job");
+        assert!(group_alive(group));
+
+        let ended = board.end_run("run-1");
+        assert_eq!(ended.len(), 1);
+        assert_eq!(
+            (ended[0].id, ended[0].command.as_str()),
+            (1, "sleep 300 & sleep 300")
+        );
+        ended[0].gone().await;
+        assert!(run.is_done());
+        for _ in 0..200 {
+            if !group_alive(group) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(!group_alive(group), "the group is dead, not only the shell");
+        assert!(board.running().is_none());
+        assert_eq!(board.ended(), 1, "it is an end, in the world's terms");
+        assert!(board.take_news().is_empty(), "its end is no news");
+        assert!(!board.unattended());
+        assert!(board.take_result().is_none(), "and no `wait` result");
+        assert!(board.subject().is_none());
+        // Idempotent: a second call finds nothing to end.
+        assert!(board.end_run("run-1").is_empty());
+    }
+
+    #[tokio::test]
+    async fn ending_a_run_leaves_another_runs_job_running() {
+        let board = JobBoard::default();
+        let run = start("sleep 300");
+        board
+            .register(&run, "sleep 300", JobOrigin::Explicit, "run-2")
+            .expect("a job");
+        assert!(board.end_run("run-1").is_empty());
+        assert!(!run.is_done(), "another run's job runs on");
+        assert_eq!(board.running().map(|job| job.id), Some(1));
+        board.kill_now();
+        run.finished(Duration::from_secs(20)).await;
+    }
+
+    /// What the run's job ended with before the stop is no news either: the
+    /// run that would have heard it is gone.
+    #[tokio::test]
+    async fn ending_a_run_silences_its_earlier_ended_jobs_and_keeps_others() {
+        let board = JobBoard::default();
+        let first = start("echo first");
+        board
+            .register(&first, "echo first", JobOrigin::Explicit, "run-1")
+            .expect("a job");
+        first.finished(Duration::from_secs(20)).await;
+        let second = start("echo second");
+        board
+            .register(&second, "echo second", JobOrigin::Explicit, "run-2")
+            .expect("the slot is free once the first is over");
+        second.finished(Duration::from_secs(20)).await;
+
+        assert!(board.end_run("run-1").is_empty(), "nothing was running");
+        let news = board.take_news();
+        assert_eq!(news.len(), 1, "only the other run's end is news");
+        assert_eq!((news[0].id, news[0].run_id.as_str()), (2, "run-2"));
+        assert!(board.take_result_of(1).is_none());
+        assert_eq!(board.take_result_of(2).expect("the other's").id, 2);
     }
 
     #[test]

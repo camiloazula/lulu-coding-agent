@@ -964,6 +964,27 @@ all.
   the agent for a model or a config switch keeps the session's state, and so
   its job. A cancelled call kills the whole process group of a command that is
   not yet a job, as it did.
+- Stop means stop. A job outlives the call that started it and a turn that
+  ends or **fails** (the next message resumes the turn and can `wait` for
+  it), but not a turn the user stops: every stop is `AgentOp::Cancel`, which
+  aborts the turn's task, and dropping the run loop drops its
+  `AfterTurnGuard`, which kills the job whose `run_id` is the run's
+  (`JobBoard::end_run`, a `SIGKILL` to the group) before the journal's
+  `TurnCancelled` line is written, and awaits the group being gone before the
+  cleanup the session layer waits for, so "Cancelled" reaches the user after
+  it. The line names the job (`command`, `status: job_stopped`). The session layer calls it again for the run
+  as the turn is recorded cancelled (idempotent), which closes the window where
+  the stop lands after the loop returned and before the task ended. A job
+  ended this way is never news (the next request does not say it ended) and
+  never a `wait` result: nobody is left to be told.
+- What a stop does not reach, said plainly: off Unix only the shell is killed
+  and what it started survives (there is no Job Object, `process.rs`); a
+  process that left the group (`setsid`, `setpgid`, GNU `timeout`) is out of
+  reach; a run let go (`Left::Helper`, a daemon a build left; `Left::Untracked`,
+  an `&` line refused as a second job) is on no board and is not ended; a job
+  an earlier run started that the stopped run only waited on belongs to the
+  earlier run and survives; a lulu that is killed or crashes signals nothing,
+  and the group is orphaned until it exits.
 
 **The model is told, not polled.** The run loop adds what the model must hear
 and a tool call cannot carry: a job that ended unnoticed, an answer given while
@@ -987,12 +1008,14 @@ alone by a late job, a second command at the hard limit, a second
 same command again, an adopted `&`, a helper a program starts for itself left
 untracked), `sdk/capabilities-core/src/jobs.rs` (the run, the board, a result
 taken by its job, a run that is over never signalled, a released run let go,
-a sink attached to a run, the board's subject, `job_label`),
+a sink attached to a run, the board's subject, `job_label`, a stopped run's
+job ended with its group and no news, another run's job left running),
 `process.rs` (`GroupWatch`), `bash.rs`'s
 tests (the hard limit keeps the partial output, the user's shell is not told
 of `background`), the golden schema
 `tests/golden/io.json` and `golden_schemas.rs` (`background` and no `timeout`),
-and the run-loop side by `runtime/tests/bad_model/jobs.rs`.
+and the run-loop side by `runtime/tests/bad_model/jobs.rs` (a stopped turn
+ends its job) and `bad_model/recovery.rs` (the journal names it).
 
 ## What a `wait` and a `stop` show
 

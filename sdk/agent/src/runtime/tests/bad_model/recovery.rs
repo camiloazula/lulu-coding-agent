@@ -142,17 +142,23 @@ impl Session {
     /// Start a turn, give up on it, and record it cancelled, as the session
     /// layer does when the user presses Esc.
     async fn cancelled_turn(&self, text: &str) {
+        self.cancelled_turn_after(text, std::time::Duration::from_millis(200))
+            .await;
+    }
+
+    /// [`Self::cancelled_turn`] with the stop made after `wait`: a turn that
+    /// starts a background job needs more than the job's 2 s grace.
+    async fn cancelled_turn_after(&self, text: &str, wait: std::time::Duration) {
         let request = self.request(text, false);
         let run_id = request.run_id.clone();
         let cleanup = request.cleanup_tracker.clone();
         let run = self.bundle.run_turn(request, None);
         assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(200), run)
-                .await
-                .is_err(),
+            tokio::time::timeout(wait, run).await.is_err(),
             "the hanging turn is cancelled"
         );
         cleanup.wait().await;
+        self.bundle.end_run_jobs(&self.id, &run_id).await;
         let record = self
             .bundle
             .record_cancelled_turn(&self.id, &run_id, text, Vec::new())
@@ -559,6 +565,55 @@ async fn a_cancelled_turn_resumes_the_same_way() {
     assert!(message.contains("the user cancelled it"), "{message}");
     assert!(message.contains(QUESTION), "{message}");
     assert!(!mentions(opening, "<turn_cancelled>"));
+}
+
+/// Stopping a turn that started a background job ends the job, with its
+/// group, and the journal's cancelled line names it.
+#[tokio::test]
+async fn a_cancelled_turn_ends_the_job_it_started_and_the_journal_names_it() {
+    use capabilities_core::jobs::JobBoard;
+    use capabilities_core::process::group_alive;
+    let job = "echo $$ > group; sleep 300 & sleep 300";
+    let model = ScriptedModel::new(vec![
+        call_turn(
+            "b1",
+            "bash",
+            &serde_json::json!({ "command": job, "background": true }).to_string(),
+        ),
+        text_turn("never streamed"),
+    ])
+    .hanging(&[1]);
+    let session = Session::in_mode(model, "20261210-cancelled-job", Some("bypass"));
+
+    // The background grace is 2 s: the stop is made on the second request.
+    session
+        .cancelled_turn_after(QUESTION, std::time::Duration::from_secs(5))
+        .await;
+
+    let group: i32 = std::fs::read_to_string(session.dir.path().join("group"))
+        .expect("the job wrote its group")
+        .trim()
+        .parse()
+        .expect("a group id");
+    let board = JobBoard::existing(&session.bundle.session_states().get(&session.id))
+        .expect("the job had a board");
+    assert!(board.running().is_none(), "the job ended with its turn");
+    for _ in 0..200 {
+        if !group_alive(group) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(!group_alive(group), "its whole group is gone");
+    assert!(board.take_news().is_empty(), "its end is no news");
+
+    let cancelled = session
+        .journal()
+        .into_iter()
+        .find(|event| event.kind == history::HistoryKind::TurnCancelled)
+        .expect("the stop is journaled");
+    assert_eq!(cancelled.command.as_deref(), Some(job), "{cancelled:?}");
+    assert_eq!(cancelled.status.as_deref(), Some("job_stopped"));
 }
 
 /// `/retry` runs the last question again from scratch: the question as the

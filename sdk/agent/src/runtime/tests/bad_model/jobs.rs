@@ -744,3 +744,57 @@ async fn reading_the_jobs_log_with_the_read_tool_is_held_and_sent_to_wait() {
     );
     end_job(&ctx);
 }
+
+/// Stopping a turn ends the job it started, with the whole process group:
+/// the abort drops the run loop, whose teardown kills it before the
+/// cancellation settles.
+#[tokio::test]
+async fn stopping_a_turn_ends_the_job_it_started() {
+    use capabilities_core::process::group_alive;
+    let (dir, ctx) = workspace(&[]);
+    set_session_mode(&ctx, Mode::Bypass);
+    // The shell leads its group: `$$` is the group's id. The background
+    // grace is 2 s, so the stop is made on the second request, which hangs.
+    let job = "echo $$ > group; sleep 300 & sleep 300";
+    let model = ScriptedModel::new(vec![
+        call_turn("b1", "bash", &background(job)),
+        text_turn("never streamed"),
+    ])
+    .hanging(&[1]);
+    let (mut rx, handle) = jobs_runner(model, &dir, 1).run_stream(ctx.clone(), "go", vec![]);
+    loop {
+        match rx.recv().await {
+            Some(RunEvent::ToolEnd {
+                call_id, result, ..
+            }) if call_id == "b1" => {
+                assert!(result.contains("job 1"), "{result}");
+                break;
+            }
+            Some(_) => {}
+            None => panic!("the run ended before the job started"),
+        }
+    }
+    let group: i32 = std::fs::read_to_string(dir.path().join("group"))
+        .expect("the job wrote its group")
+        .trim()
+        .parse()
+        .expect("a group id");
+    assert!(group_alive(group), "the job runs");
+    let board = JobBoard::existing(&ctx.session_state).expect("a board");
+    assert!(board.running().is_some());
+
+    handle.abort();
+    let _ = handle.await;
+    ctx.cleanup_tracker().wait().await;
+
+    assert!(board.running().is_none(), "the job ended with its turn");
+    for _ in 0..200 {
+        if !group_alive(group) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(!group_alive(group), "its whole group is gone");
+    assert!(board.take_news().is_empty(), "its end is no news");
+    assert!(board.take_result().is_none(), "and no `wait` result");
+}
