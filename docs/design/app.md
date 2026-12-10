@@ -1498,7 +1498,9 @@ by default.
   apply.
 - **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): four
   tabs, Steps, Changes, Files and Terminal (§14), the counts beside the first three (the strip's
-  Hide Side Panel closes it);
+  Hide Side Panel closes it); the tabs share the row, and where they are wider than the pane
+  (320 px at the largest text size) each shrinks and cuts its label with an ellipsis, its
+  count kept whole, so that the Terminal tab is never out of reach;
   under the Steps tab, between the tabs and the step, a toolbar of 28 px
   icon buttons with 16 px icons (every icon-only button of the window is
   that size at every text size; icons beside text are 14 px), in this order: the search field, always there and drawn as the
@@ -2653,6 +2655,7 @@ Ninety boards, a hundred and eighty references (each board is `app-<name>-dark.p
 | Wait on a job | `app-job-wait-dark.png`, `app-job-wait-light.png` | 1288 × 900 | The third turn on a background job: the `Run` that sent `just verify` to the background, with the `background` tag after its command, and the `Wait` after it reading `Wait for just verify` (the command in mono, as a `Run`'s, cut by the row's width), running, its meta `running 14s · output in the pane` (§9.6) |
 | Wait on a job, with the pane | `app-job-wait-pane-dark.png`, `app-job-wait-pane-light.png` | 1440 × 900 | The review pane on that running `Wait`: the Steps tab, the step row `Wait for just verify`, a `Started by` row under it that opens the `Run` (`Run: just verify`), and the content `$ just verify`, a blank row and the lines the job has printed since the model last saw its output; the `Run`'s own pane lists `Waited on by` the waits (§14) |
 | Done, with the pane | `app-done-pane-dark.png`, `app-done-pane-light.png` | 1440 × 900 | The footer's `2 files changed` opened on the Changes tab: the toolbar with Revert all… and Commit 2 files…, two files, the first one open on its diff against its base, each with its `…` menu (§14) |
+| Terminal tab | `app-terminal-dark.png`, `app-terminal-light.png` | 1440 × 900 | The Done session with the pane open on its fourth tab (`Terminal`, active, with no count beside `Steps`, `Changes 2` and `Files`) and the keyboard in it, no toolbar: the grid is an emulator fed a fixed byte fixture, not a shell (`Workspace::feed_terminal`; no pty, nothing runs). A prompt with `ls --color` (directories bold blue, a program bold green, a link cyan, an archive red) and `git log --oneline --color` (hash yellow, refs bold cyan, green and red); the sixteen colours as text and as swatches, normal then bright, which differ between the two pictures (the palette follows the theme, §14); a strip of the cube, the 24 greys and a truecolor ramp, which are the same in both; bold, italic, underline, dim, strikethrough and inverse; and the prompt that waits with the cursor after it, a block in `accent` (the keyboard is in the tab) |
 | Approval | `app-approval-dark.png`, `app-approval-light.png` | 1288 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop |
 | Approval, risky | `app-approval-risky-dark.png`, `app-approval-risky-light.png` | 1288 × 900 | The question card on a command the gate judged risky: a `warn` row under the command for each finding, `<reason> · <target>`, and two choices, Allow once and Deny, since no rule covers it (§9.11) |
 | Approval, two projects | `app-approval-sessions-dark.png`, `app-approval-sessions-light.png` | 1440 × 900 | The sidebar marking this session and another project's as waiting, both in Needs you and in their projects, and that session's question as a notification with Allow once / Deny / Open session |
@@ -2723,7 +2726,7 @@ Ninety boards, a hundred and eighty references (each board is `app-<name>-dark.p
 | Trace, settings | `app-trace-settings-dark.png`, `app-trace-settings-light.png` | 1440 × 900 | Two turns, and between them the model switched and the web search tool turned off: `Model changed · deepseek-flash → nemotron-3.5-lightning` and `Tool removed · web_search` after the first turn's end inside its frame, joined to nothing, the `sliders-vertical` tiles in `chip_paste`; the model change chosen, its page saying was and is (each with its provider), that it applies from the next turn, and when |
 | Trace, tools added | `app-trace-tools-added-dark.png`, `app-trace-tools-added-light.png` | 1440 × 900 | A plugin's MCP server added 32 tools after the first turn: the change's card titled `lulu-chrome · 32 tools`, chosen, its page in the pane with Details (`Applies from`, when) and `Added 32 tools · lulu-chrome`, the shared prefix in a pill and the first eight tools after a `…`, then `Show all 32`; each section header with its chevron and copy button |
 | Trace, shed | `app-trace-shed-dark.png`, `app-trace-shed-light.png` | 1440 × 900 | A turn whose third request was shed of two old tool results: the `Shed 2 old t…` chip aside that request's row, chosen; its page saying 2 old tool results, 6.1k tokens freed, why, and the two runs it cut by their labels |
-| Trace, facts narrow | `app-trace-facts-narrow-dark.png`, `app-trace-facts-narrow-light.png` | 1440 × 900 | A request to a model whose id is `mlx-community/Qwen3-30B-A3B-4bit`, its page in a 320 px pane at the largest text size (17 px): its facts one to a row, the name column as wide as its longest name, every other value whole, and the id, one word wider than the row, broken where it must be (here at its `/`), inside the pane |
+| Trace, facts narrow | `app-trace-facts-narrow-dark.png`, `app-trace-facts-narrow-light.png` | 1440 × 900 | A request to a model whose id is `mlx-community/Qwen3-30B-A3B-4bit`, its page in a 320 px pane at the largest text size (17 px): its facts one to a row, the name column as wide as its longest name, every other value whole, and the id, one word wider than the row, broken where it must be (here at its `/`), inside the pane; above them the four tabs share the row with their labels cut by an ellipsis, the counts whole, the Terminal tab in view |
 | Trace, recorded | `app-trace-recorded-dark.png`, `app-trace-recorded-light.png` | 1440 × 1560 | A session an earlier launch saved, opened as the sidebar opens it, on the Trace view: its first turn, saved before the record was kept, a frame of your message and the answer under the quiet row saying `present::UNRECORDED`, over it alone; its second drawn whole from its record as it ran, the Shed board's turn with its `Shed 2 old t…` chip aside its request's row (§13, §16) |
 | Chat, recorded | `app-chat-recorded-dark.png`, `app-chat-recorded-light.png` | 1440 × 1000 | The same session in the conversation: the quiet row before the first turn, which kept no steps and so has no work row; the recorded turn, the last, on its two `Run` step rows with their times, its answer and its footer, as a turn this launch ran is: two rows of work are under the three that fold, so they stay rows (§13, §15) |
 | Trace, timeline | `app-trace-timeline-dark.png`, `app-trace-timeline-light.png` | 1440 × 900 | Five turns on the plane (two done, one failed, one done, one running) and no turn rail: the timeline across the top, its three lanes named at the left, each turn a block as wide as its share of the time (the third, short, its number alone), the second turn's failed run a bar in `err`, the running fifth's call in `accent` and its name in `accent`, and the window over the fifth turn, where the plane opens (§16) |
@@ -3663,16 +3666,21 @@ a paste and the wheel, and nothing else of what a terminal application does
   Alacritty's API compiles for `x86_64-pc-windows-msvc` and for both macOS
   targets, built alone; the app as a whole is not built for Windows or macOS
   from Linux (CONTRIBUTING, "What is built and tested where"), so what has not
-  been seen is the tab running on Windows (ConPTY's behaviour, `powershell`) and
-  its look on any machine: there is no screenshot board for it (the boards are
-  macOS-only, and a live shell is not a reference).
+  been seen is the tab running on Windows (ConPTY's behaviour, `powershell`).
+  Its look is the board `app-terminal` (§11, macOS like every board): a live
+  shell is not a reference, so the board's grid is the emulator fed a fixed
+  byte fixture (`Workspace::feed_terminal`, which a scripted window calls and
+  the app never does: a terminal with bytes fed starts no pty and no process
+  as it first draws, at the size its grid fits, where a shell would start).
 - **Tests.** `theme/terminal.rs`: every preset in both modes; the 256-colour
   table; the metrics. `terminal/keys.rs`: the bytes of each kind of key and of
   a paste, and that a character made with `AltGr` or `Option` is no bytes of
   the key's (it is text). `terminal/frame.rs`: a `Term` fed a fixed byte fixture and read
   back through the palette (the sixteen colours, 256 and truecolor, inverse,
   styles, a wide character, the cursor in each state, a program's own palette)
-  and the cols and rows a box fits. No live shell is in the gates.
+  and the cols and rows a box fits. `terminal/session.rs`: a session fed
+  bytes holds them, and has no shell to end. The board `app-terminal` draws a
+  fixture of the same kind (§11). No live shell is in the gates.
 - **Left for later.** Selection and copy (with `⌘C`, `⌃⇧C` and the mouse); the
   mouse reported to the program (modes 1000 to 1006, so that an editor in the
   terminal takes clicks and the wheel); the composition of an input method or
@@ -3683,7 +3691,7 @@ a paste and the wheel, and nothing else of what a terminal application does
   terminal for a session, and a terminal beside a conversation that is not the
   pane's tab (a bottom panel); the title the program sets; the bell; focus
   reports (`CSI I`, `CSI O`); the kitty keyboard protocol; the shell's title
-  and exit in the sidebar; a screenshot board, once the boards run off macOS.
+  and exit in the sidebar.
 
 ## 15. The transcript
 

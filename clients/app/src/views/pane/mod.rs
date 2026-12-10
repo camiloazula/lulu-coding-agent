@@ -540,6 +540,18 @@ impl Workspace {
             .is_some_and(|shell| shell.read(cx).is_running())
     }
 
+    /// Have the Terminal tab show `bytes` as a shell's output, from its next
+    /// draw, in place of a shell: the emulator fed them at the size its grid
+    /// fits, with no pty and no process, so a scripted window (the Terminal
+    /// board of §11) draws the same on every run. The app never calls it: its
+    /// tab starts the person's shell as it first draws.
+    pub fn feed_terminal(&mut self, bytes: &[u8], cx: &mut Context<Self>) {
+        self.ensure_terminal(cx);
+        if let Some(shell) = &self.pane.terminal {
+            shell.update(cx, |shell, cx| shell.feed(bytes.to_vec(), cx));
+        }
+    }
+
     /// Ctrl and the backtick: the Terminal tab with the keyboard in the shell, or, with the
     /// keyboard in it already, the pane closed.
     pub(super) fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1303,7 +1315,10 @@ fn tabs(
             .aria_label(label)
             .aria_expanded(active)
             .when_some(count, |tab, count| tab.aria_value(count.to_string()))
-            .flex_none()
+            // Shrinks, its label cut with an ellipsis, when the four tabs are
+            // wider than the pane (320 px at the largest text size); the
+            // count stays whole.
+            .min_w_0()
             .gap(px(6.))
             .px(px(space::M))
             .py(px(space::S))
@@ -1321,10 +1336,14 @@ fn tabs(
                 }
                 Tab::Changes | Tab::Files | Tab::Terminal => ws.open_pane(which, window, cx),
             }))
-            .child(label)
-            .children(
-                count.map(|count| div().text_color(t.hint).regular().child(count.to_string())),
-            )
+            .child(div().min_w_0().truncate().child(label))
+            .children(count.map(|count| {
+                div()
+                    .flex_none()
+                    .text_color(t.hint)
+                    .regular()
+                    .child(count.to_string())
+            }))
     };
     h_flex()
         .id("pane-tabs")

@@ -87,6 +87,10 @@ pub(super) struct Terminal {
     /// The cell the cursor was last drawn in, as row and column: where an
     /// input method puts its candidate window.
     cursor: Option<(usize, usize)>,
+    /// Bytes a scripted window has this terminal show in place of a shell
+    /// ([`Self::feed`]). Always `None` in the app: the shell starts as the
+    /// tab first draws.
+    fed: Option<Vec<u8>>,
 }
 
 impl Focusable for Terminal {
@@ -111,7 +115,21 @@ impl Terminal {
             exit: None,
             marked: None,
             cursor: None,
+            fed: None,
         }
+    }
+
+    /// Show `bytes` as a shell's output in place of a shell, from the next
+    /// draw: the emulator, fed at the size the grid fits, with no pty and
+    /// no process. For a scripted window (`Workspace::feed_terminal`).
+    pub(super) fn feed(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
+        self.fed = Some(bytes);
+        // Dropping a shell that ran hangs it up.
+        self.session = None;
+        self.hearing = None;
+        self.phase = Phase::Running;
+        self.fitted = None;
+        cx.notify();
     }
 
     /// Whether a shell is running in it: started, and not ended. What a
@@ -127,6 +145,12 @@ impl Terminal {
 
     /// Start the shell with a grid of `size`, or say why it did not start.
     fn start(&mut self, size: Size, cell: (u16, u16), cx: &mut Context<Self>) {
+        if let Some(bytes) = &self.fed {
+            self.session = Some(Session::fed(size, bytes));
+            self.phase = Phase::Running;
+            self.fitted = Some((size, cell));
+            return;
+        }
         let start = Start {
             folder: self.folder.clone(),
             size,

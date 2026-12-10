@@ -14,6 +14,7 @@ use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg, State};
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::tty;
+use alacritty_terminal::vte::ansi::Processor;
 
 use super::frame::Size;
 use crate::bridge::{channel, Receiver, Sender};
@@ -32,6 +33,13 @@ impl EventListener for Events {
 /// it. Dropping it ends the shell.
 pub(super) struct Session {
     pub(super) term: Arc<FairMutex<Term<Events>>>,
+    /// The shell's side. None for a session that is only fed bytes
+    /// ([`Session::fed`]), which has no shell to end or to write to.
+    process: Option<Process>,
+}
+
+/// The pty's side of a [`Session`].
+struct Process {
     writer: EventLoopSender,
     /// The thread that moves bytes. It is kept (and never joined) to tell
     /// whether it is still there: it can end on an error without having said
@@ -99,30 +107,54 @@ impl Session {
         Ok((
             Self {
                 term,
-                writer,
-                thread,
+                process: Some(Process { writer, thread }),
             },
             receiver,
         ))
     }
 
+    /// A session with no shell: the emulator at `size`, fed `bytes` as a
+    /// shell's output would be. For a scripted window (the Terminal board
+    /// of `app.md` §11), whose grid must not depend on a shell; nothing
+    /// production starts goes this way.
+    pub(super) fn fed(size: Size, bytes: &[u8]) -> Self {
+        // Nobody hears the emulator's answers, so the receiver is dropped.
+        let (sender, _) = channel();
+        let mut term = Term::new(Config::default(), &size, Events(sender));
+        let mut parser: Processor = Processor::new();
+        parser.advance(&mut term, bytes);
+        Self {
+            term: Arc::new(FairMutex::new(term)),
+            process: None,
+        }
+    }
+
     /// Write `bytes` to the shell, as if typed. `false` when the thread that
-    /// carries them is gone, so that they went nowhere.
+    /// carries them is gone, so that they went nowhere. A fed session has no
+    /// shell, and what is typed into it is dropped, as delivered.
     pub(super) fn write(&self, bytes: impl Into<std::borrow::Cow<'static, [u8]>>) -> bool {
         let bytes = bytes.into();
-        bytes.is_empty() || self.writer.send(Msg::Input(bytes)).is_ok()
+        bytes.is_empty()
+            || self
+                .process
+                .as_ref()
+                .is_none_or(|process| process.writer.send(Msg::Input(bytes)).is_ok())
     }
 
     /// Whether the thread that runs the shell has ended, whether or not it
     /// said so.
     pub(super) fn is_finished(&self) -> bool {
-        self.thread.is_finished()
+        self.process
+            .as_ref()
+            .is_some_and(|process| process.thread.is_finished())
     }
 
     /// Tell the shell its window is now `size`, in cells of `cell` pixels.
     pub(super) fn resize(&self, size: Size, cell: (u16, u16)) {
         self.term.lock().resize(size);
-        let _ = self.writer.send(Msg::Resize(window_size(size, cell)));
+        if let Some(process) = &self.process {
+            let _ = process.writer.send(Msg::Resize(window_size(size, cell)));
+        }
     }
 
     /// The window as a program that asks is told it.
@@ -134,6 +166,45 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         // The thread hangs the shell up as it ends.
-        let _ = self.writer.send(Msg::Shutdown);
+        if let Some(process) = &self.process {
+            let _ = process.writer.send(Msg::Shutdown);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alacritty_terminal::grid::Dimensions as _;
+
+    use super::super::frame::frame;
+    use super::*;
+    use crate::theme::terminal::Ansi;
+    use crate::theme::Tokens;
+
+    #[test]
+    fn a_fed_session_holds_the_bytes_and_has_no_shell() {
+        let size = Size {
+            columns: 20,
+            rows: 3,
+        };
+        let session = Session::fed(size, b"$ ls\r\n\x1b[31mred\x1b[0m");
+        let ansi = Ansi::of(&Tokens::dark());
+        let drawn = frame(&session.term.lock(), &ansi, true);
+        assert_eq!(drawn.rows.len(), 3);
+        assert_eq!(drawn.rows[0].text.trim_end(), "$ ls");
+        assert_eq!(drawn.rows[1].text.trim_end(), "red");
+        assert_eq!(drawn.cursor.map(|c| (c.row, c.column)), Some((1, 3)));
+        // Nothing runs, so nothing ends, and what is typed goes nowhere
+        // without the session reading that as a shell that is gone.
+        assert!(!session.is_finished());
+        assert!(session.write(b"x".to_vec()));
+        session.resize(
+            Size {
+                columns: 30,
+                rows: 4,
+            },
+            (8, 16),
+        );
+        assert_eq!(session.term.lock().columns(), 30);
     }
 }

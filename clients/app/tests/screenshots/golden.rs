@@ -25,7 +25,8 @@ use image::RgbaImage;
 /// time, a header with its menu, a selection, the Pinned section, and the
 /// strip's menu), and the two that
 /// show the review pane, which the Working and Done boards of the design
-/// drew, the two of a `wait` on a background job (`app-job-wait`,
+/// drew, the Terminal tab on a fixed fixture of colours and styles
+/// (`app-terminal`, §14), the two of a `wait` on a background job (`app-job-wait`,
 /// `app-job-wait-pane`, §9.6, §14), the Markdown board (§9.8), the
 /// File viewer and the same expanded (`app-file-viewer`, `app-file-viewer-expanded`, §14), the Working board with its first turn unfolded, and the image lightbox of the
 /// composer's first attachment (`app-composer-image`, §9.1, §9.12): a panel
@@ -53,7 +54,7 @@ use image::RgbaImage;
 /// Settings › Skills at its Folders (`app-skills`, `app-skills-crowded`, §10):
 /// folders on and off, two the user added, and the same in a crowd of long
 /// paths.
-pub(crate) const BOARDS: [&str; 90] = [
+pub(crate) const BOARDS: [&str; 91] = [
     "app-empty",
     "app-workspace-menu",
     "app-working",
@@ -64,6 +65,7 @@ pub(crate) const BOARDS: [&str; 90] = [
     "app-done",
     "app-done-diff",
     "app-done-pane",
+    "app-terminal",
     "app-done-large",
     "app-approval",
     "app-approval-risky",

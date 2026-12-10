@@ -123,6 +123,10 @@ mod welcome;
 #[path = "screenshots/rail.rs"]
 mod rail;
 
+#[cfg(target_os = "macos")]
+#[path = "screenshots/terminal_tab.rs"]
+mod terminal_tab;
+
 /// `run_until_parked` with what the agent's runtime sent the window
 /// meanwhile delivered on this thread (`lulu_app::bridge::settle`): how every
 /// board waits for the window.
@@ -147,8 +151,8 @@ mod macos {
     use super::{
         add_menu, appearance, boards, cards, closing, commands, composer, context_page, files,
         golden, kept, live, markdown, meter, neurons, overlays, palette_help, pinned, projects,
-        rail, run_line, sessions, settings, sheets, sidebar, theme, trace, viewer, welcome,
-        worktrees,
+        rail, run_line, sessions, settings, sheets, sidebar, terminal_tab, theme, trace, viewer,
+        welcome, worktrees,
     };
     use std::path::PathBuf;
 
@@ -480,6 +484,7 @@ mod macos {
                 boards::an_image_shows_after_resume(context());
             }
             boards::done_pane(context(), &out, dark);
+            terminal_tab::board(context(), &out, dark);
             cards::approval_board(context(), &out, dark);
             cards::approval_risky_card(context(), &out, dark);
             sessions::approval_board(context(), &out, dark);
@@ -918,6 +923,18 @@ mod macos {
                 rail::boards(context, &out_dir(), dark);
             }
             rail_flows();
+            golden::finish(false);
+            return;
+        }
+        // `-- terminal`: the Terminal tab's board alone; `-- terminal bless`
+        // writes its references.
+        if std::env::args().nth(1).as_deref() == Some("terminal") {
+            if std::env::args().nth(2).as_deref() == Some("bless") {
+                golden::bless();
+            }
+            for dark in [true, false] {
+                terminal_tab::board(context(), &out_dir(), dark);
+            }
             golden::finish(false);
             return;
         }
