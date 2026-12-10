@@ -223,11 +223,14 @@ impl Config {
 
     /// The variables a server's secret is read from where the OS keyring is
     /// off by choice (`key_store: env`): each mapped one (`secret_env` under
-    /// the `mcp` capability, the user's own config) and each one a server the
-    /// user configured declares in its `secrets`. They hold credentials
-    /// lulu hands to a server, so a command the model runs must not read them
-    /// back. Where the keyring is used they are not credentials of lulu's, and
-    /// none is named.
+    /// the `mcp` capability, the user's own config: the one a plugin's secret
+    /// is allowed to read is among them, and no other variable is ever read for
+    /// a plugin), each one a server the user configured declares in its
+    /// `secrets`, and the ones an HTTP server the user configured takes its
+    /// bearer token and headers from (`bearer_token_env`, `headers_from`). They
+    /// hold credentials lulu hands to a server, so a command the model runs
+    /// must not read them back. Where the keyring is used they are not
+    /// credentials of lulu's, and none is named.
     fn server_secret_env_vars(&self) -> Vec<String> {
         if !self.keyring_off_by_choice() {
             return Vec::new();
@@ -253,8 +256,27 @@ impl Config {
             .filter_map(|server| server.get("secrets")?.as_array())
             .flatten()
             .filter_map(|secret| secret.get("env")?.as_str());
+        let http = entry
+            .configurations
+            .get("servers")
+            .and_then(serde_json::Value::as_object)
+            .into_iter()
+            .flat_map(|servers| servers.values())
+            .flat_map(|server| {
+                let token = server
+                    .get("bearer_token_env")
+                    .and_then(|name| name.as_str());
+                let headers = server
+                    .get("headers_from")
+                    .and_then(serde_json::Value::as_object)
+                    .into_iter()
+                    .flat_map(|headers| headers.values())
+                    .filter_map(serde_json::Value::as_str);
+                token.into_iter().chain(headers)
+            });
         mapped
             .chain(declared)
+            .chain(http)
             .filter(|name| is_key_variable_name(name))
             .map(str::to_owned)
             .collect()

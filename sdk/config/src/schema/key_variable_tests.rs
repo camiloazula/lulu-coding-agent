@@ -326,3 +326,29 @@ fn the_variables_a_servers_secrets_are_read_from_are_scrubbed_under_env_only() {
     cfg.set_keys_in_force(KeysInForce::Env { by_variable: true });
     assert_eq!(scrubbed(&cfg), [false; 4]);
 }
+
+/// The variables an HTTP server the user configured takes its bearer token and
+/// headers from are credentials lulu hands on too: scrubbed under env, and a
+/// system variable among them never.
+#[test]
+fn the_variables_an_http_server_takes_its_credentials_from_are_scrubbed_under_env() {
+    let mut cfg = Config::default();
+    cfg.set_capability_config_value(
+        "mcp",
+        "servers",
+        serde_json::json!({"gateway": {
+            "transport": "http",
+            "url": "https://gateway.example.test/mcp",
+            "bearer_token_env": "GATEWAY_TOKEN",
+            "headers_from": {"X-Org-Key": "ORG_KEY", "X-Home": "HOME", "X-Bad": 7},
+        }}),
+    );
+    let scrubbed = |cfg: &Config| {
+        let vars = cfg.secret_env_vars();
+        ["GATEWAY_TOKEN", "ORG_KEY", "HOME"].map(|name| vars.iter().any(|var| var == name))
+    };
+    cfg.set_keys_in_force(KeysInForce::Keyring);
+    assert_eq!(scrubbed(&cfg), [false; 3]);
+    cfg.set_keys_in_force(KeysInForce::Env { by_variable: false });
+    assert_eq!(scrubbed(&cfg), [true, true, false]);
+}
