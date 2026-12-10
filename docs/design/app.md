@@ -337,7 +337,8 @@ cyan, a keyword and a string would be one colour in fenced code.
   lulu-theme-v1:{"preset":"tokyo-night","font":"system","dark":{"accent":"#3d59a1","background":"#1a1b26","foreground":"#c0caf5"},"light":{"accent":"#2959aa","background":"#e6e7ed","foreground":"#343b58"}}
   ```
 - **Cursor**: the caret in the composer and in a field being edited is a
-  7 × 15 block in `accent`, blinking; the one thing that blinks.
+  7 × 15 block in `accent`, blinking; it and the Terminal tab's cursor
+  (§14) are the only things that blink.
 
 ## 5. Icons
 
@@ -617,7 +618,7 @@ says `ctrl`. `esc` is the same ladder; letters filter where a list has a filter
 (§9.12 says which) and jump to a row elsewhere; `enter` is the one key that
 acts on the focused row. New to the app: `⌘N` a session in the
 current project, `⌥⌘N` one in a worktree of its own (§7), `⌘O` open a project, `⇧⌘F` search sessions, `⌘1…9`
-switch session, `⇧⌘O` the review pane, `⌘⏎` commit from the Changes tab,
+switch session, `⇧⌘O` the review pane, `⌃`` the Terminal tab (§14), `⌘⏎` commit from the Changes tab,
 `⌘[` and `⌘]` Back and Forward along the sessions that were in front (§7),
 `⇧⌘T` the Trace view and back (§16; on its plane, once a press gave it the
 keyboard, `=` and `-` step the zoom and `0` fits the turn, plain keys, since
@@ -659,7 +660,7 @@ ways the terminal lacked, and the app uses all three:
   system draws the key beside it and the two cannot disagree. Menus: Lulu
   (About, Settings…, Quit), File (sessions, the next and previous recent
   session, Back and Forward, projects, Add files or photos, Archive session, Close), View (the
-  palette, the sidebar, the review pane, the Trace view, commit, the sidebar's views By project, By time and
+  palette, the sidebar, the review pane, the Terminal, the Trace view, commit, the sidebar's views By project, By time and
   Archived, the mode) and Help. There is no Commands menu: it repeated the
   palette's list, so the commands live in the palette and Help alone.
 - **The composer's `+`**, the one visible entry point: its Add menu's
@@ -1496,9 +1497,17 @@ by default.
   TUI's status row as well, and `enter queues
   while the turn runs`) take the tray's left side for the moment they
   apply.
-- **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): three
-  tabs, Steps, Changes and Files (§14), the counts beside them (the strip's
-  Hide Side Panel closes it);
+- **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): four
+  tabs, Steps, Changes, Files and Terminal (§14), the counts beside the first three (the strip's
+  Hide Side Panel closes it); the tabs share the row, and where they are wider than the pane
+  they give up one thing at a time (`Strip::of`, from the labels measured in the
+  strong weight, so a tab made active moves no other, and the pane's width, never
+  from a guess): first the counts (the tab keeps its count as its accessible
+  value), then the spacing (8 px in from the words instead of 12, and no gap
+  between tabs instead of 2 px), and only then the labels, each cut with an
+  ellipsis by flex shrink, so the longest loses the most and the Terminal tab is
+  never out of reach. A pane 320 px wide at the largest text size has the four labels whole,
+  with no counts and the tight spacing;
   under the Steps tab, between the tabs and the step, a toolbar of 28 px
   icon buttons with 16 px icons (every icon-only button of the window is
   that size at every text size; icons beside text are 14 px), in this order: the search field, always there and drawn as the
@@ -2653,6 +2662,7 @@ Ninety boards, a hundred and eighty references (each board is `app-<name>-dark.p
 | Wait on a job | `app-job-wait-dark.png`, `app-job-wait-light.png` | 1288 × 900 | The third turn on a background job: the `Run` that sent `just verify` to the background, with the `background` tag after its command, and the `Wait` after it reading `Wait for just verify` (the command in mono, as a `Run`'s, cut by the row's width), running, its meta `running 14s · output in the pane` (§9.6) |
 | Wait on a job, with the pane | `app-job-wait-pane-dark.png`, `app-job-wait-pane-light.png` | 1440 × 900 | The review pane on that running `Wait`: the Steps tab, the step row `Wait for just verify`, a `Started by` row under it that opens the `Run` (`Run: just verify`), and the content `$ just verify`, a blank row and the lines the job has printed since the model last saw its output; the `Run`'s own pane lists `Waited on by` the waits (§14) |
 | Done, with the pane | `app-done-pane-dark.png`, `app-done-pane-light.png` | 1440 × 900 | The footer's `2 files changed` opened on the Changes tab: the toolbar with Revert all… and Commit 2 files…, two files, the first one open on its diff against its base, each with its `…` menu (§14) |
+| Terminal tab | `app-terminal-dark.png`, `app-terminal-light.png` | 1440 × 900 | The Done session with the pane open on its fourth tab (`Terminal`, active, with no count beside `Steps`, `Changes 2` and `Files`) and the keyboard in it, no toolbar: the grid is an emulator fed a fixed byte fixture, not a shell (`Workspace::feed_terminal`; no pty, nothing runs). A prompt with `ls --color` (directories bold blue, a program bold green, a link cyan, an archive red) and `git log --oneline --color` (hash yellow, refs bold cyan, green and red); the sixteen colours as text and as swatches, normal then bright, which differ between the two pictures (the palette follows the theme, §14); a strip of the cube, the 24 greys and a truecolor ramp, which are the same in both; bold, italic, underline, dim, strikethrough and inverse; and the prompt that waits with the cursor after it, a thin beam in `accent`, held steady for the picture (the keyboard is in the tab) |
 | Approval | `app-approval-dark.png`, `app-approval-light.png` | 1288 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop |
 | Approval, risky | `app-approval-risky-dark.png`, `app-approval-risky-light.png` | 1288 × 900 | The question card on a command the gate judged risky: a `warn` row under the command for each finding, `<reason> · <target>`, and two choices, Allow once and Deny, since no rule covers it (§9.11) |
 | Approval, two projects | `app-approval-sessions-dark.png`, `app-approval-sessions-light.png` | 1440 × 900 | The sidebar marking this session and another project's as waiting, both in Needs you and in their projects, and that session's question as a notification with Allow once / Deny / Open session |
@@ -2723,7 +2733,7 @@ Ninety boards, a hundred and eighty references (each board is `app-<name>-dark.p
 | Trace, settings | `app-trace-settings-dark.png`, `app-trace-settings-light.png` | 1440 × 900 | Two turns, and between them the model switched and the web search tool turned off: `Model changed · deepseek-flash → nemotron-3.5-lightning` and `Tool removed · web_search` after the first turn's end inside its frame, joined to nothing, the `sliders-vertical` tiles in `chip_paste`; the model change chosen, its page saying was and is (each with its provider), that it applies from the next turn, and when |
 | Trace, tools added | `app-trace-tools-added-dark.png`, `app-trace-tools-added-light.png` | 1440 × 900 | A plugin's MCP server added 32 tools after the first turn: the change's card titled `lulu-chrome · 32 tools`, chosen, its page in the pane with Details (`Applies from`, when) and `Added 32 tools · lulu-chrome`, the shared prefix in a pill and the first eight tools after a `…`, then `Show all 32`; each section header with its chevron and copy button |
 | Trace, shed | `app-trace-shed-dark.png`, `app-trace-shed-light.png` | 1440 × 900 | A turn whose third request was shed of two old tool results: the `Shed 2 old t…` chip aside that request's row, chosen; its page saying 2 old tool results, 6.1k tokens freed, why, and the two runs it cut by their labels |
-| Trace, facts narrow | `app-trace-facts-narrow-dark.png`, `app-trace-facts-narrow-light.png` | 1440 × 900 | A request to a model whose id is `mlx-community/Qwen3-30B-A3B-4bit`, its page in a 320 px pane at the largest text size (17 px): its facts one to a row, the name column as wide as its longest name, every other value whole, and the id, one word wider than the row, broken where it must be (here at its `/`), inside the pane |
+| Trace, facts narrow | `app-trace-facts-narrow-dark.png`, `app-trace-facts-narrow-light.png` | 1440 × 900 | A request to a model whose id is `mlx-community/Qwen3-30B-A3B-4bit`, its page in a 320 px pane at the largest text size (17 px): its facts one to a row, the name column as wide as its longest name, every other value whole, and the id, one word wider than the row, broken where it must be (here at its `/`), inside the pane; above them the four tabs share the row with their labels whole and no counts, the tight spacing (§7), the Terminal tab in view |
 | Trace, recorded | `app-trace-recorded-dark.png`, `app-trace-recorded-light.png` | 1440 × 1560 | A session an earlier launch saved, opened as the sidebar opens it, on the Trace view: its first turn, saved before the record was kept, a frame of your message and the answer under the quiet row saying `present::UNRECORDED`, over it alone; its second drawn whole from its record as it ran, the Shed board's turn with its `Shed 2 old t…` chip aside its request's row (§13, §16) |
 | Chat, recorded | `app-chat-recorded-dark.png`, `app-chat-recorded-light.png` | 1440 × 1000 | The same session in the conversation: the quiet row before the first turn, which kept no steps and so has no work row; the recorded turn, the last, on its two `Run` step rows with their times, its answer and its footer, as a turn this launch ran is: two rows of work are under the three that fold, so they stay rows (§13, §15) |
 | Trace, timeline | `app-trace-timeline-dark.png`, `app-trace-timeline-light.png` | 1440 × 900 | Five turns on the plane (two done, one failed, one done, one running) and no turn rail: the timeline across the top, its three lanes named at the left, each turn a block as wide as its share of the time (the third, short, its number alone), the second turn's failed run a bar in `err`, the running fifth's call in `accent` and its name in `accent`, and the window over the fifth turn, where the plane opens (§16) |
@@ -2867,10 +2877,14 @@ Where several sessions and projects differ from the first design, and why:
   composer's own key, `esc` or Keep open leave everything as it was, so a send
   typed past the card never closes anything; `⇧⌘W` with a session's ask up asks
   about its project instead; the card says what else is dropped, the messages
-  queued behind the turn, the draft, and a revert or a commit held for the
-  turn's end (none of them is sent or run; nothing was touched on disk), and a
-  project's card counts what runs and waits); nothing asks of a session that is
-  doing nothing. Closing stops the session's
+  queued behind the turn, the draft, a revert or a commit held for the
+  turn's end (none of them is sent or run; nothing was touched on disk) and a
+  shell running in the session's Terminal tab (§14: hung up, and what it runs
+  with it), and a project's card counts what runs and waits); nothing asks of a
+  session that is doing nothing, except one whose Terminal tab has a shell
+  running, which asks with a line of its own (`A shell is running in its Terminal
+  tab; closing hangs it up.`; any shell that has not ended, at its prompt or
+  not: which job it runs is not known). Closing stops the session's
   agent without the agent's own shutdown, which would tear down every capability
   in its bundle, the shared MCP and plugins among them: its turn is cancelled
   and waited for (five seconds at most), its loop is ended where it stands, and
@@ -3510,6 +3524,190 @@ Where the pane differs from the first design, and why:
   turn is queued and lands after its footer as a step of its own, and a
   command that prints a line, waits and prints another has its first line in
   the pane while it still runs.
+
+### The Terminal tab
+
+The pane's fourth tab is a terminal: the person's own shell, in a window of
+the pane's body, for the things you would otherwise leave the app to type. It
+is a simple one by intent: it runs a shell, draws it in the theme, takes keys,
+a paste and the wheel, and nothing else of what a terminal application does
+(Left for later, below).
+
+- **Opening.** Pressing the tab, or `⌃`` (the View menu's Terminal, Help's
+  Composer group): the pane opens on the tab and the keyboard goes to the
+  shell. `⌃`` with the keyboard already in the shell closes the pane, as the
+  editors' terminal toggle does; from anywhere else it brings the shell back.
+  The tab has no count and no toolbar. `⌃`` was free: nothing in the keymap,
+  the library or the system's own bindings the app takes uses it. It is bound
+  in the window's context like the other chords of the pane, so it works with
+  the composer, the pane or the shell holding the keyboard.
+- **One shell for each session, started when the tab first draws.** The shell
+  starts in the session's folder (the project's folder, or the worktree of a
+  session made in one), sized to the box the tab gives it, so that it never
+  starts at a size it is then resized from. It keeps running while the pane is
+  closed or on another tab and is hung up when the session closes, which asks
+  first while the shell runs (§13; the window's own closing goes the same
+  way: the PTY is told to shut down, and the child is sent a hang-up). The tab is one of the tabs the window keeps
+  between launches: a launch that finds the pane open on the Terminal tab
+  starts a new shell in the first session's folder when it draws, a fresh one;
+  what was on the screen of the last is not kept.
+- **It is the person's terminal only.** Nothing in it reaches the agent: it is
+  not a tool, it is not in the conversation, the permission gate does not see
+  it, and no code of `sdk/` or `capabilities/` reads what it shows or types
+  into it; nothing of it goes through them. **Its shell is not sandboxed**,
+  like the `!cmd` of the composer ([sandbox.md](sandbox.md): the sandbox is
+  for the model's commands, and what you type is yours): it has your
+  environment and your files as a terminal window of your own would, and
+  `TERM` is `xterm-256color` and `COLORTERM` `truecolor` in it. That is
+  the same as with any terminal of yours, not more: a command the model runs
+  can in principle open the shell's pty device and read or type into it, as it
+  could any terminal of the person's, because the sandbox lets commands read
+  everywhere and write under `/dev` (macOS) and `/dev/pts` (Linux), and
+  Windows has no sandbox. So the line is that the app gives the model no
+  way to it, not that the model's commands cannot reach it. (Left for later: deny
+  the pty devices, `/dev/pts*` and `/dev/ttys*`, in the sandbox.)
+- **Built on `alacritty_terminal`** (Apache-2.0; the emulator, the PTY and the
+  event loop, with no other PTY crate): `tty::new` is a Unix pty and, on
+  Windows, ConPTY, `EventLoop` moves the bytes on a thread of its own, and the
+  grid is the emulator's `Term`. The shell is the one Alacritty starts when it
+  is given none: `$SHELL`, else the account's login shell, on macOS through
+  `login` as a login shell, and on Windows `powershell`, which is what
+  Alacritty starts there when it is given none (not `%COMSPEC%`). What the thread has to tell the
+  window crosses in `bridge::channel` and never in a `futures` one (the
+  clippy list says why): a burst of output is read as one batch and the tab
+  drawn once. A program that asks the terminal something is answered: its
+  cursor position and device reports, the colours it asks for (OSC 10, 11, 4,
+  in the palette in force), the window's size in cells and pixels, and a copy
+  to the clipboard (OSC 52, copy only, which is Alacritty's default). That is
+  an exposure to name: a program in the shell, or text it prints (a `cat` of a
+  hostile file), can replace the clipboard without a key from the person, as in
+  any terminal that has OSC 52 on. It is kept as it is for now, and the
+  clipboard is never read by the program.
+- **Theme.** The colours are `theme::terminal::Ansi`, a function of the
+  tokens in force (`Ansi::of(&Tokens)`), so they follow the preset, the mode
+  and the person's adjustments; the grid reads them as it paints and a change
+  of the look is the next frame, with nothing kept. The ground is `sunk`, the
+  pane's own; the text is `text`; the cursor is `accent`, with the ground or
+  `text` on it, whichever reads. The six hues are the status roles the theme
+  already steps to read: red `err`, green `ok`, yellow `warn`, blue
+  `mode_auto`, cyan `chip_paste` and magenta `ahead` turned to 300°, each
+  stepped (`derive::legible_on`) to 4.5:1 on the ground; the bright ones are
+  the same hue with more contrast against the ground (lighter on dark,
+  darker on light). Black and white are greys that read as text on the ground,
+  at 3:1 (`GREYS`; 4.5:1 would make a black on dark or a white on light a mid
+  grey, no longer the dark or light end of the sixteen). On dark, black is the
+  text faded toward the ground as far as 3:1 allows, white is `muted` and
+  bright white `text`; on light, black is `text`, white the text faded to 4:1
+  and bright white to 3:1 (the lightest that reads); bright black is halfway
+  from black to white in both, so the four go from dark to light in order. The
+  swatches (a cell's ground) therefore always stand 3:1 or more off the ground
+  of the grid. The 256-colour table is the sixteen, the
+  6×6×6 cube and the 24 greys, and a truecolor cell is drawn as it says.
+  Faint (`SGR 2`) is a part of the way to the ground. A test goes over every
+  preset in both modes: sixteen colours that differ, the text reading on the
+  ground at 4.5:1 or more, the cursor seen, each hue at 4.5:1 and its bright
+  one above it, and black, bright black, white and bright white each at 3:1 or
+  more, in that order from dark to light and far apart.
+- **Type.** The theme's mono face (Geist Mono) at the code size of the `Ui`
+  slot at the text size in force (`theme::terminal::Metrics`: 12 to 16 px),
+  on a row 1.4 times as tall, rounded to whole pixels. A bold cell is the
+  `STRONG` weight the embedded faces have; italic, underline (any of the
+  styles) and strikethrough are drawn. The cell's width is the face's advance,
+  and each row is shaped as one line with the grid's width forced on it
+  (`force_width`), so a character is a column wherever it stands, a wide one
+  takes two and the mark that combines with a letter stays on it.
+- **Drawing** is one element in the tab's body (`terminal/mod.rs`): it
+  measures a cell, fits the grid to its box (`Size::fit`: whole cells, never
+  under 2 columns by 1 row), tells the emulator and the PTY when the grid
+  changed, reads the emulator's grid under its lock into a frame (`frame.rs`:
+  rows of text, the styles that run along them, the fills behind them, the
+  cursor, every colour resolved through the palette) and paints it: the
+  fills as one quad for each run of cells with a ground of its own, the text a
+  row at a time, then the cursor. The cursor is a thin beam (1.5 px on a
+  Mac, 2 px elsewhere) that blinks at the composer's caret's beat (500 ms on, 500 ms off) while the shell has the keyboard,
+  and stays on for a beat after a key; a program can ask for another
+  (DECSCUSR: an editor's block, an underline, a steady cursor), which is drawn
+  as asked. A block cursor in a shell that has the keyboard is the cell drawn
+  in the cursor's colours; without the keyboard any cursor is the outline of
+  the cell, steady; a hidden cursor is not drawn. Inverse swaps a cell's
+  colours; hidden draws nothing. The wheel scrolls back through the history
+  (10,000 lines) and any key, a paste included, returns to the bottom; on the
+  alternate screen of `less` or an editor, where the program has asked for it
+  (`ALTERNATE_SCROLL`), the wheel is the up and down arrows.
+- **Keys** (`terminal/keys.rs`, xterm's), in two ways. **What a key types is
+  the platform's text input's**: the grid registers an input handler as it
+  paints (`ElementInputHandler`, with `Terminal` as its `EntityInputHandler`)
+  while it has the keyboard, and the text that arrives there is written to the
+  shell as it is, with its line ends as `CR`. So a character made with
+  `AltGr` (Windows reports it as `Ctrl+Alt`: `@ \ | { [ ~` on a German or French
+  layout), with `Option` on a Mac, with a dead key, or committed by an input
+  method is typed as the layout and the input method made it, and is written
+  once: `key_down` leaves such a key alone (it does not stop it) and only
+  the named keys and the chords below are encoded. **The rest is `keys.rs`**:
+  Return `CR`, Backspace `DEL`, Tab, `⇧⇥` as `CSI Z`, `esc`; the arrows, Home and
+  End as `CSI` or, when the program asked for application cursor keys, `SS3`,
+  and with a modifier as `CSI 1;m`; Insert, Delete, `⇞` and `⇟`; `F1` to `F12`
+  with their modifiers; `⌃` and a letter (and `@ [ \ ] ^ _ ?`, and space) as
+  its control character, but not when `Ctrl+Alt` made a character of its own
+  (`AltGr`: that is text); `Alt` as Meta, `ESC` before the key (the character
+  it types, so `Alt+.` and `Alt+Shift+1` work). On a Mac `Option` composes
+  characters, so it is Meta only where it made nothing of the key (the key's
+  character is the one typed); on a US layout `⌥B` is `∫`, which is typed, so
+  that a Mac with a German or Nordic layout can type `@ [ ] { } | \ ~`. Word
+  movement on a Mac is `⌥←` and `⌥→` (`CSI 1;3 D` and `C`), which a shell can
+  bind, and the Meta of `⌥B` or `⌥F` waits for a setting that turns the
+  composing off (left for later). A key with `⌘` held is never the shell's: it is the app's (`⌘K`,
+  `⌘W`, `⌘B`, `⌘1…9`, the text size and the rest still work with the shell
+  holding the keyboard), and so are the chords of the keymap that use `⌃`
+  (`⌃⇥`, `⌃⇧⇥`, `⌃``). In the shell's key context the window's `⇥`, `⇧⇥` (Cycle
+  mode) and the library's `⌃C` (copy a selection) are taken away
+  (`keymap::TERMINAL`), so that Tab completes, `⇧⇥` is back-tab and `⌃C` is
+  the interrupt. `esc` is the shell's too, so it does not close the pane while the keyboard
+  is in the shell: `⌃`` and `⌘W` do. Paste is `⌘V` on a Mac and `⌃⇧V` or
+  `⇧Insert` elsewhere (`⌃V` is the shell's), written as bracketed paste when
+  the program asked (`ESC [ 200 ~`, with any escape in the text taken out so
+  that it cannot end the paste) and otherwise with its line ends as `CR`. `⌃⇧C` off a Mac is
+  swallowed rather than sent as an interrupt: it is the copy key there, and
+  there is nothing to copy yet.
+- **When the shell ends** (the user typed `exit`, or it was killed) the grid
+  stays as it was, and a line under it says `[process exited]` (with the code,
+  when it is not 0), and a Restart button, which `enter` is too while the
+  keyboard is in the tab: a new shell starts in the session's folder. A shell
+  that cannot be started (no PTY, no shell) says `Could not start the shell:`
+  and why, in the same line, with the same button.
+- **Platforms.** One code path, with no `cfg` of its own: Alacritty's PTY is
+  a Unix pty and ConPTY, and the only platform answer in the tab is which key
+  pastes. The tab's code is checked on Linux (a shell was started, typed into
+  and read back through the real window in a throwaway test), and its use of
+  Alacritty's API compiles for `x86_64-pc-windows-msvc` and for both macOS
+  targets, built alone; the app as a whole is not built for Windows or macOS
+  from Linux (CONTRIBUTING, "What is built and tested where"), so what has not
+  been seen is the tab running on Windows (ConPTY's behaviour, `powershell`).
+  Its look is the board `app-terminal` (§11, macOS like every board): a live
+  shell is not a reference, so the board's grid is the emulator fed a fixed
+  byte fixture (`Workspace::feed_terminal`, which a scripted window calls and
+  the app never does: a terminal with bytes fed starts no pty and no process
+  as it first draws, at the size its grid fits, where a shell would start).
+- **Tests.** `theme/terminal.rs`: every preset in both modes; the 256-colour
+  table; the metrics. `terminal/keys.rs`: the bytes of each kind of key and of
+  a paste, and that a character made with `AltGr` or `Option` is no bytes of
+  the key's (it is text). `terminal/frame.rs`: a `Term` fed a fixed byte fixture and read
+  back through the palette (the sixteen colours, 256 and truecolor, inverse,
+  styles, a wide character, the cursor in each state, a program's own palette)
+  and the cols and rows a box fits. `terminal/session.rs`: a session fed
+  bytes holds them, and has no shell to end. The board `app-terminal` draws a
+  fixture of the same kind (§11). No live shell is in the gates.
+- **Left for later.** Selection and copy (with `⌘C`, `⌃⇧C` and the mouse); the
+  mouse reported to the program (modes 1000 to 1006, so that an editor in the
+  terminal takes clicks and the wheel); the composition of an input method or
+  a dead key drawn at the cursor (the text is held and not drawn: the commit
+  is typed, and the candidate window is put at the cursor); `Option` as Meta on
+  a Mac where it composes, as a setting; the sandbox denying the pty devices
+  to the model's commands; search in the scrollback; links; more than one
+  terminal for a session, and a terminal beside a conversation that is not the
+  pane's tab (a bottom panel); the title the program sets; the bell; focus
+  reports (`CSI I`, `CSI O`); the kitty keyboard protocol; the shell's title
+  and exit in the sidebar.
 
 ## 15. The transcript
 

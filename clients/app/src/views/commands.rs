@@ -566,6 +566,7 @@ impl Workspace {
                 );
                 self.toggle_pane(window, cx);
             }
+            Act::Terminal => self.toggle_terminal(window, cx),
             Act::TraceView => self.toggle_view(cx),
             Act::Commit => self.commit_key(window, cx),
         }

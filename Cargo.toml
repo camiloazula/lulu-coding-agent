@@ -218,6 +218,12 @@ gpui-scheduler = { package = "gpui-pre-scheduler", version = "=0.3.9", default-f
 # Used only to hold that pin.
 gpui-component-macros = { version = "=0.7.3" }
 
+# The desktop app's terminal tab (`docs/design/app.md` §14): the emulator, the
+# PTY (a Unix pty, Windows' ConPTY) and the event loop that feeds the one from
+# the other, from Alacritty, Apache-2.0. The app draws the grid itself; nothing
+# else in the workspace may depend on this.
+alacritty_terminal = { version = "0.26" }
+
 # CLI
 clap          = { version = "4",    features = ["derive", "env", "wrap_help"] }
 

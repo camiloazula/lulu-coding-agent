@@ -51,6 +51,9 @@ pub enum Act {
     Switch(u8),
     /// The review pane (`⇧⌘O`).
     ReviewPane,
+    /// The review pane's Terminal tab, the keyboard in the shell; again, with
+    /// the keyboard already there, closes the pane (Ctrl and the backtick).
+    Terminal,
     /// Commit the session's changes, from the Changes tab (`⌘⏎`).
     Commit,
     /// Close the Settings or Help sheet when one is up; else the palette, the
@@ -133,6 +136,7 @@ impl Act {
             Self::SearchSessions => "Search sessions".to_string(),
             Self::Switch(n) => format!("Switch to session {n}"),
             Self::ReviewPane => "Review pane".to_string(),
+            Self::Terminal => "Terminal".to_string(),
             Self::Commit => "Commit changes".to_string(),
             Self::CloseTop => "Close".to_string(),
             Self::CloseSession => "Close session".to_string(),
@@ -178,6 +182,7 @@ impl Act {
             | Self::SearchSessions
             | Self::Switch(_)
             | Self::ReviewPane
+            | Self::Terminal
             | Self::Commit
             | Self::CloseWorkspace
             | Self::View(_)
@@ -204,6 +209,9 @@ pub const HELP: &str = "Help";
 pub const SETTINGS: &str = "Settings";
 /// The key context of the Trace view's plane, while it has the keyboard.
 pub const TRACE: &str = "Trace";
+/// The key context of the terminal tab's grid, while it has the keyboard: the
+/// shell's keys, which the window's chords for the same ones stand aside for.
+pub const TERMINAL: &str = "Terminal";
 
 /// [`Do`]'s name in a keymap, for the bindings that take it away.
 const DO: &str = "lulu::Do";
@@ -429,6 +437,13 @@ pub const BINDINGS: &[Binding] = &[
         "Steps and Changes beside the conversation",
     )
     .chords(&[chord("cmd-shift-o", Act::ReviewPane)]),
+    Binding::new(
+        Composer,
+        "",
+        "Terminal",
+        "Your own shell in the review pane's Terminal tab, in this session's folder; again, from the shell, closes the pane",
+    )
+    .chords(&[chord("ctrl-`", Act::Terminal)]),
     Binding::new(Composer, "?", "Help", "On an empty composer: this sheet").command(Builtin::Keys),
     Binding::new(
         Composer,
@@ -802,6 +817,24 @@ pub fn bind(cx: &mut App) {
         gpui_kit::Unbind(DO.into()),
         Some(SIDEBAR),
     )]);
+    // The terminal's grid is the shell's: `⇥` and `⇧⇥` are its completion and
+    // its back-tab, not the window's tab stops, and `⇧⇥` is no Cycle mode
+    // there; `⌃C` is the interrupt, not the library's Copy (which off a Mac
+    // is bound to it for the text selected on the page).
+    cx.bind_keys([
+        KeyBinding::new("tab", gpui_kit::Unbind("root::Tab".into()), Some(TERMINAL)),
+        KeyBinding::new(
+            "shift-tab",
+            gpui_kit::Unbind("root::TabPrev".into()),
+            Some(TERMINAL),
+        ),
+        KeyBinding::new("shift-tab", gpui_kit::Unbind(DO.into()), Some(TERMINAL)),
+        KeyBinding::new(
+            "ctrl-c",
+            gpui_kit::Unbind("input::Copy".into()),
+            Some(TERMINAL),
+        ),
+    ]);
     // `esc` in the Help sheet, wherever its keyboard is: the sheet's own
     // ladder (clear the search, then close).
     cx.bind_keys([KeyBinding::new(
@@ -893,6 +926,7 @@ mod tests {
             (Act::SearchSessions, "⇧⌘F"),
             (Act::Switch(4), "⌘1…9"),
             (Act::ReviewPane, "⇧⌘O"),
+            (Act::Terminal, "⌃`"),
             (Act::Commit, "⌘⏎"),
             (Act::CloseTop, "⌘W"),
             (Act::CloseWorkspace, "⇧⌘W"),
@@ -962,6 +996,7 @@ mod tests {
     fn a_chord_a_widget_could_want_is_bound_in_the_workspace_not_everywhere() {
         assert_eq!(Act::CycleMode.context(), Some(WORKSPACE));
         assert_eq!(Act::Commit.context(), Some(WORKSPACE));
+        assert_eq!(Act::Terminal.context(), Some(WORKSPACE));
         assert_eq!(Act::Command(Builtin::Exit).context(), None);
         assert_eq!(Act::Palette.context(), None);
     }

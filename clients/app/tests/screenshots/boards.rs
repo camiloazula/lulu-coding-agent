@@ -362,7 +362,7 @@ pub(crate) fn session_with_image(
 
 /// [`session`] in a window `width` px wide (the pane sits beside the
 /// transcript from 1280 px).
-fn session_at(
+pub(crate) fn session_at(
     cx: &mut HeadlessAppContext,
     width: f32,
     folder: PathBuf,
@@ -707,7 +707,7 @@ fn clicks(
 }
 
 /// The answer, the Done board's.
-fn answer_beats() -> Vec<Beat> {
+pub(crate) fn answer_beats() -> Vec<Beat> {
     vec![
         wait(300),
         Beat::Events(vec![run("c6", "cargo test -p lulu shell_card")]),

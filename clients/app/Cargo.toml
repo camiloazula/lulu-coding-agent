@@ -66,6 +66,9 @@ similar = "3"
 # formats the SDK's image loader takes.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 base64 = { workspace = true }
+# The terminal tab's emulator and PTY (`app.md` §14): the person's own shell,
+# never the model's.
+alacritty_terminal = { workspace = true }
 
 # The registry: the capabilities `lulu` registers, in their order, the one
 # list the terminal UI and the app share (`lulu_sdk::capabilities::registry`).
