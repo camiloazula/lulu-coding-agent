@@ -384,6 +384,72 @@ async fn ollama() {
     ));
 }
 
+/// Ollama's `/api/show` is read first, before `/api/ps` (it does not load the
+/// model), and what it publishes about thinking is kept per model whether or
+/// not the model is loaded: a model `/api/ps` does not list has no window but
+/// has its controls. A body with no `thinking` object leaves everything unknown.
+#[tokio::test]
+async fn ollama_keeps_the_thinking_controls_its_show_publishes() {
+    use crate::engine::{effort_levels_of, profile_for, EffortLevels};
+    let key = SecretString::from("k");
+    let proto = BackendProtocol::OpenAi;
+    for (show, off, effort_levels) in [
+        (
+            "ollama/api-show-thinking-boolean.json",
+            true,
+            EffortLevels::Unsupported,
+        ),
+        (
+            "ollama/api-show-thinking-levels.json",
+            false,
+            EffortLevels::Levels(vec!["low", "medium", "high"]),
+        ),
+        (
+            "ollama/api-show-thinking-unsupported.json",
+            false,
+            EffortLevels::Unsupported,
+        ),
+        ("ollama/api-show.json", false, EffortLevels::Unknown),
+    ] {
+        let base = serve(
+            vec![
+                ("/v1/models", fixture("ollama/models.json")),
+                ("/api/ps", fixture("ollama/api-ps.json")),
+                ("/api/show", fixture(show)),
+            ],
+            "",
+        )
+        .await;
+        assert_eq!(
+            ensure_detected(proto, &base, &key, EngineChoice::Auto, false).await,
+            Engine::Ollama
+        );
+        // The loaded model has its window and its controls; one `/api/ps`
+        // does not list has no window and the same controls.
+        let loaded = read_engine_limits(proto, &base, &key, "qwen3-coder:30b").await;
+        assert_eq!(
+            loaded.and_then(|limits| limits.window),
+            Some(engine_window(32_768)),
+            "{show}"
+        );
+        assert_eq!(
+            read_engine_limits(proto, &base, &key, "not-loaded:7b").await,
+            None,
+            "{show}: not loaded"
+        );
+        for model in ["qwen3-coder:30b", "not-loaded:7b"] {
+            let thinking = profile_for(proto, &base, Engine::Ollama, model).thinking;
+            assert_eq!(thinking.has_off_switch(), off, "{show} {model}");
+            assert_eq!(thinking.cap, model::Fact::Unknown, "{show} {model}");
+            assert_eq!(
+                effort_levels_of(proto, &base, model, Some(Engine::Ollama), &[]),
+                effort_levels,
+                "{show} {model}"
+            );
+        }
+    }
+}
+
 #[tokio::test]
 async fn lm_studio() {
     let key = SecretString::from("k");

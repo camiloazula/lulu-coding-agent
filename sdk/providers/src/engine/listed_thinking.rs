@@ -10,6 +10,9 @@
 //! of the request; D2 of epic #218). A model whose entry lists nothing is not
 //! here, and a model not here sends today's request (D1).
 //!
+//! Ollama publishes the control per model too, in `POST /api/show`
+//! (`thinking.values`), read with the limits ([`ollama_thinking`]).
+//!
 //! `OpenAI`'s model list publishes no capability at all (its per-model
 //! `reasoning_effort` values are on the model pages), so nothing is read
 //! for it and it stays unknown.
@@ -140,6 +143,60 @@ pub(crate) fn openrouter_thinking(item: &Value) -> Option<ThinkingControl> {
     })
 }
 
+/// The control Ollama's `POST /api/show` publishes for its model
+/// (`thinking: {values, default}`, `ShowResponse.Thinking`, first in v0.34.3),
+/// `None` when the answer has no `thinking` object or it lists no value.
+///
+/// `values` holds booleans (the model turns thinking on and off) and/or
+/// model-defined level names (gpt-oss: `low`, `medium`, `high`). The
+/// `/v1/chat/completions` route lulu sends `reasoning_effort` to maps `none`
+/// to `false` for a model that lists `false` and takes a named level for one
+/// that lists levels, so:
+/// - `false` beside `true` or a level: an off switch and a toggle, and the
+///   effort is the levels where it lists any;
+/// - levels and no `false` (gpt-oss cannot be disabled): no off switch, effort;
+/// - `[true]` or `[false]` alone: nothing to control, no effort.
+///
+/// The `default` is not read: nothing acts on it. No cap is ever recorded.
+pub(crate) fn ollama_thinking(show: &Value) -> Option<ThinkingControl> {
+    let values = show.get("thinking")?.get("values")?.as_array()?;
+    let has = |wanted: bool| values.iter().any(|value| value.as_bool() == Some(wanted));
+    let has_levels = values
+        .iter()
+        .any(|value| value.as_str().is_some_and(|level| !level.is_empty()));
+    let (has_false, has_true) = (has(false), has(true));
+    if !(has_false || has_true || has_levels) {
+        return None;
+    }
+    let can_turn_off = has_false && (has_true || has_levels);
+    Some(ThinkingControl {
+        off: Fact::Documented(can_turn_off),
+        cap: Fact::Unknown,
+        effort: Fact::Documented(has_levels),
+        toggle: Fact::Documented(can_turn_off),
+    })
+}
+
+/// Keep what Ollama's `/api/show` published for `model` (see
+/// [`ollama_thinking`]), and forget what was kept when it says nothing: a tag
+/// pulled again is another model under the same name, so it must not keep the
+/// first one's facts.
+pub(crate) fn remember_ollama(
+    protocol: BackendProtocol,
+    endpoint: &str,
+    model: &str,
+    show: &Value,
+) {
+    let Ok(mut guard) = listed_map().write() else {
+        return;
+    };
+    let key = key(protocol, endpoint, model);
+    match ollama_thinking(show) {
+        Some(control) => guard.insert(key, control),
+        None => guard.remove(&key),
+    };
+}
+
 /// Keep what every entry of a model list published, read with `read`, for the
 /// models of `endpoint`: an entry that lists nothing is kept as unknown (the
 /// same as not being here, but it says the list was read). Returns how many
@@ -198,6 +255,7 @@ pub(crate) fn mark_catalog_read(protocol: BackendProtocol, endpoint: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn json(path: &str) -> Value {
         serde_json::from_str(
@@ -307,6 +365,73 @@ mod tests {
         assert_eq!((mandatory.off, mandatory.toggle), (D(false), D(false)));
         assert!(!mandatory.has_off_switch());
         assert_eq!(openrouter_thinking(entry(&list, "openai/gpt-4")), None);
+    }
+
+    /// Ollama's `/api/show` `thinking.values`, per shape: booleans alone are
+    /// a toggle (or nothing to control), named levels with no `false` cannot
+    /// be disabled, and an answer with no `thinking` object is unknown.
+    #[test]
+    fn ollama_lists_thinking_per_model() {
+        let control = |off, effort| ThinkingControl {
+            off: D(off),
+            cap: U,
+            effort: D(effort),
+            toggle: D(off),
+        };
+        let read = |name: &str| ollama_thinking(&json(&format!("ollama/{name}.json")));
+        assert_eq!(
+            read("api-show-thinking-boolean"),
+            Some(control(true, false))
+        );
+        assert_eq!(read("api-show-thinking-levels"), Some(control(false, true)));
+        assert_eq!(
+            read("api-show-thinking-unsupported"),
+            Some(control(false, false))
+        );
+        assert_eq!(read("api-show"), None, "no metadata is unknown");
+        let values = |values: Value| ollama_thinking(&json!({"thinking": {"values": values}}));
+        assert_eq!(
+            values(json!([false, "low", "high"])),
+            Some(control(true, true))
+        );
+        assert_eq!(values(json!([true])), Some(control(false, false)));
+        assert_eq!(values(json!(["low"])), Some(control(false, true)));
+        for unreadable in [json!([]), json!("low"), json!([1, null, ""]), Value::Null] {
+            assert_eq!(values(unreadable.clone()), None, "{unreadable}");
+        }
+        assert_eq!(ollama_thinking(&json!({"thinking": "on"})), None);
+        assert_eq!(
+            ollama_thinking(&json!({"thinking": {"default": true}})),
+            None
+        );
+        assert!(read("api-show-thinking-boolean").is_some_and(|c| c.has_off_switch()));
+        assert!(read("api-show-thinking-levels").is_some_and(|c| !c.has_off_switch()));
+    }
+
+    /// A newer `/api/show` answer replaces an older one under the same name,
+    /// and one that says nothing forgets it (a tag pulled again).
+    #[test]
+    fn ollama_remembers_and_forgets_per_model() {
+        let endpoint = "http://listed-thinking.test/ollama";
+        let read = |model| listed(BackendProtocol::OpenAi, endpoint, model);
+        let show = |name: &str| json(&format!("ollama/{name}.json"));
+        remember_ollama(
+            BackendProtocol::OpenAi,
+            endpoint,
+            "m",
+            &show("api-show-thinking-boolean"),
+        );
+        assert!(read("m").is_some_and(|c| c.has_off_switch()));
+        assert_eq!(read("other"), None);
+        remember_ollama(
+            BackendProtocol::OpenAi,
+            endpoint,
+            "m",
+            &show("api-show-thinking-levels"),
+        );
+        assert!(read("m").is_some_and(|c| !c.has_off_switch() && c.effort == D(true)));
+        remember_ollama(BackendProtocol::OpenAi, endpoint, "m", &show("api-show"));
+        assert_eq!(read("m"), None, "an answer with no metadata forgets");
     }
 
     /// `OpenAI`'s recorded list publishes no capability: nothing to read.

@@ -148,6 +148,24 @@ impl<'a> Server<'a> {
         super::effort_levels::remember_llama_cpp(self.provider, endpoint, model, props);
     }
 
+    /// Keep the thinking control and the effort levels Ollama's `/api/show`
+    /// publishes for `model`, the name the requests use, when this server was
+    /// asked to ([`Server::remembering_thinking`]), replacing or forgetting
+    /// what an earlier answer kept. Over Chat Completions only: the control
+    /// is written as `reasoning_effort`, and the levels are read in the
+    /// `OpenAI` protocol's names. The caller passes an answer that was read: a
+    /// failed read changes nothing.
+    fn keep_ollama_thinking(&self, show: &Value, model: &str) {
+        let Some(endpoint) = &self.thinking_at else {
+            return;
+        };
+        if self.provider != BackendProtocol::OpenAi {
+            return;
+        }
+        listed_thinking::remember_ollama(self.provider, endpoint, model, show);
+        super::effort_levels::remember_ollama(self.provider, endpoint, model, show);
+    }
+
     /// The same server, keeping every exchange ([`Server::exchanges`]).
     pub(crate) fn recording(mut self) -> Self {
         self.log = Some(Mutex::default());
@@ -524,16 +542,23 @@ pub(crate) async fn limits(
             limits
         }
         _ if !local => None,
-        // Ollama: the runtime `context_length` of a loaded model; nothing
-        // before it is loaded (the training maximum is not the window). The
-        // training maximum sits in `/api/show`, asked for only once the model
-        // is known to be loaded.
+        // Ollama: the runtime `context_length` of a loaded model (`/api/ps`;
+        // nothing before it is loaded, the training maximum is not the
+        // window), and `/api/show`, which does not load the model: its
+        // thinking control and effort levels are kept whether or not the
+        // model is loaded, and its training maximum goes beside the window.
+        // The two are asked together, so a model that is not loaded costs no
+        // second round trip.
         Engine::Ollama => {
-            let ps = server.get_json("api/ps", &[]).await?;
-            let limits = ollama_limits(&ps, model)?;
-            let shown = server
-                .post_json("api/show", &serde_json::json!({ "model": model }))
-                .await;
+            let ask = serde_json::json!({ "model": model });
+            let (ps, shown) = tokio::join!(
+                server.get_json("api/ps", &[]),
+                server.post_json("api/show", &ask),
+            );
+            if let Some(shown) = &shown {
+                server.keep_ollama_thinking(shown, model);
+            }
+            let limits = ollama_limits(&ps?, model)?;
             Some(with_training_max(
                 limits,
                 shown.as_ref().and_then(ollama_training_max),

@@ -221,6 +221,40 @@ pub(crate) fn remember_llama_cpp(
     };
 }
 
+/// The levels Ollama's `/api/show` publishes for its model
+/// (`thinking.values`: the level names a model defines, such as gpt-oss's
+/// `low`, `medium` and `high`) by [`published_levels`]; `None` when it names
+/// no level (absent, or only booleans, which are an on/off switch and not a
+/// level) or none the protocol takes. A boolean-only model has no entry: its
+/// thinking control says it takes no effort.
+pub(crate) fn ollama_effort_levels(show: &Value) -> Option<Vec<&'static str>> {
+    let values = show.get("thinking")?.get("values")?.as_array()?;
+    let named = strings(values);
+    if named.is_empty() {
+        return None;
+    }
+    published_levels(&named)
+}
+
+/// Keep what Ollama's `/api/show` publishes for `model` ([`ollama_effort_levels`])
+/// and forget what was kept when it says nothing lulu can use, as a tag pulled
+/// again is another model under the same name.
+pub(crate) fn remember_ollama(
+    protocol: BackendProtocol,
+    endpoint: &str,
+    model: &str,
+    show: &Value,
+) {
+    let Ok(mut guard) = levels_map().write() else {
+        return;
+    };
+    let key = key(protocol, endpoint, model);
+    match ollama_effort_levels(show) {
+        Some(levels) => guard.insert(key, levels),
+        None => guard.remove(&key),
+    };
+}
+
 /// The levels one entry of Anthropic's model list publishes
 /// (`capabilities.effort`): the levels that list as `supported`, weakest first;
 /// empty for a model whose effort is unsupported; `None` when the entry lists
@@ -318,7 +352,8 @@ pub enum EffortLevels {
 
 /// The levels `model` at `endpoint` takes, from the first source that has an
 /// answer (#356):
-/// 1. its `engine` ignores the hint: [`EffortLevels::Unsupported`];
+/// 1. its `engine` ignores the hint, or its own thinking control says it takes
+///    no effort (Ollama's boolean-only models): [`EffortLevels::Unsupported`];
 /// 2. the levels its endpoint's model list published for it (none published:
 ///    `Unsupported`);
 /// 3. the levels the person `declared` under the provider, those `protocol`
@@ -335,8 +370,10 @@ pub fn effort_levels_of(
     engine: Option<model::Engine>,
     declared: &[String],
 ) -> EffortLevels {
+    // The model's own control where its endpoint published one (Ollama's
+    // boolean-only models take no level), else the engine's row.
     let ignored = engine.is_some_and(|engine| {
-        super::thinking::profile_on(protocol, engine)
+        super::thinking::profile_for(protocol, endpoint, engine, model)
             .thinking
             .effort
             .value()
@@ -647,6 +684,117 @@ mod tests {
         );
         remember_llama_cpp(proto, endpoint, "local", &json!({}));
         assert_eq!(listed_effort_levels(proto, endpoint, "local"), None);
+    }
+
+    fn ollama_show(name: &str) -> Value {
+        serde_json::from_str(
+            &std::fs::read_to_string(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/engines/ollama")
+                    .join(format!("{name}.json")),
+            )
+            .unwrap_or_else(|error| panic!("{name}: {error}")),
+        )
+        .unwrap_or_else(|error| panic!("{name}: {error}"))
+    }
+
+    /// Ollama's `/api/show` names levels only for a model that defines them
+    /// (gpt-oss's `low`, `medium`, `high`); booleans are an on/off switch and
+    /// no level, and a body with no metadata is unknown.
+    #[test]
+    fn ollama_publishes_the_levels_a_model_defines() {
+        assert_eq!(
+            ollama_effort_levels(&ollama_show("api-show-thinking-levels")),
+            Some(vec!["low", "medium", "high"])
+        );
+        for name in [
+            "api-show-thinking-boolean",
+            "api-show-thinking-unsupported",
+            "api-show",
+        ] {
+            assert_eq!(ollama_effort_levels(&ollama_show(name)), None, "{name}");
+        }
+        // A level the protocol has no name for is dropped; none left is unknown.
+        let values = |values: Value| ollama_effort_levels(&json!({"thinking": {"values": values}}));
+        assert_eq!(values(json!([false, "high", "turbo"])), Some(vec!["high"]));
+        assert_eq!(values(json!(["turbo"])), None);
+    }
+
+    /// A tag pulled again: what the new answer says replaces the old levels,
+    /// and an answer with none forgets them.
+    #[test]
+    fn an_ollama_model_swap_does_not_keep_the_old_levels() {
+        let (proto, endpoint) = (BackendProtocol::OpenAi, "http://127.0.0.1:9/ollama-swap");
+        remember_ollama(
+            proto,
+            endpoint,
+            "m",
+            &ollama_show("api-show-thinking-levels"),
+        );
+        assert_eq!(
+            listed_effort_levels(proto, endpoint, "m"),
+            Some(vec!["low", "medium", "high"])
+        );
+        remember_ollama(
+            proto,
+            endpoint,
+            "m",
+            &ollama_show("api-show-thinking-boolean"),
+        );
+        assert_eq!(listed_effort_levels(proto, endpoint, "m"), None);
+    }
+
+    /// Ollama: a levels model takes its levels; a boolean-only or
+    /// no-thinking one takes none whatever the person declared (its own
+    /// control says so); a model nothing is known about keeps the declaration.
+    #[test]
+    fn an_ollama_boolean_model_takes_no_level_whatever_is_declared() {
+        use model::Engine;
+        let (proto, endpoint) = (BackendProtocol::OpenAi, "http://127.0.0.1:9/ollama-levels");
+        let declared = vec!["low".to_string(), "high".to_string()];
+        let of =
+            |model: &str| effort_levels_of(proto, endpoint, model, Some(Engine::Ollama), &declared);
+        for (model, show) in [
+            ("levels", "api-show-thinking-levels"),
+            ("boolean", "api-show-thinking-boolean"),
+            ("none", "api-show-thinking-unsupported"),
+            ("bare", "api-show"),
+        ] {
+            let show = ollama_show(show);
+            super::super::listed_thinking::remember_ollama(proto, endpoint, model, &show);
+            remember_ollama(proto, endpoint, model, &show);
+        }
+        assert_eq!(
+            of("levels"),
+            EffortLevels::Levels(vec!["low", "medium", "high"])
+        );
+        assert_eq!(of("boolean"), EffortLevels::Unsupported);
+        assert_eq!(of("none"), EffortLevels::Unsupported);
+        assert_eq!(of("bare"), EffortLevels::Levels(vec!["low", "high"]));
+        assert_eq!(of("unread"), EffortLevels::Levels(vec!["low", "high"]));
+        assert_eq!(
+            level_for_wire(
+                proto,
+                endpoint,
+                "boolean",
+                Some(Engine::Ollama),
+                &declared,
+                "high"
+            ),
+            None
+        );
+        assert_eq!(
+            level_for_wire(
+                proto,
+                endpoint,
+                "levels",
+                Some(Engine::Ollama),
+                &declared,
+                "xhigh"
+            )
+            .as_deref(),
+            Some("high")
+        );
     }
 
     #[test]
