@@ -36,7 +36,8 @@ use image::RgbaImage;
 /// two boards at the largest text size: the Appearance page
 /// (`app-appearance-large`) and the Done board (`app-done-large`), and the
 /// Accent colour picker open on Tokyo Night (`app-appearance-picker`), and the
-/// tray's provider menu (`app-provider-popover`, §9.12), and the context
+/// tray's provider menu (`app-provider-popover`, §9.12), the tray with a
+/// model id wider than its fact (`app-tray-long-model`, §7), and the context
 /// meter's card (`app-context-card`, §9.19), and the Trace view's twenty-one (§16):
 /// a short finished turn under a saved one, a fan of three with a wait, a
 /// crowded turn, a running turn, the strip's switch on the chat, a turn at
@@ -54,7 +55,7 @@ use image::RgbaImage;
 /// Settings › Skills at its Folders (`app-skills`, `app-skills-crowded`, §10):
 /// folders on and off, two the user added, and the same in a crowd of long
 /// paths.
-pub(crate) const BOARDS: [&str; 91] = [
+pub(crate) const BOARDS: [&str; 92] = [
     "app-empty",
     "app-workspace-menu",
     "app-working",
@@ -76,6 +77,7 @@ pub(crate) const BOARDS: [&str; 91] = [
     "app-model-popover",
     "app-effort-popover",
     "app-provider-popover",
+    "app-tray-long-model",
     "app-context-card",
     "app-add-menu",
     "app-states",

@@ -1,7 +1,7 @@
 //! The composer's boards (`app.md` §11, §9.1, §9.12), headless: the Model
-//! popover over the composer, and the composer with two attachments and a
-//! long paste, in bypass. Each renders to `target/screenshots/` and asserts
-//! what the board shows is there.
+//! popover over the composer, the tray with a long model id, and the
+//! composer with two attachments and a long paste, in bypass. Each renders
+//! to `target/screenshots/` and asserts what the board shows is there.
 
 use crate::Settle as _;
 use std::path::{Path, PathBuf};
@@ -412,6 +412,91 @@ pub(crate) fn effort_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool,
     .unwrap();
     park_pointer(&mut cx, handle);
     save(&mut cx, handle, out, name);
+}
+
+/// The long-name board's model, as a local engine names a quantized build.
+const LONG_MODEL: &str = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M";
+
+/// The config of the long-name board: a local server named `splash` serving
+/// [`LONG_MODEL`] at `Extra` reasoning, with the default profile, Agents.
+fn long_model_config() -> agent::Config {
+    let splash = ProviderName::new("splash").unwrap();
+    let mut config: agent::Config = serde_json::from_value(serde_json::json!({
+        "model": {"provider": "splash", "id": LONG_MODEL},
+        "providers": {
+            "splash": {"protocol": "openai-compatible", "base_url": "http://127.0.0.1:8080/v1"}
+        }
+    }))
+    .unwrap();
+    config.providers.get_mut(&splash).unwrap().effort_levels = Some(
+        ["low", "medium", "high", "xhigh"]
+            .map(str::to_string)
+            .to_vec(),
+    );
+    config.set_effort(&splash, "xhigh");
+    config
+}
+
+/// The tray's long-name board (`app-tray-long-model`, §7): a model whose id
+/// is wider than the model's fact may be, in a column wide enough for the
+/// profile. The model is cut with an ellipsis inside its 220 px, its chevron
+/// whole, and the reasoning, the profile and the meter keep their words; the
+/// pointer on the model shows its whole id as the tooltip.
+pub(crate) fn long_model_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    let config = long_model_config();
+    let model = config.model.clone();
+    let (handle, ws) = window(&mut cx, Facts::new(config, model), dark);
+    cx.update(|cx| {
+        let facts = &ws.read(cx).facts;
+        assert_eq!(facts.model(), LONG_MODEL);
+        assert_eq!(facts.reasoning_brief(), "Extra");
+        assert_eq!(facts.profile().title(), "Agents");
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        for part in [
+            "fact-mode",
+            "fact-provider",
+            "fact-model",
+            "fact-reasoning",
+            "fact-profile",
+        ] {
+            assert!(window.try_find(part).is_some(), "{part} is drawn");
+        }
+        let model = window.find("fact-model").bounds();
+        assert!(
+            model.size.width <= px(220.5),
+            "the model is held to its widest, {:?}",
+            model.size.width
+        );
+        let reasoning = window.find("fact-reasoning").bounds();
+        let profile = window.find("fact-profile").bounds();
+        assert!(model.right() <= reasoning.left(), "the model ends before");
+        assert!(reasoning.right() <= profile.left());
+        // The tray's left side ends 8 px before the meter: the profile is
+        // inside it, so nothing of it is cut.
+        let meter = window.find("meter").bounds();
+        assert!(
+            profile.right() + px(8.) <= meter.left() + px(0.5),
+            "the profile is whole: it ends at {:?}, the meter starts at {:?}",
+            profile.right(),
+            meter.left()
+        );
+        window.hover("fact-model", cx);
+    })
+    .unwrap();
+    for _ in 0..4 {
+        cx.advance_clock(std::time::Duration::from_millis(250));
+        cx.settle();
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+    }
+    save(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-tray-long-model", dark),
+    );
 }
 
 /// The switchers by hand: the model list searched and a model chosen from

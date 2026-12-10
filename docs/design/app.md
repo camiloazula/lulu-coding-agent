@@ -1492,7 +1492,18 @@ by default.
   running agent is handed the new config, and a session that never chose
   that setting keeps what it runs at (`SessionSettingKept`). Compact widths drop
   the profile, then shorten the model to its short name
-  (`agent::present::short_model_name`, the TUI's too). The transient
+  (`agent::present::short_model_name`, the TUI's too). The provider's fact
+  is 140 px wide at most and the model's 220 px, the chevron (and the alert)
+  included (`tray::PROVIDER_WIDEST`, `tray::MODEL_WIDEST`: some eighteen and
+  thirty characters at the default size, so the facts fit the 760 px measure
+  with the profile): a longer name is cut with an ellipsis before its
+  chevron, which is never cut, and the model's tooltip is its whole id
+  (`unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M`), the provider's its name, or why
+  it does not work (above). In a row still too narrow for every fact the
+  model gives way first and the provider after it (flex shrink, the model's
+  four times the provider's), each down to its icons after the ellipsis and
+  a letter (`tray::least`); the mode, the reasoning, the profile and the
+  meter keep their words. The transient
   words (`press esc again to clear`, which `agent::present` holds for the
   TUI's status row as well, and `enter queues
   while the turn runs`) take the tray's left side for the moment they
@@ -1537,7 +1548,9 @@ window less the docked sidebar and a pane beside it
 under 760 px and shortens the model to its short name under
 620 px (`agent::present::short_model_name`: the last path component of its
 id, cut at its first `-` or `:`, as the TUI's status row does), so a pane
-beside the session can do it in a wide window.
+beside the session can do it in a wide window. At any width the model and
+the provider are cut with an ellipsis at their widest, and give way before
+the other facts (the tray, above).
 
 ## 8. Formats and wording
 
@@ -2622,10 +2635,12 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the ninety boards again and writes the references that no longer match
+renders the ninety-two boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. `-- job` renders only the two
-boards of a wait on a background job (`-- job bless` writes their references).
+boards of a wait on a background job (`-- job bless` writes their references),
+and `-- switchers` the tray's four, its three menus and `app-tray-long-model`,
+with their flows (`-- switchers bless` writes their references).
 A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
 run's home (`HOME`) is `/tmp/lulu-boards/user`, and its Lulu home is `.lulu` in
@@ -2648,7 +2663,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Ninety boards, a hundred and eighty references (each board is `app-<name>-dark.png` and
+Ninety-two boards, a hundred and eighty-four references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -2672,6 +2687,7 @@ Ninety boards, a hundred and eighty references (each board is `app-<name>-dark.p
 | Model popover | `app-model-popover-dark.png`, `app-model-popover-light.png` | 1440 × 900 | The tray's model pressed: the model menu over it, the search field with its placeholder, the server in use's models as a plain list, the one in use ticked in `accent`, the pointer's row `raised`; the tray's `openai ⌄ │ model ⌄` |
 | Provider popover | `app-provider-popover-dark.png`, `app-provider-popover-light.png` | 1440 × 900 | The tray's provider pressed while the server in use does not answer: the provider in `err` with the alert icon in the tray, and the provider menu over it with the one in use ticked in `accent`, the providers that do not work (no key, a key not used, the server down) in `err` with the alert icon, and `Providers…` under a rule |
 | Effort popover | `app-effort-popover-dark.png`, `app-effort-popover-light.png` | 1440 × 900 | The tray's reasoning pressed on a server that declares its levels: the brain before `Low` in the tray, and the effort menu over it, `None` to `Extra` by their titles, `Low` ticked; no title, filter, detail line or keys row (§9.12) |
+| Tray, long model | `app-tray-long-model-dark.png`, `app-tray-long-model-light.png` | 1440 × 900 | The tray of a session on a local server named `splash` serving `unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M` at `Extra`, in a column wide enough for the profile (§7): the mode, `splash ⌄ │`, the model cut with an ellipsis inside its 220 px with its chevron whole, the brain before `Extra`, `Agents` whole behind its icon and the meter; the pointer on the model, `raised`, with its whole id as the tooltip |
 | Add menu | `app-add-menu-dark.png`, `app-add-menu-light.png` | 1440 × 900 | The composer's `+` pressed: the Add menu over the composer, Add files or photos with `⌘U`, Add folder, Slash commands, Skills with its chevron, and Plugins with its chevron, opened and lit: the submenu beside it with `session-notes` on and `turn-log` just switched off, and `Manage plugins…` behind the gear under a rule (§9.1, "The Add menu") |
 | Context meter card | `app-context-card-dark.png`, `app-context-card-light.png` | 1440 × 900 | The meter pressed at 14% of a 262K window: the ring's arc in `accent`, the card over the meter with `14% of context used` and `~39.1K / 262K`, the bar of its three parts and their rows, `~1.4K`, `~7.6K`, `~30.1K`, and under a rule `Context details…` behind the gear (§9.19) |
 | Image lightbox | `app-composer-image-dark.png`, `app-composer-image-light.png` | 1440 × 900 | A press on the first attachment's card in the composer: the lightbox centred in the window over its scrim, a panel that fits its image (the 160 × 112 image drawn at its own size in a box, the panel the title row's least width, 320 px), `Image` in semibold and `shot.png · PNG · 160×112 · weight` in `hint` on its title row (§9.1, §9.12) |

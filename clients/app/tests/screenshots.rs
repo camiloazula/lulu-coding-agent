@@ -509,6 +509,7 @@ mod macos {
                 dark,
                 &golden::named("app-provider-popover", dark),
             );
+            composer::long_model_board(context(), &out, dark);
             composer::attachments(context(), &out, dark);
             add_menu::board(context(), &out, dark);
             meter::board(context(), &out, dark);
@@ -842,8 +843,13 @@ mod macos {
             return;
         }
         // `-- switchers`: the tray's provider, model and effort menus: their
-        // boards, the clicks and keys, and where they sit.
+        // boards, the clicks and keys, and where they sit; and the tray with a
+        // long model id (`app-tray-long-model`). `-- switchers bless` writes
+        // their references.
         if std::env::args().nth(1).as_deref() == Some("switchers") {
+            if std::env::args().nth(2).as_deref() == Some("bless") {
+                golden::bless();
+            }
             for dark in [true, false] {
                 for (board, name) in [
                     (
@@ -855,6 +861,7 @@ mod macos {
                 ] {
                     board(context(), &out_dir(), dark, &golden::named(name, dark));
                 }
+                composer::long_model_board(context(), &out_dir(), dark);
             }
             composer::run(context);
             overlays::run(context);

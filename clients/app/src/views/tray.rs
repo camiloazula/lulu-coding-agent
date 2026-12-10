@@ -4,8 +4,11 @@
 //! between, the reasoning behind its brain icon, the profile — and on the
 //! right the meter with its figure. Every fact is live
 //! (`Facts`) and a press opens its popover
-//! (§9.12). The transient words (`press esc again to clear`, `enter queues
-//! while the turn runs`) take the left side for the moment they apply.
+//! (§9.12). The provider and the model are capped ([`PROVIDER_WIDEST`],
+//! [`MODEL_WIDEST`]) and cut with an ellipsis, so a long id never pushes the
+//! reasoning or the profile out of the row. The transient words (`press esc
+//! again to clear`, `enter queues while the turn runs`) take the left side
+//! for the moment they apply.
 
 use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -24,6 +27,34 @@ use crate::theme::{tokens, Slot, Tokens, Type as _};
 /// under [`NARROW`] shortens the model to its short name (§7).
 const COMPACT: f32 = 760.;
 const NARROW: f32 = 620.;
+
+/// The widest the tray draws the model's fact, its chevron included (§7): a
+/// longer id is cut with an ellipsis, and the fact's tooltip holds it whole.
+/// Some thirty characters of 13 px `Ui` text, a `vendor/model-size` id whole;
+/// with the provider at its widest, the mode, the reasoning and the profile,
+/// the facts fit the composer at the 760 px measure.
+const MODEL_WIDEST: f32 = 220.;
+/// The widest the tray draws the provider's fact, the alert and the chevron
+/// included: some eighteen characters, a provider's name whole.
+const PROVIDER_WIDEST: f32 = 140.;
+/// How much faster the model gives way than the provider, as flex shrink
+/// weights, in a row still too narrow for both at their widest: the model
+/// first, then the provider; every other fact keeps its width.
+const MODEL_GIVES: f32 = 4.;
+/// A fact's padding on each side.
+const FACT_PAD: f32 = 6.;
+/// The gap between a name and the icons after it.
+const NAME_GAP: f32 = 4.;
+/// What a name keeps when its fact has given way all it can: the ellipsis and
+/// a letter.
+const NAME_LEAST: f32 = 18.;
+
+/// The narrowest a name's fact gives way to, with `marks` icons after the
+/// name (the chevron, and the alert of a provider that does not work): the
+/// icons stay whole, after the ellipsis and a letter.
+fn least(marks: u8) -> f32 {
+    2. * FACT_PAD + NAME_LEAST + f32::from(marks) * (NAME_GAP + icons::SIZE)
+}
 
 pub(super) fn render(
     ws: &Workspace,
@@ -98,7 +129,9 @@ pub(super) fn render(
 /// then the provider and the model with a rule between them, each with the
 /// chevron of a menu, then the reasoning behind its brain icon and the
 /// profile. A provider that does not work is `err` with the alert icon, and
-/// its tooltip says why.
+/// its tooltip says why; otherwise its tooltip is its name, and the model's
+/// its whole id, which the fact may cut. Only the model and the provider
+/// give way in a row too narrow for every fact.
 fn facts_row(
     ws: &Workspace,
     t: &Tokens,
@@ -110,13 +143,11 @@ fn facts_row(
     let mode = facts.mode();
     let mode_glyph = Glyph::Mode(mode);
     let mode_colour = mode_glyph.paint(t);
-    let model = {
-        let model = facts.model();
-        if centre < NARROW {
-            agent::present::short_model_name(&model).to_string()
-        } else {
-            model
-        }
+    let whole_model = facts.model();
+    let model = if centre < NARROW {
+        agent::present::short_model_name(&whole_model).to_string()
+    } else {
+        whole_model.clone()
     };
     let reasoning = facts.reasoning_brief();
     let bounds = ws.composer.fact_bounds.clone();
@@ -137,23 +168,27 @@ fn facts_row(
                 .provider_problem(&provider)
                 .map(|problem| problem.summary);
             let failing = problem.is_some();
+            let name = provider.as_str().to_string();
+            // Why it does not work, else its name whole.
+            let tip = problem.unwrap_or_else(|| name.clone());
             items.push(
                 fact("fact-provider", Which::Provider, open, &bounds, t, cx)
-                    .gap(px(4.))
+                    .flex_shrink(1.)
+                    .min_w(px(least(if failing { 2 } else { 1 })))
+                    .max_w(px(PROVIDER_WIDEST))
+                    .gap(px(NAME_GAP))
                     .text_color(if failing { t.err } else { t.text })
-                    .when_some(problem, |el, why| {
-                        el.tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(why.clone())
-                                .build(window, cx)
-                        })
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                     })
-                    .child(provider.as_str().to_string())
+                    .child(div().min_w_0().truncate().child(name))
                     .when(failing, |el| {
                         el.child(
                             div()
                                 .id("fact-provider-alert")
                                 .test_support()
                                 .flex()
+                                .flex_none()
                                 .child(Glyph::Faulty.icon(t)),
                         )
                     })
@@ -178,8 +213,14 @@ fn facts_row(
     }
     items.push(
         fact("fact-model", Which::Model, open, &bounds, t, cx)
-            .gap(px(4.))
+            .flex_shrink(MODEL_GIVES)
+            .min_w(px(least(1)))
+            .max_w(px(MODEL_WIDEST))
+            .gap(px(NAME_GAP))
             .text_color(t.text)
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(whole_model.clone()).build(window, cx)
+            })
             .child(div().min_w_0().truncate().child(model))
             .child(chevron())
             .into_any_element(),
@@ -226,7 +267,10 @@ fn facts_row(
                 .into_any_element(),
         );
     }
+    // `min_w_0`, so the row is held to the tray's left side and the model and
+    // the provider give way inside it, not the facts after them.
     h_flex()
+        .min_w_0()
         .gap(px(4.))
         .items_center()
         .children(items)
@@ -234,7 +278,8 @@ fn facts_row(
 }
 
 /// One fact as a button: `raised` while its popover is open or the pointer
-/// is over it. Where it is drawn is kept in `bounds`, for a menu to hang
+/// is over it, as wide as what it holds (`flex_none`: a fact that gives way
+/// says so). Where it is drawn is kept in `bounds`, for a menu to hang
 /// from it. A press that closed its own menu does not open it again.
 fn fact(
     id: &'static str,
@@ -252,7 +297,7 @@ fn fact(
         .test_support()
         .relative()
         .flex_none()
-        .px(px(6.))
+        .px(px(FACT_PAD))
         .py(px(3.))
         .rounded(px(4.))
         .cursor_pointer()
@@ -274,4 +319,21 @@ fn fact(
             .absolute()
             .inset_0(),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{least, MODEL_WIDEST, NAME_LEAST, PROVIDER_WIDEST};
+    use crate::icons;
+
+    /// A fact that gives way all it can keeps its icons whole, after the
+    /// ellipsis and a letter, and is still narrower than its cap, so the cap
+    /// is what a long name meets first.
+    #[test]
+    fn a_name_gives_way_down_to_its_icons_and_a_letter() {
+        assert_eq!(least(1), 12. + NAME_LEAST + 4. + icons::SIZE);
+        assert_eq!(least(2) - least(1), 4. + icons::SIZE, "the alert's room");
+        assert!(least(1) < MODEL_WIDEST);
+        assert!(least(2) < PROVIDER_WIDEST, "a failing provider too");
+    }
 }
