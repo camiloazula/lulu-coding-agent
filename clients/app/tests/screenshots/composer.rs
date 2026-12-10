@@ -469,6 +469,11 @@ pub(crate) fn long_model_board(mut cx: HeadlessAppContext, out: &Path, dark: boo
             "the model is held to its widest, {:?}",
             model.size.width
         );
+        assert!(
+            model.size.width >= px(219.5),
+            "the long id reaches the cap and is cut, {:?}",
+            model.size.width
+        );
         let reasoning = window.find("fact-reasoning").bounds();
         let profile = window.find("fact-profile").bounds();
         assert!(model.right() <= reasoning.left(), "the model ends before");

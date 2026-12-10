@@ -1500,10 +1500,10 @@ by default.
   chevron, which is never cut, and the model's tooltip is its whole id
   (`unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M`), the provider's its name, or why
   it does not work (above). In a row still too narrow for every fact the
-  model gives way first and the provider after it (flex shrink, the model's
-  four times the provider's), each down to its icons after the ellipsis and
-  a letter (`tray::least`); the mode, the reasoning, the profile and the
-  meter keep their words. The transient
+  model gives way faster than the provider (flex shrink, four to one,
+  scaled by width), each down to its icons after the ellipsis and a letter
+  (`tray::least`); the mode, the reasoning, the profile and the meter keep
+  their widths, so at the default size they keep their words. The transient
   words (`press esc again to clear`, which `agent::present` holds for the
   TUI's status row as well, and `enter queues
   while the turn runs`) take the tray's left side for the moment they
@@ -1549,8 +1549,8 @@ under 760 px and shortens the model to its short name under
 620 px (`agent::present::short_model_name`: the last path component of its
 id, cut at its first `-` or `:`, as the TUI's status row does), so a pane
 beside the session can do it in a wide window. At any width the model and
-the provider are cut with an ellipsis at their widest, and give way before
-the other facts (the tray, above).
+the provider are cut with an ellipsis at their widest, and give way while
+the other facts keep their widths (the tray, above).
 
 ## 8. Formats and wording
 
@@ -2639,7 +2639,7 @@ renders the ninety-two boards again and writes the references that no longer mat
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. `-- job` renders only the two
 boards of a wait on a background job (`-- job bless` writes their references),
-and `-- switchers` the tray's four, its three menus and `app-tray-long-model`,
+and `-- switchers` the tray's four boards (its three menus and `app-tray-long-model`),
 with their flows (`-- switchers bless` writes their references).
 A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The

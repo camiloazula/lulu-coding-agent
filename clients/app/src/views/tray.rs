@@ -5,8 +5,8 @@
 //! right the meter with its figure. Every fact is live
 //! (`Facts`) and a press opens its popover
 //! (§9.12). The provider and the model are capped ([`PROVIDER_WIDEST`],
-//! [`MODEL_WIDEST`]) and cut with an ellipsis, so a long id never pushes the
-//! reasoning or the profile out of the row. The transient words (`press esc
+//! [`MODEL_WIDEST`]) and cut with an ellipsis, so at the default size a long id does
+//! not push the reasoning or the profile out of the row. The transient words (`press esc
 //! again to clear`, `enter queues while the turn runs`) take the left side
 //! for the moment they apply.
 
@@ -38,8 +38,8 @@ const MODEL_WIDEST: f32 = 220.;
 /// included: some eighteen characters, a provider's name whole.
 const PROVIDER_WIDEST: f32 = 140.;
 /// How much faster the model gives way than the provider, as flex shrink
-/// weights, in a row still too narrow for both at their widest: the model
-/// first, then the provider; every other fact keeps its width.
+/// weights (scaled by width), in a row still too narrow for both at their
+/// widest; every other fact keeps its width.
 const MODEL_GIVES: f32 = 4.;
 /// A fact's padding on each side.
 const FACT_PAD: f32 = 6.;
