@@ -32,7 +32,7 @@ pub struct OpenAIModel {
     /// The configured provider this handle was built for, when it was.
     provider_name: Option<model::ProviderName>,
     /// The OS keyring could not be asked, so a missing key says so.
-    keyring_unavailable: bool,
+    keyring_note: Option<&'static str>,
     /// Per `provider:model` settings (temperature, `max_tokens`, …), resolved from
     /// config — the single source of truth. Emitted as-is in [`Self::stream`];
     /// an empty bag sends nothing.
@@ -104,7 +104,7 @@ impl OpenAIProvider {
             official_cloud: self.official_cloud,
             strict_tools: true,
             provider_name: None,
-            keyring_unavailable: false,
+            keyring_note: None,
             settings: ModelSettings::default(),
             extra_body: serde_json::Map::new(),
             declared_effort_levels: Vec::new(),
@@ -272,10 +272,11 @@ impl OpenAIModel {
         self
     }
 
-    /// Say, in the missing-key error, that the OS keyring was unavailable.
+    /// Say, in the missing-key error, why the OS keyring gave no key
+    /// (`Config::keyring_missing_note`): unavailable, or off by choice.
     #[must_use]
-    pub fn with_keyring_unavailable(mut self, unavailable: bool) -> Self {
-        self.keyring_unavailable = unavailable;
+    pub fn with_keyring_note(mut self, note: Option<&'static str>) -> Self {
+        self.keyring_note = note;
         self
     }
 

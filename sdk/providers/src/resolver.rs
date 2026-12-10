@@ -353,7 +353,7 @@ pub async fn check_model_engine(
     if api_key_missing(provider, cfg) {
         return Err(crate::missing_key_message(
             provider.as_str(),
-            cfg.keyring_unavailable(),
+            cfg.keyring_missing_note(),
         ));
     }
     let api_key = cfg.api_key(provider);
@@ -388,7 +388,7 @@ pub async fn sweep_model_efforts(
     if api_key_missing(provider, cfg) {
         return Err(crate::missing_key_message(
             provider.as_str(),
-            cfg.keyring_unavailable(),
+            cfg.keyring_missing_note(),
         ));
     }
     let api_key = cfg.api_key(provider);
@@ -491,7 +491,7 @@ pub async fn list_models(
     if api_key_missing(provider, cfg) {
         return Err(not_sent(crate::missing_key_message(
             provider.as_str(),
-            cfg.keyring_unavailable(),
+            cfg.keyring_missing_note(),
         )));
     }
     let key_sent = api_key
@@ -582,7 +582,7 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
                 backend
                     .model(model_name)
                     .with_provider_name(provider.clone())
-                    .with_keyring_unavailable(cfg.keyring_unavailable())
+                    .with_keyring_note(cfg.keyring_missing_note())
                     .with_declared_effort_levels(cfg.provider_effort_levels(provider))
                     .with_settings(effective_settings(reference, cfg)),
             )
@@ -609,7 +609,7 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
             wrap(
                 model
                     .with_provider_name(provider.clone())
-                    .with_keyring_unavailable(cfg.keyring_unavailable())
+                    .with_keyring_note(cfg.keyring_missing_note())
                     .with_strict_tools(strict)
                     .with_declared_effort_levels(cfg.provider_effort_levels(provider))
                     .with_extra_body(cfg.provider_extra_body(provider).unwrap_or_default())

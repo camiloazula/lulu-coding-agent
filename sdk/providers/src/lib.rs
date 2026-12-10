@@ -67,12 +67,15 @@ pub fn effort_level_names(provider: BackendProtocol) -> Vec<&'static str> {
 }
 
 /// The error for an official-cloud provider with no key. When the OS keyring
-/// could not be asked, it says so, since that is why a key the user stored is
+/// gave none, `keyring_note` says why (`Config::keyring_missing_note`:
+/// unavailable, or off by choice), since that is why a key the user stored is
 /// not here.
-pub(crate) fn missing_key_message(provider: &str, keyring_unavailable: bool) -> String {
+pub(crate) fn missing_key_message(provider: &str, keyring_note: Option<&str>) -> String {
     let mut message = format!("no API key configured for {provider}");
-    if keyring_unavailable {
-        message.push_str(" (OS keyring unavailable)");
+    if let Some(note) = keyring_note {
+        message.push_str(" (");
+        message.push_str(note);
+        message.push(')');
     }
     message
 }
