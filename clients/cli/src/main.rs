@@ -541,7 +541,7 @@ async fn main() -> Result<std::process::ExitCode> {
     // lists models: fetch the keys of the providers the global file marks (and
     // no others: a provider that never had a key never touches the keyring). An
     // `api_key:` line a config file still holds is ignored, with one notice.
-    let key_source = key_source::from_env(&global_cfg).selecting(cli.model.clone());
+    let key_source = key_source::from_env().selecting(cli.model.clone());
     let credentials = key_source.run_store();
     // What the capabilities read an MCP server's secret from: the store the
     // provider keys are read from (in memory mode an empty one, not the

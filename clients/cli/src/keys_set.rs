@@ -15,6 +15,8 @@
 use std::io::{BufRead, IsTerminal as _, Write};
 use std::process::ExitCode;
 
+use agent::boot_keys::KeySource;
+use agent::config::KeysInForce;
 use agent::credentials::{
     parse_mcp_server_account, CredentialStore, ExposeSecret as _, SecretString,
 };
@@ -28,9 +30,15 @@ pub(crate) fn run(account: &str) -> ExitCode {
         eprintln!("lulu: {}", shown(&message));
         return ExitCode::from(2);
     }
-    let source = crate::key_source::from_env(&agent::config::load_global_config());
-    if let Some(warning) = source.warning() {
+    let source = crate::key_source::from_env();
+    for warning in source.warnings() {
         eprintln!("lulu: {}", shown(warning));
+    }
+    // Before the prompt: a person must not type a secret to be told afterwards
+    // that nothing can keep it.
+    if let Some(words) = refusal(&source) {
+        eprintln!("lulu: {}", shown(&words));
+        return ExitCode::from(1);
     }
     // The store a running session writes to: in memory mode one that refuses,
     // since nothing kept there would outlive this process.
@@ -49,6 +57,29 @@ pub(crate) fn run(account: &str) -> ExitCode {
         }
     };
     ExitCode::from(code)
+}
+
+/// Why nothing can be kept, when this run keeps no key anywhere: a server's
+/// secret lives in the OS keyring and nowhere else, so `key_store: env` (and
+/// the variable's `memory` and `unavailable`) leave nowhere to put it. `None`
+/// when the keyring is in force.
+pub(crate) fn refusal(source: &KeySource) -> Option<String> {
+    let in_force = source.in_force();
+    if in_force == KeysInForce::Keyring {
+        return None;
+    }
+    let why = match (in_force.off_because(), in_force) {
+        (Some(why), _) => format!("the OS keyring is off ({why})"),
+        (None, KeysInForce::Env { .. }) => {
+            "LULU_KEYRING=unavailable stands in for a machine with no OS keyring".to_string()
+        }
+        (None, _) => "no OS keyring is in force".to_string(),
+    };
+    Some(format!(
+        "{why}, and a server's secret is kept there only, so nothing was kept. Set `key_store: \
+         keyring` in your config file (or on the Security page of the settings) and start lulu \
+         again, or run this with LULU_KEYRING=keyring."
+    ))
 }
 
 /// `Ok` when `account` names a server's secret.
@@ -216,6 +247,47 @@ mod tests {
         let said = String::from_utf8(out).unwrap();
         assert!(said.contains("Nothing was kept"), "{said}");
         assert!(!said.contains(VALUE), "{said}");
+    }
+
+    /// Where the keyring is off a server's secret has nowhere to go, and the
+    /// command says so before it asks for the secret.
+    #[test]
+    fn nothing_is_asked_where_nothing_can_be_kept() {
+        use agent::config::{KeyStore, SavedKeyStore};
+
+        let service = || "lulu-coding-agent:/x".to_string();
+        let keyring = KeySource::choose(None, KeyStore::Keyring, service());
+        assert_eq!(refusal(&keyring), None);
+
+        let env = KeySource::choose(None, KeyStore::Env, service());
+        let words = refusal(&env).expect("a refusal under env");
+        assert!(
+            words.starts_with("the OS keyring is off (key_store: env), and"),
+            "{words}"
+        );
+        assert!(
+            words.contains("a server's secret is kept there only"),
+            "{words}"
+        );
+        assert!(words.contains("nothing was kept"), "{words}");
+        assert!(words.contains("key_store: keyring"), "{words}");
+
+        let memory = KeySource::choose(Some("memory"), KeyStore::Keyring, service());
+        assert!(refusal(&memory)
+            .expect("a refusal in memory mode")
+            .contains("LULU_KEYRING=memory"));
+        let pretend = KeySource::choose(Some("unavailable"), KeyStore::Keyring, service());
+        assert!(refusal(&pretend)
+            .expect("a refusal with no keyring")
+            .contains("LULU_KEYRING=unavailable"));
+
+        // An unreadable config fails closed to the environment: refused too.
+        let unreadable = SavedKeyStore {
+            store: KeyStore::Env,
+            problem: Some(agent::config::SavedKeyStoreProblem::Unreadable),
+        };
+        let source = KeySource::choose_saved(None, &unreadable, service());
+        assert!(refusal(&source).is_some());
     }
 
     #[test]

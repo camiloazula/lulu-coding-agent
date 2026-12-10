@@ -792,9 +792,12 @@ fn keys_set_refuses_a_provider_account_and_keeps_nothing_in_memory_mode() {
     let mut command = fx.lulu();
     command.args(["keys", "set", "mcp:keyed/local:KEYED_API_KEY"]);
     let output = run(command, Some("kd-canary-value\n"));
+    // Refused before the prompt: nothing can keep it, and the person is not
+    // asked to type a secret first.
     assert_eq!(code(&output), 1, "{}", describe(&output));
     assert!(
-        stdout(&output).contains("Nothing was kept"),
+        stderr(&output).contains("LULU_KEYRING=memory")
+            && stderr(&output).contains("nothing was kept"),
         "{}",
         describe(&output)
     );

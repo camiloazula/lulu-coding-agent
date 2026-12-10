@@ -183,7 +183,7 @@ pub(crate) fn open_source(
         agent::config::KeyStore::Keyring,
         service.to_string(),
     );
-    if source.warning().is_some() {
+    if !source.warnings().is_empty() {
         return Err(format!(
             "{}={} is not recognised; refusing to touch the OS keyring (use `keyring`, `memory` \
              or `unavailable`, or unset it)",
