@@ -1,0 +1,292 @@
+use std::sync::Arc;
+
+use capabilities_core::{Capability, CapabilityGroup, CapabilityKind, CapabilitySetting};
+use capability_permission::{facts, Mode};
+
+use super::*;
+use crate::capability_rows::{setting_id, setting_of};
+
+/// The io capability as the page reads it: its name and the settings the real
+/// one declares on this platform.
+struct FakeIo;
+
+impl Capability for FakeIo {
+    fn name(&self) -> &'static str {
+        keys::CAPABILITY
+    }
+
+    fn kind(&self) -> CapabilityKind {
+        CapabilityKind::Slot("io")
+    }
+
+    fn group(&self) -> CapabilityGroup {
+        CapabilityGroup::Core
+    }
+
+    fn settings(&self) -> &'static [CapabilitySetting] {
+        keys::SETTINGS
+    }
+}
+
+fn registry() -> Registry {
+    let registry = Registry::new();
+    registry.register(|_| Arc::new(FakeIo));
+    registry
+}
+
+fn page_for(cfg: &Config, registry: Option<&Registry>, mode: Mode, dirs: &[PathBuf]) -> Page {
+    let permission = facts(mode);
+    page(&Place {
+        cfg,
+        registry,
+        permission: &permission,
+        workspace_dirs: dirs,
+    })
+}
+
+fn titles(page: &Page) -> Vec<&'static str> {
+    page.groups.iter().map(|group| group.title).collect()
+}
+
+#[test]
+fn the_page_has_five_groups_in_order() {
+    let page = page_for(&Config::default(), Some(&registry()), Mode::Auto, &[]);
+    assert_eq!(
+        titles(&page),
+        [
+            SANDBOX_GROUP,
+            MODE_GROUP,
+            GUARDS_GROUP,
+            PROTECTED_GROUP,
+            KEYS_GROUP
+        ]
+    );
+}
+
+#[test]
+fn the_mode_group_has_a_choice_for_each_mode_and_marks_the_one_in_force() {
+    for mode in Mode::ALL {
+        let page = page_for(&Config::default(), None, mode, &[]);
+        let group = page.group(MODE_GROUP).unwrap();
+        let ids: Vec<&str> = group.rows.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(ids, ["mode:manual", "mode:auto", "mode:bypass"]);
+        let chosen: Vec<&str> = group
+            .rows
+            .iter()
+            .filter(|row| row.kind == Kind::Choice { chosen: true })
+            .map(|row| row.id.as_str())
+            .collect();
+        assert_eq!(chosen, [format!("{MODE_ROW}{}", mode.as_str())]);
+        assert_eq!(group.rows[0].label, "Manual");
+        assert_eq!(group.rows[0].description, Mode::Manual.blurb());
+    }
+}
+
+#[test]
+fn the_guards_say_what_the_mode_does_and_seven_rules_deny_in_bypass() {
+    for mode in Mode::ALL {
+        let page = page_for(&Config::default(), None, mode, &[]);
+        let group = page.group(GUARDS_GROUP).unwrap();
+        assert_eq!(group.note.as_deref(), Some(GUARDS_NOTE));
+        for name in ["shell", "file", "secrets", "url"] {
+            let row = page.row(&format!("guard:{name}")).unwrap();
+            let Kind::Fact(value) = &row.kind else {
+                panic!("{row:?}");
+            };
+            let expected = if mode == Mode::Bypass {
+                if name == "shell" {
+                    "runs without asking, but denies"
+                } else {
+                    "runs without asking"
+                }
+            } else {
+                "asks before it runs"
+            };
+            assert!(value.starts_with(expected), "{mode:?} {name}: {value}");
+        }
+        let denied = page.row("guard:denied").unwrap();
+        let Kind::Fact(names) = &denied.kind else {
+            panic!("{denied:?}");
+        };
+        assert_eq!(names.split(", ").count(), 7, "{names}");
+        assert_eq!(denied.label, "Denied even in Bypass");
+    }
+}
+
+#[test]
+fn the_protected_places_are_listed_once_each() {
+    let work = tempfile::tempdir().unwrap();
+    let dirs = vec![work.path().to_path_buf()];
+    let page = page_for(&Config::default(), None, Mode::Auto, &dirs);
+    let group = page.group(PROTECTED_GROUP).unwrap();
+    // The Lulu home and the workspace's `.lulu`, each once whatever the
+    // spellings (a temporary folder is a link on macOS).
+    assert_eq!(group.rows.len(), 2, "{:#?}", group.rows);
+    let labels: std::collections::HashSet<&str> =
+        group.rows.iter().map(|row| row.label.as_str()).collect();
+    assert_eq!(labels.len(), 2);
+    assert!(group.rows.iter().any(|row| row.label.contains(".lulu")));
+    for row in &group.rows {
+        assert_eq!(row.kind, Kind::Fact("lulu's settings".to_string()));
+    }
+}
+
+#[test]
+fn the_key_rows_are_the_words_status_uses() {
+    let mut cfg = Config {
+        keyring_service: Some("lulu-test".to_string()),
+        ..Config::default()
+    };
+    cfg.set_keyring_unavailable(true);
+    let page = page_for(&cfg, None, Mode::Auto, &[]);
+    let group = page.group(KEYS_GROUP).unwrap();
+    assert_eq!(
+        group.rows[0].kind,
+        Kind::Fact(keyring_label(&cfg).to_string())
+    );
+    assert_eq!(group.rows[1].kind, Kind::Fact("lulu-test".to_string()));
+    assert_eq!(group.rows[0].label, "Keyring");
+    assert_eq!(group.rows[1].label, "Keyring service");
+}
+
+#[test]
+fn a_fact_carries_no_terminal_control() {
+    let work = tempfile::tempdir().unwrap();
+    let dirs = vec![work.path().join("a\u{1b}b")];
+    let page = page_for(&Config::default(), None, Mode::Auto, &dirs);
+    for row in &page.group(PROTECTED_GROUP).unwrap().rows {
+        assert!(!row.label.contains('\u{1b}'), "{}", row.label);
+    }
+}
+
+#[test]
+fn the_command_takes_no_arguments() {
+    assert_eq!(parse(""), Ask::Open);
+    assert_eq!(parse("  "), Ask::Open);
+    assert_eq!(parse("on"), Ask::Error(USAGE.to_string()));
+}
+
+#[test]
+fn the_markdown_has_a_heading_for_each_group() {
+    let page = page_for(&Config::default(), Some(&registry()), Mode::Manual, &[]);
+    let markdown = page.to_markdown();
+    assert!(markdown.starts_with("# Security\n"), "{markdown}");
+    let headings: Vec<&str> = markdown
+        .lines()
+        .filter_map(|line| line.strip_prefix("## "))
+        .collect();
+    assert_eq!(headings, titles(&page));
+    assert!(markdown.contains("| Manual (in force) |"), "{markdown}");
+    assert!(markdown.contains("| shell | asks before it runs |"));
+}
+
+#[test]
+fn no_agent_says_so_and_has_no_sandbox_rows() {
+    let page = page_for(&Config::default(), None, Mode::Auto, &[]);
+    let group = page.group(SANDBOX_GROUP).unwrap();
+    assert!(group.rows.is_empty());
+    let expected = if PLATFORM_HAS_SANDBOX {
+        NO_AGENT
+    } else {
+        UNAVAILABLE
+    };
+    assert_eq!(group.note.as_deref(), Some(expected));
+}
+
+#[cfg(all(unix, not(lulu_no_sandbox)))]
+mod with_a_sandbox {
+    use super::*;
+    use capabilities_core::sandbox::{NETWORK, PROCESSES, SANDBOX, SECRETS, WRITABLE};
+
+    #[test]
+    fn the_sandbox_rows_are_the_five_settings_and_save_as_capability_settings() {
+        let page = page_for(&Config::default(), Some(&registry()), Mode::Auto, &[]);
+        let group = page.group(SANDBOX_GROUP).unwrap();
+        let ids: Vec<String> = group.rows.iter().map(|row| row.id.clone()).collect();
+        let expected: Vec<String> = [SANDBOX, NETWORK, SECRETS, PROCESSES, WRITABLE]
+            .iter()
+            .map(|key| setting_id(keys::CAPABILITY, key))
+            .collect();
+        assert_eq!(ids, expected);
+        assert_eq!(ids[0], "set:io-local/sandbox");
+        for row in &group.rows {
+            let (capability, key) = setting_of(&row.id).unwrap();
+            assert_eq!(capability, keys::CAPABILITY);
+            assert!(SANDBOX_KEYS.contains(&key));
+            assert_eq!(row.description, keys::description(key));
+            assert!(!row.description.is_empty());
+        }
+        assert_eq!(group.rows[0].label, "Sandbox");
+        assert_eq!(
+            group.rows[0].kind,
+            Kind::Setting(SettingFieldKind::Boolean { on: true })
+        );
+        // The foreground budget is io's own row on Capabilities.
+        assert!(!ids.iter().any(|id| id.ends_with(keys::FOREGROUND_SECS)));
+        let note = group.note.as_deref().unwrap();
+        assert!(note.starts_with("In force: "), "{note}");
+    }
+
+    #[test]
+    fn a_switch_off_shows_in_the_row_and_the_words() {
+        let mut cfg = Config::default();
+        crate::commands::sandbox::apply(&mut cfg, NETWORK, false);
+        let page = page_for(&cfg, Some(&registry()), Mode::Auto, &[]);
+        let group = page.group(SANDBOX_GROUP).unwrap();
+        let network = page.row("set:io-local/sandbox_network").unwrap();
+        assert_eq!(
+            network.kind,
+            Kind::Setting(SettingFieldKind::Boolean { on: false })
+        );
+        assert!(group.note.as_deref().unwrap().contains("network off"));
+    }
+
+    #[test]
+    fn an_entry_the_sandbox_leaves_out_is_a_fact_with_its_reason() {
+        let mut cfg = Config::default();
+        cfg.set_capability_config_value(
+            keys::CAPABILITY,
+            WRITABLE,
+            serde_json::Value::String("relative/path".to_string()),
+        );
+        let page = page_for(&cfg, Some(&registry()), Mode::Auto, &[]);
+        let skips = page.row("fact:sandbox-skips").unwrap();
+        let Kind::Fact(why) = &skips.kind else {
+            panic!("{skips:?}");
+        };
+        assert!(why.contains("not an absolute path"), "{why}");
+        assert!(page.to_markdown().contains("not an absolute path"));
+    }
+
+    #[test]
+    fn the_capabilities_page_lists_the_foreground_budget_and_points_here() {
+        let rows = capability_rows::build_rows(&Config::default(), &registry());
+        let io = capability_rows::find_capability(&rows, keys::CAPABILITY).unwrap();
+        let (fields, pointer) = capability_rows::capability_page_fields(io);
+        let keys: Vec<&str> = fields.iter().map(|field| field.key).collect();
+        assert_eq!(keys, [capabilities_core::sandbox::FOREGROUND_SECS]);
+        assert_eq!(pointer, Some(SANDBOX_POINTER));
+    }
+}
+
+#[cfg(any(not(unix), lulu_no_sandbox))]
+mod without_a_sandbox {
+    use super::*;
+
+    #[test]
+    fn the_sandbox_group_says_it_is_unavailable_and_has_no_rows() {
+        let page = page_for(&Config::default(), Some(&registry()), Mode::Auto, &[]);
+        let group = page.group(SANDBOX_GROUP).unwrap();
+        assert!(group.rows.is_empty());
+        assert_eq!(group.note.as_deref(), Some(UNAVAILABLE));
+    }
+
+    #[test]
+    fn the_capabilities_page_has_no_pointer_to_settings_that_are_not_there() {
+        let rows = capability_rows::build_rows(&Config::default(), &registry());
+        let io = capability_rows::find_capability(&rows, keys::CAPABILITY).unwrap();
+        let (fields, pointer) = capability_rows::capability_page_fields(io);
+        assert_eq!(fields.len(), 1);
+        assert_eq!(pointer, None);
+    }
+}

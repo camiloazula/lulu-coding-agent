@@ -103,6 +103,9 @@ use crate::Mode;
 
 mod reach;
 mod scripts;
+mod summary;
+
+pub use summary::{denied_in_bypass, facts, on_finding, Guard, OnFinding};
 
 /// What a guard found in a call.
 #[derive(Debug, PartialEq, Eq)]

@@ -13,6 +13,7 @@ use capabilities_core::{CommandScope, SlashCommandSpec};
 pub mod fuzzy;
 pub mod plan;
 pub mod sandbox;
+pub mod security;
 
 /// A command line split at its first whitespace: the verb and the rest,
 /// trimmed (`"/mode  auto"` is `("/mode", "auto")`).
@@ -97,8 +98,11 @@ pub enum Builtin {
     /// `/retry`: the last question again from scratch.
     Retry,
     /// `/sandbox`: the OS sandbox under the model's commands, and its
-    /// switches (Settings › Capabilities, io).
+    /// switches (Settings › Security).
     Sandbox,
+    /// `/security`: Settings › Security: the sandbox, the permission mode,
+    /// the guards, the protected places and where keys are kept.
+    Security,
     /// `/settings`: Settings, on the tab last shown.
     Settings,
     /// `/skills`: the skills sheet.
@@ -182,7 +186,7 @@ impl Entry {
 
 impl Builtin {
     /// Every builtin once, in the order a list shows them (alphabetical).
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 30] = [
         Self::Archive,
         Self::Aside,
         Self::Capabilities,
@@ -205,6 +209,7 @@ impl Builtin {
         Self::Resume,
         Self::Retry,
         Self::Sandbox,
+        Self::Security,
         Self::Settings,
         Self::Skills,
         Self::Status,
@@ -299,13 +304,20 @@ impl Builtin {
             // Global, not per session: the words say so (`commands::sandbox`).
             Self::Sandbox => Entry::new(
                 "sandbox",
-                "The OS sandbox for shell commands: on, off and its switches (Capabilities tab)",
+                "The OS sandbox for shell commands: on, off and its switches (Security tab)",
             )
             .usage("[on | off | network on|off | secrets on|off | processes on|off]")
             .keywords(&["seatbelt", "landlock", "isolation"])
             // A turn in flight runs under the settings it started with; the
             // change applies from the next one, so it waits for it to end.
             .waits(),
+            // A page that shows, with the sandbox's and the mode's switches on
+            // it: the guards and the protected places have none to turn.
+            Self::Security => Entry::new(
+                "security",
+                "The sandbox, permissions, guards and where keys are kept (Security tab)",
+            )
+            .keywords(&["guards", "protected", "keyring", "safety"]),
             Self::Settings => Entry::new(
                 "settings",
                 "Every setting, one tab each (the tab last used)",

@@ -94,7 +94,7 @@ fn api_key_words(from_variable: Option<&str>, named: Option<&str>, has_key: bool
 }
 
 /// The `keyring` row: whether provider keys can be kept in the OS keyring.
-fn keyring_label(cfg: &Config) -> &'static str {
+pub(crate) fn keyring_label(cfg: &Config) -> &'static str {
     if cfg.keyring_unavailable() {
         "unavailable (keys come from the environment)"
     } else {
@@ -104,7 +104,7 @@ fn keyring_label(cfg: &Config) -> &'static str {
 
 /// The `keyring service` row: where provider keys are kept, for a client that
 /// uses the OS keyring (every home has a service of its own).
-fn keyring_service_label(cfg: &Config) -> String {
+pub(crate) fn keyring_service_label(cfg: &Config) -> String {
     cfg.keyring_service
         .clone()
         .unwrap_or_else(|| "none (keys are not kept in the OS keyring)".to_string())
@@ -371,7 +371,7 @@ fn markdown_rows(headers: &[&str; 2], rows: &[StatusRow]) -> String {
     lines.join("\n")
 }
 
-fn markdown_cell(value: &str) -> String {
+pub(crate) fn markdown_cell(value: &str) -> String {
     value.replace('|', "\\|").replace('\n', "<br>")
 }
 

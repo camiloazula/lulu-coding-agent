@@ -93,6 +93,7 @@ mod session_rules;
 
 pub use config_access::PermissionConfigExt;
 pub use modes::Mode;
+pub use policy::{denied_in_bypass, facts, on_finding, Guard, OnFinding};
 
 use std::sync::{Arc, PoisonError, RwLock};
 

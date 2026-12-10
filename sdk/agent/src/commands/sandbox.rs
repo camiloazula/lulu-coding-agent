@@ -1,20 +1,21 @@
 //! `/sandbox` (§10, `docs/design/sandbox.md`): the OS sandbox the model's
 //! commands run in, on or off, and each of its switches. What it takes, does
-//! and says is here, once; a frontend opens its own Settings page for the
-//! bare command and saves through its own writer.
+//! and says is here, once; a frontend opens its own Settings page (Security,
+//! `commands::security`) for the bare command and saves through its own
+//! writer.
 //!
 //! The settings are the io capability's (`capabilities_core::sandbox`), and
 //! global: a change applies to every session's next command, so the words
 //! never say "for this session".
 
-use capabilities_core::sandbox::{self as keys, Settings, Support, PLATFORM_HAS_SANDBOX};
+use capabilities_core::sandbox::{self as keys, PLATFORM_HAS_SANDBOX};
 use config::Config;
 
 /// What `/sandbox <arg>` asks of a frontend.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
-    /// The bare command: Settings › Capabilities on io's sandbox switches
-    /// (an editor, which has no sheet, says [`state`] instead).
+    /// The bare command: Settings › Security on the sandbox's switches (an
+    /// editor, which has no sheet, says the page's Markdown and [`USAGE`]).
     Open,
     /// Save `key` as `on` ([`apply`]), reload, and say `said`.
     Set {
@@ -102,22 +103,11 @@ pub fn apply(cfg: &mut Config, key: &str, on: bool) {
     cfg.set_capability_config_value(keys::CAPABILITY, key, serde_json::Value::Bool(on));
 }
 
-/// The sandbox as `cfg` sets it, in `/status`'s words: `Sandbox: on (Seatbelt)
-/// · network on · …`. What the kernel itself allows (a Linux without
-/// Landlock) is `/status`'s, which asks it.
-#[must_use]
-pub fn state(cfg: &Config) -> String {
-    let (support, signals_scoped) = keys::kernel();
-    let words = Settings::from_config(cfg).status_words(&support, signals_scoped);
-    match support {
-        Support::Unavailable { .. } if !PLATFORM_HAS_SANDBOX => UNAVAILABLE.to_string(),
-        _ => format!("Sandbox: {words}. {USAGE}"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(all(unix, not(lulu_no_sandbox)))]
+    use capabilities_core::sandbox::Settings;
 
     #[cfg(all(unix, not(lulu_no_sandbox)))]
     #[test]
@@ -173,7 +163,6 @@ mod tests {
         apply(&mut cfg, keys::NETWORK, false);
         let settings = Settings::from_config(&cfg);
         assert!(!settings.enabled && !settings.network);
-        assert!(state(&cfg).starts_with("Sandbox: off."), "{}", state(&cfg));
     }
 
     #[cfg(any(not(unix), lulu_no_sandbox))]
@@ -182,6 +171,5 @@ mod tests {
         for arg in ["", "off", "network off", "nonsense"] {
             assert_eq!(parse(arg), Ask::Say(UNAVAILABLE.to_string()), "{arg}");
         }
-        assert_eq!(state(&Config::default()), UNAVAILABLE);
     }
 }
