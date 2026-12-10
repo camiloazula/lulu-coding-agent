@@ -407,6 +407,8 @@ enum Seen {
     },
     Answer(u64, ApprovalAnswer),
     Cancel,
+    /// The stop a deny sends after its answer.
+    CancelDenied,
     Retry,
     Compact,
 }
@@ -447,6 +449,7 @@ fn linked(cx: &mut HeadlessAppContext, workspace: PathBuf) -> Linked {
                     Seen::Compact
                 }
                 AgentOp::Cancel => Seen::Cancel,
+                AgentOp::CancelDenied => Seen::CancelDenied,
                 AgentOp::Retry { .. } => Seen::Retry,
                 _ => continue,
             };
@@ -671,7 +674,7 @@ fn answers_reach_the_agent(mut cx: HeadlessAppContext) {
     let seen = agent.wait_for_seen(&mut cx, 5);
     assert_eq!(
         seen[3..],
-        [Seen::Answer(4, ApprovalAnswer::Deny), Seen::Cancel],
+        [Seen::Answer(4, ApprovalAnswer::Deny), Seen::CancelDenied],
         "esc denies and stops the turn"
     );
     assert!(!has(&mut cx, agent.handle, "question"));
@@ -1057,7 +1060,7 @@ fn esc_walks_the_ladder(mut cx: HeadlessAppContext) {
     press(&mut cx, agent.handle, "escape");
     assert_eq!(
         agent.wait_for_seen(&mut cx, 2),
-        [Seen::Answer(1, ApprovalAnswer::Deny), Seen::Cancel]
+        [Seen::Answer(1, ApprovalAnswer::Deny), Seen::CancelDenied]
     );
     assert!(!has(&mut cx, agent.handle, "question"));
     assert!(has(&mut cx, agent.handle, "shell-card"), "not yet");
@@ -1159,7 +1162,7 @@ fn the_keyboard_is_never_the_questions_while_something_is_open(mut cx: HeadlessA
     press(&mut cx, agent.handle, "n");
     assert_eq!(
         agent.wait_for_seen(&mut cx, 3)[1..],
-        [Seen::Answer(2, ApprovalAnswer::Deny), Seen::Cancel]
+        [Seen::Answer(2, ApprovalAnswer::Deny), Seen::CancelDenied]
     );
 }
 
@@ -1263,7 +1266,7 @@ fn a_question_outside_a_turn_and_the_pane(mut cx: HeadlessAppContext) {
     press(&mut cx, agent.handle, "n");
     assert_eq!(
         agent.wait_for_seen(&mut cx, 2),
-        [Seen::Answer(1, ApprovalAnswer::Deny), Seen::Cancel]
+        [Seen::Answer(1, ApprovalAnswer::Deny), Seen::CancelDenied]
     );
     let settled = agent.blocks(&mut cx).into_iter().any(|block| {
         matches!(

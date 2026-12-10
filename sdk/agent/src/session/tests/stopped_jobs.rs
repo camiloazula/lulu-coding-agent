@@ -310,6 +310,81 @@ async fn a_deny_that_ends_the_turn_keeps_its_job_and_a_later_stop_ends_it() {
     stop_agent(task).await;
 }
 
+/// A deny with no stop after it (the turn carries on, the model reads the
+/// refusal) is nothing to remember: the person's own stop later in the same
+/// turn ends the job, as every stop does.
+#[tokio::test]
+async fn a_deny_that_does_not_end_the_turn_leaves_a_later_stop_a_stop() {
+    let workspace = WorkspaceGuard::new("deny-carries-on");
+    let memory = workspace.memory();
+    let bundle = io_bundle(
+        &workspace,
+        memory,
+        "manual",
+        vec![
+            call(
+                "b1",
+                "bash",
+                &serde_json::json!({ "command": "sleep 300", "background": true }).to_string(),
+            ),
+            call(
+                "t1",
+                "bash",
+                &serde_json::json!({ "command": "touch denied.txt" }).to_string(),
+            ),
+            call(
+                "t2",
+                "bash",
+                &serde_json::json!({ "command": "touch asked.txt" }).to_string(),
+            ),
+            text("done"),
+        ],
+        None,
+    );
+    let states = bundle.session_states();
+    let (op_tx, mut event_rx, task) = Agent::new(bundle).start();
+
+    chat(&op_tx, "s-1").await;
+    // The job's start may ask; the two touches always do.
+    let mut denied = false;
+    loop {
+        let (request, _) = until(&mut event_rx, is_approval).await;
+        let AgentEvent::ApprovalRequest { call_id, .. } = &request else {
+            unreachable!("an approval request");
+        };
+        match call_id.as_str() {
+            // Only the answer: no stop follows, so the turn goes on.
+            "t1" => {
+                denied = true;
+                answer(&op_tx, approval_id(&request), ApprovalAnswer::Deny).await;
+            }
+            "t2" => break,
+            _ => answer(&op_tx, approval_id(&request), ApprovalAnswer::AllowOnce).await,
+        }
+    }
+    assert!(denied, "the first touch was asked and denied");
+    let board = JobBoard::existing(&states.get("s-1")).expect("the job had a board");
+    assert!(board.running().is_some(), "the job runs");
+    assert!(!workspace.path().join("denied.txt").exists());
+
+    op_tx.send(AgentOp::Cancel).await.expect("queued");
+    until(&mut event_rx, |event| {
+        matches!(
+            event,
+            AgentEvent::Error {
+                source: AgentErrorSource::Cancel,
+                ..
+            }
+        )
+    })
+    .await;
+    assert!(
+        board.running().is_none(),
+        "a stop is a stop, whatever was denied earlier in the turn"
+    );
+    stop_agent(task).await;
+}
+
 async fn stop_agent(task: AgentTask) {
     task.request_shutdown();
     task.await.expect("the agent shuts down");

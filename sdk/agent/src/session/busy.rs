@@ -21,10 +21,6 @@ impl Agent {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&approval_id)
         {
-            if answer == super::ApprovalAnswer::Deny {
-                self.deny_answered
-                    .store(true, std::sync::atomic::Ordering::Relaxed);
-            }
             let _ = sender.send(answer);
         }
     }
@@ -115,6 +111,13 @@ impl Agent {
     ) -> BusyDisposition {
         match op {
             AgentOp::Cancel => return BusyDisposition::CancelWork,
+            AgentOp::CancelDenied => {
+                // The stop that follows a person's deny: the turn ends, its
+                // jobs stay. Said here and taken by the very abort this op
+                // returns, so no later stop can read it.
+                self.denied_stop = true;
+                return BusyDisposition::CancelWork;
+            }
             AgentOp::Shutdown => return BusyDisposition::Shutdown,
             AgentOp::ApprovalResponse {
                 approval_id,

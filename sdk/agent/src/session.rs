@@ -145,12 +145,12 @@ pub struct Agent {
     /// Agent-lifetime approval id source shared by every per-turn approval
     /// provider, so stale prompt responses cannot collide with a later turn.
     approval_next_id: Arc<AtomicU64>,
-    /// A person denied a pending approval during the active turn: a `Cancel`
-    /// that follows is that deny's stop of the turn
-    /// ([`AgentOp::answer_approval`]), not a stop of the person's own, so the
-    /// turn's background job is kept for the next message. Reset as each turn
-    /// starts.
-    deny_answered: std::sync::atomic::AtomicBool,
+    /// The op that is aborting the active turn is the stop that follows a
+    /// person's deny ([`AgentOp::CancelDenied`]), not a stop of the person's
+    /// own, so the turn's background job is kept for the next message. Set
+    /// as that op is handled and taken by the abort it causes; a plain
+    /// `Cancel` never sets it.
+    denied_stop: bool,
     /// Ops that arrived mid-turn (or mid-compaction) and can't run while
     /// the agent is busy, but must NOT be dropped — e.g. a `/clear`
     /// (`NewSession`) typed during a streaming turn. The outer loop
@@ -212,7 +212,7 @@ impl Agent {
             bundle: Arc::new(bundle),
             approval_pending: Arc::new(Mutex::new(HashMap::new())),
             approval_next_id: Arc::new(AtomicU64::new(1)),
-            deny_answered: std::sync::atomic::AtomicBool::new(false),
+            denied_stop: false,
             deferred: VecDeque::new(),
             metadata_generation: 0,
             metadata_task: None,
@@ -686,7 +686,7 @@ impl Agent {
                     let _ = reply.send(());
                 }
 
-                AgentOp::Cancel => {
+                AgentOp::Cancel | AgentOp::CancelDenied => {
                     // No turn is running between turns, so there's nothing to
                     // abort — a stray Cancel (e.g. Esc after a turn already
                     // finished) is a no-op.

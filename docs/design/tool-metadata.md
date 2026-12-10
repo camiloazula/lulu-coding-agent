@@ -1006,17 +1006,17 @@ all.
   a failed turn's job they leave is not theirs. A turn that
   **panics** is a failure, not a stop: the guard's drop on unwind leaves its
   job running, as a failed turn's. **A deny is not a stop.** Denying a call
-  ends the turn with the same `AgentOp::Cancel` (`AgentOp::answer_approval`
-  sends the answer and then a cancel, so the user can say why in the next
-  message), but it is the call that is refused, not the work: the agent notes
-  that a person's deny was answered during the turn, and the cancel that
-  follows is that deny's. It tells the board (`JobBoard::note_denied`) before
-  it aborts the turn, and `end_run` of that run ends nothing, in the guard and
-  in the session layer's late call alike; the turn is recorded cancelled and
-  resumed as before, only its job stays, like a failed turn's. Only a `Cancel`
-  with no deny before it (Esc, the stop button) is a stop. A deny answered with
-  no cancel after it, in a turn that goes on, is forgotten when the next turn
-  starts.
+  ends the turn, but it is the call that is refused, not the work.
+  `AgentOp::answer_approval` sends the answer and then a stop, so the user can
+  say why in the next message, and that stop is its own op,
+  `AgentOp::CancelDenied`, not `AgentOp::Cancel`. The agent tells the board
+  (`JobBoard::note_denied`) before it aborts the turn on that op, and `end_run`
+  of that run ends nothing, in the guard and in the session layer's late call
+  alike; the turn is recorded cancelled and resumed as before, only its job
+  stays, like a failed turn's. Every `Cancel` (Esc, the stop button) is a stop
+  and ends the jobs, whatever was answered before it: nothing is remembered
+  between ops, so a deny answered with no stop after it, in a turn that goes
+  on, leaves a later `Cancel` of that turn a stop.
 - What a stop does not reach, said plainly: off Unix only the shell is killed
   and what it started survives (there is no Job Object, `process.rs`); a
   process that left the group (`setsid`, `setpgid`, GNU `timeout`) is out of

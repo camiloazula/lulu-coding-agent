@@ -326,7 +326,7 @@ fn scripted_agent(
                     profiles.clear();
                     record.lock().unwrap().global_resets += 1;
                 }
-                AgentOp::Cancel => record.lock().unwrap().cancels += 1,
+                AgentOp::Cancel | AgentOp::CancelDenied => record.lock().unwrap().cancels += 1,
                 AgentOp::SlashCommands { session_id, reply } => {
                     let profile = profiles.get(&session_id).map_or("agents", String::as_str);
                     let _ = reply.send(vec![
@@ -641,9 +641,12 @@ fn scripted_agent(
                         // The run waits on the answer, as the real one does.
                         loop {
                             match op_rx.recv().await {
-                                Some(AgentOp::ApprovalResponse { .. } | AgentOp::Cancel) | None => {
-                                    break
-                                }
+                                Some(
+                                    AgentOp::ApprovalResponse { .. }
+                                    | AgentOp::Cancel
+                                    | AgentOp::CancelDenied,
+                                )
+                                | None => break,
                                 Some(_) => {}
                             }
                         }
@@ -1060,7 +1063,10 @@ fn scripted_agent(
                                 data: "Working.".to_string(),
                             })
                             .await;
-                        while !matches!(op_rx.recv().await, Some(AgentOp::Cancel) | None) {}
+                        while !matches!(
+                            op_rx.recv().await,
+                            Some(AgentOp::Cancel | AgentOp::CancelDenied) | None
+                        ) {}
                         record.lock().unwrap().cancels += 1;
                         for event in [
                             AgentEvent::Error {
@@ -1300,7 +1306,9 @@ fn scripted_agent(
                         let answer = loop {
                             match op_rx.recv().await {
                                 Some(AgentOp::ApprovalResponse { answer, .. }) => break answer,
-                                Some(AgentOp::Cancel) | None => break ApprovalAnswer::Deny,
+                                Some(AgentOp::Cancel | AgentOp::CancelDenied) | None => {
+                                    break ApprovalAnswer::Deny
+                                }
                                 Some(_) => {}
                             }
                         };
@@ -1313,7 +1321,7 @@ fn scripted_agent(
                             let next =
                                 tokio::time::timeout(Duration::from_millis(500), op_rx.recv())
                                     .await;
-                            if let Ok(Some(AgentOp::Cancel)) = next {
+                            if let Ok(Some(AgentOp::CancelDenied)) = next {
                                 record.lock().unwrap().stops_after_deny += 1;
                                 let _ = event_tx
                                     .send(AgentEvent::Error {

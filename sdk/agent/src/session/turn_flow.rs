@@ -164,8 +164,7 @@ impl Agent {
         turn_span: &tracing::Span,
     ) -> TurnDisposition {
         let tx_clone = event_tx.clone();
-        self.deny_answered
-            .store(false, std::sync::atomic::Ordering::Relaxed);
+        self.denied_stop = false;
         let (session_id, run_id) = (turn.request.session_id.clone(), turn.request.run_id.clone());
         let cleanup_tracker = turn.request.cleanup_tracker.clone();
         let (completion_tx, completion_rx) = tokio::sync::oneshot::channel();
@@ -197,14 +196,11 @@ impl Agent {
             // events are drained before the caller emits the terminator — that's
             // what keeps the cancellation note race-free.
             BusyResult::Cancelled => {
-                // The stop that follows a person's deny is the deny ending
-                // the turn, not a stop: the turn's job is kept, as a failed
-                // turn's is. Said before the abort, so the run's own
-                // teardown sees it.
-                if self
-                    .deny_answered
-                    .swap(false, std::sync::atomic::Ordering::Relaxed)
-                {
+                // The stop that follows a person's deny
+                // (`AgentOp::CancelDenied`) is the deny ending the turn, not
+                // a stop: the turn's job is kept, as a failed turn's is. Said
+                // before the abort, so the run's own teardown sees it.
+                if std::mem::take(&mut self.denied_stop) {
                     self.bundle.note_run_denied(&session_id, &run_id);
                 }
                 chat_handle.abort();

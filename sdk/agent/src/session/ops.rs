@@ -78,6 +78,13 @@ pub enum AgentOp {
     /// and preserving the pre-turn conversation history unchanged — the
     /// partial turn is discarded, not recorded.
     Cancel,
+    /// The stop that [`AgentOp::answer_approval`] sends right after a person's
+    /// `Deny`: it ends the turn like [`AgentOp::Cancel`], but it is the call
+    /// that was refused, not the work, so the turn's background jobs are
+    /// kept for the message that resumes it. Only that stop is one; a
+    /// `Cancel` is always a person's stop of the turn and ends its jobs,
+    /// whatever was denied before it.
+    CancelDenied,
     /// Hot-swap the model. Rebuilds the agent bundle with the new model
     /// string on the next event-loop iteration. Replies with the resolved
     /// model name (after canonicalisation) or an error string.
@@ -302,7 +309,9 @@ impl AgentOp {
     /// What an interactive frontend sends for the answer to approval
     /// `approval_id`: the answer, and after a deny a stop (design spec
     /// §9.11, `Deny, and tell Lulu why`): the user says why in their next
-    /// message, which resumes the turn. A frontend with no one there to
+    /// message, which resumes the turn. That stop is
+    /// [`AgentOp::CancelDenied`], not `Cancel`: a deny keeps the turn's jobs,
+    /// a stop of the person's own ends them. A frontend with no one there to
     /// type a reason (one-shot) sends the answer alone.
     #[must_use]
     pub fn answer_approval(approval_id: u64, answer: ApprovalAnswer) -> Vec<Self> {
@@ -311,7 +320,7 @@ impl AgentOp {
             answer,
         }];
         if answer == ApprovalAnswer::Deny {
-            ops.push(Self::Cancel);
+            ops.push(Self::CancelDenied);
         }
         ops
     }

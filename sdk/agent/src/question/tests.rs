@@ -214,7 +214,7 @@ fn a_deny_settles_the_step_and_stops_the_turn_and_an_allow_does_neither() {
                 approval_id: 1,
                 answer: ApprovalAnswer::Deny
             },
-            AgentOp::Cancel
+            AgentOp::CancelDenied
         ]
     ));
     assert!(denied.is_settled("c1"));
