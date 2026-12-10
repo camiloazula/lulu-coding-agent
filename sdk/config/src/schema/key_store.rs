@@ -129,8 +129,12 @@ impl Config {
             .unwrap_or_default()
     }
 
-    /// Save `store` as the setting: the default is omitted from the file.
+    /// Save `store` as the setting: the default is omitted from the file. A
+    /// claim ([`SessionChanges::key_store`](super::SessionChanges)): the next
+    /// save writes this choice over what another process saved, where any other
+    /// takes the file's.
     pub fn set_key_store(&mut self, store: KeyStore) {
+        self.changed_this_session.key_store = true;
         self.key_store = match store {
             KeyStore::Keyring => None,
             other => Some(other.as_str().to_string()),

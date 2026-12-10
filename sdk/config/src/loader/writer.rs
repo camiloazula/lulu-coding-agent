@@ -478,6 +478,13 @@ fn merge_over(out: &mut Config, disk: &Config, disk_exists: bool, apply_deletion
     } else {
         Vec::new()
     };
+    // Where keys are kept is the file's unless this process chose it: another
+    // process may have saved `env` since this document was read, and a later
+    // save of an unrelated setting must not turn that choice back into the OS
+    // keyring. (A file that does not exist yet has no choice to keep.)
+    if disk_exists && !changes.key_store {
+        out.key_store.clone_from(&disk.key_store);
+    }
     let names: Vec<_> = out.providers.keys().cloned().collect();
     for name in names {
         let entered = changes.entered.contains(&name);

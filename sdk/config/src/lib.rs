@@ -16,6 +16,7 @@ pub use loader::{
     ProjectForbids, GLOBAL_ENABLED, GLOBAL_ONLY, PROJECT_MAY_SET, SWITCHABLE_TOOLS,
 };
 pub use loader::{project_telemetry, IgnoredProjectTelemetry};
+pub use loader::{saved_global_key_store, saved_key_store, SavedKeyStore, SavedKeyStoreProblem};
 pub use loader::{Ignored, ProjectFile};
 pub use schema::{
     api_key_env_var, is_key_variable_name, switched_off, AgentSettings, AppSettings,

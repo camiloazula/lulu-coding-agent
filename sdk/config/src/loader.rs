@@ -9,6 +9,7 @@ mod project_file;
 mod project_overrides;
 mod project_providers;
 mod project_telemetry;
+mod saved_key_store;
 mod writer;
 
 pub(crate) use key_route::address_spelling;
@@ -19,6 +20,9 @@ pub use project_overrides::{
     ProjectForbids, GLOBAL_ENABLED, GLOBAL_ONLY, NARROW_ONLY, PROJECT_MAY_SET, SWITCHABLE_TOOLS,
 };
 pub use project_telemetry::{project_telemetry, IgnoredProjectTelemetry};
+pub use saved_key_store::{
+    saved_global_key_store, saved_key_store, SavedKeyStore, SavedKeyStoreProblem,
+};
 pub(crate) use writer::Merged;
 pub use writer::{
     lock_path, save_config_to_path, save_config_to_path_removing, save_config_to_path_settling,
