@@ -19,9 +19,10 @@ pub use loader::{project_telemetry, IgnoredProjectTelemetry};
 pub use loader::{Ignored, ProjectFile};
 pub use schema::{
     api_key_env_var, is_key_variable_name, switched_off, AgentSettings, AppSettings,
-    AppearanceSettings, ColourSettings, Config, DiffPalette, GuideScope, LoggerSettings, Profile,
-    ProjectConfig, TelemetrySettings, ThemeChoice, ThemePreset, ToolSwitch, UiSettings,
-    AGENT_DEFAULT_TEMPERATURE, DEFAULT_EFFORT, DEFAULT_PROFILE, DEFAULT_THINKING, SECRET_ENV_VARS,
+    AppearanceSettings, ColourSettings, Config, DiffPalette, GuideScope, KeyStore, KeysInForce,
+    LoggerSettings, Profile, ProjectConfig, TelemetrySettings, ThemeChoice, ThemePreset,
+    ToolSwitch, UiSettings, AGENT_DEFAULT_TEMPERATURE, DEFAULT_EFFORT, DEFAULT_PROFILE,
+    DEFAULT_THINKING, SECRET_ENV_VARS,
 };
 pub use secure_storage::FileStamp;
 pub use storage::{HomeAlreadySet, StorageDirs};

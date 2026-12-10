@@ -17,7 +17,8 @@
 //! backend a slot uses ([`keep_project_slots`]) and what lulu logs about the
 //! user's work ([`keep_project_logger`]) are the user's too, and so are the
 //! projects (`projects`: their folders are what the agent may write, which the
-//! merge drops and the notice names). The top-level
+//! merge drops and the notice names), and so is `key_store`, where provider keys
+//! are kept (the merge drops it and the notice names it). The top-level
 //! `model:` is the one pick a project keeps (a cost lever by design: see
 //! `docs/design/model-ref.md`).
 //!
@@ -393,6 +394,11 @@ fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
         .is_some_and(|projects| !projects.is_null())
     {
         keys.push("projects".to_string());
+    }
+    // Where the user's keys are kept (`key_store`) is the user's: a repository
+    // that set it would choose how keys are read, or that they are not.
+    if doc.get("key_store").is_some_and(|store| !store.is_null()) {
+        keys.push("key_store".to_string());
     }
     keys.extend(ignored_slot_keys(doc));
     keys.extend(ignored_tool_keys(doc, global));

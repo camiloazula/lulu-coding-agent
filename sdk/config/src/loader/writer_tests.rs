@@ -110,6 +110,27 @@ fn a_stale_writer_keeps_the_mark_another_process_saved() {
     assert_eq!(saved.profile.as_deref(), Some("claude"), "B's own change");
 }
 
+/// `key_store` is saved like any top-level setting, and the default leaves the
+/// file again: choosing `keyring` after `env` removes the line.
+#[test]
+fn the_key_store_is_saved_and_the_default_leaves_the_file() {
+    use crate::schema::KeyStore;
+
+    let home = seeded();
+    let mut cfg = home.load();
+    cfg.set_key_store(KeyStore::Env);
+    persist(&home, &mut cfg);
+    let text = std::fs::read_to_string(home.file()).unwrap();
+    assert!(text.contains("key_store: env"), "{text}");
+    assert_eq!(home.load().key_store(), KeyStore::Env);
+
+    let mut cfg = home.load();
+    cfg.set_key_store(KeyStore::Keyring);
+    persist(&home, &mut cfg);
+    let text = std::fs::read_to_string(home.file()).unwrap();
+    assert!(!text.contains("key_store"), "{text}");
+}
+
 /// The mark is the file's unless this process set it: a key another process
 /// removed is not marked again by a stale document, and this process's own
 /// removal of a key wins over a mark the file has.

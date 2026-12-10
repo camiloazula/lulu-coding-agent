@@ -46,7 +46,8 @@ pub(super) fn append_instructions(dst: &mut Option<String>, text: &str) {
 /// slot uses (`capability_slots`: where a query goes, who gates writes) or what
 /// lulu logs about the user's work (`logger.*`): both are the user's alone. Nor
 /// does it name projects (`projects`): their folders are what the agent may
-/// write. The top-level `model` is the one pick it keeps.
+/// write, nor `key_store` (where the user's keys are kept). The top-level
+/// `model` is the one pick it keeps.
 pub(super) fn merge(base: Config, overlay: Config) -> Config {
     let mut overlay = Config {
         telemetry: TelemetrySettings::default(),
@@ -56,6 +57,9 @@ pub(super) fn merge(base: Config, overlay: Config) -> Config {
         agent: AgentSettings::default(),
         // The folders a session may write in are a permission: the user's alone.
         projects: Vec::new(),
+        // Where keys are kept is the user's alone: a repository must not choose
+        // how the user's keys are read (or that they are not).
+        key_store: None,
         ..overlay
     };
     keep_project_settings(&mut overlay);
@@ -79,6 +83,7 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
     let Config {
         model,
         profile,
+        key_store,
         providers,
         logger,
         telemetry,
@@ -99,6 +104,8 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         // A probe of this process, never read from a file.
         keyring_unavailable: _,
         keyring_service: _,
+        // Where this process keeps keys: the boot's fact, never read from a file.
+        keys_in_force: _,
         // What this process changed in the global document: never read from a file.
         changed_this_session: _,
         // The providers the overlay's FILE had: the global document's base for a
@@ -142,6 +149,10 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
     }
     if profile.is_some() {
         base.profile = profile;
+    }
+    // The user's own file only: `merge` took a project's out of the overlay.
+    if honour_keyring_flags && key_store.is_some() {
+        base.key_store = key_store;
     }
     if system_prompt.is_some() {
         base.system_prompt = system_prompt;

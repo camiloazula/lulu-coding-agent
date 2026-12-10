@@ -891,6 +891,54 @@ fn a_project_files_projects_are_named_in_the_notice() {
     assert!(project_keys("profile: agents\n", "projects:\n").is_empty());
 }
 
+/// Where the user's keys are kept is the user's alone: a repository that set
+/// `key_store: env` would choose that no saved key is read, and one that set
+/// `keyring` could undo the user's own choice. Neither reaches the merged config.
+#[test]
+fn a_project_file_cannot_set_the_key_store() {
+    use crate::schema::KeyStore;
+
+    // Over the default.
+    let cfg = merged("profile: agents\n", "key_store: env\n");
+    assert_eq!(cfg.key_store, None, "the project's value is dropped");
+    assert_eq!(cfg.key_store(), KeyStore::Keyring);
+
+    // A project's `keyring` does not undo the user's `env`.
+    let cfg = merged("key_store: env\n", "key_store: keyring\n");
+    assert_eq!(cfg.key_store(), KeyStore::Env);
+    // Nor does an empty or unknown value.
+    for theirs in ["key_store: nope\n", "key_store: \"\"\n", "key_store:\n"] {
+        assert_eq!(
+            merged("key_store: env\n", theirs).key_store(),
+            KeyStore::Env
+        );
+    }
+
+    // The control: the user's own value applies, and an unknown one reads as
+    // the keyring.
+    let mine = TempFile::with("key_store: env\n");
+    let cfg = read_global(mine.path()).expect("the global file");
+    assert_eq!(cfg.key_store(), KeyStore::Env);
+    let typo = TempFile::with("key_store: Memory\n");
+    let cfg = read_global(typo.path()).expect("the global file");
+    assert_eq!(cfg.key_store(), KeyStore::Keyring);
+}
+
+/// A project's `key_store` is named in the notice, with the other settings it
+/// may not set; an empty value sets nothing.
+#[test]
+fn a_project_files_key_store_is_named_in_the_notice() {
+    assert_eq!(
+        project_keys("profile: agents\n", "key_store: env\nsystem_prompt: x\n"),
+        ["system_prompt", "key_store"]
+    );
+    assert_eq!(
+        project_keys("profile: agents\n", "key_store: keyring\n"),
+        ["key_store"]
+    );
+    assert!(project_keys("profile: agents\n", "key_store:\n").is_empty());
+}
+
 /// A project can neither trust its own plugins nor take a gate away: not by
 /// switching a plugin off, nor by switching the whole capability off.
 #[test]

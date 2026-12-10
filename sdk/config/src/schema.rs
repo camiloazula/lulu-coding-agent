@@ -10,6 +10,7 @@ mod app;
 mod changed;
 mod guides;
 mod key_for_route;
+mod key_store;
 mod logger;
 mod model_access;
 mod model_ref_compat;
@@ -26,6 +27,7 @@ pub use agent::AgentSettings;
 pub use app::{AppSettings, AppearanceSettings, ColourSettings, ThemePreset};
 pub use changed::{Address, SessionChanges, Settlement};
 pub use guides::{switched_off, GuideScope};
+pub use key_store::{KeyStore, KeysInForce};
 pub use logger::LoggerSettings;
 pub use model_access::{api_key_env_var, is_key_variable_name, is_variable_name, SECRET_ENV_VARS};
 pub use profile::{Profile, DEFAULT_PROFILE};
@@ -87,6 +89,12 @@ pub struct Config {
     /// with [`Config::profile`], which folds in [`DEFAULT_PROFILE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
+    /// Where provider keys are kept: `keyring` (the default, omitted from the
+    /// file) or `env`. Read it with [`Config::key_store`]. The user's own file
+    /// only: a project's is dropped by the merge. It applies at the next start
+    /// (see [`Config::keys_in_force`] for what this process does now).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_store: Option<String>,
     /// Configured providers — credentials/endpoint plus the models each knows
     /// (models carry their own settings). Read via the `api_key` /
     /// `provider_base_url` / `constrain_tools` / `model_settings` accessors.
@@ -128,6 +136,13 @@ pub struct Config {
     /// entries of a deleted sandbox can be found by it). Not saved.
     #[serde(skip)]
     pub keyring_service: Option<String>,
+    /// Where this process keeps provider keys, as boot stamped it: not always
+    /// the saved `key_store` (`LULU_KEYRING` wins for a run, and a change of the
+    /// setting applies at the next start). `None` for a config no boot has seen.
+    /// Not saved; carried across a reload; read it through
+    /// [`Config::keys_in_force`].
+    #[serde(skip)]
+    pub keys_in_force: Option<KeysInForce>,
     /// What this process changed since this document was last read from the file
     /// or saved to it, that a save must not lose to another process's write of it: see
     /// [`SessionChanges`]. Not saved.
@@ -332,6 +347,10 @@ impl Config {
     /// entered for).
     pub fn carry_keys_where(&mut self, old: &Config, keep: impl Fn(&ProviderName) -> bool) {
         self.keyring_unavailable |= old.keyring_unavailable;
+        // Where this process keeps keys is the boot's fact, not the file's.
+        if old.keys_in_force.is_some() {
+            self.keys_in_force = old.keys_in_force;
+        }
         if self.keyring_service.is_none() {
             self.keyring_service.clone_from(&old.keyring_service);
         }
