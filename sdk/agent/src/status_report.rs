@@ -93,18 +93,24 @@ fn api_key_words(from_variable: Option<&str>, named: Option<&str>, has_key: bool
     }
 }
 
-/// The `keyring` row: whether provider keys can be kept in the OS keyring.
-fn keyring_label(cfg: &Config) -> &'static str {
-    if cfg.keyring_unavailable() {
-        "unavailable (keys come from the environment)"
+/// The `keyring` row: whether provider keys can be kept in the OS keyring, or
+/// that it is off by the person's choice (`key_store: env`, or
+/// `LULU_KEYRING=memory`), which is not the same as a machine that has none
+/// (`LULU_KEYRING=unavailable` stands in for one and says `unavailable`).
+pub(crate) fn keyring_label(cfg: &Config) -> std::borrow::Cow<'static, str> {
+    use std::borrow::Cow;
+    if let Some(why) = cfg.keyring_off_words() {
+        Cow::Owned(format!("off ({why}; keys come from the environment)"))
+    } else if cfg.keyring_unavailable() {
+        Cow::Borrowed("unavailable (keys come from the environment)")
     } else {
-        "available"
+        Cow::Borrowed("available")
     }
 }
 
 /// The `keyring service` row: where provider keys are kept, for a client that
 /// uses the OS keyring (every home has a service of its own).
-fn keyring_service_label(cfg: &Config) -> String {
+pub(crate) fn keyring_service_label(cfg: &Config) -> String {
     cfg.keyring_service
         .clone()
         .unwrap_or_else(|| "none (keys are not kept in the OS keyring)".to_string())
@@ -182,7 +188,7 @@ pub async fn status_report(
             StatusRow::new("model", reference.id.as_str()),
             StatusRow::new("endpoint", endpoint_label),
             StatusRow::new("api key", api_key_label(cfg, provider, has_key)),
-            StatusRow::new("keyring", keyring_label(cfg)),
+            StatusRow::new("keyring", keyring_label(cfg).into_owned()),
             StatusRow::new("keyring service", keyring_service_label(cfg)),
             StatusRow::new("temperature", temp_label),
             StatusRow::new("max tokens", max_tokens),
@@ -194,7 +200,7 @@ pub async fn status_report(
             StatusRow::new("model", "unset"),
             StatusRow::new("endpoint", "n/a"),
             StatusRow::new("api key", "n/a"),
-            StatusRow::new("keyring", keyring_label(cfg)),
+            StatusRow::new("keyring", keyring_label(cfg).into_owned()),
             StatusRow::new("keyring service", keyring_service_label(cfg)),
             StatusRow::new("temperature", "n/a"),
             StatusRow::new("max tokens", "n/a"),
@@ -371,7 +377,7 @@ fn markdown_rows(headers: &[&str; 2], rows: &[StatusRow]) -> String {
     lines.join("\n")
 }
 
-fn markdown_cell(value: &str) -> String {
+pub(crate) fn markdown_cell(value: &str) -> String {
     value.replace('|', "\\|").replace('\n', "<br>")
 }
 

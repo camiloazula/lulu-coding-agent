@@ -209,7 +209,7 @@ impl SettingsSheet {
     /// Save a change of the defaults and rebuild the agent from it, saying
     /// `message` when it is done. A choice that shows itself in the control
     /// that made it says nothing: only a failure speaks.
-    fn save_default(
+    pub(super) fn save_default(
         &mut self,
         message: Option<String>,
         change: impl Fn(&mut agent::Config) + 'static,

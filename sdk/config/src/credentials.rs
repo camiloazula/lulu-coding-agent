@@ -178,7 +178,7 @@ pub fn hydrate_keys_for(
                 }
             },
             Ok(None) => outcome.missing.push(name.clone()),
-            Err(error @ CredentialError::Unavailable(_)) => {
+            Err(error) if error.is_unavailable() => {
                 tracing::warn!(%error, "the OS keyring is unavailable; provider keys are unset");
                 outcome.unavailable = Some(error);
                 // Nothing more to ask: the rest are unset too.

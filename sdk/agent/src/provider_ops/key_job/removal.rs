@@ -18,10 +18,21 @@ use super::{Finished, KeyAnswer, KeyJob, Next, Op, Settled, Then};
 use crate::config_writer::{ConfigWriter, FlushError};
 use crate::present::Frontend;
 
-/// Said when the keyring could not be reached for a removal.
-const KEY_MAY_REMAIN: &str =
-    " The OS keyring is unavailable, so its key may remain there: remove it from the \
-     keyring itself.";
+/// Said when the keyring could not be reached for a removal. `off` is why it
+/// was left alone when that was the person's choice (`key_store: env`,
+/// `LULU_KEYRING`): then lulu never asked it, and a key kept there earlier is
+/// still there.
+fn key_may_remain(off: Option<&str>) -> String {
+    match off {
+        Some(why) => format!(
+            " The OS keyring is off ({why}), so lulu did not touch it and its key may remain \
+             there: remove it from the keyring itself."
+        ),
+        None => " The OS keyring is unavailable, so its key may remain there: remove it from the \
+                 keyring itself."
+            .to_string(),
+    }
+}
 
 /// The entry as the keyring gave it before the key went.
 pub(super) type Entry = Result<Option<SecretString>, CredentialError>;
@@ -47,7 +58,7 @@ pub(super) fn remove_entry(
             entry,
             remains: false,
         }),
-        Ok(Err(CredentialError::Unavailable(_))) => Ok(KeyAnswer::Removed {
+        Ok(Err(error)) if error.is_unavailable() => Ok(KeyAnswer::Removed {
             entry,
             remains: true,
         }),
@@ -115,14 +126,15 @@ pub(super) fn after_removal(
             ));
         }
     };
+    let may_remain = remains.then(|| key_may_remain(cfg.keyring_off_words()));
     match commit_deletion(&provider, cfg, global_cfg, writer) {
         // The write may still land, so the entry is not put back: a deletion that
         // lands would otherwise leave it behind for a provider that is gone.
         Err(error @ FlushError::TimedOut(_)) => refused(format!(
             "The save of the deletion of {provider} did not finish ({error}). It may or may \
              not have been deleted;{}",
-            if remains {
-                KEY_MAY_REMAIN
+            if let Some(remain) = &may_remain {
+                remain.as_str()
             } else {
                 " its key is gone from the OS keyring, so if it is still listed, enter the \
                  key again in /provider."
@@ -136,7 +148,7 @@ pub(super) fn after_removal(
             next: Next::Reload(Some(deleted_words(
                 &provider,
                 cleared_model,
-                remains,
+                may_remain.as_deref(),
                 words,
             ))),
         },
@@ -242,11 +254,12 @@ pub(crate) fn commit_deletion(
     Ok(cleared_model)
 }
 
-/// What is said when `provider` is gone.
+/// What is said when `provider` is gone. `remains` is what to say about a key
+/// the keyring may still hold ([`key_may_remain`]), when it was not reached.
 pub(crate) fn deleted_words(
     provider: &ProviderName,
     cleared_model: bool,
-    remains: bool,
+    remains: Option<&str>,
     words: Frontend,
 ) -> String {
     let mut message = format!("Deleted provider {provider}.");
@@ -257,8 +270,26 @@ pub(crate) fn deleted_words(
         message.push_str(words.model_place());
         message.push('.');
     }
-    if remains {
-        message.push_str(KEY_MAY_REMAIN);
+    if let Some(remain) = remains {
+        message.push_str(remain);
     }
     message
+}
+
+#[cfg(test)]
+mod tests {
+    use super::key_may_remain;
+
+    /// A keyring that was left alone by choice is not said to be unreachable,
+    /// and either way the person is told the key may still be there.
+    #[test]
+    fn a_key_that_may_remain_says_why_the_keyring_was_not_reached() {
+        let off = key_may_remain(Some("key_store: env"));
+        assert!(off.contains("off (key_store: env)"), "{off}");
+        assert!(!off.contains("unavailable"), "{off}");
+        assert!(off.contains("may remain"), "{off}");
+        let unavailable = key_may_remain(None);
+        assert!(unavailable.contains("unavailable"), "{unavailable}");
+        assert!(unavailable.contains("may remain"), "{unavailable}");
+    }
 }

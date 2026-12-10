@@ -110,6 +110,68 @@ fn a_stale_writer_keeps_the_mark_another_process_saved() {
     assert_eq!(saved.profile.as_deref(), Some("claude"), "B's own change");
 }
 
+/// `key_store` is saved like any top-level setting, and the default leaves the
+/// file again: choosing `keyring` after `env` removes the line.
+#[test]
+fn the_key_store_is_saved_and_the_default_leaves_the_file() {
+    use crate::schema::KeyStore;
+
+    let home = seeded();
+    let mut cfg = home.load();
+    cfg.set_key_store(KeyStore::Env);
+    persist(&home, &mut cfg);
+    let text = std::fs::read_to_string(home.file()).unwrap();
+    assert!(text.contains("key_store: env"), "{text}");
+    assert_eq!(home.load().key_store(), KeyStore::Env);
+
+    let mut cfg = home.load();
+    cfg.set_key_store(KeyStore::Keyring);
+    persist(&home, &mut cfg);
+    let text = std::fs::read_to_string(home.file()).unwrap();
+    assert!(!text.contains("key_store"), "{text}");
+}
+
+/// Where keys are kept is the file's unless this process chose it: A saves
+/// `env`; B, loaded before, saves an unrelated setting (every mode, effort or
+/// profile switch saves) and must not turn the choice back into the keyring.
+#[test]
+fn a_stale_writer_keeps_the_key_store_another_process_saved() {
+    use crate::schema::KeyStore;
+
+    let home = seeded();
+    let mut saver = home.load();
+    let mut stale = home.load();
+
+    saver.set_key_store(KeyStore::Env);
+    persist(&home, &mut saver);
+    assert_eq!(home.load().key_store(), KeyStore::Env);
+
+    stale.profile = Some("claude".to_string());
+    persist(&home, &mut stale);
+    let saved = home.load();
+    assert_eq!(saved.key_store(), KeyStore::Env, "the stale save undid env");
+    assert_eq!(saved.profile.as_deref(), Some("claude"), "B's own change");
+    // The document takes what was written, so its next save claims nothing.
+    assert_eq!(stale.key_store(), KeyStore::Env);
+    stale.profile = Some("local".to_string());
+    persist(&home, &mut stale);
+    assert_eq!(home.load().key_store(), KeyStore::Env);
+
+    // A choice made here wins over the file's, once: B chooses the keyring.
+    stale.set_key_store(KeyStore::Keyring);
+    persist(&home, &mut stale);
+    assert_eq!(home.load().key_store(), KeyStore::Keyring);
+    // And the other way: a stale document that never chose keeps the file's
+    // absence of the setting.
+    let mut other = home.load();
+    saver.profile = Some("remote".to_string());
+    persist(&home, &mut saver);
+    assert_eq!(home.load().key_store(), KeyStore::Keyring);
+    other.profile = Some("x".to_string());
+    persist(&home, &mut other);
+    assert_eq!(home.load().key_store(), KeyStore::Keyring);
+}
+
 /// The mark is the file's unless this process set it: a key another process
 /// removed is not marked again by a stale document, and this process's own
 /// removal of a key wins over a mark the file has.

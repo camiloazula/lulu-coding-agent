@@ -15,9 +15,9 @@
 use std::sync::Arc;
 
 use agent::capability_rows::{
-    self, build_rows, cap_id, find_capability, setting_fields, slot_id, slot_on, CapabilityNode,
-    GroupState, Row as Node, SettingChange, SettingField, SettingFieldKind, CAPABILITY, SETTING,
-    SLOT, SLOT_DESCRIPTION,
+    self, build_rows, cap_id, capability_page_fields, find_capability, slot_id, slot_on,
+    CapabilityNode, GroupState, Row as Node, SettingChange, SettingField, SettingFieldKind,
+    CAPABILITY, SETTING, SLOT, SLOT_DESCRIPTION,
 };
 use agent::config_writer::ConfigWriter;
 use agent::Config;
@@ -96,6 +96,9 @@ impl CapabilitiesSheet {
                 Some(cap) => {
                     let mut rows = vec![toggle_row(cap)];
                     rows.extend(settings_rows(cap));
+                    if capability_page_fields(cap).1.is_some() {
+                        rows.push(security_pointer(cap));
+                    }
                     (cap.name.clone(), rows)
                 }
                 None => (id.clone(), Vec::new()),
@@ -203,10 +206,21 @@ fn toggle_row(cap: &CapabilityNode) -> Row {
 /// A capability's settings under its name: a value, a secret (never held
 /// here, only whether it is set), or a boolean toggle.
 fn settings_rows(cap: &CapabilityNode) -> Vec<Row> {
-    setting_fields(cap)
+    capability_page_fields(cap)
+        .0
         .into_iter()
         .map(|field| setting_row(field).in_group(&format!("{} settings", cap.name)))
         .collect()
+}
+
+/// The id of the row that goes to Settings › Security.
+const SECURITY_LINK: &str = "link:security";
+
+/// The line under a capability whose settings are on Security, with a link to
+/// the page ([`capability_page_fields`] says where there is one).
+fn security_pointer(cap: &CapabilityNode) -> Row {
+    let words = capability_page_fields(cap).1.unwrap_or_default();
+    Row::link(SECURITY_LINK, words, "Security").in_group(&format!("{} settings", cap.name))
 }
 
 /// A setting's row.
@@ -253,6 +267,15 @@ impl SheetOwner for CapabilitiesSheet {
             SheetEvent::Back => {
                 self.sub = None;
                 return PanelAction::None;
+            }
+            SheetEvent::Open(row) if row == SECURITY_LINK => {
+                return PanelAction::OpenSettings {
+                    tab: super::SettingsTab::Security,
+                    row: capability_rows::setting_id(
+                        agent::capabilities_core::sandbox::CAPABILITY,
+                        agent::capabilities_core::sandbox::SANDBOX,
+                    ),
+                };
             }
             SheetEvent::Open(row) => {
                 if let Some(id) = row.strip_prefix(CAPABILITY) {

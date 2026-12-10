@@ -372,6 +372,25 @@ pub fn setting_fields(cap: &CapabilityNode) -> Vec<SettingField> {
         .collect()
 }
 
+/// The fields Settings › Capabilities lists under `cap`, and the line that
+/// points elsewhere for the rest: the io capability's sandbox settings are on
+/// Security ([`crate::commands::security`]), so its row lists the foreground
+/// budget only and says so ([`SANDBOX_POINTER`]). The pointer is there only
+/// where the capability has those settings (Windows has none).
+///
+/// [`SANDBOX_POINTER`]: crate::commands::security::SANDBOX_POINTER
+#[must_use]
+pub fn capability_page_fields(cap: &CapabilityNode) -> (Vec<SettingField>, Option<&'static str>) {
+    let mut fields = setting_fields(cap);
+    if cap.id != capabilities_core::sandbox::CAPABILITY {
+        return (fields, None);
+    }
+    let before = fields.len();
+    fields.retain(|field| !crate::commands::security::SANDBOX_KEYS.contains(&field.key));
+    let pointer = (fields.len() < before).then_some(crate::commands::security::SANDBOX_POINTER);
+    (fields, pointer)
+}
+
 /// Turn capability `id` on or off. A capability that holds a slot, or is
 /// turned on, takes the slot. Whether anything changed: none does for an
 /// unknown or locked capability.

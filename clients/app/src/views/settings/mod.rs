@@ -1,4 +1,4 @@
-//! The Settings sheet (`app.md` §10): fourteen sections on the left in four
+//! The Settings sheet (`app.md` §10): fifteen sections on the left in four
 //! groups and the section's content on the right, drawn inside the sheet the
 //! window hosts (`views::shell`'s `sheet`), with a search field over the
 //! section list (`search`). Every field saves as you leave it,
@@ -21,6 +21,7 @@ mod picker;
 pub mod plugins;
 mod providers;
 mod search;
+mod security;
 pub mod skills;
 
 use std::collections::{HashMap, HashSet};
@@ -362,6 +363,8 @@ pub struct SettingsSheet {
     integrations: integrations::State,
     skills: skills::State,
     plugins: plugins::State,
+    /// The Security page, as last built.
+    security: security::State,
     /// The last words the sheet said, and how.
     status: Option<(Tone, String)>,
     /// Takes the keyboard when a field is left with `esc`, so the next `esc`
@@ -390,6 +393,7 @@ impl SettingsSheet {
             integrations: integrations::State::default(),
             skills: skills::State::default(),
             plugins: plugins::State::default(),
+            security: security::State::default(),
             status: None,
             focus: cx.focus_handle(),
         };
@@ -488,6 +492,7 @@ impl SettingsSheet {
         cx.set_global(now);
         match section {
             Section::Skills => self.skills.forget(),
+            Section::Security => self.security.forget(),
             Section::Plugins => self.plugins_enter(cx),
             Section::Providers => self.enter_providers(cx),
             Section::Defaults => self.enter_defaults(cx),
@@ -669,6 +674,7 @@ impl SettingsSheet {
         cx: &mut Context<Self>,
     ) {
         let config = self.backend.saver.config();
+        self.security.forget();
         self.backend.config_saved(&config, cx);
         let work = self.backend.bridge.run(jobs::reload_agent(
             self.backend.saver.clone(),
@@ -686,6 +692,7 @@ impl SettingsSheet {
                         // What the agent reports follows what it was rebuilt on.
                         let _ = window.update(cx, |settings, cx| {
                             settings.context.expire();
+                            settings.security.forget();
                             cx.notify();
                         });
                         if let Some((tone, words)) = outcome_words(&reloaded, message) {
@@ -908,6 +915,7 @@ impl Render for SettingsSheet {
             Section::Effort => self.effort_page(&t, window, cx),
             Section::Context => self.context_page(&t, window, cx),
             Section::Permissions => self.permissions_page(&t, cx),
+            Section::Security => self.security_page(&t, window, cx),
             Section::Profiles => self.profiles_page(&t, cx),
             Section::Capabilities => self.capabilities_page(&t, window, cx),
             Section::Skills => self.skills_page(&t, window, cx),

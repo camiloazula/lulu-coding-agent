@@ -7,7 +7,7 @@
 ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
 │ Settings  ›  Providers  ›  Local Ollama   saved to ~/.lulu/config.yaml                                      esc back │
 │                                                                                                                      │
-│ Model   Providers   Permissions   Effort   Profile   Capabilities   Integrations   Logs                              │
+│ Model   Providers   Permissions   Security   Effort   Profile   Capabilities   Integrations   Logs                   │
 │                                                                                                                      │
 │ filter  type to narrow the list                                                                                      │
 │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │

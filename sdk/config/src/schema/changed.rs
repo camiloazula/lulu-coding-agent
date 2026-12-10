@@ -72,6 +72,13 @@ pub struct SessionChanges {
     /// kept, for another process added it. (One deleted and made again here is
     /// this process's own, whatever the way it was made.)
     pub removed_providers: BTreeSet<ProviderName>,
+    /// This process chose where keys are kept (`Config::set_key_store`) since
+    /// the document was read or last saved. Every other save takes the file's
+    /// `key_store`: a process that never touched it must not put back the older
+    /// value it loaded over a choice another one saved (a stale save that took
+    /// `env` away would turn the user's choice back into the OS keyring, and
+    /// nothing would say so).
+    pub key_store: bool,
 }
 
 /// What a save wrote of the keyring marks, for the live document that was
@@ -88,6 +95,8 @@ pub struct Settlement {
     recreated: BTreeSet<ProviderName>,
     merged_over: Option<FileStamp>,
     written: Option<FileStamp>,
+    /// The `key_store` the save wrote, which may be the file's.
+    key_store: Option<String>,
 }
 
 impl Settlement {
@@ -110,6 +119,7 @@ impl Settlement {
             recreated: merged.recreated.into_iter().collect(),
             merged_over,
             written: left,
+            key_store: written.key_store.clone(),
         }
     }
 
@@ -149,6 +159,10 @@ impl Config {
                 section.has_keyring_secret = *mark;
             }
         }
+        // The saved `key_store` is the file's unless this process chose it:
+        // the document says so too, or its next save would claim nothing and
+        // its page would show the older value.
+        self.key_store.clone_from(&settlement.key_store);
         self.changed_this_session = SessionChanges::default();
         self.providers_in_file = Some(
             settlement

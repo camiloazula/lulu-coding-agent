@@ -30,7 +30,7 @@ pub(crate) async fn run(
     // The provider's key is in the OS keyring (only providers the global file
     // marks are asked); fetch it off the async workers.
     let source = crate::key_source::from_env().selecting(model.clone());
-    if let Some(warning) = source.warning() {
+    for warning in source.warnings() {
         eprintln!("{warning}");
     }
     let (mut cfg, global) = agent::boot_keys::hydrate_pair_off_thread(

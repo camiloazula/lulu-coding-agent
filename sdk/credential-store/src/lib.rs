@@ -7,7 +7,8 @@
 //! secret under `mcp:<server>:<variable>` ([`mcp_server_account`]). This crate is the
 //! storage layer only: it knows nothing of providers' config, and it never
 //! falls back to a file: with no keyring a call answers
-//! [`CredentialError::Unavailable`] and the caller decides what to tell the
+//! [`CredentialError::Unavailable`] (or [`CredentialError::Off`], where the
+//! person chose to leave it alone) and the caller decides what to tell the
 //! user.
 //!
 //! - [`CredentialStore`] is the trait: `get`, `set`, `delete`, `is_available`,
@@ -194,6 +195,12 @@ pub enum CredentialError {
     /// There is no keyring to ask: no backend on this platform, no Secret
     /// Service running, or the store is locked and cannot prompt.
     Unavailable(String),
+    /// The keyring is left alone by the person's choice (`key_store: env`,
+    /// `LULU_KEYRING=memory`): nothing asked it, and nothing was kept. The
+    /// text is the whole reason, worded to be read alone, so [`fmt::Display`]
+    /// adds no "no OS keyring is available" lead-in that would contradict the
+    /// choice.
+    Off(String),
     /// The keyring refused: the user denied access.
     Denied(String),
     /// Anything else the backend reported.
@@ -204,6 +211,7 @@ impl fmt::Display for CredentialError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unavailable(why) => write!(f, "no OS keyring is available: {why}"),
+            Self::Off(why) => f.write_str(why),
             Self::Denied(why) => write!(f, "the OS keyring denied access: {why}"),
             Self::Backend(why) => write!(f, "the OS keyring failed: {why}"),
         }
@@ -217,8 +225,16 @@ impl CredentialError {
     #[must_use]
     pub fn reason(&self) -> &str {
         match self {
-            Self::Unavailable(why) | Self::Denied(why) | Self::Backend(why) => why,
+            Self::Unavailable(why) | Self::Off(why) | Self::Denied(why) | Self::Backend(why) => why,
         }
+    }
+
+    /// Whether no keyring could be used at all, for want of one or by choice
+    /// ([`Self::Unavailable`], [`Self::Off`]): every call of the store
+    /// answers the same, so a caller stops asking.
+    #[must_use]
+    pub const fn is_unavailable(&self) -> bool {
+        matches!(self, Self::Unavailable(_) | Self::Off(_))
     }
 }
 
@@ -239,6 +255,15 @@ pub trait CredentialStore: Send + Sync {
     /// Whether the store can be used at all: a cheap probe, cached by the real
     /// store. `false` means every call answers [`CredentialError::Unavailable`].
     fn is_available(&self) -> bool;
+
+    /// Why this store leaves the OS keyring alone by the person's choice
+    /// (`key_store: env`), the words `The OS keyring is off (<why>)` reads
+    /// with; `None` for a store that is a keyring, or stands in for a machine
+    /// with none. What a frontend says of a server's key, which only a keyring
+    /// can keep.
+    fn off_because(&self) -> Option<&str> {
+        None
+    }
 
     /// The OS keyring service the entries are kept under, for a store that has
     /// one (shown in `/status`, so an orphaned sandbox's entries can be found).

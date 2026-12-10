@@ -304,6 +304,7 @@ impl Workspace {
             Builtin::Skills => self.open_skills(arg, cx),
             Builtin::Plugins => settings::open_plugins(arg, cx),
             Builtin::Sandbox => self.sandbox_command(arg, cx),
+            Builtin::Security => self.security_command(arg, cx),
             Builtin::Websearch if !arg.trim().is_empty() => self.websearch_command(arg, cx),
             Builtin::Title => self.title_command(arg, cx),
             Builtin::Copy => self.copy_command(arg, cx),
@@ -316,29 +317,47 @@ impl Workspace {
         }
     }
 
-    /// `/sandbox` (`agent::commands::sandbox`): Settings › Capabilities,
-    /// where io's settings are the sandbox's switches, or a switch set at
-    /// once and saved as the default every session's next command runs under.
+    /// `/security` (`agent::commands::security`): Settings › Security, or
+    /// `keys keyring|env`, which saves where provider keys are kept (it applies
+    /// at the next start) without opening it.
+    fn security_command(&mut self, arg: &str, cx: &mut Context<Self>) {
+        use agent::commands::security::{self, Ask};
+        match security::parse(arg) {
+            Ask::Open => self.open_security(cx),
+            Ask::SetKeyStore { store, said } => {
+                self.save_default(move |cfg| security::apply_key_store(cfg, store), cx);
+                self.notice(said, cx);
+            }
+            Ask::Error(words) => self.notice(words, cx),
+        }
+    }
+
+    /// Settings › Security, at the sandbox's switch: what `/security` and the
+    /// bare `/sandbox` open.
+    fn open_security(&mut self, cx: &mut Context<Self>) {
+        settings::open(
+            settings::Show {
+                section: Section::opened_by(Builtin::Security),
+                place: settings::Place::Row(settings::Spot {
+                    id: gpui::ElementId::from(agent::capability_rows::setting_id(
+                        agent::capabilities_core::sandbox::CAPABILITY,
+                        agent::capabilities_core::sandbox::SANDBOX,
+                    )),
+                    field: None,
+                    needs: settings::Needs::Nothing,
+                }),
+            },
+            cx,
+        );
+    }
+
+    /// `/sandbox` (`agent::commands::sandbox`): Settings › Security, on the
+    /// sandbox's switch, or a switch set at once and saved as the default
+    /// every session's next command runs under.
     fn sandbox_command(&mut self, arg: &str, cx: &mut Context<Self>) {
         use agent::commands::sandbox::{self, Ask};
         match sandbox::parse(arg) {
-            // On io's settings, opened under its row: the sandbox's switches.
-            Ask::Open => settings::open(
-                settings::Show {
-                    section: Section::opened_by(Builtin::Sandbox),
-                    place: settings::Place::Row(settings::Spot {
-                        id: gpui::ElementId::from(agent::capability_rows::setting_id(
-                            agent::capabilities_core::sandbox::CAPABILITY,
-                            agent::capabilities_core::sandbox::SANDBOX,
-                        )),
-                        field: None,
-                        needs: settings::Needs::Expanded(
-                            agent::capabilities_core::sandbox::CAPABILITY.to_string(),
-                        ),
-                    }),
-                },
-                cx,
-            ),
+            Ask::Open => self.open_security(cx),
             Ask::Set { key, on, said } => {
                 self.save_default(move |cfg| sandbox::apply(cfg, key, on), cx);
                 self.notice(said, cx);
@@ -579,6 +598,7 @@ impl Workspace {
             Builtin::Keys => help::open(HelpSection::Keys, cx),
             Builtin::Exit => self.quit(cx),
             Builtin::Sandbox => self.sandbox_command("", cx),
+            Builtin::Security => self.security_command("", cx),
             Builtin::Settings
             | Builtin::Provider
             | Builtin::Capabilities

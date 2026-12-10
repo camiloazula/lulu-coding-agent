@@ -249,7 +249,16 @@ impl ConfigWriter {
 
     pub fn save(&self, cfg: Config) {
         self.saves.fetch_add(1, Ordering::Relaxed);
+        self.note_key_store(&cfg);
         let _ = self.tx.send(Cmd::Save(Box::new(cfg), Removal::NONE));
+    }
+
+    /// Tell the servers' key book where `cfg` says keys are kept: once the
+    /// person chose `env`, no server key is written to the keyring this run
+    /// still has ([`KeyBook::keyring_chosen_off`]).
+    fn note_key_store(&self, cfg: &Config) {
+        self.server_keys
+            .keyring_chosen_off(cfg.key_store() == config::KeyStore::Env);
     }
 
     /// How many saves were handed to this writer so far.
@@ -262,6 +271,7 @@ impl ConfigWriter {
     /// allow what `removal` says, and nothing else.
     pub fn save_removing(&self, cfg: Config, removal: Removal) {
         self.saves.fetch_add(1, Ordering::Relaxed);
+        self.note_key_store(&cfg);
         let _ = self.tx.send(Cmd::Save(Box::new(cfg), removal));
     }
 
@@ -583,6 +593,54 @@ mod tests {
     fn read_config(path: &Path) -> Config {
         serde_yaml::from_str(&std::fs::read_to_string(path).expect("read config"))
             .expect("parse config")
+    }
+
+    /// A save that chooses `env` tells the servers' key book, so no server key
+    /// is written to the keyring this run still has; a save that chooses the
+    /// keyring again lifts it.
+    #[test]
+    fn saving_key_store_env_stops_server_keys_being_written() {
+        use capabilities_core::{SecretFromStore, ServerSecrets};
+
+        let path = unique_tmp_path();
+        let writer = ConfigWriter::new(path.clone());
+        let servers = [ServerSecrets::of_plugin(
+            "p",
+            "p",
+            [SecretFromStore {
+                env: "P_KEY".to_string(),
+                label: "P key".to_string(),
+                url: None,
+                optional: false,
+            }],
+        )
+        .expect("a usable declaration")];
+        let row = crate::server_keys::key_rows(&servers, writer.server_keys()).remove(0);
+        let edit = |typed: &str| {
+            let book = writer.server_keys().clone();
+            let row = row.clone();
+            let typed = typed.to_string();
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .expect("a runtime")
+                .block_on(async move { book.edit(&row, &typed).await })
+        };
+
+        let mut cfg = Config::default();
+        cfg.set_key_store(config::KeyStore::Env);
+        writer.save(cfg.clone());
+        let said = edit("sk-typed");
+        assert!(
+            said.failed && said.text.contains("key_store: env is chosen"),
+            "{said:?}"
+        );
+
+        cfg.set_key_store(config::KeyStore::Keyring);
+        writer.save(cfg);
+        assert!(!edit("sk-typed").failed);
+
+        writer.flush().expect("flush config writer");
+        std::fs::remove_file(path).ok();
     }
 
     #[test]

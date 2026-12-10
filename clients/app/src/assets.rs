@@ -9,6 +9,7 @@ use gpui_kit::{AssetSource, Result, SharedString};
 gpui_kit::assets::icon_assets!(
     pub ExtraIcons,
     [
+        Shield,
         ShieldCheck,
         ShieldOff,
         Zap,
@@ -130,6 +131,7 @@ mod tests {
     #[test]
     fn the_extra_and_the_default_icons_resolve() {
         for path in [
+            "icons/shield.svg",
             "icons/shield-check.svg",
             "icons/shield-off.svg",
             "icons/zap.svg",

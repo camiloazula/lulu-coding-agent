@@ -111,6 +111,7 @@ pub(super) fn fmt_config(config: &Config, f: &mut std::fmt::Formatter<'_>) -> st
     f.debug_struct("Config")
         .field("model", &config.model)
         .field("profile", &config.profile)
+        .field("key_store", &config.key_store)
         .field("providers", &config.providers)
         // The keys this process holds are never printed: only whose they are.
         .field(

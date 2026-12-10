@@ -90,6 +90,14 @@ enum Screen {
     /// A provider's form with an engine named and no base URL.
     ProviderEngineUnset,
     Settings,
+    /// The Security tab: the sandbox (off, so the words are the same on every
+    /// kernel), the permission mode, the guards, the protected places, the keys.
+    Security,
+    /// The same tab, on the full-size terminal's shorter list, with the
+    /// cursor on the Keys' second choice (`Environment` saved, the OS keyring
+    /// still in force): the list has scrolled past everything before the
+    /// Keys group to it.
+    SecurityKeys,
     /// The Effort tab on an engine with a thinking switch: `off` chosen,
     /// the effort level kept below it.
     Effort,
@@ -121,7 +129,7 @@ enum Paint {
 }
 
 impl Screen {
-    const ALL: [Screen; 35] = [
+    const ALL: [Screen; 37] = [
         Screen::Welcome,
         Screen::WelcomeProject,
         Screen::Working,
@@ -146,6 +154,8 @@ impl Screen {
         Screen::ProviderEngine,
         Screen::ProviderEngineUnset,
         Screen::Settings,
+        Screen::Security,
+        Screen::SecurityKeys,
         Screen::Effort,
         Screen::EffortUnknown,
         Screen::Form,
@@ -184,6 +194,8 @@ impl Screen {
             Screen::ProviderUnreachable => "provider-unreachable",
             Screen::ProviderEngine => "provider-engine",
             Screen::Settings => "settings",
+            Screen::Security => "security",
+            Screen::SecurityKeys => "security-keys",
             Screen::Effort => "effort",
             Screen::EffortUnknown => "effort-unknown",
             Screen::Form => "form",
@@ -217,6 +229,7 @@ impl Screen {
             | Screen::ProviderEngine
             | Screen::ProviderEngineUnset
             | Screen::Settings
+            | Screen::Security
             | Screen::Effort
             | Screen::EffortUnknown
             | Screen::Form
@@ -248,6 +261,8 @@ impl Screen {
                 | Screen::ProviderEngine
                 | Screen::ProviderEngineUnset
                 | Screen::Settings
+                | Screen::Security
+                | Screen::SecurityKeys
                 | Screen::Effort
                 | Screen::EffortUnknown
                 | Screen::Form
@@ -491,6 +506,19 @@ impl Screen {
                 ("Integrations", Fg(Muted)),
                 ("›", Fg(Accent)),
                 ("web fetch", Bg(Raised)),
+                ("filter", Fg(Hint)),
+            ],
+            Screen::Security => &[
+                ("╭", Fg(Hint)),
+                ("Security", Bold(Accent)),
+                ("Integrations", Fg(Muted)),
+                ("Sandbox", Bold(Hint)),
+                ("filter", Fg(Hint)),
+            ],
+            Screen::SecurityKeys => &[
+                ("╭", Fg(Hint)),
+                ("Security", Bold(Accent)),
+                ("Environment", Bold(Text)),
                 ("filter", Fg(Hint)),
             ],
             Screen::Effort => &[("╭", Fg(Hint)), ("Thinking", Fg(Hint))],
@@ -754,6 +782,38 @@ impl Screen {
                 ));
                 let mut page = CapabilitiesSheet::new(&Config::default(), registry);
                 page.sheet_mut().set_focus("cap:web-fetch-direct");
+                app.panel = crate::panels::ActivePanel::settings(page);
+                terminal(&mut app, Vec::new(), size)
+            }
+            Screen::Security | Screen::SecurityKeys => {
+                // The sandbox is off in the fixture, so its words do not name
+                // the kernel's mechanism (Seatbelt, Landlock): the screen is
+                // the same on every machine.
+                let mut cfg = crate::app::manual_test_config();
+                cfg.set_capability_config_value(
+                    agent::capabilities_core::sandbox::CAPABILITY,
+                    agent::capabilities_core::sandbox::SANDBOX,
+                    serde_json::Value::Bool(false),
+                );
+                let mut app = after_a_turn(cfg.clone());
+                let registry = std::sync::Arc::new(crate::registration::capability_registry(
+                    capability_memory::register(),
+                    capability_mcp::register(),
+                ));
+                if self == Screen::SecurityKeys {
+                    // Saved for the next start; this run keeps the keyring.
+                    cfg.set_keys_in_force(agent::config::KeysInForce::Keyring);
+                    cfg.set_key_store(agent::config::KeyStore::Env);
+                }
+                let mut page = crate::panels::security::SecuritySheet::new(
+                    &cfg,
+                    registry,
+                    std::sync::Arc::from([]),
+                    capability_permission::Mode::Manual,
+                );
+                if self == Screen::SecurityKeys {
+                    page.sheet_mut().set_focus("keys:env");
+                }
                 app.panel = crate::panels::ActivePanel::settings(page);
                 terminal(&mut app, Vec::new(), size)
             }

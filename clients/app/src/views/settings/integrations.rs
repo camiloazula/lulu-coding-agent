@@ -6,9 +6,9 @@
 
 use agent::capabilities_core::{CapabilityGroup, McpServerStatus};
 use agent::capability_rows::{
-    self, build_rows, choose_web_search, setting_fields, slot_on, toggle_capability, toggle_slot,
-    web_search_members, web_search_note, CapabilityNode, GroupState, Row, SettingChange,
-    SettingFieldKind,
+    self, build_rows, capability_page_fields, choose_web_search, slot_on, toggle_capability,
+    toggle_slot, web_search_members, web_search_note, CapabilityNode, GroupState, Row,
+    SettingChange, SettingFieldKind,
 };
 use agent::mcp_config::{self, Field, ServerFormKind, ServerState, TestStanding};
 use gpui_kit::component::{h_flex, v_flex};
@@ -19,8 +19,9 @@ use gpui_kit::{
 
 use super::index::setting_element;
 use super::kit::{self, Kind, Tone};
-use super::SettingsSheet;
+use super::{SettingsSheet, Show};
 use crate::icons::Glyph;
+use crate::sections::Section;
 use crate::theme::{Slot, Tokens, Type as _};
 
 /// What the integration pages keep between draws.
@@ -219,7 +220,8 @@ impl SettingsSheet {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut rows = Vec::new();
-        for field in setting_fields(cap) {
+        let (fields, pointer) = capability_page_fields(cap);
+        for field in fields {
             let input_id = format!("i.{}", field.id);
             let label = field.label.clone();
             let element = setting_element(&field);
@@ -279,10 +281,36 @@ impl SettingsSheet {
                 }
             }
         }
+        // The settings that are not here are on Security: say so, and go there.
+        if let Some(words) = pointer {
+            rows.push(
+                h_flex()
+                    .id((ElementId::from("capability-security"), cap.id.clone()))
+                    .items_center()
+                    .justify_between()
+                    .gap(px(16.))
+                    .child(kit::note(
+                        (ElementId::from("capability-security-note"), cap.id.clone()),
+                        words,
+                        Tone::Muted,
+                        t,
+                    ))
+                    .child(kit::button(
+                        (ElementId::from("capability-security-open"), cap.id.clone()),
+                        "Open Security",
+                        Kind::Plain,
+                        t,
+                        cx.listener(|settings, _, window, cx| {
+                            settings.show(&Show::section(Section::Security), window, cx);
+                        }),
+                    ))
+                    .into_any_element(),
+            );
+        }
         rows
     }
 
-    fn flip_setting(&mut self, row_id: &str, cx: &mut Context<Self>) {
+    pub(super) fn flip_setting(&mut self, row_id: &str, cx: &mut Context<Self>) {
         if self.refuse_while_busy(cx) {
             return;
         }

@@ -213,7 +213,7 @@ fn without_a_terminal_only_yes_goes_ahead() {
 #[test]
 fn an_unrecognised_keyring_setting_is_refused_with_exit_2() {
     let real_home = tempfile::tempdir().expect("a home");
-    for typo in ["Memory", "mem"] {
+    for typo in ["mem", "memory2"] {
         let mut command = lulu(real_home.path());
         command.env("LULU_KEYRING", typo).args([
             "keys",

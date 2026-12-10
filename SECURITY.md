@@ -152,15 +152,43 @@ keyring.
   by lulu, and the line is dropped with its next save (the start that announces
   it does not save the file).
 - **No keyring, no file.** When no keyring is available (or in a
-  non-interactive run it does not answer within 15 seconds) lulu never falls
-  back to writing a key to a file: the key is unset. The environment variables
+  non-interactive run it does not answer within 15 seconds), or you switched it
+  off, lulu never falls back to writing a key to a file: the key is unset. The
+  environment variables
   `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` still serve the providers named
   `anthropic` and `openai`, and any provider's `api_key_env: NAME` reads the
   variable `NAME` as its key. A set variable wins over the keyring; only the name
   is in the config, and the value is read when needed and never written, logged
   or shown. A name every process needs, such as `PATH` or `HOME`, is refused,
   since it would be sent as a bearer token and stripped from the agent's shell.
-  `LULU_KEYRING=memory` keeps keys in memory only (nothing reaches the keyring).
+- **You choose where keys are kept.** `key_store: keyring` (the default) keeps
+  the keys you enter in the OS keyring; `key_store: env` keeps them nowhere: with
+  it lulu never constructs or touches the OS keyring, no key is read from it or
+  written to it, `/provider` takes no key, and every provider key comes from the
+  environment (`api_key_env`, and the variables of `anthropic` and `openai`). An
+  MCP server's or plugin's secret (`secrets`, `lulu keys set`, Settings ›
+  Integrations) is kept in the OS keyring and nowhere else, so under `env` it
+  cannot be kept at all: its rows say the keyring is off by `key_store: env`,
+  `lulu keys set` refuses before it asks for the secret, and a call of a server
+  whose key is missing is refused with those words, until you choose `keyring`.
+  The choice is set on the Security page (Settings › Security, or `/security
+  keys keyring|env`) and saved to your own config, and applies at the next
+  start; the page shows what is in force when that differs. A key typed after
+  choosing `env`, in the same run that is still on the keyring, is refused (it
+  is not kept in the keyring you said to leave alone), and the choice is never
+  taken back by another lulu process that saves an older copy of the file. The
+  setting is read from the file's YAML on its own, so a file that does not load
+  as a whole (a provider with no protocol) still keeps it; a file that cannot be
+  read as YAML at all fails closed to `env`, with a notice at start; and a value
+  that is not `keyring` or `env` (a misspelling) is reported at start and read
+  as `keyring`. A project's config cannot set it: it is dropped and named in the
+  notice at start, so a repository can neither switch your keyring off nor undo
+  your choice. `lulu keys forget` still removes the entries a keyring holds,
+  whatever the setting says. `LULU_KEYRING` decides for one run and wins over
+  the setting: `keyring` forces the keyring, `memory` keeps keys in memory only
+  (nothing reaches the keyring), `unavailable` behaves as a machine with none
+  (the words are matched without regard to case); any other value is reported
+  and the saved setting applies.
 - **Credential variables stay out of the agent's child processes.** The
   variables above, and the search plugins' `EXA_API_KEY` / `TAVILY_API_KEY` /
   `BRAVE_API_KEY`, are
@@ -234,10 +262,11 @@ and `redaction.phone`, a provider's default
   repository must not switch that off), and a model's `max_tokens`,
   `reasoning_budget`, `stop_sequences`, `context_window` and `stream_watchdog`,
   for a provider the project adds as much as for yours.
-- Which key is used: `has_keyring_secret` and `api_key_env`. A repository that
-  could name a variable would read an arbitrary one of your environment
-  (`AWS_SECRET_ACCESS_KEY`) into a key sent to an address it chose, so its
-  `api_key_env` is never honoured.
+- Which key is used, and where keys are kept: `has_keyring_secret`,
+  `api_key_env` and `key_store`. A repository that could name a variable would
+  read an arbitrary one of your environment (`AWS_SECRET_ACCESS_KEY`) into a key
+  sent to an address it chose, so its `api_key_env` is never honoured; one that
+  could set `key_store` would choose how your keys are read, so it is dropped.
 
 **A project can move where a model request goes, never with your key.** A
 project that changes a provider's `base_url` or `protocol`, turns

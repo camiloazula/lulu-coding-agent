@@ -1075,7 +1075,7 @@ mod tests {
             .await;
             assert!(app.panel.is_open(), "{before:?}: the sheet stays open");
 
-            for _ in 0..3 {
+            for _ in 0..4 {
                 handle_key(&mut app, KeyEvent::from(KeyCode::Right));
             }
 

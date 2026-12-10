@@ -132,6 +132,10 @@ pub(crate) async fn run(command: &PluginCommand) -> ExitCode {
     };
     let config = agent::config::load_config();
     let roots = Roots::lulu(std::slice::from_ref(&cwd));
+    let key_source = crate::key_source::from_env();
+    for warning in key_source.warnings() {
+        eprintln!("lulu: {}", shown(warning));
+    }
     let env = Env {
         registry: config
             .plugins_registry()
@@ -140,7 +144,7 @@ pub(crate) async fn run(command: &PluginCommand) -> ExitCode {
         workspace: vec![cwd],
         roots,
         interactive: std::io::stdin().is_terminal(),
-        keys: Some(std::sync::Arc::clone(&crate::key_source::from_env().store)),
+        keys: Some(std::sync::Arc::clone(&key_source.store)),
     };
     let stdin = std::io::stdin();
     let code = execute(

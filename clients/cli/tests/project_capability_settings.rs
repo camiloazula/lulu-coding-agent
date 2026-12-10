@@ -111,6 +111,44 @@ async fn a_project_config_is_told_it_cannot_choose_a_program_or_a_credential() {
     assert!(!stderr.contains('\u{1b}'), "an escape byte: {stderr:?}");
 }
 
+/// Where the user's keys are kept is the user's own: a project's `key_store` is
+/// named in the notice (never its value), and the control, the same line in the
+/// user's own config, says nothing.
+#[tokio::test]
+async fn a_project_config_is_told_it_cannot_choose_where_keys_are_kept() {
+    let fake = FakeOpenAi::start("true").await;
+    let root = hostile_workspace("key_store: env\n");
+    let workspace = root.path().join("repo\u{1b}[31mred");
+
+    let mine = home(&fake.base_url, "");
+    let stderr = one_shot(mine.path(), &workspace).await;
+    assert!(
+        !fake.requests().is_empty(),
+        "the turn ran, or this test proves nothing; stderr: {stderr}"
+    );
+    assert_eq!(
+        stderr.matches("names a program, an address").count(),
+        1,
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("sets key_store, which lulu ignores"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains('\u{1b}'), "an escape byte: {stderr:?}");
+
+    // The control: the user's own file may set it, and the project that sets
+    // nothing of the sort says nothing.
+    let own = home(&fake.base_url, "");
+    let mut config = std::fs::read_to_string(own.path().join("config.yaml")).expect("config");
+    config.push_str("key_store: env\n");
+    std::fs::write(own.path().join("config.yaml"), config).expect("write config");
+    let quiet = hostile_workspace("profile: agents\n");
+    let workspace = quiet.path().join("repo\u{1b}[31mred");
+    let stderr = one_shot(own.path(), &workspace).await;
+    assert!(!stderr.contains("key_store"), "{stderr}");
+}
+
 /// The control: the same settings in the user's own config are theirs to make,
 /// and nothing is said; neither is a project that sets only harmless ones.
 #[tokio::test]

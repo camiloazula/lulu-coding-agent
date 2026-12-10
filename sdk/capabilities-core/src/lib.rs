@@ -24,6 +24,7 @@ mod live_setting;
 mod mcp_server_status;
 mod mcp_user_server;
 pub mod memory;
+mod permission_facts;
 mod plain_text;
 mod plugin_mcp_servers;
 mod plugin_skill_roots;
@@ -93,6 +94,9 @@ pub use mcp_user_server::{
 pub use memory::{
     quote_around, tidy_title, MemoryError, Quote, SessionLayout, SessionMemory, SessionMeta,
     TraceEntry, TraceFile, TraceLine, TranscriptHit, SEARCH_SCOPE, TITLE_MAX_CHARS, TRACE_VERSION,
+};
+pub use permission_facts::{
+    GuardFact, ModeFact, Outcome, PermissionFacts, ProtectedAct, ProtectedFact,
 };
 pub use plain_text::{is_hostile, mark_hostile, sanitize_text};
 pub use plugin_mcp_servers::{

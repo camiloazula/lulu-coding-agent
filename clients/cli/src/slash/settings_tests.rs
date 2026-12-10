@@ -283,13 +283,13 @@ async fn no_slash_result_renders_as_a_tool_row() {
     ));
 }
 
-/// `/sandbox` opens Settings › Capabilities on io, whose settings are the
-/// sandbox's switches; a form sets one, saves it as the default and says it
-/// applies to every session (`agent::commands::sandbox`).
+/// `/sandbox` opens Settings › Security on the sandbox switch; a form sets
+/// one, saves it as the default and says it applies to every session
+/// (`agent::commands::sandbox`).
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 #[tokio::test]
 async fn sandbox_opens_io_and_a_form_saves_its_switch() {
-    use agent::capabilities_core::sandbox::{Settings, CAPABILITY};
+    use agent::capabilities_core::sandbox::{Settings, CAPABILITY, SANDBOX};
     let mut tui = app();
     // The registry `lulu` builds, io in it.
     tui.settings.capabilities.registry = Arc::new(crate::registration::capability_registry(
@@ -297,9 +297,9 @@ async fn sandbox_opens_io_and_a_form_saves_its_switch() {
         capability_mcp::register(),
     ));
     assert_eq!(run(&mut tui, "/sandbox").await, SlashAction::Continue);
-    assert_eq!(tui.panel.settings_tab(), Some(SettingsTab::Capabilities));
-    let io = agent::capability_rows::cap_id(CAPABILITY);
-    assert_eq!(focused(&tui), Some(io));
+    assert_eq!(tui.panel.settings_tab(), Some(SettingsTab::Security));
+    let switch = agent::capability_rows::setting_id(CAPABILITY, SANDBOX);
+    assert_eq!(focused(&tui), Some(switch));
 
     let mut tui = app();
     let (op_tx, mut op_rx) = mpsc::channel(4);
@@ -322,6 +322,54 @@ async fn sandbox_opens_io_and_a_form_saves_its_switch() {
             .pending_blocks
             .iter()
             .any(|block| format!("{block:?}").contains("Usage: /sandbox")),
+        "{:?}",
+        tui.conversation.transcript.pending_blocks
+    );
+}
+
+/// `/security keys env` saves where keys are kept in the user's own config and
+/// says it applies at the next start, without a sheet; `keys keyring` takes it
+/// back.
+#[tokio::test]
+async fn security_keys_saves_the_key_store_and_says_it_applies_at_the_next_start() {
+    use agent::config::KeyStore;
+    let mut tui = app();
+    run(&mut tui, "/security keys env").await;
+    assert!(!tui.panel.is_open());
+    assert_eq!(tui.settings.config.key_store(), KeyStore::Env);
+    assert_eq!(tui.settings.global_config.key_store(), KeyStore::Env);
+    assert!(
+        tui.conversation
+            .transcript
+            .pending_blocks
+            .iter()
+            .any(|block| format!("{block:?}").contains("next start")),
+        "{:?}",
+        tui.conversation.transcript.pending_blocks
+    );
+    run(&mut tui, "/security keys keyring").await;
+    assert_eq!(tui.settings.config.key_store(), KeyStore::Keyring);
+    assert_eq!(tui.settings.global_config.key_store, None);
+}
+
+/// `/security` opens Settings › Security on the sandbox switch, and takes no
+/// other argument than `keys` (`agent::commands::security`).
+#[tokio::test]
+async fn security_opens_its_tab_and_takes_only_the_keys_argument() {
+    let mut tui = app();
+    assert_eq!(run(&mut tui, "/security").await, SlashAction::Continue);
+    assert_eq!(tui.panel.settings_tab(), Some(SettingsTab::Security));
+    assert_eq!(tui.settings_tab, SettingsTab::Security);
+
+    let mut tui = app();
+    run(&mut tui, "/security now").await;
+    assert!(!tui.panel.is_open());
+    assert!(
+        tui.conversation
+            .transcript
+            .pending_blocks
+            .iter()
+            .any(|block| format!("{block:?}").contains("Usage: /security")),
         "{:?}",
         tui.conversation.transcript.pending_blocks
     );

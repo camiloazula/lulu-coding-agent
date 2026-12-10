@@ -35,6 +35,7 @@ fn all_lists_every_variant_once() {
             | Builtin::Resume
             | Builtin::Retry
             | Builtin::Sandbox
+            | Builtin::Security
             | Builtin::Settings
             | Builtin::Skills
             | Builtin::Status

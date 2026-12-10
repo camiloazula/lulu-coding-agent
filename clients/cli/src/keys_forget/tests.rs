@@ -463,7 +463,7 @@ fn the_next_line_does_not_run_on_from_the_prompt() {
 /// the OS keyring": the command deletes.
 #[test]
 fn an_unrecognised_keyring_setting_is_refused() {
-    for typo in ["Memory", "mem", "1", "off"] {
+    for typo in ["mem", "1", "off", "memory2"] {
         let error = open_source(Some(typo), "lulu-coding-agent:/x")
             .map(|_| ())
             .unwrap_err();
@@ -473,7 +473,14 @@ fn an_unrecognised_keyring_setting_is_refused() {
             "{error}"
         );
     }
-    for fine in [None, Some(""), Some("memory"), Some("unavailable")] {
+    for fine in [
+        None,
+        Some(""),
+        Some("memory"),
+        Some("Memory"),
+        Some("UNAVAILABLE"),
+        Some("unavailable"),
+    ] {
         assert!(
             open_source(fine, "lulu-coding-agent:/x").is_ok(),
             "{fine:?}"

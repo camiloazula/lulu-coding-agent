@@ -5074,9 +5074,9 @@ async fn mode_saves_the_default_under_its_old_name_too() {
     );
 }
 
-/// `/sandbox` says the sandbox's state (an editor has no Settings sheet),
-/// and `/sandbox network off` saves the switch as the default every
-/// session's next command runs under, in the SDK's words.
+/// The bare `/sandbox` says the Security page and the usage (an editor has no
+/// Settings sheet), and `/sandbox network off` saves the switch as the default
+/// every session's next command runs under, in the SDK's words.
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 #[tokio::test]
 async fn sandbox_says_its_state_and_saves_a_switch() {
@@ -5090,7 +5090,12 @@ async fn sandbox_says_its_state_and_saves_a_switch() {
     .await;
     let client = harness.client.lock().unwrap();
     let text = all_agent_text(&client);
-    assert!(text.contains("Sandbox: on ("), "{text}");
+    assert!(text.contains("## Sandbox"), "{text}");
+    assert!(text.contains("In force: on ("), "{text}");
+    assert!(
+        text.contains("Usage: /sandbox [on | off"),
+        "the report is followed by the usage: {text}"
+    );
     assert!(
         text.contains("Sandbox network off. Applies from each session's next turn."),
         "{text}"
@@ -5100,6 +5105,171 @@ async fn sandbox_says_its_state_and_saves_a_switch() {
     assert_eq!(seen.refreshes, 1, "the agent takes the saved config");
     let saved = std::fs::read_to_string(&config_file).expect("the default is saved");
     assert!(saved.contains("sandbox_network: false"), "{saved}");
+}
+
+/// `/security` prints the Security page, five headings in the SDK's order,
+/// from the thread's own mode, and takes no other argument than `keys`.
+#[tokio::test]
+async fn security_prints_the_page_and_takes_only_the_keys_argument() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/security").await?;
+        prompt(&cx, &sid, "/security now").await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    let headings: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("## "))
+        .filter(|heading| {
+            [
+                "Sandbox",
+                "Permission mode",
+                "Guards",
+                "Protected places",
+                "Keys",
+            ]
+            .contains(heading)
+        })
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "Sandbox",
+            "Permission mode",
+            "Guards",
+            "Protected places",
+            "Keys"
+        ],
+        "{text}"
+    );
+    assert!(text.contains("| shell | asks before it runs |"), "{text}");
+    assert!(text.contains("Usage: /security"), "{text}");
+}
+
+/// `/security` is the thread's own mode, not the saved default: A is in
+/// `bypass`, B then chose `manual` (which is saved as the default), and each
+/// thread's page marks its own mode and says what that mode does with a
+/// finding and with lulu's own folders.
+#[tokio::test]
+async fn security_shows_the_threads_own_mode_not_the_saved_default() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let a = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
+            .block_task()
+            .await?;
+        let b = cx
+            .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+            .block_task()
+            .await?
+            .session_id;
+        cx.send_request(SetSessionModeRequest::new(b.clone(), "manual"))
+            .block_task()
+            .await?;
+        prompt(&cx, &a, "/security").await?;
+        prompt(&cx, &b, "/security").await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let pages: Vec<String> = agent_messages(&client)
+        .into_iter()
+        .filter(|message| message.starts_with("# Security"))
+        .collect();
+    assert_eq!(pages.len(), 2, "{pages:#?}");
+    let (a, b) = (&pages[0], &pages[1]);
+    assert!(a.contains("| Bypass (in force) |"), "{a}");
+    assert!(!a.contains("| Manual (in force) |"), "{a}");
+    assert!(
+        a.contains("| shell | runs without asking, but denies"),
+        "{a}"
+    );
+    assert!(
+        a.contains("In Bypass: a delete is refused, a write runs without asking"),
+        "{a}"
+    );
+    assert!(b.contains("| Manual (in force) |"), "{b}");
+    assert!(b.contains("| shell | asks before it runs |"), "{b}");
+    assert!(
+        b.contains("In Manual: a write or delete asks before it runs"),
+        "{b}"
+    );
+}
+
+/// `/security keys env` saves where keys are kept in the user's own config, says
+/// it applies at the next start, and `/security keys keyring` takes it back; a
+/// wrong word gets the usage. The Keys table marks the saved choice.
+#[tokio::test]
+async fn security_keys_saves_the_key_store() {
+    let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/security keys env").await?;
+        prompt(&cx, &sid, "/security").await?;
+        prompt(&cx, &sid, "/security keys memory").await?;
+        Ok(harness.dir.0.join("config.yaml"))
+    })
+    .await;
+    let text = all_agent_text(&harness.client.lock().unwrap());
+    assert!(
+        text.contains("Provider keys will come from the environment only"),
+        "{text}"
+    );
+    assert!(text.contains("from the next start"), "{text}");
+    assert!(text.contains("| Environment (saved) |"), "{text}");
+    assert!(
+        text.contains("Usage: /security [keys keyring|env]"),
+        "{text}"
+    );
+    let saved = std::fs::read_to_string(&config_file).expect("the setting is saved");
+    assert!(saved.contains("key_store: env"), "{saved}");
+
+    let (config_file, _harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/security keys env").await?;
+        prompt(&cx, &sid, "/security keys keyring").await?;
+        Ok(harness.dir.0.join("config.yaml"))
+    })
+    .await;
+    let saved = std::fs::read_to_string(&config_file).expect("the setting is saved");
+    assert!(
+        !saved.contains("key_store"),
+        "the default leaves the file: {saved}"
+    );
+}
+
+/// A `/security keys env` whose save fails (the file cannot be written over)
+/// says so and claims nothing: the answer is a failure, the page still shows the
+/// keyring as the saved choice, and the file is as it was.
+#[tokio::test]
+async fn security_keys_says_when_the_save_fails() {
+    let (file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let file = harness.dir.0.join("config.yaml");
+        // A file that does not parse is never written over.
+        std::fs::write(&file, "model: [unclosed\n").expect("break the file");
+        prompt(&cx, &sid, "/security keys env").await?;
+        prompt(&cx, &sid, "/security").await?;
+        Ok(file)
+    })
+    .await;
+    let text = all_agent_text(&harness.client.lock().unwrap());
+    assert!(
+        text.contains("Could not save where provider keys are kept"),
+        "{text}"
+    );
+    assert!(text.contains("Nothing was changed."), "{text}");
+    assert!(
+        !text.contains("Provider keys will come from the environment only"),
+        "the answer claimed a save that did not happen: {text}"
+    );
+    assert!(!text.contains("| Environment (saved) |"), "{text}");
+    assert!(text.contains("| OS keyring (saved) |"), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("the file"),
+        "model: [unclosed\n"
+    );
 }
 
 /// `/effort <level>` saves the level for the model's provider, and

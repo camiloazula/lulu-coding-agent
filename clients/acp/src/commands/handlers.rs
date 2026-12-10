@@ -78,7 +78,12 @@ impl AcpState {
                 return Ok(StopReason::EndTurn);
             }
             Some(Builtin::Sandbox) => {
-                let text = self.sandbox_command(&conversation, &arg).await;
+                let text = self.sandbox_command(sid, &conversation, &arg).await;
+                self.emit_agent_text(cx, sid, text)?;
+                return Ok(StopReason::EndTurn);
+            }
+            Some(Builtin::Security) => {
+                let text = self.security_command(sid, &conversation, &arg).await;
                 self.emit_agent_text(cx, sid, text)?;
                 return Ok(StopReason::EndTurn);
             }
@@ -696,10 +701,50 @@ impl AcpState {
         }
     }
 
-    async fn sandbox_command(&self, conversation: &str, arg: &str) -> String {
+    /// The Security page as Markdown: what an editor, which has no tabs,
+    /// shows for `/security` and the bare `/sandbox`. The permission mode is
+    /// the thread's own.
+    fn security_report(&self, sid: &SessionId, conversation: &str) -> String {
+        use agent::commands::security;
+        let config = self.current_config();
+        let folders = self.skills_folders(sid);
+        let permission = capability_permission::facts(self.session_mode(conversation));
+        security::page(&security::Place {
+            cfg: &config,
+            registry: Some(&self.registry),
+            permission: &permission,
+            workspace_dirs: &folders,
+        })
+        .to_markdown()
+    }
+
+    /// `/security`: the page, or `keys keyring|env`, which saves where provider
+    /// keys are kept in the user's own config (it applies at the next start, so
+    /// nothing is rebuilt).
+    async fn security_command(&self, sid: &SessionId, conversation: &str, arg: &str) -> String {
+        use agent::commands::security::{self, Ask};
+        match security::parse(arg) {
+            Ask::Open => self.security_report(sid, conversation),
+            Ask::SetKeyStore { store, said } => {
+                match self.save_key_store(conversation, store).await {
+                    Ok(()) => said,
+                    Err(error) => command_failure(format!(
+                    "Could not save where provider keys are kept: {error}. Nothing was changed."
+                )),
+                }
+            }
+            Ask::Error(words) => command_failure(words),
+        }
+    }
+
+    async fn sandbox_command(&self, sid: &SessionId, conversation: &str, arg: &str) -> String {
         use agent::commands::sandbox::{self, Ask};
         match sandbox::parse(arg) {
-            Ask::Open => sandbox::state(&self.current_config()),
+            Ask::Open => format!(
+                "{}\n{}",
+                self.security_report(sid, conversation),
+                sandbox::USAGE
+            ),
             Ask::Set { key, on, said } => {
                 self.save_default(conversation, |cfg| sandbox::apply(cfg, key, on))
                     .await;

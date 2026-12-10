@@ -83,7 +83,7 @@ fn the_settings_mockup_is_the_capabilities_tab() {
                     content + 1,
                 ),
                 String::new(),
-                " Model   Providers   Permissions   Effort   Profile   Capabilities   Integrations   Logs"
+                " Model   Providers   Permissions   Security   Effort   Profile   Capabilities   Integrations   Logs"
                     .to_string(),
                 String::new(),
                 " filter  type to narrow the list".to_string(),
@@ -192,7 +192,7 @@ fn the_form_mockup_states_its_trail() {
             assert!(bold(own).add_modifier.contains(Modifier::BOLD));
             assert_eq!(
                 rows[3],
-                " Model   Providers   Permissions   Effort   Profile   Capabilities   Integrations   Logs"
+                " …   Providers   Permissions   Security   Effort   Profile   Capabilities   Integrations   Logs"
             );
             let tab = style_at(&buffer, 2 + rows[3].find("Integrations").unwrap() as u16, 3);
             assert!(tab.add_modifier.contains(Modifier::UNDERLINED));
@@ -322,4 +322,61 @@ fn the_effort_tab_draws_a_thinking_group_above_the_levels() {
         1,
         "only the effort level is chosen: {locked}"
     );
+}
+
+/// The Security tab is longer than its list, and the list scrolls to the row
+/// the cursor is on, so every row the cursor can stop on is the way to the
+/// rows after it. Walked from the sandbox switch to the end at several list
+/// heights (12 rows among them), the focused row is always on screen, the
+/// walk passes the guards and the protected places, and it reaches both of
+/// the Keys group's choices.
+#[test]
+fn the_cursor_walks_the_security_tab_to_its_keys_with_each_row_on_screen() {
+    use crate::panels::security::SecuritySheet;
+
+    let cfg = Config::default();
+    // The list is the height less the title, filter, rule, detail, hints and
+    // the blanks between them: 22 rows leave it 12.
+    for height in [16u16, 22, 30] {
+        let mut page = SecuritySheet::new(
+            &cfg,
+            registry(),
+            Arc::from([]),
+            capability_permission::Mode::Auto,
+        );
+        let mut walked: Vec<String> = Vec::new();
+        for _ in 0..100 {
+            let focused = page.sheet().focused().expect("a focused row").clone();
+            let area = Rect::new(0, 0, WIDTH, height);
+            let mut buffer = Buffer::empty(area);
+            {
+                let mut frame = Frame::for_test(&mut buffer);
+                page.sheet().render(&mut frame, area, true);
+            }
+            let on_screen = rows(&buffer).iter().any(|row| {
+                inside(row).trim_start().starts_with('›') && row.contains(&focused.label)
+            });
+            assert!(
+                on_screen,
+                "{} is focused and not on screen at {height} rows:\n{}",
+                focused.id,
+                rows(&buffer).join("\n")
+            );
+            walked.push(focused.id.clone());
+            page.sheet_mut().handle_key(KeyEvent::from(KeyCode::Down));
+            if page.sheet().focused().map(|row| &row.id) == Some(&focused.id) {
+                break;
+            }
+        }
+        for reached in ["guard:shell", "guard:denied", "keys:keyring", "keys:env"] {
+            assert!(
+                walked.iter().any(|id| id == reached),
+                "{reached} not reached at {height} rows: {walked:?}"
+            );
+        }
+        assert_eq!(
+            walked.last().map(String::as_str),
+            Some("fact:keyring-service")
+        );
+    }
 }

@@ -309,14 +309,14 @@ fn the_model_tab_groups_the_models_by_provider() {
     let (y, tabs) = find_row(&rows, "Permissions");
     assert_eq!(
         tabs,
-        " Model   Providers   Permissions   Effort   Profile   Capabilities   Integrations   Logs"
+        " Model   Providers   Permissions   Security   Effort   Profile   Capabilities   Integrations   …"
     );
     let active = style_on(&buffer, y, "Model");
     assert_eq!(active.fg, Some(theme.accent));
     assert!(active
         .add_modifier
         .contains(Modifier::BOLD | Modifier::UNDERLINED));
-    assert_eq!(style_on(&buffer, y, "Logs").fg, Some(theme.muted));
+    assert_eq!(style_on(&buffer, y, "Integrations").fg, Some(theme.muted));
     // §9.12's rhythm: a blank row, the filter and its rule, a blank row,
     // then each provider's group, a blank row between them.
     let below = |at: u16| rows[usize::from(y + at)].as_str();

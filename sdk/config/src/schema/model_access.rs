@@ -241,19 +241,63 @@ impl Config {
     /// its `api_key_env` names, or (for the providers named `anthropic` and
     /// `openai`, while they keep their own protocol) their own variable, so a
     /// key from the environment never reaches another provider's endpoint.
+    ///
+    /// Where the keyring is off by the person's choice (`key_store: env`), it
+    /// says that instead: the machine may have one. (`LULU_KEYRING=unavailable`
+    /// stands in for a machine with none and is worded as one;
+    /// `LULU_KEYRING=memory` sets no unavailable flag, so no sentence about a
+    /// missing keyring is asked for.)
     #[must_use]
     pub fn keyring_unavailable_note(&self, provider: &ProviderName) -> String {
+        let lead = self.keyring_off_words().map_or_else(
+            || "No OS keyring on this machine".to_string(),
+            |words| format!("The OS keyring is off ({words})"),
+        );
+        self.environment_instead(provider, &lead)
+    }
+
+    /// What to tell someone who chose `key_store: env` in this run, which still
+    /// has the keyring (the choice applies from the next start): a key typed
+    /// now is not kept there, because the person said lulu is to leave it
+    /// alone. `None` where the keyring is already off or not chosen away.
+    #[must_use]
+    pub fn keyring_chosen_off_note(&self, provider: &ProviderName) -> Option<String> {
+        if self.keyring_unavailable() || self.key_store() != super::KeyStore::Env {
+            return None;
+        }
+        Some(self.environment_instead(
+            provider,
+            "key_store: env is chosen, so keys are not kept in the OS keyring (it applies from \
+             the next start)",
+        ))
+    }
+
+    /// `lead`, then where `provider`'s key can come from instead.
+    fn environment_instead(&self, provider: &ProviderName, lead: &str) -> String {
         if let Some(var) = self
             .key_variable(provider)
             .or_else(|| self.env_key_var(provider))
         {
-            return format!("No OS keyring on this machine. Set {var} in the environment instead.");
+            return format!("{lead}. Set {var} in the environment instead.");
         }
         format!(
-            "No OS keyring on this machine, and only the providers named `anthropic` and \
+            "{lead}, and only the providers named `anthropic` and \
              `openai` read an environment variable of their own (ANTHROPIC_API_KEY, \
              OPENAI_API_KEY): {provider} has no key source until it has an `api_key_env`."
         )
+    }
+
+    /// What a missing key's error says about the keyring, when it was asked for
+    /// none: `OS keyring unavailable`, or `OS keyring off by choice`.
+    #[must_use]
+    pub fn keyring_missing_note(&self) -> Option<&'static str> {
+        self.keyring_unavailable().then(|| {
+            if self.keyring_off_by_choice() {
+                "OS keyring off by choice"
+            } else {
+                "OS keyring unavailable"
+            }
+        })
     }
 
     /// Whether the user opted into a cleartext `http` `base_url` for a host

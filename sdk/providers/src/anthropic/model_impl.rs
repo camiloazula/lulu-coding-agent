@@ -130,7 +130,7 @@ impl model::Model for AnthropicModel {
                 )
             });
         let official_cloud = self.official_cloud;
-        let keyring_unavailable = self.keyring_unavailable;
+        let keyring_note = self.keyring_note;
         let settings = self.settings.clone();
         let req_max_tokens = req.max_tokens;
         let reasoning = req.reasoning;
@@ -143,7 +143,7 @@ impl model::Model for AnthropicModel {
                 ANTHROPIC_EFFORTS,
             )?;
             if official_cloud && api_key.is_none() {
-                Err(ModelError::request(crate::missing_key_message("anthropic", keyring_unavailable)))?;
+                Err(ModelError::request(crate::missing_key_message("anthropic", keyring_note)))?;
             }
             // `max_tokens` is REQUIRED by the Anthropic wire API. The agent's
             // requests always name one; a request that names none (a

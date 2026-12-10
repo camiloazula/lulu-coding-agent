@@ -191,6 +191,7 @@ commands below open their tab. Old names (`/permissions`,
 | `/settings`, `/provider`, `/model`, `/mode`, `/effort`, `/thinking`, `/profile` | Add, edit and delete providers (`/provider`), and configure the model, approval mode, reasoning effort (`/effort`), thinking on or off (`/thinking`, where the engine has a switch) and agent conventions. The mode, the effort, thinking and the profile (`AGENTS.md` or `CLAUDE.md` conventions, or `off` for neither) apply to the session at once and are saved as the default, so a new session starts with them. |
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
+| `/security`, `/sandbox` | Settings › Security: the sandbox's switches, the permission mode, what the guards watch, the protected places and where keys are kept. |
 | `/plugins` | List plugins, turn one on or off, trust or untrust a project plugin, remove one or reload them all. |
 | `/websearch` | Choose which search plugin serves `web_search` and set its key (lulu ships no search of its own: add one with `lulu plugin add lulu-tavily`, or `lulu-brave`, `lulu-exa`). |
 | `/resume`, `/archive`, `/exit` | Browse saved sessions (`enter` loads one, `ctrl+d` deletes it after asking), put the current one away (`/archive`; `/resume --archived` lists the archived ones and loading one restores it) or leave. |
@@ -280,7 +281,8 @@ and sends the key to no address but the one it was typed or saved for.
   providers named `anthropic` and `openai`, and any provider can name a variable
   of its own with `api_key_env: GROQ_KEY` (the form's `API key variable` row):
   a set, non-empty variable is that provider's key and wins over the keyring,
-  an unset one falls back to it, and the config records only the name. That is
+  an unset one falls back to it (or, with `key_store: env`, to nothing), and the
+  config records only the name. That is
   the headless path for a custom provider: `GROQ_KEY=… lulu -1 "…"`. A name is
   letters, digits and `_`, not starting with a digit, and not a variable every
   process needs (`PATH`, `HOME`, `SHELL`, `LANG`, `LC_*` and the like); another
@@ -301,6 +303,20 @@ and sends the key to no address but the one it was typed or saved for.
   `LULU_KEYRING=unavailable` behaves as such a machine, for trying it out;
   `LULU_KEYRING=memory` keeps keys in memory only (a key typed in `/provider` is
   refused), for tests and machines where the keyring must not be touched.
+- To keep the keyring out of it on purpose, set `key_store: env` (Settings ›
+  Security, or `/security keys env`; `keyring` is the default). Saved to your own
+  config (a project's is ignored), it applies at the next start: lulu then never
+  touches the OS keyring, takes no key in `/provider` (a key typed after
+  choosing it, before the restart, is refused too), and every provider key comes
+  from its `api_key_env`. The keys of MCP servers and plugins (`secrets`,
+  `lulu keys set`) are kept in the keyring only, so under `env` they cannot be
+  kept: `lulu keys set` refuses before it asks for the secret, and the server's
+  rows and refused calls say the keyring is off by `key_store: env`. A config
+  file that cannot be read as YAML keeps lulu on the environment (with a notice)
+  rather than the keyring, and a `key_store` that is neither `keyring` nor `env`
+  is reported and read as `keyring`. `LULU_KEYRING` wins for one run (`keyring`,
+  `memory` or `unavailable`, in any case), and the page shows what is in force
+  when it differs from what is saved.
 - Each Lulu home keeps its keys in a keyring service of its own (see
   [Running an agent in a sandbox](#running-an-agent-in-a-sandbox)).
 - What a project's config can do to a provider or its key is in
@@ -530,7 +546,7 @@ names you give). `--service` is refused (exit 2) unless it starts with
   folders and the build caches, nothing else, whatever the mode; a sandbox
   that cannot be applied runs nothing. The sandbox itself, the network, the
   credential files, signals to other processes and more writable folders are
-  each a setting under io in Settings › Capabilities, or `/sandbox`:
+  each a setting on Settings › Security, or `/sandbox`:
 
   ```yaml
   capabilities:

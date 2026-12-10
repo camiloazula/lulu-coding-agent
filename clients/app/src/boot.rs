@@ -4,9 +4,9 @@
 //! The steps the TUI takes before it starts, through the same SDK calls: the
 //! registry from `lulu_sdk::capabilities`, the keys and their notices from
 //! `agent::boot_keys`. The home is `LULU_HOME` or `~/.lulu`, keys come from
-//! the OS keyring under the home's service (`LULU_KEYRING=memory` or
-//! `unavailable` as in the TUI), and nothing here writes a config file. The
-//! agents themselves are started by the [`Fleet`], the first one here and the
+//! the OS keyring under the home's service, or the environment when the user's
+//! config says `key_store: env` (`LULU_KEYRING` as in the TUI), and nothing here
+//! writes a config file. The agents themselves are started by the [`Fleet`], the first one here and the
 //! others as sessions open (`app.md` §13).
 
 use std::path::PathBuf;
@@ -74,21 +74,41 @@ pub fn apply_home() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Where this process keeps provider keys: the OS keyring under the Lulu
-/// home's own service, unless `LULU_KEYRING` says `memory` or `unavailable`
-/// (the client reads its own environment; the SDK reads none).
-pub fn key_source() -> KeySource {
-    KeySource::from_setting_in(
+/// Where this process keeps provider keys: `saved` (the user's own config
+/// file's `key_store`, read from its YAML alone so that a file that does not
+/// load as a whole still keeps the choice) under the Lulu home's own service,
+/// unless `LULU_KEYRING` says `keyring`, `memory` or `unavailable` (the client
+/// reads its own environment; the SDK reads none).
+pub fn key_source(saved: &agent::config::SavedKeyStore) -> KeySource {
+    key_source_with(
         std::env::var(agent::boot_keys::KEYRING_ENV).ok().as_deref(),
+        saved,
+    )
+}
+
+/// [`key_source`] with the variable's value given: what the tests drive, since
+/// the environment is the process's and shared by every test in it.
+fn key_source_with(variable: Option<&str>, saved: &agent::config::SavedKeyStore) -> KeySource {
+    KeySource::choose_saved(
+        variable,
+        saved,
         agent::credentials::service_for_home(StorageDirs::lulu_home().root()),
     )
 }
 
 /// Build the agent and start it in `workspace`, with keys from
-/// [`key_source`]. Call on the bridge's runtime: the agent spawns its loop
-/// there.
+/// [`key_source`] (the user's own config is read first, once, on a blocking
+/// thread, for where it says keys are kept, and boot goes on with that read).
+/// Call on the bridge's runtime: the agent spawns its loop there.
 pub async fn boot(workspace: PathBuf) -> anyhow::Result<Booted> {
-    boot_in(key_source(), workspace).await
+    let (global, saved) = tokio::task::spawn_blocking(|| {
+        (
+            agent::config::load_global_config(),
+            agent::config::saved_global_key_store(),
+        )
+    })
+    .await?;
+    boot_from(key_source(&saved), workspace, Some(global)).await
 }
 
 /// [`boot`] with provider keys from `keys` and the folder the process runs in
@@ -104,6 +124,16 @@ pub async fn boot_with(keys: KeySource) -> anyhow::Result<Booted> {
 /// TUI fetches them (`agent::boot_keys::prepare_off_thread`), with the same
 /// one-time notices.
 pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Booted> {
+    boot_from(keys, workspace, None).await
+}
+
+/// [`boot_in`] with the user's own config as `boot` already read it (`None`:
+/// read it here).
+async fn boot_from(
+    keys: KeySource,
+    workspace: PathBuf,
+    global: Option<Config>,
+) -> anyhow::Result<Booted> {
     let credentials = keys.run_store();
     let storage = StorageDirs::lulu_home();
     let memory_capability = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
@@ -118,7 +148,7 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
     let logs = storage.logs();
     let folder = workspace.clone();
     let (cfg, global, ignored, telemetry) = tokio::task::spawn_blocking(move || {
-        let global = agent::config::load_global_config();
+        let global = global.unwrap_or_else(agent::config::load_global_config);
         // The project config of the workspace itself, not of the folder the
         // process happens to run in (the Finder starts an app in `/`).
         let read = agent::project_config::read_folder(&folder, &global);
@@ -229,7 +259,53 @@ fn shown(notice: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use agent::config::KeysInForce;
+
     use super::*;
+
+    /// The saved setting of a config file holding `text`, read as boot reads it.
+    fn saved_in(text: &str) -> agent::config::SavedKeyStore {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        std::fs::write(&path, text).unwrap();
+        agent::config::saved_key_store(&path)
+    }
+
+    /// The window keeps the user's choice of where keys are kept: `env` leaves
+    /// the OS keyring unconstructed, also when the file does not load as a
+    /// whole (a provider with no protocol), and an unreadable file fails closed
+    /// to the environment with a notice. `LULU_KEYRING` still wins.
+    #[test]
+    fn the_app_honours_key_store() {
+        let env = key_source_with(None, &saved_in("key_store: env\n"));
+        assert_eq!(env.in_force(), KeysInForce::Env { by_variable: false });
+        assert!(env.store.keyring_service().is_none());
+        assert!(env.warnings().is_empty());
+
+        let default = key_source_with(None, &saved_in("model: a:b\n"));
+        assert_eq!(default.in_force(), KeysInForce::Keyring);
+        assert!(default.store.keyring_service().is_some());
+
+        let no_protocol = "key_store: env\nproviders:\n  Mine:\n    base_url: http://localhost:1\n";
+        let kept = key_source_with(None, &saved_in(no_protocol));
+        assert_eq!(kept.in_force(), KeysInForce::Env { by_variable: false });
+        assert!(kept.store.keyring_service().is_none());
+
+        let unreadable = key_source_with(None, &saved_in("key_store: [env\n"));
+        assert_eq!(
+            unreadable.in_force(),
+            KeysInForce::Env { by_variable: false }
+        );
+        assert!(unreadable.store.keyring_service().is_none());
+        assert_eq!(unreadable.warnings().len(), 1);
+
+        let typo = key_source_with(None, &saved_in("key_store: envv\n"));
+        assert_eq!(typo.in_force(), KeysInForce::Keyring);
+        assert_eq!(typo.warnings().len(), 1);
+
+        let forced = key_source_with(Some("KEYRING"), &saved_in("key_store: env\n"));
+        assert_eq!(forced.in_force(), KeysInForce::Keyring);
+    }
 
     /// A project the SDK skips is said once at the start, in its words; a
     /// config with none says nothing.

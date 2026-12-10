@@ -193,6 +193,27 @@ pub const SETTINGS: &[crate::CapabilitySetting] = &[
 #[cfg(any(not(unix), lulu_no_sandbox))]
 pub const SETTINGS: &[crate::CapabilitySetting] = &[FOREGROUND_SETTING];
 
+/// What a sandbox setting does, in a sentence a settings page shows under its
+/// label (`docs/design/sandbox.md`, "Settings"). Empty for a key that is not
+/// one of the five sandbox keys.
+#[must_use]
+pub fn description(key: &str) -> &'static str {
+    match key {
+        SANDBOX => "Off runs commands, and the programs plugins run, without a sandbox.",
+        NETWORK => {
+            "Off blocks every connection a command makes: no network, no DNS, no listening socket."
+        }
+        SECRETS => "On keeps the credential files (SSH keys, cloud logins, tokens) from a command.",
+        PROCESSES => {
+            "On lets a command signal processes started earlier (kill a dev server); off limits it to its own."
+        }
+        WRITABLE => {
+            "More folders a command may write: absolute paths, one per line (~/ is the home folder)."
+        }
+        _ => "",
+    }
+}
+
 impl Settings {
     /// The settings `cfg` holds. A key it does not hold has its default; a
     /// value it cannot read as on or off (`maybe`, `2`) is the restrictive
@@ -491,6 +512,15 @@ pub fn foreground_secs(cfg: &config::Config) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_sandbox_key_has_a_description_and_the_foreground_budget_none() {
+        for key in [SANDBOX, NETWORK, SECRETS, PROCESSES, WRITABLE] {
+            assert!(description(key).ends_with('.'), "{key}");
+        }
+        assert_eq!(description(FOREGROUND_SECS), "");
+        assert_eq!(description("nope"), "");
+    }
 
     #[test]
     fn what_the_sandbox_hides_is_found_wherever_the_home_is() {

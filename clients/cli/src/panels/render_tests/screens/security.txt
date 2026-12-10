@@ -1,0 +1,40 @@
+  Added a line for --json to lulu status --help.
+
+  1.1s · 2k in · 64 out
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯                                                                                                                    │
+├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ Settings   saved to ~/.lulu/config.yaml                                                                    esc close │
+│                                                                                                                      │
+│ Model   Providers   Permissions   Security   Effort   Profile   Capabilities   Integrations   Logs                   │
+│                                                                                                                      │
+│ filter  type to narrow the list                                                                                      │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│                                                                                                                      │
+│ Sandbox                                                                                                              │
+│      In force: off                                                                                                   │
+│  ›   Sandbox                                                                                                    off  │
+│      Network                                                                                                     on  │
+│      Hide credentials                                                                                            on  │
+│      Signal other processes                                                                                      on  │
+│      Also writable                                                                                          default  │
+│                                                                                                                      │
+│ Permission mode                                                                                                      │
+│    ● Manual                            Asks before anything that changes the machine or reads beyond the workspace.  │
+│    … 15 more                                                                                                         │
+│                                                                                                                      │
+│ Off runs commands, and the programs plugins run, without a sandbox.                                                  │
+│                                                                                                                      │
+│ ↑↓ move  ·  ←→ section  ·  enter turn on or off  ·  esc close                                                        │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
+
+

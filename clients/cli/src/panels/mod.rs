@@ -23,6 +23,7 @@ pub(crate) mod plugins;
 pub(crate) mod providers;
 #[cfg(test)]
 pub(crate) mod render_tests;
+pub(crate) mod security;
 pub(crate) mod server_keys;
 pub(crate) mod session;
 pub(crate) mod settings;

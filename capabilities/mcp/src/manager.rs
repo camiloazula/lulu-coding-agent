@@ -739,6 +739,7 @@ impl McpManager {
                 cfg.plugin(),
                 what,
                 &missing,
+                self.keys.off_because().as_deref(),
             ))
         }
     }

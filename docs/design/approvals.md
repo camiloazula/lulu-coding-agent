@@ -3,6 +3,11 @@
 A writable tool call goes through one gate (`capability-permission`, the
 authority of `Slot("approval")`) and is decided by one of two routes.
 
+What each guard does in each mode, as the Security page states it (Settings ›
+Security, `/security`), is computed from the same policy
+(`capability_permission::facts`, `policy/summary.rs`), not written twice: a
+change to what a mode does with a finding changes the page.
+
 ## Inline
 
 The session layer installs an `ApprovalProvider` that asks the user while the
@@ -722,8 +727,12 @@ workspace folder, each spelled as given and as the disk names it, like the
 workspace. The words on the question come from here: the shell guard reports a
 `Delete`, `Overwrite` or `Permissions` of them (`deletes lulu's settings`), the
 file guard `write_protected` (`writes to lulu's settings`). No new rule and no
-new table row: Manual and Auto ask, and Bypass runs it, as it runs any risky
-write (epic #618, decision 5). Reading them is quiet: a path the caller
+new table row: Manual and Auto ask. Bypass runs a write (the shell's
+`Overwrite`, the file guard's `write_protected`) or a change of permissions, as
+it runs any risky write, but refuses a delete, which is the shell's `Delete` and
+one of the seven rules Bypass denies (epic #618, decision 5). The Security page
+states what the mode in force does with each from the policy itself
+(`capability_permission::facts`, `protected`). Reading them is quiet: a path the caller
 protects inside the workspace counts as a workspace read. The guard's own pin
 in `Cargo.toml` is not protected: an agent that bumps it is doing an ordinary
 in-workspace edit, which a pull request reviews.

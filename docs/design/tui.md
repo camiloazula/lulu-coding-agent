@@ -910,6 +910,10 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   `description`, `group`); no frontend maps an id to a name. A slot with
   alternatives is one toggle named after the slot (none has alternatives today:
   the web search choices are plugins, on Integrations).
+  io's own screen holds `bash_foreground_secs` alone and, under it, a link
+  row `The sandbox's settings are on Security.` that opens Settings ›
+  Security on the sandbox switch (the sandbox's five settings are drawn there
+  only, `capability_rows::capability_page_fields`).
 - Keys a server is owed (`agent::server_keys`, [plugins.md](plugins.md#where-a-person-sets-a-key)): under a plugin in `/plugins`, and on the form of a server in MCP servers (a server a plugin bundles is listed after the configured ones, by the name the model is shown and `/status` prints, `agent::mcp_config::server_name`: the name MCP gave a server that is loaded, else a plugin's main server, named like its plugin, by the plugin's name (`lulu-exa`), another by `redact-paths/notes`, and the main server by `plugin/plugin` when a configured server that MCP runs has the plugin's name; the row and the form's title say the name, what the form edits and its keys stay the server's id; its form its keys), each a value row drawn with the sensitive-field widget: the value column is the note (`key set: Tavily API key`), `err` while a key the server cannot be called without is missing, the detail line the address to get it at, the editor masked and empty, `enter` saves, `esc` leaves, an empty `enter` forgets the entry. A plugin that owns `web_search` and declares a key has `ctrl+e` on its row in Web search, which opens its server's form on the key. The plugin's own row also says a missing key in `/status`'s words.
 - MCP servers (Settings › Integrations › MCP servers) is a list of the
   servers in `~/.lulu/config.yaml` (`agent::mcp_config` owns the list and the
@@ -1209,8 +1213,19 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   detail line says `No OS keyring on this machine. Set OPENAI_API_KEY in the
   environment instead.` (the variable of the provider named `anthropic` or
   `openai`, or the one the provider's `api_key_env` names; any other provider's
-  line says it has no key source until it has an `api_key_env`). Saving a
-  typed key gives that line as a message and stores nothing. The model list
+  line says it has no key source until it has an `api_key_env`). Where the
+  keyring is off by choice (`key_store: env`; see the Security tab, below) the
+  detail line says so instead of that the machine has none: `The OS keyring is
+  off (key_store: env). Set OPENAI_API_KEY in the environment instead.` (the
+  row still says `keyring unavailable`). Saving a typed key gives that line as
+  a message and stores nothing. A run that is still on the keyring when `env` is
+  chosen (the choice applies from the next start) refuses a typed key the same
+  way: `key_store: env is chosen, so keys are not kept in the OS keyring (it
+  applies from the next start). Set OPENAI_API_KEY in the environment instead.`
+  `LULU_KEYRING=unavailable` stands in for a machine with none and says that
+  (`No OS keyring on this machine`). `LULU_KEYRING=memory` sets no such state:
+  the row says `not set`, and a typed key is refused by the store itself
+  (`LULU_KEYRING=memory keeps keys in memory only; unset it to save a key`). The model list
   says the same in place of `No API key: ctrl+e to add one.` The row shows
   the state once it is known: from a failed read, a failed write, or a probe
   made at start when the selected model (`--model` included) cannot run
@@ -1224,11 +1239,15 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   its terminal control characters replaced by `U+FFFD` where it is built (`StatusRow::new`), the
   `cwd` and `home` paths included (replaced, not removed: a path with a character taken out could
   read as another directory). `/status` has a `keyring` row: `available`
-  (not known to be otherwise) or `unavailable (keys come from the environment)`,
+  (not known to be otherwise), `unavailable (keys come from the environment)`,
+  or, where the keyring is off by choice, `off (key_store: env; keys come from
+  the environment)` (the reason is `key_store: env` or `LULU_KEYRING=memory`;
+  `LULU_KEYRING=unavailable` stands in for a machine with none and says
+  `unavailable`),
   and a `keyring service` row: the service the keys are kept in
   (`lulu-coding-agent:<path of the home>` for every home, the default one included,
-  or `none (keys are not kept in the OS keyring)` with `LULU_KEYRING=memory`;
-  `LULU_KEYRING=unavailable` still names the service), so the entries of a deleted sandbox can be found.
+  or `none (keys are not kept in the OS keyring)` with `LULU_KEYRING=memory` or
+  `key_store: env`; `LULU_KEYRING=unavailable` still names the service), so the entries of a deleted sandbox can be found.
 - A destructive action or `ctrl+d` asks on the detail line (`⊘ …?`, `enter
   delete · esc keep`).
 - A sub-screen keeps the tab row and states its trail on the title row
@@ -1570,7 +1589,8 @@ command naming one). An entry may name the key that does the same
 | `/project [add <path> \| remove <path> \| new <name>]` | The project of the folder lulu started in, in `agent::project::command`'s words (the app's `/project` opens its dialog instead and says so when typed with words, [app.md](app.md) §9.20; ACP does not list it, `CommandScope::TuiAndApp`). Alone it shows the project: its name, its folders (the first is the primary, `~` for the home) and, for a folder no project has, that it is its folder alone. `add <path>` and `remove <path>` change the folders and `new <name>` names the project (a folder with no record gets one), each saved to the user's own `config.yaml` through `project::set` (never a project file's) with the SDK's refusals (`The project is not saved: …`: a folder twice, the primary as a source, a folder inside another or containing one, a path that is not absolute or not a folder, `remove` of a folder the project does not have or of its primary); in a worktree the project is the owning primary's. A save says `Saved project "lulu". Restart lulu to use its folders.` (`present::project_saved_restart`): the running session's folders were fixed when it started, and `/project` alone says `In effect in this session:` beside the saved ones while the two differ (`present::project_report`). At start a project name another command already has is noticed once (`agent::project::hidden_command_notice`, in the app too) |
 | `/settings` | Settings, on the tab last shown (Model at first) |
 | `/capabilities` | Settings › Capabilities |
-| `/sandbox [on \| off \| network on\|off \| secrets on\|off \| processes on\|off]` | Settings › Capabilities on io, `locked ▸`, whose settings are the OS sandbox's switches ([sandbox.md](sandbox.md)); a form waits for a turn in flight, then sets one, saved as the default each session's next turn runs under, in `agent::commands::sandbox`'s words (`Sandbox network off. Applies from each session's next turn.`); on Windows every form says `The sandbox is unavailable on Windows: commands run without it.` A capability with settings is a link even when locked: its own switch is what is locked |
+| `/sandbox [on \| off \| network on\|off \| secrets on\|off \| processes on\|off]` | Bare, Settings › Security on the sandbox switch ([sandbox.md](sandbox.md)); in ACP, the page as a report and the usage. A form waits for a turn in flight, then sets one, saved as the default each session's next turn runs under, in `agent::commands::sandbox`'s words (`Sandbox network off. Applies from each session's next turn.`); on Windows every form, bare included, says `The sandbox is unavailable on Windows: commands run without it.` |
+| `/security [keys keyring\|env]` | Settings › Security; `keys keyring` or `keys env` saves where provider keys are kept in the user's own config and says it applies at the next start, the sheet not opened (`Usage: /security [keys keyring\|env]`, `agent::commands::security::USAGE`). The tab is `agent::commands::security::page` drawn as a sheet: **Sandbox** (io's five sandbox settings as toggle and value rows, each with its description on the detail line, under a note saying whether the sandbox is in force and by what), **Permission mode** (the three modes, `enter` saves the choice as the Permissions tab does), **Guards** (what each guard reads and does in the mode in force, from the permission capability's own policy), **Protected places** (lulu's own folders, under a note that says what the mode in force does with a delete and a write there: both ask in Manual and Auto, and Bypass refuses a delete and runs a write) and **Keys** (two choice rows, `OS keyring` and `Environment`, the saved one chosen, `enter` saves it as `key_store` in the user's own config with a message that it applies at the next start and no reload of the agent; then an `In force now` fact only while this run differs from the saved choice, which is a change not yet started or `LULU_KEYRING`, which wins; then the keyring and its service as facts, `off (key_store: env; …)` where the keyring is off by choice); the sheet's note says sandbox changes apply from the next command and where keys are kept from the next start; a group's note is a row the cursor skips (`Row::inert`), while a fact (a guard, a protected place, the keyring) is a row the cursor stops on and `enter` does nothing with (`Row::fixed`, as on `/skills`' folders), because the list scrolls to the focused row and a skipped fact would keep the Keys' choices below it off the screen; the filter lists notes and facts alike (`Sheet::shown`), and only the command palette's list of every setting (`every_row`) leaves out the notes. In ACP the page is Markdown tables |
 | `/mcp` | Settings › Integrations, that row's sheet |
 | `/websearch [name]` | Settings › Integrations, the Web search section on the one in use: every installed plugin that declares a `web_search` alias, its value column saying where its claim stands (`plugin`, `plugin · off`, `plugin · shadowed by <plugin>`, `plugin · asks before it loads`). `enter` chooses one: the plugin is turned on and the other claimants off. `ctrl+e` opens the keys a plugin's server is owed (its key rows, as in Settings › Integrations › MCP servers › <plugin>/<server>). With no search plugin installed the section is one row, `Search plugins`, `none installed`, focused, and its detail line says `Lulu has no web search of its own. Add a plugin with `lulu plugin add lulu-tavily` (or lulu-brave, lulu-exa).` While the config switches web search off here (a project's `tools: { web_search: { enabled: false } }`), nothing is chosen and that row's detail says `The config switches web search off here, so no plugin serves it.` instead (`agent::capability_rows::web_search_notice`), and `/websearch <name>` says that as a failure. With a name (`/websearch lulu-tavily`), chooses it and reloads (`Web search uses lulu-tavily from the next turn.`), in `agent::capability_rows::web_search_ask`'s words, as ACP and the app do |
 | `/logger`, `/telemetry` | Settings › Logs |
@@ -1594,7 +1614,7 @@ uses the focused row and saves it as the default, for either group;
 under the list says what each is. The status row shows the reasoning in brief (`On`, `Off`, `Low`, §9.3);
 the long words (`Thinking: on · Effort: low`) are `/status`'s reasoning row.
 
-Settings tabs: Model · Providers · Permissions · Effort · Profile ·
+Settings tabs: Model · Providers · Permissions · Security · Effort · Profile ·
 Capabilities · Integrations · Logs; `←→` switch them from any level but a field or a
 confirmation. The old names are aliases in every frontend: an editor
 runs `/permissions` and `/session` as `/mode` and
@@ -1651,6 +1671,8 @@ title row and its keys row, §9.12).
 | `provider-engine` | The engine picker over a provider, each engine with its usual address |
 | `provider-engine-unset` | A provider's form with an engine named and no base URL: the Engine row flagged |
 | `skills` | `/skills` at its Folders: lulu's own folders as facts, the profile's convention folders and another convention's (`off`) as toggles, a global folder and a project folder the user added, a plugin's, the focus on a folder the user added with `Add a folder with /skills folder add <path>` on the detail line, the rows above and below counted in the cues |
+| `security` | Settings › Security: the tab row, the sandbox's note and switches on the first, the permission mode's first choice and a cue for the 15 rows below (drawn with the sandbox switched off, so its words do not depend on the kernel) |
+| `security-keys` | The same tab on the full-size terminal, the cursor on the Keys' `Environment` choice (saved, the OS keyring still in force): the list has scrolled past the guards and the protected places to the Keys' note, both choices and the `In force now` fact, with the rows above and below counted in the cues |
 | `settings` | Settings › Capabilities: tabs, the filter's rule, groups, toggles, locked rows, a scrolled list with its cues |
 | `form` | An MCP server's form, a field being edited, a scrolled list with its cue |
 | `files` | The `@` file picker |

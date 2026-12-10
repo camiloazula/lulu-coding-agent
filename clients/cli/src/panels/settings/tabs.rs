@@ -1,5 +1,5 @@
 //! `/settings` (§10): one sheet whose tabs are every setting, Model ·
-//! Permissions · Effort · Profile · Capabilities · Integrations · Logs.
+//! Permissions · Security · Effort · Profile · Capabilities · Integrations · Logs.
 //!
 //! Each tab is a page: the sheet of the command that opens it (`/model`,
 //! `/mode`, `/effort`, …), which builds its rows and answers its keys as it
@@ -16,6 +16,7 @@ use capability_permission::Mode;
 
 use crate::panels::integrations::IntegrationsSheet;
 use crate::panels::providers::Settled;
+use crate::panels::security::SecuritySheet;
 use crate::panels::sheet::{Row, Sheet, SheetEvent, SheetOwner};
 use crate::panels::{CapabilitiesSheet, ModelSheet, PanelAction, ProvidersSheet};
 use agent::config_writer::ConfigWriter;
@@ -29,6 +30,7 @@ pub(crate) enum SettingsTab {
     Model,
     Providers,
     Permissions,
+    Security,
     Effort,
     Profile,
     Capabilities,
@@ -37,10 +39,11 @@ pub(crate) enum SettingsTab {
 }
 
 impl SettingsTab {
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Model,
         Self::Providers,
         Self::Permissions,
+        Self::Security,
         Self::Effort,
         Self::Profile,
         Self::Capabilities,
@@ -53,6 +56,7 @@ impl SettingsTab {
             Self::Model => "Model",
             Self::Providers => "Providers",
             Self::Permissions => "Permissions",
+            Self::Security => "Security",
             Self::Effort => "Effort",
             Self::Profile => "Profile",
             Self::Capabilities => "Capabilities",
@@ -120,6 +124,7 @@ pub(crate) enum Page {
     Model(Box<ModelSheet>),
     Providers(Box<ProvidersSheet>),
     Permissions(PermissionsSheet),
+    Security(Box<SecuritySheet>),
     Effort(EffortSheet),
     Profile(ProfileSheet),
     Capabilities(CapabilitiesSheet),
@@ -144,6 +149,7 @@ page_from!(
     Model(ModelSheet),
     Providers(ProvidersSheet),
     Permissions(PermissionsSheet),
+    Security(SecuritySheet),
     Effort(EffortSheet),
     Profile(ProfileSheet),
     Capabilities(CapabilitiesSheet),
@@ -162,6 +168,12 @@ impl Page {
             SettingsTab::Model => Page::Model(Box::new(ModelSheet::new(cfg))),
             SettingsTab::Providers => Page::Providers(Box::new(ProvidersSheet::new(cfg))),
             SettingsTab::Permissions => Page::Permissions(PermissionsSheet::new(context.mode)),
+            SettingsTab::Security => Page::Security(Box::new(SecuritySheet::new(
+                cfg,
+                Arc::clone(&context.registry),
+                Arc::clone(&context.workspace_dirs),
+                context.mode,
+            ))),
             SettingsTab::Effort => Page::Effort(
                 EffortSheet::new(&context.effort_levels, &context.effort)
                     .lacking_effort(context.effort_unavailable)
@@ -196,6 +208,7 @@ impl Page {
             Page::Model(_) => SettingsTab::Model,
             Page::Providers(_) => SettingsTab::Providers,
             Page::Permissions(_) => SettingsTab::Permissions,
+            Page::Security(_) => SettingsTab::Security,
             Page::Effort(_) => SettingsTab::Effort,
             Page::Profile(_) => SettingsTab::Profile,
             Page::Capabilities(_) => SettingsTab::Capabilities,
@@ -209,6 +222,7 @@ impl Page {
             Page::Model(page) => &**page,
             Page::Providers(page) => &**page,
             Page::Permissions(page) => page,
+            Page::Security(page) => &**page,
             Page::Effort(page) => page,
             Page::Profile(page) => page,
             Page::Capabilities(page) => page,
@@ -233,6 +247,7 @@ impl Page {
             Page::Model(page) => &mut **page,
             Page::Providers(page) => &mut **page,
             Page::Permissions(page) => page,
+            Page::Security(page) => &mut **page,
             Page::Effort(page) => page,
             Page::Profile(page) => page,
             Page::Capabilities(page) => page,
@@ -261,7 +276,14 @@ pub(crate) fn every_row(
                 page => page.owner().sheet().rows().to_vec(),
             },
         };
-        rows.extend(page_rows.into_iter().map(|row| (tab, row)));
+        // A row nothing acts on (a note, a fact, Security's facts the cursor
+        // stops on) is not somewhere to go.
+        rows.extend(
+            page_rows
+                .into_iter()
+                .filter(|row| !row.inert && !row.fixed)
+                .map(|row| (tab, row)),
+        );
     }
     rows
 }
@@ -322,7 +344,7 @@ impl SettingsSheet {
     ) {
         let old = &self.context;
         let stale = match self.page {
-            Page::Permissions(_) => old.mode != context.mode,
+            Page::Permissions(_) | Page::Security(_) => old.mode != context.mode,
             Page::Effort(_) => {
                 old.effort_levels != context.effort_levels
                     || old.effort_unavailable != context.effort_unavailable

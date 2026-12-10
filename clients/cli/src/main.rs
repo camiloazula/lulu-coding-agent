@@ -149,8 +149,8 @@ enum KeysCommand {
     /// config's marks and the names given, and says so). It never creates a home, never reads a key and never
     /// prints one. It lists what it will remove and asks first, unless `--yes`
     /// is given, which is the only way through without a terminal (a pipe or
-    /// `/dev/null` removes nothing). `LULU_KEYRING` must be unset, `memory` or
-    /// `unavailable`. Exits 0 when done or there was nothing to do, 1 when
+    /// `/dev/null` removes nothing). `LULU_KEYRING` must be unset, `keyring`,
+    /// `memory` or `unavailable`. Exits 0 when done or there was nothing to do, 1 when
     /// something could not be removed or was not confirmed, and 2 when the
     /// service is refused or the setting is not recognised.
     Forget {

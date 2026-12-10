@@ -398,3 +398,101 @@ fn a_write_that_panics_is_a_failure_and_the_next_edit_is_not_refused() {
         assert_eq!(book.state(&row.account), KeyState::Set);
     }
 }
+
+/// A store that leaves the OS keyring alone by choice, as `key_store: env` does.
+struct OffStore;
+
+impl CredentialStore for OffStore {
+    fn get(
+        &self,
+        _account: &str,
+    ) -> Result<Option<SecretString>, config::credentials::CredentialError> {
+        Err(self.refusal())
+    }
+
+    fn set(
+        &self,
+        _account: &str,
+        _secret: &SecretString,
+    ) -> Result<(), config::credentials::CredentialError> {
+        Err(self.refusal())
+    }
+
+    fn delete(&self, _account: &str) -> Result<(), config::credentials::CredentialError> {
+        Err(self.refusal())
+    }
+
+    fn is_available(&self) -> bool {
+        false
+    }
+
+    fn off_because(&self) -> Option<&str> {
+        Some("key_store: env")
+    }
+}
+
+impl OffStore {
+    fn refusal(&self) -> config::credentials::CredentialError {
+        config::credentials::CredentialError::Off(
+            "the OS keyring is off (key_store: env): keys come from the environment".to_string(),
+        )
+    }
+}
+
+/// Where the keyring is off by the person's choice, a server's key has nowhere
+/// to be kept, and the rows and an edit say the keyring is off and why, not
+/// that it "is not readable".
+#[test]
+fn rows_and_edits_say_the_keyring_is_off_by_choice() {
+    let book = KeyBook::inline(Arc::new(OffStore));
+    let row = key_rows(&[plugin_server()], &book).remove(0);
+    assert_eq!(row.state, KeyState::Unreadable);
+    assert_eq!(row.off.as_deref(), Some("key_store: env"));
+    assert_eq!(
+        row.value_text(),
+        "keyring off (key_store: env): Tavily API key"
+    );
+    assert_eq!(row.state_words(), "Keyring off (key_store: env)");
+    for typed in [VALUE, ""] {
+        let said = block(book.edit(&row, typed));
+        assert!(said.failed, "{said:?}");
+        assert!(
+            said.text.contains("the OS keyring is off (key_store: env)"),
+            "{said:?}"
+        );
+        assert!(said.text.contains("key_store: keyring"), "{said:?}");
+        assert!(!said.text.contains(VALUE));
+    }
+}
+
+/// `env` chosen in a run that still has the keyring: the next start leaves it,
+/// so no server key is written to it or forgotten from it in the meantime, and
+/// choosing the keyring again lifts that.
+#[test]
+fn a_key_is_not_written_once_env_is_chosen_for_the_next_start() {
+    let (book, store) = book();
+    let row = key_rows(&[plugin_server()], &book).remove(0);
+    assert!(row.off.is_none(), "this run still has the keyring");
+    block(book.edit(&row, VALUE));
+    assert!(store.get(&row.account).unwrap().is_some());
+
+    book.keyring_chosen_off(true);
+    let row = key_rows(&[plugin_server()], &book).remove(0);
+    for typed in ["tvly-another", ""] {
+        let said = block(book.edit(&row, typed));
+        assert!(said.failed, "{said:?}");
+        assert!(said.text.contains("key_store: env is chosen"), "{said:?}");
+        assert!(said.text.contains("from the next start"), "{said:?}");
+    }
+    assert_eq!(
+        store
+            .get(&row.account)
+            .unwrap()
+            .map(|key| key.expose_secret().to_string()),
+        Some(VALUE.to_string()),
+        "nothing was written or forgotten"
+    );
+
+    book.keyring_chosen_off(false);
+    assert!(!block(book.edit(&row, "tvly-another")).failed);
+}

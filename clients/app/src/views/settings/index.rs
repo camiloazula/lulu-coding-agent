@@ -19,14 +19,16 @@
 
 use std::collections::HashMap;
 
+use agent::capabilities_core::sandbox as sandbox_keys;
 use agent::capabilities_core::Registry;
 use agent::capability_rows::{
-    build_rows, setting_fields, web_search_members, CapabilityNode, Row as Node, SettingField,
-    SettingFieldKind, SLOT_DESCRIPTION,
+    build_rows, capability_page_fields, setting_fields, web_search_members, Row as Node,
+    SettingField, SettingFieldKind, SLOT_DESCRIPTION,
 };
 use agent::choices::{
     self, EFFORT_DESCRIPTION, EFFORT_GROUP, THINKING_DESCRIPTION, THINKING_GROUP,
 };
+use agent::commands::security::{GUARDS_GROUP, KEYS_GROUP, PROTECTED_GROUP, SANDBOX_KEYS};
 use agent::config::schema::CapabilityEntry;
 use agent::config::Profile;
 use agent::mcp_config::{
@@ -269,7 +271,7 @@ pub fn over_draft(settings: &mut Vec<Setting>, openai: bool) {
 pub fn statics(home: &str) -> Vec<Setting> {
     use Section::{
         Appearance, Capabilities, Context, Defaults, Editor, Effort, Logs, Mcp, Permissions,
-        Plugins, Profiles, Providers, Skills, WebSearch,
+        Plugins, Profiles, Providers, Security, Skills, WebSearch,
     };
     let any_provider = Needs::Provider { openai: false };
     let mut all = vec![
@@ -350,6 +352,42 @@ pub fn statics(home: &str) -> Vec<Setting> {
         )
         .row(("permission", Mode::ALL[0] as usize))
         .listed(|values| values.mode.clone()),
+        Setting::new(
+            Security,
+            "Security",
+            "The sandbox, permissions, guards and where keys are kept",
+        )
+        .listed(nothing),
+        Setting::new(
+            Security,
+            "Permission mode",
+            "The same choice as Permissions: what lulu asks before it changes your files or machine",
+        )
+        .row(("security-mode", Mode::ALL[0] as usize)),
+        Setting::new(
+            Security,
+            GUARDS_GROUP,
+            "What lulu does with a finding of each guard",
+        )
+        .row(kit::heading_id(GUARDS_GROUP)),
+        Setting::new(
+            Security,
+            PROTECTED_GROUP,
+            "Lulu's own folders, and what the mode in force does with a write or delete there",
+        )
+        .row(kit::heading_id(PROTECTED_GROUP)),
+        Setting::new(
+            Security,
+            KEYS_GROUP,
+            "Where provider keys are kept, and the keyring service they are under",
+        )
+        .row(kit::heading_id(KEYS_GROUP)),
+        Setting::new(
+            Security,
+            "Key store",
+            "Where provider keys are kept: the OS keyring or the environment (from the next start)",
+        )
+        .row(("security-keys", agent::config::KeyStore::ALL[0] as usize)),
         Setting::new(Profiles, "Profile", "Which convention files lulu reads")
             .row(("profile", Profile::ALL[0] as usize))
             .listed(|values| values.profile.clone()),
@@ -636,9 +674,21 @@ fn capability_rows(config: &Config, registry: &Registry) -> Vec<Setting> {
         // are the sandbox's switches).
         if let Node::Capability { level: 0, cap } = node {
             rows.extend(
-                setting_rows(Section::Capabilities, cap)
-                    .map(|setting| setting.needing(Needs::Expanded(cap.id.clone()))),
+                setting_rows(Section::Capabilities, capability_page_fields(cap).0, |_| {
+                    cap.name.clone()
+                })
+                .map(|setting| setting.needing(Needs::Expanded(cap.id.clone()))),
             );
+            // The sandbox's switches are io's, and the Security page's.
+            if cap.id == sandbox_keys::CAPABILITY {
+                let sandbox: Vec<SettingField> = setting_fields(cap)
+                    .into_iter()
+                    .filter(|field| SANDBOX_KEYS.contains(&field.key))
+                    .collect();
+                rows.extend(setting_rows(Section::Security, sandbox, |field| {
+                    sandbox_keys::description(field.key).to_string()
+                }));
+            }
         }
     }
     rows
@@ -672,9 +722,13 @@ pub fn setting_element(field: &SettingField) -> ElementId {
 /// A capability's settings as rows of `section`, each named for its label with
 /// the capability for its description, so two members' `API key` are told
 /// apart. A text box or secret has its box.
-fn setting_rows(section: Section, cap: &CapabilityNode) -> impl Iterator<Item = Setting> + '_ {
-    setting_fields(cap).into_iter().map(move |field| {
-        let row = Setting::new(section, field.label.clone(), cap.name.clone())
+fn setting_rows(
+    section: Section,
+    fields: Vec<SettingField>,
+    describe: impl Fn(&SettingField) -> String,
+) -> impl Iterator<Item = Setting> {
+    fields.into_iter().map(move |field| {
+        let row = Setting::new(section, field.label.clone(), describe(&field))
             .row(setting_element(&field));
         match field.kind {
             SettingFieldKind::Boolean { .. } => row,
