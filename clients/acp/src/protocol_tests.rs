@@ -5239,6 +5239,39 @@ async fn security_keys_saves_the_key_store() {
     );
 }
 
+/// A `/security keys env` whose save fails (the file cannot be written over)
+/// says so and claims nothing: the answer is a failure, the page still shows the
+/// keyring as the saved choice, and the file is as it was.
+#[tokio::test]
+async fn security_keys_says_when_the_save_fails() {
+    let (file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let file = harness.dir.0.join("config.yaml");
+        // A file that does not parse is never written over.
+        std::fs::write(&file, "model: [unclosed\n").expect("break the file");
+        prompt(&cx, &sid, "/security keys env").await?;
+        prompt(&cx, &sid, "/security").await?;
+        Ok(file)
+    })
+    .await;
+    let text = all_agent_text(&harness.client.lock().unwrap());
+    assert!(
+        text.contains("Could not save where provider keys are kept"),
+        "{text}"
+    );
+    assert!(text.contains("Nothing was changed."), "{text}");
+    assert!(
+        !text.contains("Provider keys will come from the environment only"),
+        "the answer claimed a save that did not happen: {text}"
+    );
+    assert!(!text.contains("| Environment (saved) |"), "{text}");
+    assert!(text.contains("| OS keyring (saved) |"), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("the file"),
+        "model: [unclosed\n"
+    );
+}
+
 /// `/effort <level>` saves the level for the model's provider, and
 /// `/profile <name>` the profile, as the TUI's do; each also says so.
 #[tokio::test]

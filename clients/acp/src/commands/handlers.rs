@@ -726,9 +726,12 @@ impl AcpState {
         match security::parse(arg) {
             Ask::Open => self.security_report(sid, conversation),
             Ask::SetKeyStore { store, said } => {
-                self.save_default(conversation, |cfg| security::apply_key_store(cfg, store))
-                    .await;
-                said
+                match self.save_key_store(conversation, store).await {
+                    Ok(()) => said,
+                    Err(error) => command_failure(format!(
+                    "Could not save where provider keys are kept: {error}. Nothing was changed."
+                )),
+                }
             }
             Ask::Error(words) => command_failure(words),
         }
