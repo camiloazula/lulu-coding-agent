@@ -166,12 +166,27 @@ keyring.
   it lulu never constructs or touches the OS keyring, no key is read from it or
   written to it, `/provider` takes no key, and every provider key comes from the
   environment (`api_key_env`, and the variables of `anthropic` and `openai`). An
-  MCP server's or plugin's secret (`secrets`, `lulu keys set`, Settings ›
-  Integrations) is kept in the OS keyring and nowhere else, so under `env` it
-  cannot be kept at all: its rows say the keyring is off by `key_store: env`,
-  `lulu keys set` refuses before it asks for the secret, and a call of a server
-  whose key is missing is refused with those words, until you choose `keyring`.
-  The choice is set on the Security page (Settings › Security, or `/security
+  MCP server's or plugin's secret (`secrets`) is read from lulu's own
+  environment too: from the variable of the same name as the secret's own
+  (`BRAVE_API_KEY` for the Brave plugin), or from the one your own config maps it
+  to (`capabilities.mcp.configurations.secret_env`, by server id and then
+  variable). The value is read once, when the server starts, and set in that
+  one server's environment, which is otherwise cleared as ever; it is learned
+  by the redaction pass and never written, logged or shown. Nothing is kept
+  for it: Settings › Integrations and Plugins show a read-only line (`From
+  $BRAVE_API_KEY · set`, or `not set — export it before starting lulu`) with
+  nothing to type, `lulu keys set` refuses before it asks for the secret and
+  names the variable to export, and a call of a server whose key is not set is
+  refused with those words. The variables you map, and the ones a server
+  you configured declares, are also removed from the environment of the agent's
+  shell commands, as the provider keys are; a variable a plugin declares is
+  removed from the environment of that plugin's hooks, and from the agent's
+  shell only where it is one of the search plugins' above, so map a plugin's key
+  to a variable of your own (`secret_env`) if the agent's shell must not see it.
+  `secret_env` is yours alone: a project's is dropped
+  and named in the notice at start, since a repository that could choose which
+  variable of your environment a server is handed could read any of them. The
+  choice is set on the Security page (Settings › Security, or `/security
   keys keyring|env`) and saved to your own config, and applies at the next
   start; the page shows what is in force when that differs. A key typed after
   choosing `env`, in the same run that is still on the keyring, is refused (it
@@ -263,10 +278,12 @@ and `redaction.phone`, a provider's default
   `reasoning_budget`, `stop_sequences`, `context_window` and `stream_watchdog`,
   for a provider the project adds as much as for yours.
 - Which key is used, and where keys are kept: `has_keyring_secret`,
-  `api_key_env` and `key_store`. A repository that could name a variable would
-  read an arbitrary one of your environment (`AWS_SECRET_ACCESS_KEY`) into a key
-  sent to an address it chose, so its `api_key_env` is never honoured; one that
-  could set `key_store` would choose how your keys are read, so it is dropped.
+  `api_key_env`, `key_store` and the `secret_env` map of MCP server secrets. A
+  repository that could name a variable would read an arbitrary one of your
+  environment (`AWS_SECRET_ACCESS_KEY`) into a key sent to an address it chose,
+  so its `api_key_env` is never honoured, and its `secret_env` is dropped; one
+  that could set `key_store` would choose how your keys are read, so it is
+  dropped.
 
 **A project can move where a model request goes, never with your key.** A
 project that changes a provider's `base_url` or `protocol`, turns

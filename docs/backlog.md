@@ -435,8 +435,12 @@ nothing. Re-add each piece to its file in the release PR.
     `api_key_env`. It is saved to your own config (a project's is ignored),
     applies at the next start, and `LULU_KEYRING` wins for a run; in an editor
     it is `/security keys keyring|env`. A config file that cannot be read keeps
-    keys on the environment, with a notice; the keys of MCP servers and plugins
-    are kept in the keyring only and cannot be kept under `env`.
+    keys on the environment, with a notice. Under `env` the keys of MCP servers
+    and plugins are read from lulu's own environment when the server starts,
+    from the variable of the same name as the secret (`BRAVE_API_KEY` for the
+    Brave plugin) or the one a `secret_env` map in your own config names; the
+    app, the terminal and an editor show where each comes from and whether it
+    is set, with nothing to type.
   - Telemetry is inert by default: nothing leaves the machine until an OTLP
     endpoint is configured in your own config, and payloads are exported
     only when `capture_payloads` is on.
