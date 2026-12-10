@@ -58,7 +58,7 @@ pub(super) fn remove_entry(
             entry,
             remains: false,
         }),
-        Ok(Err(CredentialError::Unavailable(_))) => Ok(KeyAnswer::Removed {
+        Ok(Err(error)) if error.is_unavailable() => Ok(KeyAnswer::Removed {
             entry,
             remains: true,
         }),

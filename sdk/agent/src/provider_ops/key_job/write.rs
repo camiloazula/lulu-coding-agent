@@ -34,7 +34,7 @@ pub(super) fn finish(
     };
     match (then, result) {
         (Then::Repoint { .. }, Err(error)) => {
-            if matches!(error, CredentialError::Unavailable(_)) {
+            if error.is_unavailable() {
                 Arc::make_mut(cfg).set_keyring_unavailable(true);
                 Arc::make_mut(global_cfg).set_keyring_unavailable(true);
             }
@@ -44,7 +44,7 @@ pub(super) fn finish(
             ))
         }
         (then, Err(error)) => {
-            if matches!(error, CredentialError::Unavailable(_)) {
+            if error.is_unavailable() {
                 // Now known: the row says so and the next edit is refused
                 // up front.
                 Arc::make_mut(cfg).set_keyring_unavailable(true);

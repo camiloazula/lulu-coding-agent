@@ -1142,3 +1142,23 @@ fn a_bound_key_never_shows_in_debug() {
     assert!(!shown.contains("sk-never-shown"), "{shown}");
     assert!(shown.contains("openai"));
 }
+
+/// An error says what happened, and where the keyring is left alone by the
+/// person's choice it does not begin "no OS keyring is available", which
+/// would contradict the choice.
+#[test]
+fn an_error_by_choice_reads_alone() {
+    let off = CredentialError::Off("the OS keyring is off (key_store: env)".to_string());
+    assert_eq!(off.to_string(), "the OS keyring is off (key_store: env)");
+    assert_eq!(off.reason(), "the OS keyring is off (key_store: env)");
+    let missing = CredentialError::Unavailable("no Secret Service".to_string());
+    assert_eq!(
+        missing.to_string(),
+        "no OS keyring is available: no Secret Service"
+    );
+    for error in [&off, &missing] {
+        assert!(error.is_unavailable());
+    }
+    assert!(!CredentialError::Denied("no".to_string()).is_unavailable());
+    assert!(!CredentialError::Backend("x".to_string()).is_unavailable());
+}
