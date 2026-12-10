@@ -23,6 +23,7 @@ mod session;
 
 use std::ops::Range;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use alacritty_terminal::event::Event;
 use alacritty_terminal::grid::Scroll;
@@ -48,6 +49,14 @@ use crate::theme::{space, tokens, Slot, Type as _};
 
 /// How far the text is from the edge of the pane's body, in pixels.
 const INSET: (f32, f32) = (10., 6.);
+
+/// How long the cursor of a terminal that has the keyboard is on, and then
+/// off: the composer's caret's beat (gpui-kit's input).
+const BLINK: Duration = Duration::from_millis(500);
+
+/// The width of a beam cursor, in pixels: gpui-kit's caret width (a whole
+/// pixel off a Mac, where a half one blurs).
+const BEAM: f32 = if cfg!(target_os = "macos") { 1.5 } else { 2. };
 
 /// Where the shell is.
 enum Phase {
@@ -87,6 +96,13 @@ pub(super) struct Terminal {
     /// The cell the cursor was last drawn in, as row and column: where an
     /// input method puts its candidate window.
     cursor: Option<(usize, usize)>,
+    /// The cursor's beat while the terminal has the keyboard and the program
+    /// has not asked for a steady one; `None` otherwise.
+    blink: Option<Task<()>>,
+    /// Whether the cursor is on in its beat.
+    lit: bool,
+    /// When the person last typed: the cursor stays on for a beat after.
+    typed: Option<Instant>,
 }
 
 impl Focusable for Terminal {
@@ -111,7 +127,48 @@ impl Terminal {
             exit: None,
             marked: None,
             cursor: None,
+            blink: None,
+            lit: true,
+            typed: None,
         }
+    }
+
+    /// Whether the cursor blinks now: the terminal has the keyboard, its
+    /// shell runs, and the program has not asked for a steady cursor.
+    fn blinks(&self, focused: bool) -> bool {
+        focused
+            && matches!(self.phase, Phase::Running)
+            && self
+                .session
+                .as_ref()
+                .is_some_and(|session| session.term.lock().cursor_style().blinking)
+    }
+
+    /// Start or stop the cursor's beat as [`Self::blinks`] says; a cursor
+    /// that does not blink is on.
+    fn beat(&mut self, blinks: bool, cx: &mut Context<Self>) {
+        if !blinks {
+            self.blink = None;
+            self.lit = true;
+            return;
+        }
+        if self.blink.is_some() {
+            return;
+        }
+        self.lit = true;
+        self.blink = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(BLINK).await;
+            if this.update(cx, Terminal::tick).is_err() {
+                break;
+            }
+        }));
+    }
+
+    /// A beat of the cursor: on and off, but on for a beat after a key.
+    fn tick(&mut self, cx: &mut Context<Self>) {
+        let typing = self.typed.is_some_and(|at| at.elapsed() < BLINK);
+        self.lit = typing || !self.lit;
+        cx.notify();
     }
 
     /// Whether a shell is running in it: started, and not ended. What a
@@ -226,6 +283,8 @@ impl Terminal {
     /// What the person typed or pasted, written to the shell, and the grid
     /// back at its bottom.
     fn type_bytes(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
+        self.lit = true;
+        self.typed = Some(Instant::now());
         if self.write(bytes) {
             if let Some(session) = &self.session {
                 session.term.lock().scroll_display(Scroll::Bottom);
@@ -250,6 +309,8 @@ impl Terminal {
         self.exit = None;
         self.marked = None;
         self.cursor = None;
+        self.blink = None;
+        self.lit = true;
         self.fitted = None;
         window.focus(&self.focus, cx);
         cx.notify();
@@ -257,13 +318,14 @@ impl Terminal {
 
     /// The grid for a box of `bounds` and a cell of `cell`: the shell is
     /// started or told its window changed first, and what it holds is read
-    /// into a frame.
+    /// into a frame. A block cursor is in the frame while the terminal has the
+    /// keyboard and the cursor is on in its beat (`lit`).
     fn prepare(
         &mut self,
         bounds: Bounds<Pixels>,
         cell: (f32, f32),
         ansi: &Ansi,
-        focused: bool,
+        (focused, lit): (bool, bool),
         cx: &mut Context<Self>,
     ) -> Frame {
         self.cell = cell;
@@ -292,7 +354,7 @@ impl Terminal {
             self.fitted = Some((size, pixels));
         }
         let term = session.term.lock();
-        let frame = frame::frame(&term, ansi, focused);
+        let frame = frame::frame(&term, ansi, focused && lit);
         drop(term);
         self.cursor = frame.cursor.map(|cursor| (cursor.row, cursor.column));
         frame
@@ -503,6 +565,8 @@ struct Painted {
     cell: (f32, f32),
     ansi: Ansi,
     focused: bool,
+    /// The cursor is on in its beat.
+    lit: bool,
 }
 
 impl Render for Terminal {
@@ -511,6 +575,9 @@ impl Render for Terminal {
         let ansi = Ansi::of(&t);
         let this = cx.entity();
         let focused = self.focus.is_focused(window);
+        let blinks = self.blinks(focused);
+        self.beat(blinks, cx);
+        let lit = self.lit;
         let ended: Option<AnyElement> = match &self.phase {
             Phase::Running => None,
             Phase::Exited => {
@@ -547,7 +614,7 @@ impl Render for Terminal {
                     .min_h_0()
                     .px(px(INSET.0))
                     .pt(px(INSET.1))
-                    .child(grid(this, self.focus.clone(), focused)),
+                    .child(grid(this, self.focus.clone(), focused, lit)),
             )
             .children(ended)
     }
@@ -585,7 +652,12 @@ fn ended(words: String, t: &crate::theme::Tokens, cx: &mut Context<Terminal>) ->
 /// The grid: measures a cell in the mono face, fits the shell's window to
 /// its box, reads the frame and paints it. The palette is read from the
 /// theme as it paints, so a change of theme is the next frame.
-fn grid(terminal: Entity<Terminal>, focus: FocusHandle, focused: bool) -> impl IntoElement {
+fn grid(
+    terminal: Entity<Terminal>,
+    focus: FocusHandle,
+    focused: bool,
+    lit: bool,
+) -> impl IntoElement {
     let typing = terminal.clone();
     canvas(
         move |bounds, window, cx| {
@@ -599,7 +671,7 @@ fn grid(terminal: Entity<Terminal>, focus: FocusHandle, focused: bool) -> impl I
                 .map_or(metrics.font * 0.6, |advance| advance.width.as_f32());
             let cell = (advance, metrics.line);
             let frame = terminal.update(cx, |terminal, cx| {
-                terminal.prepare(bounds, cell, &ansi, focused, cx)
+                terminal.prepare(bounds, cell, &ansi, (focused, lit), cx)
             });
             let lines = frame
                 .rows
@@ -612,6 +684,7 @@ fn grid(terminal: Entity<Terminal>, focus: FocusHandle, focused: bool) -> impl I
                 cell,
                 ansi,
                 focused,
+                lit,
             }
         },
         move |bounds, painted: Painted, window, cx| {
@@ -672,7 +745,7 @@ fn shape(
 }
 
 /// Paint the grid: the grounds behind runs of cells, the text, then the
-/// cursor that is not a filled block.
+/// cursor that is not a filled block, unless it is off in its beat.
 fn paint(bounds: Bounds<Pixels>, painted: &Painted, window: &mut Window, cx: &mut App) {
     let (width, height) = painted.cell;
     let origin = bounds.origin;
@@ -700,7 +773,11 @@ fn paint(bounds: Bounds<Pixels>, painted: &Painted, window: &mut Window, cx: &mu
             let _ = line.paint(at(row, 0), px(height), TextAlign::Left, None, window, cx);
         }
     }
-    let Some(cursor) = painted.frame.cursor else {
+    let Some(cursor) = painted
+        .frame
+        .cursor
+        .filter(|_| !painted.focused || painted.lit)
+    else {
         return;
     };
     let cells = if cursor.wide { 2. } else { 1. };
@@ -712,7 +789,7 @@ fn paint(bounds: Bounds<Pixels>, painted: &Painted, window: &mut Window, cx: &mu
     match cursor.shape {
         _ if !painted.focused => window.paint_quad(outline(place, colour, BorderStyle::Solid)),
         CursorShape::Beam => window.paint_quad(fill(
-            Bounds::new(place.origin, size(px(2.), px(height))),
+            Bounds::new(place.origin, size(px(BEAM), px(height))),
             colour,
         )),
         CursorShape::Underline => window.paint_quad(fill(

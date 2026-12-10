@@ -337,7 +337,8 @@ cyan, a keyword and a string would be one colour in fenced code.
   lulu-theme-v1:{"preset":"tokyo-night","font":"system","dark":{"accent":"#3d59a1","background":"#1a1b26","foreground":"#c0caf5"},"light":{"accent":"#2959aa","background":"#e6e7ed","foreground":"#343b58"}}
   ```
 - **Cursor**: the caret in the composer and in a field being edited is a
-  7 × 15 block in `accent`, blinking; the one thing that blinks.
+  7 × 15 block in `accent`, blinking; it and the Terminal tab's cursor
+  (§14) are the only things that blink.
 
 ## 5. Icons
 
@@ -3607,10 +3608,13 @@ a paste and the wheel, and nothing else of what a terminal application does
   rows of text, the styles that run along them, the fills behind them, the
   cursor, every colour resolved through the palette) and paints it: the
   fills as one quad for each run of cells with a ground of its own, the text a
-  row at a time, then the cursor. A block cursor in a shell that has the
-  keyboard is the cell drawn in the cursor's colours; without the keyboard it
-  is the outline of the cell; a beam and an underline (DECSCUSR) are drawn as
-  they are asked for, and a hidden cursor is not. Inverse swaps a cell's
+  row at a time, then the cursor. The cursor is a thin beam (1.5 px on a
+  Mac, 2 px elsewhere) that blinks at the composer's caret's beat (500 ms on, 500 ms off) while the shell has the keyboard,
+  and stays on for a beat after a key; a program can ask for another
+  (DECSCUSR: an editor's block, an underline, a steady cursor), which is drawn
+  as asked. A block cursor in a shell that has the keyboard is the cell drawn
+  in the cursor's colours; without the keyboard any cursor is the outline of
+  the cell, steady; a hidden cursor is not drawn. Inverse swaps a cell's
   colours; hidden draws nothing. The wheel scrolls back through the history
   (10,000 lines) and any key, a paste included, returns to the bottom; on the
   alternate screen of `less` or an editor, where the program has asked for it

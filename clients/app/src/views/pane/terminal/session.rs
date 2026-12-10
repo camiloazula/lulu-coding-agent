@@ -14,6 +14,7 @@ use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg, State};
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::tty;
+use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle};
 
 use super::frame::Size;
 use crate::bridge::{channel, Receiver, Sender};
@@ -70,7 +71,16 @@ impl Session {
     pub(super) fn start(start: &Start) -> io::Result<(Self, Receiver<Event>)> {
         let (sender, receiver) = channel();
         let events = Events(sender);
-        let term = Term::new(Config::default(), &start.size, events.clone());
+        // A thin beam that blinks, as the composer's caret, until a program asks
+        // for another (DECSCUSR: an editor's block, a steady cursor).
+        let config = Config {
+            default_cursor_style: CursorStyle {
+                shape: CursorShape::Beam,
+                blinking: true,
+            },
+            ..Config::default()
+        };
+        let term = Term::new(config, &start.size, events.clone());
         let term = Arc::new(FairMutex::new(term));
 
         #[allow(
