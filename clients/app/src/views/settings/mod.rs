@@ -1,4 +1,4 @@
-//! The Settings sheet (`app.md` §10): fourteen sections on the left in four
+//! The Settings sheet (`app.md` §10): fifteen sections on the left in four
 //! groups and the section's content on the right, drawn inside the sheet the
 //! window hosts (`views::shell`'s `sheet`), with a search field over the
 //! section list (`search`). Every field saves as you leave it,
@@ -21,6 +21,7 @@ mod picker;
 pub mod plugins;
 mod providers;
 mod search;
+mod security;
 pub mod skills;
 
 use std::collections::{HashMap, HashSet};
@@ -908,6 +909,7 @@ impl Render for SettingsSheet {
             Section::Effort => self.effort_page(&t, window, cx),
             Section::Context => self.context_page(&t, window, cx),
             Section::Permissions => self.permissions_page(&t, cx),
+            Section::Security => self.security_page(&t, window, cx),
             Section::Profiles => self.profiles_page(&t, cx),
             Section::Capabilities => self.capabilities_page(&t, window, cx),
             Section::Skills => self.skills_page(&t, window, cx),

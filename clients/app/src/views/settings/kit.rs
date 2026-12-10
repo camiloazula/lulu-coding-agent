@@ -228,6 +228,19 @@ pub fn heading(text: &str, t: &Tokens) -> impl IntoElement {
         .child(text.to_string())
 }
 
+/// A group's heading the search does not take you to ([`heading`] without
+/// the id): drawn the same, for a group whose own rows are what the search
+/// finds (Security's sandbox and permission mode).
+pub fn heading_plain(text: &str, t: &Tokens) -> AnyElement {
+    div()
+        .pt(px(6.))
+        .slot(Slot::Meta, t)
+        .strong()
+        .text_color(t.hint)
+        .child(text.to_string())
+        .into_any_element()
+}
+
 /// A line of small words: a note under a field, a status, a footer.
 pub fn note(
     id: impl Into<ElementId>,
