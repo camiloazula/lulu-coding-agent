@@ -84,6 +84,9 @@ impl Model for RedactingModel {
     fn effort_levels(&self) -> &'static [&'static str] {
         self.inner.effort_levels()
     }
+    fn effort_step(&self, level: &str) -> Option<model::EffortStep> {
+        self.inner.effort_step(level)
+    }
     async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
         // A count request leaves the machine too.
         self.inner.count_tokens(&Self::scrubbed(req.clone())).await
@@ -133,6 +136,12 @@ mod tests {
         }
         fn effort_levels(&self) -> &'static [&'static str] {
             &["none", "xhigh"]
+        }
+        fn effort_step(&self, level: &str) -> Option<model::EffortStep> {
+            (level == "xhigh").then_some(model::EffortStep {
+                sent: "xhigh",
+                below: Some("high"),
+            })
         }
         async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
             self.seen.lock().unwrap().push(req);
@@ -250,5 +259,14 @@ mod tests {
             model::Fact::Documented(model::Enforcement::NoLimit)
         );
         assert_eq!(model.effort_levels(), &["none", "xhigh"]);
+        // The step is the model's own, not the default `None`.
+        assert_eq!(
+            model.effort_step("xhigh"),
+            Some(model::EffortStep {
+                sent: "xhigh",
+                below: Some("high"),
+            })
+        );
+        assert_eq!(model.effort_step("low"), None);
     }
 }

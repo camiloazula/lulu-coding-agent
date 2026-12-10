@@ -216,3 +216,28 @@ async fn an_effort_level_nothing_backs_is_not_written() {
     let sent: Value = serde_json::from_str(&body.await.expect("body")).expect("json");
     assert_eq!(sent, anthropic_expected(None));
 }
+
+/// The step a model reports is the level its request writes, and the one under
+/// it: the agent reads it to know that a level reaches the wire. A model whose
+/// levels nothing backs reports none.
+#[test]
+fn a_model_reports_the_effort_step_its_request_writes() {
+    use model::EffortStep;
+    let step = |sent, below| Some(EffortStep { sent, below });
+    let openai = OpenAIProvider::with_base_url("http://127.0.0.1:9/effort-step-openai", "k")
+        .model("m")
+        .with_declared_effort_levels(declared());
+    assert_eq!(openai.effort_step("high"), step("high", Some("medium")));
+    assert_eq!(openai.effort_step("low"), step("low", None));
+    // Moved to the nearest level the person declared, like the wire level.
+    assert_eq!(openai.effort_step("xhigh"), step("high", Some("medium")));
+    let anthropic =
+        AnthropicProvider::with_base_url("http://127.0.0.1:9/effort-step-anthropic", "k")
+            .model("m")
+            .with_declared_effort_levels(declared());
+    assert_eq!(anthropic.effort_step("medium"), step("medium", Some("low")));
+    // Nothing declared or published: no level reaches the wire.
+    let unknown =
+        OpenAIProvider::with_base_url("http://127.0.0.1:9/effort-step-unknown", "k").model("m");
+    assert_eq!(unknown.effort_step("high"), None);
+}

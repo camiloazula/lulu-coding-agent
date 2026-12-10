@@ -103,6 +103,26 @@ pub(crate) fn effort_for_wire(
     )
 }
 
+/// What a request for `level` puts on the wire for `model` at `endpoint`, and
+/// the level below it, from the same answer as [`effort_for_wire`]
+/// ([`effort_levels::step_for_wire`]): `None` where no level is sent.
+pub(crate) fn effort_step(
+    provider: BackendProtocol,
+    endpoint: &str,
+    model: &str,
+    declared: &[String],
+    level: &str,
+) -> Option<model::EffortStep> {
+    effort_levels::step_for_wire(
+        provider,
+        endpoint,
+        model,
+        known_engine(provider, endpoint),
+        declared,
+        level,
+    )
+}
+
 /// Remember the engine an endpoint runs as named in config or the official
 /// cloud's ([`remember_detected`] for one detected).
 pub(crate) fn remember_engine(provider: BackendProtocol, endpoint: &str, engine: Engine) {

@@ -405,6 +405,43 @@ pub fn effort_levels_of(
     }
 }
 
+/// What a chosen `level` becomes on the wire for `model`, and the level one
+/// step below it ([`model::EffortStep`]): `None` where [`effort_levels_of`]
+/// says unsupported or unknown, or `level` is not one of `protocol`'s (nothing
+/// can say what is below it). `sent` is `level` itself where the model takes
+/// it and the nearest level it takes otherwise ([`clamp`]); `below` is the
+/// strongest level the model takes that ranks under `sent`, the one that turns
+/// thinking off (`none`) never counted: stepping down lowers the effort, it
+/// does not switch thinking off.
+#[must_use]
+pub(crate) fn step_for_wire(
+    protocol: BackendProtocol,
+    endpoint: &str,
+    model: &str,
+    engine: Option<model::Engine>,
+    declared: &[String],
+    level: &str,
+) -> Option<model::EffortStep> {
+    let EffortLevels::Levels(accepted) =
+        effort_levels_of(protocol, endpoint, model, engine, declared)
+    else {
+        return None;
+    };
+    let sent = clamp(protocol, level, &accepted)?;
+    let scale = crate::effort_levels(protocol);
+    let rank = |name: &str| scale.iter().position(|known| *known == name);
+    let sent_rank = rank(sent)?;
+    let below = accepted
+        .iter()
+        .copied()
+        .filter(|candidate| *candidate != "none")
+        .filter_map(|candidate| rank(candidate).map(|at| (at, candidate)))
+        .filter(|(at, _)| *at < sent_rank)
+        .max_by_key(|(at, _)| *at)
+        .map(|(_, name)| name);
+    Some(model::EffortStep { sent, below })
+}
+
 /// The effort level to put on the wire for `model`, for a chosen `level`:
 /// nothing where [`effort_levels_of`] says unsupported or unknown; else `level`
 /// itself where the model takes it and the nearest level it takes otherwise. A
@@ -423,10 +460,8 @@ pub(crate) fn level_for_wire(
     if !crate::effort_levels(protocol).contains(&level) {
         return Some(level.to_string());
     }
-    match effort_levels_of(protocol, endpoint, model, engine, declared) {
-        EffortLevels::Levels(accepted) => clamp(protocol, level, &accepted).map(str::to_string),
-        EffortLevels::Unsupported | EffortLevels::Unknown => None,
-    }
+    step_for_wire(protocol, endpoint, model, engine, declared, level)
+        .map(|step| step.sent.to_string())
 }
 
 /// Keep `levels` as what `endpoint`'s list published for `model`, for tests of
@@ -518,6 +553,126 @@ mod tests {
         assert_eq!(wire("strong", "low").as_deref(), Some("high"));
         remember(proto, endpoint, "none", Vec::new());
         assert_eq!(wire("none", "high"), None);
+    }
+
+    /// The step is the wire level and the one under it, from the same answer as
+    /// `level_for_wire`: what the agent reads to tell a level the engine takes
+    /// from a hint it ignores, and to lower the effort one level.
+    #[test]
+    fn a_step_names_the_wire_level_and_the_one_below() {
+        use model::{EffortStep, Engine};
+        let endpoint = "http://127.0.0.1:9/effort-step";
+        let proto = BackendProtocol::OpenAi;
+        let step = |model: &str, engine: Option<Engine>, declared: &[&str], level: &str| {
+            let declared: Vec<String> = declared.iter().map(|name| (*name).to_string()).collect();
+            step_for_wire(proto, endpoint, model, engine, &declared, level)
+        };
+        // The incident's list: Ollama's `false, low, medium, high, xhigh, max`
+        // as the protocol names it.
+        remember(
+            proto,
+            endpoint,
+            "qwen",
+            vec!["low", "medium", "high", "xhigh"],
+        );
+        assert_eq!(
+            step("qwen", Some(Engine::Ollama), &[], "xhigh"),
+            Some(EffortStep {
+                sent: "xhigh",
+                below: Some("high")
+            })
+        );
+        assert_eq!(
+            step("qwen", Some(Engine::Ollama), &[], "low"),
+            Some(EffortStep {
+                sent: "low",
+                below: None
+            })
+        );
+        // `none` is a level the protocol names that the model does not take: it
+        // is sent as the weakest one, and nothing is below that.
+        assert_eq!(
+            step("qwen", None, &[], "none"),
+            Some(EffortStep {
+                sent: "low",
+                below: None
+            })
+        );
+        // A level the model lacks is moved first, and the step is under that.
+        remember(proto, endpoint, "gappy", vec!["low", "high"]);
+        assert_eq!(
+            step("gappy", None, &[], "medium"),
+            Some(EffortStep {
+                sent: "low",
+                below: None
+            })
+        );
+        assert_eq!(
+            step("gappy", None, &[], "xhigh"),
+            Some(EffortStep {
+                sent: "high",
+                below: Some("low")
+            })
+        );
+        // `none` is never the level below: that turns thinking off.
+        remember(proto, endpoint, "switch", vec!["none", "low", "high"]);
+        assert_eq!(
+            step("switch", None, &[], "low"),
+            Some(EffortStep {
+                sent: "low",
+                below: None
+            })
+        );
+        assert_eq!(
+            step("switch", None, &[], "none"),
+            Some(EffortStep {
+                sent: "none",
+                below: None
+            })
+        );
+        // An engine that ignores the hint, a model with no effort, a model
+        // nobody knows, and a level off the protocol's scale: no step.
+        assert_eq!(step("qwen", Some(Engine::Omlx), &[], "high"), None);
+        remember(proto, endpoint, "bare", Vec::new());
+        assert_eq!(step("bare", None, &[], "high"), None);
+        assert_eq!(step("unread", None, &[], "high"), None);
+        assert_eq!(step("qwen", None, &[], "bogus"), None);
+        // Declared levels are enough.
+        assert_eq!(
+            step("unread", None, &["low", "medium"], "xhigh"),
+            Some(EffortStep {
+                sent: "medium",
+                below: Some("low")
+            })
+        );
+    }
+
+    /// The wire level and the step never disagree.
+    #[test]
+    fn the_step_sends_what_the_wire_level_sends() {
+        let endpoint = "http://127.0.0.1:9/effort-step-agrees";
+        for proto in [BackendProtocol::OpenAi, BackendProtocol::Anthropic] {
+            remember(proto, endpoint, "m", vec!["low", "high"]);
+            for level in crate::effort_levels(proto) {
+                assert_eq!(
+                    step_for_wire(proto, endpoint, "m", None, &[], level).map(|step| step.sent),
+                    level_for_wire(proto, endpoint, "m", None, &[], level).as_deref(),
+                    "{proto:?} {level}"
+                );
+            }
+            for model in ["unread", "bare"] {
+                if model == "bare" {
+                    remember(proto, endpoint, model, Vec::new());
+                }
+                for level in crate::effort_levels(proto) {
+                    assert_eq!(
+                        step_for_wire(proto, endpoint, model, None, &[], level)
+                            .map(|step| step.sent),
+                        level_for_wire(proto, endpoint, model, None, &[], level).as_deref()
+                    );
+                }
+            }
+        }
     }
 
     /// The three sources, in order (#356): the engine's row, the model's own
