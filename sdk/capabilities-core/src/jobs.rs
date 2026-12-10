@@ -631,6 +631,9 @@ pub struct Finished {
     pub code: Option<i32>,
     /// A `stop` (or the harness) ended it.
     pub stopped: bool,
+    /// The user's stop of the turn killed it ([`JobBoard::end_run`]): it has
+    /// no result, and the model was never told. Not a `stop` call's end.
+    pub stopped_with_turn: bool,
     /// The model has called `wait` on it.
     pub waited: bool,
     /// The run that started it.
@@ -688,6 +691,8 @@ struct State {
     /// The run that resumes an unfinished turn, and the runs of that turn
     /// ([`JobBoard::join_turn`]): a stop of the run ends the jobs of all.
     turn: Option<(String, Vec<String>)>,
+    /// The run whose turn the user's deny ended ([`JobBoard::note_denied`]).
+    denied: Option<String>,
 }
 
 /// The session's one job, and the ones that ended. Kept in the session's
@@ -746,6 +751,7 @@ impl JobBoard {
             elapsed: job.started.elapsed(),
             code,
             stopped,
+            stopped_with_turn: silent,
             waited: job.info.waited,
             run_id: job.info.run_id,
             interested: job.info.interested,
@@ -886,12 +892,26 @@ impl JobBoard {
         if let Some(job) = &state.job {
             return Some((job.info.id, job.info.command.clone()));
         }
-        state
-            .finished
-            .iter()
-            .rev()
-            .find(|job| !job.taken)
-            .map(|job| (job.id, job.command.clone()))
+        let at = Self::result_pick(&state)?;
+        let job = &state.finished[at];
+        Some((job.id, job.command.clone()))
+    }
+
+    /// Where, among the ended jobs, the result a `wait` made now gives is:
+    /// the newest whose result has not been given. A job the user's stop
+    /// killed ([`Finished::stopped_with_turn`]) ends the search with nothing:
+    /// it has no result, and an older job's is not what the model asks after
+    /// (it could be a stale run of the same command).
+    fn result_pick(state: &State) -> Option<usize> {
+        for (at, job) in state.finished.iter().enumerate().rev() {
+            if job.stopped_with_turn {
+                return None;
+            }
+            if !job.taken {
+                return Some(at);
+            }
+        }
+        None
     }
 
     /// How many jobs have ended in the session. A rise is a change in the
@@ -905,13 +925,16 @@ impl JobBoard {
 
     /// The newest ended job whose result the model has not been given, and
     /// the result is now given: the job it asks after, when no job runs, is
-    /// the last one it started, not one from earlier that it was told of. The
-    /// running job, if any, is not touched.
+    /// the last one it started, not one from earlier that it was told of. A
+    /// job the user's stop killed has no result, and the search goes no
+    /// further back past it ([`Self::result_pick`]). The running job, if any,
+    /// is not touched.
     #[must_use]
     pub fn take_result(&self) -> Option<Finished> {
         let mut state = self.lock();
         Self::retire(&mut state);
-        let job = state.finished.iter_mut().rev().find(|job| !job.taken)?;
+        let at = Self::result_pick(&state)?;
+        let job = &mut state.finished[at];
         job.taken = true;
         job.told = true;
         Some(job.clone())
@@ -1020,13 +1043,16 @@ impl JobBoard {
     /// user turn, and everything behind a stopped turn stops. The running one
     /// is killed with its whole process group (a `SIGKILL`,
     /// not waited for: [`EndedWithRun::gone`] does), and its end is no news
-    /// and no `wait` result. The job is filed as ended at once, so it does not
-    /// hold the board's one slot while its group goes down; so is the end of
-    /// any job of those runs that was already over and not told. Another
+    /// and no `wait` result ([`Finished::stopped_with_turn`]). The job is
+    /// filed as ended at once, so it does not hold the board's one slot while
+    /// its group goes down. A job of those runs that was already over is only
+    /// marked told (no news will reopen it), and stays for `wait`. Another
     /// run's job is left running. Does not block, and is safe to call again:
     /// it returns the jobs it ended this time, and one already ended is not
     /// returned twice. A run that failed (not stopped) does not call it: its
-    /// job stays for the next message to resume and `wait` on.
+    /// job stays for the next message to resume and `wait` on. A run whose
+    /// turn the user's deny ended ([`Self::note_denied`]) ends nothing here
+    /// either.
     ///
     /// What it does not reach, and the limits of "stop means stop":
     /// - Off Unix only the shell is killed and what it started survives
@@ -1045,6 +1071,9 @@ impl JobBoard {
     pub fn end_run(&self, run_id: &str) -> Vec<EndedWithRun> {
         let mut state = self.lock();
         Self::retire(&mut state);
+        if state.denied.as_deref() == Some(run_id) {
+            return Vec::new();
+        }
         let mut own = vec![run_id.to_string()];
         if let Some((_, earlier)) = state.turn.as_ref().filter(|(run, _)| run == run_id) {
             own.extend(earlier.iter().cloned());
@@ -1068,15 +1097,24 @@ impl JobBoard {
                 Self::file(&mut state, job, None, true, true);
             }
         }
+        // What ended on its own is not news to the run that is gone, but the
+        // next message resumes this turn and may still `wait` for the result.
         for job in state
             .finished
             .iter_mut()
             .filter(|job| own.contains(&job.run_id))
         {
-            job.taken = true;
             job.told = true;
         }
         ended
+    }
+
+    /// Say that the user's deny of a call is what ended the run `run_id`'s
+    /// turn, not a stop: the turn is left unfinished, as a failed one is, and
+    /// the job it started stays for the next message to resume and `wait` on.
+    /// [`Self::end_run`] of that run ends nothing.
+    pub fn note_denied(&self, run_id: &str) {
+        self.lock().denied = Some(run_id.to_string());
     }
 
     /// Kill the running job without waiting, for a session that is ending. A
@@ -1624,12 +1662,19 @@ mod tests {
         assert!(board.end_run("run-2").is_empty(), "nothing was running");
         let news = board.take_news(&["run-2".to_string(), "run-1".to_string()]);
         assert!(news.own.is_empty() && news.other.is_empty(), "silenced");
+        assert_eq!(
+            board.take_result().expect("still waitable").id,
+            1,
+            "the turn resumes, and the result of what finished is there"
+        );
     }
 
-    /// What the run's job ended with before the stop is no news either: the
-    /// run that would have heard it is gone.
+    /// What the run's jobs ended with before the stop is no news, since the
+    /// run that would have heard it is gone, but the result stays for `wait`:
+    /// the next message resumes the turn. Only the job the stop killed has
+    /// none.
     #[tokio::test]
-    async fn ending_a_run_silences_its_earlier_ended_jobs_and_keeps_others() {
+    async fn ending_a_run_silences_its_earlier_ended_jobs_and_keeps_their_results() {
         let board = JobBoard::default();
         let first = start("echo first");
         board
@@ -1647,8 +1692,64 @@ mod tests {
         assert!(news.other.is_empty(), "run-1's end is no news to anyone");
         assert_eq!(news.own.len(), 1, "only the other run's end is news");
         assert_eq!((news.own[0].id, news.own[0].run_id.as_str()), (2, "run-2"));
-        assert!(board.take_result_of(1).is_none());
+        assert_eq!(
+            board.take_result_of(1).expect("kept, waitable").id,
+            1,
+            "run-1's result was not discarded"
+        );
         assert_eq!(board.take_result_of(2).expect("the other's").id, 2);
+    }
+
+    /// The job a stop killed has no result, and a `wait` does not look past
+    /// it for an older, untaken one (a stale run of the same command).
+    #[tokio::test]
+    async fn a_wait_does_not_fall_back_past_a_job_the_stop_killed() {
+        let board = JobBoard::default();
+        let old = start("echo old");
+        board
+            .register(&old, "sleep 300", JobOrigin::Explicit, "run-0")
+            .expect("a job");
+        old.finished(Duration::from_secs(20)).await;
+        let live = start("sleep 300");
+        board
+            .register(&live, "sleep 300", JobOrigin::Explicit, "run-1")
+            .expect("the slot is free");
+        let ended = board.end_run("run-1");
+        assert_eq!(ended.len(), 1);
+
+        let last = board.last_finished().expect("it is filed");
+        assert!(last.stopped_with_turn && last.stopped);
+        assert_eq!(last.id, 2);
+        assert!(board.take_result().is_none(), "no result, and none older");
+        assert!(board.subject().is_none(), "and nothing to wait for");
+        assert_eq!(
+            board.take_result_of(1).expect("asked for by id").id,
+            1,
+            "the older result is still there by its id"
+        );
+        ended[0].gone().await;
+    }
+
+    /// A deny that ended the turn is not a stop: the job stays, as it does for
+    /// a failed turn, for the next message; a stop of another run still ends it.
+    #[tokio::test]
+    async fn a_deny_keeps_the_runs_job_and_a_later_stop_ends_it() {
+        let board = JobBoard::default();
+        let run = start("sleep 300");
+        board
+            .register(&run, "sleep 300", JobOrigin::Explicit, "run-1")
+            .expect("a job");
+        board.note_denied("run-1");
+        assert!(board.end_run("run-1").is_empty(), "a deny ends nothing");
+        assert!(board.end_run("run-1").is_empty(), "however often asked");
+        assert!(!run.is_done());
+        assert_eq!(board.running().map(|job| job.id), Some(1));
+        // The next message resumes the turn as run-2; stopping it kills the job.
+        board.join_turn("run-2", &["run-1".to_string()]);
+        let ended = board.end_run("run-2");
+        assert_eq!(ended.len(), 1, "a stop of the resuming run ends it");
+        ended[0].gone().await;
+        assert!(run.is_done());
     }
 
     #[test]

@@ -118,6 +118,14 @@ impl AgentBundle {
         // wrote what it found, and the next message goes on from that report
         // instead of being forced to start with a call.
         let report = report_of(history, &turn);
+        // The stop that ended the job is the one that ended the turn: the
+        // latest run's, and only a cancelled ending. An earlier run's stop
+        // killed a job a later run may have started again.
+        let stopped_job = if turn.ending == TurnEnding::Cancelled {
+            history::stopped_job(&journal, std::slice::from_ref(&resumes))
+        } else {
+            None
+        };
         let requires_call = continues(message.0, message.1) && report.is_none();
         TurnPlan {
             view: Some(without_runs(history, &turn.runs)),
@@ -125,7 +133,7 @@ impl AgentBundle {
                 preamble: recovery_preamble(
                     &turn,
                     &history::run_digest(&journal, &turn.runs),
-                    history::stopped_job(&journal, &turn.runs),
+                    stopped_job,
                     &question,
                     requires_call,
                     report.as_deref(),
@@ -252,7 +260,8 @@ fn without_runs(history: &[Message], runs: &[String]) -> Vec<Message> {
 /// What the model reads ahead of the user's message when a turn resumes the
 /// unfinished one, as lulu's own note (`<lulu_notice kind="unfinished_turn">`):
 /// how it ended, what it read, and the question, all inside the label. The
-/// user's own words follow it. A message
+/// user's own words follow it, and the note says so last, after the question,
+/// so the line nearest them is the one about them. A message
 /// that continues the old turn (`requires_call`) is told to make the call now;
 /// any other is told to answer the new message, with a call only if it needs
 /// one, so the note does not push the model back into the old question.
@@ -284,12 +293,12 @@ fn recovery_preamble(
         NEXT_WHEN_NEW
     };
     let report = report.map_or_else(String::new, |report| {
-        format!("\nThe report you gave the user at the end of it (they have read it):\n{report}\n")
+        format!("The report you gave the user at the end of it (they have read it):\n{report}\n")
     });
     // What the run did before it stopped, from the journal: the aborted run
     // left no messages of its own, and this note is what the model sees of it.
     let did = if digest.lines.is_empty() {
-        " ".to_string()
+        "\n\n".to_string()
     } else {
         format!(
             "\n\nWhat you did before it stopped, oldest first:\n{}\n\n",
@@ -302,8 +311,8 @@ fn recovery_preamble(
     capabilities_core::lulu_notice(
         UNFINISHED_TURN_KIND,
         &format!(
-            "Your last turn stopped before you finished it: {}.{job} {read}{did}{next}\n{report}\n\
-             The question you were answering: {question}",
+            "Your last turn stopped before you finished it: {}.{job} {read}{did}\
+             The question you were answering: {question}\n{report}\n{next}",
             how_it_ended(&turn.ending)
         ),
     )
@@ -319,10 +328,11 @@ const NEXT_WHEN_CONTINUING: &str =
 /// After a report: the message may ask to go on or be something else, and no
 /// call is forced either way.
 const NEXT_AFTER_REPORT: &str =
-    "The user's message below follows that report: answer it, building on what the report says, \
-     and make a tool call only if it needs one.";
+    "The user's message follows this note, after that report: answer it, building on what the \
+     report says, and make a tool call only if it needs one.";
 const NEXT_WHEN_NEW: &str =
-    "The user's message below is new: answer it, and make a tool call only if it needs one.";
+    "The user's message follows this note and is new: answer it, and make a tool call only if it \
+     needs one.";
 
 /// How an unfinished turn ended, as a clause.
 fn how_it_ended(ending: &TurnEnding) -> String {
@@ -343,7 +353,7 @@ fn how_it_ended(ending: &TurnEnding) -> String {
 /// The durable user message of a resumed turn: the user's own words and
 /// images, under the ids the run stamped on the message it sent.
 pub(super) fn own_words(sent: &Message, text: &str, images: Vec<Part>) -> Message {
-    Message::user_with_images(text.to_string(), images)
+    crate::text::user_message("", text, images)
         .stamped(sent.run_id.as_ref(), sent.conversation_id.as_ref())
 }
 
@@ -487,10 +497,15 @@ mod tests {
             "{note}"
         );
         assert!(
-            note.contains("It had started a background job, `just verify`; the stop ended it"),
+            note.contains("It had started a background job, `just verify`; the stop killed it; do not wait for it."),
             "{note}"
         );
-        assert!(note.ends_with("The question you were answering: q\n</lulu_notice>"));
+        assert!(
+            note.ends_with(&format!(
+                "The question you were answering: q\n\n{NEXT_WHEN_CONTINUING}\n</lulu_notice>"
+            )),
+            "{note}"
+        );
         let quiet = super::recovery_preamble(
             &cancelled,
             &history::RunDigest::default(),
@@ -520,9 +535,9 @@ mod tests {
             ),
             "<lulu_notice kind=\"unfinished_turn\">\nYour last turn stopped before you finished \
              it: it said \"Let me read the remaining crates:\" but made no tool call. Files you \
-             already read for it: `crates/acp/Cargo.toml`, `crates/acp/src/lib.rs`. Do not \
-             announce your next step: make the tool call now, then answer.\n\n\
-             The question you were answering: what if the acp needs to search the web?\n\
+             already read for it: `crates/acp/Cargo.toml`, `crates/acp/src/lib.rs`.\n\n\
+             The question you were answering: what if the acp needs to search the web?\n\n\
+             Do not announce your next step: make the tool call now, then answer.\n\
              </lulu_notice>"
         );
         let errored = turn(
@@ -566,8 +581,8 @@ mod tests {
         assert!(!going_on.contains("is new"), "{going_on}");
         assert!(
             new.contains(
-                "The user's message below is new: answer it, and make a tool call only if it \
-                 needs one."
+                "The user's message follows this note and is new: answer it, and make a tool call \
+                 only if it needs one."
             ),
             "{new}"
         );
@@ -577,6 +592,36 @@ mod tests {
             new,
             "only that sentence differs"
         );
+    }
+
+    /// The user's message follows the note, so the note ends on the line that
+    /// says what to do with it, after the old question and the report: the
+    /// question is never what the model reads last.
+    #[test]
+    fn the_note_ends_on_the_line_about_the_users_message() {
+        let cancelled = turn(&["r1"], TurnEnding::Cancelled, &["a.rs"]);
+        for (requires_call, report, next) in [
+            (true, None, NEXT_WHEN_CONTINUING),
+            (false, None, NEXT_WHEN_NEW),
+            (false, Some("found alpha"), NEXT_AFTER_REPORT),
+        ] {
+            let note = recovery_preamble(&cancelled, "the old question", requires_call, report);
+            let question = note.find("The question you were answering: the old question");
+            let said = note.find(next);
+            assert!(question.is_some() && said.is_some(), "{note}");
+            assert!(question < said, "the question comes first: {note}");
+            if let Some(report) = report {
+                let at = note.find(report).expect("the report is in the note");
+                assert!(question < Some(at) && Some(at) < said, "{note}");
+            }
+            assert!(
+                note.ends_with(&format!("{next}\n</lulu_notice>")),
+                "the line about the user's message is last: {note}"
+            );
+        }
+        for next in [NEXT_WHEN_NEW, NEXT_AFTER_REPORT] {
+            assert!(next.contains("follows this note"), "{next}");
+        }
     }
 
     #[test]

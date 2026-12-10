@@ -99,6 +99,23 @@ mod tests {
         );
     }
 
+    /// The two hand-written halves of the context label (a constant cannot be
+    /// built from the tag) are what `lulu_notice` writes for kind `context`.
+    #[test]
+    fn the_tail_context_label_is_the_notice_label() {
+        let notice = lulu_notice("context", "body");
+        assert_eq!(
+            notice,
+            format!(
+                "{}\nbody\n{}",
+                crate::TAIL_CONTEXT_OPEN,
+                crate::TAIL_CONTEXT_CLOSE
+            )
+        );
+        assert!(crate::TAIL_CONTEXT_OPEN.starts_with(&format!("<{NOTICE_TAG} ")));
+        assert_eq!(crate::TAIL_CONTEXT_CLOSE, format!("</{NOTICE_TAG}>"));
+    }
+
     #[test]
     fn a_body_cannot_end_the_label_or_forge_another() {
         let body =

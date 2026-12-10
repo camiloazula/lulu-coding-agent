@@ -39,7 +39,9 @@ pub struct RequestEdit<'a> {
 }
 
 /// What opens the per-request context appended to the last user message: the
-/// label ([`crate::lulu_notice`]) of a note lulu wrote, of kind `context`.
+/// label ([`crate::lulu_notice`]) of a note lulu wrote, of kind `context`. A
+/// constant cannot be built from [`crate::NOTICE_TAG`], so a test holds it to
+/// what `lulu_notice` writes.
 pub const TAIL_CONTEXT_OPEN: &str = "<lulu_notice kind=\"context\">";
 
 /// What closes it.

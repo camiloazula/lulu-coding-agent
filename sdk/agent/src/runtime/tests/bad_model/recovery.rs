@@ -401,8 +401,8 @@ async fn the_next_message_resumes_a_stalled_turn_whatever_its_words() {
             )
         } else {
             (
-                "The user's message below is new: answer it, and make a tool call only if it \
-                 needs one.",
+                "The user's message follows this note and is new: answer it, and make a tool call \
+                 only if it needs one.",
                 "make the tool call now",
             )
         };
@@ -730,6 +730,71 @@ async fn a_cancelled_turn_ends_the_job_it_started_and_the_journal_names_it() {
         "{}",
         transcript[1]
     );
+}
+
+/// The note names the job a stop ended only when the stop that ended the turn
+/// is the one that ended it: r1 is stopped (its job is killed), r2 starts the
+/// same command again and fails (the job runs on), and r3's note does not say
+/// the stop killed a job, though the journal still holds r1's stop. What the
+/// digest lists says which call's job died.
+#[tokio::test]
+async fn a_later_run_that_started_the_job_again_is_not_told_the_old_stop_killed_it() {
+    use capabilities_core::jobs::JobBoard;
+    let job = "sleep 300";
+    let model = ScriptedModel::new(vec![
+        call_turn(
+            "b1",
+            "bash",
+            &serde_json::json!({ "command": job, "background": true }).to_string(),
+        ),
+        text_turn("never streamed"),
+        call_turn(
+            "b2",
+            "bash",
+            &serde_json::json!({ "command": job, "background": true }).to_string(),
+        ),
+        text_turn("never streamed either"),
+        // The answer is held once for the job that runs, and given again.
+        text_turn("The job still runs."),
+        text_turn("The job still runs."),
+    ])
+    .hanging(&[1])
+    .failing(&[3]);
+    let session = Session::in_mode(model, "20261210-stop-then-restart", Some("bypass"));
+
+    session
+        .cancelled_turn_after(QUESTION, std::time::Duration::from_secs(5))
+        .await;
+    assert!(
+        session.turn("go on", false).await.is_none(),
+        "the second run failed"
+    );
+    let board = JobBoard::existing(&session.bundle.session_states().get(&session.id))
+        .expect("the job had a board");
+    assert_eq!(
+        board.running().map(|running| running.command),
+        Some(job.to_string()),
+        "the failed run's job runs on"
+    );
+
+    let resumed = session.turn("go on", false).await.expect("it settles");
+    assert_eq!(resumed.output(), "The job still runs.");
+    let requests = session.requests();
+    let note = last_message(&requests[4]);
+    assert!(note.starts_with(RESUME_OPEN), "{note}");
+    assert!(
+        !note.contains("the stop killed it"),
+        "the stop of r1 is not what ended r2: {note}"
+    );
+    assert!(
+        note.contains("-> stopped with the turn"),
+        "r1's call is the one that died: {note}"
+    );
+    assert!(
+        note.contains("-> running"),
+        "r2's call started a job that runs on: {note}"
+    );
+    board.kill_now();
 }
 
 /// A failed turn leaves its job running for the next message to resume, and

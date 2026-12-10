@@ -21,6 +21,10 @@ impl Agent {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&approval_id)
         {
+            if answer == super::ApprovalAnswer::Deny {
+                self.deny_answered
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+            }
             let _ = sender.send(answer);
         }
     }

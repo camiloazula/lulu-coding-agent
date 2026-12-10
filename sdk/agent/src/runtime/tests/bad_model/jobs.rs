@@ -479,6 +479,24 @@ async fn a_job_an_earlier_run_started_is_no_news_to_a_later_answer() {
     for message in &seen.messages {
         assert!(!message.text_content().contains("Job 1"), "{message:?}");
     }
+    // What the log gets of it names the job and holds none of its output.
+    let ended = JobBoard::existing(&ctx.session_state)
+        .and_then(|board| board.last_finished())
+        .expect("the job ended");
+    let logged = job_news::ended_log(std::slice::from_ref(&ended));
+    assert_eq!(
+        logged,
+        format!(
+            "Job 1 (`{}`) exited with code 0 after {}s; noted, the model is not told.",
+            ended.command,
+            ended.elapsed.as_secs()
+        ),
+        "the id, the command and the end, and no line of its output"
+    );
+    assert!(
+        !ended.tail(5).is_empty(),
+        "it wrote something the log leaves out"
+    );
 }
 
 /// The same after a batch of tool calls, the other place news is said.

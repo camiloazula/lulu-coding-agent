@@ -56,11 +56,20 @@ pub(super) async fn nudge<O>(
 
 /// Say, in the trace and the log only, that lulu knows something it does
 /// not tell the model: no message is added to the conversation, and the
-/// next request is the one it would have been ([`RunEvent::Nudged`]).
-pub(super) async fn note<O>(tx: &mpsc::Sender<RunEvent<O>>, kind: crate::NudgeKind, text: String) {
+/// next request is the one it would have been ([`RunEvent::Nudged`]). `text`
+/// goes to the trace, which keeps payloads only where they are asked for; the
+/// log gets `logged`, which names the jobs and holds no output of theirs.
+pub(super) async fn note<O>(
+    tx: &mpsc::Sender<RunEvent<O>>,
+    kind: crate::NudgeKind,
+    text: String,
+    logged: &str,
+) {
     let mut shown = text;
     redaction::scrub_text(&mut shown);
-    tracing::info!(kind = ?kind, "{shown}");
+    let mut logged = logged.to_string();
+    redaction::scrub_text(&mut logged);
+    tracing::info!(kind = ?kind, "{logged}");
     let _ = tx
         .send(RunEvent::Nudged {
             kind,
@@ -317,6 +326,7 @@ where
                     tx,
                     crate::NudgeKind::JobEndedEarlier,
                     super::job_news::ended_text(&news.other),
+                    &super::job_news::ended_log(&news.other),
                 )
                 .await;
             }

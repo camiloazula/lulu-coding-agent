@@ -1895,6 +1895,44 @@ fn a_digest_line_is_one_short_line_and_cannot_forge_a_marker() {
 }
 
 #[test]
+fn a_digest_says_a_job_the_stop_killed_was_stopped_not_running() {
+    let started = |run: &str, command: &str| {
+        tool_event_from_result(
+            "s1",
+            run,
+            1,
+            "bash",
+            &serde_json::json!({ "command": command, "background": true }),
+            r#"{"summary":"still running","data":{"job":1,"output":""}}"#,
+        )
+    };
+    let mut cancelled = event("r1", HistoryKind::TurnCancelled, "");
+    cancelled.status = Some(JOB_STOPPED.to_string());
+    cancelled.command = Some("just verify".to_string());
+    let events = vec![
+        started("r1", "just verify"),
+        started("r1", "other"),
+        cancelled,
+    ];
+    assert_eq!(started("r1", "other").status.as_deref(), Some("running"));
+    let digest = run_digest(&events, &runs(&["r1"]));
+    assert!(
+        digest.lines[0].starts_with("bash just verify -> stopped with the turn"),
+        "{:?}",
+        digest.lines
+    );
+    assert!(!digest.lines[0].contains("running"), "{:?}", digest.lines);
+    assert!(
+        digest.lines[1].contains("-> running"),
+        "another job: {:?}",
+        digest.lines
+    );
+    // Without the stop's record, the call reads as it was journaled.
+    let plain = run_digest(&events[..2], &runs(&["r1"]));
+    assert!(plain.lines[0].contains("-> running"), "{:?}", plain.lines);
+}
+
+#[test]
 fn a_stop_that_ended_a_job_names_it() {
     let mut stopped = event("r1", HistoryKind::TurnCancelled, "");
     stopped.status = Some(JOB_STOPPED.to_string());

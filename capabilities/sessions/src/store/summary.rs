@@ -94,8 +94,9 @@ fn title_of(message: &RoleTag) -> Option<String> {
     // The context lulu appends to a prompt is a labelled block
     // (`<lulu_notice kind="context">`); a log saved before the label has the
     // plain header.
+    let label = format!("\n\n<{}", capabilities_core::NOTICE_TAG);
     let text = text
-        .split("\n\n<lulu_notice")
+        .split(label.as_str())
         .next()
         .and_then(|text| text.split("\n\nContext for this request:").next())
         .unwrap_or(text);

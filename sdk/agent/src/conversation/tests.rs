@@ -857,10 +857,22 @@ fn a_cancelled_marker_lists_what_the_run_did_and_the_job_its_stop_ended() {
         "{marker}"
     );
     assert!(
-        marker.contains("It had started a background job, `just verify`; the stop ended it"),
+        marker.contains("It had started a background job, `just verify`; the stop killed it; do not wait for it."),
         "{marker}"
     );
     assert!(marker.contains("no assistant answer was completed or saved"));
+    // A command the board hands over unbounded is cut like the journal's.
+    let long = format!("make {}", "x".repeat(2_000));
+    let marker = cancelled_turn_marker(&RunDigest::default(), Some(&long));
+    assert!(
+        marker.chars().count() < 1_500,
+        "{} characters",
+        marker.chars().count()
+    );
+    assert!(
+        marker.contains("the stop killed it; do not wait for it."),
+        "{marker}"
+    );
     let none = RunDigest {
         recorded: true,
         ..RunDigest::default()

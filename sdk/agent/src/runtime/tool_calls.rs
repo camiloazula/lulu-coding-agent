@@ -1131,6 +1131,7 @@ where
                     tx,
                     crate::NudgeKind::JobEndedEarlier,
                     super::job_news::ended_text(&news.other),
+                    &super::job_news::ended_log(&news.other),
                 )
                 .await;
             }

@@ -274,6 +274,13 @@ pub(crate) async fn run_stop(
 /// The answer when there is no job to wait for or stop.
 fn no_job(board: &JobBoard) -> ToolResponse<BashData> {
     let said = match board.last_finished() {
+        // The stop killed it with no one told: it has no result, and the
+        // model must not wait for one.
+        Some(last) if last.stopped_with_turn => format!(
+            " Job {} ended when the user stopped the turn: the stop killed it, so it has no \
+             result. Do not wait for it.",
+            last.id
+        ),
         Some(last) => format!(" Job {} already ended and its result was given.", last.id),
         None => String::new(),
     };

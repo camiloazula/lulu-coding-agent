@@ -55,7 +55,9 @@ impl NudgeFacts {
         let mut facts = vec![Fact::new("Why", self.kind.reason())];
         facts.push(Fact::new(
             "Sent as",
-            if self.text.is_some() {
+            if self.kind.recorded_only() {
+                "not sent to the model: recorded here only"
+            } else if self.text.is_some() {
                 "a message to the model"
             } else {
                 "the same request again, nothing added"
@@ -402,6 +404,37 @@ impl Rewrite {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A note lulu only recorded is not said to have been sent to the model,
+    /// though it has text; a note it sent is.
+    #[test]
+    fn a_recorded_only_nudge_is_not_said_to_be_sent() {
+        let sent_as = |kind: NudgeKind, text: Option<&str>| {
+            NudgeFacts {
+                kind,
+                text: text.map(str::to_string),
+                calls: Vec::new(),
+            }
+            .facts(None)
+            .into_iter()
+            .find(|fact| fact.name == "Sent as")
+            .map(|fact| fact.value)
+            .expect("a Sent as fact")
+        };
+        for kind in [NudgeKind::JobEndedEarlier, NudgeKind::JobStopped] {
+            let said = sent_as(kind, Some("job 1 ended"));
+            assert!(said.contains("not sent to the model"), "{kind:?}: {said}");
+            assert!(!said.contains("a message to the model"), "{said}");
+        }
+        assert_eq!(
+            sent_as(NudgeKind::Announced, Some("go on")),
+            "a message to the model"
+        );
+        assert_eq!(
+            sent_as(NudgeKind::Resent, None),
+            "the same request again, nothing added"
+        );
+    }
 
     #[test]
     fn a_setting_is_named_as_its_capability_names_it() {

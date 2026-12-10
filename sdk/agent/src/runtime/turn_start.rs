@@ -75,12 +75,15 @@ where
                         resumed = Some(recovery);
                         let mut all_images = recovery.images.clone();
                         all_images.extend(images);
-                        Message::user_with_images(
-                            format!("{}\n\n{text}", recovery.preamble),
+                        // The note is lulu's own label; the user's words and
+                        // what came with them are not (`user_message`).
+                        crate::text::user_message(
+                            &format!("{}\n\n", recovery.preamble),
+                            text,
                             all_images,
                         )
                     }
-                    None => Message::user_with_images(text, images),
+                    None => crate::text::user_message("", text, images),
                 };
                 history.push(message);
                 (

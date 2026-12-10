@@ -16,6 +16,10 @@ pub const DIGEST_LINE_CHARS: usize = 200;
 /// background job ([`HistoryEvent::command`] is then the job's command).
 pub const JOB_STOPPED: &str = "job_stopped";
 
+/// What the digest says of a background job the stop killed, in place of the
+/// `running` its starting call was journaled with.
+const STOPPED_WITH_TURN: &str = "stopped with the turn";
+
 /// What some runs did, as the journal recorded it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RunDigest {
@@ -59,11 +63,43 @@ impl RunDigest {
 pub fn run_digest(events: &[HistoryEvent], runs: &[String]) -> RunDigest {
     let of_runs = |event: &&HistoryEvent| runs.contains(&event.run_id);
     let recorded = events.iter().any(|event| runs.contains(&event.run_id));
+    // The call that started a job a stop killed was journaled `running`; the
+    // digest says what became of it. Each stop names its job's command, and
+    // the call is the newest of that command before the stop: a later call of
+    // the same command started another job, which the stop did not touch.
+    let mut killed: Vec<usize> = Vec::new();
+    for (at, stop) in events.iter().enumerate() {
+        let Some(command) = Some(stop)
+            .filter(|stop| stop.kind == HistoryKind::TurnCancelled && of_runs(stop))
+            .filter(|stop| stop.status.as_deref() == Some(JOB_STOPPED))
+            .and_then(|stop| stop.command.as_deref())
+        else {
+            continue;
+        };
+        let started = events[..at].iter().enumerate().rev().find(|(i, event)| {
+            of_runs(event)
+                && event.kind == HistoryKind::ToolCompleted
+                && event.status.as_deref() == Some(super::RUNNING_STATUS)
+                && event.command.as_deref() == Some(command)
+                && !killed.contains(i)
+        });
+        killed.extend(started.map(|(i, _)| i));
+    }
     let lines: Vec<String> = events
         .iter()
-        .filter(of_runs)
-        .filter(|event| event.kind == HistoryKind::ToolCompleted)
-        .filter_map(render_event)
+        .enumerate()
+        .filter(|(_, event)| of_runs(event))
+        .filter(|(_, event)| event.kind == HistoryKind::ToolCompleted)
+        .filter_map(|(at, event)| {
+            if killed.contains(&at) {
+                let mut ended = event.clone();
+                ended.status = Some(STOPPED_WITH_TURN.to_string());
+                ended.summary = None;
+                render_event(&ended)
+            } else {
+                render_event(event)
+            }
+        })
         .map(|line| one_line(&line))
         .collect();
     let calls = lines.len();

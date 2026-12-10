@@ -416,6 +416,14 @@ impl AgentBundle {
         ended.into_iter().map(|job| job.command).collect()
     }
 
+    /// Say that a person's deny, not a stop, ended the run `run_id`'s turn:
+    /// [`Self::end_run_jobs`] of it ends nothing, and the turn's job stays
+    /// for the next message ([`capabilities_core::jobs::JobBoard::note_denied`]).
+    pub(crate) fn note_run_denied(&self, session_id: &str, run_id: &str) {
+        capabilities_core::jobs::JobBoard::of(&self.session_states.get(session_id))
+            .note_denied(run_id);
+    }
+
     /// Say that the run `run_id` resumes the unfinished turn whose earlier
     /// runs are `earlier`: its stop ends their jobs too
     /// ([`capabilities_core::jobs::JobBoard::join_turn`]).

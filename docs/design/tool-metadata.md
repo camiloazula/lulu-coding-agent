@@ -969,7 +969,7 @@ all.
   not yet a job, as it did.
 - Stop means stop. A job outlives the call that started it and a turn that
   ends or **fails** (the next message resumes the turn and can `wait` for
-  it), but not a turn the user stops: every stop is `AgentOp::Cancel`, which
+  it), but not a turn the user stops: a stop is `AgentOp::Cancel`, which
   aborts the turn's task, and dropping the run loop drops its
   `AfterTurnGuard`, which kills the job whose `run_id` is the run's, or one of
   the runs of the unfinished turn the run resumes (`JobBoard::end_run`, a
@@ -982,7 +982,15 @@ all.
   as the turn is recorded cancelled (idempotent), which closes the window where
   the stop lands after the loop returned and before the task ended. A job
   ended this way is never news (the next request does not say it ended) and
-  never a `wait` result: nobody is left to be told. It is filed as ended at
+  never a `wait` result: nobody is left to be told, and it is marked
+  `Finished::stopped_with_turn`. A `wait` or a `stop` that finds it the newest
+  ended job says that the stop ended it and that it has no result, and does not
+  look past it for an older result (which could be a stale run of the same
+  command); the journal digest lists the call that started it as
+  `stopped with the turn`, not `running`. The jobs of the stopped runs that
+  ended on their own before the stop are only marked told, so no news reopens
+  them, and stay waitable: the next message resumes the turn and its `wait`
+  still gives their result. The job is filed as ended at
   once, while its group is going down, so it does not hold the board's one slot
   against the next turn's job. The same stop sees the jobs of a run that is
   stopped after the run loop's own teardown has begun: the session layer's call
@@ -997,7 +1005,18 @@ all.
   own job. A **retry** and a turn whose recovery is spent resume nothing, and
   a failed turn's job they leave is not theirs. A turn that
   **panics** is a failure, not a stop: the guard's drop on unwind leaves its
-  job running, as a failed turn's.
+  job running, as a failed turn's. **A deny is not a stop.** Denying a call
+  ends the turn with the same `AgentOp::Cancel` (`AgentOp::answer_approval`
+  sends the answer and then a cancel, so the user can say why in the next
+  message), but it is the call that is refused, not the work: the agent notes
+  that a person's deny was answered during the turn, and the cancel that
+  follows is that deny's. It tells the board (`JobBoard::note_denied`) before
+  it aborts the turn, and `end_run` of that run ends nothing, in the guard and
+  in the session layer's late call alike; the turn is recorded cancelled and
+  resumed as before, only its job stays, like a failed turn's. Only a `Cancel`
+  with no deny before it (Esc, the stop button) is a stop. A deny answered with
+  no cancel after it, in a turn that goes on, is forgotten when the next turn
+  starts.
 - What a stop does not reach, said plainly: off Unix only the shell is killed
   and what it started survives (there is no Job Object, `process.rs`); a
   process that left the group (`setsid`, `setpgid`, GNU `timeout`) is out of
@@ -1019,7 +1038,10 @@ model and never reopens a finished answer (`JobBoard::take_news` takes the
 run's own ids and splits the news as `own` and `other`); the run records it as
 `NudgeKind::JobEndedEarlier` in the trace and the log, and `wait` still gives
 the result when the model asks. A job an unrelated earlier run left running
-does not hold this run's answer either.
+does not hold this run's answer either. The trace says of `JobEndedEarlier`,
+and of `JobStopped`, that it was recorded and not sent to the model
+(`NudgeKind::recorded_only`), and the log names the job (id, command, how it
+ended) and holds none of its output.
 `AgentOp::OneShot` marks a session whose process ends with its prompt (`lulu
 -1`): a job still running when the turn ends is stopped with a notice.
 

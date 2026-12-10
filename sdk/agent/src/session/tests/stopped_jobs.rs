@@ -13,7 +13,7 @@ use capabilities_core::{history, Capability, CapabilityContext};
 use model::{ModelRef, ProviderName, StopReason, StreamEvent, Usage};
 use tokio::sync::Notify;
 
-use super::live_settings::{chat, text, until, ScriptedTurns};
+use super::live_settings::{answer, approval_id, chat, is_approval, text, until, ScriptedTurns};
 use super::*;
 
 /// A capability whose `after_turn` says it has begun and then holds the turn
@@ -53,30 +53,17 @@ fn call(id: &str, name: &str, args: &str) -> Vec<StreamEvent> {
     ]
 }
 
-/// The turn starts a background job, waits on it (so its answer is not held
-/// for it) and answers; the stop lands while the turn's `after_turn` is held.
-/// The job ends with the stop, the journal names it, the saved marker says so,
-/// and the next turn is not told it still runs.
-#[tokio::test]
-async fn a_stop_after_the_runs_own_teardown_still_ends_the_job_and_says_so() {
-    let workspace = WorkspaceGuard::new("late-stop");
-    let memory = workspace.memory();
-    let handle = memory.handle();
-    let (entered, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
-    let job = "sleep 300";
+/// A bundle whose agent runs `turns` with the real io and permission
+/// capabilities in `mode`, the given memory, and `holds` when given.
+fn io_bundle(
+    workspace: &WorkspaceGuard,
+    memory: Arc<capability_memory::MemoryCapability>,
+    mode: &str,
+    turns: Vec<Vec<StreamEvent>>,
+    holds: Option<HoldsTeardown>,
+) -> AgentBundle {
     let model = ScriptedTurns {
-        turns: Mutex::new(
-            vec![
-                call(
-                    "b1",
-                    "bash",
-                    &serde_json::json!({ "command": job, "background": true }).to_string(),
-                ),
-                call("w1", "wait", "{}"),
-                text("The job runs."),
-            ]
-            .into(),
-        ),
+        turns: Mutex::new(turns.into()),
         efforts: Arc::default(),
         requests: Arc::default(),
     };
@@ -91,31 +78,62 @@ async fn a_stop_after_the_runs_own_teardown_still_ends_the_job_and_says_so() {
         builder = builder.tool(tool);
     }
     let mut cfg = config::Config::default();
-    capability_permission::PermissionConfigExt::set_permission_mode(&mut cfg, "bypass");
+    capability_permission::PermissionConfigExt::set_permission_mode(&mut cfg, mode);
     let permission = capability_permission::PermissionCapability::default();
     permission.configure(&cfg);
+    let mut capabilities = vec![
+        Arc::new(io) as Arc<dyn Capability>,
+        memory,
+        Arc::new(permission),
+    ];
+    if let Some(holds) = holds {
+        capabilities.push(Arc::new(holds));
+    }
     let runner = Arc::new(
         builder
-            .capabilities(vec![
-                Arc::new(io) as Arc<dyn Capability>,
-                memory,
-                Arc::new(HoldsTeardown {
-                    entered: entered.clone(),
-                    release: release.clone(),
-                }),
-                Arc::new(permission),
-            ])
+            .capabilities(capabilities)
             .build()
             .expect("test agent has a model"),
     );
-    let bundle = AgentBundle::new(
+    AgentBundle::new(
         runner,
         Arc::new(config::Config::default()),
         Some(ModelRef::new(ProviderName::openai(), "scripted-turns")),
         None,
         vec![workspace.path().to_path_buf()],
     )
-    .expect("a valid bundle");
+    .expect("a valid bundle")
+}
+
+/// The turn starts a background job, waits on it (so its answer is not held
+/// for it) and answers; the stop lands while the turn's `after_turn` is held.
+/// The job ends with the stop, the journal names it, the saved marker says so,
+/// and the next turn is not told it still runs.
+#[tokio::test]
+async fn a_stop_after_the_runs_own_teardown_still_ends_the_job_and_says_so() {
+    let workspace = WorkspaceGuard::new("late-stop");
+    let memory = workspace.memory();
+    let handle = memory.handle();
+    let (entered, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let job = "sleep 300";
+    let bundle = io_bundle(
+        &workspace,
+        memory,
+        "bypass",
+        vec![
+            call(
+                "b1",
+                "bash",
+                &serde_json::json!({ "command": job, "background": true }).to_string(),
+            ),
+            call("w1", "wait", "{}"),
+            text("The job runs."),
+        ],
+        Some(HoldsTeardown {
+            entered: entered.clone(),
+            release: release.clone(),
+        }),
+    );
     let states = bundle.session_states();
     let (op_tx, mut event_rx, task) = Agent::new(bundle).start();
 
@@ -167,8 +185,127 @@ async fn a_stop_after_the_runs_own_teardown_still_ends_the_job_and_says_so() {
     let marker = transcript.last().expect("a marker").text_content();
     assert!(marker.starts_with("<turn_cancelled>"), "{marker}");
     assert!(
-        marker.contains("It had started a background job, `sleep 300`; the stop ended it"),
+        marker.contains(
+            "It had started a background job, `sleep 300`; the stop killed it; do not wait for it."
+        ),
         "{marker}"
+    );
+    stop_agent(task).await;
+}
+
+/// A deny ends the turn with a `Cancel` too, but it is not the person's stop:
+/// the job the turn started stays, as a failed turn's does, with nothing named
+/// in the journal or the marker; the next message resumes the turn, and a stop
+/// of that turn then ends the job.
+#[tokio::test]
+async fn a_deny_that_ends_the_turn_keeps_its_job_and_a_later_stop_ends_it() {
+    let workspace = WorkspaceGuard::new("deny-keeps");
+    let memory = workspace.memory();
+    let handle = memory.handle();
+    let job = "sleep 300";
+    let bundle = io_bundle(
+        &workspace,
+        memory,
+        "manual",
+        vec![
+            call(
+                "b1",
+                "bash",
+                &serde_json::json!({ "command": job, "background": true }).to_string(),
+            ),
+            call(
+                "t1",
+                "bash",
+                &serde_json::json!({ "command": "touch denied.txt" }).to_string(),
+            ),
+            call(
+                "t2",
+                "bash",
+                &serde_json::json!({ "command": "touch asked.txt" }).to_string(),
+            ),
+            text("done"),
+        ],
+        None,
+    );
+    let states = bundle.session_states();
+    let (op_tx, mut event_rx, task) = Agent::new(bundle).start();
+
+    chat(&op_tx, "s-1").await;
+    // The job's start may ask; the touch always does.
+    let request = loop {
+        let (request, _) = until(&mut event_rx, is_approval).await;
+        let AgentEvent::ApprovalRequest { call_id, .. } = &request else {
+            unreachable!("an approval request");
+        };
+        if call_id == "t1" {
+            break request;
+        }
+        answer(&op_tx, approval_id(&request), ApprovalAnswer::AllowOnce).await;
+    };
+    let board = JobBoard::existing(&states.get("s-1")).expect("the job had a board");
+    assert!(board.running().is_some(), "the job runs");
+    for op in AgentOp::answer_approval(approval_id(&request), ApprovalAnswer::Deny) {
+        op_tx.send(op).await.expect("queued");
+    }
+    until(&mut event_rx, |event| {
+        matches!(
+            event,
+            AgentEvent::Error {
+                source: AgentErrorSource::Cancel,
+                ..
+            }
+        )
+    })
+    .await;
+
+    assert!(board.running().is_some(), "a deny is not a stop: it stays");
+    assert!(!workspace.path().join("denied.txt").exists());
+    let layout = handle.layout("s-1").expect("a layout");
+    let journal =
+        history::read_events_nofollow(workspace.path(), &layout).expect("the journal reads");
+    assert!(
+        !journal
+            .iter()
+            .any(|event| event.status.as_deref() == Some(history::JOB_STOPPED)),
+        "no job is named as stopped: {journal:?}"
+    );
+    let marker = handle
+        .load_transcript("s-1")
+        .await
+        .expect("the turn was saved")
+        .last()
+        .expect("a marker")
+        .text_content();
+    assert!(marker.starts_with("<turn_cancelled>"), "{marker}");
+    assert!(!marker.contains("the stop killed it"), "{marker}");
+
+    // The next message resumes the turn; the person's stop of it ends the job.
+    chat(&op_tx, "s-1").await;
+    loop {
+        let (request, _) = until(&mut event_rx, is_approval).await;
+        let AgentEvent::ApprovalRequest { call_id, .. } = &request else {
+            unreachable!("an approval request");
+        };
+        if call_id == "t2" {
+            break;
+        }
+        answer(&op_tx, approval_id(&request), ApprovalAnswer::AllowOnce).await;
+    }
+    assert!(board.running().is_some(), "still running when asked again");
+    op_tx.send(AgentOp::Cancel).await.expect("queued");
+    until(&mut event_rx, |event| {
+        matches!(
+            event,
+            AgentEvent::Error {
+                source: AgentErrorSource::Cancel,
+                ..
+            }
+        )
+    })
+    .await;
+    assert!(
+        board.running().is_none(),
+        "a stop ends what the denied turn kept"
     );
     stop_agent(task).await;
 }

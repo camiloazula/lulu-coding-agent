@@ -122,6 +122,15 @@ impl NudgeKind {
         }
     }
 
+    /// Whether the kind is only recorded: lulu notes it in the trace and adds
+    /// nothing to the conversation, so the model was not told
+    /// ([`Self::JobEndedEarlier`], and [`Self::JobStopped`], which the run
+    /// ended without a model request after it). Its text is what lulu knows.
+    #[must_use]
+    pub const fn recorded_only(self) -> bool {
+        matches!(self, Self::JobEndedEarlier | Self::JobStopped)
+    }
+
     /// The node's word: what lulu did.
     #[must_use]
     pub const fn word(self) -> &'static str {
@@ -246,6 +255,16 @@ mod tests {
                 "{kind:?}"
             );
         }
+    }
+
+    /// Only the kinds the run notes without telling the model say so.
+    #[test]
+    fn only_the_noted_kinds_are_recorded_only() {
+        let noted: Vec<_> = NudgeKind::ALL
+            .into_iter()
+            .filter(|kind| kind.recorded_only())
+            .collect();
+        assert_eq!(noted, [NudgeKind::JobStopped, NudgeKind::JobEndedEarlier]);
     }
 
     #[test]

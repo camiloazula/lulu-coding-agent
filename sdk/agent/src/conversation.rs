@@ -65,8 +65,11 @@ fn errored_turn_marker(digest: &RunDigest) -> String {
 /// and in the note a resumed turn starts with.
 pub(crate) fn stopped_job_sentence(command: &str) -> String {
     let command: String = command.split_whitespace().collect::<Vec<_>>().join(" ");
+    // The journal's line is cut already; a command that came from the board
+    // (a stop that landed late) is cut here, the same way.
+    let command = crate::runtime::truncate_job_command(&command);
     format!(
-        "It had started a background job, `{}`; the stop ended it, so nothing of it still runs.",
+        "It had started a background job, `{}`; the stop killed it; do not wait for it.",
         capabilities_core::defang(&command)
     )
 }
@@ -606,7 +609,7 @@ impl AgentBundle {
             (!session_id.is_empty()).then(|| Arc::from(session_id));
         let run_id: Option<Arc<str>> = (!run_id.is_empty()).then(|| Arc::from(run_id));
         history.push(
-            Message::user_with_images(text.to_string(), images)
+            crate::text::user_message("", text, images)
                 .stamped(run_id.as_ref(), conversation_id.as_ref()),
         );
         history.push(
@@ -829,8 +832,7 @@ fn durable_pair(
         .filter(|message| message.role == Role::User)
         .unwrap_or_else(|| {
             warn!("the turn returned no user message; rebuilding it from the request");
-            Message::user_with_images(text.to_string(), images)
-                .stamped(None, conversation_id.as_ref())
+            crate::text::user_message("", text, images).stamped(None, conversation_id.as_ref())
         });
     let (run_id, answer_conversation) =
         answer_ids.unwrap_or_else(|| (user.run_id.clone(), user.conversation_id.clone()));
