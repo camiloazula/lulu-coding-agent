@@ -94,8 +94,9 @@ fn api_key_words(from_variable: Option<&str>, named: Option<&str>, has_key: bool
 }
 
 /// The `keyring` row: whether provider keys can be kept in the OS keyring, or
-/// that it is off by the person's choice (`key_store: env`, `LULU_KEYRING`),
-/// which is not the same as a machine that has none.
+/// that it is off by the person's choice (`key_store: env`, or
+/// `LULU_KEYRING=memory`), which is not the same as a machine that has none
+/// (`LULU_KEYRING=unavailable` stands in for one and says `unavailable`).
 pub(crate) fn keyring_label(cfg: &Config) -> std::borrow::Cow<'static, str> {
     use std::borrow::Cow;
     if let Some(why) = cfg.keyring_off_words() {

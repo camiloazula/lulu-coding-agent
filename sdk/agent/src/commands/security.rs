@@ -119,7 +119,8 @@ pub const KEYS_ROW: &str = "keys:";
 
 /// What the keys group says under its title.
 pub const KEYS_NOTE: &str = "Where provider keys are kept; saved to your own config, it applies \
-     at the next start. LULU_KEYRING, when set, wins for that run.";
+     at the next start. LULU_KEYRING, when set to keyring, memory or unavailable, wins for \
+     that run.";
 
 /// What the sandbox group says when no agent is running to ask.
 pub const NO_AGENT: &str = "No agent is running.";

@@ -1214,11 +1214,18 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   environment instead.` (the variable of the provider named `anthropic` or
   `openai`, or the one the provider's `api_key_env` names; any other provider's
   line says it has no key source until it has an `api_key_env`). Where the
-  keyring is off by choice (`key_store: env`, or `LULU_KEYRING`; see the Security
-  tab, below) the detail line says so instead of that the machine has none:
-  `The OS keyring is off (key_store: env). Set OPENAI_API_KEY in the environment
-  instead.` (the row still says `keyring unavailable`). Saving a
-  typed key gives that line as a message and stores nothing. The model list
+  keyring is off by choice (`key_store: env`; see the Security tab, below) the
+  detail line says so instead of that the machine has none: `The OS keyring is
+  off (key_store: env). Set OPENAI_API_KEY in the environment instead.` (the
+  row still says `keyring unavailable`). Saving a typed key gives that line as
+  a message and stores nothing. A run that is still on the keyring when `env` is
+  chosen (the choice applies from the next start) refuses a typed key the same
+  way: `key_store: env is chosen, so keys are not kept in the OS keyring (it
+  applies from the next start). Set OPENAI_API_KEY in the environment instead.`
+  `LULU_KEYRING=unavailable` stands in for a machine with none and says that
+  (`No OS keyring on this machine`). `LULU_KEYRING=memory` sets no such state:
+  the row says `not set`, and a typed key is refused by the store itself
+  (`LULU_KEYRING=memory keeps keys in memory only; unset it to save a key`). The model list
   says the same in place of `No API key: ctrl+e to add one.` The row shows
   the state once it is known: from a failed read, a failed write, or a probe
   made at start when the selected model (`--model` included) cannot run
@@ -1234,8 +1241,9 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   read as another directory). `/status` has a `keyring` row: `available`
   (not known to be otherwise), `unavailable (keys come from the environment)`,
   or, where the keyring is off by choice, `off (key_store: env; keys come from
-  the environment)` (the reason is `key_store: env`, `LULU_KEYRING=unavailable`
-  or `LULU_KEYRING=memory`),
+  the environment)` (the reason is `key_store: env` or `LULU_KEYRING=memory`;
+  `LULU_KEYRING=unavailable` stands in for a machine with none and says
+  `unavailable`),
   and a `keyring service` row: the service the keys are kept in
   (`lulu-coding-agent:<path of the home>` for every home, the default one included,
   or `none (keys are not kept in the OS keyring)` with `LULU_KEYRING=memory` or

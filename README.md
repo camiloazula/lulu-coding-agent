@@ -306,10 +306,17 @@ and sends the key to no address but the one it was typed or saved for.
 - To keep the keyring out of it on purpose, set `key_store: env` (Settings ›
   Security, or `/security keys env`; `keyring` is the default). Saved to your own
   config (a project's is ignored), it applies at the next start: lulu then never
-  touches the OS keyring, takes no key in `/provider`, and every key comes from
-  its `api_key_env`. `LULU_KEYRING` wins for one run (`keyring`, `memory` or
-  `unavailable`), and the page shows what is in force when it differs from what
-  is saved.
+  touches the OS keyring, takes no key in `/provider` (a key typed after
+  choosing it, before the restart, is refused too), and every provider key comes
+  from its `api_key_env`. The keys of MCP servers and plugins (`secrets`,
+  `lulu keys set`) are kept in the keyring only, so under `env` they cannot be
+  kept: `lulu keys set` refuses before it asks for the secret, and the server's
+  rows and refused calls say the keyring is off by `key_store: env`. A config
+  file that cannot be read as YAML keeps lulu on the environment (with a notice)
+  rather than the keyring, and a `key_store` that is neither `keyring` nor `env`
+  is reported and read as `keyring`. `LULU_KEYRING` wins for one run (`keyring`,
+  `memory` or `unavailable`, in any case), and the page shows what is in force
+  when it differs from what is saved.
 - Each Lulu home keeps its keys in a keyring service of its own (see
   [Running an agent in a sandbox](#running-an-agent-in-a-sandbox)).
 - What a project's config can do to a provider or its key is in

@@ -164,18 +164,31 @@ keyring.
 - **You choose where keys are kept.** `key_store: keyring` (the default) keeps
   the keys you enter in the OS keyring; `key_store: env` keeps them nowhere: with
   it lulu never constructs or touches the OS keyring, no key is read from it or
-  written to it, `/provider` takes no key, and every key comes from the
-  environment (`api_key_env`, and the variables of `anthropic` and `openai`). It
-  is set on the Security page (Settings › Security, or `/security keys
-  keyring|env`) and saved to your own config, and applies at the next start;
-  the page shows what is in force when that differs. A project's config cannot
-  set it: it is dropped and named in the notice at start, so a repository can
-  neither switch your keyring off nor undo your choice. `lulu keys forget` still
-  removes the entries a keyring holds, whatever the setting says.
-  `LULU_KEYRING` decides for one run and wins over the setting: `keyring` forces
-  the keyring, `memory` keeps keys in memory only (nothing reaches the keyring),
-  `unavailable` behaves as a machine with none; any other value is reported and
-  the saved setting applies.
+  written to it, `/provider` takes no key, and every provider key comes from the
+  environment (`api_key_env`, and the variables of `anthropic` and `openai`). An
+  MCP server's or plugin's secret (`secrets`, `lulu keys set`, Settings ›
+  Integrations) is kept in the OS keyring and nowhere else, so under `env` it
+  cannot be kept at all: its rows say the keyring is off by `key_store: env`,
+  `lulu keys set` refuses before it asks for the secret, and a call of a server
+  whose key is missing is refused with those words, until you choose `keyring`.
+  The choice is set on the Security page (Settings › Security, or `/security
+  keys keyring|env`) and saved to your own config, and applies at the next
+  start; the page shows what is in force when that differs. A key typed after
+  choosing `env`, in the same run that is still on the keyring, is refused (it
+  is not kept in the keyring you said to leave alone), and the choice is never
+  taken back by another lulu process that saves an older copy of the file. The
+  setting is read from the file's YAML on its own, so a file that does not load
+  as a whole (a provider with no protocol) still keeps it; a file that cannot be
+  read as YAML at all fails closed to `env`, with a notice at start; and a value
+  that is not `keyring` or `env` (a misspelling) is reported at start and read
+  as `keyring`. A project's config cannot set it: it is dropped and named in the
+  notice at start, so a repository can neither switch your keyring off nor undo
+  your choice. `lulu keys forget` still removes the entries a keyring holds,
+  whatever the setting says. `LULU_KEYRING` decides for one run and wins over
+  the setting: `keyring` forces the keyring, `memory` keeps keys in memory only
+  (nothing reaches the keyring), `unavailable` behaves as a machine with none
+  (the words are matched without regard to case); any other value is reported
+  and the saved setting applies.
 - **Credential variables stay out of the agent's child processes.** The
   variables above, and the search plugins' `EXA_API_KEY` / `TAVILY_API_KEY` /
   `BRAVE_API_KEY`, are

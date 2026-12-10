@@ -2063,7 +2063,10 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   this run differs from the saved choice (a change not yet started, or
   `LULU_KEYRING`, which wins), then the keyring and its service as facts (the
   keyring row says `off (key_store: env; …)` where it is off by choice, not that
-  the machine has none). `/security` and a bare `/sandbox` open the page;
+  the machine has none). The choice is read from the file's YAML alone, once at
+  start (`boot` hands the one read of the user's config on), so a file that does
+  not load as a whole keeps it, and one that cannot be read keeps keys on the
+  environment, with a notice at start. `/security` and a bare `/sandbox` open the page;
   `/sandbox <on|off>` as before. Boards: `app-settings-security` (the top) and
   `app-settings-security-guards` (scrolled to its end).
 - **Capabilities** are switches, in the capability's own groups (`Core`,

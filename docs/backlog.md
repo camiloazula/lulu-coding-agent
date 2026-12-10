@@ -434,7 +434,9 @@ nothing. Re-add each piece to its file in the release PR.
     `env`, which never touches the OS keyring and reads every key from
     `api_key_env`. It is saved to your own config (a project's is ignored),
     applies at the next start, and `LULU_KEYRING` wins for a run; in an editor
-    it is `/security keys keyring|env`.
+    it is `/security keys keyring|env`. A config file that cannot be read keeps
+    keys on the environment, with a notice; the keys of MCP servers and plugins
+    are kept in the keyring only and cannot be kept under `env`.
   - Telemetry is inert by default: nothing leaves the machine until an OTLP
     endpoint is configured in your own config, and payloads are exported
     only when `capture_payloads` is on.
