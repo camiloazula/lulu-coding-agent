@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use capabilities_core::jobs::{JobBoard, JobInfo, JobOrigin};
+use capabilities_core::sandbox::Refusal;
 use capabilities_core::{CapabilityContext, ShellLine};
 
 use crate::format::{clamp_chars_with_hint, MAX_EXCERPT_CHARS};
@@ -105,7 +106,9 @@ pub(crate) async fn run_bash(
                 exec_cat_cut,
             );
         }
-        Err(SandboxError::SandboxUnavailable(reason)) => return sandbox_unavailable(&reason),
+        Err(SandboxError::SandboxUnavailable(refusal)) => {
+            return sandbox_unavailable(&refusal, matches!(mode, Mode::Shell { .. }))
+        }
         Err(e) => return ToolResponse::error("shell error", e.to_string()),
     };
     let raw = if output.stderr.is_empty() {
@@ -422,17 +425,53 @@ pub(crate) fn timed_out(
 /// run (fail-safe, `docs/design/sandbox.md`). The model reads this, not the
 /// user, so it names what the model can still do and nothing it cannot: a
 /// weak model told about `/sandbox off` typed it as a shell line until the
-/// loop guard ended the turn (#761). Turning the sandbox off is the user's
-/// setting, which `/status` and the README name.
-pub(crate) fn sandbox_unavailable(reason: &str) -> ToolResponse<BashData> {
+/// loop guard ended the turn (#761). Turning the sandbox off, or running an
+/// installed lulu, is the user's: `refusal.fix` names those for the person
+/// (the tool card, `/status`, the Security page), and `summary` and `error`
+/// are both model-visible, so neither carries it. The reason is fitted so
+/// the closing words are never the part the envelope cuts.
+///
+/// The user's own shell (`own_shell`, the app's review-pane run) is read only
+/// by a person, who gets the fix where the model gets its instructions.
+pub(crate) fn sandbox_unavailable(refusal: &Refusal, own_shell: bool) -> ToolResponse<BashData> {
+    // History keeps a failure without data to this many characters of its
+    // summary (`events.jsonl`), so the whole line fits it.
+    const SUMMARY_LIMIT: usize = 180;
+    let head = "denied: the sandbox could not be applied (";
+    let summary_tail = "), so no command can run";
+    let brief = fitted(
+        &refusal.brief,
+        SUMMARY_LIMIT - head.len() - summary_tail.len(),
+    );
+    let tail = match (&refusal.fix, own_shell) {
+        (Some(fix), true) => format!("), so no command can run. {fix}"),
+        (None, true) => "), so no command can run.".to_string(),
+        (_, false) => "), so no command can run in this session. Do not call `bash` again. \
+                       `read`, `text_search`, `edit` and `write` still work. If the task needs a \
+                       command, say so in your answer."
+            .to_string(),
+    };
+    let why = fitted(
+        &refusal.why,
+        capabilities_core::MAX_ERROR_BYTES.saturating_sub(head.len() + tail.len()),
+    );
     ToolResponse::error(
-        "denied: the sandbox could not be applied, so no command can run",
-        format!(
-            "denied: the sandbox could not be applied ({reason}), so no command can run in this \
-             session. Do not call `bash` again. `read`, `text_search`, `edit` and `write` still \
-             work. If the task needs a command, say so in your answer."
-        ),
+        format!("{head}{brief}{summary_tail}"),
+        format!("{head}{why}{tail}"),
     )
+}
+
+/// `text` cut to at most `max` bytes at a character boundary, with `…` where
+/// it was cut.
+fn fitted(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
+    }
+    let mut cut = max.saturating_sub('…'.len_utf8());
+    while !text.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}…", &text[..cut])
 }
 
 /// How much of a timed-out command its error message repeats.
@@ -1261,7 +1300,7 @@ mod tests {
     #[test]
     fn a_sandbox_refusal_names_what_still_works_and_no_command() {
         let reason = "Landlock not available. Requires Linux kernel 5.13+ with Landlock enabled.";
-        let out = sandbox_unavailable(reason);
+        let out = sandbox_unavailable(&Refusal::said(reason), false);
         assert_eq!(out.code, ToolCode::Error);
         let error = out.error.expect("a refusal is an error");
         assert!(error.contains(reason), "{error}");
@@ -1278,6 +1317,55 @@ mod tests {
             assert!(!text.contains("/sandbox"), "{text}");
             assert!(!text.contains("retry"), "{text}");
         }
+    }
+
+    /// A launcher under a long path: the reason is fitted, so the closing
+    /// instructions are never the part the envelope cuts, the summary fits
+    /// what history keeps, and the person's fix reaches neither field.
+    #[test]
+    fn a_long_path_cuts_the_reason_and_never_the_instructions() {
+        let path = format!("/work/{}/target/debug/lulu", "deep/".repeat(60));
+        assert!(path.len() > 300);
+        let refusal = Refusal {
+            brief: "lulu runs from a folder its commands may write; the user must run an \
+                    installed lulu"
+                .to_string(),
+            why: format!(
+                "this program runs from {path}, which its commands may write, so a command \
+                 could replace the program that sandboxes the next one"
+            ),
+            fix: Some(
+                "Run an installed lulu (`cargo install --path clients/cli`), or one built \
+                 outside the workspace."
+                    .to_string(),
+            ),
+        };
+        let out = sandbox_unavailable(&refusal, false);
+        let error = out.error.clone().expect("a refusal is an error");
+        assert!(error.len() <= capabilities_core::MAX_ERROR_BYTES, "{error}");
+        assert!(error.ends_with("say so in your answer."), "{error}");
+        assert!(error.contains("Do not call `bash` again"), "{error}");
+        assert!(out.summary.chars().count() <= 180, "{}", out.summary);
+        assert!(
+            out.summary.ends_with("so no command can run"),
+            "{}",
+            out.summary
+        );
+        assert!(
+            out.data.is_none(),
+            "data would keep the failure whole in history"
+        );
+        for text in [&error, &out.summary] {
+            for never in ["/sandbox", "retry", "cargo install", "Run an installed"] {
+                assert!(!text.contains(never), "{never} in {text}");
+            }
+        }
+        // The user's own shell is read by a person: the fix is there.
+        let own = sandbox_unavailable(&refusal, true);
+        let own = own.error.expect("an error");
+        assert!(own.len() <= capabilities_core::MAX_ERROR_BYTES, "{own}");
+        assert!(own.ends_with("outside the workspace."), "{own}");
+        assert!(!own.contains("Do not call `bash`"), "{own}");
     }
 
     /// The fields of every event logged while `f` runs, and what it returned.

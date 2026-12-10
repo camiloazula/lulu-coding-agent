@@ -231,7 +231,11 @@ fn a_workspace_that_holds_the_home_folder_is_refused() {
         },
     );
     let refusal = plan.refusal(Some(&dirs.home), &launcher).unwrap();
-    assert!(refusal.contains("holds your home folder"), "{refusal}");
+    assert!(
+        refusal.why.contains("holds your home folder"),
+        "{refusal:?}"
+    );
+    assert_eq!(refusal.fix.as_deref(), Some("Open a project folder."));
     let root = vec![PathBuf::from("/")];
     let plan = Plan::new(
         "/bin/sh".into(),
@@ -256,11 +260,80 @@ fn a_launcher_its_commands_may_write_is_refused() {
     std::fs::create_dir_all(inside.parent().unwrap()).unwrap();
     std::fs::write(&inside, "").unwrap();
     let refusal = plan.refusal(Some(&dirs.home), &inside).unwrap();
-    assert!(refusal.contains("could replace the program"), "{refusal}");
+    // The whole reason names the path; the brief is a few words the model
+    // reads and holds no path, no command and no `/`.
+    assert!(
+        refusal.why.contains("could replace the program"),
+        "{refusal:?}"
+    );
+    assert!(
+        refusal.why.contains(&*inside.display().to_string()),
+        "{refusal:?}"
+    );
+    for model_visible in [&refusal.brief, &refusal.why] {
+        assert!(!model_visible.contains("cargo install"), "{refusal:?}");
+        assert!(!model_visible.contains('`'), "{refusal:?}");
+    }
+    assert!(!refusal.brief.contains('/'), "{refusal:?}");
+    assert!(refusal.brief.len() < 100, "{refusal:?}");
+    let fix = refusal.fix.as_deref().unwrap();
+    assert!(fix.contains("cargo install --path clients/cli"), "{fix}");
+    assert!(refusal.to_string().ends_with(fix), "{refusal}");
     assert_eq!(
         plan.refusal(Some(&dirs.home), Path::new("/usr/local/bin/lulu")),
         None
     );
+}
+
+/// Whether commands would run, asked without running one: the launcher's
+/// folder against the sources, as a command's plan would be built.
+#[test]
+fn the_refusal_is_asked_without_a_command() {
+    let dirs = dirs();
+    let sources = vec![dirs.source.clone()];
+    let settings = Settings::default();
+    let input = PlanInput {
+        sources: &sources,
+        settings: &settings,
+        home: Some(dirs.home.clone()),
+        account_home: None,
+        lulu_home: Some(dirs.lulu_home.clone()),
+        temp: dirs.temp.clone(),
+    };
+    let inside = dirs.source.join("target/debug/lulu");
+    std::fs::create_dir_all(inside.parent().unwrap()).unwrap();
+    std::fs::write(&inside, "").unwrap();
+    let refusal = super::refusal_with(&input, Some(&inside)).unwrap();
+    assert!(refusal.fix.is_some(), "{refusal:?}");
+    assert_eq!(
+        super::refusal_with(&input, Some(Path::new("/usr/local/bin/lulu"))),
+        None
+    );
+    // No launcher to name: that is `blocked`'s to say, not the plan's.
+    assert_eq!(super::refusal_with(&input, None), None);
+}
+
+#[test]
+fn nothing_is_refused_while_the_sandbox_is_off() {
+    let dirs = dirs();
+    let off = Settings {
+        enabled: false,
+        ..Settings::default()
+    };
+    assert_eq!(
+        super::refusal_now(std::slice::from_ref(&dirs.source), &off),
+        None
+    );
+}
+
+/// This libtest binary never called `enter`, so it has no launcher (and a
+/// kernel without Landlock has no sandbox): on, commands are refused.
+#[cfg(all(unix, not(lulu_no_sandbox)))]
+#[test]
+fn a_program_without_a_launcher_is_refused_before_any_command() {
+    let dirs = dirs();
+    let refusal = super::refusal_now(std::slice::from_ref(&dirs.source), &Settings::default());
+    assert!(refusal.is_some());
 }
 
 #[test]
@@ -908,7 +981,10 @@ fn a_launcher_inside_a_plugins_data_folder_is_refused() {
         .refusal(Some(&dirs.home), Path::new("/usr/local/bin/lulu"))
         .is_none());
     let refusal = plan.refusal(Some(&dirs.home), &data.join("lulu")).unwrap();
-    assert!(refusal.contains("could replace the program"), "{refusal}");
+    assert!(
+        refusal.why.contains("could replace the program"),
+        "{refusal:?}"
+    );
 }
 
 #[test]
@@ -948,7 +1024,10 @@ fn a_data_folder_that_became_a_link_refuses_the_plan() {
     let refusal = plan
         .refusal(Some(&dirs.home), Path::new("/usr/local/bin/lulu"))
         .unwrap();
-    assert!(refusal.contains("not a folder of its own"), "{refusal}");
+    assert!(
+        refusal.why.contains("not a folder of its own"),
+        "{refusal:?}"
+    );
 }
 
 /// The build caches a command shares are not a plugin program's: one that

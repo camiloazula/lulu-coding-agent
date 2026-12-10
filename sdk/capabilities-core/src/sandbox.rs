@@ -311,6 +311,22 @@ impl Settings {
     }
 }
 
+impl Settings {
+    /// The `/status` and Security words for a sandbox that is on but runs no
+    /// command: `on (Seatbelt), but commands cannot run: {words}`. Where the
+    /// kernel has no sandbox ([`Support::Unavailable`]) there is no mechanism
+    /// to show: `on, but commands cannot run: {words}`.
+    #[must_use]
+    pub fn blocked_words(support: &Support, words: &str) -> String {
+        match support {
+            Support::Available { mechanism } => {
+                format!("on ({mechanism}), but commands cannot run: {words}")
+            }
+            Support::Unavailable { .. } => format!("on, but commands cannot run: {words}"),
+        }
+    }
+}
+
 /// Why a `sandbox_writable` entry is left out, or `None` to grant it.
 fn skip_reason(
     path: &std::path::Path,
@@ -411,6 +427,70 @@ pub fn kernel() -> (Support, bool) {
         .get()
         .cloned()
         .unwrap_or_else(|| (platform_support(), true))
+}
+
+/// Why the sandbox cannot be applied to commands, in the three voices that
+/// read it (`docs/design/sandbox.md`, "When it cannot be applied"): the model
+/// reads [`Self::brief`] and [`Self::why`], which name no command and no
+/// setting to change (`summary` and `error` of a tool result are both
+/// model-visible), and the person also reads [`Self::fix`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// A few words, with no path and no command: the model's summary.
+    pub brief: String,
+    /// The whole reason, naming the path where there is one. Model-safe.
+    pub why: String,
+    /// What the person does about it; may name a command or a setting. Never
+    /// shown to the model.
+    pub fix: Option<String>,
+}
+
+impl Refusal {
+    /// A reason that is free text (the kernel's, the launcher's): the brief is
+    /// the reason, and there is no fix to give.
+    #[must_use]
+    pub fn said(text: impl Into<String>) -> Self {
+        let text = text.into();
+        Self {
+            brief: text.clone(),
+            why: text,
+            fix: None,
+        }
+    }
+}
+
+/// The reason then the fix, as a line a person (a plugin's start, a server's)
+/// reads: `{why}. {fix}`, or the reason alone.
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.fix {
+            Some(fix) => write!(f, "{}. {fix}", self.why),
+            None => f.write_str(&self.why),
+        }
+    }
+}
+
+/// How a frontend asks whether commands could run in a workspace, without
+/// running one: the io capability's own check (`capability_io::sandbox`).
+pub type BlockedCheck = fn(&[PathBuf], &Settings) -> Option<Refusal>;
+
+static BLOCKED_CHECK: std::sync::OnceLock<BlockedCheck> = std::sync::OnceLock::new();
+
+/// Record the io capability's check, called by `capability_io::sandbox::enter`.
+/// The first record stands.
+pub fn record_blocked_check(check: BlockedCheck) {
+    let _ = BLOCKED_CHECK.set(check);
+}
+
+/// Why commands could not run in a workspace of `sources` under `settings`
+/// now, or `None` when they can: the SDK's frontends cannot ask the io
+/// capability, so they ask through the check it recorded. `None` while none is
+/// recorded (a program that did not call `enter`).
+#[must_use]
+pub fn blocked(sources: &[PathBuf], settings: &Settings) -> Option<Refusal> {
+    BLOCKED_CHECK
+        .get()
+        .and_then(|check| check(sources, settings))
 }
 
 /// The rules of the shell guard whose finding's target is a path the line
@@ -639,6 +719,43 @@ mod tests {
         assert!(isolated
             .status_words(&landlock, false)
             .contains("signals any process (this kernel cannot keep them in the sandbox)"));
+    }
+
+    #[test]
+    fn a_blocked_sandbox_says_why_with_or_without_a_mechanism() {
+        let seatbelt = Support::Available {
+            mechanism: "Seatbelt",
+        };
+        assert_eq!(
+            Settings::blocked_words(&seatbelt, "it is blocked"),
+            "on (Seatbelt), but commands cannot run: it is blocked"
+        );
+        let none = Support::Unavailable {
+            reason: "unavailable on Windows".to_string(),
+        };
+        assert_eq!(
+            Settings::blocked_words(&none, "it is blocked"),
+            "on, but commands cannot run: it is blocked"
+        );
+    }
+
+    #[test]
+    fn a_refusal_reads_as_its_reason_then_its_fix() {
+        let said = Refusal::said("no Landlock in this kernel");
+        assert_eq!(said.brief, said.why);
+        assert_eq!(said.to_string(), "no Landlock in this kernel");
+        let fixed = Refusal {
+            brief: "a few words".to_string(),
+            why: "the whole reason".to_string(),
+            fix: Some("Do this.".to_string()),
+        };
+        assert_eq!(fixed.to_string(), "the whole reason. Do this.");
+    }
+
+    #[test]
+    fn nothing_is_blocked_until_a_check_is_recorded() {
+        // This libtest binary never calls `enter`, so none is recorded.
+        assert_eq!(blocked(&[], &Settings::default()), None);
     }
 }
 

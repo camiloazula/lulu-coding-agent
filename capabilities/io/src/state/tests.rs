@@ -654,7 +654,7 @@ async fn without_a_launcher_a_command_is_refused_not_run_bare() {
         .await
         .unwrap_err();
     assert!(
-        matches!(&refused, SandboxError::SandboxUnavailable(reason) if reason.contains("launcher")),
+        matches!(&refused, SandboxError::SandboxUnavailable(refusal) if refusal.why.contains("launcher")),
         "{refused:?}"
     );
     assert!(!dir.path().join("ran").exists());
