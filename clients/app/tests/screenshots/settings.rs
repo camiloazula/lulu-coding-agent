@@ -1359,11 +1359,22 @@ pub(crate) fn security_checks(mut cx: HeadlessAppContext) {
         );
     }
 
+    // A mode chosen here is the Permissions page's: the same saved default.
+    let last = capability_permission::Mode::ALL.len() - 1;
+    let chosen = capability_permission::Mode::ALL[last];
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(("security-mode", last), cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    assert_eq!(Facts::new(saver.config(), None).mode(), chosen);
+
     // Where keys are kept is the user's own config's: choosing the row saves it,
     // does not rebuild the agent (it applies at the next start), and the choice
-    // follows in the page.
+    // follows in the page. The rows are at the page's end.
     {
         use agent::config::KeyStore;
+        scroll_to_the_end(&mut cx, handle, "security");
         assert_eq!(saver.global().key_store(), KeyStore::Keyring);
         let env = ("security-keys", KeyStore::Env as usize);
         cx.update_window(handle.into(), |_, window, cx| window.click(env, cx))
@@ -1395,15 +1406,6 @@ pub(crate) fn security_checks(mut cx: HeadlessAppContext) {
         );
     }
 
-    // A mode chosen here is the Permissions page's: the same saved default.
-    let last = capability_permission::Mode::ALL.len() - 1;
-    let chosen = capability_permission::Mode::ALL[last];
-    cx.update_window(handle.into(), |_, window, cx| {
-        window.click(("security-mode", last), cx);
-    })
-    .unwrap();
-    frame(&mut cx, handle);
-    assert_eq!(Facts::new(saver.config(), None).mode(), chosen);
     open_section(&mut cx, handle, Section::Permissions);
     cx.update_window(handle.into(), |_, window, _| {
         assert!(window.try_find("permissions").is_some());
