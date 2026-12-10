@@ -105,7 +105,7 @@ lulu reads the object once per model, with the limits reading
 the published answer, not a live run of the request. The read is fail-soft, and
 `/api/show` and `/api/version` are asked beside `/api/ps` (two extra requests, in
 parallel with `/api/ps`; the first turn's wait for the engine reading, up to 2
-seconds, now includes them), and it does not load the model: a model `/api/ps` does not list yet
+seconds, now includes them), and neither loads the model: a model `/api/ps` does not list yet
 still has its controls (and no window). A failed read changes
 nothing; a good answer replaces what was kept, and one that says nothing (no
 usable `thinking` object, and no `thinking` capability on a server that
@@ -173,7 +173,13 @@ does not have. The version is read from `GET /api/version` (`{"version":
 `/api/ps` and `/api/show` with the same 2 second, fail-soft budget (no extra
 wait, one more request). A version below 0.34.3, one that does not answer, and
 one that is not three numbers are the same: no control, today's request. No
-model name or family is checked.
+model name or family is checked. A reading that could not read the version (a
+timeout while the server loads the model, say) and whose answer has no usable
+`thinking` object decides nothing: what an earlier reading kept for the model
+(its switch and its levels) stays, so a transient failure does not silently
+turn thinking back on for a session that had it off. A version that was read
+(even an older one) or an answer with an object decides as above and replaces
+or forgets what was kept.
 
 A `thinking` object that lists a value always wins, whatever the version (gpt-oss
 lists `capabilities` with `thinking` and levels without `false`: still no off

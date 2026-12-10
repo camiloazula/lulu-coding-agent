@@ -256,10 +256,22 @@ fn capability_only_thinking() -> ThinkingControl {
     }
 }
 
+/// Whether an `/api/show` answer read from a server of `version` says enough
+/// to replace or forget what was kept for its model: one with a usable
+/// `thinking` object does, and so does any answer when the version was read
+/// (a missing object is then a signal, or not, by the version). An answer with
+/// no usable object and no version (`/api/version` timed out while the server
+/// was loading a model, say) cannot tell a model that has no control from one
+/// whose capability it could not read, so it leaves what was kept as it is.
+pub(crate) fn ollama_answer_decides(show: &Value, version: Option<&str>) -> bool {
+    version.is_some() || object_thinking(show).is_some()
+}
+
 /// Keep what Ollama's `/api/show` published for `model`, read from a server
 /// of `version` (see [`ollama_thinking`]), and forget what was kept when it
 /// says nothing: a tag pulled again is another model under the same name, so
-/// it must not keep the first one's facts.
+/// it must not keep the first one's facts. An unread `version` with no usable
+/// `thinking` object changes nothing ([`ollama_answer_decides`]).
 pub(crate) fn remember_ollama(
     protocol: BackendProtocol,
     endpoint: &str,
@@ -267,6 +279,9 @@ pub(crate) fn remember_ollama(
     show: &Value,
     version: Option<&str>,
 ) {
+    if !ollama_answer_decides(show, version) {
+        return;
+    }
     let Ok(mut guard) = listed_map().write() else {
         return;
     };
@@ -662,6 +677,38 @@ mod tests {
             Some(NEW),
         );
         assert_eq!(read("m"), None, "a capability-only switch is forgotten too");
+    }
+
+    /// A version that could not be read (a timeout while the server loads a
+    /// model) must not undo what an earlier reading kept: a switch stays when
+    /// the later answer has no object and no version, an older version that
+    /// was read does forget it, and an object replaces it whatever the
+    /// version.
+    #[test]
+    fn an_unread_version_keeps_what_was_kept() {
+        let endpoint = "http://listed-thinking.test/ollama-version";
+        let read = |model| listed(BackendProtocol::OpenAi, endpoint, model);
+        let show = |name: &str| json(&format!("ollama/{name}.json"));
+        let remember = |name: &str, version: Option<&str>| {
+            remember_ollama(BackendProtocol::OpenAi, endpoint, "m", &show(name), version);
+        };
+        remember("api-show-thinking-capability-only", Some(NEW));
+        assert!(read("m").is_some_and(|c| c.has_off_switch()));
+        remember("api-show-thinking-capability-only", None);
+        assert!(read("m").is_some_and(|c| c.has_off_switch()), "kept");
+        remember("api-show", None);
+        assert!(read("m").is_some_and(|c| c.has_off_switch()), "kept");
+        remember("api-show-thinking-levels", None);
+        assert!(
+            read("m").is_some_and(|c| !c.has_off_switch() && c.effort == D(true)),
+            "an object replaces it"
+        );
+        remember("api-show-thinking-capability-only", Some(NEW));
+        remember("api-show-thinking-capability-only", Some("0.34.2"));
+        assert_eq!(read("m"), None, "a version that was read forgets it");
+        // Nothing kept and no version: still nothing.
+        remember("api-show-thinking-capability-only", None);
+        assert_eq!(read("m"), None);
     }
 
     /// `OpenAI`'s recorded list publishes no capability: nothing to read.

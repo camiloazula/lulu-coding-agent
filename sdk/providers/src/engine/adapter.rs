@@ -164,6 +164,11 @@ impl<'a> Server<'a> {
         if self.provider != BackendProtocol::OpenAi {
             return;
         }
+        // An unread version with no object cannot decide: the levels are kept
+        // as well as the control.
+        if !listed_thinking::ollama_answer_decides(show, version) {
+            return;
+        }
         listed_thinking::remember_ollama(self.provider, endpoint, model, show, version);
         super::effort_levels::remember_ollama(self.provider, endpoint, model, show);
     }
