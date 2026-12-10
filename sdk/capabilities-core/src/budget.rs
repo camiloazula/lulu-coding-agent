@@ -241,6 +241,11 @@ pub struct WindowPlan {
     /// what [`Self::reasoning_reply`] has beyond [`Self::reply`]. `0` when
     /// the caps leave none.
     pub reasoning_allowance: usize,
+    /// Whether [`Self::reasoning_allowance`] is the person's `reasoning_budget`
+    /// and not the default quarter: an engine that cannot take the budget
+    /// must still hold a reply to it, where the default allowance is only a
+    /// fallback for an engine nothing else limits.
+    pub reasoning_budget_set: bool,
     pub soft_input: usize,
     pub proactive: usize,
     pub compact_trigger: usize,
@@ -332,6 +337,7 @@ impl WindowPlan {
         };
         let reasoning_reply = wanted.max(reply);
         let reasoning_allowance = reasoning_reply - reply;
+        let reasoning_budget_set = reasoning_budget.is_some();
         let guide_bytes = guide_bytes(window);
         let offload_chars = offload_chars_for(window);
         let deliverable_offload_chars = offload_chars.saturating_mul(DELIVERABLE_OFFLOAD_FACTOR);
@@ -342,6 +348,7 @@ impl WindowPlan {
                 reply,
                 reasoning_reply,
                 reasoning_allowance,
+                reasoning_budget_set,
                 soft_input: usize::MAX,
                 proactive: usize::MAX,
                 compact_trigger: usize::MAX,
@@ -391,6 +398,7 @@ impl WindowPlan {
             reply,
             reasoning_reply,
             reasoning_allowance,
+            reasoning_budget_set,
             soft_input,
             proactive,
             compact_trigger,
@@ -961,6 +969,14 @@ mod tests {
         let plan = WindowPlan::compute(&budgeted, &EngineProfile::UNKNOWN);
         assert_eq!(plan.max_tokens_for(10_000, true), 33_768);
         assert_eq!(plan.reasoning_allowance, 1_000);
+        assert!(plan.reasoning_budget_set);
+        // The default allowance is not a budget the person set.
+        let defaulted = WindowPlan::compute(
+            &ModelLimits::with_window(262_144, LimitSource::Engine),
+            &EngineProfile::UNKNOWN,
+        );
+        assert!(!defaulted.reasoning_budget_set);
+        assert!(!WindowPlan::new(0).reasoning_budget_set);
     }
 
     /// The thinking cap keeps the answer its room as `max_tokens` shrinks.
