@@ -88,8 +88,10 @@ mapping at `docs.ollama.com/api/openai-compatibility`, both read 2026-12-10.
 `values` holds booleans (the model turns thinking on and off) and model-defined
 level names (gpt-oss: `["low", "medium", "high"]`, default `"medium"`); a
 model whose `values` is `[false]` does not think. The `thinking` field is
-`omitempty`: an answer without it is a model with no metadata (an Ollama older than
-v0.34.3, or a model that declares none), and says nothing.
+`omitempty`: an answer without it is a model that publishes no control (an
+Ollama older than v0.34.3, or a model that declares none). `capabilities`, a
+list of strings in the same answer, may still name `thinking`; see "A thinking
+capability with no `thinking` object" below.
 
 The `/v1/chat/completions` route reads `reasoning_effort` (or `reasoning.effort`)
 by what the model published: a boolean-only model maps a recognised effort to
@@ -101,19 +103,22 @@ lulu reads the object once per model, with the limits reading
 (`read_engine_limits`), and keeps it per endpoint and model like the clouds'
 (`providers::engine::listed_thinking::ollama_thinking`), tagged *documented*:
 the published answer, not a live run of the request. The read is fail-soft, and
-`/api/show` is asked beside `/api/ps` (one extra request, in parallel with
-`/api/ps`; the first turn's wait for the engine reading, up to 2 seconds, now
-includes it), and it does not load the model: a model `/api/ps` does not list yet
+`/api/show` and `/api/version` are asked beside `/api/ps` (two extra requests, in
+parallel with `/api/ps`; the first turn's wait for the engine reading, up to 2
+seconds, now includes them), and neither loads the model: a model `/api/ps` does not list yet
 still has its controls (and no window). A failed read changes
-nothing; a good answer replaces what was kept, and one with no usable `thinking`
-object forgets it, so a tag pulled again does not keep the old model's facts. They refresh at the
+nothing; a good answer replaces what was kept, and one that says nothing (no
+usable `thinking` object, and no `thinking` capability on a server that
+publishes the object) forgets it, so a tag pulled again does not keep the old
+model's facts. They refresh at the
 next reading (a model load or a model switch), not mid-session once the window
 has settled.
 Over `/v1/messages` nothing is kept or written.
 
 | `thinking.values` | off | toggle | effort | `Off` is written as | Levels offered |
 |---|---|---|---|---|---|
-| absent, not an array, or empty | unknown | unknown | unknown (the engine's row) | nothing: today's request | the person's declared `effort_levels`, else none |
+| absent, not an array, or empty, and `capabilities` has no `thinking` (or the version is older, or unread) | unknown | unknown | unknown (the engine's row) | nothing: today's request | the person's declared `effort_levels`, else none |
+| absent, not an array, or empty, `capabilities` lists `thinking`, and `/api/version` is 0.34.3 or later | documented yes | yes | the engine's row (documented yes) | `reasoning_effort: "none"` | the person's declared `effort_levels`, else none |
 | `false` and `true` only (boolean model) | documented yes | yes | documented no | `reasoning_effort: "none"` | none (unsupported) |
 | `false` and named levels | documented yes | yes | documented yes | `reasoning_effort: "none"` | the levels the protocol names, from the list |
 | named levels, no `false` (gpt-oss) | documented no | no | documented yes | nothing: it cannot be disabled | the levels the protocol names, from the list |
@@ -131,6 +136,77 @@ boolean-only model has no levels entry, and its effort fact (documented no) is
 read through `profile_for`, so `effort_levels_of` answers unsupported for it
 whatever the person declared: no level is offered or sent.
 
+### A thinking capability with no `thinking` object
+
+Ollama 0.40.18 (2026-12-10) answers `ornith-1.5:35b` (`qwen35moe`) with
+`"capabilities": ["tools", "thinking", "completion", "vision"]` and no
+`thinking` object. The docs say such a model "might conduct thinking based on
+its existing behavior", but they say nothing of what a request that turns
+thinking off does. The source does: the OpenAI route maps
+`reasoning_effort: "none"` to `think: false` unconditionally, whatever the
+model published (`openai/openai.go`, `ThinkingFromReasoningEffort`), and the
+run recorded under "Measured" below saw `none` give no reasoning in three runs
+on this very model. So when `capabilities` lists `thinking`, the answer has
+no usable `thinking` object, and the server's `GET /api/version` names v0.34.3
+or later (`ollama_thinking` in `listed_thinking.rs`), lulu offers the on/off
+switch and nothing else:
+
+- off and toggle: *documented* yes, so `Off` is `reasoning_effort: "none"`,
+  written by the same path as for a boolean model (Chat Completions only, never
+  over a person's own `reasoning` or `reasoning_effort`, nothing over
+  `/v1/messages`). The tag is *documented* and not *measured*: the mapping is
+  the source's, and the run covers one model family, not every model that
+  lists the capability.
+- levels: none published (`ollama_effort_levels` has no entry for it), and the
+  effort fact stays the engine row's own (documented yes), as for a model with
+  no metadata. Unlike a boolean-only model, whose own object says it takes no
+  effort, nothing says that here, so a person's declared `effort_levels` still
+  apply and no level is invented.
+- cap: unknown, as for every row.
+
+**The version gate.** Before v0.34.3 `ShowResponse` has no `thinking` field at
+all, so a missing object says nothing there: every thinking model lists the
+capability and none has an object, and gpt-oss, which cannot be disabled (v0.34.2
+still runs the harmony parser with `think: false`), would be given a switch it
+does not have. The version is read from `GET /api/version` (`{"version":
+"0.40.18"}`; a `-rc` suffix is ignored), asked in the same parallel join as
+`/api/ps` and `/api/show` with the same 2 second, fail-soft budget (no extra
+wait, one more request). A version below 0.34.3, one that does not answer, and
+one that is not three numbers are the same: no control, today's request. No
+model name or family is checked. A reading that could not read the version (a
+timeout while the server loads the model, say) and whose answer has no usable
+`thinking` object decides nothing: what an earlier reading kept for the model
+(its switch and its levels) stays, so a transient failure does not silently
+turn thinking back on for a session that had it off. A version that was read
+(even an older one) or an answer with an object decides as above and replaces
+or forgets what was kept.
+
+A `thinking` object that lists a value always wins, whatever the version (gpt-oss
+lists `capabilities` with `thinking` and levels without `false`: still no off
+switch). An object that lists no usable value is as absent. A model that does
+not list `thinking` and has no object stays unknown, and so does one whose
+`capabilities` is not a list of strings.
+
+**Known risk.** On a current Ollama a missing object is a real signal for most
+models, but not for all: a model run through a Go template that Ollama does not
+recognise (an unrecognised template digest), a renderer or parser that
+publishes no metadata, and a remote model may list `thinking` with no object
+and still not honour `think: false`. lulu cannot tell these from `qwen35moe`
+without a model-name check, which it does not make. The cost is bounded, and
+is not a loop:
+
+- With the switch, a reasoning request on such a model is cut at the reasoning
+  allowance and asked again with thinking off, as on every engine that has an
+  off switch (#206, "The client-side thinking cut-off" in `engines.md`). A
+  model that ignores `none` costs one wasted request: the re-ask thinks again
+  and goes on the told path (the stop is named to the model) and, past that,
+  `max_tokens`.
+- A template that ignores `.Think` streams its thinking as content. The thinking
+  watch does not see it; the text's repeat watch and `max_tokens` bound it.
+- The switch shows in the app and `/thinking off` is accepted for the model, so
+  a person can be shown a control that does nothing on it. A person's declared
+  `effort_levels` are unaffected.
+
 `default` is not stored: nothing reads it. A model whose default is off while
 lulu's thinking is on would think less than asked; acting on that (writing
 `reasoning_effort` for a boolean model's `On`) is a follow-up, not part of this
@@ -139,8 +215,10 @@ reading.
 Not measured: this is the documented shape and the source's, written from
 `api/types.go`, `types/model/thinking.go` and the docs; no live `/api/show` body
 is kept (it carries the chat template and local paths). The local Ollama 0.40.18
-(2026-12-10) answers `ornith-1.5:35b` with no `thinking` object, so that model
-stays unknown, and an Ollama older than v0.34.3 has none for any model. Level
+(2026-12-10) answers `ornith-1.5:35b` with no `thinking` object but with the
+`thinking` capability, so that model has the on/off switch (above); a model
+with neither, and an Ollama older than v0.34.3 (which has no `thinking` object
+for any model), stay unknown. Level
 names outside the protocol's vocabulary are dropped; an Ollama that answers 400
 naming `reasoning_effort` costs one retry without it (fail soft, D13).
 
@@ -179,7 +257,7 @@ result below is recorded here, and it becomes a profile fact once it is checked 
 | xhigh | 479 / 538 / 440 | accepted |
 | max | 601 / 430 / 407 | accepted |
 
-- **Off:** `reasoning_effort: "none"` produced no reasoning in all three runs on this model. That makes it a working off switch here. It is **not recorded** in the engine's profile row: the `off` and `toggle` facts stay unknown there, because the row is one for every Ollama model and this run has only one. A model whose `/api/show` lists `false` beside another value has the switch per model since 2026-12-10 ("Thinking per model" above, documented, not run): `Off` is `reasoning_effort: "none"` for it. For any other model, including this one (its Ollama's `/api/show` has no `thinking` object), `/thinking off` stays refused as before. The next measured step is `engine check --efforts` on a second model.
+- **Off:** `reasoning_effort: "none"` produced no reasoning in all three runs on this model. That makes it a working off switch here. It is **not recorded** in the engine's profile row: the `off` and `toggle` facts stay unknown there, because the row is one for every Ollama model and this run has only one. A model whose `/api/show` lists `false` beside another value has the switch per model since 2026-12-10 ("Thinking per model" above, documented, not run): `Off` is `reasoning_effort: "none"` for it. A model whose `/api/show` has no `thinking` object but lists the `thinking` capability, which is this one on Ollama 0.40.18, has the same switch since 2026-12-10, documented and not run on any other model ("A thinking capability with no `thinking` object" above). For a model with neither, `/thinking off` stays refused as before. The next measured step is `engine check --efforts` on a second model.
 - **Effort:** all seven levels were accepted, none refused. Every non-`none` level produced reasoning, but the amount did not follow the level: `low` was the largest in run 1 only, and no level was consistently the highest across the three runs. The effort hint is honoured as on/off on this model; the spread among the other levels is noise here. The profile keeps `effort` documented (`reasoning_effort` becomes `think`), and a model with no `thinking` object in its `/api/show` (this one) publishes no level list, so lulu offers no effort levels for it until a person declares `effort_levels`. The seven accepted levels are what they can declare. A model that lists named levels in `thinking.values` is offered those ("Thinking per model" above).
 
 ### Not measured (still unknown or documented)
@@ -209,7 +287,8 @@ In `sdk/providers/tests/fixtures/engines/ollama/`. The files recorded on 2026-10
 - `api-version.json`: `GET /api/version`, live.
 - `api-ps-live.json`: `GET /api/ps` with `ornith-1.5:35b` loaded, live. Read by the limits test beside the earlier `api-ps.json` (`source`, kept because other tests read its `qwen3-coder:30b` entry).
 - `api-show.json`: `POST /api/show`, still the trimmed `source` fixture. The live response was not kept: it carries the full chat template and local model-file paths, which must not be committed.
-- `api-show-thinking-{boolean,levels,unsupported}.json`: `POST /api/show` bodies with a `thinking` object, `docs` provenance (version v0.34.3). Hand-written from the documented shapes (`{"values": [true, false], "default": true}`, `{"values": ["low", "medium", "high"], "default": "medium"}`, `{"values": [false]}`) on the trimmed `api-show.json` body; none is a recording, and no live `/api/show` body is committed. `api-show.json` itself is the no-metadata case.
+- `api-show-thinking-{boolean,levels,unsupported}.json`: `POST /api/show` bodies with a `thinking` object, `docs` provenance (version v0.34.3). Hand-written from the documented shapes (`{"values": [true, false], "default": true}`, `{"values": ["low", "medium", "high"], "default": "medium"}`, `{"values": [false]}`) on the trimmed `api-show.json` body; none is a recording, and no live `/api/show` body is committed. `api-show.json` itself is the no-metadata case (its `capabilities` are `completion` and `tools`).
+- `api-show-thinking-capability-only.json`: a `qwen35moe` `/api/show` body whose `capabilities` list `thinking` and which has no `thinking` object, `docs` provenance (version v0.40.18). Hand-written to the shape that Ollama answered for `ornith-1.5:35b`, not a recording (the live body carries the chat template and local paths).
 - `error-overflow.json`: `/v1/chat/completions` over the window, live (`n_ctx` 32,768).
 - `history-cut.json`: the history probe response (`usage.prompt_tokens` 32,172), live; the request is described in its provenance.
 - `chat-effort-{none,minimal,low,medium,high,xhigh,max}.json`: the seven effort probes, live.

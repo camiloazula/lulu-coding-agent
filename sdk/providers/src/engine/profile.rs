@@ -63,7 +63,8 @@ const fn omlx() -> EngineProfile {
 /// Thinking: only the effort hint is documented (`reasoning_effort` becomes
 /// `think`, `docs/design/engines/ollama.md`, `openai/openai.go` 766-776); how
 /// to turn it off through the OpenAI-compatible API is not, so that stays
-/// unknown.
+/// unknown in this row (one row serves every Ollama model). The off switch is
+/// read per model from `/api/show` (`listed_thinking::ollama_thinking`).
 const fn ollama() -> EngineProfile {
     EngineProfile {
         enforcement: Fact::Documented(Enforcement::CutsPrompt),

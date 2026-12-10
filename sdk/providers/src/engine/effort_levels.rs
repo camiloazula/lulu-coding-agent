@@ -710,6 +710,7 @@ mod tests {
         for name in [
             "api-show-thinking-boolean",
             "api-show-thinking-unsupported",
+            "api-show-thinking-capability-only",
             "api-show",
         ] {
             assert_eq!(ollama_effort_levels(&ollama_show(name)), None, "{name}");
@@ -758,10 +759,17 @@ mod tests {
             ("levels", "api-show-thinking-levels"),
             ("boolean", "api-show-thinking-boolean"),
             ("none", "api-show-thinking-unsupported"),
+            ("capable", "api-show-thinking-capability-only"),
             ("bare", "api-show"),
         ] {
             let show = ollama_show(show);
-            super::super::listed_thinking::remember_ollama(proto, endpoint, model, &show);
+            super::super::listed_thinking::remember_ollama(
+                proto,
+                endpoint,
+                model,
+                &show,
+                Some("0.40.18"),
+            );
             remember_ollama(proto, endpoint, model, &show);
         }
         assert_eq!(
@@ -771,6 +779,9 @@ mod tests {
         assert_eq!(of("boolean"), EffortLevels::Unsupported);
         assert_eq!(of("none"), EffortLevels::Unsupported);
         assert_eq!(of("bare"), EffortLevels::Levels(vec!["low", "high"]));
+        // A capability-only model has an off switch but no published level:
+        // the declaration applies as it does for a model with no metadata.
+        assert_eq!(of("capable"), EffortLevels::Levels(vec!["low", "high"]));
         assert_eq!(of("unread"), EffortLevels::Levels(vec!["low", "high"]));
         assert_eq!(
             level_for_wire(

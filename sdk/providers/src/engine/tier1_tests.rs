@@ -384,10 +384,12 @@ async fn ollama() {
     ));
 }
 
-/// Ollama's `/api/show` is read beside `/api/ps` (it does not load the model),
-/// and what it publishes about thinking is kept per model whether or not the
-/// model is loaded: a model `/api/ps` does not list has no window but
-/// has its controls. A body with no `thinking` object leaves everything unknown.
+/// Ollama's `/api/show` is read beside `/api/ps` and `/api/version` (it does
+/// not load the model), and what it publishes about thinking is kept per model
+/// whether or not the model is loaded: a model `/api/ps` does not list has no
+/// window but has its controls. A body with neither a `thinking` object nor the
+/// `thinking` capability leaves everything unknown; one with only the
+/// capability has the off switch alone.
 #[tokio::test]
 async fn ollama_keeps_the_thinking_controls_its_show_publishes() {
     use crate::engine::{effort_levels_of, profile_for, EffortLevels};
@@ -409,6 +411,13 @@ async fn ollama_keeps_the_thinking_controls_its_show_publishes() {
             false,
             EffortLevels::Unsupported,
         ),
+        // The capability list names `thinking` and there is no object: the
+        // off switch, and no published level (nothing declared, so none).
+        (
+            "ollama/api-show-thinking-capability-only.json",
+            true,
+            EffortLevels::Unknown,
+        ),
         ("ollama/api-show.json", false, EffortLevels::Unknown),
     ] {
         let base = serve(
@@ -416,6 +425,7 @@ async fn ollama_keeps_the_thinking_controls_its_show_publishes() {
                 ("/v1/models", fixture("ollama/models.json")),
                 ("/api/ps", fixture("ollama/api-ps.json")),
                 ("/api/show", fixture(show)),
+                ("/api/version", fixture("ollama/api-version.json")),
             ],
             "",
         )
@@ -447,6 +457,59 @@ async fn ollama_keeps_the_thinking_controls_its_show_publishes() {
                 "{show} {model}"
             );
         }
+    }
+}
+
+/// A body that lists the `thinking` capability and has no `thinking` object
+/// is a signal only from an Ollama that has the field (v0.34.3 and later):
+/// before it no model has one, and gpt-oss, which cannot be disabled, lists
+/// the capability too. An older version, one that does not answer, and one
+/// that answers nonsense give no off switch; the version that does is read
+/// from `/api/version` beside `/api/show`.
+#[tokio::test]
+async fn ollama_reads_a_missing_thinking_object_by_the_servers_version() {
+    use crate::engine::profile_for;
+    let key = SecretString::from("k");
+    let proto = BackendProtocol::OpenAi;
+    let version = |text: &str| format!(r#"{{"version":"{text}"}}"#);
+    let silent = r#"{"version":null}"#.to_string();
+    for (version_answer, off) in [
+        (Some(version("0.40.18")), true),
+        (Some(version("0.34.3")), true),
+        (Some(version("0.34.3-rc0")), true),
+        (Some(version("0.34.2")), false),
+        (Some(version("0.33.9")), false),
+        (Some(silent), false),
+        (Some(version("dev")), false),
+        // `/api/version` unreachable: the route is not served (404).
+        (None, false),
+    ] {
+        let mut routes = vec![
+            ("/v1/models", fixture("ollama/models.json")),
+            ("/api/ps", fixture("ollama/api-ps.json")),
+            (
+                "/api/show",
+                fixture("ollama/api-show-thinking-capability-only.json"),
+            ),
+        ];
+        routes.extend(
+            version_answer
+                .clone()
+                .map(|answer| ("/api/version", answer)),
+        );
+        let base = serve(routes, "").await;
+        assert_eq!(
+            ensure_detected(proto, &base, &key, EngineChoice::Auto, false).await,
+            Engine::Ollama
+        );
+        read_engine_limits(proto, &base, &key, "qwen3-coder:30b").await;
+        assert_eq!(
+            profile_for(proto, &base, Engine::Ollama, "qwen3-coder:30b")
+                .thinking
+                .has_off_switch(),
+            off,
+            "{version_answer:?}"
+        );
     }
 }
 

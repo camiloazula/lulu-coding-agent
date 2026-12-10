@@ -558,6 +558,7 @@ async fn ollama_is_sent_what_the_models_show_says_it_takes() {
             &base_url,
             "m",
             &show(name),
+            Some("0.40.18"),
         );
         super::effort_levels::remember_ollama(BackendProtocol::OpenAi, &base_url, "m", &show(name));
         // The person declares levels: a model whose `/api/show` says it takes
@@ -607,6 +608,23 @@ async fn ollama_is_sent_what_the_models_show_says_it_takes() {
     assert_eq!(bodies, baseline, "gpt-oss cannot be switched off");
     let bodies = run("api-show", Reasoning::Off, Vec::new()).await;
     assert_eq!(bodies, baseline, "no metadata is today's request");
+    // The `thinking` capability with no `thinking` object: the off switch,
+    // and no level of its own (the declared `low` and `high` still apply).
+    let bodies = run(
+        "api-show-thinking-capability-only",
+        Reasoning::Off,
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0]["reasoning_effort"], "none");
+    let bodies = run(
+        "api-show-thinking-capability-only",
+        Reasoning::Effort("high".into()),
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(bodies[0]["reasoning_effort"], "high");
 
     let rejection = (
         400,
