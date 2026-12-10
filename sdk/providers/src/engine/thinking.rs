@@ -1486,6 +1486,7 @@ mod tests {
             ("boolean", "api-show-thinking-boolean"),
             ("levels", "api-show-thinking-levels"),
             ("none", "api-show-thinking-unsupported"),
+            ("capable", "api-show-thinking-capability-only"),
             ("bare", "api-show"),
         ] {
             remember_ollama(BackendProtocol::OpenAi, endpoint, model, &show(name));
@@ -1510,6 +1511,20 @@ mod tests {
         // `effort_for_wire`).
         for reasoning in [Reasoning::capped(512), Reasoning::Effort("high".into())] {
             assert!(write(BackendProtocol::OpenAi, "boolean", &reasoning, chat()).is_none());
+        }
+        // A model that lists the `thinking` capability and no `thinking`
+        // object has the switch too (Ollama's route maps `"none"` to
+        // `think: false` for every model): `Off` is `"none"`, a level is not
+        // written by `Off`, and over Messages nothing is claimed.
+        let capable = profile_for(BackendProtocol::OpenAi, endpoint, Engine::Ollama, "capable");
+        assert!(capable.thinking.has_off_switch());
+        assert_eq!(capable.thinking.cap, model::Fact::Unknown);
+        let (body, written) =
+            write(BackendProtocol::OpenAi, "capable", &off, chat()).expect("none");
+        assert_eq!(body["reasoning_effort"], "none");
+        assert!(!written.is_empty());
+        for reasoning in [Reasoning::capped(512), Reasoning::Effort("high".into())] {
+            assert!(write(BackendProtocol::OpenAi, "capable", &reasoning, chat()).is_none());
         }
         // A levels model cannot be turned off: no switch, nothing written.
         let levels = profile_for(BackendProtocol::OpenAi, endpoint, Engine::Ollama, "levels");
@@ -1543,10 +1558,12 @@ mod tests {
             body.as_object_mut()
                 .expect("an object")
                 .extend(own.as_object().expect("an object").clone());
-            assert!(
-                write(BackendProtocol::OpenAi, "boolean", &off, body).is_none(),
-                "{own}"
-            );
+            for model in ["boolean", "capable"] {
+                assert!(
+                    write(BackendProtocol::OpenAi, model, &off, body.clone()).is_none(),
+                    "{model} {own}"
+                );
+            }
         }
         // Over Messages: nothing is written and no switch is claimed, even if
         // a control were kept there.
@@ -1556,15 +1573,21 @@ mod tests {
             "boolean",
             &show("api-show-thinking-boolean"),
         );
-        assert!(write(BackendProtocol::Anthropic, "boolean", &off, chat()).is_none());
-        assert!(!profile_for(
+        remember_ollama(
             BackendProtocol::Anthropic,
             endpoint,
-            Engine::Ollama,
-            "boolean"
-        )
-        .thinking
-        .has_off_switch());
+            "capable",
+            &show("api-show-thinking-capability-only"),
+        );
+        for model in ["boolean", "capable"] {
+            assert!(write(BackendProtocol::Anthropic, model, &off, chat()).is_none());
+            assert!(
+                !profile_for(BackendProtocol::Anthropic, endpoint, Engine::Ollama, model)
+                    .thinking
+                    .has_off_switch(),
+                "{model}"
+            );
+        }
     }
 
     /// A model sees its own list entry and nobody else's: the profile for an

@@ -11,7 +11,8 @@
 //! here, and a model not here sends today's request (D1).
 //!
 //! Ollama publishes the control per model too, in `POST /api/show`
-//! (`thinking.values`), read with the limits ([`ollama_thinking`]).
+//! (`thinking.values`, or only the `thinking` capability), read with the
+//! limits ([`ollama_thinking`]).
 //!
 //! `OpenAI`'s model list publishes no capability at all (its per-model
 //! `reasoning_effort` values are on the model pages), so nothing is read
@@ -145,7 +146,8 @@ pub(crate) fn openrouter_thinking(item: &Value) -> Option<ThinkingControl> {
 
 /// The control Ollama's `POST /api/show` publishes for its model
 /// (`thinking: {values, default}`, `ShowResponse.Thinking`, first in v0.34.3),
-/// `None` when the answer has no `thinking` object or it lists no value.
+/// `None` when the answer has neither a usable `thinking` object nor the
+/// `thinking` capability.
 ///
 /// `values` holds booleans (the model turns thinking on and off) and/or
 /// model-defined level names (gpt-oss: `low`, `medium`, `high`). The
@@ -157,8 +159,21 @@ pub(crate) fn openrouter_thinking(item: &Value) -> Option<ThinkingControl> {
 /// - levels and no `false` (gpt-oss cannot be disabled): no off switch, effort;
 /// - `[true]` or `[false]` alone: nothing to control, no effort.
 ///
+/// A usable `thinking` object always wins. Without one, a model whose
+/// `capabilities` list `"thinking"` (Ollama 0.40.18's `/api/show` for
+/// `ornith-1.5:35b`, `qwen35moe`, answers `["tools", "thinking", ...]` and no
+/// object) is a thinking model that publishes no control, and the answer is
+/// [`capability_only_thinking`]. An unreadable object (`values` missing,
+/// empty or holding nothing usable) is the same as an absent one.
+///
 /// The `default` is not read: nothing acts on it. No cap is ever recorded.
 pub(crate) fn ollama_thinking(show: &Value) -> Option<ThinkingControl> {
+    object_thinking(show).or_else(|| lists_thinking_capability(show).then(capability_only_thinking))
+}
+
+/// What the `thinking` object of an `/api/show` answer says, `None` when it
+/// is absent or lists no value.
+fn object_thinking(show: &Value) -> Option<ThinkingControl> {
     let values = show.get("thinking")?.get("values")?.as_array()?;
     let has = |wanted: bool| values.iter().any(|value| value.as_bool() == Some(wanted));
     let has_levels = values
@@ -175,6 +190,47 @@ pub(crate) fn ollama_thinking(show: &Value) -> Option<ThinkingControl> {
         effort: Fact::Documented(has_levels),
         toggle: Fact::Documented(can_turn_off),
     })
+}
+
+/// Whether the answer's `capabilities` array lists `"thinking"`.
+fn lists_thinking_capability(show: &Value) -> bool {
+    show.get("capabilities")
+        .and_then(Value::as_array)
+        .is_some_and(|capabilities| {
+            capabilities
+                .iter()
+                .any(|capability| capability.as_str() == Some("thinking"))
+        })
+}
+
+/// The control of a model that lists the `thinking` capability but no
+/// `thinking` object: an off switch and a toggle, no level, no cap.
+///
+/// Ollama's `OpenAI` route maps `reasoning_effort: "none"` to `think: false`
+/// for every model, whatever it published (`openai/openai.go`
+/// `ThinkingFromReasoningEffort`), and the one run on record
+/// (`docs/design/engines/ollama.md`, "Measured": `none` gave no reasoning in
+/// three runs on `ornith-1.5:35b`, `qwen35moe`) saw it turn thinking off. So
+/// the switch is offered. It is tagged *documented*, not *measured*: the
+/// mapping is read from the source and the run was on one model family, and
+/// the profile promotes a fact to measured only when it was checked for the
+/// thing it covers (here, every model that lists the capability). A model that
+/// ignores `none` is bounded by the thinking-loop guard, not by this fact.
+///
+/// The levels stay unknown (no `thinking.values` names any, so
+/// `ollama_effort_levels` keeps no entry and the person's declared
+/// `effort_levels` apply as before), and the effort fact stays the engine
+/// row's own, as it is for a model with no metadata, so nothing here changes
+/// what a level does. The cap is unknown: Ollama has no thinking-budget field.
+fn capability_only_thinking() -> ThinkingControl {
+    ThinkingControl {
+        off: Fact::Documented(true),
+        cap: Fact::Unknown,
+        effort: super::profile::engine_profile(model::Engine::Ollama)
+            .thinking
+            .effort,
+        toggle: Fact::Documented(true),
+    }
 }
 
 /// Keep what Ollama's `/api/show` published for `model` (see
@@ -389,6 +445,17 @@ mod tests {
             Some(control(false, false))
         );
         assert_eq!(read("api-show"), None, "no metadata is unknown");
+        // No object but the `thinking` capability: the on/off switch the
+        // OpenAI route gives every model, and nothing else.
+        assert_eq!(
+            read("api-show-thinking-capability-only"),
+            Some(ThinkingControl {
+                off: D(true),
+                cap: U,
+                effort: D(true),
+                toggle: D(true),
+            })
+        );
         let values = |values: Value| ollama_thinking(&json!({"thinking": {"values": values}}));
         assert_eq!(
             values(json!([false, "low", "high"])),
@@ -406,6 +473,63 @@ mod tests {
         );
         assert!(read("api-show-thinking-boolean").is_some_and(|c| c.has_off_switch()));
         assert!(read("api-show-thinking-levels").is_some_and(|c| !c.has_off_switch()));
+        assert!(read("api-show-thinking-capability-only").is_some_and(|c| c.has_off_switch()));
+    }
+
+    /// The `thinking` object wins over the capability list, and the capability
+    /// list alone decides only when it names `thinking`: a levels model that
+    /// also lists the capability (gpt-oss) still has no off switch, and so does
+    /// a `[true]` or `[false]` one; an unreadable object falls back to the
+    /// capability; a body with neither, or with other capabilities only, is
+    /// unknown.
+    #[test]
+    fn the_thinking_object_wins_over_the_capability() {
+        let capabilities = json!(["completion", "tools", "thinking"]);
+        let show = |thinking: Value, capabilities: &Value| {
+            let mut body = json!({ "capabilities": capabilities });
+            if !thinking.is_null() {
+                body["thinking"] = thinking;
+            }
+            ollama_thinking(&body)
+        };
+        let switch = |control: Option<ThinkingControl>| control.map(|c| c.has_off_switch());
+        let levels = json!({"values": ["low", "medium", "high"], "default": "medium"});
+        let control = show(levels, &capabilities).expect("levels");
+        assert!(!control.has_off_switch());
+        assert_eq!(control.effort, D(true));
+        for values in [json!({"values": [true]}), json!({"values": [false]})] {
+            assert_eq!(switch(show(values, &capabilities)), Some(false));
+        }
+        assert_eq!(
+            switch(show(json!({"values": [true, false]}), &capabilities)),
+            Some(true)
+        );
+        // The object lists no value, or is not one: the capability decides.
+        for unreadable in [
+            json!({"default": true}),
+            json!({"values": []}),
+            json!({"values": [1, null, ""]}),
+            json!("on"),
+        ] {
+            assert_eq!(
+                switch(show(unreadable.clone(), &capabilities)),
+                Some(true),
+                "{unreadable}"
+            );
+            assert_eq!(show(unreadable.clone(), &json!(["completion"])), None);
+        }
+        // No `thinking` capability and no object: unknown.
+        assert_eq!(show(Value::Null, &json!(["completion", "tools"])), None);
+        assert_eq!(show(Value::Null, &json!([])), None);
+        assert_eq!(ollama_thinking(&json!({})), None);
+        // A capabilities field that is not a list of strings says nothing.
+        for odd in [
+            json!("thinking"),
+            json!({"thinking": true}),
+            json!([1, null]),
+        ] {
+            assert_eq!(show(Value::Null, &odd), None, "{odd}");
+        }
     }
 
     /// A newer `/api/show` answer replaces an older one under the same name,
@@ -430,8 +554,33 @@ mod tests {
             &show("api-show-thinking-levels"),
         );
         assert!(read("m").is_some_and(|c| !c.has_off_switch() && c.effort == D(true)));
+        remember_ollama(
+            BackendProtocol::OpenAi,
+            endpoint,
+            "m",
+            &show("api-show-thinking-capability-only"),
+        );
+        assert!(read("m").is_some_and(|c| c.has_off_switch()));
+        remember_ollama(
+            BackendProtocol::OpenAi,
+            endpoint,
+            "m",
+            &show("api-show-thinking-levels"),
+        );
+        assert!(
+            read("m").is_some_and(|c| !c.has_off_switch()),
+            "an object replaces what the capability alone kept"
+        );
         remember_ollama(BackendProtocol::OpenAi, endpoint, "m", &show("api-show"));
         assert_eq!(read("m"), None, "an answer with no metadata forgets");
+        remember_ollama(
+            BackendProtocol::OpenAi,
+            endpoint,
+            "m",
+            &show("api-show-thinking-capability-only"),
+        );
+        remember_ollama(BackendProtocol::OpenAi, endpoint, "m", &show("api-show"));
+        assert_eq!(read("m"), None, "a capability-only switch is forgotten too");
     }
 
     /// `OpenAI`'s recorded list publishes no capability: nothing to read.

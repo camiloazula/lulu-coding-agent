@@ -409,6 +409,13 @@ async fn ollama_keeps_the_thinking_controls_its_show_publishes() {
             false,
             EffortLevels::Unsupported,
         ),
+        // The capability list names `thinking` and there is no object: the
+        // off switch, and no published level (nothing declared, so none).
+        (
+            "ollama/api-show-thinking-capability-only.json",
+            true,
+            EffortLevels::Unknown,
+        ),
         ("ollama/api-show.json", false, EffortLevels::Unknown),
     ] {
         let base = serve(

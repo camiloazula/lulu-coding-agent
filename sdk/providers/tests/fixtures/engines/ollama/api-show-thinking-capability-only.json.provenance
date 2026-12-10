@@ -1,0 +1,3 @@
+provenance: docs
+version: v0.40.18
+from: api/types.go ShowResponse (`capabilities` is a list of strings; `thinking` is omitempty). Hand-written to the shape a local Ollama 0.40.18 answered for a qwen35moe thinking model on 2026-12-10: `capabilities` lists "thinking" and the body has no `thinking` object. Not a recording: the live body carries the chat template and local paths, so this is the trimmed api-show.json body with that capability list, a qwen35moe family and no thinking object; the numbers in model_info are rounded, not read.
