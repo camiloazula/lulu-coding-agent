@@ -5,8 +5,8 @@
 //! (Anthropic's `capabilities.effort`, `OpenRouter`'s `reasoning.supported_efforts`,
 //! LM Studio's `capabilities.reasoning.allowed_options`, llama.cpp's
 //! `/props` `chat_template_caps.reasoning_effort_levels`, Splash's
-//! `reasoning.efforts`), that list is kept
-//! here, read in the background and fail soft with the thinking control
+//! `reasoning.efforts`, Ollama's `/api/show` `thinking.values`), that list is
+//! kept here, read in the background and fail soft with the thinking control
 //! ([`super::listed_thinking`]) or the window, and is what the frontends offer
 //! for that model. A model that is not listed, or an engine that lists none, has
 //! no entry here: [`effort_levels_of`] then goes on to the levels the person

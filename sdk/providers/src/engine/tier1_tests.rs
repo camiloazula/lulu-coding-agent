@@ -384,9 +384,9 @@ async fn ollama() {
     ));
 }
 
-/// Ollama's `/api/show` is read first, before `/api/ps` (it does not load the
-/// model), and what it publishes about thinking is kept per model whether or
-/// not the model is loaded: a model `/api/ps` does not list has no window but
+/// Ollama's `/api/show` is read beside `/api/ps` (it does not load the model),
+/// and what it publishes about thinking is kept per model whether or not the
+/// model is loaded: a model `/api/ps` does not list has no window but
 /// has its controls. A body with no `thinking` object leaves everything unknown.
 #[tokio::test]
 async fn ollama_keeps_the_thinking_controls_its_show_publishes() {

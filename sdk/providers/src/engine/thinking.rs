@@ -163,8 +163,8 @@ pub fn profile_on(protocol: BackendProtocol, engine: Engine) -> EngineProfile {
 /// [`profile_on`] for one model of the endpoint `base_url`: the same profile
 /// with the thinking control that endpoint's model list published for
 /// `model`, where the engine's control is per model (Anthropic and
-/// `OpenRouter`). The list is read in the background when the model is
-/// loaded; until then, and for a model whose entry lists nothing, the model
+/// `OpenRouter` from their model lists, Ollama from `/api/show`). The answer
+/// is read in the background when the model is loaded; until then, and for a model whose entry lists nothing, the model
 /// is unknown and sends today's request (D1 of epic #218).
 pub fn profile_for(
     protocol: BackendProtocol,
@@ -206,9 +206,10 @@ fn write_for(
         // Ollama's `/api/show` publishes the control per model too.
         Engine::Ollama => ollama_model(profile, protocol, reasoning, body),
         // Every other engine keeps today's request: its spec states no
-        // control that holds for every model it serves (LM Studio's is on its native API; `OpenAI`'s model list publishes no
-        // capability and its `reasoning_effort` values differ by model, and a
-        // profile is per engine), so no fact is recorded. See
+        // control that holds for every model it serves (LM Studio's is on
+        // its native API; `OpenAI`'s model list publishes no capability and
+        // its `reasoning_effort` values differ by model, and a profile is per
+        // engine), so no fact is recorded. See
         // `docs/design/engines.md`, "The other engines' thinking rows".
         _ => Written::default(),
     }

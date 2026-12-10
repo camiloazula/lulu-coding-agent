@@ -367,6 +367,10 @@ fn fixture_name(step: Step, exchange: &Exchange, suffix: &str) -> Option<String>
         Step::Read if exchange.status == 200 => {
             let path = exchange.path.split('?').next().unwrap_or_default();
             match path {
+                // Ollama's `/api/show` carries the chat template and the
+                // model file's local paths: never saved. The trimmed
+                // `api-show.json` fixture is kept by hand.
+                "api/show" => return None,
                 "v1/models" => "models".to_string(),
                 "" => "root".to_string(),
                 ".well-known/localai.json" => "well-known".to_string(),
@@ -465,6 +469,13 @@ mod tests {
         assert_eq!(read("v1/models").as_deref(), Some("models.json"));
         assert_eq!(read("v1/models?limit=1000").as_deref(), Some("models.json"));
         assert_eq!(read("api/ps").as_deref(), Some("api-ps.json"));
+        // `/api/show` is read on every Ollama check but never recorded: its
+        // live body holds the template and local paths.
+        assert_eq!(
+            name(Step::Read, "POST", "api/show", 200, "{}"),
+            None,
+            "a recording must not overwrite the trimmed api-show.json"
+        );
         assert_eq!(read("api/v1/models").as_deref(), Some("api-v1-models.json"));
         assert_eq!(read("props?model=m").as_deref(), Some("props.json"));
         assert_eq!(read("server_info").as_deref(), Some("server-info.json"));

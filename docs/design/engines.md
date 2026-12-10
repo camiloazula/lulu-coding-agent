@@ -249,8 +249,11 @@ PR 6). Tier 1:
 - **oMLX**: `/v1/models` → `max_model_len`; counts on the Anthropic path
   (`/v1/messages/count_tokens`).
 - **Ollama**: `/api/ps` → a loaded model's `context_length`; unknown until
-  loaded, and then `POST /api/show` → `model_info["<architecture>.context_length"]`
-  is carried as its training maximum. No count endpoint.
+  loaded. `POST /api/show` is asked beside it (it does not load the model):
+  `model_info["<architecture>.context_length"]` is carried as the training
+  maximum of a loaded model, and its `thinking` object is kept for every model
+  it answers for (below, "The clouds' per-model thinking (#323)"). No count
+  endpoint.
 - **LM Studio**: `/api/v1/models` → a loaded instance's `context_length`;
   only `max_context_length`, labelled `TrainingMax`, while nothing is loaded.
   Loaded, the model's `max_context_length` is carried as its training maximum.
@@ -744,7 +747,7 @@ read is fail-soft and never on the path of a turn.
 | Ollama | `values` is `[true]` or `[false]` | documented *no* | unknown | documented *no* | nothing: today's request, no level offered |
 | Ollama | no `thinking` object (an Ollama before v0.34.3, a model with no metadata) | unknown | unknown | unknown | nothing: today's request (D1) |
 
-Ollama is read from `POST /api/show` (`thinking: {values, default}`, `ShowResponse.Thinking`, first in v0.34.3), not from a model list, and by the same rule: kept per endpoint and model (replaced or forgotten by the next answer, since a tag pulled again is another model), fail soft, tagged *documented*, over Chat Completions only. `/api/show` is asked beside `/api/ps` in the limits reading (together, so a model that is not loaded costs no second round trip), and does not load the model: a model `/api/ps` does not list has its controls and no window. `default` is not stored: nothing reads it (a boolean model that defaults off while lulu's thinking is on is a follow-up). A person's own `reasoning` or `reasoning_effort` is kept. The page of the engine has the derivation (`engines/ollama.md`, "Thinking per model").
+Ollama is read from `POST /api/show` (`thinking: {values, default}`, `ShowResponse.Thinking`, first in v0.34.3), not from a model list, and by the same rule: kept per endpoint and model (replaced or forgotten by the next answer, since a tag pulled again is another model), fail soft, tagged *documented*, over Chat Completions only. `/api/show` is asked beside `/api/ps` in the limits reading (one extra request, in parallel with `/api/ps`; the first turn's wait for the engine reading, up to 2 seconds, now includes it), and does not load the model: a model `/api/ps` does not list has its controls and no window. `default` is not stored: nothing reads it (a boolean model that defaults off while lulu's thinking is on is a follow-up). A person's own `reasoning` or `reasoning_effort` is kept. The page of the engine has the derivation (`engines/ollama.md`, "Thinking per model").
 The profile a model reports (`Model::engine_profile`, and
 `providers::engine::profile_for` for a frontend with only config) carries its
 own list entry, so everything that reads the profile follows it with no new
@@ -759,7 +762,9 @@ every adapter (D13): a 400 that names the field costs one extra request.
 levels it can back, and finds them in this order
 (`providers::engine::effort_levels_of`, which the frontends and the backends
 both go by): (1) an engine whose profile says it ignores the hint (oMLX
-and `mlx_lm`, measured, and llama.cpp over Messages) takes none; (2) the levels the model's own list
+and `mlx_lm`, measured, and llama.cpp over Messages), or a model whose own
+thinking control says it takes no effort (Ollama's boolean-only models), takes
+none; (2) the levels the model's own list
 published (for Ollama, the level names in `/api/show` `thinking.values`; a boolean-only model takes none whatever is declared); (3) the levels the person declared under the provider
 (`effort_levels: [low, medium, high]`, the user's own config only: it decides
 whether an effort field is sent at all, so a project file cannot set it, and

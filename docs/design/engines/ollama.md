@@ -101,11 +101,14 @@ lulu reads the object once per model, with the limits reading
 (`read_engine_limits`), and keeps it per endpoint and model like the clouds'
 (`providers::engine::listed_thinking::ollama_thinking`), tagged *documented*:
 the published answer, not a live run of the request. The read is fail-soft, and
-`/api/show` is asked beside `/api/ps` (together, so there is no second round
-trip), and it does not load the model: a model `/api/ps` does not list yet
+`/api/show` is asked beside `/api/ps` (one extra request, in parallel with
+`/api/ps`; the first turn's wait for the engine reading, up to 2 seconds, now
+includes it), and it does not load the model: a model `/api/ps` does not list yet
 still has its controls (and no window). A failed read changes
 nothing; a good answer replaces what was kept, and one with no usable `thinking`
-object forgets it, so a tag pulled again does not keep the old model's facts.
+object forgets it, so a tag pulled again does not keep the old model's facts. They refresh at the
+next reading (a model load or a model switch), not mid-session once the window
+has settled.
 Over `/v1/messages` nothing is kept or written.
 
 | `thinking.values` | off | toggle | effort | `Off` is written as | Levels offered |

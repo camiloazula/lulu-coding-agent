@@ -560,8 +560,11 @@ async fn ollama_is_sent_what_the_models_show_says_it_takes() {
             &show(name),
         );
         super::effort_levels::remember_ollama(BackendProtocol::OpenAi, &base_url, "m", &show(name));
+        // The person declares levels: a model whose `/api/show` says it takes
+        // none (boolean-only) overrides them.
         let events: Vec<_> = OpenAIProvider::with_base_url(&base_url, "k")
             .model("m")
+            .with_declared_effort_levels(vec!["low".to_string(), "high".to_string()])
             .stream(request(Some(reasoning)))
             .collect()
             .await;
