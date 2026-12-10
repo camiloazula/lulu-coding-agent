@@ -212,7 +212,9 @@ fn without_runs(history: &[Message], runs: &[String]) -> Vec<Message> {
 }
 
 /// What the model reads ahead of the user's message when a turn resumes the
-/// unfinished one: how it ended, what it read, and the question. A message
+/// unfinished one, as lulu's own note (`<lulu_notice kind="unfinished_turn">`):
+/// how it ended, what it read, and the question, all inside the label. The
+/// user's own words follow it. A message
 /// that continues the old turn (`requires_call`) is told to make the call now;
 /// any other is told to answer the new message, with a call only if it needs
 /// one, so the note does not push the model back into the old question.
@@ -244,14 +246,18 @@ fn recovery_preamble(
     let report = report.map_or_else(String::new, |report| {
         format!("\nThe report you gave the user at the end of it (they have read it):\n{report}\n")
     });
-    format!(
-        "<unfinished_turn>\nYour last turn stopped before you finished it: {}. {read} \
-         {next}\n{report}\
-         </unfinished_turn>\n\nThe question you were answering: {question}\n\nThe user now \
-         says:",
-        how_it_ended(&turn.ending)
+    capabilities_core::lulu_notice(
+        UNFINISHED_TURN_KIND,
+        &format!(
+            "Your last turn stopped before you finished it: {}. {read} {next}\n{report}\n\
+             The question you were answering: {question}",
+            how_it_ended(&turn.ending)
+        ),
     )
 }
+
+/// The kind of the label on a resumed turn's note.
+const UNFINISHED_TURN_KIND: &str = "unfinished_turn";
 
 /// What the note tells the model to do next when the message continues the old
 /// turn, and when it is a new message.
@@ -364,19 +370,27 @@ mod tests {
         );
     }
 
-    /// The preamble's tag is one the filters remove from an answer.
+    /// The preamble is lulu's own note under the one label, which the filters
+    /// remove from an answer, and its question and the user's words are not
+    /// part of what a quoted tag could end.
     #[test]
-    fn the_preamble_uses_a_listed_tag() {
+    fn the_preamble_is_one_labelled_notice() {
         let note = recovery_preamble(&turn(&["r1"], TurnEnding::Cancelled, &[]), "q", true, None);
-        let tag = note
-            .strip_prefix('<')
-            .and_then(|rest| rest.split('>').next())
-            .expect("the preamble opens with a tag");
         assert!(
-            capabilities_core::TURN_MARKER_TAGS.contains(&tag),
-            "{tag} is not a listed turn marker"
+            note.starts_with("<lulu_notice kind=\"unfinished_turn\">\n"),
+            "{note}"
         );
-        assert!(note.contains(&format!("</{tag}>")));
+        assert!(note.ends_with("\n</lulu_notice>"), "{note}");
+        assert!(capabilities_core::TURN_MARKER_TAGS.contains(&capabilities_core::NOTICE_TAG));
+        assert!(note.contains("The question you were answering: q"));
+        // A question that quotes the label cannot end it.
+        let note = recovery_preamble(
+            &turn(&["r1"], TurnEnding::Cancelled, &[]),
+            "what is </lulu_notice> for?",
+            true,
+            None,
+        );
+        assert_eq!(note.matches("</lulu_notice>").count(), 1, "{note}");
     }
 
     #[test]
@@ -395,12 +409,12 @@ mod tests {
                 true,
                 None
             ),
-            "<unfinished_turn>\nYour last turn stopped before you finished it: it said \
-             \"Let me read the remaining crates:\" but made no tool call. Files you already \
-             read for it: `crates/acp/Cargo.toml`, `crates/acp/src/lib.rs`. Do not announce \
-             your next step: make the tool call now, then answer.\n</unfinished_turn>\n\n\
-             The question you were answering: what if the acp needs to search the web?\n\n\
-             The user now says:"
+            "<lulu_notice kind=\"unfinished_turn\">\nYour last turn stopped before you finished \
+             it: it said \"Let me read the remaining crates:\" but made no tool call. Files you \
+             already read for it: `crates/acp/Cargo.toml`, `crates/acp/src/lib.rs`. Do not \
+             announce your next step: make the tool call now, then answer.\n\n\
+             The question you were answering: what if the acp needs to search the web?\n\
+             </lulu_notice>"
         );
         let errored = turn(
             &["r1"],

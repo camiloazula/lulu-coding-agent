@@ -128,14 +128,20 @@ async fn a_rewrite_after_a_veto_drops_the_cut_off_prefix() {
     assert_eq!(requests.len(), 3, "cut off, continued, vetoed, rewritten");
     let continued = &requests[1].messages;
     assert_eq!(
-        continued.last().map(Message::text_content).as_deref(),
-        Some(finish::MAX_TOKENS_CONTINUE_NUDGE),
+        continued.last().map(Message::text_content),
+        Some(notice(
+            crate::NudgeKind::LengthContinue,
+            finish::MAX_TOKENS_CONTINUE_NUDGE
+        )),
         "the second request asks for the rest"
     );
     let vetoed = &requests[2].messages;
     assert_eq!(
         vetoed.last().map(Message::text_content),
-        Some(bounce::note("try again", bounce::Rewrite::Text)),
+        Some(sent_back_note(&bounce::note(
+            "try again",
+            bounce::Rewrite::Text
+        ))),
         "the third request carries the veto of the continued answer"
     );
 }

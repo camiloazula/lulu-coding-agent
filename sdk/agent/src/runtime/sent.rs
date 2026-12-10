@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use capabilities_core::{RequestEdit, SessionState, TAIL_CONTEXT_HEADER};
+use capabilities_core::{RequestEdit, SessionState, TAIL_CONTEXT_CLOSE, TAIL_CONTEXT_OPEN};
 use model::{CompletionRequest, Message, Part, Role};
 
 use crate::sent::{RequestSent, SentBlock, SentText, SentTool, Source, ToolText, Version};
@@ -108,18 +108,21 @@ fn changed<'a>(was: &str, now: &'a str) -> Option<&'a str> {
     trimmed(&now[..now.len() - end])
 }
 
-/// The context at the end of `messages` under [`TAIL_CONTEXT_HEADER`]: the
-/// last part of the last message, when it is the user's and opens with it.
+/// The context at the end of `messages` inside the `context` label
+/// ([`TAIL_CONTEXT_OPEN`], [`TAIL_CONTEXT_CLOSE`]): the last part of the
+/// last message, when it is the user's and is that block, without the label.
 fn tail_text(messages: &[Message]) -> Option<&str> {
     let last = messages.last().filter(|last| last.role == Role::User)?;
     let Some(Part::Text { content }) = last.parts.last() else {
         return None;
     };
-    let joined = format!("\n\n{TAIL_CONTEXT_HEADER}\n\n");
-    let alone = format!("{TAIL_CONTEXT_HEADER}\n\n");
+    let joined = format!("\n\n{TAIL_CONTEXT_OPEN}\n");
+    let alone = format!("{TAIL_CONTEXT_OPEN}\n");
+    let closing = format!("\n{TAIL_CONTEXT_CLOSE}");
     content
         .strip_prefix(joined.as_str())
-        .or_else(|| content.strip_prefix(alone.as_str()))
+        .or_else(|| content.strip_prefix(alone.as_str()))?
+        .strip_suffix(closing.as_str())
 }
 
 /// The texts of the parts redaction may change: the system message's and

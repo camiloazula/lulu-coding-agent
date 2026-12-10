@@ -270,9 +270,10 @@ async fn a_reply_to_the_bounce_is_sent_back_for_the_whole_answer() {
         let texts = user_texts(&requests[n]);
         texts.last().cloned().unwrap_or_default()
     };
-    assert!(note(3).starts_with("Note from lulu"), "{}", note(3));
+    let sent_back = "<lulu_notice kind=\"answer_sent_back\">\nNote from lulu";
+    assert!(note(3).starts_with(sent_back), "{}", note(3));
     assert!(note(3).contains(R6A), "{}", note(3));
-    assert!(note(4).starts_with("Note from lulu"), "{}", note(4));
+    assert!(note(4).starts_with(sent_back), "{}", note(4));
     assert!(
         note(4).contains("opens with \"You're right\", a reply to lulu's note"),
         "{}",

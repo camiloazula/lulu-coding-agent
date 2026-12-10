@@ -726,8 +726,10 @@ and nothing is sent.
 | Default timeout | 2 s |
 
 - `append_system_context` goes at the end of the system prompt.
-- `append_tail_context` joins the last user message under the request context
-  header, as for an in-tree capability.
+- `append_tail_context` joins the last user message inside the request's
+  `<lulu_notice kind="context">` block, as for an in-tree capability: before
+  its close, after the blocks before it, and a marker tag it quotes is
+  written inert.
 - `drop_tools` takes tools off this request by name.
 - `add_tools` puts back a tool an earlier plugin's `drop_tools` took off this
   request. Any other name is ignored: a hook cannot add a tool lulu does not

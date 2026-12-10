@@ -930,7 +930,7 @@ async fn a_denied_and_stopped_turn_resumes_as_unfinished_and_asks_again() {
         "the question: {asked}"
     );
     assert!(
-        asked.contains("The user now says:\n\nno, that wipes my cache"),
+        asked.contains("</lulu_notice>\n\nno, that wipes my cache"),
         "{asked}"
     );
     assert_eq!(

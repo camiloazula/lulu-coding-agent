@@ -165,7 +165,7 @@ async fn a_length_cut_keeps_the_whole_calls_and_tells_the_model_about_the_rest()
     assert_eq!(last.role, Role::User);
     assert!(
         last.text_content()
-            .starts_with("Your last reply was cut off"),
+            .starts_with("<lulu_notice kind=\"call_cut\">\nYour last reply was cut off"),
         "the note is the last thing the model reads: {}",
         last.text_content()
     );

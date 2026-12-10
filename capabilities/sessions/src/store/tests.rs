@@ -251,6 +251,18 @@ async fn list_reports_titles_and_turns_newest_first() {
     assert!(store.list(0).await.is_empty());
 }
 
+/// The context lulu appends to a prompt is a labelled block, and no part of
+/// a title.
+#[tokio::test]
+async fn a_title_stops_at_the_labelled_context() {
+    let (_sessions, store) = saved_store(&[]).await;
+    let prompt =
+        "what does sub return?\n\n<lulu_notice kind=\"context\">\n# Workspace\n</lulu_notice>";
+    save(&store, "labelled", &[Message::user(prompt)]).await;
+    let listed = store.list(10).await;
+    assert_eq!(listed[0].title.as_deref(), Some("what does sub return?"));
+}
+
 #[tokio::test]
 async fn meta_reads_the_one_session_asked_for() {
     let (_sessions, store) = saved_store(&[]).await;

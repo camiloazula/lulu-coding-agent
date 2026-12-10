@@ -53,6 +53,8 @@ const AGREED: &[&str] = &[
     "a [Calling tool x] b `[Calling tool y]` c",
     "a <turn_cancelled>stop</turn_cancelled> b <unfinished_turn>x</unfinished_turn> c",
     "a <turn_incomplete reason=\"stalled\">x</turn_incomplete> b `<turn_errored>` c",
+    "a <lulu_notice kind=\"work_done\">\nDone so far\n</lulu_notice> b `<lulu_notice kind=\"context\">` c",
+    "a </lulu_notice> b <lulu_notice kind=\"answer_sent_back\"> c <lulu_noticed> d",
     "The <functions> and <thinking_mode> are text.",
     "The <function keyword is text.",
     "``a ` <thinking> b`` then <thinking>c</thinking>d",

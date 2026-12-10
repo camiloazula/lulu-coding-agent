@@ -28,9 +28,8 @@
 //! problem in it, the user would get it unchecked, and every frontend
 //! already shows it as a rejected draft.
 
-use model::Message;
-
 use super::capability_set::FinishVeto;
+use super::turn_history::TurnHistory;
 
 /// An answer sent back is substantial from this many characters: a shorter
 /// one has little to lose, and a rewrite may well be shorter.
@@ -74,12 +73,15 @@ pub(super) enum Rewrite<'a> {
     Call(&'a str),
 }
 
+/// The kind of the label on a sent-back answer's note.
+pub(super) const SENT_BACK_KIND: &str = "answer_sent_back";
+
 impl FinishVeto {
-    /// The message the model is sent for this veto: [`note`]. Every
-    /// sent-back answer, whatever check sent it, goes to the model through
-    /// this.
-    pub(super) fn message(&self, rewrite: Rewrite<'_>) -> Message {
-        Message::user(note(&self.feedback, rewrite))
+    /// Send the model this veto's note ([`note`]) as lulu's own, under its
+    /// label. Every sent-back answer, whatever check sent it, goes to the
+    /// model through this.
+    pub(super) fn send_back(&self, history: &mut TurnHistory, rewrite: Rewrite<'_>) {
+        history.push_notice(SENT_BACK_KIND, &note(&self.feedback, rewrite));
     }
 }
 

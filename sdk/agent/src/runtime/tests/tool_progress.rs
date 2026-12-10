@@ -279,9 +279,12 @@ async fn the_gathering_notice_is_given_once_at_two_thirds_of_the_limit() {
     );
     assert_eq!(
         notices,
-        [format!(
-            "Your last {made} read and search calls gave you nothing new; {left} more like \
-             them will run. Read something you have not seen yet, or answer with what you have."
+        [notice(
+            crate::NudgeKind::Gathering,
+            &format!(
+                "Your last {made} read and search calls gave you nothing new; {left} more like \
+                 them will run. Read something you have not seen yet, or answer with what you have."
+            )
         )],
         "the notice is given exactly once, at {NO_PROGRESS_NOTICE_AT} calls"
     );

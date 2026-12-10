@@ -94,6 +94,34 @@ impl NudgeKind {
         Self::JobEndedEarlier,
     ];
 
+    /// The kind's name on the wire (its `serde` name) and in the label of
+    /// the note the run sends the model for it
+    /// (`<lulu_notice kind="…">`).
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::StructuredRepair => "structured_repair",
+            Self::SchemaRepair => "schema_repair",
+            Self::LengthContinue => "length_continue",
+            Self::LengthAnswer => "length_answer",
+            Self::MalformedCall => "malformed_call",
+            Self::Announced => "announced",
+            Self::EndsWithColon => "ends_with_colon",
+            Self::BlankRun => "blank_run",
+            Self::ToolUseWithoutCall => "tool_use_without_call",
+            Self::EmptyReply => "empty_reply",
+            Self::Gathering => "gathering",
+            Self::ReadsShed => "reads_shed",
+            Self::Resent => "resent",
+            Self::CallCut => "call_cut",
+            Self::FinalReport => "final_report",
+            Self::JobEnded => "job_ended",
+            Self::JobRunning => "job_running",
+            Self::JobStopped => "job_stopped",
+            Self::JobEndedEarlier => "job_ended_earlier",
+        }
+    }
+
     /// The node's word: what lulu did.
     #[must_use]
     pub const fn word(self) -> &'static str {
@@ -207,6 +235,18 @@ impl NudgeKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The label names a kind as the wire does.
+    #[test]
+    fn a_kinds_id_is_its_serde_name() {
+        for kind in NudgeKind::ALL {
+            assert_eq!(
+                serde_json::to_value(kind).unwrap(),
+                serde_json::Value::String(kind.id().to_string()),
+                "{kind:?}"
+            );
+        }
+    }
 
     #[test]
     fn every_kind_has_words() {

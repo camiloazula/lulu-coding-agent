@@ -971,10 +971,9 @@ async fn a_stall_after_two_calls_is_nudged_again_and_the_turn_goes_on() {
     );
     assert_eq!(stall_nudges(&requests[6]), 2);
     let nudge = "Your last reply made no tool call, so nothing ran. Make the tool call now.";
-    assert!(requests[6]
-        .messages
-        .iter()
-        .any(|m| m.role == Role::User && m.text_content() == nudge));
+    assert!(requests[6].messages.iter().any(|m| m.role == Role::User
+        && m.text_content().starts_with("<lulu_notice kind=\"")
+        && m.text_content().contains(nudge)));
 }
 
 /// Stall, nudge, ONE call, stall: the turn ends incomplete. The one call is the
@@ -1119,7 +1118,10 @@ async fn an_empty_reply_is_nudged_to_call_or_answer_and_the_retry_may_answer() {
     let last = requests[1].messages.last().expect("a message");
     assert_eq!(
         last.text_content(),
-        "Your last reply was empty. Make the tool call you need, or give your final answer now."
+        notice(
+            crate::NudgeKind::EmptyReply,
+            "Your last reply was empty. Make the tool call you need, or give your final answer now."
+        )
     );
 }
 
@@ -1186,9 +1188,12 @@ async fn a_tool_call_written_as_text_is_sent_back_with_the_advertised_tools() {
             .last()
             .expect("a message")
             .text_content(),
-        format!(
-            "Your last message looks like a tool call written as text, so nothing ran. Make it \
-             as a real tool call, with one of these tools: {listed}."
+        notice(
+            crate::NudgeKind::MalformedCall,
+            &format!(
+                "Your last message looks like a tool call written as text, so nothing ran. \
+                 Make it as a real tool call, with one of these tools: {listed}."
+            )
         )
     );
     assert_eq!(requests[1].tool_choice, ToolChoice::Required);

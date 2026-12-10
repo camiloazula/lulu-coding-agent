@@ -125,7 +125,7 @@ async fn turn_6_ends_on_the_whole_answer_not_on_the_reply_to_the_note() {
     let second = &ran.requests[1].messages;
     assert_eq!(
         last_text(&ran.requests[1]),
-        bounce::note(TURN6_REASON, bounce::Rewrite::Text)
+        sent_back_note(&bounce::note(TURN6_REASON, bounce::Rewrite::Text))
     );
     let draft = &second[second.len() - 2];
     assert_eq!(
@@ -141,7 +141,7 @@ async fn turn_6_ends_on_the_whole_answer_not_on_the_reply_to_the_note() {
     .feedback();
     assert_eq!(
         last_text(&ran.requests[2]),
-        bounce::note(&again, bounce::Rewrite::Text)
+        sent_back_note(&bounce::note(&again, bounce::Rewrite::Text))
     );
     assert_eq!(
         ran.rejected,

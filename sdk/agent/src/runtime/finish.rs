@@ -44,7 +44,7 @@ pub(super) async fn nudge<O>(
 ) {
     let mut shown = text.clone();
     redaction::scrub_text(&mut shown);
-    history.push(Message::user(text));
+    history.push_notice(kind.id(), &text);
     let _ = tx
         .send(RunEvent::Nudged {
             kind,
@@ -376,7 +376,7 @@ where
                 )
                 .await;
                 backfill_placeholder(history);
-                history.push(veto.message(bounce::Rewrite::Text));
+                veto.send_back(history, bounce::Rewrite::Text);
                 return TerminalAction::Continue;
             }
         }
@@ -412,7 +412,7 @@ where
                 // normal terminal turn carries answer text, so this is a
                 // no-op there.)
                 backfill_placeholder(history);
-                history.push(veto.message(bounce::Rewrite::Text));
+                veto.send_back(history, bounce::Rewrite::Text);
                 return TerminalAction::Continue;
             }
         } else {
@@ -555,7 +555,7 @@ where
                             &format!("output rejected: {}", veto.feedback),
                             finish_tool,
                         ));
-                        history.push(veto.message(bounce::Rewrite::Call(finish_tool)));
+                        veto.send_back(history, bounce::Rewrite::Call(finish_tool));
                         return ReturnAction::Continue;
                     }
                 } else {

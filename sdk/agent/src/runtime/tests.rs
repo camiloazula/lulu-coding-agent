@@ -8,6 +8,17 @@ use std::sync::atomic::AtomicU32 as HookU32;
 use std::sync::atomic::Ordering as HookOrdering;
 use std::sync::Mutex;
 
+/// What a guard's words look like in a request: lulu's own note, under its
+/// label, of the guard's kind.
+fn notice(kind: crate::NudgeKind, words: &str) -> String {
+    capabilities_core::lulu_notice(kind.id(), words)
+}
+
+/// A sent-back answer's note ([`bounce::note`]) as the model reads it.
+fn sent_back_note(words: &str) -> String {
+    capabilities_core::lulu_notice(bounce::SENT_BACK_KIND, words)
+}
+
 fn fake_anthropic_key() -> String {
     [
         "sk-ant-api03-",

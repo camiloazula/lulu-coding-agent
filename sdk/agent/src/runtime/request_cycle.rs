@@ -9,7 +9,7 @@ use super::call_memory::CallMemory;
 use super::request::{
     append_transient_user_context, fold_system_suffix, post_hook_request_tokens,
     request_floor_tokens, shed_for_send, swap_transient_user_context,
-    validate_and_repair_request_working_copy,
+    validate_and_repair_request_working_copy, work_done,
 };
 use super::run_state::InTurnPass;
 use super::sent::{Added, Parts, Unscrubbed};
@@ -230,7 +230,7 @@ where
         let mut added = Added::default();
         let mut ledger = memory.ledger.render();
         if let Some(ledger) = &ledger {
-            append_transient_user_context(&mut req_messages, ledger);
+            append_transient_user_context(&mut req_messages, &work_done(ledger));
         }
         let mut req_tools = tool_defs.to_vec();
         // Reasoning effort for this request: the level the session holds now,
@@ -370,7 +370,11 @@ where
                 // The ledger this request carries stops listing them.
                 let now = memory.ledger.render();
                 if let Some(old) = ledger.as_deref().filter(|old| Some(*old) != now.as_deref()) {
-                    swap_transient_user_context(&mut req_messages, old, now.as_deref());
+                    swap_transient_user_context(
+                        &mut req_messages,
+                        &work_done(old),
+                        now.as_deref().map(work_done).as_deref(),
+                    );
                 }
                 ledger = now;
                 keep = keep.saturating_sub(1);

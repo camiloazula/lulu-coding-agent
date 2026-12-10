@@ -46,7 +46,7 @@ An unfinished reply gets a retry:
 Then the turn ends `RunEnd::Incomplete`.
 
 Each of these is said where it is sent (`RunEvent::Nudged`, by its
-`NudgeKind`, with the text as the model is sent it), and the app's trace draws
+`NudgeKind`, with the text as the model is sent it, without its [label](#lulus-notes-wear-one-label)), and the app's trace draws
 it between the request that prompted it and the next. Saying it changes
 nothing of when or what the run sends: the bad-model suite pins that.
 
@@ -1097,15 +1097,18 @@ the user correcting it and answered the correction: in session 1ead766d, turn
 reply, `You're right — I cited the wrong line. …`, became the answer, while
 the findings were lost (in turn 2 the first reply after the bounce opened the
 same way). So the run, not each check, frames every veto's feedback, in one
-place (`FinishVeto::message`, `runtime/bounce.rs`), on the text and the
-structured paths alike:
+place (`FinishVeto::send_back`, `runtime/bounce.rs`), on the text and the
+structured paths alike, and under the one label every note of lulu's wears
+([below](#lulus-notes-wear-one-label)):
 
 ```
+<lulu_notice kind="answer_sent_back">
 Note from lulu (the program running you), not from the user. A check sent your answer above back before the user saw it:
 
 {feedback}
 
 The user has not seen that answer and will see only your next one, in its place. Make any tool calls you need, then write the complete answer again with this fixed: everything it should say, not only the fix. Do not reply to this note.
+</lulu_notice>
 ```
 
 A structured run's answer is a call, so its note ends "then call
@@ -1161,6 +1164,47 @@ check found a problem in it, the user would get it as the answer unchecked,
 and every frontend already shows it as a rejected draft. Turn 6's texts, and
 turns 2 and 4's rewrites, which stand, are the fixtures
 (`runtime/tests/bounced_answers/`).
+
+## lulu's notes wear one label
+
+A sent-back answer is not the only text the run writes to the model in the
+user's role: every guard's nudge (`NudgeKind`), the work ledger, the context
+the capabilities add to the end of a request (memory's recall, grounding's
+task state, the revert note, a plugin's `append_tail_context`) and the note a
+resumed turn starts with are the same kind of text, and each could be read as
+the user speaking. A session showed the cost: news of a job was pushed as a
+user message half an hour after its turn, and the model went and did what it
+read as the user's wish. So there is one label, one builder and one rule.
+
+- **The label.** `<lulu_notice kind="…">`, a newline, the note, a newline,
+  `</lulu_notice>`, built by `capabilities_core::lulu_notice(kind, body)`
+  (`turn_markers.rs`) and nowhere else. The note's own words are unchanged
+  (`Note from lulu (the program running you), not from the user. …` stays
+  inside it). A tag of `TURN_MARKER_TAGS` the body holds, a question or a file
+  the note quotes, is written `&lt;…` (`defang`), so nothing quoted can end the
+  label or forge another.
+- **The kinds.** A nudge's kind is `NudgeKind::id()` (its snake_case name,
+  pinned against its serde name); the others are `answer_sent_back`,
+  `work_done` (the ledger, appended and swapped as the same string),
+  `context` (the tail, one label for every capability's block, later blocks
+  joining before its close), and `unfinished_turn` (a resumed turn's note: the
+  question restated inside the label, the user's own words after it).
+- **One way in.** The run appends a user-role message of its own only through
+  `TurnHistory::push_notice`; the prompt and the tool results are the other
+  user-role messages, and neither is lulu's. `bad_model/notices.rs` drives
+  each guard, a veto, the ledger and a recall, and checks that in every request
+  each text of a user-role message that is neither the user's own typed text
+  nor a tool result is one whole notice.
+- **The model is told.** One rule in the system prompt (`# Rules`): text
+  inside `<lulu_notice>` is written by lulu, not the user; use it, do not
+  answer it as the user's, never write the tag.
+- **The screen and the answer.** The tag is in `TURN_MARKER_TAGS`, so the
+  sanitizer and the stream filter remove a copy a model echoes, with its
+  attribute (`unfinished_turn`, which an older version wrote, stays listed for
+  a saved session).
+- **What a frontend shows is the words.** `AgentEvent::Nudged.text` is the note
+  without its label, so the trace, the goldens and `bad_model/nudges.rs` read
+  the same as before.
 
 ## Grounding
 

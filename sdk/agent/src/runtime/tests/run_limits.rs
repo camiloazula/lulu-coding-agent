@@ -950,7 +950,9 @@ async fn at_the_step_limit_the_model_reports_and_a_call_it_still_makes_is_held()
         .map(Message::text_content)
         .unwrap_or_default();
     assert!(
-        told.starts_with("You have used all 1 steps of this turn"),
+        told.starts_with(
+            "<lulu_notice kind=\"final_report\">\nYou have used all 1 steps of this turn"
+        ),
         "{told}"
     );
     assert!(

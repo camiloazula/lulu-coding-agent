@@ -11,6 +11,10 @@ use capability_permission::PermissionConfigExt as _;
 
 const QUESTION: &str = "what is in notes.md?";
 
+/// What opens the note on a resumed turn, and what names it.
+const RESUME_OPEN: &str = "<lulu_notice kind=\"unfinished_turn\">";
+const RESUME_KIND: &str = "kind=\"unfinished_turn\"";
+
 /// A session over a fresh workspace holding `notes.md`: the bad-model runner
 /// plus the memory capability, whose transcripts stay in the workspace.
 struct Session {
@@ -219,7 +223,7 @@ fn last_message(request: &CompletionRequest) -> String {
         .last()
         .map(Message::text_content)
         .unwrap_or_default();
-    let header = format!("\n\n{}", capabilities_core::TAIL_CONTEXT_HEADER);
+    let header = format!("\n\n{}", capabilities_core::TAIL_CONTEXT_OPEN);
     text.split(&header).next().unwrap_or_default().to_string()
 }
 
@@ -369,7 +373,7 @@ async fn the_next_message_resumes_a_stalled_turn_whatever_its_words() {
             "{words}: only the first request is forced"
         );
         let message = last_message(opening);
-        assert!(message.starts_with("<unfinished_turn>"), "{message}");
+        assert!(message.starts_with(RESUME_OPEN), "{message}");
         // The note's call-order sentence follows the choice.
         let (said, unsaid) = if first_choice == ToolChoice::Required {
             (
@@ -398,7 +402,7 @@ async fn the_next_message_resumes_a_stalled_turn_whatever_its_words() {
             "{message}"
         );
         assert!(
-            message.ends_with(&format!("The user now says:\n\n{words}")),
+            message.ends_with(&format!("</lulu_notice>\n\n{words}")),
             "{message}"
         );
         // The note restates the question, so the tail does not.
@@ -493,13 +497,13 @@ async fn a_second_stall_gives_up_and_the_next_message_does_not_resume() {
         ],
         "the first turn's nudge, the resume and its nudge, then a plain turn"
     );
-    assert!(last_message(&requests[2]).starts_with("<unfinished_turn>"));
+    assert!(last_message(&requests[2]).starts_with(RESUME_OPEN));
     assert_eq!(
         last_message(&requests[4]),
         "continue",
         "no note after giving up"
     );
-    assert!(!mentions(&requests[4], "<unfinished_turn>"));
+    assert!(!mentions(&requests[4], RESUME_KIND));
 }
 
 /// A turn whose run failed is saved with its question and resumes the same
@@ -691,7 +695,7 @@ async fn a_second_stall_after_a_free_resume_still_gives_up() {
     assert!(ending.recovery_spent, "the second strike");
     let requests = session.requests();
     assert_eq!(requests[2].tool_choice, ToolChoice::Auto, "a free resume");
-    assert!(last_message(&requests[2]).starts_with("<unfinished_turn>"));
+    assert!(last_message(&requests[2]).starts_with(RESUME_OPEN));
 
     let after = session
         .turn("and the third file?", false)
@@ -700,7 +704,7 @@ async fn a_second_stall_after_a_free_resume_still_gives_up() {
     assert_eq!(after.output(), "Here is what I know.");
     let requests = session.requests();
     assert!(
-        !mentions(&requests[4], "<unfinished_turn>"),
+        !mentions(&requests[4], RESUME_KIND),
         "nothing resumes the turn after the second strike"
     );
 }
@@ -726,7 +730,7 @@ async fn continue_with_an_image_does_not_require_a_call() {
     assert_eq!(resumed.output(), "notes.md says alpha-marker.");
     let requests = session.requests();
     let opening = &requests[2];
-    assert!(last_message(opening).starts_with("<unfinished_turn>"));
+    assert!(last_message(opening).starts_with(RESUME_OPEN));
     assert_eq!(opening.tool_choice, ToolChoice::Auto, "an image is new");
 }
 
