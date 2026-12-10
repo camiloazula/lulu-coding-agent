@@ -889,6 +889,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     a_project_that_moves_the_address_shows_the_same_words(context());
     every_section_has_its_page(context());
     security_checks(context());
+    security_dormant_checks(context());
     io_points_to_security_and_its_button_goes_there(context());
     delete_asks_first(context());
     a_key_job_finishes_when_its_sheet_closes(context());
@@ -1322,6 +1323,126 @@ pub(crate) fn security_boards(mut cx: HeadlessAppContext, out: &Path, dark: bool
         &super::golden::named("app-settings-security-guards", dark),
     );
 }
+
+/// The Security page's config with the sandbox switch off: the four settings
+/// under it are saved and have no effect, so the page dims them
+/// (`security_dormant_checks`, `app-settings-security-sandbox-off`).
+fn security_sandbox_off_config() -> Config {
+    use agent::capabilities_core::sandbox as keys;
+    let mut cfg = security_config();
+    cfg.set_capability_config_value(
+        keys::CAPABILITY,
+        keys::SANDBOX,
+        serde_json::Value::Bool(false),
+    );
+    cfg
+}
+
+/// Settings › Security with Sandbox off (`app-settings-security-sandbox-off`,
+/// `app.md` §10, §11): the top of the page, where the switch is off, the four
+/// settings under it are dimmed with their saved values, and "Applies when
+/// Sandbox is on." closes the group. (Where the platform has no sandbox its
+/// settings are not listed, and the board is the page without them.)
+pub(crate) fn security_sandbox_off_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, _) = with_registry(&security_sandbox_off_config(), dir.path());
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Security));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        assert!(window.try_find("security").is_some(), "the page is drawn");
+        #[cfg(all(unix, not(lulu_no_sandbox)))]
+        assert!(
+            window.try_find(("security-footnote", 0usize)).is_some(),
+            "the sandbox group says when its settings apply"
+        );
+    })
+    .unwrap();
+    save(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-settings-security-sandbox-off", dark),
+    );
+}
+
+/// With Sandbox off the four settings under it do nothing: a press on a switch
+/// saves nothing, the words say when they apply, and turning Sandbox on gives
+/// the page back as saved, with no line. Where the platform has no sandbox
+/// there is none of it.
+#[cfg(all(unix, not(lulu_no_sandbox)))]
+pub(crate) fn security_dormant_checks(mut cx: HeadlessAppContext) {
+    use agent::capabilities_core::sandbox as keys;
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, saver) = with_registry(&security_sandbox_off_config(), dir.path());
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Security));
+    frame(&mut cx, handle);
+    let id = |key: &str| format!("set:{}/{key}", keys::CAPABILITY);
+    let saved = |saver: &Arc<Saver>, key: &str| {
+        saver
+            .global()
+            .capability_config_value(keys::CAPABILITY, key)
+            .cloned()
+    };
+    cx.update_window(handle.into(), |_, window, _| {
+        assert!(
+            window.try_find(("security-footnote", 0usize)).is_some(),
+            "the group says when the dimmed settings apply"
+        );
+    })
+    .unwrap();
+
+    // A press on a dimmed switch changes nothing.
+    assert_eq!(saved(&saver, keys::NETWORK), None);
+    let network = (
+        gpui_kit::ElementId::from("setting-switch"),
+        id(keys::NETWORK),
+    );
+    cx.update_window(handle.into(), |_, window, cx| window.click(network, cx))
+        .unwrap();
+    frame(&mut cx, handle);
+    assert_eq!(
+        saved(&saver, keys::NETWORK),
+        None,
+        "the dimmed switch saved nothing"
+    );
+
+    // The sandbox's own switch is not dimmed: turned on, the line goes and the
+    // switch under it answers again.
+    let sandbox = (
+        gpui_kit::ElementId::from("setting-switch"),
+        id(keys::SANDBOX),
+    );
+    cx.update_window(handle.into(), |_, window, cx| window.click(sandbox, cx))
+        .unwrap();
+    frame(&mut cx, handle);
+    assert_eq!(saved(&saver, keys::SANDBOX), Some(serde_json::json!(true)));
+    cx.update_window(handle.into(), |_, window, _| {
+        assert!(
+            window.try_find(("security-footnote", 0usize)).is_none(),
+            "with Sandbox on every setting applies, and the line goes"
+        );
+    })
+    .unwrap();
+    let network = (
+        gpui_kit::ElementId::from("setting-switch"),
+        id(keys::NETWORK),
+    );
+    cx.update_window(handle.into(), |_, window, cx| window.click(network, cx))
+        .unwrap();
+    frame(&mut cx, handle);
+    assert_eq!(
+        saved(&saver, keys::NETWORK),
+        Some(serde_json::json!(false)),
+        "the switch answers once Sandbox is on"
+    );
+}
+
+#[cfg(any(not(unix), lulu_no_sandbox))]
+pub(crate) fn security_dormant_checks(_cx: HeadlessAppContext) {}
 
 /// The sandbox's switches are io's settings and are saved as such, the mode is
 /// the Permissions page's, and the list of sections has the page.

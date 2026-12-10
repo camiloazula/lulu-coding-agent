@@ -2045,7 +2045,14 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   sandbox settings as switches and text rows (`sandbox`, `sandbox_network`,
   `sandbox_secrets`, `sandbox_processes`, `sandbox_writable`), saved as the
   Capabilities page saves them (`capability_rows::set_setting`), under a note
-  that says whether the sandbox is in force here and by what. **Permission
+  that says whether the sandbox is in force here and by what. While `sandbox`
+  is off the four under its switch have no effect, and the page's model marks
+  them (`Row::dormant`): each is drawn dimmed (`theme::dimmed`) with its saved
+  value, its switch disabled (`kit::switch_disabled`) and the writable field not
+  editable (`kit::input_box_disabled`), and the group's line `Applies when
+  Sandbox is on.` stands under them (`security-footnote`); turning Sandbox on
+  gives the rows back as saved. Where the platform has no sandbox these rows are
+  not listed, and nothing is dimmed. **Permission
   mode**: the Permissions page's choose-one list again (`security-mode`),
   saved as the same default. **Guards** and **Protected places** only state
   facts (what each guard reads and what the mode in force does on its finding,
@@ -2068,7 +2075,8 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   not load as a whole keeps it, and one that cannot be read keeps keys on the
   environment, with a notice at start. `/security` and a bare `/sandbox` open the page;
   `/sandbox <on|off>` as before. Boards: `app-settings-security` (the top) and
-  `app-settings-security-guards` (scrolled to its end).
+  `app-settings-security-guards` (scrolled to its end); the top again with Sandbox
+  off, `app-settings-security-sandbox-off`.
 - **Capabilities** are switches, in the capability's own groups (`Core`,
   `Context`, `Tools`, `Search and web`), each with its own name and
   description; a capability that cannot be turned off says `locked`; one with
@@ -2667,7 +2675,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the ninety-four boards again and writes the references that no longer match
+renders the ninety-five boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. `-- job` renders only the two
 boards of a wait on a background job (`-- job bless` writes their references),
@@ -2695,7 +2703,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Ninety-two boards, a hundred and eighty-four references (each board is `app-<name>-dark.png` and
+Ninety-five boards, a hundred and ninety references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -2730,6 +2738,7 @@ Ninety-two boards, a hundred and eighty-four references (each board is `app-<nam
 | Settings sheet, Context | `app-settings-context-dark.png`, `app-settings-context-light.png` | 1280 × 820 | The sheet on the Context page of a session at 14% of a 262K window: the headline, the window's source, the bar, the three parts with the project's share and the turns, the plan's rows, where it compacts, what compacting now frees with its button, the three limits with their automatic values, and the compaction switch (§10) |
 | Settings sheet, Editor and notifications | `app-settings-editor-dark.png`, `app-settings-editor-light.png` | 1280 × 820 | The sheet, with the Editor box, the Notifications switch and, under it, the macOS row in its outside-a-bundle state (the headless boards run outside one): notifications need the Lulu app, no button; the other states are asserted, not drawn |
 | Settings sheet, Security | `app-settings-security-dark.png`, `app-settings-security-light.png` | 1280 × 820 | The sheet on the Security page: the sandbox's switches with the note on what is in force, and the permission mode's three choices (§10) |
+| Settings sheet, Security, Sandbox off | `app-settings-security-sandbox-off-dark.png`, `app-settings-security-sandbox-off-light.png` | 1280 × 820 | The Security page with Sandbox switched off: the switch off, the four settings under it dimmed with their saved values and their switches and field not usable, and `Applies when Sandbox is on.` under them (§10) |
 | Settings sheet, Security, Guards to Keys | `app-settings-security-guards-dark.png`, `app-settings-security-guards-light.png` | 1280 × 820 | The same page scrolled to its end: what each guard reads and does in the mode, the protected places, and the keyring and its service (§10) |
 | Settings sheet, Appearance | `app-settings-appearance-dark.png`, `app-settings-appearance-light.png` | 1280 × 820 | The sheet on Lulu's Appearance page with the Theme menu open: the four presets, each with its `Aa` chip |
 | Appearance, Tokyo Night | `app-appearance-tokyo-night-dark.png`, `app-appearance-tokyo-night-light.png` | 1280 × 820 | The Appearance page under Tokyo Night, with the accent typed as `#3d59a1` and drawn stepped (its dot shows the colour drawn), over the Done session behind the sheet's scrim |

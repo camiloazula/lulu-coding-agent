@@ -19,10 +19,10 @@
 │      Hide credentials                                                                                            on  │
 │      Signal other processes                                                                                      on  │
 │      Also writable                                                                                          default  │
+│      Applies when Sandbox is on.                                                                                     │
 │                                                                                                                      │
 │ Permission mode                                                                                                      │
-│    ● Manual                            Asks before anything that changes the machine or reads beyond the workspace.  │
-│    … 15 more                                                                                                         │
+│    … 16 more                                                                                                         │
 │                                                                                                                      │
 │ Off runs commands, and the programs plugins run, without a sandbox.                                                  │
 │                                                                                                                      │

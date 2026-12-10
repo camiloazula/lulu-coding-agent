@@ -12,6 +12,7 @@ use std::rc::Rc;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -536,6 +537,18 @@ pub fn switch(
         .into_any_element()
 }
 
+/// A [`switch`] that cannot be turned: a setting that is saved and has no
+/// effect now (`agent::commands::security::Row::dormant`). Its state is what
+/// is saved, and a press does nothing.
+pub fn switch_disabled(id: impl Into<ElementId>, on: bool, label: &str, t: &Tokens) -> AnyElement {
+    Switch::new(id)
+        .checked(on)
+        .color(t.ok)
+        .accessibility_label(label.to_string())
+        .disabled(true)
+        .into_any_element()
+}
+
 /// What a [`row`] holds where its switch would be when it cannot be turned
 /// off: `locked` in italic `hint`.
 pub fn locked_word(t: &Tokens) -> AnyElement {
@@ -830,6 +843,26 @@ pub fn input_box_keyed(
         .test_support()
         .h(px(space::control(t.size)))
         .child(Input::new(state).accessibility_id(name.into()))
+}
+
+/// [`input_box_keyed`] for a field that cannot be edited: a setting that is
+/// saved and has no effect now. It takes no focus and no text.
+pub fn input_box_disabled(
+    state: &Entity<InputState>,
+    key: impl Into<SharedString>,
+    name: impl Into<SharedString>,
+    t: &Tokens,
+) -> impl IntoElement {
+    let key: SharedString = key.into();
+    div()
+        .id(SharedString::from(format!("{key}-box")))
+        .test_support()
+        .h(px(space::control(t.size)))
+        .child(
+            Input::new(state)
+                .accessibility_id(name.into())
+                .disabled(true),
+        )
 }
 
 /// Where a box was last drawn, set by its own draw: what a press is measured

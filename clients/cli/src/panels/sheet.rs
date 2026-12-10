@@ -157,6 +157,10 @@ pub(crate) struct Row {
     /// A fact among rows that act: the cursor stops on it (so the list
     /// scrolls to it and its description shows), and `enter` edits nothing.
     pub(crate) fixed: bool,
+    /// The row's value is saved and has no effect now (a sandbox switch
+    /// while the sandbox is off): drawn dimmed, and `enter` changes nothing
+    /// but answers [`SheetEvent::Dormant`].
+    pub(crate) dormant: bool,
 }
 
 impl Row {
@@ -185,6 +189,7 @@ impl Row {
             keywords: String::new(),
             inert: false,
             fixed: false,
+            dormant: false,
         }
     }
 
@@ -395,6 +400,12 @@ impl Row {
         self
     }
 
+    /// Its value has no effect now: dimmed, and not changed by `enter`.
+    pub(crate) const fn dormant(mut self, dormant: bool) -> Self {
+        self.dormant = dormant;
+        self
+    }
+
     const fn focusable(&self) -> bool {
         !self.inert && !matches!(self.kind, RowKind::Locked)
     }
@@ -431,6 +442,9 @@ pub(crate) enum SheetEvent {
     Choose(String),
     /// Enter on a toggle.
     Toggle(String),
+    /// Enter on a [dormant](Row::dormant) toggle or value: nothing was
+    /// changed, and the owner says why.
+    Dormant(String),
     /// Enter on a link.
     Open(String),
     /// Enter on an action; a destructive one after its question.
@@ -1085,6 +1099,12 @@ impl Sheet {
             return SheetEvent::None;
         };
         let focused = self.focused().map(|row| row.id.clone());
+        // A row whose value has no effect now is not changed: the owner says so.
+        if matches!(action, Action::Toggle | Action::Edit)
+            && self.focused().is_some_and(|row| row.dormant)
+        {
+            return focused.map_or(SheetEvent::None, SheetEvent::Dormant);
+        }
         match (action, focused) {
             (Action::Move, _) => self.move_focus(key.code == KeyCode::Up),
             (Action::Section, _) => {

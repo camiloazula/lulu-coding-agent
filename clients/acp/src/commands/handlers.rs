@@ -739,7 +739,7 @@ impl AcpState {
 
     async fn sandbox_command(&self, sid: &SessionId, conversation: &str, arg: &str) -> String {
         use agent::commands::sandbox::{self, Ask};
-        match sandbox::parse(arg) {
+        match sandbox::parse(arg, &self.current_config()) {
             Ask::Open => format!(
                 "{}\n{}",
                 self.security_report(sid, conversation),

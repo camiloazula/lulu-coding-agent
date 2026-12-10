@@ -1517,7 +1517,28 @@ async fn run_in<R: Send + 'static>(
 
 /// [`run_in`] over `cfg`, the configuration the server starts with.
 async fn run_with<R: Send + 'static>(
+    cfg: Config,
+    default_mode: &'static str,
+    decision: &'static str,
+    model: Option<&str>,
+    scenario: impl AsyncFnOnce(ConnectionTo<Agent>, &Harness) -> Result<R> + Send + 'static,
+) -> (R, Harness) {
+    run_registered(
+        cfg,
+        Arc::new(agent::Registry::new()),
+        default_mode,
+        decision,
+        model,
+        scenario,
+    )
+    .await
+}
+
+/// [`run_with`] over `registry`, the capabilities the server reads settings
+/// from (the page of `/security` lists io's sandbox switches from it).
+async fn run_registered<R: Send + 'static>(
     mut cfg: Config,
+    registry: Arc<agent::Registry>,
     default_mode: &'static str,
     decision: &'static str,
     model: Option<&str>,
@@ -1542,7 +1563,7 @@ async fn run_with<R: Send + 'static>(
         // A saved default lands in the scenario's own folder.
         GlobalConfig::new(cfg, dir.0.join("config.yaml")),
         store.clone(),
-        Arc::new(agent::Registry::new()),
+        registry,
     );
     let (agent_side, client_side) = Channel::duplex();
     let server = tokio::spawn(serve_on(agent_side, state.clone()));
@@ -5103,6 +5124,104 @@ async fn sandbox_says_its_state_and_saves_a_switch() {
     assert!(text.contains("Usage: /sandbox"), "{text}");
     let seen = harness.seen.lock().unwrap();
     assert_eq!(seen.refreshes, 1, "the agent takes the saved config");
+    let saved = std::fs::read_to_string(&config_file).expect("the default is saved");
+    assert!(saved.contains("sandbox_network: false"), "{saved}");
+}
+
+/// With the sandbox off, the switches under it are saved and change nothing:
+/// `/sandbox network off` says it applies when Sandbox is on, and the page's
+/// table says so after each of the four values; turning the sandbox back on
+/// takes the words away and keeps the saved value.
+#[cfg(all(unix, not(lulu_no_sandbox)))]
+#[tokio::test]
+async fn sandbox_off_says_the_other_switches_apply_when_it_is_on() {
+    use agent::capabilities_core::{
+        sandbox, Capability, CapabilityGroup, CapabilityKind, CapabilitySetting,
+    };
+    /// The io capability as the page reads it: its name and its settings.
+    struct FakeIo;
+    impl Capability for FakeIo {
+        fn name(&self) -> &'static str {
+            sandbox::CAPABILITY
+        }
+        fn kind(&self) -> CapabilityKind {
+            CapabilityKind::Slot("io")
+        }
+        fn group(&self) -> CapabilityGroup {
+            CapabilityGroup::Core
+        }
+        fn settings(&self) -> &'static [CapabilitySetting] {
+            sandbox::SETTINGS
+        }
+    }
+    let registry = agent::Registry::new();
+    registry.register(|_| Arc::new(FakeIo));
+    let mut cfg = Config::default();
+    let mut provider = agent::ProviderConfig {
+        effort_levels: Some(openai_levels()),
+        ..Default::default()
+    };
+    provider
+        .models
+        .insert("alpha".to_string(), agent::config::ModelSettings::default());
+    cfg.providers.insert(ProviderName::openai(), provider);
+    let (config_file, harness) = run_registered(
+        cfg,
+        Arc::new(registry),
+        "manual",
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/sandbox off").await?;
+            prompt(&cx, &sid, "/sandbox network off").await?;
+            prompt(&cx, &sid, "/security").await?;
+            prompt(&cx, &sid, "/sandbox on").await?;
+            prompt(&cx, &sid, "/security").await?;
+            Ok(harness.dir.0.join("config.yaml"))
+        },
+    )
+    .await;
+    let client = harness.client.lock().unwrap();
+    let messages = agent_messages(&client);
+    assert!(
+        messages
+            .iter()
+            .any(|message| message == "Sandbox off. Applies from each session's next turn."),
+        "{messages:#?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|message| message == "Sandbox network off. Applies when Sandbox is on."),
+        "{messages:#?}"
+    );
+    let pages: Vec<&String> = messages
+        .iter()
+        .filter(|message| message.starts_with("# Security"))
+        .collect();
+    assert_eq!(pages.len(), 2, "{pages:#?}");
+    let (off, on) = (pages[0], pages[1]);
+    assert!(off.contains("| Sandbox | off |"), "{off}");
+    assert!(
+        off.contains("| Network | off (applies when Sandbox is on) |"),
+        "{off}"
+    );
+    assert!(
+        off.contains("| Hide credentials | on (applies when Sandbox is on) |"),
+        "{off}"
+    );
+    assert!(
+        off.contains("| Also writable | none (applies when Sandbox is on) |"),
+        "{off}"
+    );
+    assert_eq!(
+        off.matches("(applies when Sandbox is on)").count(),
+        4,
+        "{off}"
+    );
+    assert!(on.contains("| Network | off |"), "{on}");
+    assert!(!on.contains("applies when Sandbox is on"), "{on}");
     let saved = std::fs::read_to_string(&config_file).expect("the default is saved");
     assert!(saved.contains("sandbox_network: false"), "{saved}");
 }

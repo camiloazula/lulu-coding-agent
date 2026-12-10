@@ -522,6 +522,7 @@ mod macos {
             settings::defaults(context(), &out, dark);
             settings::editor(context(), &out, dark);
             settings::security_boards(context(), &out, dark);
+            settings::security_sandbox_off_board(context(), &out, dark);
             context_page::board(context(), &out, dark);
             appearance::boards(context, &out, dark);
             sheets::plugins_board(context(), &out, dark);
@@ -683,6 +684,7 @@ mod macos {
                 settings::defaults(context(), &out_dir(), dark);
                 settings::editor(context(), &out_dir(), dark);
                 settings::security_boards(context(), &out_dir(), dark);
+                settings::security_sandbox_off_board(context(), &out_dir(), dark);
                 context_page::board(context(), &out_dir(), dark);
                 context_page::crowded(context(), &out_dir(), dark);
                 appearance::boards(context, &out_dir(), dark);
