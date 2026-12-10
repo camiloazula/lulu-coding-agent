@@ -552,18 +552,21 @@ pub fn set_base_url(
     )
 }
 
-/// The words of a key typed while the keyring is known to be unreachable:
-/// nothing can keep it. `named` is the provider (`None`: not named yet).
+/// The words of a key typed while nothing can keep it: the keyring is known to
+/// be unreachable or off, or the person has chosen `key_store: env` in this run
+/// (the choice applies from the next start, and until then a key must not go to
+/// the keyring they said lulu is to leave alone). `named` is the provider
+/// (`None`: not named yet).
 pub fn keyring_refusal(named: Option<&ProviderName>, cfg: &Config) -> Option<String> {
-    if !cfg.keyring_unavailable() {
-        return None;
-    }
     let for_note = named
         .cloned()
         .or_else(|| ProviderName::new("this provider").ok());
-    Some(for_note.map_or_else(String::new, |provider| {
-        cfg.keyring_unavailable_note(&provider)
-    }))
+    if cfg.keyring_unavailable() {
+        return Some(for_note.map_or_else(String::new, |provider| {
+            cfg.keyring_unavailable_note(&provider)
+        }));
+    }
+    for_note.and_then(|provider| cfg.keyring_chosen_off_note(&provider))
 }
 
 /// A key typed for the configured `provider`. A key goes to the OS keyring

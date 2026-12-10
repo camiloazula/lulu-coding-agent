@@ -144,6 +144,14 @@ impl ServerKeys {
         *self.store.write().unwrap_or_else(PoisonError::into_inner) = store;
     }
 
+    /// Why the store leaves the OS keyring alone by the person's choice
+    /// (`key_store: env`), which a refusal says: a server's key is kept there
+    /// only, so no command or form that sets it can work.
+    pub(super) fn off_because(&self) -> Option<String> {
+        self.store()
+            .and_then(|store| store.off_because().map(str::to_string))
+    }
+
     fn store(&self) -> Option<Arc<dyn CredentialStore>> {
         self.store
             .read()
@@ -405,15 +413,29 @@ impl Drop for Rechecking {
 /// server's answer: which key, and where to set it. `plugin` is the plugin
 /// that declared the server, `None` for one the user configured. The server
 /// is told by its `name`; the command to set the key keeps its `id`, which the
-/// account is made of.
+/// account is made of. Where the OS keyring is off by the person's choice
+/// (`off`: `key_store: env`), the line says that instead of sending them to a
+/// form and a command that both fail: a server's key cannot be kept anywhere
+/// else.
 pub(super) fn refusal(
     id: &str,
     name: &str,
     plugin: Option<&str>,
     tool: &str,
     missing: &[SecretFromStore],
+    off: Option<&str>,
 ) -> String {
     let labels: Vec<&str> = missing.iter().map(|secret| secret.label.as_str()).collect();
+    if let Some(why) = off {
+        return format!(
+            "{} {} not set, so lulu did not call `{tool}` on the MCP server `{name}`: the OS \
+             keyring is off ({why}), and a server's key is kept there only. Set `key_store: \
+             keyring` in your config (Settings › Security) and start lulu again; LULU_KEYRING, \
+             when set, wins.",
+            labels.join(" and "),
+            if labels.len() == 1 { "is" } else { "are" },
+        );
+    }
     let commands: Vec<String> = missing
         .iter()
         .map(|secret| format!("`lulu keys set \"{}\"`", secret.account(id)))

@@ -242,14 +242,38 @@ impl Config {
     /// `openai`, while they keep their own protocol) their own variable, so a
     /// key from the environment never reaches another provider's endpoint.
     ///
-    /// Where the keyring is off by the person's choice (`key_store: env`, or
-    /// `LULU_KEYRING`), it says that instead: the machine may have one.
+    /// Where the keyring is off by the person's choice (`key_store: env`), it
+    /// says that instead: the machine may have one. (`LULU_KEYRING=unavailable`
+    /// stands in for a machine with none and is worded as one;
+    /// `LULU_KEYRING=memory` sets no unavailable flag, so no sentence about a
+    /// missing keyring is asked for.)
     #[must_use]
     pub fn keyring_unavailable_note(&self, provider: &ProviderName) -> String {
         let lead = self.keyring_off_words().map_or_else(
             || "No OS keyring on this machine".to_string(),
             |words| format!("The OS keyring is off ({words})"),
         );
+        self.environment_instead(provider, &lead)
+    }
+
+    /// What to tell someone who chose `key_store: env` in this run, which still
+    /// has the keyring (the choice applies from the next start): a key typed
+    /// now is not kept there, because the person said lulu is to leave it
+    /// alone. `None` where the keyring is already off or not chosen away.
+    #[must_use]
+    pub fn keyring_chosen_off_note(&self, provider: &ProviderName) -> Option<String> {
+        if self.keyring_unavailable() || self.key_store() != super::KeyStore::Env {
+            return None;
+        }
+        Some(self.environment_instead(
+            provider,
+            "key_store: env is chosen, so keys are not kept in the OS keyring (it applies from \
+             the next start)",
+        ))
+    }
+
+    /// `lead`, then where `provider`'s key can come from instead.
+    fn environment_instead(&self, provider: &ProviderName, lead: &str) -> String {
         if let Some(var) = self
             .key_variable(provider)
             .or_else(|| self.env_key_var(provider))

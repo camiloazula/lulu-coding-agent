@@ -181,7 +181,7 @@ impl SettingsSheet {
         // `err` when the server cannot be called for want of it.
         let words = match row.hint() {
             Some(hint) => format!("{} · {hint}", row.state_words()),
-            None => row.state_words().to_string(),
+            None => row.state_words(),
         };
         let tone = if row.blocks_calls() || row.state == KeyState::Unreadable {
             Tone::Err

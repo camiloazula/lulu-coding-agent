@@ -115,6 +115,61 @@ async fn a_user_server_whose_key_is_missing_refuses_its_calls() {
         .await;
 }
 
+/// A store that leaves the OS keyring alone by the person's choice
+/// (`key_store: env`).
+struct OffStore;
+
+impl CredentialStore for OffStore {
+    fn get(&self, _account: &str) -> Result<Option<SecretString>, CredentialError> {
+        Err(CredentialError::Off(
+            "the OS keyring is off (key_store: env)".to_string(),
+        ))
+    }
+
+    fn set(&self, account: &str, _secret: &SecretString) -> Result<(), CredentialError> {
+        self.get(account).map(|_| ())
+    }
+
+    fn delete(&self, account: &str) -> Result<(), CredentialError> {
+        self.get(account).map(|_| ())
+    }
+
+    fn is_available(&self) -> bool {
+        false
+    }
+
+    fn off_because(&self) -> Option<&str> {
+        Some("key_store: env")
+    }
+}
+
+/// Under `key_store: env` a server's key has nowhere to be kept: the refusal
+/// says the OS keyring is off and how to turn it on, instead of sending the
+/// person to a form and a command that both fail.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_whose_key_cannot_be_kept_under_env_says_the_keyring_is_off() {
+    let capability = capability_with(
+        Arc::new(OffStore),
+        &keyed_config(&json!({"secrets": token_secret()})),
+    )
+    .await;
+    let refused = echo(&capability, "env:FIXTURE_TOKEN").await.unwrap_err();
+    assert!(
+        refused.starts_with(
+            "Fixture token is not set, so lulu did not call `echo` on the MCP server \
+             `fixture`: the OS keyring is off (key_store: env), and a server's key is kept \
+             there only."
+        ),
+        "{refused}"
+    );
+    assert!(refused.contains("`key_store: keyring`"), "{refused}");
+    assert!(!refused.contains("lulu keys set"), "{refused}");
+    assert!(!refused.contains("Settings › Integrations"), "{refused}");
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
 /// What a test connection found never stands for the running server: with
 /// the key set after the server started without it, a test connection (which
 /// spawns a server of its own, with the key) does not let the next call

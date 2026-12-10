@@ -18,6 +18,13 @@
 //!   rows from the book, asks it to [`KeyBook::edit`], and is woken
 //!   ([`KeyBook::on_change`]) when an answer lands.
 //!
+//! A server's key is kept in the OS keyring and nowhere else, so where the
+//! person left the keyring off (`key_store: env`) a key can be neither read nor
+//! kept: the rows say the keyring is off and why ([`KeyRow::off`]), and an edit
+//! is refused in the same words, also in the run that was started on the
+//! keyring and has been told since to stop using it
+//! ([`KeyBook::keyring_chosen_off`]).
+//!
 //! Editing writes the entry, and an empty edit forgets it. The value is
 //! never held after the write: not in a row, a hint, a notice, a log or a
 //! snapshot. The MCP capability picks a key saved or forgotten here up at the
@@ -126,6 +133,9 @@ pub struct KeyRow {
     /// Where the key is kept (`mcp:<server>:<variable>`).
     pub account: String,
     pub state: KeyState,
+    /// Why the OS keyring is left alone in this run by the person's choice
+    /// (`key_store: env`), when it is: the key can be neither read nor kept.
+    pub off: Option<String>,
 }
 
 impl KeyRow {
@@ -159,7 +169,10 @@ impl KeyRow {
             KeyState::Checking => format!("checking: {label}"),
             KeyState::Saving => format!("saving: {label}"),
             KeyState::Forgetting => format!("forgetting: {label}"),
-            KeyState::Unreadable => format!("keyring not readable: {label}"),
+            KeyState::Unreadable => match &self.off {
+                Some(why) => format!("keyring off ({why}): {label}"),
+                None => format!("keyring not readable: {label}"),
+            },
         }
     }
 
@@ -167,15 +180,18 @@ impl KeyRow {
     /// labelled box): `Set`, `Missing`, `Optional: none set`. [`Self::value_text`]
     /// is the same said where nothing else names the key.
     #[must_use]
-    pub const fn state_words(&self) -> &'static str {
+    pub fn state_words(&self) -> String {
         match self.state {
-            KeyState::Set => "Set",
-            KeyState::Missing if self.secret.optional => "Optional: none set",
-            KeyState::Missing => "Missing",
-            KeyState::Checking => "Checking…",
-            KeyState::Saving => "Saving…",
-            KeyState::Forgetting => "Forgetting…",
-            KeyState::Unreadable => "Keyring not readable",
+            KeyState::Set => "Set".to_string(),
+            KeyState::Missing if self.secret.optional => "Optional: none set".to_string(),
+            KeyState::Missing => "Missing".to_string(),
+            KeyState::Checking => "Checking…".to_string(),
+            KeyState::Saving => "Saving…".to_string(),
+            KeyState::Forgetting => "Forgetting…".to_string(),
+            KeyState::Unreadable => match &self.off {
+                Some(why) => format!("Keyring off ({why})"),
+                None => "Keyring not readable".to_string(),
+            },
         }
     }
 
@@ -215,6 +231,7 @@ pub fn key_rows(servers: &[ServerSecrets], book: &KeyBook) -> Vec<KeyRow> {
                 secret: secret.clone(),
                 state: KeyState::Checking,
                 account,
+                off: book.keyring_off().map(str::to_string),
             });
         }
     }
@@ -309,6 +326,9 @@ struct State {
     reading: HashSet<String>,
     working: HashMap<String, KeyState>,
     wake: Option<Wake>,
+    /// The person has chosen to leave the OS keyring from the next start
+    /// (`key_store: env`) while this run still has it: no key is written.
+    chosen_off: bool,
 }
 
 struct Inner {
@@ -355,6 +375,38 @@ impl KeyBook {
                 state: Mutex::new(State::default()),
             }),
         }
+    }
+
+    /// Why the OS keyring is left alone in this run by the person's choice
+    /// (`key_store: env`): the store says. `None` where it is used, or stands in
+    /// for a machine that has none.
+    #[must_use]
+    pub fn keyring_off(&self) -> Option<&str> {
+        self.inner.store.off_because()
+    }
+
+    /// Say whether the person has chosen the environment for the next start
+    /// (`key_store: env`), which the config writer does at each save. This run
+    /// may still have the keyring (the choice applies at the next start), and
+    /// until then no key is written to it or forgotten from it: lulu never
+    /// touches the keyring after the person said not to.
+    pub fn keyring_chosen_off(&self, chosen: bool) {
+        self.lock().chosen_off = chosen;
+    }
+
+    /// The words an edit is refused in while the keyring is off, or chosen off
+    /// for the next start; `None` where keys can be kept.
+    fn edit_refusal(&self, label: &str) -> Option<String> {
+        if let Some(why) = self.keyring_off() {
+            return Some(off_words(label, &format!("the OS keyring is off ({why})")));
+        }
+        self.lock().chosen_off.then(|| {
+            off_words(
+                label,
+                "key_store: env is chosen, so the OS keyring is no longer used (it applies from \
+                 the next start)",
+            )
+        })
     }
 
     /// Call `wake` whenever an answer lands, from the thread that got it, so
@@ -456,6 +508,9 @@ impl KeyBook {
     /// entry, anything else (surrounding space trimmed) is the new value. The
     /// answer says what happened, and never holds the key.
     pub fn edit(&self, row: &KeyRow, typed: &str) -> Done {
+        if let Some(words) = self.edit_refusal(row.label()) {
+            return Done(DoneInner::Now(Some(Said::refused(words))));
+        }
         let typed = typed.trim();
         if typed.is_empty() {
             return self.forget(row);
@@ -605,6 +660,17 @@ fn busy(label: &str) -> Done {
     Done(DoneInner::Now(Some(Said::refused(format!(
         "Still working on {label}; try again in a moment."
     )))))
+}
+
+/// What is said when a key is edited while the OS keyring is off by choice: a
+/// server's key is kept there only, so nothing was changed, and where it can be
+/// turned back on.
+fn off_words(label: &str, why: &str) -> String {
+    format!(
+        "Could not change {label}: {why}, and a server's key is kept there only. Nothing was \
+         changed. Set `key_store: keyring` in your config (Settings › Security) and start lulu \
+         again; LULU_KEYRING, when set, wins."
+    )
 }
 
 /// What is said when a key was written.
