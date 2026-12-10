@@ -634,6 +634,7 @@ fn a_counted_request_and_a_cut_are_progress_frames() {
     let frame = Frame::progress(agent::RunEvent::ThinkingCut {
         thought: 2_500,
         limit: 2_000,
+        recovery: agent::ThinkingRecovery::ReasoningOff,
     })
     .expect("a client learns the thinking was cut off");
     assert_eq!(
@@ -648,6 +649,7 @@ fn a_counted_request_and_a_cut_are_progress_frames() {
     let frame = Frame::progress(agent::RunEvent::ThinkingRepeat {
         thought: 1_200,
         looped: 300,
+        recovery: agent::ThinkingRecovery::ReasoningOff,
     })
     .expect("a client learns the thinking was stopped for repeating itself");
     assert_eq!(
@@ -657,6 +659,21 @@ fn a_counted_request_and_a_cut_are_progress_frames() {
             "thought": 1200,
             "looped": 300,
             "notice": "The model's thinking began to repeat itself after 1.2k tokens, about 300 of them the loop; asked again without thinking"
+        })
+    );
+    let frame = Frame::progress(agent::RunEvent::ThinkingRepeat {
+        thought: 1_200,
+        looped: 300,
+        recovery: agent::ThinkingRecovery::Told,
+    })
+    .expect("a client learns the thinking was stopped and the model told");
+    assert_eq!(
+        serde_json::to_value(frame).expect("frames serialize"),
+        json!({
+            "type": "thinking_repeat",
+            "thought": 1200,
+            "looped": 300,
+            "notice": "The model's thinking began to repeat itself after 1.2k tokens, about 300 of them the loop; stopped it and told the model to act or answer"
         })
     );
     let frame = Frame::progress(agent::RunEvent::RepeatCut {

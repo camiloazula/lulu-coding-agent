@@ -34,17 +34,22 @@ pub enum IncompleteReason {
     /// Lulu stopped the reply twice in a row while the model was writing a
     /// tool call (the stream went silent, or the call's arguments looped).
     CutOff,
+    /// Lulu stopped the reply twice in a row while the model was thinking
+    /// (the thought repeated itself or ran past its limit), on a request that
+    /// cannot be asked again without that thinking.
+    ThinkingStopped,
 }
 
 impl IncompleteReason {
     /// Every reason, in declaration order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Stalled,
         Self::MaxTokens,
         Self::Truncated,
         Self::IterationCap,
         Self::RepeatLoop,
         Self::CutOff,
+        Self::ThinkingStopped,
     ];
 
     /// The stable spelling the journal and the wire use.
@@ -57,6 +62,7 @@ impl IncompleteReason {
             Self::IterationCap => "iteration_cap",
             Self::RepeatLoop => "repeat_loop",
             Self::CutOff => "cut_off",
+            Self::ThinkingStopped => "thinking_stopped",
         }
     }
 
@@ -132,6 +138,9 @@ impl IncompleteReason {
             Self::CutOff => "the reply was cut off twice in a row while it was writing a tool \
                  call (at the length limit, the stream broke or went quiet, or the call began to \
                  repeat itself)"
+                .to_string(),
+            Self::ThinkingStopped => "its thinking was stopped twice in a row, for repeating \
+                 itself or running too long, and it made no call and gave no answer"
                 .to_string(),
         }
     }
@@ -280,7 +289,8 @@ mod tests {
                 "truncated",
                 "iteration_cap",
                 "repeat_loop",
-                "cut_off"
+                "cut_off",
+                "thinking_stopped"
             ]
         );
         for reason in IncompleteReason::ALL {

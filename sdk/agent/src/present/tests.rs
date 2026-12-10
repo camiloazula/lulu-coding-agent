@@ -520,8 +520,30 @@ fn a_sentence_starts_upper_case_and_ends_with_a_stop() {
 #[test]
 fn a_thinking_cut_off_reads_in_tokens() {
     assert_eq!(
-        super::thinking_cut(2_500, 2_000),
+        super::thinking_cut(2_500, 2_000, crate::ThinkingRecovery::ReasoningOff),
         "The model thought for 2.5k tokens, past its 2k limit; asked again without thinking"
+    );
+}
+
+/// Where there is no off switch to ask again with, the notice says the model
+/// was told instead.
+#[test]
+fn a_thinking_stop_says_what_the_run_did_about_it() {
+    use crate::ThinkingRecovery::{ReasoningOff, Told};
+    assert_eq!(
+        super::thinking_cut(2_500, 2_000, Told),
+        "The model thought for 2.5k tokens, past its 2k limit; stopped it and told the model \
+         to act or answer"
+    );
+    assert_eq!(
+        super::thinking_repeat(1_200, 300, ReasoningOff),
+        "The model's thinking began to repeat itself after 1.2k tokens, about 300 of them the \
+         loop; asked again without thinking"
+    );
+    assert_eq!(
+        super::thinking_repeat(1_200, 300, Told),
+        "The model's thinking began to repeat itself after 1.2k tokens, about 300 of them the \
+         loop; stopped it and told the model to act or answer"
     );
 }
 

@@ -1161,13 +1161,21 @@ impl Transcript {
                 AsideKind::Context,
                 present::prompt_cut(*expected, *reported),
             )),
-            AgentEvent::ThinkingCut { thought, limit } => log.asides.push(point(
+            AgentEvent::ThinkingCut {
+                thought,
+                limit,
+                recovery,
+            } => log.asides.push(point(
                 AsideKind::Context,
-                present::thinking_cut(*thought, *limit),
+                present::thinking_cut(*thought, *limit, *recovery),
             )),
-            AgentEvent::ThinkingRepeat { thought, looped } => log.asides.push(point(
+            AgentEvent::ThinkingRepeat {
+                thought,
+                looped,
+                recovery,
+            } => log.asides.push(point(
                 AsideKind::Context,
-                present::thinking_repeat(*thought, *looped),
+                present::thinking_repeat(*thought, *looped, *recovery),
             )),
             AgentEvent::RepeatCut { dropped, .. } => log
                 .asides

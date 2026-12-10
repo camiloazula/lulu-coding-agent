@@ -278,18 +278,20 @@ pub enum RunEvent<O> {
     },
     /// The model thought past its limit (`thought` tokens against
     /// `limit`): the stream was stopped, nothing of the half-reply is
-    /// kept, and the run asks again without reasoning. Sent once per stop.
+    /// kept, and the run goes on as `recovery` says. Sent once per stop.
     ThinkingCut {
         thought: usize,
         limit: usize,
+        recovery: ThinkingRecovery,
     },
     /// The model's thinking began to repeat itself (a block coming round a
     /// third time) after `thought` tokens, `looped` of them the loop: the
     /// stream was stopped, nothing of the half-reply is kept, and the run
-    /// asks again without reasoning. Sent once per stop.
+    /// goes on as `recovery` says. Sent once per stop.
     ThinkingRepeat {
         thought: usize,
         looped: usize,
+        recovery: ThinkingRecovery,
     },
     /// The reply started repeating itself (a block of prose coming round a
     /// third time): the stream was stopped and the reply is whole as it stood
@@ -631,6 +633,7 @@ pub(crate) use capability_set::{tools_generation_of, GateOutcome};
 pub use capability_set::{CapabilitySet, ShutdownBoundary, CAPABILITY_LIFECYCLE_TIMEOUT};
 pub use incomplete::{first_line, IncompleteReason, TurnIncomplete};
 pub(crate) use incomplete::{TITLE as INCOMPLETE_TITLE, TITLE_AGAIN as INCOMPLETE_TITLE_AGAIN};
+pub use iteration::ThinkingRecovery;
 pub(crate) use lifecycle::truncate_job_command;
 pub(crate) use run_loop::Recovery;
 pub use stream_break::{BrokenCall, StreamBreak};

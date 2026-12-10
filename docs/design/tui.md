@@ -723,7 +723,13 @@ model thought for 2.5k tokens, past its 2k limit; asked again without
 thinking`. A thought that begins to repeat itself is stopped the same way
 (`ThinkingRepeat`, `present::thinking_repeat`): `→ The model's thinking began
 to repeat itself after 1.2k tokens, about 300 of them the loop; asked again
-without thinking`. A reply that begins to repeat itself is stopped (`RepeatCut`,
+without thinking`. Where the engine's thinking cannot be turned off (or the
+request already had it off) the run tells the model instead of asking again
+without thinking, and either notice ends `; stopped it and told the model to act
+or answer` (`ThinkingRecovery::Told`); a second such stop in a row ends the
+turn with the problem `Stopped before finishing: its thinking was stopped twice
+in a row, for repeating itself or running too long, and it made no call and gave
+no answer. Send a message to try again.`. A reply that begins to repeat itself is stopped (`RepeatCut`,
 `present::repeat_cut`): `→ The reply began to repeat itself; it was stopped
 and about 600 tokens of the loop dropped`; the loop that had streamed is taken
 off the screen (printed paragraphs are reprinted without it), so the notice

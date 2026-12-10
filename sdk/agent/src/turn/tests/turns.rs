@@ -438,6 +438,7 @@ fn copy_takes_a_continued_answer_whole() {
     turn.apply(&AgentEvent::ThinkingCut {
         thought: 2_500,
         limit: 2_000,
+        recovery: crate::ThinkingRecovery::ReasoningOff,
     });
     turn.apply(&text_delta("ld!"));
     end(&mut turn);

@@ -52,15 +52,32 @@ nothing of when or what the run sends: the bad-model suite pins that.
 
 ## Stopped streams
 
-Two stops are not retries of an unfinished reply and never end the turn
-incomplete on their own:
+Two stops are not retries of an unfinished reply:
 
 - A thought past its limit, or one that says a block a third time, back to
-  back: the stream is dropped, nothing of it is kept, and the step is asked
-  again without reasoning, which has no limit and no watch, so the stop
-  cannot recur within the step; a later step that thinks again may be stopped
-  again, each stop spending one iteration ([engines.md](engines.md), "The
-  client-side thinking cut-off").
+  back, on any engine (the watch is armed whether or not a limit is, and a
+  request with no off switch or with reasoning already off has the backstop of
+  what `max_tokens` leaves beyond the answer's room). The stream is dropped and
+  nothing of it is kept. Where the engine's thinking has an off switch and the
+  request had it on, the step is asked again without reasoning, once, with
+  nothing said to the model (`ThinkingRecovery::ReasoningOff`). Otherwise the
+  same request goes again with a note (`ThinkingRecovery::Told`,
+  `NudgeKind::ThinkingStopped`): `Your last reply was stopped: its thinking
+  repeated the same passage over and over, and none of it was kept. Do not go
+  over it again. Make the next tool call now, or give your answer.`, or, past
+  the backstop, `Your last reply was stopped: it thought for about {thought}
+  tokens without a tool call or an answer, and none of it was kept. Do not go
+  over it again. Make the next tool call now, or give your answer.` The
+  step's tool choice and reasoning are the stopped request's. A second told
+  stop in a row, with no whole reply between (the count is `CUT_REPLY_LIMIT`'s,
+  and a `ReasoningOff` stop neither counts nor resets it), ends the turn
+  `Incomplete` with `thinking_stopped`, the results of the calls that ran kept;
+  so a model with an off switch that thinks past every limit costs three
+  requests, one without costs two. A later step that thinks again may be
+  stopped again, each stop spending one iteration ([engines.md](engines.md),
+  "The client-side thinking cut-off"). `bad_model/notices.rs`,
+  `bad_model/nudges.rs` and `runtime/tests/thinking_repeat.rs` pin the texts
+  and the bounds.
 - A reply that says a block a third time: the stream is dropped and the reply
   is kept up to where the loop began, as a finished answer
   ([engines.md](engines.md), "Stopping a repeating reply").

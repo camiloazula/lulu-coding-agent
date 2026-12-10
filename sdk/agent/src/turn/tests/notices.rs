@@ -70,12 +70,34 @@ fn a_repeating_thought_is_a_notice() {
     app.apply(&AgentEvent::ThinkingRepeat {
         thought: 1_200,
         looped: 300,
+        recovery: crate::ThinkingRecovery::ReasoningOff,
     });
     assert!(
         matches!(
             app.pending_blocks.as_slice(),
             [Block::System { text }] if text
                 == "The model's thinking began to repeat itself after 1.2k tokens, about 300 of them the loop; asked again without thinking"
+        ),
+        "{:?}",
+        app.pending_blocks
+    );
+}
+
+/// Where the engine's thinking cannot be turned off, the notice says the
+/// model was told instead of asked again without thinking.
+#[test]
+fn a_stopped_thought_the_model_was_told_of_says_so() {
+    let mut app = turn();
+    app.apply(&AgentEvent::ThinkingRepeat {
+        thought: 1_200,
+        looped: 300,
+        recovery: crate::ThinkingRecovery::Told,
+    });
+    assert!(
+        matches!(
+            app.pending_blocks.as_slice(),
+            [Block::System { text }] if text
+                == "The model's thinking began to repeat itself after 1.2k tokens, about 300 of them the loop; stopped it and told the model to act or answer"
         ),
         "{:?}",
         app.pending_blocks
@@ -89,6 +111,7 @@ fn a_thinking_cut_off_is_a_notice() {
     app.apply(&AgentEvent::ThinkingCut {
         thought: 2_500,
         limit: 2_000,
+        recovery: crate::ThinkingRecovery::ReasoningOff,
     });
     assert!(
         matches!(

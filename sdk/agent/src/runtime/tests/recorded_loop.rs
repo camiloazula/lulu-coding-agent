@@ -28,6 +28,8 @@
 //! reply, these tests fail: decide on purpose, with a look-alike test for each
 //! of the cases above, and then change them to pin the cut.
 
+use std::fmt::Write as _;
+
 use crate::runtime::repetition::RepeatWatch;
 
 /// The first stream (the length limit ended it) and the continuation of it.
@@ -81,4 +83,90 @@ fn known_blind_spot_the_counting_of_two_lines_is_not_cut() {
     }
     let mut watch = RepeatWatch::after(REQ1);
     assert_eq!(watch.feed(REQ5), None);
+}
+
+/// A thought a model looped on, written to the shape of one that was
+/// (`looping_replies/README.md`): a lead paragraph and one paragraph eight
+/// times over, a blank line after each copy.
+const THINKING_LOOP: &str = include_str!("looping_replies/thinking_paragraph_loop.txt");
+
+/// The looping paragraph and the lead before it, as the fixture has them.
+fn thinking_loop_parts() -> (&'static str, &'static str) {
+    let lead_end = THINKING_LOOP.find("Let me look").expect("the loop starts");
+    let (lead, loop_text) = THINKING_LOOP.split_at(lead_end);
+    let paragraph = &loop_text[..loop_text.len() / 8];
+    assert_eq!(paragraph.repeat(8), loop_text, "eight whole copies");
+    (lead, paragraph)
+}
+
+/// Where the watch fires on `text` fed in pieces of `step` bytes: the bytes
+/// fed so far and what it says to keep.
+fn fires_at(text: &str, step: usize) -> Option<(usize, usize)> {
+    let mut watch = RepeatWatch::default();
+    let mut fed = 0;
+    for piece in text.as_bytes().chunks(step) {
+        fed += piece.len();
+        if let Some(keep) = watch.feed(std::str::from_utf8(piece).expect("ASCII")) {
+            return Some((fed, keep));
+        }
+    }
+    None
+}
+
+/// The paragraph loop of a thought is a loop to the watch at the third copy,
+/// fed whole or in any pieces, and what it keeps is the lead and the first
+/// copy.
+#[test]
+fn a_thought_whose_paragraph_comes_round_is_cut_at_the_third_copy() {
+    let (lead, paragraph) = thinking_loop_parts();
+    assert!(paragraph.trim().len() > 60, "a line the watch can count");
+    let third_copy_ends = lead.len() + 3 * paragraph.len();
+    for step in [THINKING_LOOP.len(), 64, 7, 1] {
+        let (fed, keep) =
+            fires_at(THINKING_LOOP, step).unwrap_or_else(|| panic!("no cut, pieces of {step}"));
+        assert!(
+            fed <= third_copy_ends + step,
+            "pieces of {step}: fired after {fed} bytes, third copy ends at {third_copy_ends}"
+        );
+        if step < paragraph.len() {
+            assert!(
+                fed < lead.len() + 4 * paragraph.len(),
+                "pieces of {step}: fired after {fed} bytes, before the fourth copy ends"
+            );
+        }
+        assert_eq!(keep, lead.len() + paragraph.len(), "pieces of {step}");
+    }
+}
+
+/// The same paragraph said as sentences joined by spaces (one line, no blank
+/// line between the copies) is a loop too: the copies are one long line said
+/// six times (the search of an unended line steps every few bytes, so a loop is
+/// found once it has run a little past its fifth copy).
+#[test]
+fn a_thought_that_says_its_paragraph_on_one_line_is_cut_too() {
+    let (_, paragraph) = thinking_loop_parts();
+    let line = paragraph.trim().replace('\n', " ");
+    let text = format!(
+        "Looking at the tool layer. {}",
+        format!("{line} ").repeat(6)
+    );
+    for step in [text.len(), 64, 7, 1] {
+        assert!(fires_at(&text, step).is_some(), "pieces of {step}");
+    }
+}
+
+/// KNOWN BLIND SPOT: a counter that rises with each copy keeps every line
+/// different, so the thought is not cut here; the thinking limit (or the
+/// request's `max_tokens`, where the engine has no off switch) is what ends
+/// it.
+#[test]
+fn known_blind_spot_a_thought_whose_copies_count_up_is_not_cut() {
+    let (lead, paragraph) = thinking_loop_parts();
+    let mut text = lead.to_string();
+    for copy in 1..=40 {
+        let _ = write!(text, "({copy}) {paragraph}");
+    }
+    for step in [text.len(), 64, 7] {
+        assert_eq!(fires_at(&text, step), None, "pieces of {step}");
+    }
 }

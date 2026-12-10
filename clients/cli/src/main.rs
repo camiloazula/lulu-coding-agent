@@ -2267,6 +2267,7 @@ mod cli_tests {
             AgentEvent::ThinkingCut {
                 thought: 2_500,
                 limit: 2_000,
+                recovery: agent::ThinkingRecovery::ReasoningOff,
             },
             AgentEvent::TextDelta {
                 data: "ld!".to_string(),
@@ -2562,6 +2563,7 @@ mod cli_tests {
             AgentEvent::ThinkingCut {
                 thought: 2_500,
                 limit: 2_000,
+                recovery: agent::ThinkingRecovery::ReasoningOff,
             },
             AgentEvent::TextDelta {
                 data: "answer".to_string(),
@@ -2603,6 +2605,7 @@ mod cli_tests {
             AgentEvent::ThinkingRepeat {
                 thought: 1_200,
                 looped: 300,
+                recovery: agent::ThinkingRecovery::ReasoningOff,
             },
             AgentEvent::TextDelta {
                 data: "answer".to_string(),
@@ -2630,6 +2633,48 @@ mod cli_tests {
         assert_eq!(
             String::from_utf8(err).unwrap(),
             "→ The model's thinking began to repeat itself after 1.2k tokens, about 300 of them the loop; asked again without thinking\n"
+        );
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
+    }
+
+    /// A thought stopped where the engine has no off switch says the model
+    /// was told, on stderr, never in the answer on stdout.
+    #[tokio::test]
+    async fn one_shot_names_a_stopped_thought_the_model_was_told_of_on_stderr() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(8);
+        for event in [
+            AgentEvent::ThinkingRepeat {
+                thought: 1_200,
+                looped: 300,
+                recovery: agent::ThinkingRecovery::Told,
+            },
+            AgentEvent::TextDelta {
+                data: "answer".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("a stopped thought is a notice, not a failure");
+        assert_eq!(String::from_utf8(out).unwrap(), "answer\n");
+        assert_eq!(
+            String::from_utf8(err).unwrap(),
+            "→ The model's thinking began to repeat itself after 1.2k tokens, about 300 of them the loop; stopped it and told the model to act or answer\n"
         );
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
     }
@@ -2874,10 +2919,12 @@ mod cli_tests {
             AgentEvent::ThinkingCut {
                 thought: 2_500,
                 limit: 2_000,
+                recovery: agent::ThinkingRecovery::ReasoningOff,
             },
             AgentEvent::ThinkingRepeat {
                 thought: 1_200,
                 looped: 300,
+                recovery: agent::ThinkingRecovery::ReasoningOff,
             },
             AgentEvent::RepeatCut {
                 dropped: 600,

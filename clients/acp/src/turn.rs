@@ -1114,10 +1114,16 @@ pub(super) fn call_start(
 /// other event.
 fn thinking_stop_notice(event: &AgentEvent) -> Option<String> {
     match event {
-        AgentEvent::ThinkingCut { thought, limit } => Some(present::thinking_cut(*thought, *limit)),
-        AgentEvent::ThinkingRepeat { thought, looped } => {
-            Some(present::thinking_repeat(*thought, *looped))
-        }
+        AgentEvent::ThinkingCut {
+            thought,
+            limit,
+            recovery,
+        } => Some(present::thinking_cut(*thought, *limit, *recovery)),
+        AgentEvent::ThinkingRepeat {
+            thought,
+            looped,
+            recovery,
+        } => Some(present::thinking_repeat(*thought, *looped, *recovery)),
         _ => None,
     }
 }

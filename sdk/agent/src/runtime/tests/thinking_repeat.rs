@@ -1,14 +1,17 @@
-//! A thought that repeats itself is stopped early: the thinking limit's
-//! `RepeatWatch` on the thinking drops the stream once a block has come
-//! round a third time, the half-reply is thrown away as after a thinking
-//! cut-off, and the run asks again without reasoning (the 2026-11-06
-//! session, where three sentences came round for the whole allowance). A
-//! thought that only quotes itself is read as it comes, and so is every
-//! thought on an engine whose thinking has no off switch.
+//! A thought that repeats itself is stopped early: the `RepeatWatch` on the
+//! thinking drops the stream once a block has come round a third time, the
+//! half-reply is thrown away as after a thinking cut-off, and the run goes on
+//! as the engine allows (the 2026-11-06 session, where three sentences came
+//! round for the whole allowance). With an off switch the step is asked again
+//! with reasoning off; without one, or when the request already had it off,
+//! the same request goes again with a note that its thinking was stopped, and
+//! a second stop in a row ends the turn. A thought that only quotes itself is
+//! read as it comes, on every engine.
 
 use model::{Message, Part, Reasoning};
 
 use super::*;
+use crate::{IncompleteReason, NudgeKind, ThinkingRecovery, TurnIncomplete};
 
 /// The sentences the 2026-11-06 session's model said again and again while
 /// it thought, as the live area showed them.
@@ -49,6 +52,19 @@ async fn run_on(profile: model::EngineProfile, turns: Vec<Vec<StreamEvent>>) -> 
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .effort(LiveSetting::new("effort", vec!["low", "high"], "high"))
+            .tool(
+                Tool::from_def(
+                    ToolDef::new(
+                        "read_big",
+                        "reads a file",
+                        serde_json::json!({"type":"object","properties":{}}),
+                    ),
+                    |_ctx: CapabilityContext, _args: serde_json::Value| async {
+                        Ok::<String, String>("file contents".to_string())
+                    },
+                )
+                .read_only(),
+            )
             .build()
             .expect("test agent has a model"),
     );
@@ -73,9 +89,72 @@ fn repeats(run: &Run) -> Vec<(usize, usize)> {
     run.events
         .iter()
         .filter_map(|event| match event {
-            RunEvent::ThinkingRepeat { thought, looped } => Some((*thought, *looped)),
+            RunEvent::ThinkingRepeat {
+                thought, looped, ..
+            } => Some((*thought, *looped)),
             _ => None,
         })
+        .collect()
+}
+
+/// How the run went on after each thinking stop it named, in order.
+fn recoveries(run: &Run) -> Vec<ThinkingRecovery> {
+    run.events
+        .iter()
+        .filter_map(|event| match event {
+            RunEvent::ThinkingRepeat { recovery, .. } | RunEvent::ThinkingCut { recovery, .. } => {
+                Some(*recovery)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The kinds of nudge the run sent, in order.
+fn nudges(run: &Run) -> Vec<NudgeKind> {
+    run.events
+        .iter()
+        .filter_map(|event| match event {
+            RunEvent::Nudged { kind, .. } => Some(*kind),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What the run tells the model when it stopped a loop in its thinking.
+const TOLD_OF_A_LOOP: &str = "Your last reply was stopped: its thinking repeated the same passage \
+    over and over, and none of it was kept. Do not go over it again. Make the next tool call \
+    now, or give your answer.";
+
+/// The notices of kind `thinking_stopped` in the user-role messages of
+/// `request`.
+fn stopped_notices(request: &CompletionRequest) -> Vec<String> {
+    request
+        .messages
+        .iter()
+        .filter(|message| message.role == Role::User)
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            Part::Text { content }
+                if content.contains("<lulu_notice kind=\"thinking_stopped\">") =>
+            {
+                Some(content.to_string())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The thought of the incident: one paragraph said again and again, as the
+/// fixture of `recorded_loop.rs` has it, in the deltas of a stream.
+fn incident_loop() -> Vec<StreamEvent> {
+    const LOOP: &str = include_str!("looping_replies/thinking_paragraph_loop.txt");
+    let lead_end = LOOP.find("Let me look").expect("the loop starts");
+    let (lead, looped) = LOOP.split_at(lead_end);
+    let paragraph = &looped[..looped.len() / 8];
+    std::iter::once(lead)
+        .chain(std::iter::repeat_n(paragraph, 8))
+        .map(|delta| StreamEvent::ThinkingDelta(delta.to_string()))
         .collect()
 }
 
@@ -118,6 +197,12 @@ async fn a_thought_that_repeats_a_block_is_stopped_and_asked_again_with_reasonin
         Some(Reasoning::Effort("high".into()))
     );
     assert_eq!(run.requests[1].reasoning, Some(Reasoning::Off));
+    assert!(
+        stopped_notices(&run.requests[1]).is_empty(),
+        "the model that was asked again without reasoning is not told"
+    );
+    assert_eq!(recoveries(&run), [ThinkingRecovery::ReasoningOff]);
+    assert!(nudges(&run).is_empty());
     // The same conversation both times: nothing of the half-reply was kept.
     assert_eq!(
         run.requests[0].messages.len(),
@@ -172,20 +257,162 @@ async fn a_thought_that_quotes_itself_once_is_read_as_it_comes() {
     assert_eq!(streamed_thinking(&run), 2);
 }
 
-/// On an engine whose thinking cannot be turned off the re-ask would be the
-/// request that was stopped, so the thinking is not watched there, as it is
-/// not counted against a limit: the thought is read as it comes.
+/// The incident: an engine whose thinking has no off switch (Ollama) looped
+/// on one paragraph, and nothing stopped it. The watch reads the thought on
+/// every engine: the stream is dropped at the third copy, and the same
+/// request goes again, with reasoning as it was and a note, so that the model
+/// acts or answers.
 #[tokio::test]
-async fn a_thought_is_not_watched_where_the_engine_has_no_off_switch() {
+async fn a_thought_that_loops_where_the_engine_has_no_off_switch_is_stopped_and_told() {
     let run = run_on(
         scripted_profile(),
-        vec![repeats_then_answers(6, "alpha-marker")],
+        vec![
+            incident_loop(),
+            call_turn("r1", "read_big", "{}"),
+            text_turn("alpha-marker"),
+        ],
     )
     .await;
     assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
-    assert_eq!(run.requests.len(), 1, "no second request");
-    assert!(repeats(&run).is_empty());
-    assert_eq!(streamed_thinking(&run), 6, "read to the end");
+    assert_eq!(run.requests.len(), 3);
+    assert_eq!(
+        run.requests[0].reasoning,
+        Some(Reasoning::Effort("high".into()))
+    );
+    assert_eq!(
+        run.requests[1].reasoning, run.requests[0].reasoning,
+        "the engine cannot turn thinking off: the request is the same"
+    );
+    assert!(stopped_notices(&run.requests[0]).is_empty());
+    let told = stopped_notices(&run.requests[1]);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains(TOLD_OF_A_LOOP), "{}", told[0]);
+    // Nothing of the half-reply is kept: the conversation is the same plus
+    // the note.
+    assert_eq!(
+        run.requests[1].messages.len(),
+        run.requests[0].messages.len() + 1
+    );
+    assert_eq!(recoveries(&run), [ThinkingRecovery::Told]);
+    assert_eq!(repeats(&run).len(), 1);
+    assert_eq!(nudges(&run), [NudgeKind::ThinkingStopped]);
+    assert_eq!(streamed_thinking(&run), 4, "the lead and three copies");
+    assert!(
+        run.result
+            .new_messages
+            .iter()
+            .flat_map(|message| message.parts.iter())
+            .all(|part| !matches!(part, Part::Thinking { .. })),
+        "the stopped thinking is not recorded"
+    );
+}
+
+/// A thought stopped twice in a row ends the turn incomplete, with what ran
+/// before it kept: the model is told once, and when it loops again the run
+/// does not go round again.
+#[tokio::test]
+async fn a_second_stopped_thought_in_a_row_ends_the_turn_incomplete() {
+    let run = run_on(
+        scripted_profile(),
+        vec![
+            call_turn("r1", "read_big", "{}"),
+            incident_loop(),
+            incident_loop(),
+            text_turn("never read"),
+        ],
+    )
+    .await;
+    assert_eq!(
+        run.result.end,
+        RunEnd::Incomplete(TurnIncomplete {
+            reason: IncompleteReason::ThinkingStopped,
+            promised: String::new(),
+            recovery_spent: false,
+        })
+    );
+    assert_eq!(run.requests.len(), 3, "the fourth reply is never asked for");
+    assert_eq!(recoveries(&run), [ThinkingRecovery::Told; 2]);
+    assert_eq!(nudges(&run), [NudgeKind::ThinkingStopped]);
+    assert!(
+        run.result
+            .new_messages
+            .iter()
+            .flat_map(|message| message.parts.iter())
+            .any(|part| matches!(part, Part::ToolResult { content, .. } if content.contains("file contents"))),
+        "the result of the call that ran is kept"
+    );
+}
+
+/// A whole reply between two stops resets the count: the model that loops,
+/// acts, and loops again is told each time.
+#[tokio::test]
+async fn a_whole_reply_between_two_stopped_thoughts_resets_the_count() {
+    let run = run_on(
+        scripted_profile(),
+        vec![
+            incident_loop(),
+            call_turn("r1", "read_big", "{}"),
+            incident_loop(),
+            text_turn("alpha-marker"),
+        ],
+    )
+    .await;
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    assert_eq!(run.requests.len(), 4);
+    assert_eq!(recoveries(&run), [ThinkingRecovery::Told; 2]);
+    assert_eq!(
+        nudges(&run),
+        [NudgeKind::ThinkingStopped, NudgeKind::ThinkingStopped]
+    );
+}
+
+/// Where the thinking has an off switch the first stop asks again with
+/// reasoning off and says nothing to the model; a model that loops anyway
+/// with it off is told on the next request, and a third reply is the
+/// answer.
+#[tokio::test]
+async fn a_model_that_loops_with_reasoning_off_is_told() {
+    let run = run_on(
+        off_switch_profile(),
+        vec![incident_loop(), incident_loop(), text_turn("alpha-marker")],
+    )
+    .await;
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    assert_eq!(run.requests.len(), 3);
+    assert_eq!(
+        run.requests[0].reasoning,
+        Some(Reasoning::Effort("high".into()))
+    );
+    assert_eq!(run.requests[1].reasoning, Some(Reasoning::Off));
+    assert!(stopped_notices(&run.requests[1]).is_empty());
+    assert_eq!(run.requests[2].reasoning, Some(Reasoning::Off));
+    assert_eq!(stopped_notices(&run.requests[2]).len(), 1);
+    assert_eq!(
+        recoveries(&run),
+        [ThinkingRecovery::ReasoningOff, ThinkingRecovery::Told]
+    );
+    assert_eq!(nudges(&run), [NudgeKind::ThinkingStopped]);
+}
+
+/// A model that loops with reasoning off, again after it was told, ends the
+/// turn: the re-ask with reasoning off, the told one, and no more.
+#[tokio::test]
+async fn a_model_that_keeps_looping_with_reasoning_off_ends_the_turn() {
+    let run = run_on(
+        off_switch_profile(),
+        vec![
+            incident_loop(),
+            incident_loop(),
+            incident_loop(),
+            text_turn("never read"),
+        ],
+    )
+    .await;
+    let RunEnd::Incomplete(ending) = &run.result.end else {
+        panic!("the turn is incomplete: {:?}", run.result.end);
+    };
+    assert_eq!(ending.reason, IncompleteReason::ThinkingStopped);
+    assert_eq!(run.requests.len(), 3);
 }
 
 /// The thinking and the text are two streams: a block a thought said twice

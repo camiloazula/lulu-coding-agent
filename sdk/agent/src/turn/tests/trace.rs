@@ -748,6 +748,7 @@ fn cuts_renames_and_calls_before_any_request() {
         &AgentEvent::ThinkingCut {
             thought: 2_500,
             limit: 2_000,
+            recovery: crate::ThinkingRecovery::ReasoningOff,
         },
     );
     held.on(
@@ -755,6 +756,7 @@ fn cuts_renames_and_calls_before_any_request() {
         &AgentEvent::ThinkingRepeat {
             thought: 1_200,
             looped: 300,
+            recovery: crate::ThinkingRecovery::ReasoningOff,
         },
     );
     held.on(
@@ -805,8 +807,8 @@ fn cuts_renames_and_calls_before_any_request() {
     assert_eq!(
         labels,
         [
-            crate::present::thinking_cut(2_500, 2_000),
-            crate::present::thinking_repeat(1_200, 300),
+            crate::present::thinking_cut(2_500, 2_000, crate::ThinkingRecovery::ReasoningOff),
+            crate::present::thinking_repeat(1_200, 300, crate::ThinkingRecovery::ReasoningOff),
             crate::present::repeat_cut(600),
             crate::present::compacted(9, 3),
         ]

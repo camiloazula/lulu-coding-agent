@@ -181,6 +181,7 @@ const CUT_PROMPT: &str = "the server cuts the prompt";
 
 /// A prompt the scripted agent answers with a thinking cut-off in the middle.
 const THINKING_CUT_PROMPT: &str = "the model thinks too long";
+const THINKING_TOLD_PROMPT: &str = "the model thinks in a loop";
 
 /// A prompt the scripted agent answers with a reply cut at the length limit and
 /// continued, whose continuation is then stopped for thinking too long.
@@ -445,6 +446,7 @@ fn scripted_agent(
                         .map(|(_, incomplete)| *incomplete);
                     let cut = text == CUT_PROMPT;
                     let thinking_cut = text == THINKING_CUT_PROMPT;
+                    let thinking_told = text == THINKING_TOLD_PROMPT;
                     let continued_then_cut = [
                         CONTINUED_THEN_CUT_PROMPT,
                         CONTINUED_THEN_CUT_VETOED_PROMPT,
@@ -852,6 +854,7 @@ fn scripted_agent(
                                 AgentEvent::ThinkingCut {
                                     thought: 2_500,
                                     limit: 2_000,
+                                    recovery: agent::ThinkingRecovery::ReasoningOff,
                                 },
                                 delta("ld!"),
                             ]
@@ -900,6 +903,7 @@ fn scripted_agent(
                             AgentEvent::ThinkingCut {
                                 thought: 2_500,
                                 limit: 2_000,
+                                recovery: agent::ThinkingRecovery::ReasoningOff,
                             },
                             AgentEvent::TextDelta {
                                 data: "ld!".to_string(),
@@ -940,6 +944,26 @@ fn scripted_agent(
                         }
                         continue;
                     }
+                    if thinking_told {
+                        for event in [
+                            AgentEvent::ThinkingRepeat {
+                                thought: 1_200,
+                                looped: 300,
+                                recovery: agent::ThinkingRecovery::Told,
+                            },
+                            AgentEvent::TextDelta {
+                                data: "Answered.".to_string(),
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
+                    }
                     if thinking_cut {
                         for event in [
                             AgentEvent::TextDelta {
@@ -957,6 +981,7 @@ fn scripted_agent(
                             AgentEvent::ThinkingCut {
                                 thought: 2_500,
                                 limit: 2_000,
+                                recovery: agent::ThinkingRecovery::ReasoningOff,
                             },
                             AgentEvent::TextDelta {
                                 data: "Answered.".to_string(),
@@ -5905,6 +5930,34 @@ async fn a_thinking_cut_off_reaches_the_editor_as_its_notice() {
         "{thoughts:?}"
     );
     assert_eq!(thoughts[1], "hmm", "the held thought follows its draft");
+}
+
+/// A thought stopped where the engine has no off switch reaches the editor
+/// as the TUI's notice for it: the model was told, not asked again without
+/// thinking.
+#[tokio::test]
+async fn a_stopped_thought_the_model_was_told_of_reaches_the_editor_as_its_notice() {
+    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let response = cx
+            .send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(THINKING_TOLD_PROMPT))],
+            ))
+            .block_task()
+            .await?;
+        Ok(response.stop_reason)
+    })
+    .await;
+    assert_eq!(stop, StopReason::EndTurn);
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        agent_messages(&client),
+        [
+            "→ The model's thinking began to repeat itself after 1.2k tokens, about 300 of them the loop; stopped it and told the model to act or answer",
+            "Answered."
+        ]
+    );
 }
 
 /// Run `prompt` against the scripted agent; what the editor was sent.

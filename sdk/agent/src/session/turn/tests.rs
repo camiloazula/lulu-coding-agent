@@ -404,10 +404,12 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
         RunEvent::ThinkingCut {
             thought: 2_500,
             limit: 2_000,
+            recovery: crate::ThinkingRecovery::ReasoningOff,
         },
         RunEvent::ThinkingRepeat {
             thought: 1_200,
             looped: 300,
+            recovery: crate::ThinkingRecovery::ReasoningOff,
         },
         RunEvent::RepeatCut {
             dropped: 600,
@@ -439,10 +441,12 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
                 split.system, split.tools, split.messages
             ),
             AgentEvent::PromptCut { expected, reported } => format!("cut {reported}/{expected}"),
-            AgentEvent::ThinkingCut { thought, limit } => {
+            AgentEvent::ThinkingCut { thought, limit, .. } => {
                 format!("thought {thought}/{limit}")
             }
-            AgentEvent::ThinkingRepeat { thought, looped } => {
+            AgentEvent::ThinkingRepeat {
+                thought, looped, ..
+            } => {
                 format!("looped {looped}/{thought}")
             }
             AgentEvent::RepeatCut { dropped, bytes } => format!("repeat {dropped}/{bytes}"),
