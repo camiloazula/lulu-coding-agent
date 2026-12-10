@@ -31,12 +31,14 @@ pub enum IncompleteReason {
     /// The model kept sending tool calls the guards refused. As at the step
     /// limit, it was asked for a report with its tools withdrawn.
     RepeatLoop,
-    /// Lulu stopped the reply twice in a row while the model was writing a
-    /// tool call (the stream went silent, or the call's arguments looped).
+    /// Lulu stopped the reply twice in a row, for reasons that differ or
+    /// while the model was writing a tool call (the stream went silent, or the
+    /// call's arguments looped), or a stopped thought followed a cut call.
     CutOff,
     /// Lulu stopped the reply twice in a row while the model was thinking
     /// (the thought repeated itself or ran past its limit), on a request that
-    /// cannot be asked again without that thinking.
+    /// cannot be asked again without that thinking. A stopped thought and a
+    /// cut call in a row are [`Self::CutOff`].
     ThinkingStopped,
 }
 
@@ -135,9 +137,9 @@ impl IncompleteReason {
             Self::RepeatLoop => {
                 "it kept sending tool calls that were refused as repeats".to_string()
             }
-            Self::CutOff => "the reply was cut off twice in a row while it was writing a tool \
-                 call (at the length limit, the stream broke or went quiet, or the call began to \
-                 repeat itself)"
+            Self::CutOff => "the reply was cut off twice in a row (at the length limit, the \
+                 stream broke or went quiet, or a tool call or the thinking began to repeat \
+                 itself or ran too long)"
                 .to_string(),
             Self::ThinkingStopped => "its thinking was stopped twice in a row, for repeating \
                  itself or running too long, and it made no call and gave no answer"

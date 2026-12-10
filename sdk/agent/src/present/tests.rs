@@ -541,6 +541,15 @@ fn a_thinking_stop_says_what_the_run_did_about_it() {
          loop; asked again without thinking"
     );
     assert_eq!(
+        super::thinking_cut(2_500, 2_000, crate::ThinkingRecovery::Ended),
+        "The model thought for 2.5k tokens, past its 2k limit; stopped it and ended the turn"
+    );
+    assert_eq!(
+        super::thinking_repeat(1_200, 300, crate::ThinkingRecovery::Again),
+        "The model's thinking began to repeat itself after 1.2k tokens, about 300 of them the \
+         loop; stopped it and asked again"
+    );
+    assert_eq!(
         super::thinking_repeat(1_200, 300, Told),
         "The model's thinking began to repeat itself after 1.2k tokens, about 300 of them the \
          loop; stopped it and told the model to act or answer"

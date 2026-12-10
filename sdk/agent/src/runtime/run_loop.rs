@@ -280,26 +280,21 @@ where
                         .map(|(thought, looped)| ThinkingStop::Repeated { thought, looped })
                 });
             if let Some(stop) = thinking_stop {
-                match state.last_thinking_recovery {
-                    ThinkingRecovery::ReasoningOff => {
-                        self.cut_thinking(&mut state, iteration_n, stop, &text_buf, &tx)
-                            .await;
-                    }
-                    ThinkingRecovery::Told => {
-                        if self
-                            .tell_thinking_stopped(
-                                &mut state,
-                                &mut history,
-                                iteration_n,
-                                stop,
-                                &text_buf,
-                                &tx,
-                            )
-                            .await
-                        {
-                            break;
-                        }
-                    }
+                if state.last_thinking_recovery == ThinkingRecovery::ReasoningOff {
+                    self.cut_thinking(&mut state, iteration_n, stop, &text_buf, &tx)
+                        .await;
+                } else if self
+                    .tell_thinking_stopped(
+                        &mut state,
+                        &mut history,
+                        iteration_n,
+                        stop,
+                        &text_buf,
+                        &tx,
+                    )
+                    .await
+                {
+                    break;
                 }
                 continue;
             }

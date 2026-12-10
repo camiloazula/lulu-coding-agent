@@ -1423,11 +1423,15 @@ pub fn compacted(before: usize, after: usize) -> String {
 
 /// What follows a thinking stop's notice, by what the run did about it: it
 /// asked again without thinking, or (where there is no off switch to use) it
-/// stopped the thought and told the model to act or answer.
+/// stopped the thought and told the model to act or answer; the second such
+/// stop in a row ended the turn, and a stop while the model was writing its
+/// final report asked again as it was.
 fn thinking_recovery(recovery: crate::ThinkingRecovery) -> &'static str {
     match recovery {
         crate::ThinkingRecovery::ReasoningOff => "asked again without thinking",
         crate::ThinkingRecovery::Told => "stopped it and told the model to act or answer",
+        crate::ThinkingRecovery::Ended => "stopped it and ended the turn",
+        crate::ThinkingRecovery::Again => "stopped it and asked again",
     }
 }
 

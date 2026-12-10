@@ -369,8 +369,9 @@ asked again without thinking`; a thought stopped for repeating itself
 after 1.2k tokens, about 300 of them the loop; asked again without thinking`.
 Where the run told the model instead (the engine's thinking has no off switch,
 or the request already had it off), either notice ends `; stopped it and told
-the model to act or answer`, and a second stop in a row ends the turn
-incomplete like any other. A reply stopped for repeating itself
+the model to act or answer` (`; stopped it and ended the turn` for the second stop in a row, which ends the
+turn incomplete like any other, and `; stopped it and asked again` while the
+run asks for its final report). A reply stopped for repeating itself
 (`RepeatCut`) is relayed the same way: `→ The reply began to repeat itself; it
 was stopped and about 600 tokens of the loop dropped`. The held text is cut
 back to where the loop began, and the notice waits behind it, so a gate that

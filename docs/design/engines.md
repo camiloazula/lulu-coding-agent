@@ -873,11 +873,17 @@ the stop, is `runtime::iteration::thinking_guard`:
 - **Any other request** (an engine with no recorded off switch, which includes
   every engine whose profile is unknown, or a request that already has
   reasoning `Off` or none, so a re-ask would be the same request) is cut at the
-  backstop: what the request's `max_tokens` has beyond the room the answer
-  keeps (`WindowPlan::thinking_room`), where the engine would end the reply at
-  its length limit with nothing said. A request with no `max_tokens` has no
-  length limit, and only the repeat watch reads its thinking. The recovery is
-  `ThinkingRecovery::Told`: the same request goes again, with a note.
+  backstop: the request's own `max_tokens`, thinking and answer together, so
+  that only an engine that runs past its own length limit (where it would end
+  the reply with nothing said) is cut by it. It is not the thinking room
+  `max_tokens` leaves beyond the answer's (`WindowPlan::thinking_room`): late in
+  a turn `max_tokens` shrinks to little more than that, and a healthy thought
+  that fits in it, with a short call after it, would be cut, asked again with
+  still less room and cut again. A `Capped` request has one and a half times
+  its cap where that is more (the count is of bytes, not tokens). A request
+  with no `max_tokens` has no length limit, and only the repeat watch reads its
+  thinking. The recovery is `ThinkingRecovery::Told`: the same request goes
+  again, with a note.
 
 Why the stop is told, not just repeated: a request with nothing to turn off
 re-asked unchanged gets the same thinking, and its notice says so (below).
@@ -900,7 +906,9 @@ whole answer, names no part and takes it all back, the first part included
 cut itself (`ThinkingCut`, `present::thinking_cut`: *The model thought for 2.5k tokens,
 past its 2k limit; asked again without thinking*, with the limit that was
 applied; where the run told the model instead, it ends *; stopped it and told
-the model to act or answer*): a notice in the TUI, an agent message in ACP, a line on stderr in
+the model to act or answer*, and *; stopped it and ended the turn* or *;
+stopped it and asked again* where the stop ended the turn or came during the
+final report): a notice in the TUI, an agent message in ACP, a line on stderr in
 one-shot and a `thinking_cut` frame in the HTTP host. A cut is per step, not
 per turn: the next step asks to think again, and a model that overthinks every
 step is named at each one, since each is a request that was spent.
@@ -958,14 +966,26 @@ message between):
 
 For a stop past the backstop the same sentence says *it thought for about
 {thought} tokens without a tool call or an answer* in place of the first clause.
-Nothing of the half-reply is recorded, and the next request keeps the tool
-choice and the reasoning the stopped one had. It shares the limit of
+Nothing of the half-reply is recorded: an assistant message of `(no output)`
+stands where it was, so that the note is not a second user message in a row
+(strict alternating-role chat templates reject two), as for a reply cut with
+no call. The next request keeps the tool choice and the reasoning the stopped
+one had. Where the stopped reply continues one cut at the length limit, whose
+text stands, the note says *none of that thinking was kept. What you wrote
+before it stands.* and asks to *finish your answer*. It shares the limit of
 the replies cut while a call was written (`CUT_REPLY_LIMIT`, #889): a second
 stop of this kind in a row, with no whole reply between, ends the turn incomplete
 (`IncompleteReason::ThinkingStopped`, *its thinking was stopped twice in a row,
 for repeating itself or running too long, and it made no call and gave no
-answer*), the results of the calls that ran kept; a request that ended whole
-starts the count again. A stop that is `ReasoningOff` neither counts nor resets
+answer*; a stopped thought after a cut call, or the other way round, is the
+mixed `cut_off`), the results of the calls that ran kept; the ending stop's own
+notice says so (`ThinkingRecovery::Ended`: *stopped it and ended the turn*, not
+*told the model*); a request that ended whole starts the count again. While the
+turn is asked for its final report (`final_report`) a stop is neither told nor
+counted (`ThinkingRecovery::Again`: *stopped it and asked again*): the note
+would speak of a tool call with the tools withdrawn, and an ending would skip
+the summary the run writes; the request goes again as it was, and the report's
+own request limit (`REPORT_REQUEST_LIMIT`) ends the turn on that summary. A stop that is `ReasoningOff` neither counts nor resets
 the count, so an engine with an off switch whose model ignores it is stopped at
 the allowance (asked again with `Off`), stopped again at the backstop (told),
 and a third time ends the turn: three requests, never more. A thought that

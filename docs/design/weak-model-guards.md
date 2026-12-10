@@ -68,10 +68,16 @@ Two stops are not retries of an unfinished reply:
   the backstop, `Your last reply was stopped: it thought for about {thought}
   tokens without a tool call or an answer, and none of it was kept. Do not go
   over it again. Make the next tool call now, or give your answer.` The
-  step's tool choice and reasoning are the stopped request's. A second told
+  step's tool choice and reasoning are the stopped request's, and an assistant
+  `(no output)` message stands where the half-reply was, so the note is not a
+  second user message in a row. A second told
   stop in a row, with no whole reply between (the count is `CUT_REPLY_LIMIT`'s,
   and a `ReasoningOff` stop neither counts nor resets it), ends the turn
-  `Incomplete` with `thinking_stopped`, the results of the calls that ran kept;
+  `Incomplete` with `thinking_stopped` (`cut_off` where the other stop was a
+  cut call), the results of the calls that ran kept, and the ending stop's
+  notice says the turn ended, not that the model was told. While the turn is
+  asked for its final report a stop is neither told nor counted: the request
+  goes again as it was, and the report's own request limit bounds it;
   so a model with an off switch that thinks past every limit costs three
   requests, one without costs two. A later step that thinks again may be
   stopped again, each stop spending one iteration ([engines.md](engines.md),
@@ -155,7 +161,7 @@ dropped with no reason (`Truncated`), a silent stream, and a looping call
   turn `Incomplete` after the results of the calls that ran are in the
   conversation: `max_tokens` when both were length cuts, `truncated` when both
   were dropped connections, `cut_off` for a silent or looping stream or when
-  the two were of different kinds.
+  the two were of different kinds (a stopped thought counts as a cut here).
 - **The one identical resend left** is a dropped connection with no whole call
   to keep (`TRUNCATED_RESEND_LIMIT`, once): nothing in the request caused it.
   The server's own broken-call error (`BrokenCall`) is read as before, whole

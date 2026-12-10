@@ -43,12 +43,25 @@ struct Run {
 /// Run `turns` on a small window at effort `high`, on an engine with
 /// `profile`.
 async fn run_on(profile: model::EngineProfile, turns: Vec<Vec<StreamEvent>>) -> Run {
+    run_capped(profile, turns, None).await
+}
+
+/// [`run_on`] with the turn's steps capped at `max_iterations`, when given.
+async fn run_capped(
+    profile: model::EngineProfile,
+    turns: Vec<Vec<StreamEvent>>,
+    max_iterations: Option<u32>,
+) -> Run {
     let model = ScriptedModel::new(turns)
         .with_context_window(WINDOW)
         .with_engine_profile(profile);
     let requests = model.requests.clone();
+    let mut builder = Runner::<CapabilityContext, String>::builder();
+    if let Some(steps) = max_iterations {
+        builder = builder.max_iterations(steps);
+    }
     let agent = Arc::new(
-        Runner::<CapabilityContext, String>::builder()
+        builder
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .effort(LiveSetting::new("effort", vec!["low", "high"], "high"))
@@ -143,6 +156,15 @@ fn stopped_notices(request: &CompletionRequest) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+/// Whether `request` has two user-role messages in a row, which strict
+/// alternating-role chat templates reject.
+fn has_two_user_messages_in_a_row(request: &CompletionRequest) -> bool {
+    request
+        .messages
+        .windows(2)
+        .any(|pair| pair[0].role == Role::User && pair[1].role == Role::User)
 }
 
 /// The thought of the incident: one paragraph said again and again, as the
@@ -288,11 +310,19 @@ async fn a_thought_that_loops_where_the_engine_has_no_off_switch_is_stopped_and_
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].contains(TOLD_OF_A_LOOP), "{}", told[0]);
     // Nothing of the half-reply is kept: the conversation is the same plus
-    // the note.
+    // an assistant message that says so and the note, so that no two user
+    // messages follow each other.
     assert_eq!(
         run.requests[1].messages.len(),
-        run.requests[0].messages.len() + 1
+        run.requests[0].messages.len() + 2
     );
+    for request in &run.requests {
+        assert!(
+            !has_two_user_messages_in_a_row(request),
+            "{:?}",
+            request.messages
+        );
+    }
     assert_eq!(recoveries(&run), [ThinkingRecovery::Told]);
     assert_eq!(repeats(&run).len(), 1);
     assert_eq!(nudges(&run), [NudgeKind::ThinkingStopped]);
@@ -331,8 +361,19 @@ async fn a_second_stopped_thought_in_a_row_ends_the_turn_incomplete() {
         })
     );
     assert_eq!(run.requests.len(), 3, "the fourth reply is never asked for");
-    assert_eq!(recoveries(&run), [ThinkingRecovery::Told; 2]);
+    // The second stop is the ending one, and says so.
+    assert_eq!(
+        recoveries(&run),
+        [ThinkingRecovery::Told, ThinkingRecovery::Ended]
+    );
     assert_eq!(nudges(&run), [NudgeKind::ThinkingStopped]);
+    for request in &run.requests {
+        assert!(
+            !has_two_user_messages_in_a_row(request),
+            "{:?}",
+            request.messages
+        );
+    }
     assert!(
         run.result
             .new_messages
@@ -341,6 +382,117 @@ async fn a_second_stopped_thought_in_a_row_ends_the_turn_incomplete() {
             .any(|part| matches!(part, Part::ToolResult { content, .. } if content.contains("file contents"))),
         "the result of the call that ran is kept"
     );
+}
+
+/// While the model is asked for its final report nothing is told, counted or
+/// ended by a stopped thought: the note would say "tool call" with the tools
+/// withdrawn, and an ending would skip the summary the run writes. The request
+/// goes again as it was, and the report's own request limit ends the turn on
+/// that summary.
+#[tokio::test]
+async fn a_stopped_thought_while_the_report_is_asked_for_is_asked_again_and_bounded() {
+    let run = run_capped(
+        scripted_profile(),
+        vec![
+            call_turn("r1", "read_big", "{}"),
+            incident_loop(),
+            incident_loop(),
+            text_turn("never read"),
+        ],
+        Some(1),
+    )
+    .await;
+    let RunEnd::Incomplete(ending) = &run.result.end else {
+        panic!("the turn is incomplete: {:?}", run.result.end);
+    };
+    assert_eq!(
+        ending.reason,
+        IncompleteReason::IterationCap,
+        "the report's own ending, not the thinking's"
+    );
+    assert_eq!(run.requests.len(), 3);
+    assert_eq!(
+        recoveries(&run),
+        [ThinkingRecovery::Again, ThinkingRecovery::Again]
+    );
+    assert_eq!(nudges(&run), [NudgeKind::FinalReport]);
+    assert!(
+        run.requests.iter().all(|r| stopped_notices(r).is_empty()),
+        "no note about a tool call while the tools are withdrawn"
+    );
+    let summary = run
+        .result
+        .new_messages
+        .iter()
+        .rev()
+        .find(|message| message.role == Role::Assistant)
+        .expect("the run wrote its summary")
+        .text_content();
+    assert!(summary.contains("gave no report"), "{summary}");
+}
+
+/// A reply cut while a call was written, then a stopped thought, are two
+/// cuts of different kinds: the turn ends as `CutOff`, whose words do not
+/// say the thought was a call.
+#[tokio::test]
+async fn a_cut_call_then_a_stopped_thought_end_the_turn_as_a_mixed_cut() {
+    let cut_call = vec![
+        StreamEvent::ToolCallStart {
+            id: "r1".into(),
+            name: "read_big".into(),
+        },
+        StreamEvent::ToolCallArgsDelta {
+            id: "r1".into(),
+            fragment: r#"{"path": "no"#.into(),
+        },
+        StreamEvent::Done {
+            usage: Usage::default(),
+            stop: Some(StopReason::MaxTokens),
+        },
+    ];
+    let run = run_on(
+        scripted_profile(),
+        vec![cut_call, incident_loop(), text_turn("never read")],
+    )
+    .await;
+    let RunEnd::Incomplete(ending) = &run.result.end else {
+        panic!("the turn is incomplete: {:?}", run.result.end);
+    };
+    assert_eq!(ending.reason, IncompleteReason::CutOff);
+    assert_eq!(run.requests.len(), 2);
+    assert!(
+        !ending.detail().contains("while it was writing a tool call"),
+        "{}",
+        ending.detail()
+    );
+}
+
+/// A thought stopped after a reply that was cut at the length limit and asked
+/// to continue does not say the reply was dropped: its text stands, and the
+/// note says so.
+#[tokio::test]
+async fn the_note_of_a_stopped_thought_says_what_stands_of_a_continued_reply() {
+    let cut_off = vec![
+        StreamEvent::TextDelta("The notes say alpha".to_string()),
+        StreamEvent::Done {
+            usage: Usage::default(),
+            stop: Some(StopReason::MaxTokens),
+        },
+    ];
+    let run = run_on(
+        scripted_profile(),
+        vec![cut_off, incident_loop(), text_turn("-marker.")],
+    )
+    .await;
+    assert_eq!(run.requests.len(), 3);
+    let told = stopped_notices(&run.requests[2]);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].contains("none of that thinking was kept. What you wrote before it stands."),
+        "{}",
+        told[0]
+    );
+    assert!(!told[0].contains("none of it was kept"), "{}", told[0]);
 }
 
 /// A whole reply between two stops resets the count: the model that loops,

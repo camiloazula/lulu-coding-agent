@@ -241,7 +241,9 @@ where
     }
 }
 
-/// What the run does when it stops a stream for its thinking.
+/// What the run did when it stopped a stream for its thinking, as the stop's
+/// event names it. [`thinking_guard`] picks between the first two; the others
+/// are what a stop turns into where the run has to go on another way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThinkingRecovery {
     /// The next request asks again with reasoning off: the engine can turn
@@ -251,6 +253,13 @@ pub enum ThinkingRecovery {
     /// stopped: there is nothing to turn off, so the model is told to act
     /// or answer. Stopped twice running, the turn ends incomplete.
     Told,
+    /// This was the second told stop in a row: nothing is asked again, and the
+    /// turn ends incomplete.
+    Ended,
+    /// The request goes again as it was, with no note: the turn is asking the
+    /// model for its final report, which says what to do, and the report's own
+    /// request limit bounds the stops.
+    Again,
 }
 
 /// The thinking, in tokens, a stream may spend before the run stops it (D8 of
@@ -271,25 +280,41 @@ fn thinking_limit(reasoning: Option<&model::Reasoning>, allowance: usize) -> Opt
 
 /// What stops a stream's thinking, and how the run goes on after: the limit
 /// in tokens (`None` for no length limit; the repeat watch is armed whatever
-/// it is) and the recovery.
+/// it is) and the recovery ([`ThinkingRecovery::ReasoningOff`] or
+/// [`ThinkingRecovery::Told`]).
 ///
 /// An engine whose thinking can be turned off, asked to reason, is cut at
 /// [`thinking_limit`] (the plan's allowance, or half as long again as its
 /// cap) and asked again with reasoning off; where that has no limit the
 /// backstop below stands. Any other request (no off switch, or one that does
 /// not reason, so that a re-ask would be the same request) is cut at the
-/// backstop: what `max_tokens` has beyond the room the answer keeps
-/// ([`capabilities_core::budget::WindowPlan::thinking_room`]), where the
-/// engine would end the reply at its length limit with nothing said. The
-/// model is told, not re-asked differently ([`ThinkingRecovery::Told`]).
+/// backstop, and the model is told, not re-asked differently.
+///
+/// The backstop is the request's own `max_tokens`: only an engine that runs
+/// past its own length limit, thinking and answer together, is cut by it,
+/// which is the case that would otherwise end in nothing said. It is not
+/// the thinking room `max_tokens` leaves beyond the answer's: late in a turn
+/// `max_tokens` shrinks to little more than that, and a healthy thought that
+/// fits (with a short call after it) must not be cut. A `Capped` request has
+/// half as long again as its cap if that is more, as [`thinking_limit`]
+/// allows it, since the count is of bytes, not tokens. A request with no
+/// `max_tokens` has no length limit. What stops a thought before the backstop
+/// is the repeat watch.
 pub(super) fn thinking_guard(
     reasoning: Option<&model::Reasoning>,
     off_switch: bool,
     plan: &capabilities_core::budget::WindowPlan,
     max_tokens: Option<u32>,
 ) -> (Option<usize>, ThinkingRecovery) {
+    let slack = match reasoning {
+        Some(model::Reasoning::Capped { tokens: cap, .. }) => Some(cap.saturating_add(cap / 2)),
+        _ => None,
+    };
     let backstop = max_tokens
-        .map(|max| plan.thinking_room(max))
+        .map(|max| max as usize)
+        .into_iter()
+        .chain(slack)
+        .max()
         .filter(|limit| *limit > 0);
     if off_switch && reasoning.is_some_and(model::Reasoning::is_on) {
         (
@@ -302,7 +327,9 @@ pub(super) fn thinking_guard(
 }
 
 /// Why the run stopped a stream while the model was thinking: both are
-/// recovered the same way ([`Runner::cut_thinking`]) and named apart.
+/// recovered the same way ([`Runner::cut_thinking`], or
+/// [`Runner::tell_thinking_stopped`] where [`thinking_guard`] says so) and
+/// named apart.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum ThinkingStop {
     /// The thinking passed the request's limit after `thought` tokens.
@@ -314,18 +341,28 @@ pub(super) enum ThinkingStop {
 
 impl ThinkingStop {
     /// What the model is told when its thinking was stopped and the same
-    /// request goes again ([`crate::NudgeKind::ThinkingStopped`]).
-    fn note(self) -> String {
+    /// request goes again ([`crate::NudgeKind::ThinkingStopped`]). `kept`:
+    /// the stopped reply continues one cut at the length limit, whose text
+    /// stands, so the note says that of the thinking only.
+    fn note(self, kept: bool) -> String {
         let why = match self {
             Self::Repeated { .. } => "its thinking repeated the same passage over and over".into(),
             Self::PastLimit { thought, .. } => {
                 format!("it thought for about {thought} tokens without a tool call or an answer")
             }
         };
-        format!(
-            "Your last reply was stopped: {why}, and none of it was kept. Do not go over it \
-             again. Make the next tool call now, or give your answer."
-        )
+        if kept {
+            format!(
+                "Your last reply was stopped: {why}, and none of that thinking was kept. What \
+                 you wrote before it stands. Do not go over it again. Make the next tool call \
+                 now, or finish your answer."
+            )
+        } else {
+            format!(
+                "Your last reply was stopped: {why}, and none of it was kept. Do not go over it \
+                 again. Make the next tool call now, or give your answer."
+            )
+        }
     }
 }
 
@@ -366,8 +403,12 @@ where
     /// the request already had it off): the same request goes again, with a
     /// note that its thinking was stopped and none of it kept
     /// ([`crate::NudgeKind::ThinkingStopped`]). Nothing of the half-reply is
-    /// recorded. A second stop in a row ends the turn incomplete, with the
-    /// results of the calls that ran kept; `true` when it did.
+    /// recorded; an assistant message that says so stands where it was, so
+    /// that the note is not a second user message in a row. A second stop in
+    /// a row ends the turn incomplete, with the results of the calls that ran
+    /// kept; `true` when it did. While the turn is asked for its final report
+    /// nothing is counted and nothing is added: the request goes again as it
+    /// was, and the report's own request limit bounds it.
     pub(super) async fn tell_thinking_stopped(
         &self,
         state: &mut RunState,
@@ -377,12 +418,20 @@ where
         drafted: &str,
         tx: &mpsc::Sender<RunEvent<O>>,
     ) -> bool {
-        self.name_thinking_stop(state, step, stop, ThinkingRecovery::Told, drafted, tx)
-            .await;
+        // The request that was stopped goes again as it was.
+        state.next_tool_choice = state.last_tool_choice;
+        state.answer_without_reasoning = state.last_answer_without_reasoning;
+        if state.reporting.is_some() {
+            self.name_thinking_stop(state, step, stop, ThinkingRecovery::Again, drafted, tx)
+                .await;
+            return false;
+        }
         let reason = state
             .budgets
             .count_cut(super::incomplete::IncompleteReason::ThinkingStopped);
         if state.budgets.cuts_in_a_row >= super::CUT_REPLY_LIMIT {
+            self.name_thinking_stop(state, step, stop, ThinkingRecovery::Ended, drafted, tx)
+                .await;
             let ending = super::TurnIncomplete {
                 reason,
                 promised: String::new(),
@@ -394,10 +443,16 @@ where
                 .await;
             return true;
         }
-        // The next request is this one's again, told.
-        state.next_tool_choice = state.last_tool_choice;
-        state.answer_without_reasoning = state.last_answer_without_reasoning;
-        super::finish::nudge(tx, history, crate::NudgeKind::ThinkingStopped, stop.note()).await;
+        self.name_thinking_stop(state, step, stop, ThinkingRecovery::Told, drafted, tx)
+            .await;
+        history.push(model::Message::assistant_text(model::NO_OUTPUT));
+        super::finish::nudge(
+            tx,
+            history,
+            crate::NudgeKind::ThinkingStopped,
+            stop.note(!state.continued_text.is_empty()),
+        )
+        .await;
         false
     }
 
@@ -415,6 +470,8 @@ where
         let then = match recovery {
             ThinkingRecovery::ReasoningOff => "asking again without reasoning",
             ThinkingRecovery::Told => "asking again with a note",
+            ThinkingRecovery::Ended => "ending the turn",
+            ThinkingRecovery::Again => "asking again",
         };
         match stop {
             ThinkingStop::PastLimit { thought, limit } => tracing::warn!(

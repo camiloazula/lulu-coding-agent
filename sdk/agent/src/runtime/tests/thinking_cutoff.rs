@@ -1,7 +1,9 @@
-//! The client-side thinking cut-off (#206, D8): a stream that thinks past the
-//! plan's allowance is stopped, the half-reply is dropped (nothing of it is
-//! recorded, no tool call it had begun is left in the history) and the run
-//! asks again with reasoning off, on an engine whose thinking can be turned off.
+//! The client-side thinking cut-off (#206, D8): a stream that thinks past its
+//! limit is stopped and the half-reply is dropped (nothing of it is recorded,
+//! no tool call it had begun is left in the history). On an engine whose
+//! thinking can be turned off the plan's allowance is the limit and the run
+//! asks again with reasoning off; on any other request the limit is the
+//! backstop (the request's `max_tokens`) and the model is told.
 
 use std::fmt::Write as _;
 
@@ -55,6 +57,11 @@ async fn run_on(profile: model::EngineProfile, turns: Vec<Vec<StreamEvent>>) -> 
 
 /// Run the scripted `model` the way [`run_on`] does.
 async fn run_model(model: ScriptedModel) -> Run {
+    run_model_after(model, &[]).await
+}
+
+/// Run the scripted `model` after the conversation `history`.
+async fn run_model_after(model: ScriptedModel, history: &[Message]) -> Run {
     let requests = model.requests.clone();
     let agent = Arc::new(
         Runner::<CapabilityContext, String>::builder()
@@ -79,7 +86,7 @@ async fn run_model(model: ScriptedModel) -> Run {
     );
     let (tx, mut rx) = mpsc::channel(256);
     let result = agent
-        .run_with_events(CapabilityContext::detached(), "go", &[], Some(tx))
+        .run_with_events(CapabilityContext::detached(), "go", history, Some(tx))
         .await
         .expect("the run ends");
     let mut events = Vec::new();
@@ -288,16 +295,16 @@ async fn a_repeat_cut_with_no_reported_input_counts_the_estimate_too() {
 
 /// An engine with no recorded off switch is not left to think without end
 /// (the Ollama incident): a re-ask would be the same request, so the stream is
-/// stopped past what `max_tokens` leaves the answer, and the same request
-/// goes again with a note.
+/// stopped past the request's `max_tokens`, and the same request goes again
+/// with a note.
 #[tokio::test]
 async fn an_engine_without_an_off_switch_is_stopped_past_the_backstop_and_told() {
-    // This window's request asks for 2,560 tokens; the answer keeps 1,024 of
-    // them, so the thinking may spend 1,536 (6,144 bytes).
+    // This window's request asks for 2,560 tokens: the thinking and the
+    // answer together may not pass them (10,240 bytes of thinking).
     let run = run_on(
         model::EngineProfile::UNKNOWN,
         vec![
-            thinks_then_answers(8_192, "never read"),
+            thinks_then_answers(12_288, "never read"),
             text_turn("alpha-marker"),
         ],
     )
@@ -308,12 +315,12 @@ async fn an_engine_without_an_off_switch_is_stopped_past_the_backstop_and_told()
     assert_eq!(run.requests[1].reasoning, run.requests[0].reasoning);
     let cuts = cuts(&run);
     assert_eq!(cuts.len(), 1, "{cuts:?}");
-    assert_eq!(cuts[0].1, 1_536, "{cuts:?}");
+    assert_eq!(cuts[0].1, 2_560, "{cuts:?}");
     assert_eq!(recoveries(&run), [ThinkingRecovery::Told]);
     let notices = told_in(&run.requests[1]);
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert!(
-        notices[0].contains("it thought for about 1600 tokens without a tool call or an answer"),
+        notices[0].contains("it thought for about 2624 tokens without a tool call or an answer"),
         "{}",
         notices[0]
     );
@@ -378,6 +385,41 @@ async fn thinking_within_the_backstop_is_untouched_where_the_engine_has_no_off_s
     assert!(cuts(&run).is_empty());
 }
 
+/// Late in a turn the window leaves little for the reply: `max_tokens` shrinks
+/// to little more than the answer's room. A healthy thought that fits in it,
+/// with a call after it, is not a runaway (it ran to its end on main), on an
+/// engine whose thinking cannot be turned off as on any other.
+#[tokio::test]
+async fn a_healthy_thought_late_in_a_turn_is_left_alone_where_the_engine_has_no_off_switch() {
+    // A conversation that fills most of the small window.
+    let earlier = vec![
+        Message::user("x".repeat(19_000)),
+        Message::assistant_text("Noted."),
+    ];
+    let mut turn = varied_thinking(3_600);
+    turn.extend(call_turn("r1", "read_big", "{}"));
+    let model = ScriptedModel::new(vec![turn, text_turn("alpha-marker")])
+        .with_context_window(WINDOW)
+        .with_engine_profile(model::EngineProfile::UNKNOWN);
+    let run = run_model_after(model, &earlier).await;
+    let max_tokens = run.requests[0].max_tokens.expect("a request sets it") as usize;
+    // 900 tokens of thinking: more than the room `max_tokens` leaves beyond
+    // the least answer (1,024), less than `max_tokens` itself.
+    assert!(
+        (900..1_900).contains(&max_tokens),
+        "the late request's max_tokens: {max_tokens}"
+    );
+    assert!(max_tokens - 1_024 < 900, "{max_tokens}");
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    assert_eq!(
+        run.requests.len(),
+        2,
+        "the second is the answer to the call"
+    );
+    assert!(recoveries(&run).is_empty(), "{:?}", recoveries(&run));
+    assert!(cuts(&run).is_empty());
+}
+
 /// What the guard does for a request, at the numbers of the incident (a
 /// request for 10,240 tokens, a plan allowing 2,048 of thinking).
 #[test]
@@ -393,10 +435,30 @@ fn the_guard_picks_a_limit_and_a_recovery_for_each_request() {
     };
     let effort = Reasoning::Effort("high".into());
     let capped = Reasoning::capped(1_000);
-    // No off switch: the backstop, and the model is told.
+    // No off switch: the backstop is the request's own `max_tokens`, and the
+    // model is told.
     assert_eq!(
         thinking_guard(Some(&effort), false, &plan, Some(10_240)),
-        (Some(9_216), Told)
+        (Some(10_240), Told)
+    );
+    // Late in a turn `max_tokens` is little more than the answer's room, and
+    // is still the backstop: a thought that fits in it is left alone.
+    assert_eq!(
+        thinking_guard(Some(&effort), false, &plan, Some(1_692)),
+        (Some(1_692), Told)
+    );
+    // A capped request has half as long again as its cap where that is more.
+    assert_eq!(
+        thinking_guard(Some(&capped), false, &plan, Some(800)),
+        (Some(1_500), Told)
+    );
+    assert_eq!(
+        thinking_guard(Some(&capped), false, &plan, Some(10_240)),
+        (Some(10_240), Told)
+    );
+    assert_eq!(
+        thinking_guard(Some(&capped), false, &plan, None),
+        (Some(1_500), Told)
     );
     // An off switch and a request that reasons: the allowance, asked again
     // with reasoning off.
@@ -412,11 +474,11 @@ fn the_guard_picks_a_limit_and_a_recovery_for_each_request() {
     // reasoned: the backstop again, told.
     assert_eq!(
         thinking_guard(Some(&Reasoning::Off), true, &plan, Some(10_240)),
-        (Some(9_216), Told)
+        (Some(10_240), Told)
     );
     assert_eq!(
         thinking_guard(None, true, &plan, Some(10_240)),
-        (Some(9_216), Told)
+        (Some(10_240), Told)
     );
     // No `max_tokens`: no length limit (the repeat watch still reads), but an
     // allowance still stands where the engine can be asked again.
@@ -436,12 +498,12 @@ fn the_guard_picks_a_limit_and_a_recovery_for_each_request() {
     };
     assert_eq!(
         thinking_guard(Some(&effort), true, &none, Some(10_240)),
-        (Some(9_216), ReasoningOff)
+        (Some(10_240), ReasoningOff)
     );
-    // Room for the answer only: nothing to limit by.
+    // No room beyond the answer's: still `max_tokens`.
     assert_eq!(
         thinking_guard(Some(&effort), false, &plan, Some(1_024)),
-        (None, Told)
+        (Some(1_024), Told)
     );
 }
 
@@ -540,8 +602,8 @@ async fn text_shown_before_the_cut_is_marked_a_draft() {
 #[tokio::test]
 async fn an_engine_that_ignores_off_is_stopped_at_the_backstop_and_told() {
     let run = run(vec![
-        thinks_then_answers(8_192, "never read"),
-        thinks_then_answers(8_192, "never read either"),
+        thinks_then_answers(12_288, "never read"),
+        thinks_then_answers(12_288, "never read either"),
         text_turn("alpha-marker"),
     ])
     .await;
@@ -552,9 +614,8 @@ async fn an_engine_that_ignores_off_is_stopped_at_the_backstop_and_told() {
     assert!(told_in(&run.requests[1]).is_empty());
     assert_eq!(told_in(&run.requests[2]).len(), 1);
     let limits: Vec<usize> = cuts(&run).iter().map(|(_, limit)| *limit).collect();
-    // The re-ask, with no reasoning to hold room for, asks for 2,048 tokens
-    // (1,024 of them the answer's).
-    assert_eq!(limits, [512, 1_024], "the allowance, then the backstop");
+    // The re-ask, with no reasoning to hold room for, asks for 2,048 tokens.
+    assert_eq!(limits, [512, 2_048], "the allowance, then the backstop");
     assert_eq!(
         recoveries(&run),
         [ThinkingRecovery::ReasoningOff, ThinkingRecovery::Told]
@@ -566,9 +627,9 @@ async fn an_engine_that_ignores_off_is_stopped_at_the_backstop_and_told() {
 #[tokio::test]
 async fn an_engine_that_thinks_past_every_limit_ends_the_turn() {
     let run = run(vec![
-        thinks_then_answers(8_192, "never read"),
-        thinks_then_answers(8_192, "never read"),
-        thinks_then_answers(8_192, "never read"),
+        thinks_then_answers(12_288, "never read"),
+        thinks_then_answers(12_288, "never read"),
+        thinks_then_answers(12_288, "never read"),
         text_turn("never read"),
     ])
     .await;
@@ -598,7 +659,7 @@ async fn a_capped_request_is_cut_at_half_as_long_again_and_names_that_limit() {
     let past = run_on(
         profile,
         vec![
-            thinks_then_answers(8_192, "never read"),
+            thinks_then_answers(12_288, "never read"),
             text_turn("alpha-marker"),
         ],
     )
@@ -682,7 +743,7 @@ async fn a_cut_after_a_nudged_announcement_rejects_only_the_streams_own_text() {
 #[tokio::test]
 async fn the_re_ask_after_a_cut_spends_an_iteration_of_the_cap() {
     let model = ScriptedModel::new(vec![
-        thinks_then_answers(8_192, "never read"),
+        thinks_then_answers(12_288, "never read"),
         text_turn("alpha-marker"),
     ])
     .with_context_window(WINDOW)
