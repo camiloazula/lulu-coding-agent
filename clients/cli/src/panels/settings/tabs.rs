@@ -276,11 +276,12 @@ pub(crate) fn every_row(
                 page => page.owner().sheet().rows().to_vec(),
             },
         };
-        // A row nothing acts on (a note, a fact) is not somewhere to go.
+        // A row nothing acts on (a note, a fact, Security's facts the cursor
+        // stops on) is not somewhere to go.
         rows.extend(
             page_rows
                 .into_iter()
-                .filter(|row| !row.inert)
+                .filter(|row| !row.inert && !row.fixed)
                 .map(|row| (tab, row)),
         );
     }
