@@ -559,7 +559,7 @@ impl Inner {
             if let Some((after, origin)) =
                 limits.job_after.filter(|(after, _)| *after < limits.hard)
             {
-                match board.register(&run, command, origin) {
+                match board.register(&run, command, origin, &ctx.run_id) {
                     Ok(job) => {
                         run.detach();
                         self.keep_sandbox_words(ctx, job.id, spawned.sandbox.as_deref());
@@ -588,7 +588,7 @@ impl Inner {
             // A job already runs: the one this line started cannot be it.
             let mut refused = false;
             if limits.job_after.is_some() && backgrounded {
-                match board.register(&run, command, JobOrigin::Adopted) {
+                match board.register(&run, command, JobOrigin::Adopted, &ctx.run_id) {
                     Ok(job) => {
                         run.detach();
                         self.keep_sandbox_words(ctx, job.id, spawned.sandbox.as_deref());

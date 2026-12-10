@@ -191,7 +191,7 @@ mod tests {
             let group = process_group_id(&child);
             let run = Run::spawn(child, group, None);
             JobBoard::of(&states.get(id))
-                .register(&run, "sleep 300 & sleep 300", JobOrigin::Explicit)
+                .register(&run, "sleep 300 & sleep 300", JobOrigin::Explicit, "run-1")
                 .expect("no job yet");
             run
         };

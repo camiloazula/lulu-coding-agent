@@ -531,6 +531,9 @@ pub struct JobInfo {
     pub elapsed: Duration,
     /// The model has called `wait` on it.
     pub waited: bool,
+    /// The run (one `Run` of the agent's loop, one model turn's pass) that
+    /// started it: only that run is told of how it ended.
+    pub run_id: String,
 }
 
 /// How a command became the session's job.
@@ -578,6 +581,8 @@ pub struct Finished {
     pub stopped: bool,
     /// The model has called `wait` on it.
     pub waited: bool,
+    /// The run that started it.
+    pub run_id: String,
     run: Run,
     /// Its result has been given to the model, whole.
     taken: bool,
@@ -670,6 +675,7 @@ impl JobBoard {
                 code,
                 stopped,
                 waited: job.info.waited,
+                run_id: job.info.run_id,
                 run: job.run,
                 taken: false,
                 told: false,
@@ -680,13 +686,20 @@ impl JobBoard {
         }
     }
 
-    /// Make `run`, which runs `command`, the session's job. When a job
-    /// already runs, nothing changes and the answer is that job.
+    /// Make `run`, which runs `command` for the agent's run `run_id`, the
+    /// session's job. When a job already runs, nothing changes and the answer
+    /// is that job.
     ///
     /// # Errors
     ///
     /// The running job, when there is one.
-    pub fn register(&self, run: &Run, command: &str, origin: JobOrigin) -> Result<JobInfo, Busy> {
+    pub fn register(
+        &self,
+        run: &Run,
+        command: &str,
+        origin: JobOrigin,
+        run_id: &str,
+    ) -> Result<JobInfo, Busy> {
         let mut state = self.lock();
         Self::retire(&mut state);
         if let Some(job) = &state.job {
@@ -699,6 +712,7 @@ impl JobBoard {
             origin,
             elapsed: run.elapsed(),
             waited: false,
+            run_id: run_id.to_string(),
         };
         state.job = Some(Job {
             info: info.clone(),
@@ -1065,12 +1079,16 @@ mod tests {
         let board = JobBoard::default();
         let first = start("sleep 30");
         let info = board
-            .register(&first, "sleep 30", JobOrigin::SoftLimit)
+            .register(&first, "sleep 30", JobOrigin::SoftLimit, "run-1")
             .expect("the first job");
         assert_eq!(info.id, 1);
+        assert_eq!(
+            info.run_id, "run-1",
+            "the job knows the run that started it"
+        );
         let second = start("echo never-a-job");
         let busy = board
-            .register(&second, "echo", JobOrigin::Explicit)
+            .register(&second, "echo", JobOrigin::Explicit, "run-1")
             .expect_err("one job at a time");
         assert_eq!(busy.id, 1);
         assert_eq!(board.ended(), 0, "a job's start is no change");
@@ -1079,13 +1097,14 @@ mod tests {
         assert!(!board.unattended());
         let stopped = board.stop().await.expect("stopped");
         assert!(stopped.stopped && stopped.id == 1);
+        assert_eq!(stopped.run_id, "run-1", "and so does its end");
         assert_eq!(board.ended(), 1, "a job's end is a change");
         assert!(board.running().is_none());
         // A new job gets a new number.
         let third = start("true");
         assert_eq!(
             board
-                .register(&third, "true", JobOrigin::Explicit)
+                .register(&third, "true", JobOrigin::Explicit, "run-1")
                 .expect("a free slot")
                 .id,
             2
@@ -1105,7 +1124,7 @@ mod tests {
         let board = JobBoard::default();
         let first = start("echo first");
         board
-            .register(&first, "echo first", JobOrigin::Explicit)
+            .register(&first, "echo first", JobOrigin::Explicit, "run-1")
             .expect("the first job");
         first.finished(Duration::from_secs(20)).await;
         // It ended unwaited and was told with the news.
@@ -1114,7 +1133,7 @@ mod tests {
         assert_eq!(news[0].id, 1);
         let second = start("echo second");
         let info = board
-            .register(&second, "echo second", JobOrigin::Explicit)
+            .register(&second, "echo second", JobOrigin::Explicit, "run-1")
             .expect("the slot is free");
         assert_eq!(info.id, 2);
         second.finished(Duration::from_secs(20)).await;
@@ -1129,14 +1148,14 @@ mod tests {
         let board = JobBoard::default();
         let first = start("echo first");
         board
-            .register(&first, "echo first", JobOrigin::SoftLimit)
+            .register(&first, "echo first", JobOrigin::SoftLimit, "run-1")
             .expect("the first job");
         first.finished(Duration::from_secs(20)).await;
         // It ended unwaited: the next job takes the slot, and the first's
         // result is still there.
         let second = start("echo second");
         let info = board
-            .register(&second, "echo second", JobOrigin::Explicit)
+            .register(&second, "echo second", JobOrigin::Explicit, "run-1")
             .expect("the slot is free once the first is over");
         assert_eq!(info.id, 2);
         second.finished(Duration::from_secs(20)).await;
@@ -1160,7 +1179,7 @@ mod tests {
         );
         let board = JobBoard::default();
         board
-            .register(&run, "true", JobOrigin::Explicit)
+            .register(&run, "true", JobOrigin::Explicit, "run-1")
             .expect("a job");
         board.kill_now();
         assert_eq!(board.ended(), 1, "retired, not signalled");
@@ -1283,7 +1302,7 @@ mod tests {
         until("the first line is kept", || run.output().stdout == b"one\n").await;
         let board = JobBoard::default();
         board
-            .register(&run, "job", JobOrigin::Explicit)
+            .register(&run, "job", JobOrigin::Explicit, "run-1")
             .expect("a job");
         // The model has seen `one`: the mark is after it.
         assert_eq!(text(&board.take_unseen_output().stdout), "one\n");
@@ -1387,13 +1406,13 @@ mod tests {
         assert!(board.subject().is_none());
         let first = start("echo first");
         board
-            .register(&first, "echo first", JobOrigin::Explicit)
+            .register(&first, "echo first", JobOrigin::Explicit, "run-1")
             .expect("a job");
         first.finished(Duration::from_secs(20)).await;
         assert_eq!(board.subject(), Some((1, "echo first".to_string())));
         let second = start("sleep 30");
         board
-            .register(&second, "sleep 30", JobOrigin::Explicit)
+            .register(&second, "sleep 30", JobOrigin::Explicit, "run-1")
             .expect("the slot is free");
         assert_eq!(board.subject(), Some((2, "sleep 30".to_string())));
         board.stop().await.expect("stopped");

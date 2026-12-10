@@ -906,6 +906,13 @@ job runs is **refused at once, before anything starts**, with an error naming
 the job, `wait` and `stop`, so that the model is never held for the hard limit
 by a request that could not be a job.
 
+**A job knows its run.** `JobBoard::register` takes the id of the run that
+started it (`CapabilityContext::run_id`: the agent's run loop for one model
+turn's pass), and the board's `JobInfo` and `Finished` keep it as `run_id`.
+It is how a job is tied to who asked for it: what the board says of it
+(whether the next request is told of its end, and what a stopped turn takes
+with it) depends on it, below.
+
 **The same command again is the job.** A `bash` call whose command, as
 `bash_guard::is_the_jobs` compares it (`2>&1` and trailing filter stages like
 `| tail -n 20` taken off, as the old retry guard compared), is the running
