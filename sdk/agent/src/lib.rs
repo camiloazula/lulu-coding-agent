@@ -183,7 +183,7 @@ pub use model::{
 pub use runtime::{
     first_line, AgentError, AgentResult, BrokenCall, CapabilitySet, IncompleteReason,
     RequestEnding, RunEnd, RunEvent, Runner, RunnerBuildError, ShutdownBoundary, StreamBreak,
-    TurnIncomplete,
+    ThinkingRecovery, TurnIncomplete,
 };
 pub use status_report::{StatusReport, StatusRow};
 pub use stream_filter::StreamFilter;

@@ -52,6 +52,11 @@ pub enum NudgeKind {
     /// while the model was writing a tool call: the call that never arrived
     /// whole is dropped, and the model is told so.
     CallCut,
+    /// The run stopped the reply while the model was thinking (the thought
+    /// repeated itself, or ran past its limit) on a request that cannot be
+    /// asked again any other way: none of it was kept, and the model is told
+    /// to act or answer.
+    ThinkingStopped,
     /// The turn used up its steps, or kept sending refused calls: the model
     /// is asked, with its tools withdrawn, for a report of what it did.
     FinalReport,
@@ -72,7 +77,7 @@ pub enum NudgeKind {
 
 impl NudgeKind {
     /// Every kind, in the order a reader meets them.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::StructuredRepair,
         Self::SchemaRepair,
         Self::LengthContinue,
@@ -87,6 +92,7 @@ impl NudgeKind {
         Self::ReadsShed,
         Self::Resent,
         Self::CallCut,
+        Self::ThinkingStopped,
         Self::FinalReport,
         Self::JobEnded,
         Self::JobRunning,
@@ -114,6 +120,7 @@ impl NudgeKind {
             Self::ReadsShed => "reads_shed",
             Self::Resent => "resent",
             Self::CallCut => "call_cut",
+            Self::ThinkingStopped => "thinking_stopped",
             Self::FinalReport => "final_report",
             Self::JobEnded => "job_ended",
             Self::JobRunning => "job_running",
@@ -137,6 +144,7 @@ impl NudgeKind {
         match self {
             Self::Resent => "Lulu sent it again",
             Self::CallCut => "Lulu said the call was cut off",
+            Self::ThinkingStopped => "Lulu said the thinking was stopped",
             Self::LengthContinue | Self::LengthAnswer => "Lulu asked for the rest",
             Self::Gathering => "Lulu said how many are left",
             Self::ReadsShed => "Lulu said what was left out",
@@ -167,6 +175,7 @@ impl NudgeKind {
             Self::ReadsShed => "Earlier reads left out",
             Self::Resent => "The stream broke during a call",
             Self::CallCut => "A call was cut off",
+            Self::ThinkingStopped => "The thinking was stopped",
             Self::FinalReport => "Out of steps",
             Self::JobEnded => "A background job ended",
             Self::JobRunning => "Answered with a job still running",
@@ -216,6 +225,10 @@ impl NudgeKind {
             Self::CallCut => {
                 "the reply was stopped, or hit the length limit, while the model was writing a \
                  tool call, so that call never arrived whole and was dropped"
+            }
+            Self::ThinkingStopped => {
+                "the run stopped the reply while the model was thinking, because the thought \
+                 repeated itself or ran past its limit, and none of it was kept"
             }
             Self::FinalReport => {
                 "the turn used up its steps, or the model kept sending refused calls, so its \

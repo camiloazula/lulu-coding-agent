@@ -28,6 +28,7 @@ fn a_cut_after_a_continuation_leaves_the_earlier_reply_standing() {
     app.apply(&AgentEvent::ThinkingCut {
         thought: 2_500,
         limit: 2_000,
+        recovery: crate::ThinkingRecovery::ReasoningOff,
     });
     app.apply(&text_delta("ld!"));
     assert_eq!(
@@ -176,6 +177,7 @@ fn a_veto_after_a_cut_continuation_takes_back_the_whole_reply() {
     app.apply(&AgentEvent::ThinkingCut {
         thought: 2_500,
         limit: 2_000,
+        recovery: crate::ThinkingRecovery::ReasoningOff,
     });
     app.apply(&text_delta("ld!"));
 
@@ -212,6 +214,7 @@ fn a_veto_after_a_cut_continuation_reaches_printed_text() {
     app.apply(&AgentEvent::ThinkingCut {
         thought: 2_500,
         limit: 2_000,
+        recovery: crate::ThinkingRecovery::ReasoningOff,
     });
     app.apply(&text_delta("ld!"));
 
@@ -296,6 +299,7 @@ fn a_veto_reaches_a_first_part_that_was_printed_before_the_cut() {
     app.apply(&AgentEvent::ThinkingCut {
         thought: 2_500,
         limit: 2_000,
+        recovery: crate::ThinkingRecovery::ReasoningOff,
     });
     app.apply(&text_delta("Rest."));
 
@@ -676,6 +680,7 @@ fn a_draft_followed_by_a_thought_is_still_rejected_whole() {
     app.apply(&AgentEvent::ThinkingCut {
         thought: 2_500,
         limit: 2_000,
+        recovery: crate::ThinkingRecovery::ReasoningOff,
     });
 
     let blocks = &app.pending_blocks;

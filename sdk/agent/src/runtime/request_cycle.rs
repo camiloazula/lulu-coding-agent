@@ -43,8 +43,8 @@ where
         // The thinking allowance goes through the engine's cap where the
         // profile records one, and is nothing to send where the plan leaves
         // none; elsewhere `max_tokens` bounds it, and so does the
-        // client-side cut-off (`thinking_limit`) where the engine can turn
-        // thinking off. With `max_tokens` known (near the window's end
+        // client-side cut-off (`thinking_guard`): the allowance where the
+        // engine can turn thinking off, `max_tokens` itself otherwise. With `max_tokens` known (near the window's end
         // it shrinks) the cap stays under it, and gives way to the effort
         // where no room is left. An engine that honours the effort hint
         // as well gets the level beside the cap.

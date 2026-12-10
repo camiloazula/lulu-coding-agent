@@ -133,6 +133,11 @@ async fn every_guards_nudge_is_labelled_with_its_kind() {
             stop: Some(StopReason::MaxTokens),
         },
     ];
+    let loop_paragraph = "Let me check the io tool files I haven't seen yet: read_file.rs, \
+        write_file.rs and edit_file.rs.\n\n";
+    let thinking_loop: Vec<StreamEvent> = (0..50)
+        .map(|_| StreamEvent::ThinkingDelta(loop_paragraph.to_string()))
+        .collect();
     let cases = [
         (
             NudgeKind::LengthContinue,
@@ -158,6 +163,7 @@ async fn every_guards_nudge_is_labelled_with_its_kind() {
         ),
         (NudgeKind::EmptyReply, stop_turn("", StopReason::EndTurn)),
         (NudgeKind::CallCut, cut_call),
+        (NudgeKind::ThinkingStopped, thinking_loop),
     ];
     for (kind, first) in cases {
         let (kinds, requests) = run_labelled(vec![first, answer()], Vec::new()).await;

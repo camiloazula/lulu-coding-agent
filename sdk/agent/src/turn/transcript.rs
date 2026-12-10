@@ -730,11 +730,19 @@ impl Transcript {
             AgentEvent::PromptCut { expected, reported } => {
                 self.notice(present::prompt_cut(*expected, *reported));
             }
-            AgentEvent::ThinkingCut { thought, limit } => {
-                self.notice(present::thinking_cut(*thought, *limit));
+            AgentEvent::ThinkingCut {
+                thought,
+                limit,
+                recovery,
+            } => {
+                self.notice(present::thinking_cut(*thought, *limit, *recovery));
             }
-            AgentEvent::ThinkingRepeat { thought, looped } => {
-                self.notice(present::thinking_repeat(*thought, *looped));
+            AgentEvent::ThinkingRepeat {
+                thought,
+                looped,
+                recovery,
+            } => {
+                self.notice(present::thinking_repeat(*thought, *looped, *recovery));
             }
             // The reply began repeating itself and was stopped. What streamed
             // of the loop is taken off (the notice says it was dropped, as a

@@ -95,22 +95,16 @@ where
         let sent = split.total();
         let floor = request_floor_tokens(&request.messages, &request.tools);
 
-        // Only an engine whose thinking can be turned off has a re-ask that
-        // differs from the request that was cut (D1: elsewhere the run is
-        // today's).
-        let think_limit = self
-            .model
-            .engine_profile()
-            .thinking
-            .has_off_switch()
-            .then(|| {
-                thinking_limit(
-                    request.reasoning.as_ref(),
-                    capabilities_core::budget::effective_plan(self.model.as_ref())
-                        .reasoning_allowance,
-                )
-            })
-            .flatten();
+        // Every engine's thinking is watched; what ends it past a limit, and
+        // how the re-ask differs from the request that was stopped, is
+        // `thinking_guard`'s.
+        let (think_limit, recovery) = thinking_guard(
+            request.reasoning.as_ref(),
+            self.model.engine_profile().thinking.has_off_switch(),
+            &capabilities_core::budget::effective_plan(self.model.as_ref()),
+            request.max_tokens,
+        );
+        state.last_thinking_recovery = recovery;
         // What it was sent, against what the session sent last: the request
         // built after an in-turn compaction is the one sent, so the build it
         // replaced is never recorded.
@@ -247,14 +241,34 @@ where
     }
 }
 
-/// The thinking, in tokens, a stream may spend before the run stops it and
-/// asks again without reasoning (D8 of epic #218): the plan's `allowance`. Only
-/// a request that asks the model to reason has one, so the re-ask, which is
-/// `Off`, runs unbounded and the cut-off cannot loop; no allowance means no
-/// limit. Where the engine itself caps the thinking (`Capped`), the client's
-/// count is a backstop for an engine that ignores the cap, and it counts
-/// bytes, not tokens: it waits half as long again, so a stream the engine kept
-/// to its cap is not cut by a count that ran high.
+/// What the run did when it stopped a stream for its thinking, as the stop's
+/// event names it. [`thinking_guard`] picks between the first two; the others
+/// are what a stop turns into where the run has to go on another way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThinkingRecovery {
+    /// The next request asks again with reasoning off: the engine can turn
+    /// its thinking off and the request had it on.
+    ReasoningOff,
+    /// The next request is the same one, with a note that the thinking was
+    /// stopped: there is nothing to turn off, so the model is told to act
+    /// or answer. Stopped twice running, the turn ends incomplete.
+    Told,
+    /// This was the second told stop in a row: nothing is asked again, and the
+    /// turn ends incomplete.
+    Ended,
+    /// The request goes again as it was, with no note: the turn is asking the
+    /// model for its final report, which says what to do, and the report's own
+    /// request limit bounds the stops.
+    Again,
+}
+
+/// The thinking, in tokens, a stream may spend before the run stops it (D8 of
+/// epic #218): the plan's `allowance`. Only a request that asks the model to
+/// reason has one; no allowance means no limit. Where the engine itself caps
+/// the thinking (`Capped`), the client's count is a backstop for an engine
+/// that ignores the cap, and it counts bytes, not tokens: it waits half as
+/// long again, so a stream the engine kept to its cap is not cut by a count
+/// that ran high.
 fn thinking_limit(reasoning: Option<&model::Reasoning>, allowance: usize) -> Option<usize> {
     match reasoning? {
         model::Reasoning::Capped { tokens: cap, .. } => Some(cap.saturating_add(cap / 2)),
@@ -264,8 +278,58 @@ fn thinking_limit(reasoning: Option<&model::Reasoning>, allowance: usize) -> Opt
     .filter(|limit| *limit > 0)
 }
 
+/// What stops a stream's thinking, and how the run goes on after: the limit
+/// in tokens (`None` for no length limit; the repeat watch is armed whatever
+/// it is) and the recovery ([`ThinkingRecovery::ReasoningOff`] or
+/// [`ThinkingRecovery::Told`]).
+///
+/// An engine whose thinking can be turned off, asked to reason, is cut at
+/// [`thinking_limit`] (the plan's allowance, or half as long again as its
+/// cap) and asked again with reasoning off; where that has no limit the
+/// backstop below stands. Any other request (no off switch, or one that does
+/// not reason, so that a re-ask would be the same request) is cut at the
+/// backstop, and the model is told, not re-asked differently.
+///
+/// The backstop is the request's own `max_tokens`: only an engine that runs
+/// past its own length limit, thinking and answer together, is cut by it,
+/// which is the case that would otherwise end in nothing said. It is not
+/// the thinking room `max_tokens` leaves beyond the answer's: late in a turn
+/// `max_tokens` shrinks to little more than that, and a healthy thought that
+/// fits (with a short call after it) must not be cut. A `Capped` request has
+/// half as long again as its cap if that is more, as [`thinking_limit`]
+/// allows it, since the count is of bytes, not tokens. A request with no
+/// `max_tokens` has no length limit. What stops a thought before the backstop
+/// is the repeat watch.
+pub(super) fn thinking_guard(
+    reasoning: Option<&model::Reasoning>,
+    off_switch: bool,
+    plan: &capabilities_core::budget::WindowPlan,
+    max_tokens: Option<u32>,
+) -> (Option<usize>, ThinkingRecovery) {
+    let slack = match reasoning {
+        Some(model::Reasoning::Capped { tokens: cap, .. }) => Some(cap.saturating_add(cap / 2)),
+        _ => None,
+    };
+    let backstop = max_tokens
+        .map(|max| max as usize)
+        .into_iter()
+        .chain(slack)
+        .max()
+        .filter(|limit| *limit > 0);
+    if off_switch && reasoning.is_some_and(model::Reasoning::is_on) {
+        (
+            thinking_limit(reasoning, plan.reasoning_allowance).or(backstop),
+            ThinkingRecovery::ReasoningOff,
+        )
+    } else {
+        (backstop, ThinkingRecovery::Told)
+    }
+}
+
 /// Why the run stopped a stream while the model was thinking: both are
-/// recovered the same way ([`Runner::cut_thinking`]) and named apart.
+/// recovered the same way ([`Runner::cut_thinking`], or
+/// [`Runner::tell_thinking_stopped`] where [`thinking_guard`] says so) and
+/// named apart.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum ThinkingStop {
     /// The thinking passed the request's limit after `thought` tokens.
@@ -275,17 +339,44 @@ pub(super) enum ThinkingStop {
     Repeated { thought: usize, looped: usize },
 }
 
+impl ThinkingStop {
+    /// What the model is told when its thinking was stopped and the same
+    /// request goes again ([`crate::NudgeKind::ThinkingStopped`]). `kept`:
+    /// the stopped reply continues one cut at the length limit, whose text
+    /// stands, so the note says that of the thinking only.
+    fn note(self, kept: bool) -> String {
+        let why = match self {
+            Self::Repeated { .. } => "its thinking repeated the same passage over and over".into(),
+            Self::PastLimit { thought, .. } => {
+                format!("it thought for about {thought} tokens without a tool call or an answer")
+            }
+        };
+        if kept {
+            format!(
+                "Your last reply was stopped: {why}, and none of that thinking was kept. What \
+                 you wrote before it stands. Do not go over it again. Make the next tool call \
+                 now, or finish your answer."
+            )
+        } else {
+            format!(
+                "Your last reply was stopped: {why}, and none of it was kept. Do not go over it \
+                 again. Make the next tool call now, or give your answer."
+            )
+        }
+    }
+}
+
 impl<D, O> Runner<D, O>
 where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
 {
-    /// A stream was stopped while the model was thinking (`stop` says why):
-    /// the next request of this step asks again without reasoning, for the
-    /// same kind of reply. The text it streamed first (`drafted`) is marked a
-    /// draft, as a broken stream's is; a call it had begun never ran. The
-    /// stop is named once, with the limit that was applied or the size of
-    /// the loop.
+    /// A stream was stopped while the model was thinking (`stop` says why) on
+    /// a request whose re-ask can differ: the next request of this step asks
+    /// again without reasoning, for the same kind of reply. The text it
+    /// streamed first (`drafted`) is marked a draft, as a broken stream's is;
+    /// a call it had begun never ran. The stop is named once, with the limit
+    /// that was applied or the size of the loop.
     pub(super) async fn cut_thinking(
         &self,
         state: &mut RunState,
@@ -296,20 +387,106 @@ where
     ) {
         state.answer_without_reasoning = true;
         state.next_tool_choice = state.last_tool_choice;
+        self.name_thinking_stop(
+            state,
+            step,
+            stop,
+            ThinkingRecovery::ReasoningOff,
+            drafted,
+            tx,
+        )
+        .await;
+    }
+
+    /// A stream was stopped while the model was thinking on a request that a
+    /// re-ask would not change (the engine's thinking has no off switch, or
+    /// the request already had it off): the same request goes again, with a
+    /// note that its thinking was stopped and none of it kept
+    /// ([`crate::NudgeKind::ThinkingStopped`]). Nothing of the half-reply is
+    /// recorded; an assistant message that says so stands where it was, so
+    /// that the note is not a second user message in a row. A second stop in
+    /// a row ends the turn incomplete, with the results of the calls that ran
+    /// kept; `true` when it did. While the turn is asked for its final report
+    /// nothing is counted and nothing is added: the request goes again as it
+    /// was, and the report's own request limit bounds it.
+    pub(super) async fn tell_thinking_stopped(
+        &self,
+        state: &mut RunState,
+        history: &mut TurnHistory,
+        step: u32,
+        stop: ThinkingStop,
+        drafted: &str,
+        tx: &mpsc::Sender<RunEvent<O>>,
+    ) -> bool {
+        // The request that was stopped goes again as it was.
+        state.next_tool_choice = state.last_tool_choice;
+        state.answer_without_reasoning = state.last_answer_without_reasoning;
+        if state.reporting.is_some() {
+            self.name_thinking_stop(state, step, stop, ThinkingRecovery::Again, drafted, tx)
+                .await;
+            return false;
+        }
+        let reason = state
+            .budgets
+            .count_cut(super::incomplete::IncompleteReason::ThinkingStopped);
+        if state.budgets.cuts_in_a_row >= super::CUT_REPLY_LIMIT {
+            self.name_thinking_stop(state, step, stop, ThinkingRecovery::Ended, drafted, tx)
+                .await;
+            let ending = super::TurnIncomplete {
+                reason,
+                promised: String::new(),
+                recovery_spent: state.recovering,
+            };
+            state.terminal_history_event =
+                Some((history::HistoryKind::TurnIncomplete, ending.summary()));
+            self.end_incomplete(tx, &state.total_usage, &state.run_id, ending)
+                .await;
+            return true;
+        }
+        self.name_thinking_stop(state, step, stop, ThinkingRecovery::Told, drafted, tx)
+            .await;
+        history.push(model::Message::assistant_text(model::NO_OUTPUT));
+        super::finish::nudge(
+            tx,
+            history,
+            crate::NudgeKind::ThinkingStopped,
+            stop.note(!state.continued_text.is_empty()),
+        )
+        .await;
+        false
+    }
+
+    /// Log a thinking stop, mark the text the stream showed first a draft,
+    /// and send the event that names it.
+    async fn name_thinking_stop(
+        &self,
+        state: &RunState,
+        step: u32,
+        stop: ThinkingStop,
+        recovery: ThinkingRecovery,
+        drafted: &str,
+        tx: &mpsc::Sender<RunEvent<O>>,
+    ) {
+        let then = match recovery {
+            ThinkingRecovery::ReasoningOff => "asking again without reasoning",
+            ThinkingRecovery::Told => "asking again with a note",
+            ThinkingRecovery::Ended => "ending the turn",
+            ThinkingRecovery::Again => "asking again",
+        };
         match stop {
             ThinkingStop::PastLimit { thought, limit } => tracing::warn!(
                 run_id = %state.run_id,
                 step,
                 thought,
                 limit,
-                "the model thought past its limit; asking again without reasoning"
+                "the model thought past its limit; {then}"
             ),
             ThinkingStop::Repeated { thought, looped } => tracing::warn!(
                 run_id = %state.run_id,
                 step,
                 thought,
                 looped,
-                "the model's thinking repeated itself; asking again without reasoning"
+                "the model's thinking repeated itself; {then}"
             ),
         }
         if !drafted.trim().is_empty() {
@@ -324,10 +501,16 @@ where
                 .await;
         }
         let event = match stop {
-            ThinkingStop::PastLimit { thought, limit } => RunEvent::ThinkingCut { thought, limit },
-            ThinkingStop::Repeated { thought, looped } => {
-                RunEvent::ThinkingRepeat { thought, looped }
-            }
+            ThinkingStop::PastLimit { thought, limit } => RunEvent::ThinkingCut {
+                thought,
+                limit,
+                recovery,
+            },
+            ThinkingStop::Repeated { thought, looped } => RunEvent::ThinkingRepeat {
+                thought,
+                looped,
+                recovery,
+            },
         };
         let _ = tx.send(event).await;
     }

@@ -1310,6 +1310,63 @@ async fn a_model_whose_thinking_repeats_is_stopped_and_its_next_try_runs_the_rea
     );
 }
 
+/// The same model on an engine whose thinking cannot be turned off (the
+/// Ollama incident): stopped on the third copy all the same, and the same
+/// request goes again with a note; the real call it then makes runs on the
+/// real tools, and its answer is the turn's.
+#[tokio::test]
+async fn a_model_whose_thinking_repeats_with_no_off_switch_is_stopped_and_told() {
+    let block = "Actually, the context tells me a lot. Let me look at what I actually did first.\n\
+        Let me check the spilled outputs and my actual tool calls before I answer this.\n";
+    let looping: Vec<StreamEvent> = (0..400)
+        .map(|_| StreamEvent::ThinkingDelta(block.to_string()))
+        .collect();
+    let model = ScriptedModel::new(vec![
+        looping,
+        call_turn("r1", "read", &read_args("notes.md")),
+        text_turn("notes.md says alpha-marker."),
+    ])
+    .with_context_window(8_192);
+    let (result, requests) = run_reasoning_on(model).await;
+    assert_eq!(
+        result.end,
+        RunEnd::Output("notes.md says alpha-marker.".into())
+    );
+    assert_eq!(requests.len(), 3);
+    assert!(requests[0]
+        .reasoning
+        .as_ref()
+        .is_some_and(model::Reasoning::is_on));
+    assert_eq!(
+        requests[1].reasoning, requests[0].reasoning,
+        "there is no off switch to ask again with"
+    );
+    let told = |request: &CompletionRequest| {
+        request
+            .messages
+            .iter()
+            .flat_map(|message| &message.parts)
+            .filter(|part| {
+                matches!(part, Part::Text { content }
+                    if content.contains("kind=\"thinking_stopped\""))
+            })
+            .count()
+    };
+    assert_eq!(told(&requests[0]), 0);
+    assert_eq!(told(&requests[1]), 1, "told once");
+    assert!(
+        result.usage.output_tokens < 512,
+        "{:?}: the thought ran to its limit",
+        result.usage
+    );
+    assert!(
+        tool_results(&result.new_messages)
+            .iter()
+            .any(|body| body.contains("alpha-marker")),
+        "the call it made after being told ran"
+    );
+}
+
 /// A model that thinks without end (#206) is stopped at its allowance and
 /// asked again without reasoning; the real call it then makes runs on the
 /// real tools, and its answer is the turn's.

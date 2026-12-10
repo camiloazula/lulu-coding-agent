@@ -544,9 +544,10 @@ Decided against; listed so they are not proposed again.
   repeats itself is stopped before its limit"), armed with the thinking limit
   and recovered as a thinking cut-off. The blind spot below holds for it as
   for the text: a loop with differing lines between the copies is not read.
-  Not watched on purpose: thinking on an engine without an off switch (the
-  re-ask would be the same request), and thinking with no limit (reasoning
-  off, or a zero allowance).
+  The watch reads the thinking on every engine and every request, with or
+  without a limit; where the re-ask would be the same request (no off switch,
+  or reasoning already off) the model is told instead, and a second stop in a
+  row ends the turn (`engines.md`, "The client-side thinking cut-off").
 - **The one real looping reply is a blind spot (#321).** The watch reads a loop
   on one unbroken line, on short lines, inside a fenced block and across a
   length-limit continuation; those shapes are pinned by fixtures written by

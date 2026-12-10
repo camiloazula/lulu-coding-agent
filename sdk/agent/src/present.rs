@@ -1421,30 +1421,49 @@ pub fn compacted(before: usize, after: usize) -> String {
     format!("Compacted {before} messages → {after}")
 }
 
+/// What follows a thinking stop's notice, by what the run did about it: it
+/// asked again without thinking, or (where there is no off switch to use) it
+/// stopped the thought and told the model to act or answer; the second such
+/// stop in a row ended the turn, and a stop while the model was writing its
+/// final report asked again as it was.
+fn thinking_recovery(recovery: crate::ThinkingRecovery) -> &'static str {
+    match recovery {
+        crate::ThinkingRecovery::ReasoningOff => "asked again without thinking",
+        crate::ThinkingRecovery::Told => "stopped it and told the model to act or answer",
+        crate::ThinkingRecovery::Ended => "stopped it and ended the turn",
+        crate::ThinkingRecovery::Again => "stopped it and asked again",
+    }
+}
+
 /// A thinking cut-off's notice words (§9.9): `The model thought for 2.5k
-/// tokens, past its 2k limit; asked again without thinking`. The run
-/// stopped the stream and dropped the half-reply, so the person learns why
-/// the reasoning ended where it did and that the answer is a fresh one.
+/// tokens, past its 2k limit; asked again without thinking`, or, where the
+/// engine's thinking cannot be turned off, `...; stopped it and told the model
+/// to act or answer`. The run stopped the stream and dropped the half-reply,
+/// so the person learns why the reasoning ended where it did and what came
+/// next.
 #[must_use]
-pub fn thinking_cut(thought: usize, limit: usize) -> String {
+pub fn thinking_cut(thought: usize, limit: usize, recovery: crate::ThinkingRecovery) -> String {
     format!(
-        "The model thought for {} tokens, past its {} limit; asked again without thinking",
+        "The model thought for {} tokens, past its {} limit; {}",
         tokens(thought as u64),
-        tokens(limit as u64)
+        tokens(limit as u64),
+        thinking_recovery(recovery)
     )
 }
 
 /// A repeating thought's notice words (§9.9): `The model's thinking began to
 /// repeat itself after 1.2k tokens, about 300 of them the loop; asked again
-/// without thinking`. The run stopped the stream and dropped the half-reply,
-/// as for a thought past its limit, so the person learns why the thinking
-/// ended there and that the answer is a fresh one.
+/// without thinking` (or `stopped it and told the model to act or answer`).
+/// The run stopped the stream and dropped the half-reply, as for a thought
+/// past its limit, so the person learns why the thinking ended there and what
+/// came next.
 #[must_use]
-pub fn thinking_repeat(thought: usize, looped: usize) -> String {
+pub fn thinking_repeat(thought: usize, looped: usize, recovery: crate::ThinkingRecovery) -> String {
     format!(
-        "The model's thinking began to repeat itself after {} tokens, about {} of them the loop; asked again without thinking",
+        "The model's thinking began to repeat itself after {} tokens, about {} of them the loop; {}",
         tokens(thought as u64),
-        tokens(looped as u64)
+        tokens(looped as u64),
+        thinking_recovery(recovery)
     )
 }
 

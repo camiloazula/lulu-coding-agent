@@ -212,6 +212,33 @@ async fn a_reply_cut_while_a_call_was_written_says_call_cut() {
     );
 }
 
+/// A thought that loops, on an engine whose thinking cannot be asked again
+/// differently, says `ThinkingStopped`, with the words the model reads, and
+/// the same request goes again.
+#[tokio::test]
+async fn a_thought_stopped_for_looping_says_thinking_stopped() {
+    let paragraph =
+        "Let me check the io tool files I haven't seen yet: read_file.rs, write_file.rs \
+        and edit_file.rs.\n\n";
+    let looping: Vec<StreamEvent> = (0..50)
+        .map(|_| StreamEvent::ThinkingDelta(paragraph.to_string()))
+        .collect();
+    let said = run_said(ScriptedModel::new(vec![
+        looping,
+        text_turn("notes.md says alpha-marker."),
+    ]))
+    .await;
+    assert_eq!(
+        said,
+        one(
+            NudgeKind::ThinkingStopped,
+            "Your last reply was stopped: its thinking repeated the same passage over and over, \
+             and none of it was kept. Do not go over it again. Make the next tool call now, or \
+             give your answer."
+        )
+    );
+}
+
 /// The gathering notice is said once, after the calls of the request that
 /// made two thirds of the limit of calls with nothing new.
 #[tokio::test]

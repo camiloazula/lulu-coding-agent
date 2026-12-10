@@ -1749,10 +1749,12 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
         AgentEvent::ThinkingCut {
             thought: 2_500,
             limit: 2_000,
+            recovery: agent::ThinkingRecovery::ReasoningOff,
         },
         AgentEvent::ThinkingRepeat {
             thought: 1_200,
             looped: 300,
+            recovery: agent::ThinkingRecovery::ReasoningOff,
         },
         AgentEvent::RepeatCut {
             dropped: 600,

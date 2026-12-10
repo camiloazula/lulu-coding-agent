@@ -99,8 +99,9 @@ pub enum Frame {
         notice: String,
     },
     /// The model thought past its limit: the stream was stopped, nothing
-    /// of the half-reply is kept, and the run asks again without reasoning.
-    /// `notice` is the line to show the user.
+    /// of the half-reply is kept, and the run asked again without reasoning
+    /// or told the model to act or answer. `notice` is the line to show the
+    /// user, and says which.
     ThinkingCut {
         thought: usize,
         limit: usize,
@@ -108,8 +109,9 @@ pub enum Frame {
     },
     /// The model's thinking began to repeat itself after `thought` tokens,
     /// `looped` of them the loop: the stream was stopped, nothing of the
-    /// half-reply is kept, and the run asks again without reasoning.
-    /// `notice` is the line to show the user.
+    /// half-reply is kept, and the run asked again without reasoning or told
+    /// the model to act or answer. `notice` is the line to show the user, and
+    /// says which.
     ThinkingRepeat {
         thought: usize,
         looped: usize,
@@ -225,15 +227,23 @@ impl Frame {
                 reported,
                 notice: agent::present::prompt_cut(expected, reported),
             }),
-            RunEvent::ThinkingCut { thought, limit } => Some(Self::ThinkingCut {
+            RunEvent::ThinkingCut {
                 thought,
                 limit,
-                notice: agent::present::thinking_cut(thought, limit),
+                recovery,
+            } => Some(Self::ThinkingCut {
+                thought,
+                limit,
+                notice: agent::present::thinking_cut(thought, limit, recovery),
             }),
-            RunEvent::ThinkingRepeat { thought, looped } => Some(Self::ThinkingRepeat {
+            RunEvent::ThinkingRepeat {
                 thought,
                 looped,
-                notice: agent::present::thinking_repeat(thought, looped),
+                recovery,
+            } => Some(Self::ThinkingRepeat {
+                thought,
+                looped,
+                notice: agent::present::thinking_repeat(thought, looped, recovery),
             }),
             RunEvent::RepeatCut { dropped, bytes } => Some(Self::RepeatCut {
                 dropped,

@@ -148,6 +148,9 @@ pub(super) struct RunState {
     /// Whether the request just sent asked for an answer without reasoning:
     /// a re-send of it (after an overflow or a broken stream) asks the same.
     pub(super) last_answer_without_reasoning: bool,
+    /// What the run does if the request just sent has its thinking stopped
+    /// (`thinking_guard`): ask again without reasoning, or tell the model.
+    pub(super) last_thinking_recovery: super::iteration::ThinkingRecovery,
     /// The next request asks without reasoning. Set when a reply was cut off
     /// at the length limit with nothing but reasoning in it: asking again at
     /// the same effort spends the same budget on the same reasoning. Taken by
@@ -222,6 +225,7 @@ impl RunState {
             next_tool_choice: ToolChoice::Auto,
             last_tool_choice: ToolChoice::Auto,
             last_answer_without_reasoning: false,
+            last_thinking_recovery: super::iteration::ThinkingRecovery::ReasoningOff,
             answer_without_reasoning: false,
             continued_text: String::new(),
             in_turn_pass: InTurnPass::Open,

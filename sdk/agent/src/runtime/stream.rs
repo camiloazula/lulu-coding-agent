@@ -148,14 +148,14 @@ where
     /// dropped on the spot and the outcome says so
     /// ([`StreamOutcome::thinking_cut`]). Whatever the half-reply held (its
     /// text, a tool call it had begun) is the caller's to discard; nothing
-    /// here records anything. The same limit arms a `RepeatWatch` on the
-    /// thinking: a thought that says a block a third time, back to back, is
+    /// here records anything. A `RepeatWatch` reads the thinking whatever the
+    /// limit is: a thought that says a block a third time, back to back, is
     /// a loop the limit would otherwise be the only end of (the 2026-11-06
-    /// session spent its whole allowance on three sentences coming round),
-    /// so the stream is dropped there instead
-    /// ([`StreamOutcome::thinking_repeat`]), with the same recovery. With no
-    /// limit (reasoning off, or an engine whose re-ask would be the same
-    /// request) the thinking is read as it comes.
+    /// session spent its whole allowance on three sentences coming round, and
+    /// a thought with no limit would never end), so the stream is dropped
+    /// there instead ([`StreamOutcome::thinking_repeat`]). How the run goes on
+    /// is [`super::iteration::ThinkingRecovery`]'s. With no `think_limit` only
+    /// the watch ends a thought.
     pub(super) async fn consume_stream(
         &self,
         req: CompletionRequest,
@@ -210,7 +210,7 @@ where
         let mut repeat_cut: Option<(usize, usize)> = None;
         // The thinking is a stream of its own: its watch starts empty and
         // reads none of the text, as the text's reads none of the thinking.
-        let mut repeat_think = think_limit.map(|_| super::repetition::RepeatWatch::default());
+        let mut repeat_think = super::repetition::RepeatWatch::default();
         let mut thinking_repeat: Option<(usize, usize)> = None;
         let mut streamed_text = 0_usize;
         let mut first_token: Option<std::time::Duration> = None;
@@ -302,9 +302,7 @@ where
                             break;
                         }
                         if tc_starts.is_empty() {
-                            if let Some(keep) =
-                                repeat_think.as_mut().and_then(|watch| watch.feed(&d))
-                            {
+                            if let Some(keep) = repeat_think.feed(&d) {
                                 let looped = (thought_bytes - keep.min(thought_bytes))
                                     / model::estimate::PROSE_BYTES_PER_TOKEN;
                                 thinking_repeat = Some((thought, looped));

@@ -40,3 +40,11 @@ carry a rising number, so no line is said twice. A rule that read them was tried
 and dropped for false cuts (see `docs/backlog.md`, "Left by stopping a repeating
 reply (#207)"). The words and definitions are the only content (nothing to
 redact); the files are as received, with no trailing newline.
+
+`thinking_paragraph_loop.txt` is written by hand, to the shape of a thought a
+local model looped on (ornith-1.5:35b on Ollama): a lead paragraph, then one
+paragraph ("Let me look at the areas I haven't examined. Let me check the io
+tool files I haven't seen yet: ...") said eight times, each copy ending in a
+blank line. It names only files of this repository. `recorded_loop.rs` feeds it
+to the watch the way the run feeds a thought, and pins that the third copy is
+where the watch fires, however the text is cut into deltas.

@@ -111,10 +111,12 @@ fn a_request_sent_again_is_read_again() {
         AgentEvent::ThinkingCut {
             thought: 2,
             limit: 1,
+            recovery: crate::ThinkingRecovery::ReasoningOff,
         },
         AgentEvent::ThinkingRepeat {
             thought: 2,
             looped: 1,
+            recovery: crate::ThinkingRecovery::ReasoningOff,
         },
         AgentEvent::Compacted {
             before: 4,

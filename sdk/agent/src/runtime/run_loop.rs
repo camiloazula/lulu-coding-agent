@@ -9,7 +9,7 @@ use super::cut_reply::{CutCall, CutKind};
 use super::final_report::{held_results, ReportFor, REPORT_REQUEST_LIMIT};
 use super::finish::{ReturnAction, TerminalAction};
 use super::incomplete::{IncompleteReason, TurnIncomplete};
-use super::iteration::{IterationOutcome, ThinkingStop};
+use super::iteration::{IterationOutcome, ThinkingRecovery, ThinkingStop};
 use super::lifecycle::append_history_event;
 use super::request::build_assistant_message;
 use super::resume::plan_resume;
@@ -264,25 +264,38 @@ where
                 first_token: _first_token,
             } = stream;
 
-            // The model thought past its limit and the stream was stopped:
-            // drop the half-reply (nothing of it is recorded, so the history
-            // stays as it was and no tool call is left half-made) and ask
-            // again without reasoning. The text it streamed first is marked a
-            // draft, as a broken stream's is; a call it had begun never ran.
-            if let Some((thought, limit)) = thinking_cut {
-                let stop = ThinkingStop::PastLimit { thought, limit };
-                self.cut_thinking(&mut state, iteration_n, stop, &text_buf, &tx)
-                    .await;
-                continue;
-            }
-
-            // The model's thinking began to repeat itself and the stream was
-            // stopped: the same recovery as a thought past its limit, which
-            // is where the loop would otherwise have ended.
-            if let Some((thought, looped)) = thinking_repeat {
-                let stop = ThinkingStop::Repeated { thought, looped };
-                self.cut_thinking(&mut state, iteration_n, stop, &text_buf, &tx)
-                    .await;
+            // The model thought past its limit, or its thinking began to
+            // repeat itself, and the stream was stopped: drop the half-reply
+            // (nothing of it is recorded, so the history stays as it was and
+            // no tool call is left half-made). Where the engine can turn its
+            // thinking off the next request asks again without reasoning; on
+            // any other request the same one goes again with a note, and a
+            // second stop in a row ends the turn incomplete. The text it
+            // streamed first is marked a draft, as a broken stream's is; a
+            // call it had begun never ran.
+            let thinking_stop = thinking_cut
+                .map(|(thought, limit)| ThinkingStop::PastLimit { thought, limit })
+                .or_else(|| {
+                    thinking_repeat
+                        .map(|(thought, looped)| ThinkingStop::Repeated { thought, looped })
+                });
+            if let Some(stop) = thinking_stop {
+                if state.last_thinking_recovery == ThinkingRecovery::ReasoningOff {
+                    self.cut_thinking(&mut state, iteration_n, stop, &text_buf, &tx)
+                        .await;
+                } else if self
+                    .tell_thinking_stopped(
+                        &mut state,
+                        &mut history,
+                        iteration_n,
+                        stop,
+                        &text_buf,
+                        &tx,
+                    )
+                    .await
+                {
+                    break;
+                }
                 continue;
             }
 

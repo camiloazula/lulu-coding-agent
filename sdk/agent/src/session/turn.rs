@@ -216,12 +216,30 @@ pub(crate) async fn forward_agent_events(
             RunEvent::PromptCut { expected, reported } => {
                 let _ = tx.send(AgentEvent::PromptCut { expected, reported }).await;
             }
-            RunEvent::ThinkingCut { thought, limit } => {
-                let _ = tx.send(AgentEvent::ThinkingCut { thought, limit }).await;
-            }
-            RunEvent::ThinkingRepeat { thought, looped } => {
+            RunEvent::ThinkingCut {
+                thought,
+                limit,
+                recovery,
+            } => {
                 let _ = tx
-                    .send(AgentEvent::ThinkingRepeat { thought, looped })
+                    .send(AgentEvent::ThinkingCut {
+                        thought,
+                        limit,
+                        recovery,
+                    })
+                    .await;
+            }
+            RunEvent::ThinkingRepeat {
+                thought,
+                looped,
+                recovery,
+            } => {
+                let _ = tx
+                    .send(AgentEvent::ThinkingRepeat {
+                        thought,
+                        looped,
+                        recovery,
+                    })
                     .await;
             }
             // The run counts the loop in the bytes of the raw stream; the
