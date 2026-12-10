@@ -12,14 +12,17 @@
 //! blue `mode_auto`, cyan `chip_paste` and magenta `ahead` turned towards
 //! magenta and stepped to read. A bright hue is the same one with more
 //! contrast against the ground (lighter on dark, darker on light). Black and
-//! white follow the mode: on dark, black is the ground a little lifted and
-//! white is `muted`; on light, black is the text and white is the ground a
-//! little darkened. Bright black is `hint` in both, what a shell draws a
-//! suggestion or a comment in.
+//! white are greys that follow the mode and are text a person can read, so
+//! each reaches [`GREYS`] on the ground: on dark, black is the faintest grey
+//! of the text that does, white is `muted` and bright white the text; on light,
+//! black is the text, white a light grey of the text a step above the floor
+//! and bright white the lightest that reaches it. Bright black is halfway
+//! from black to white in both, what a shell draws a suggestion or a comment
+//! in.
 
 use gpui_kit::{font, App, Font, FontStyle, Hsla, SharedString};
 
-use super::derive::{contrast, legible_on, mix};
+use super::derive::{contrast, faded, legible_on, mix};
 use super::{mono, Colour, Hex, Slot, TextSize, Tokens, STRONG};
 
 /// How tall a line of the terminal is against its text: a terminal's rows
@@ -28,6 +31,15 @@ const LINE: f32 = 1.4;
 
 /// The contrast a hue is stepped to on the ground (WCAG's floor for text).
 const READS: f32 = 4.5;
+
+/// The contrast black, white and their bright twins are stepped to on the
+/// ground: WCAG's floor for large text and graphics. The hues take 4.5, but a
+/// black that reads at 4.5 on a dark ground (or a white on a light one) is a
+/// mid grey that no longer looks like black (or white), and the point of the
+/// pair is to be the dark and the light end of the sixteen, so 3 is as far as
+/// it goes. They are also swatches (a cell's ground), and at 3 a swatch still
+/// shows against the ground of the grid.
+const GREYS: f32 = 3.;
 
 /// The terminal's colours for one set of tokens.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -57,15 +69,19 @@ impl Ansi {
             ..t.ahead
         });
         let hues = [t.err, t.ok, t.warn, t.mode_auto, magenta, t.chip_paste].map(reads);
+        // The greys: from the faintest text that reads on dark, to the
+        // lightest that does on light, and bright black halfway between the
+        // black and the white of the mode.
+        let grey = |floor: f32| faded(t.text, ground, ground, floor);
         let (black, white, bright_white) = if t.dark {
-            (mix(ground, t.text, 0.12), t.muted, t.text)
+            (grey(GREYS), t.muted, t.text)
         } else {
-            (t.text, mix(ground, t.text, 0.25), mix(ground, t.text, 0.1))
+            (t.text, grey(GREYS + 1.), grey(GREYS))
         };
         let mut base = [t.text; 16];
         base[0] = black;
         base[7] = white;
-        base[8] = t.hint;
+        base[8] = mix(black, white, 0.5);
         base[15] = bright_white;
         for (at, hue) in hues.into_iter().enumerate() {
             base[at + 1] = hue;
@@ -266,6 +282,32 @@ mod tests {
                     "{at}: bright {hue} reads no more than {hue}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn black_white_and_their_bright_twins_read_as_text_and_keep_their_order() {
+        for (preset, t) in every_set() {
+            let ansi = Ansi::of(&t);
+            let at = name(preset, &t);
+            // Black, bright black, white and bright white: 0, 8, 7, 15.
+            for n in [0, 8, 7, 15] {
+                let seen = contrast(ansi.base(n), ansi.background);
+                assert!(seen >= GREYS, "{at}: colour {n} reads {seen:.2}");
+            }
+            // Still the dark end and the light end: black, bright black,
+            // white, bright white go from dark to light.
+            let lightness = [0, 8, 7, 15].map(|n| ansi.base(n).to_rgb());
+            let sum = |c: gpui_kit::Rgba| c.r + c.g + c.b;
+            for pair in lightness.windows(2) {
+                assert!(sum(pair[0]) < sum(pair[1]), "{at}: not dark to light");
+            }
+            // And the two ends are far apart, so black still looks black and
+            // white white.
+            assert!(
+                apart(ansi.base(0), ansi.base(15)) > 0.3,
+                "{at}: black and bright white are too close"
+            );
         }
     }
 

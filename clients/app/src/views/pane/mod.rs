@@ -67,7 +67,7 @@ use super::Workspace;
 use crate::icons::Chrome;
 use crate::pictures::Picture;
 use crate::review::ChangeRow;
-use crate::theme::{space, tokens, Slot, TextSize, Tokens, Type as _};
+use crate::theme::{space, text_width_in, tokens, Slot, TextSize, Tokens, Type as _};
 
 /// The pane's width beside the transcript (§7), until the person drags its
 /// edge; the width they leave it at is kept between launches.
@@ -1143,10 +1143,10 @@ pub(super) fn render(
         }))
         .child(tabs(
             ws.pane.tab,
-            step_count,
-            change_count,
-            ws.pane.files.len(),
+            [step_count, change_count, ws.pane.files.len()],
+            ws.pane_room(window) - if beside { 1. } else { 0. },
             &t,
+            window,
             cx,
         ))
         .children(toolbar)
@@ -1297,17 +1297,112 @@ fn file_toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Opti
     Some(widgets::toolbar(controls, t).into_any_element())
 }
 
-/// The four tabs, three with their counts. The strip's Hide Side Panel closes it.
+/// How much of the tab strip is drawn, the first of these that fits the pane
+/// ([`Strip::of`]); the strip gives up one thing at a time, the counts first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Strip {
+    /// Every label with its count, a tab 12 px in from its words at each side
+    /// and 2 px between tabs.
+    Whole,
+    /// The counts dropped: the labels whole, the same spacing.
+    NoCounts,
+    /// And the spacing tightened: 8 px in from the words at each side, no gap
+    /// between tabs.
+    Tight,
+    /// And, as the labels are still wider than the pane, each cut short with
+    /// an ellipsis, by flex: every label gives up a share of its words as
+    /// large as its share of the strip's width, so the longest loses the most.
+    Shrunk,
+}
+
+/// What the strip is made of, in pixels.
+impl Strip {
+    /// The pane's rule and padding are the caller's: `room` is what the tabs
+    /// have. The widest a tab can be is its label in the strong weight, so a
+    /// tab made active does not move the others.
+    const GAP: f32 = 2.;
+    const COUNT_GAP: f32 = 6.;
+    /// What a measured width is short of a laid-out one: text is laid out in
+    /// whole pixels, and a strip that is a pixel over cuts a label.
+    const SLACK: f32 = 2.;
+
+    /// The tab's padding at each side.
+    fn pad(self) -> f32 {
+        match self {
+            Self::Whole | Self::NoCounts => space::M,
+            Self::Tight | Self::Shrunk => space::S,
+        }
+    }
+
+    /// The gap between tabs.
+    fn gap(self) -> f32 {
+        match self {
+            Self::Whole | Self::NoCounts => Self::GAP,
+            Self::Tight | Self::Shrunk => 0.,
+        }
+    }
+
+    /// Whether the counts are drawn.
+    fn counts(self) -> bool {
+        self == Self::Whole
+    }
+
+    /// How wide the strip is in this form, `tabs` being each label's width
+    /// and its count's, if it has one.
+    fn width(self, tabs: &[(f32, Option<f32>)]) -> f32 {
+        let tab = |(label, count): &(f32, Option<f32>)| {
+            let count = count
+                .filter(|_| self.counts())
+                .map_or(0., |count| Self::COUNT_GAP + count);
+            2. * self.pad() + label + count
+        };
+        tabs.iter().map(tab).sum::<f32>() + self.gap() * tabs.len().saturating_sub(1) as f32
+    }
+
+    /// The form of the strip for `tabs` in `room`: the whole, else with no
+    /// counts, else tightened, else shrunk. It depends on the measured widths
+    /// and the room alone.
+    fn of(tabs: &[(f32, Option<f32>)], room: f32) -> Self {
+        [Self::Whole, Self::NoCounts, Self::Tight]
+            .into_iter()
+            .find(|form| form.width(tabs) + Self::SLACK <= room)
+            .unwrap_or(Self::Shrunk)
+    }
+}
+
+/// The four tabs, three with their counts (`counts`: Steps, Changes, Files),
+/// in `room` pixels. They give up, in this order as the room narrows, their
+/// counts, their spacing, and last their words ([`Strip`]). The strip's Hide
+/// Side Panel closes it.
 fn tabs(
     current: Tab,
-    steps: usize,
-    changes: usize,
-    files: usize,
+    counts: [usize; 3],
+    room: f32,
     t: &Tokens,
+    window: &Window,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let t = *t;
-    let tab = |id: &'static str, label: &'static str, count: Option<usize>, which: Tab| {
+    let [steps, changes, files] = counts;
+    let all: [(&'static str, &'static str, Option<usize>, Tab); 4] = [
+        ("tab-steps", "Steps", Some(steps), Tab::Steps),
+        ("tab-changes", "Changes", Some(changes), Tab::Changes),
+        ("tab-files", "Files", Some(files), Tab::Files),
+        ("tab-terminal", "Terminal", None, Tab::Terminal),
+    ];
+    let measured: Vec<(f32, Option<f32>)> = all
+        .iter()
+        .map(|(_, label, count, _)| {
+            let width = |text: &str, strong| text_width_in(text, Slot::Ui, strong, &t, window, cx);
+            (
+                width(label, true),
+                count.map(|count| width(&count.to_string(), false)),
+            )
+        })
+        .collect();
+    // The room the tabs have is the pane less its padding at each side.
+    let form = Strip::of(&measured, room - 2. * space::L);
+    let tab = |(id, label, count, which): (&'static str, &'static str, Option<usize>, Tab)| {
         let active = current == which;
         h_flex()
             .id(id)
@@ -1315,12 +1410,11 @@ fn tabs(
             .aria_label(label)
             .aria_expanded(active)
             .when_some(count, |tab, count| tab.aria_value(count.to_string()))
-            // Shrinks, its label cut with an ellipsis, when the four tabs are
-            // wider than the pane (320 px at the largest text size); the
-            // count stays whole.
+            // Shrinks, its label cut with an ellipsis, only in the last form,
+            // when even the labels are wider than the pane.
             .min_w_0()
-            .gap(px(6.))
-            .px(px(space::M))
+            .gap(px(Strip::COUNT_GAP))
+            .px(px(form.pad()))
             .py(px(space::S))
             .mb(px(-1.))
             .cursor_pointer()
@@ -1337,7 +1431,7 @@ fn tabs(
                 Tab::Changes | Tab::Files | Tab::Terminal => ws.open_pane(which, window, cx),
             }))
             .child(div().min_w_0().truncate().child(label))
-            .children(count.map(|count| {
+            .children(count.filter(|_| form.counts()).map(|count| {
                 div()
                     .flex_none()
                     .text_color(t.hint)
@@ -1349,15 +1443,12 @@ fn tabs(
         .id("pane-tabs")
         .flex_none()
         .items_end()
-        .gap(px(2.))
+        .gap(px(form.gap()))
         .px(px(space::L))
         .pt(px(space::S))
         .border_b_1()
         .border_color(t.line)
-        .child(tab("tab-steps", "Steps", Some(steps), Tab::Steps))
-        .child(tab("tab-changes", "Changes", Some(changes), Tab::Changes))
-        .child(tab("tab-files", "Files", Some(files), Tab::Files))
-        .child(tab("tab-terminal", "Terminal", None, Tab::Terminal))
+        .children(all.map(tab))
 }
 
 /// A line of muted words in the pane's body: an empty tab says why.
@@ -1375,6 +1466,49 @@ pub(super) fn empty(words: impl Into<SharedString>, t: &Tokens) -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Steps, Changes, Files and Terminal at the largest text size (the `Ui`
+    /// slot is 16 px then): the labels in Inter Medium as the font's own
+    /// advances give them, the counts of one digit.
+    fn narrow_tabs() -> [(f32, Option<f32>); 4] {
+        [
+            (43.7, Some(9.)),
+            (67.9, Some(9.)),
+            (35.5, Some(9.)),
+            (67., None),
+        ]
+    }
+
+    #[test]
+    fn the_strip_gives_up_its_counts_then_its_spacing_then_its_words() {
+        let tabs = narrow_tabs();
+        let whole = Strip::Whole.width(&tabs);
+        let no_counts = Strip::NoCounts.width(&tabs);
+        let tight = Strip::Tight.width(&tabs);
+        assert!(whole > no_counts && no_counts > tight);
+        assert_eq!(Strip::of(&tabs, 480. - 33.), Strip::Whole);
+        assert_eq!(Strip::of(&tabs, whole + Strip::SLACK), Strip::Whole);
+        assert_eq!(
+            Strip::of(&tabs, whole + Strip::SLACK - 0.5),
+            Strip::NoCounts
+        );
+        assert_eq!(Strip::of(&tabs, no_counts + Strip::SLACK), Strip::NoCounts);
+        assert_eq!(
+            Strip::of(&tabs, no_counts + Strip::SLACK - 0.5),
+            Strip::Tight
+        );
+        assert_eq!(Strip::of(&tabs, tight + Strip::SLACK), Strip::Tight);
+        assert_eq!(Strip::of(&tabs, tight + Strip::SLACK - 0.5), Strip::Shrunk);
+        // The labels cut short only when nothing else is left to give.
+        assert_eq!(Strip::of(&tabs, 0.), Strip::Shrunk);
+    }
+
+    #[test]
+    fn the_narrow_pane_at_the_largest_text_keeps_its_four_labels_whole() {
+        // 320 px less the rule and the padding at each side.
+        let room = 320. - 1. - 2. * space::L;
+        assert_eq!(Strip::of(&narrow_tabs(), room), Strip::Tight);
+    }
 
     #[test]
     fn a_step_is_known_by_its_call_or_its_place() {

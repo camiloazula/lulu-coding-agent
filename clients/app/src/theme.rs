@@ -565,12 +565,29 @@ pub fn sans(cx: &App) -> SharedString {
 /// text size `t` holds, regular weight: what a box is held to so that what
 /// it holds never breaks inside a word.
 pub fn text_width(text: &str, slot: Slot, t: &Tokens, window: &Window, cx: &App) -> f32 {
+    text_width_in(text, slot, false, t, window, cx)
+}
+
+/// [`text_width`] in [`STRONG`] when `strong`: a label that turns strong when
+/// it is the one in force is held to the room it takes then.
+pub fn text_width_in(
+    text: &str,
+    slot: Slot,
+    strong: bool,
+    t: &Tokens,
+    window: &Window,
+    cx: &App,
+) -> f32 {
     if text.is_empty() {
         return 0.;
     }
+    let mut font = gpui_kit::font(sans(cx));
+    if strong {
+        font.weight = STRONG;
+    }
     let run = gpui_kit::TextRun {
         len: text.len(),
-        font: gpui_kit::font(sans(cx)),
+        font,
         color: t.text,
         background_color: None,
         underline: None,

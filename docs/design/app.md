@@ -1500,8 +1500,14 @@ by default.
 - **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): four
   tabs, Steps, Changes, Files and Terminal (§14), the counts beside the first three (the strip's
   Hide Side Panel closes it); the tabs share the row, and where they are wider than the pane
-  (320 px at the largest text size) each shrinks and cuts its label with an ellipsis, its
-  count kept whole, so that the Terminal tab is never out of reach;
+  they give up one thing at a time (`Strip::of`, from the labels measured in the
+  strong weight, so a tab made active moves no other, and the pane's width, never
+  from a guess): first the counts (the tab keeps its count as its accessible
+  value), then the spacing (8 px in from the words instead of 12, and no gap
+  between tabs instead of 2 px), and only then the labels, each cut with an
+  ellipsis by flex shrink, so the longest loses the most and the Terminal tab is
+  never out of reach. A pane 320 px wide at the largest text size has the four labels whole,
+  with no counts and the tight spacing;
   under the Steps tab, between the tabs and the step, a toolbar of 28 px
   icon buttons with 16 px icons (every icon-only button of the window is
   that size at every text size; icons beside text are 14 px), in this order: the search field, always there and drawn as the
@@ -2727,7 +2733,7 @@ Ninety boards, a hundred and eighty references (each board is `app-<name>-dark.p
 | Trace, settings | `app-trace-settings-dark.png`, `app-trace-settings-light.png` | 1440 × 900 | Two turns, and between them the model switched and the web search tool turned off: `Model changed · deepseek-flash → nemotron-3.5-lightning` and `Tool removed · web_search` after the first turn's end inside its frame, joined to nothing, the `sliders-vertical` tiles in `chip_paste`; the model change chosen, its page saying was and is (each with its provider), that it applies from the next turn, and when |
 | Trace, tools added | `app-trace-tools-added-dark.png`, `app-trace-tools-added-light.png` | 1440 × 900 | A plugin's MCP server added 32 tools after the first turn: the change's card titled `lulu-chrome · 32 tools`, chosen, its page in the pane with Details (`Applies from`, when) and `Added 32 tools · lulu-chrome`, the shared prefix in a pill and the first eight tools after a `…`, then `Show all 32`; each section header with its chevron and copy button |
 | Trace, shed | `app-trace-shed-dark.png`, `app-trace-shed-light.png` | 1440 × 900 | A turn whose third request was shed of two old tool results: the `Shed 2 old t…` chip aside that request's row, chosen; its page saying 2 old tool results, 6.1k tokens freed, why, and the two runs it cut by their labels |
-| Trace, facts narrow | `app-trace-facts-narrow-dark.png`, `app-trace-facts-narrow-light.png` | 1440 × 900 | A request to a model whose id is `mlx-community/Qwen3-30B-A3B-4bit`, its page in a 320 px pane at the largest text size (17 px): its facts one to a row, the name column as wide as its longest name, every other value whole, and the id, one word wider than the row, broken where it must be (here at its `/`), inside the pane; above them the four tabs share the row with their labels cut by an ellipsis, the counts whole, the Terminal tab in view |
+| Trace, facts narrow | `app-trace-facts-narrow-dark.png`, `app-trace-facts-narrow-light.png` | 1440 × 900 | A request to a model whose id is `mlx-community/Qwen3-30B-A3B-4bit`, its page in a 320 px pane at the largest text size (17 px): its facts one to a row, the name column as wide as its longest name, every other value whole, and the id, one word wider than the row, broken where it must be (here at its `/`), inside the pane; above them the four tabs share the row with their labels whole and no counts, the tight spacing (§7), the Terminal tab in view |
 | Trace, recorded | `app-trace-recorded-dark.png`, `app-trace-recorded-light.png` | 1440 × 1560 | A session an earlier launch saved, opened as the sidebar opens it, on the Trace view: its first turn, saved before the record was kept, a frame of your message and the answer under the quiet row saying `present::UNRECORDED`, over it alone; its second drawn whole from its record as it ran, the Shed board's turn with its `Shed 2 old t…` chip aside its request's row (§13, §16) |
 | Chat, recorded | `app-chat-recorded-dark.png`, `app-chat-recorded-light.png` | 1440 × 1000 | The same session in the conversation: the quiet row before the first turn, which kept no steps and so has no work row; the recorded turn, the last, on its two `Run` step rows with their times, its answer and its footer, as a turn this launch ran is: two rows of work are under the three that fold, so they stay rows (§13, §15) |
 | Trace, timeline | `app-trace-timeline-dark.png`, `app-trace-timeline-light.png` | 1440 × 900 | Five turns on the plane (two done, one failed, one done, one running) and no turn rail: the timeline across the top, its three lanes named at the left, each turn a block as wide as its share of the time (the third, short, its number alone), the second turn's failed run a bar in `err`, the running fifth's call in `accent` and its name in `accent`, and the window over the fifth turn, where the plane opens (§16) |
@@ -3587,15 +3593,21 @@ a paste and the wheel, and nothing else of what a terminal application does
   `mode_auto`, cyan `chip_paste` and magenta `ahead` turned to 300°, each
   stepped (`derive::legible_on`) to 4.5:1 on the ground; the bright ones are
   the same hue with more contrast against the ground (lighter on dark,
-  darker on light). On dark, black is the ground lifted toward the text and
-  white is `muted`; on light, black is `text` and white is the ground
-  darkened; bright black is `hint` and bright white `text` (dark) or the
-  ground a little darkened (light). The 256-colour table is the sixteen, the
+  darker on light). Black and white are greys that read as text on the ground,
+  at 3:1 (`GREYS`; 4.5:1 would make a black on dark or a white on light a mid
+  grey, no longer the dark or light end of the sixteen). On dark, black is the
+  text faded toward the ground as far as 3:1 allows, white is `muted` and
+  bright white `text`; on light, black is `text`, white the text faded to 4:1
+  and bright white to 3:1 (the lightest that reads); bright black is halfway
+  from black to white in both, so the four go from dark to light in order. The
+  swatches (a cell's ground) therefore always stand 3:1 or more off the ground
+  of the grid. The 256-colour table is the sixteen, the
   6×6×6 cube and the 24 greys, and a truecolor cell is drawn as it says.
   Faint (`SGR 2`) is a part of the way to the ground. A test goes over every
   preset in both modes: sixteen colours that differ, the text reading on the
   ground at 4.5:1 or more, the cursor seen, each hue at 4.5:1 and its bright
-  one above it.
+  one above it, and black, bright black, white and bright white each at 3:1 or
+  more, in that order from dark to light and far apart.
 - **Type.** The theme's mono face (Geist Mono) at the code size of the `Ui`
   slot at the text size in force (`theme::terminal::Metrics`: 12 to 16 px),
   on a row 1.4 times as tall, rounded to whole pixels. A bold cell is the
