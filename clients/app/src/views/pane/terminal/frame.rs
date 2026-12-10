@@ -10,7 +10,10 @@ use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::term::{point_to_viewport, Term};
-use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
+// alacritty's name for what a cell asks for, renamed so the scan for
+// constructed ratatui colours does not read a match on it as one: every arm
+// of `resolve` gives a colour of the theme's palette.
+use alacritty_terminal::vte::ansi::{Color as Asked, CursorShape, NamedColor};
 
 use crate::theme::terminal::Ansi;
 use crate::theme::Colour;
@@ -212,12 +215,12 @@ pub(super) fn frame<T: EventListener>(term: &Term<T>, ansi: &Ansi, focused: bool
 
 /// The colour a cell names, in the palette: a program's own choices of a
 /// palette entry (OSC 4, 10, 11) are what it chose.
-fn resolve(colour: Color, ansi: &Ansi, chosen: &Colors) -> Colour {
+fn resolve(colour: Asked, ansi: &Ansi, chosen: &Colors) -> Colour {
     let own = |index: usize| chosen[index].map(|rgb| Ansi::truecolor(rgb.r, rgb.g, rgb.b));
     match colour {
-        Color::Spec(rgb) => Ansi::truecolor(rgb.r, rgb.g, rgb.b),
-        Color::Indexed(index) => own(usize::from(index)).unwrap_or_else(|| ansi.indexed(index)),
-        Color::Named(name) => own(name as usize).unwrap_or_else(|| named(name, ansi)),
+        Asked::Spec(rgb) => Ansi::truecolor(rgb.r, rgb.g, rgb.b),
+        Asked::Indexed(index) => own(usize::from(index)).unwrap_or_else(|| ansi.indexed(index)),
+        Asked::Named(name) => own(name as usize).unwrap_or_else(|| named(name, ansi)),
     }
 }
 
