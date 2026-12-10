@@ -1323,6 +1323,30 @@ impl SettingsSheet {
             ));
         }
 
+        // The variables its servers name a key in, said before anything reads
+        // one (and where it asks to be trusted).
+        if !entry.secrets.is_empty() {
+            let asked: Vec<AnyElement> = entry
+                .secrets
+                .iter()
+                .enumerate()
+                .map(|(k, secrets)| {
+                    kit::note(
+                        ("plugin-asks-for", at * 100 + k),
+                        secrets.asks_for(),
+                        Tone::Muted,
+                        t,
+                    )
+                })
+                .collect();
+            grid = grid.child(line(
+                "Asks for",
+                0.,
+                v_flex().gap(px(2.)).children(asked).into_any_element(),
+                t,
+            ));
+        }
+
         // Its skills and servers by count, then what the loader found about
         // them: the reason a count or a line is missing.
         let parts = entry.parts_words();

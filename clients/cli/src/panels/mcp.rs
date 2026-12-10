@@ -168,7 +168,28 @@ impl McpSheet {
             RELOAD => PanelAction::McpReload,
             DISCONNECT => PanelAction::McpDisconnect,
             DELETE => self.delete_server(cfg, global_cfg, writer),
+            _ if super::server_keys::is_action(row) => self.allow_key(row, cfg, global_cfg, writer),
             _ => PanelAction::None,
+        }
+    }
+
+    /// `Use $VAR` or `Stop using $VAR` on a key: the one shared allowance,
+    /// written to the user's own config; the servers start again with it.
+    fn allow_key(
+        &self,
+        row: &str,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        let Some(keys) = &self.keys else {
+            return PanelAction::None;
+        };
+        let env = SecretEnv::of_config(global_cfg);
+        let declared = self.declared(global_cfg);
+        match super::server_keys::run_action(&declared, keys, &env, row, cfg, global_cfg, writer) {
+            Some(said) => PanelAction::McpReloadWithMessage(said),
+            None => PanelAction::None,
         }
     }
 
@@ -375,7 +396,11 @@ impl McpSheet {
         let mut keys = self
             .key_rows_of(id, global_cfg)
             .into_iter()
-            .map(|key| super::server_keys::row(&key));
+            .flat_map(|key| {
+                let mut rows = vec![super::server_keys::row(&key)];
+                rows.extend(super::server_keys::actions(&key));
+                rows
+            });
         let Some(form) = mcp_config::server_form(global_cfg, id) else {
             return keys.collect();
         };

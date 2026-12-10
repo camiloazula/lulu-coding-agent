@@ -19,7 +19,7 @@ use std::io::{BufRead, IsTerminal as _, Write};
 use std::process::ExitCode;
 
 use agent::boot_keys::KeySource;
-use agent::capabilities_core::SecretEnv;
+use agent::capabilities_core::{EnvSource, SecretEnv};
 use agent::config::KeysInForce;
 use agent::credentials::{
     parse_mcp_server_account, CredentialStore, ExposeSecret as _, SecretString,
@@ -76,16 +76,19 @@ pub(crate) fn refusal(source: &KeySource, account: &str, env: &SecretEnv) -> Opt
         return None;
     }
     if let Some(why) = in_force.off_because() {
-        let variable = parse_mcp_server_account(account).map_or_else(
-            || Err(String::new()),
-            |(server, declared)| env.variable(server, declared),
-        );
-        let what = match variable {
-            Ok(variable) => format!(
+        let what = match parse_mcp_server_account(account)
+            .map(|(server, declared)| env.source(server, declared))
+        {
+            Some(EnvSource::Variable(variable)) => format!(
                 "export {variable} before you start lulu (it is read when the server starts)"
             ),
-            Err(problem) if problem.is_empty() => "export the variable it names".to_string(),
-            Err(problem) => problem,
+            Some(EnvSource::NotAllowed(variable)) => format!(
+                "a plugin's key is not read from lulu's environment until you allow it: choose \
+                 Use ${variable} on the key in /plugins, or map it under secret_env in your \
+                 config, then export {variable} before you start lulu"
+            ),
+            Some(EnvSource::Unusable(problem)) => problem,
+            None => "export the variable it names".to_string(),
         };
         return Some(format!(
             "the OS keyring is off ({why}): a server's secret is read from lulu's own \
@@ -290,8 +293,16 @@ mod tests {
         assert_eq!(
             words,
             "the OS keyring is off (key_store: env): a server's secret is read from lulu's own \
-             environment, so nothing was kept; export TAVILY_API_KEY before you start lulu \
-             (it is read when the server starts)."
+             environment, so nothing was kept; a plugin's key is not read from lulu's \
+             environment until you allow it: choose Use $TAVILY_API_KEY on the key in /plugins, \
+             or map it under secret_env in your config, then export TAVILY_API_KEY before you \
+             start lulu."
+        );
+        // A server the user configured reads the variable of its own name.
+        let words = refusal(&env, "mcp:mine:TAVILY_API_KEY", &none).expect("a refusal under env");
+        assert!(
+            words.contains("export TAVILY_API_KEY before you start lulu (it is read when"),
+            "{words}"
         );
         let renamed = SecretEnv::from_value(&serde_json::json!({
             "lulu-tavily/lulu-tavily": {"TAVILY_API_KEY": "WORK_TAVILY"}

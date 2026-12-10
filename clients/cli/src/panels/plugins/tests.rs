@@ -662,6 +662,122 @@ mod tests {
         std::env::remove_var(SOURCE);
     }
 
+    /// Where the keyring is off by choice a plugin's key is read from nothing
+    /// until the person allows it: the row says so, whatever the environment
+    /// holds, and `Use $VAR` under it is the one act that writes the mapping to
+    /// the user's own config; `Stop using $VAR` takes it back.
+    #[test]
+    fn a_plugins_key_under_env_waits_for_use_and_stop_takes_it_back() {
+        use agent::credentials::{CredentialError, CredentialStore, SecretString};
+        struct KeyringOff;
+        impl CredentialStore for KeyringOff {
+            fn get(&self, _: &str) -> Result<Option<SecretString>, CredentialError> {
+                Err(CredentialError::Off("off".to_string()))
+            }
+            fn set(&self, _: &str, _: &SecretString) -> Result<(), CredentialError> {
+                Err(CredentialError::Off("off".to_string()))
+            }
+            fn delete(&self, _: &str) -> Result<(), CredentialError> {
+                Err(CredentialError::Off("off".to_string()))
+            }
+            fn is_available(&self) -> bool {
+                false
+            }
+            fn off_because(&self) -> Option<&str> {
+                Some("key_store: env")
+            }
+        }
+        const ACCOUNT: &str = "mcp:keyed-plugin/local:SEARCH_API_KEY";
+        let workspace = tempfile::tempdir().unwrap();
+        keyed_plugin(workspace.path());
+        let book = agent::server_keys::KeyBook::inline(Arc::new(KeyringOff));
+        let dirs: Arc<[PathBuf]> = Arc::from(vec![workspace.path().to_path_buf()]);
+        let cfg = Config::default();
+        let panel = PluginsSheet::new(&cfg, agent::config::Profile::Off, dirs).with_keys(book);
+        let mut open = Open {
+            panel,
+            cfg: Arc::new(cfg),
+            global: Arc::new(Config::default()),
+            writer: ConfigWriter::test_sink(),
+            workspace,
+        };
+        let key_id = format!("key:{ACCOUNT}");
+        let use_id = format!("use:{ACCOUNT}");
+        let key = open.row(&key_id).clone();
+        assert!(key.fixed && !key.secret && key.failed, "{key:?}");
+        assert_eq!(
+            key.value_words(),
+            "Not read until you allow it: Use $SEARCH_API_KEY"
+        );
+        assert_eq!(open.row(&use_id).label, "  Use $SEARCH_API_KEY");
+        assert!(!open
+            .panel
+            .sheet
+            .rows()
+            .iter()
+            .any(|row| row.id.starts_with("stop:")));
+        // What the plugin declares is said before anything is read.
+        let asks = open
+            .panel
+            .sheet
+            .rows()
+            .iter()
+            .find(|row| row.label == "  asks for")
+            .expect("the plugin says which key it asks for");
+        assert_eq!(
+            asks.value_words(),
+            "keyed-plugin/local: SEARCH_API_KEY (Search API key)"
+        );
+
+        // `lulu plugin list` says the same of the key.
+        let dirs = [open.workspace.path().to_path_buf()];
+        assert_eq!(
+            lulu_sdk::capabilities::plugins::install::list_lines(
+                &open.cfg,
+                &dirs,
+                Some(&KeyringOff)
+            )
+            .into_iter()
+            .filter(|line| line.contains("Search API key"))
+            .collect::<Vec<_>>(),
+            ["  key missing: Search API key (not read until you allow it: use $SEARCH_API_KEY)"]
+        );
+
+        // `enter` on the action is the consent: the identity mapping is
+        // written to both documents, and the agent reloads with it.
+        open.panel.sheet.set_focus(&use_id);
+        let PanelAction::PluginsRefresh(said) = open.press(KeyCode::Enter) else {
+            panic!("allowing reloads the agent");
+        };
+        assert!(said.contains("read from $SEARCH_API_KEY"), "{said}");
+        for cfg in [&open.cfg, &open.global] {
+            assert_eq!(
+                cfg.capability_config_value("mcp", "secret_env"),
+                Some(&serde_json::json!({
+                    "keyed-plugin/local": {"SEARCH_API_KEY": "SEARCH_API_KEY"}
+                }))
+            );
+        }
+        assert_eq!(
+            open.row(&key_id).value_words(),
+            "From $SEARCH_API_KEY · not set — export it before starting lulu"
+        );
+        assert!(!open.panel.sheet.rows().iter().any(|row| row.id == use_id));
+        let stop_id = format!("stop:{ACCOUNT}");
+        assert_eq!(open.row(&stop_id).label, "  Stop using $SEARCH_API_KEY");
+
+        open.panel.sheet.set_focus(&stop_id);
+        let PanelAction::PluginsRefresh(said) = open.press(KeyCode::Enter) else {
+            panic!("stopping reloads the agent");
+        };
+        assert!(said.contains("not read until you allow it again"), "{said}");
+        assert_eq!(open.cfg.capability_config_value("mcp", "secret_env"), None);
+        assert_eq!(
+            open.row(&key_id).value_words(),
+            "Not read until you allow it: Use $SEARCH_API_KEY"
+        );
+    }
+
     /// A global plugin and the project plugin of the same name it shadows: the
     /// key rows sit under the one whose servers declare them, once.
     #[test]

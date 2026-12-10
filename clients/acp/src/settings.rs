@@ -476,7 +476,7 @@ impl AcpState {
                 Err(EffortRefusal::Agent(error)) => return Err(util::internal_error(error)),
             },
             key if key.starts_with(agent::server_keys::KEY_ROW) => {
-                self.set_server_key(key, &value).await?;
+                self.set_server_key(conversation, key, &value).await?;
             }
             _ => {
                 return Err(Error::invalid_params().data(format!("unknown config option `{id}`")));
@@ -1074,7 +1074,7 @@ fn option_ids(options: &[SessionConfigOption]) -> Vec<String> {
 /// name the transcript and `/status` say); its id and its account keep the
 /// server's id.
 fn key_option(row: &agent::server_keys::KeyRow, name: &str) -> SessionConfigOption {
-    use agent::server_keys::{set_in_terminal_words, CHECK_WORD, FORGET_WORD};
+    use agent::server_keys::{set_in_terminal_words, CHECK_WORD, FORGET_WORD, STOP_WORD, USE_WORD};
     let terminal = set_in_terminal_words(row);
     let description = match row.hint() {
         Some(hint) => format!("{hint}. {terminal}"),
@@ -1082,12 +1082,21 @@ fn key_option(row: &agent::server_keys::KeyRow, name: &str) -> SessionConfigOpti
     };
     // A key read from the environment has one choice, where it comes from
     // and whether it is set: there is no keyring to read again and nothing to
-    // forget, and the environment does not change during a run.
+    // forget, and the environment does not change during a run. A plugin's key
+    // that waits for the person's consent has the choice that gives it
+    // (`Use $VAR`), and one they gave has the choice that takes it back.
     let mut choices = if row.read_only() {
-        vec![SessionConfigSelectOption::new(
+        let mut choices = vec![SessionConfigSelectOption::new(
             row.state.word(),
             row.state_words(),
-        )]
+        )];
+        if let Some(label) = row.use_label() {
+            choices.push(SessionConfigSelectOption::new(USE_WORD, label));
+        }
+        if let Some(label) = row.stop_label() {
+            choices.push(SessionConfigSelectOption::new(STOP_WORD, label));
+        }
+        choices
     } else {
         vec![
             SessionConfigSelectOption::new(row.state.word(), row.value_text()),
@@ -1114,8 +1123,10 @@ impl AcpState {
     /// through the one shared op, `check` (or a state word, an editor sending
     /// the value back) reads the keyring again, and anything else is refused
     /// with nothing written: the option takes no key ([`key_option`]).
-    async fn set_server_key(&self, option: &str, value: &str) -> Result<()> {
-        use agent::server_keys::{no_key_here_words, KeyState, CHECK_WORD, FORGET_WORD};
+    async fn set_server_key(&self, conversation: &str, option: &str, value: &str) -> Result<()> {
+        use agent::server_keys::{
+            no_key_here_words, KeyState, CHECK_WORD, FORGET_WORD, STOP_WORD, USE_WORD,
+        };
         let Some(book) = self.server_key_book() else {
             return Err(Error::invalid_params().data(format!("unknown config option `{option}`")));
         };
@@ -1123,6 +1134,26 @@ impl AcpState {
         let Some(row) = agent::server_keys::find_row(&rows, option) else {
             return Err(Error::invalid_params().data(format!("unknown config option `{option}`")));
         };
+        // The person's choice of `Use $VAR` (or to take it back) is the one
+        // act that lets lulu read a plugin's key from its environment: it
+        // writes the user's own config and the servers start again with it.
+        if value == USE_WORD || value == STOP_WORD {
+            let allow = value == USE_WORD;
+            if allow && row.awaiting().is_none() || !allow && !row.can_stop_using() {
+                return Err(Error::invalid_params()
+                    .data(format!("`{value}` does not apply to this key now")));
+            }
+            let row = row.clone();
+            self.save_default(conversation, move |cfg| {
+                if allow {
+                    row.allow(cfg);
+                } else {
+                    row.stop_using(cfg);
+                }
+            })
+            .await;
+            return Ok(());
+        }
         if value == CHECK_WORD || KeyState::from_word(value).is_some() {
             if row.read_only() {
                 // Nothing to read again: the environment is the one it was.

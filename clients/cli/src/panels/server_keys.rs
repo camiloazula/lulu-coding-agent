@@ -5,7 +5,10 @@
 
 use std::path::PathBuf;
 
+use std::sync::Arc;
+
 use agent::capabilities_core::{SecretEnv, ServerSecrets};
+use agent::config_writer::{apply_config_change, ConfigWriter};
 use agent::server_keys::{find_row, key_rows, KeyBook, KeyRow};
 use agent::Config;
 use lulu_sdk::capabilities::plugins::sheet;
@@ -13,6 +16,13 @@ use lulu_sdk::capabilities::plugins::sheet;
 use super::sheet::Row;
 use super::PanelAction;
 use crate::format::Unset;
+
+/// The id prefix of the action that allows a plugin's key to be read from its
+/// variable (`Use $BRAVE_API_KEY`), and the account after it.
+const USE_ROW: &str = "use:";
+
+/// The id prefix of the action that takes that allowance back.
+const STOP_ROW: &str = "stop:";
 
 /// A key as a row: its label on the left, the note `/status` prints on the
 /// right (`key set: Tavily API key`), the address to get it at as the detail
@@ -62,6 +72,77 @@ pub(crate) fn row(key: &KeyRow) -> Row {
         Some(hint) => row.detail(&hint),
         None => row,
     }
+}
+
+/// The actions that go with a key's row where the keyring is off: `Use
+/// $VAR` for a plugin's key that is not read until the person allows it, and
+/// `Stop using $VAR` for one they allowed. None for any other key. The person
+/// choosing one is the consent; nothing else writes the mapping.
+pub(crate) fn actions(key: &KeyRow) -> Vec<Row> {
+    let account = &key.account;
+    if let Some(label) = key.use_label() {
+        return vec![
+            Row::action(&format!("{USE_ROW}{account}"), &format!("  {label}"), false)
+                .describe(&format!(
+                    "Let {} read {} from lulu's environment",
+                    key.server,
+                    key.label()
+                ))
+                .undeletable(),
+        ];
+    }
+    match key.stop_label() {
+        Some(label) => vec![Row::action(
+            &format!("{STOP_ROW}{account}"),
+            &format!("  {label}"),
+            false,
+        )
+        .describe("Stop reading it from lulu's environment")
+        .undeletable()],
+        None => Vec::new(),
+    }
+}
+
+/// Whether `row_id` is one of [`actions`]'s ids.
+pub(crate) fn is_action(row_id: &str) -> bool {
+    row_id.starts_with(USE_ROW) || row_id.starts_with(STOP_ROW)
+}
+
+/// Run the action `row_id` names on the key of `declared` it is for: write
+/// the mapping to (or take it from) the user's own config. What was done, in
+/// words; `None` when the action names no key the servers hold.
+pub(crate) fn run_action(
+    declared: &[ServerSecrets],
+    book: &KeyBook,
+    env: &SecretEnv,
+    row_id: &str,
+    cfg: &mut Arc<Config>,
+    global_cfg: &mut Arc<Config>,
+    writer: &ConfigWriter,
+) -> Option<String> {
+    let (allow, account) = match (row_id.strip_prefix(USE_ROW), row_id.strip_prefix(STOP_ROW)) {
+        (Some(account), _) => (true, account),
+        (_, Some(account)) => (false, account),
+        _ => return None,
+    };
+    let keys = key_rows(declared, book, env);
+    let key = keys.iter().find(|key| key.account == account)?;
+    if allow && key.awaiting().is_none() || !allow && !key.can_stop_using() {
+        return None;
+    }
+    let said = if allow {
+        key.allowed_words()
+    } else {
+        key.stopped_words()
+    };
+    apply_config_change(cfg, global_cfg, writer, |c| {
+        if allow {
+            key.allow(c);
+        } else {
+            key.stop_using(c);
+        }
+    });
+    Some(said)
 }
 
 /// What the key rows of `declared` read as in `book`.

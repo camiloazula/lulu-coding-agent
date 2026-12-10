@@ -930,6 +930,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     a_failed_server_is_marked_and_its_form_shows_and_tests_it(context(), out);
     a_servers_key_is_a_masked_box_that_saves_and_forgets(context());
     a_servers_key_under_env_is_one_read_only_line(context());
+    a_plugins_key_under_env_waits_for_use(context());
     a_refused_setting_keeps_its_value_and_says_why(context());
 }
 
@@ -3336,6 +3337,98 @@ pub(crate) fn a_servers_key_under_env_is_one_read_only_line(mut cx: HeadlessAppC
     saver.flush().unwrap();
     let file = std::fs::read_to_string(dir.path().join("config.yaml")).unwrap_or_default();
     assert!(!file.contains(VALUE), "{file}");
+}
+
+/// Where the keyring is off by choice a plugin's key is read from nothing until
+/// the person allows it: its line says so, and **Use $VAR** beside it is the one
+/// act that writes the mapping to the user's own config, after which the line
+/// says where the key is read from and **Stop using $VAR** takes it back.
+pub(crate) fn a_plugins_key_under_env_waits_for_use(mut cx: HeadlessAppContext) {
+    const VARIABLE: &str = "LULU_APP_ENVTEST_PLUGIN_KEY";
+    const ACCOUNT: &str = "key:mcp:lulu-env/local:LULU_APP_ENVTEST_PLUGIN_KEY";
+    std::env::remove_var(VARIABLE);
+    super::sheets::plugins_home();
+    super::sheets::keyed_plugin(
+        "lulu-env",
+        "A plugin whose server is owed a key",
+        VARIABLE,
+        "Env key",
+        "https://example.com/keys",
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, saver) = backend_keeping(&board_config(), dir.path(), Arc::new(KeyringOff));
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Mcp));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(("mcp-server", 0usize), cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    let field: gpui_kit::ElementId =
+        (gpui_kit::ElementId::from("server-key"), ACCOUNT.to_string()).into();
+    let line =
+        |cx: &mut HeadlessAppContext| super::sidebar::label_of(cx, handle, (field.clone(), "line"));
+    let button: gpui_kit::ElementId = (
+        gpui_kit::ElementId::from("server-key-use"),
+        ACCOUNT.to_string(),
+    )
+        .into();
+    assert_eq!(
+        line(&mut cx),
+        format!("Not read until you allow it: Use ${VARIABLE}")
+    );
+    assert_eq!(
+        super::sidebar::label_of(&mut cx, handle, button.clone()),
+        format!("Use ${VARIABLE}")
+    );
+    assert_eq!(
+        saver.config().capability_config_value("mcp", "secret_env"),
+        None
+    );
+
+    // Pressing it is the consent.
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(button.clone(), cx);
+    })
+    .unwrap();
+    wait_until(&mut cx, "the mapping to be saved", |_| {
+        saver
+            .config()
+            .capability_config_value("mcp", "secret_env")
+            .is_some()
+    });
+    frame(&mut cx, handle);
+    assert_eq!(
+        saver.config().capability_config_value("mcp", "secret_env"),
+        Some(&serde_json::json!({
+            "lulu-env/local": {VARIABLE: VARIABLE}
+        }))
+    );
+    assert_eq!(
+        line(&mut cx),
+        format!("From ${VARIABLE} · not set — export it before starting lulu")
+    );
+    assert_eq!(
+        super::sidebar::label_of(&mut cx, handle, button.clone()),
+        format!("Stop using ${VARIABLE}")
+    );
+
+    // And taking it back.
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(button.clone(), cx);
+    })
+    .unwrap();
+    wait_until(&mut cx, "the mapping to be taken back", |_| {
+        saver
+            .config()
+            .capability_config_value("mcp", "secret_env")
+            .is_none()
+    });
+    frame(&mut cx, handle);
+    assert_eq!(
+        line(&mut cx),
+        format!("Not read until you allow it: Use ${VARIABLE}")
+    );
 }
 
 /// What a list of a provider says, for a scripted Defaults page.

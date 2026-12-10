@@ -200,6 +200,9 @@ fn rows(found: &[Entry], keys: &[KeyRow]) -> Vec<Row> {
                 .in_group(entry.group());
             row.label = format!("  {}", row.label);
             rows.push(row);
+            for action in super::server_keys::actions(key) {
+                rows.push(action.keyed(&entry.name).in_group(entry.group()));
+            }
         }
         let beneath = |rows: &mut Vec<Row>, key: usize, label: &str, words: &str, failed: bool| {
             let row = Row::fact(&format!("{id}:{key}"), label, Some(words))
@@ -232,6 +235,12 @@ fn rows(found: &[Entry], keys: &[KeyRow]) -> Vec<Row> {
         }
         for server in &entry.server_rows {
             beneath(&mut rows, key, "  runs", &server.words(), false);
+            key += 1;
+        }
+        // The variables its servers name, said before anything reads one (and
+        // where a project plugin asks to be trusted).
+        for secrets in &entry.secrets {
+            beneath(&mut rows, key, "  asks for", &secrets.asks_for(), false);
             key += 1;
         }
         let parts = entry.parts_words();
@@ -299,6 +308,32 @@ impl SheetOwner for PluginsSheet {
             }
             SheetEvent::Run(id) if id == sheet::RELOAD_ID => {
                 self.carry_out(Command::Reload, cfg, global_cfg, writer)
+            }
+            SheetEvent::Run(id) if super::server_keys::is_action(&id) => {
+                let (Some(keys), declared) = (
+                    &self.keys,
+                    self.found
+                        .iter()
+                        .flat_map(|entry| entry.secrets.iter().cloned())
+                        .collect::<Vec<_>>(),
+                ) else {
+                    return PanelAction::None;
+                };
+                match super::server_keys::run_action(
+                    &declared,
+                    keys,
+                    &self.secret_env,
+                    &id,
+                    cfg,
+                    global_cfg,
+                    writer,
+                ) {
+                    Some(said) => {
+                        self.rebuild(cfg);
+                        PanelAction::PluginsRefresh(said)
+                    }
+                    None => PanelAction::None,
+                }
             }
             SheetEvent::Run(id) => {
                 let Some(command) = self

@@ -11,7 +11,11 @@
 //! from lulu's environment and there is nothing to type: the field is one
 //! read-only line that says where it comes from and whether it is set (`From
 //! $BRAVE_API_KEY · set`, or `From $BRAVE_API_KEY · not set — export it before
-//! starting lulu`), with no box, no eye and no **Forget**.
+//! starting lulu`), with no box, no eye and no **Forget**. A plugin's key is
+//! read from no variable until the person allows it: its line says `Not read
+//! until you allow it: Use $BRAVE_API_KEY` and the button of that name writes
+//! the mapping to their own config (the one consent), after which `Stop
+//! using $BRAVE_API_KEY` takes it back.
 //!
 //! The key is typed into a masked box that starts empty and is written when
 //! the box is left (`enter` or focus away); the box then empties, so the key is
@@ -112,6 +116,37 @@ impl SettingsSheet {
         self.edit_key(row_id, typed.to_string(), cx);
     }
 
+    /// **Use $VAR** (`allow`) or **Stop using $VAR** on a plugin's key where
+    /// the keyring is off: the person's one act that lets lulu read the key
+    /// from its environment, written to their own config; the servers start
+    /// again with it.
+    fn use_server_key(&mut self, row_id: &str, allow: bool, cx: &mut Context<Self>) {
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let declared = self.declared_keys(cx);
+        let rows = self.keys_of(&declared);
+        let Some(row) = find_row(&rows, row_id).cloned() else {
+            return;
+        };
+        if allow && row.awaiting().is_none() || !allow && !row.can_stop_using() {
+            return;
+        }
+        let said = if allow {
+            row.allowed_words()
+        } else {
+            row.stopped_words()
+        };
+        self.backend.saver.change(|cfg| {
+            if allow {
+                row.allow(cfg);
+            } else {
+                row.stop_using(cfg);
+            }
+        });
+        self.saved(Some(said), Vec::new(), cx);
+    }
+
     /// **Forget** on a key that is kept.
     fn forget_server_key(&mut self, row_id: &str, cx: &mut Context<Self>) {
         self.edit_key(row_id, String::new(), cx);
@@ -157,7 +192,7 @@ impl SettingsSheet {
     ) -> AnyElement {
         let id = row.id();
         if row.read_only() {
-            return self.key_line(row, labelled, t);
+            return self.key_line(row, labelled, t, cx);
         }
         // The empty box says what to do with it under a label that names the
         // key, and names the key where no label does. It never says the key's
@@ -228,16 +263,40 @@ impl SettingsSheet {
     /// from and whether it is set, in `err` while the server cannot be called
     /// for want of it, and the address to get it at under the line. Nothing to
     /// type, show or forget.
-    fn key_line(&self, row: &KeyRow, labelled: bool, t: &crate::theme::Tokens) -> AnyElement {
+    fn key_line(
+        &self,
+        row: &KeyRow,
+        labelled: bool,
+        t: &crate::theme::Tokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let id = row.id();
         let words = row.state_words();
-        let tone = if row.blocks_calls() || row.variable().is_none() {
+        let tone = if row.blocks_calls() || row.variable().is_none() && row.awaiting().is_none() {
             Tone::Err
         } else if row.is_set() {
             Tone::Text
         } else {
             Tone::Muted
         };
+        // A plugin's key waits for the person: the button is their consent,
+        // and the allowance they gave can be taken back.
+        let action = row
+            .use_label()
+            .map(|label| (label, true))
+            .or_else(|| row.stop_label().map(|label| (label, false)))
+            .map(|(label, allow)| {
+                let row_id = id.clone();
+                kit::button(
+                    (ElementId::from("server-key-use"), id.clone()),
+                    &label,
+                    Kind::Plain,
+                    t,
+                    cx.listener(move |settings, _, _, cx| {
+                        settings.use_server_key(&row_id, allow, cx);
+                    }),
+                )
+            });
         let field: ElementId = (ElementId::from("server-key"), id).into();
         let line = div()
             .id((field.clone(), "line"))
@@ -246,6 +305,11 @@ impl SettingsSheet {
             .slot(Slot::Ui, t)
             .text_color(tone.colour(t))
             .child(words);
+        let line = h_flex()
+            .items_center()
+            .gap(px(10.))
+            .child(div().flex_1().min_w_0().child(line))
+            .children(action);
         let hint = row.hint();
         if labelled {
             return kit::field(

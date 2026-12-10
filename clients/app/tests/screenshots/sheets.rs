@@ -1612,7 +1612,7 @@ pub(crate) fn plugins_empty_board(mut cx: HeadlessAppContext, out: &Path, dark: 
 
 /// A global plugin `name` whose server `local` is owed a key: `env` is the
 /// variable, `label` what the key is called and `url` where to get it.
-fn keyed_plugin(name: &str, description: &str, env: &str, label: &str, url: &str) {
+pub(crate) fn keyed_plugin(name: &str, description: &str, env: &str, label: &str, url: &str) {
     global_plugin(name, description);
     let dir = super::live::process_home().join("plugins").join(name);
     let schema = "https://agent-plugins.org/schemas/1.0.0";
@@ -1697,6 +1697,13 @@ pub(crate) fn plugins_keys_board(mut cx: HeadlessAppContext, out: &Path, dark: b
             label_of(&mut cx, rig.handle, ("plugin-pill", 1_usize)),
             "Needs key"
         );
+        // Each says which variable its server names, before anything reads it.
+        for at in [0_usize, 1] {
+            assert!(
+                has(&mut cx, rig.handle, ("plugin-asks-for", at * 100)),
+                "plugin {at} says which key it asks for"
+            );
+        }
         let settings = cx.update(|cx| settings::current(cx).unwrap());
         for (account, label, note) in [
             (

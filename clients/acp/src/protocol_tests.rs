@@ -7701,6 +7701,106 @@ async fn a_servers_key_under_env_is_one_read_only_choice_that_names_its_variable
     );
 }
 
+/// Where the keyring is off by choice a plugin's key is read from nothing
+/// until the person allows it: its option says so and has the choice `use`
+/// (`Use $VAR`), the one act that writes the mapping to the user's config, after
+/// which the option says where it is read from and offers `stop` to take it
+/// back. The editor sending `use` for a key that waits for nothing is refused.
+#[tokio::test]
+async fn a_plugins_key_under_env_waits_for_use_and_stop_takes_it_back() {
+    use agent::server_keys::KeyBook;
+    const OPTION: &str = "key:mcp:acp-env/acp-env:ENV_KEY";
+    let ((opened, used, stopped, config_after_use, config_after_stop), _) = run_with(
+        Config::default(),
+        "manual",
+        "allow",
+        Some("openai:alpha"),
+        async move |cx, harness| {
+            harness
+                .state
+                .set_server_keys(KeyBook::new(Arc::new(KeyringOff)));
+            harness
+                .state
+                .set_workspace_dirs(vec![harness.dir.0.clone()]);
+            let dir = write_project_plugin(&harness.dir.0, "acp-env");
+            std::fs::write(
+                dir.join("mcp.json"),
+                r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+                    "mcpServers":{"acp-env":{"type":"stdio","command":"server"}}}"#,
+            )
+            .unwrap();
+            std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
+            std::fs::write(
+                dir.join("dev.lulu/hooks.json"),
+                r#"{"protocol":1,"secrets":[{"server":"acp-env","env":"ENV_KEY","label":"Env key"}]}"#,
+            )
+            .unwrap();
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            let session = cx
+                .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                .block_task()
+                .await?;
+            let sid = session.session_id;
+            let opened = session.config_options.unwrap_or_default();
+            let ask = async |value: &'static str| {
+                cx.send_request(SetSessionConfigOptionRequest::new(
+                    sid.clone(),
+                    OPTION,
+                    value,
+                ))
+                .block_task()
+                .await
+                .map(|answered| answered.config_options)
+                .map_err(|error| format!("{error:?}"))
+            };
+            let used = ask("use").await;
+            let config_after_use = harness
+                .state
+                .current_config()
+                .capability_config_value("mcp", "secret_env")
+                .cloned();
+            let stopped = ask("stop").await;
+            let config_after_stop = harness
+                .state
+                .current_config()
+                .capability_config_value("mcp", "secret_env")
+                .cloned();
+            Ok((opened, used, stopped, config_after_use, config_after_stop))
+        },
+    )
+    .await;
+
+    assert_eq!(
+        select_choices(&opened, OPTION),
+        [
+            (
+                "missing".to_string(),
+                "Not read until you allow it: Use $ENV_KEY".to_string()
+            ),
+            ("use".to_string(), "Use $ENV_KEY".to_string()),
+        ]
+    );
+    let used = used.expect("allowing is accepted");
+    assert_eq!(
+        select_choices(&used, OPTION),
+        [
+            (
+                "missing".to_string(),
+                "From $ENV_KEY · not set — export it before starting lulu".to_string()
+            ),
+            ("stop".to_string(), "Stop using $ENV_KEY".to_string()),
+        ]
+    );
+    assert_eq!(
+        config_after_use,
+        Some(serde_json::json!({"acp-env/acp-env": {"ENV_KEY": "ENV_KEY"}}))
+    );
+    stopped.expect("taking it back is accepted");
+    assert_eq!(config_after_stop, None);
+}
+
 /// `/plugins` lists, under a plugin whose server is owed a key, the key's
 /// state in the words `/status` prints: a missing one is said there.
 #[tokio::test]
