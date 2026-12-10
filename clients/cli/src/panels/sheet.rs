@@ -151,6 +151,9 @@ pub(crate) struct Row {
     /// Words the filter also finds the row by (the plugin a hook line is
     /// under), though they are not drawn.
     pub(crate) keywords: String,
+    /// A fact the page states and nothing acts on: drawn like a value row,
+    /// and the cursor skips it as it skips a locked one.
+    pub(crate) inert: bool,
 }
 
 impl Row {
@@ -177,6 +180,7 @@ impl Row {
             apart: false,
             undeletable: false,
             keywords: String::new(),
+            inert: false,
         }
     }
 
@@ -374,8 +378,14 @@ impl Row {
         self
     }
 
+    /// Skipped by the cursor: nothing is done with the row.
+    pub(crate) const fn inert(mut self) -> Self {
+        self.inert = true;
+        self
+    }
+
     const fn focusable(&self) -> bool {
-        !matches!(self.kind, RowKind::Locked)
+        !self.inert && !matches!(self.kind, RowKind::Locked)
     }
 
     /// The question asked before the row is deleted or run.

@@ -5074,9 +5074,9 @@ async fn mode_saves_the_default_under_its_old_name_too() {
     );
 }
 
-/// `/sandbox` says the sandbox's state (an editor has no Settings sheet),
-/// and `/sandbox network off` saves the switch as the default every
-/// session's next command runs under, in the SDK's words.
+/// The bare `/sandbox` says the Security page and the usage (an editor has no
+/// Settings sheet), and `/sandbox network off` saves the switch as the default
+/// every session's next command runs under, in the SDK's words.
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 #[tokio::test]
 async fn sandbox_says_its_state_and_saves_a_switch() {
@@ -5090,7 +5090,12 @@ async fn sandbox_says_its_state_and_saves_a_switch() {
     .await;
     let client = harness.client.lock().unwrap();
     let text = all_agent_text(&client);
-    assert!(text.contains("Sandbox: on ("), "{text}");
+    assert!(text.contains("## Sandbox"), "{text}");
+    assert!(text.contains("In force: on ("), "{text}");
+    assert!(
+        text.contains("Usage: /sandbox [on | off"),
+        "the report is followed by the usage: {text}"
+    );
     assert!(
         text.contains("Sandbox network off. Applies from each session's next turn."),
         "{text}"
@@ -5100,6 +5105,48 @@ async fn sandbox_says_its_state_and_saves_a_switch() {
     assert_eq!(seen.refreshes, 1, "the agent takes the saved config");
     let saved = std::fs::read_to_string(&config_file).expect("the default is saved");
     assert!(saved.contains("sandbox_network: false"), "{saved}");
+}
+
+/// `/security` prints the Security page, five headings in the SDK's order,
+/// from the thread's own mode, and takes no argument.
+#[tokio::test]
+async fn security_prints_the_page_and_takes_no_argument() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/security").await?;
+        prompt(&cx, &sid, "/security now").await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    let headings: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("## "))
+        .filter(|heading| {
+            [
+                "Sandbox",
+                "Permission mode",
+                "Guards",
+                "Protected places",
+                "Keys",
+            ]
+            .contains(heading)
+        })
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "Sandbox",
+            "Permission mode",
+            "Guards",
+            "Protected places",
+            "Keys"
+        ],
+        "{text}"
+    );
+    assert!(text.contains("| shell | asks before it runs |"), "{text}");
+    assert!(text.contains("Usage: /security"), "{text}");
 }
 
 /// `/effort <level>` saves the level for the model's provider, and

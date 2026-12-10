@@ -39,6 +39,24 @@ pub(crate) fn open(app: &mut App, tab: SettingsTab, focus: Option<&str>) {
     app.settings_tab = tab;
 }
 
+/// `/security`: Settings › Security, on the sandbox switch; it takes no
+/// argument (`agent::commands::security`).
+pub(crate) fn security(app: &mut App, arg: &str) {
+    use agent::commands::security::{parse, Ask};
+    match parse(arg) {
+        Ask::Open => open_security(app),
+        Ask::Error(words) => super::feedback::error_msg(app, words),
+    }
+}
+
+/// Settings › Security with the sandbox switch focused: what `/security` and
+/// the bare `/sandbox` open.
+pub(crate) fn open_security(app: &mut App) {
+    use agent::capabilities_core::sandbox::{CAPABILITY, SANDBOX};
+    let switch = agent::capability_rows::setting_id(CAPABILITY, SANDBOX);
+    open(app, SettingsTab::Security, Some(&switch));
+}
+
 pub(crate) fn capabilities(app: &mut App) {
     open(app, SettingsTab::Capabilities, None);
 }

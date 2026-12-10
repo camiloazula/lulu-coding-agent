@@ -1,18 +1,15 @@
-//! `/sandbox` (§10): Settings › Capabilities on io, whose settings are the
-//! sandbox's switches, or one of the forms that set a switch without the
-//! sheet (`on`, `off`, `network off`, …). What each does and says is
+//! `/sandbox` (§10): Settings › Security on the sandbox's switches, or one of
+//! the forms that set a switch without the sheet (`on`, `off`, `network off`, …). What each does and says is
 //! `agent::commands::sandbox`'s, the same in every frontend; this module
 //! writes the change through the TUI's writer and reloads the agent, as the
 //! sheet's own flips do.
 
-use agent::capability_rows::cap_id;
 use agent::commands::sandbox::{self, Ask};
 use agent::AgentOp;
 use tokio::sync::mpsc;
 
 use crate::app::App;
 use crate::events::pending_reply::{self, PendingReplySender};
-use crate::panels::SettingsTab;
 
 use super::feedback::{error_msg, sys_msg};
 
@@ -24,10 +21,7 @@ pub(crate) async fn sandbox(
     arg: &str,
 ) {
     match sandbox::parse(arg) {
-        Ask::Open => {
-            let io = cap_id(agent::capabilities_core::sandbox::CAPABILITY);
-            super::info::open(app, SettingsTab::Capabilities, Some(&io));
-        }
+        Ask::Open => super::info::open_security(app),
         Ask::Set { key, on, said } => {
             let settings = &mut app.settings;
             agent::config_writer::apply_config_change(

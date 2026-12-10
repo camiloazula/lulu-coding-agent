@@ -1,0 +1,187 @@
+//! Settings › Security (§10 `/security`, `/sandbox`): the sandbox's switches,
+//! the permission mode, and what the guards, the protected places and the key
+//! store are. The rows and their words are the SDK's
+//! (`agent::commands::security`), the same the app's Security section and an
+//! editor's report use; this sheet only draws them and saves a change through
+//! the writers the other pages use: a sandbox setting through
+//! [`capability_rows::set_setting`] (the io capability's own settings, saved
+//! to the global config and applied from the next command), the mode as
+//! [`PanelAction::SetPermissionMode`] (the one path that asks the agent).
+
+use std::sync::Arc;
+
+use agent::capability_rows::{self, build_rows, SettingFieldKind, SETTING};
+use agent::commands::security::{self, Kind, Page, Place, MODE_ROW};
+use agent::config_writer::ConfigWriter;
+use agent::{Config, Registry};
+use capability_permission::{facts, Mode};
+
+use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
+use super::PanelAction;
+use crate::format::Unset;
+
+/// Settings › Security.
+#[derive(Debug)]
+pub(crate) struct SecuritySheet {
+    sheet: Sheet,
+    /// The agent's registry: the io capability's settings are read from it.
+    registry: Arc<Registry>,
+    workspace_dirs: Arc<[std::path::PathBuf]>,
+    mode: Mode,
+    nodes: Vec<capability_rows::Row>,
+}
+
+impl SecuritySheet {
+    pub(crate) fn new(
+        cfg: &Config,
+        registry: Arc<Registry>,
+        workspace_dirs: Arc<[std::path::PathBuf]>,
+        mode: Mode,
+    ) -> Self {
+        let rows = Self::rows(cfg, &registry, &workspace_dirs, mode);
+        let mut sheet = Sheet::new("Security", Scope::Saved, rows)
+            .with_note("Sandbox changes apply from the next command.");
+        // Open on the sandbox switch, not on whichever row is chosen.
+        sheet.set_focus(&capability_rows::setting_id(
+            agent::capabilities_core::sandbox::CAPABILITY,
+            agent::capabilities_core::sandbox::SANDBOX,
+        ));
+        Self {
+            nodes: build_rows(cfg, &registry),
+            sheet,
+            registry,
+            workspace_dirs,
+            mode,
+        }
+    }
+
+    fn page(
+        cfg: &Config,
+        registry: &Registry,
+        workspace_dirs: &[std::path::PathBuf],
+        mode: Mode,
+    ) -> Page {
+        let permission = facts(mode);
+        security::page(&Place {
+            cfg,
+            registry: Some(registry),
+            permission: &permission,
+            workspace_dirs,
+        })
+    }
+
+    fn rows(
+        cfg: &Config,
+        registry: &Registry,
+        workspace_dirs: &[std::path::PathBuf],
+        mode: Mode,
+    ) -> Vec<Row> {
+        let page = Self::page(cfg, registry, workspace_dirs, mode);
+        let mut rows = Vec::new();
+        for group in &page.groups {
+            if let Some(note) = &group.note {
+                rows.push(
+                    Row::fact(&format!("note:{}", group.title), note, None)
+                        .inert()
+                        .in_group(group.title),
+                );
+            }
+            rows.extend(group.rows.iter().filter_map(|row| {
+                let drawn = match &row.kind {
+                    Kind::Setting(SettingFieldKind::Boolean { on }) => {
+                        Row::toggle(&row.id, &row.label, *on).detail(&row.description)
+                    }
+                    Kind::Setting(SettingFieldKind::Text { stored, default }) => Row::value(
+                        &row.id,
+                        &row.label,
+                        stored.as_deref(),
+                        Unset::Default(Some(default)),
+                    )
+                    .detail(&row.description),
+                    // No sandbox setting is a secret.
+                    Kind::Setting(SettingFieldKind::Secret { .. }) => return None,
+                    Kind::Choice { chosen } => {
+                        Row::choice(&row.id, &row.label, *chosen).describe(&row.description)
+                    }
+                    Kind::Fact(value) => Row::fact(&row.id, &row.label, Some(value))
+                        .describe(&row.description)
+                        .inert(),
+                };
+                Some(drawn.in_group(group.title))
+            }));
+        }
+        rows
+    }
+
+    /// Read the config and the session's mode again into the rows.
+    fn rebuild(&mut self, cfg: &Config) {
+        self.nodes = build_rows(cfg, &self.registry);
+        let rows = Self::rows(cfg, &self.registry, &self.workspace_dirs, self.mode);
+        self.sheet.set_rows(rows);
+    }
+
+    /// Show what [`capability_rows::set_setting`] did: a refused entry is a
+    /// notice with the SDK's reason, and nothing was written.
+    fn setting_changed(
+        &mut self,
+        change: capability_rows::SettingChange,
+        cfg: &Config,
+    ) -> PanelAction {
+        match change {
+            capability_rows::SettingChange::Rejected(reason) => PanelAction::Message(reason),
+            other if other.changed() => {
+                self.rebuild(cfg);
+                PanelAction::ReloadConfig
+            }
+            _ => PanelAction::None,
+        }
+    }
+}
+
+impl SheetOwner for SecuritySheet {
+    fn sheet(&self) -> &Sheet {
+        &self.sheet
+    }
+
+    fn sheet_mut(&mut self) -> &mut Sheet {
+        &mut self.sheet
+    }
+
+    fn answer(
+        &mut self,
+        event: SheetEvent,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        match event {
+            SheetEvent::Close => PanelAction::Close,
+            SheetEvent::Toggle(row) if row.starts_with(SETTING) => {
+                let change =
+                    capability_rows::set_setting(&self.nodes, &row, None, cfg, global_cfg, writer);
+                self.setting_changed(change, cfg)
+            }
+            SheetEvent::Save { row, value } => {
+                let change = capability_rows::set_setting(
+                    &self.nodes,
+                    &row,
+                    Some(&value),
+                    cfg,
+                    global_cfg,
+                    writer,
+                );
+                self.setting_changed(change, cfg)
+            }
+            SheetEvent::Choose(id) => id
+                .strip_prefix(MODE_ROW)
+                .and_then(Mode::parse)
+                .map_or(PanelAction::None, |mode| PanelAction::SetPermissionMode {
+                    mode,
+                }),
+            _ => PanelAction::None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

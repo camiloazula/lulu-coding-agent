@@ -80,8 +80,8 @@ pub const GUARDS_NOTE: &str =
     "The guards have no settings: what lulu does with a finding is the mode's.";
 
 /// What the protected places group says under its title.
-pub const PROTECTED_NOTE: &str = "Lulu's own folders, which the gate runs on: an agent that could \
-     write them would choose its own mode.";
+pub const PROTECTED_NOTE: &str = "Lulu's own folders: a write or delete here asks in Manual and \
+     Auto and runs in Bypass; reading is quiet.";
 
 /// Where the page is read from: the config in force, the agent's registry
 /// (none while no agent runs), what the permission capability says for the
@@ -269,8 +269,7 @@ fn protected_group(place: &Place<'_>) -> Group {
             format!("protected:{}", rows.len()),
             &crate::present::folder(&protected.path, home.as_deref()),
             protected.words,
-            "A write, an edit or a delete here asks in Manual and Auto, and runs in Bypass. \
-             Reading is quiet.",
+            "",
         ));
     }
     Group {

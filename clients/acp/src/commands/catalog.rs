@@ -396,6 +396,7 @@ impl CommandHelpSection {
                 | Builtin::Mcp
                 | Builtin::Plugins
                 | Builtin::Sandbox
+                | Builtin::Security
                 | Builtin::Skills,
             ) => Self::Capabilities,
             Some(Builtin::Websearch) => Self::Web,

@@ -150,6 +150,7 @@ async fn dispatch_builtin(
         BuiltinHandler::Provider => info::providers(app),
         BuiltinHandler::Retry => session::retry(app, op_tx).await,
         BuiltinHandler::Resume => session::resume(app, op_tx, pending_tx, arg).await,
+        BuiltinHandler::Security => info::security(app, arg),
         BuiltinHandler::Settings => info::settings(app),
         BuiltinHandler::Status => status::status(app, op_tx).await,
         BuiltinHandler::Telemetry => info::telemetry(app),
