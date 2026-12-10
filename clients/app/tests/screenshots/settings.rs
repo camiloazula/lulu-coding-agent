@@ -1358,6 +1358,42 @@ pub(crate) fn security_checks(mut cx: HeadlessAppContext) {
         );
     }
 
+    // Where keys are kept is the user's own config's: choosing the row saves it,
+    // does not rebuild the agent (it applies at the next start), and the choice
+    // follows in the page.
+    {
+        use agent::config::KeyStore;
+        assert_eq!(saver.global().key_store(), KeyStore::Keyring);
+        let env = ("security-keys", KeyStore::Env as usize);
+        cx.update_window(handle.into(), |_, window, cx| window.click(env, cx))
+            .unwrap();
+        frame(&mut cx, handle);
+        assert_eq!(saver.global().key_store(), KeyStore::Env);
+        assert_eq!(saver.config().key_store(), KeyStore::Env);
+        let value = cx
+            .update_window(handle.into(), |_, window, _| {
+                window.find(env).value().map(ToString::to_string)
+            })
+            .unwrap();
+        assert_eq!(value.as_deref(), Some("chosen"), "the row follows");
+        cx.update(|cx| {
+            let status = settings.read(cx).status().cloned();
+            assert!(
+                status.is_some_and(|(_, words)| words.contains("next start")),
+                "it says when it applies"
+            );
+        });
+        let keyring = ("security-keys", KeyStore::Keyring as usize);
+        cx.update_window(handle.into(), |_, window, cx| window.click(keyring, cx))
+            .unwrap();
+        frame(&mut cx, handle);
+        assert_eq!(
+            saver.global().key_store,
+            None,
+            "the default leaves the file"
+        );
+    }
+
     // A mode chosen here is the Permissions page's: the same saved default.
     let last = capability_permission::Mode::ALL.len() - 1;
     let chosen = capability_permission::Mode::ALL[last];

@@ -28,7 +28,7 @@ pub(crate) fn run(account: &str) -> ExitCode {
         eprintln!("lulu: {}", shown(&message));
         return ExitCode::from(2);
     }
-    let source = crate::key_source::from_env();
+    let source = crate::key_source::from_env(&agent::config::load_global_config());
     if let Some(warning) = source.warning() {
         eprintln!("lulu: {}", shown(warning));
     }

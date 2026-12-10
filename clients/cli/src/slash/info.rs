@@ -39,12 +39,24 @@ pub(crate) fn open(app: &mut App, tab: SettingsTab, focus: Option<&str>) {
     app.settings_tab = tab;
 }
 
-/// `/security`: Settings › Security, on the sandbox switch; it takes no
-/// argument (`agent::commands::security`).
+/// `/security`: Settings › Security, on the sandbox switch; `/security keys
+/// keyring|env` saves where provider keys are kept, as the sheet's rows do
+/// (`agent::commands::security`). It applies at the next start, so the agent is
+/// not reloaded.
 pub(crate) fn security(app: &mut App, arg: &str) {
-    use agent::commands::security::{parse, Ask};
+    use agent::commands::security::{apply_key_store, parse, Ask};
     match parse(arg) {
         Ask::Open => open_security(app),
+        Ask::SetKeyStore { store, said } => {
+            let settings = &mut app.settings;
+            agent::config_writer::apply_config_change(
+                &mut settings.config,
+                &mut settings.global_config,
+                &settings.config_writer,
+                |cfg| apply_key_store(cfg, store),
+            );
+            super::sys_msg(app, said);
+        }
         Ask::Error(words) => super::feedback::error_msg(app, words),
     }
 }

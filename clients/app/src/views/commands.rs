@@ -317,12 +317,17 @@ impl Workspace {
         }
     }
 
-    /// `/security` (`agent::commands::security`): Settings › Security; it
-    /// takes no argument.
+    /// `/security` (`agent::commands::security`): Settings › Security, or
+    /// `keys keyring|env`, which saves where provider keys are kept (it applies
+    /// at the next start) without opening it.
     fn security_command(&mut self, arg: &str, cx: &mut Context<Self>) {
         use agent::commands::security::{self, Ask};
         match security::parse(arg) {
             Ask::Open => self.open_security(cx),
+            Ask::SetKeyStore { store, said } => {
+                self.save_default(move |cfg| security::apply_key_store(cfg, store), cx);
+                self.notice(said, cx);
+            }
             Ask::Error(words) => self.notice(words, cx),
         }
     }

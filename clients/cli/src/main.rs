@@ -149,8 +149,8 @@ enum KeysCommand {
     /// config's marks and the names given, and says so). It never creates a home, never reads a key and never
     /// prints one. It lists what it will remove and asks first, unless `--yes`
     /// is given, which is the only way through without a terminal (a pipe or
-    /// `/dev/null` removes nothing). `LULU_KEYRING` must be unset, `memory` or
-    /// `unavailable`. Exits 0 when done or there was nothing to do, 1 when
+    /// `/dev/null` removes nothing). `LULU_KEYRING` must be unset, `keyring`,
+    /// `memory` or `unavailable`. Exits 0 when done or there was nothing to do, 1 when
     /// something could not be removed or was not confirmed, and 2 when the
     /// service is refused or the setting is not recognised.
     Forget {
@@ -541,7 +541,7 @@ async fn main() -> Result<std::process::ExitCode> {
     // lists models: fetch the keys of the providers the global file marks (and
     // no others: a provider that never had a key never touches the keyring). An
     // `api_key:` line a config file still holds is ignored, with one notice.
-    let key_source = key_source::from_env().selecting(cli.model.clone());
+    let key_source = key_source::from_env(&global_cfg).selecting(cli.model.clone());
     let credentials = key_source.run_store();
     // What the capabilities read an MCP server's secret from: the store the
     // provider keys are read from (in memory mode an empty one, not the

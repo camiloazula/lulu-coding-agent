@@ -15,17 +15,22 @@ use crate::credentials::{
 };
 use crate::{Config, ProviderName};
 use capabilities_core::sanitize_text;
-use config::IgnoredApiKeys;
+use config::{IgnoredApiKeys, KeyStore, KeysInForce};
 
-/// The environment variable that keeps provider keys in memory only: nothing is
-/// read from or written to the OS keyring.
-/// For a spawned `lulu` in a test, or a machine where the keyring must not be
-/// touched. A key typed in a settings sheet is refused in this mode (there is
-/// nowhere to keep it that outlives the process, and the file must not claim it
-/// is in the keyring). `unavailable` behaves as a machine with no OS keyring
-/// (for tests of that path, and CI that must never reach one): nothing is
-/// stored and the keys come from the environment. Any other value is
-/// reported and the keyring is used.
+/// The environment variable that says, for one run, where provider keys are
+/// kept; it wins over the saved `key_store` setting.
+///
+/// - `keyring`: the OS keyring, whatever the setting says.
+/// - `memory`: keys in memory only, and nothing is read from or written to the
+///   OS keyring. For a spawned `lulu` in a test, or a machine where the keyring
+///   must not be touched. A key typed in a settings sheet is refused in this
+///   mode (there is nowhere to keep it that outlives the process, and the file
+///   must not claim it is in the keyring).
+/// - `unavailable`: behaves as a machine with no OS keyring (for tests of that
+///   path, and CI that must never reach one): nothing is stored and the keys
+///   come from the environment.
+///
+/// Any other value is reported and the saved setting applies.
 pub const KEYRING_ENV: &str = "LULU_KEYRING";
 
 /// Where this process keeps provider keys.
@@ -37,53 +42,94 @@ pub struct KeySource {
     warning: Option<String>,
     /// The model this run uses when it is not the config's (`--model`).
     selected: Option<crate::ModelRef>,
+    /// What this source is, for the config to say ([`KeySource::in_force`]).
+    in_force: KeysInForce,
 }
 
 impl KeySource {
-    #[cfg(test)]
-    fn from_setting(value: Option<&str>) -> Self {
-        Self::from_setting_in(value, "lulu-coding-agent:/test-home".to_string())
-    }
-
-    /// The OS keyring under `service`, unless the setting (the client reads
-    /// [`KEYRING_ENV`]) says `memory` or `unavailable`. The service names the
-    /// Lulu home in force (`credentials::service_for_home`): every home, the
-    /// default one included, has one of its own, so a sandbox neither reads nor
-    /// overwrites the user's keys. The SDK picks no location: the client chooses
-    /// the home and the variable.
-    pub fn from_setting_in(value: Option<&str>, service: String) -> Self {
+    /// Where keys are kept in this run: `variable` (the client reads
+    /// [`KEYRING_ENV`]) wins over `saved` (the user's own config's `key_store`).
+    ///
+    /// | variable | saved | keys |
+    /// |---|---|---|
+    /// | `memory` | any | in memory only, the OS keyring untouched |
+    /// | `unavailable` | any | the environment, the OS keyring untouched |
+    /// | `keyring` | any | the OS keyring |
+    /// | unset or empty | `keyring` | the OS keyring |
+    /// | unset or empty | `env` | the environment, the OS keyring untouched |
+    /// | anything else | as the row of `saved` | and a notice that it is not recognised |
+    ///
+    /// Where the environment is the store, the OS keyring is never constructed:
+    /// the store is one that answers unavailable ([`UnavailableStore`]). The
+    /// service names the Lulu home in force (`credentials::service_for_home`):
+    /// every home, the default one included, has one of its own, so a sandbox
+    /// neither reads nor overwrites the user's keys. The SDK picks no location
+    /// and reads no environment: the client chooses the home, the variable and
+    /// the saved setting.
+    pub fn choose(variable: Option<&str>, saved: KeyStore, service: String) -> Self {
         let mut warning = None;
-        match value {
+        match variable {
             Some("memory") => {
                 return Self {
                     store: Arc::new(MemoryStore::new()),
                     writable: false,
                     warning,
                     selected: None,
+                    in_force: KeysInForce::Memory,
                 };
             }
             Some("unavailable") => {
                 return Self {
-                    store: Arc::new(UnavailableStore { service }),
+                    store: Arc::new(UnavailableStore {
+                        service: Some(service),
+                        reason: format!("{KEYRING_ENV}=unavailable: no OS keyring is asked"),
+                    }),
                     writable: true,
                     warning,
                     selected: None,
+                    in_force: KeysInForce::Env { by_variable: true },
                 };
             }
+            Some("keyring") => return Self::keyring(service, warning),
             Some(other) if !other.is_empty() => {
                 warning = Some(format!(
-                    "{KEYRING_ENV}={other} is not recognised (use `memory` or `unavailable`); \
-                     using the OS keyring."
+                    "{KEYRING_ENV}={other} is not recognised (use `keyring`, `memory` or \
+                     `unavailable`); using the saved setting (key_store: {}).",
+                    saved.as_str()
                 ));
             }
             _ => {}
         }
+        match saved {
+            KeyStore::Keyring => Self::keyring(service, warning),
+            KeyStore::Env => Self {
+                store: Arc::new(UnavailableStore {
+                    service: None,
+                    reason: "key_store is env: keys come from the environment".to_string(),
+                }),
+                writable: true,
+                warning,
+                selected: None,
+                in_force: KeysInForce::Env { by_variable: false },
+            },
+        }
+    }
+
+    /// The OS keyring under `service`. The one place a [`KeyringStore`] is built.
+    fn keyring(service: String, warning: Option<String>) -> Self {
         Self {
             store: Arc::new(KeyringStore::new(service)),
             writable: true,
             warning,
             selected: None,
+            in_force: KeysInForce::Keyring,
         }
+    }
+
+    /// Where this source keeps keys, as the config says it
+    /// ([`Config::keys_in_force`]).
+    pub fn in_force(&self) -> KeysInForce {
+        self.in_force
     }
 
     /// Say which model this run uses when it is not the config's: it decides
@@ -140,26 +186,35 @@ impl CredentialStore for MemoryModeStore {
     }
 }
 
-/// A machine with no OS keyring (`LULU_KEYRING=unavailable`): nothing is
-/// stored, and every call answers unavailable. It still names the service the
-/// real keyring would have been asked for, as a [`KeyringStore`] does when its
-/// platform has no keyring running, so `/status` and a spawned test can see
-/// which home's service a run would use.
+/// A store with no OS keyring behind it, by choice (`key_store: env`,
+/// `LULU_KEYRING=unavailable`): nothing is stored, and every call answers
+/// unavailable with the reason, so the keyring is never constructed or touched.
+/// With `LULU_KEYRING=unavailable` it still names the service the real keyring
+/// would have been asked for, as a [`KeyringStore`] does when its platform has
+/// no keyring running, so `/status` and a spawned test can see which home's
+/// service a run would use; `key_store: env` names none.
 struct UnavailableStore {
-    service: String,
+    service: Option<String>,
+    reason: String,
+}
+
+impl UnavailableStore {
+    fn refusal(&self) -> CredentialError {
+        CredentialError::Unavailable(self.reason.clone())
+    }
 }
 
 impl CredentialStore for UnavailableStore {
-    fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
-        MemoryStore::unavailable().get(account)
+    fn get(&self, _account: &str) -> Result<Option<SecretString>, CredentialError> {
+        Err(self.refusal())
     }
 
-    fn set(&self, account: &str, secret: &SecretString) -> Result<(), CredentialError> {
-        MemoryStore::unavailable().set(account, secret)
+    fn set(&self, _account: &str, _secret: &SecretString) -> Result<(), CredentialError> {
+        Err(self.refusal())
     }
 
-    fn delete(&self, account: &str) -> Result<(), CredentialError> {
-        MemoryStore::unavailable().delete(account)
+    fn delete(&self, _account: &str) -> Result<(), CredentialError> {
+        Err(self.refusal())
     }
 
     fn is_available(&self) -> bool {
@@ -167,11 +222,11 @@ impl CredentialStore for UnavailableStore {
     }
 
     fn accounts(&self) -> Result<Option<Vec<String>>, CredentialError> {
-        MemoryStore::unavailable().accounts()
+        Err(self.refusal())
     }
 
     fn keyring_service(&self) -> Option<&str> {
-        Some(&self.service)
+        self.service.as_deref()
     }
 }
 
@@ -360,9 +415,24 @@ fn key_variable_notices(cfg: &Config, global: &Config, known: Option<&Config>) -
 /// runtime config) and `global`, and no others. It writes nothing: no config
 /// file, no keyring entry.
 pub fn prepare(cfg: &mut Config, global: &mut Config, source: &KeySource) {
+    stamp(cfg, global, source);
     let outcome = hydrate_pair_for(cfg, global, source.store.as_ref(), source.selected.as_ref());
     if !outcome.is_complete() {
         tracing::warn!(?outcome, "some provider keys could not be fetched");
+    }
+}
+
+/// Say on both configs where this run keeps keys, and, where the environment is
+/// the only place a key can come from, that the keyring is not asked: a
+/// frontend's words read the same flag as for a keyring that cannot be reached,
+/// and `Config::keys_in_force` tells the two apart. Memory mode sets no flag
+/// (nothing says the keyring is missing). Nothing here touches the store.
+fn stamp(cfg: &mut Config, global: &mut Config, source: &KeySource) {
+    for config in [cfg, global] {
+        config.set_keys_in_force(source.in_force());
+        if source.in_force().env_only() {
+            config.set_keyring_unavailable(true);
+        }
     }
 }
 
@@ -395,6 +465,7 @@ pub async fn prepare_off_thread(
     // The thread takes the source: remember the service its store keeps keys
     // in, for the configs the timeout returns.
     let service = source.store.keyring_service().map(str::to_string);
+    let in_force = source.in_force();
     let (reply, result) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
         .name("lulu-boot-keys".to_string())
@@ -416,8 +487,10 @@ pub async fn prepare_off_thread(
         return Ok((cfg, global, notices));
     }
     let (mut cfg, mut global) = fallback.ok_or_else(stopped)?;
-    cfg.set_keyring_unavailable(true);
-    global.set_keyring_unavailable(true);
+    for config in [&mut cfg, &mut global] {
+        config.set_keys_in_force(in_force);
+        config.set_keyring_unavailable(true);
+    }
     cfg.keyring_service.clone_from(&service);
     global.keyring_service = service;
     notices.push(format!(
@@ -443,6 +516,7 @@ pub async fn hydrate_pair_off_thread(
     wait: std::time::Duration,
 ) -> Result<(Config, Config), String> {
     let fallback = (cfg.clone(), global.clone());
+    let in_force = source.in_force();
     let (reply, result) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
         .name("lulu-engine-keys".to_string())
@@ -456,8 +530,10 @@ pub async fn hydrate_pair_off_thread(
         return outcome.map_err(|_| "fetching provider keys failed unexpectedly".to_string());
     }
     let (mut cfg, mut global) = fallback;
-    cfg.set_keyring_unavailable(true);
-    global.set_keyring_unavailable(true);
+    for config in [&mut cfg, &mut global] {
+        config.set_keys_in_force(in_force);
+        config.set_keyring_unavailable(true);
+    }
     Ok((cfg, global))
 }
 

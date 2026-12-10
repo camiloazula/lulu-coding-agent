@@ -93,12 +93,17 @@ fn api_key_words(from_variable: Option<&str>, named: Option<&str>, has_key: bool
     }
 }
 
-/// The `keyring` row: whether provider keys can be kept in the OS keyring.
-pub(crate) fn keyring_label(cfg: &Config) -> &'static str {
-    if cfg.keyring_unavailable() {
-        "unavailable (keys come from the environment)"
+/// The `keyring` row: whether provider keys can be kept in the OS keyring, or
+/// that it is off by the person's choice (`key_store: env`, `LULU_KEYRING`),
+/// which is not the same as a machine that has none.
+pub(crate) fn keyring_label(cfg: &Config) -> std::borrow::Cow<'static, str> {
+    use std::borrow::Cow;
+    if let Some(why) = cfg.keyring_off_words() {
+        Cow::Owned(format!("off ({why}; keys come from the environment)"))
+    } else if cfg.keyring_unavailable() {
+        Cow::Borrowed("unavailable (keys come from the environment)")
     } else {
-        "available"
+        Cow::Borrowed("available")
     }
 }
 
@@ -182,7 +187,7 @@ pub async fn status_report(
             StatusRow::new("model", reference.id.as_str()),
             StatusRow::new("endpoint", endpoint_label),
             StatusRow::new("api key", api_key_label(cfg, provider, has_key)),
-            StatusRow::new("keyring", keyring_label(cfg)),
+            StatusRow::new("keyring", keyring_label(cfg).into_owned()),
             StatusRow::new("keyring service", keyring_service_label(cfg)),
             StatusRow::new("temperature", temp_label),
             StatusRow::new("max tokens", max_tokens),
@@ -194,7 +199,7 @@ pub async fn status_report(
             StatusRow::new("model", "unset"),
             StatusRow::new("endpoint", "n/a"),
             StatusRow::new("api key", "n/a"),
-            StatusRow::new("keyring", keyring_label(cfg)),
+            StatusRow::new("keyring", keyring_label(cfg).into_owned()),
             StatusRow::new("keyring service", keyring_service_label(cfg)),
             StatusRow::new("temperature", "n/a"),
             StatusRow::new("max tokens", "n/a"),

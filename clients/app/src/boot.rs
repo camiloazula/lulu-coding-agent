@@ -4,9 +4,9 @@
 //! The steps the TUI takes before it starts, through the same SDK calls: the
 //! registry from `lulu_sdk::capabilities`, the keys and their notices from
 //! `agent::boot_keys`. The home is `LULU_HOME` or `~/.lulu`, keys come from
-//! the OS keyring under the home's service (`LULU_KEYRING=memory` or
-//! `unavailable` as in the TUI), and nothing here writes a config file. The
-//! agents themselves are started by the [`Fleet`], the first one here and the
+//! the OS keyring under the home's service, or the environment when the user's
+//! config says `key_store: env` (`LULU_KEYRING` as in the TUI), and nothing here
+//! writes a config file. The agents themselves are started by the [`Fleet`], the first one here and the
 //! others as sessions open (`app.md` §13).
 
 use std::path::PathBuf;
@@ -74,21 +74,26 @@ pub fn apply_home() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Where this process keeps provider keys: the OS keyring under the Lulu
-/// home's own service, unless `LULU_KEYRING` says `memory` or `unavailable`
-/// (the client reads its own environment; the SDK reads none).
-pub fn key_source() -> KeySource {
-    KeySource::from_setting_in(
+/// Where this process keeps provider keys: `saved` (the user's own config's
+/// `key_store`) under the Lulu home's own service, unless `LULU_KEYRING` says
+/// `keyring`, `memory` or `unavailable` (the client reads its own environment;
+/// the SDK reads none).
+pub fn key_source(saved: agent::config::KeyStore) -> KeySource {
+    KeySource::choose(
         std::env::var(agent::boot_keys::KEYRING_ENV).ok().as_deref(),
+        saved,
         agent::credentials::service_for_home(StorageDirs::lulu_home().root()),
     )
 }
 
 /// Build the agent and start it in `workspace`, with keys from
-/// [`key_source`]. Call on the bridge's runtime: the agent spawns its loop
-/// there.
+/// [`key_source`] (the user's own config is read first, on a blocking thread,
+/// for where it says keys are kept). Call on the bridge's runtime: the agent
+/// spawns its loop there.
 pub async fn boot(workspace: PathBuf) -> anyhow::Result<Booted> {
-    boot_in(key_source(), workspace).await
+    let saved =
+        tokio::task::spawn_blocking(|| agent::config::load_global_config().key_store()).await?;
+    boot_in(key_source(saved), workspace).await
 }
 
 /// [`boot`] with provider keys from `keys` and the folder the process runs in

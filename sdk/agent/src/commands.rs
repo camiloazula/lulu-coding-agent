@@ -317,6 +317,7 @@ impl Builtin {
                 "security",
                 "The sandbox, permissions, guards and where keys are kept (Security tab)",
             )
+            .usage("[keys keyring|env]")
             .keywords(&["guards", "protected", "keyring", "safety"]),
             Self::Settings => Entry::new(
                 "settings",

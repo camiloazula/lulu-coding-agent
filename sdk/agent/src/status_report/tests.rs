@@ -61,6 +61,28 @@ async fn status_says_whether_the_keyring_is_available() {
     );
 }
 
+/// With the keyring off by choice, `/status` says so and never that the machine
+/// has none.
+#[tokio::test]
+async fn status_says_the_keyring_is_off_when_it_is_by_choice() {
+    let mut cfg = Config {
+        model: Some("openai:test-model".parse().unwrap()),
+        ..Config::default()
+    };
+    cfg.set_keyring_unavailable(true);
+    cfg.set_keys_in_force(config::KeysInForce::Env { by_variable: false });
+    let text = format_status_report(&cfg, None, 1, Vec::new(), None, &[]).await;
+    assert!(
+        text.contains("| keyring | off (key_store: env; keys come from the environment) |"),
+        "{text}"
+    );
+    assert!(
+        text.contains("The OS keyring is off (key_store: env). Set OPENAI_API_KEY in the environment instead."),
+        "{text}"
+    );
+    assert!(!text.contains("on this machine"), "{text}");
+}
+
 #[tokio::test]
 async fn status_report_contains_workspace_model_and_checks() {
     let mut cfg = Config {

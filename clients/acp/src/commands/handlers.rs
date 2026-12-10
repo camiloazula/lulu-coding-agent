@@ -83,7 +83,7 @@ impl AcpState {
                 return Ok(StopReason::EndTurn);
             }
             Some(Builtin::Security) => {
-                let text = self.security_command(sid, &conversation, &arg);
+                let text = self.security_command(sid, &conversation, &arg).await;
                 self.emit_agent_text(cx, sid, text)?;
                 return Ok(StopReason::EndTurn);
             }
@@ -718,11 +718,18 @@ impl AcpState {
         .to_markdown()
     }
 
-    /// `/security`: the page; it takes no argument.
-    fn security_command(&self, sid: &SessionId, conversation: &str, arg: &str) -> String {
+    /// `/security`: the page, or `keys keyring|env`, which saves where provider
+    /// keys are kept in the user's own config (it applies at the next start, so
+    /// nothing is rebuilt).
+    async fn security_command(&self, sid: &SessionId, conversation: &str, arg: &str) -> String {
         use agent::commands::security::{self, Ask};
         match security::parse(arg) {
             Ask::Open => self.security_report(sid, conversation),
+            Ask::SetKeyStore { store, said } => {
+                self.save_default(conversation, |cfg| security::apply_key_store(cfg, store))
+                    .await;
+                said
+            }
             Ask::Error(words) => command_failure(words),
         }
     }

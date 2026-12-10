@@ -146,12 +146,12 @@ fn a_deleted_provider_says_where_to_pick_another_model_for_each_frontend() {
         (Frontend::Tui, "the Model tab"),
         (Frontend::App, "the Model popover"),
     ] {
-        let words = deleted_words(&name("Groq"), true, false, frontend);
+        let words = deleted_words(&name("Groq"), true, None, frontend);
         assert_eq!(
             words,
             format!("Deleted provider Groq. It served the model in use: pick another in {place}.")
         );
-        let kept = deleted_words(&name("Groq"), false, false, frontend);
+        let kept = deleted_words(&name("Groq"), false, None, frontend);
         assert_eq!(kept, "Deleted provider Groq.");
     }
 }

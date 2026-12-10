@@ -13,8 +13,9 @@
 
 use agent::capability_rows::SettingFieldKind;
 use agent::commands::security::{
-    self, Kind as RowKind, Page, Place, MODE_GROUP, MODE_ROW, SANDBOX_GROUP,
+    self, Kind as RowKind, Page, Place, KEYS_ROW, MODE_GROUP, MODE_ROW, SANDBOX_GROUP,
 };
+use agent::config::KeyStore;
 use agent::present::{saved_as_default, Setting};
 use capability_permission::{facts, Mode, PermissionConfigExt as _};
 use gpui_kit::component::{h_flex, v_flex};
@@ -67,6 +68,22 @@ fn fact(
 }
 
 impl SettingsSheet {
+    /// Where provider keys are kept, chosen: saved to the user's own config and
+    /// said to apply at the next start. The agent is not rebuilt (it reads
+    /// nothing of it): the page shows the saved choice, and what is in force
+    /// beside it while the two differ.
+    fn choose_key_store(&mut self, store: KeyStore, cx: &mut Context<Self>) {
+        if self.refuse_while_busy(cx) || self.backend.saver.config().key_store() == store {
+            return;
+        }
+        let config = self
+            .backend
+            .saver
+            .change(|cfg| security::apply_key_store(cfg, store));
+        self.backend.config_saved(&config, cx);
+        self.say(Tone::Ok, security::key_store_saved(store), cx);
+    }
+
     pub(super) fn security_page(
         &mut self,
         t: &Tokens,
@@ -148,6 +165,22 @@ impl SettingsSheet {
                     }
                     // No sandbox setting is a secret.
                     RowKind::Setting(SettingFieldKind::Secret { .. }) => {}
+                    RowKind::Choice { chosen } if row.id.starts_with(KEYS_ROW) => {
+                        let Some(store) = row.id.strip_prefix(KEYS_ROW).and_then(KeyStore::parse)
+                        else {
+                            continue;
+                        };
+                        body.push(kit::choice(
+                            ("security-keys", store as usize),
+                            &row.label,
+                            &row.description,
+                            *chosen,
+                            t,
+                            cx.listener(move |settings, _, _, cx| {
+                                settings.choose_key_store(store, cx);
+                            }),
+                        ));
+                    }
                     RowKind::Choice { chosen } => {
                         let Some(choice) = row.id.strip_prefix(MODE_ROW).and_then(Mode::parse)
                         else {

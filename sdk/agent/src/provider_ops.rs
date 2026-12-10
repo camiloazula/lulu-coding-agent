@@ -249,7 +249,7 @@ pub fn delete_provider(
     }
     match commit_deletion(provider, cfg, global_cfg, writer) {
         Ok(cleared_model) => (
-            Effect::ReloadWith(deleted_words(provider, cleared_model, false, words)),
+            Effect::ReloadWith(deleted_words(provider, cleared_model, None, words)),
             true,
         ),
         // The write may still land: nothing is put back.
@@ -384,9 +384,13 @@ pub fn repoint(
     }
     apply_config_change(cfg, global_cfg, writer, |config| edit.apply(config));
     if saved && cfg.keyring_unavailable() {
+        let (state, back) = cfg.keyring_off_words().map_or_else(
+            || ("unavailable".to_string(), "back".to_string()),
+            |why| (format!("off ({why})"), "on again".to_string()),
+        );
         return Effect::ReloadWith(format!(
-            "The OS keyring is unavailable, so the saved key of {provider} stays recorded for \
-             its old address: enter it again in /provider once the keyring is back."
+            "The OS keyring is {state}, so the saved key of {provider} stays recorded for \
+             its old address: enter it again in /provider once the keyring is {back}."
         ));
     }
     Effect::Reload

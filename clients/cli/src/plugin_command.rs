@@ -140,7 +140,9 @@ pub(crate) async fn run(command: &PluginCommand) -> ExitCode {
         workspace: vec![cwd],
         roots,
         interactive: std::io::stdin().is_terminal(),
-        keys: Some(std::sync::Arc::clone(&crate::key_source::from_env().store)),
+        keys: Some(std::sync::Arc::clone(
+            &crate::key_source::from_env(&agent::config::load_global_config()).store,
+        )),
     };
     let stdin = std::io::stdin();
     let code = execute(

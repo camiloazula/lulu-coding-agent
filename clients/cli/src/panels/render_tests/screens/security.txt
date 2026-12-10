@@ -22,7 +22,7 @@
 │                                                                                                                      │
 │ Permission mode                                                                                                      │
 │    ● Manual                            Asks before anything that changes the machine or reads beyond the workspace.  │
-│    … 12 more                                                                                                         │
+│    … 15 more                                                                                                         │
 │                                                                                                                      │
 │ Off runs commands, and the programs plugins run, without a sandbox.                                                  │
 │                                                                                                                      │

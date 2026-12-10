@@ -379,9 +379,15 @@ pub fn statics(home: &str) -> Vec<Setting> {
         Setting::new(
             Security,
             KEYS_GROUP,
-            "Whether the OS keyring holds provider keys, and under which service",
+            "Where provider keys are kept, and the keyring service they are under",
         )
         .row(kit::heading_id(KEYS_GROUP)),
+        Setting::new(
+            Security,
+            "Key store",
+            "Where provider keys are kept: the OS keyring or the environment (from the next start)",
+        )
+        .row(("security-keys", agent::config::KeyStore::ALL[0] as usize)),
         Setting::new(Profiles, "Profile", "Which convention files lulu reads")
             .row(("profile", Profile::ALL[0] as usize))
             .listed(|values| values.profile.clone()),

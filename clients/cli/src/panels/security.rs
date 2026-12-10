@@ -11,8 +11,9 @@
 use std::sync::Arc;
 
 use agent::capability_rows::{self, build_rows, SettingFieldKind, SETTING};
-use agent::commands::security::{self, Kind, Page, Place, MODE_ROW};
-use agent::config_writer::ConfigWriter;
+use agent::commands::security::{self, Kind, Page, Place, KEYS_ROW, MODE_ROW};
+use agent::config::KeyStore;
+use agent::config_writer::{apply_config_change, ConfigWriter};
 use agent::{Config, Registry};
 use capability_permission::{facts, Mode};
 
@@ -40,7 +41,7 @@ impl SecuritySheet {
     ) -> Self {
         let rows = Self::rows(cfg, &registry, &workspace_dirs, mode);
         let mut sheet = Sheet::new("Security", Scope::Saved, rows)
-            .with_note("Sandbox changes apply from the next command.");
+            .with_note("Sandbox changes apply from the next command; where keys are kept, from the next start.");
         // Open on the sandbox switch, not on whichever row is chosen.
         sheet.set_focus(&capability_rows::setting_id(
             agent::capabilities_core::sandbox::CAPABILITY,
@@ -138,6 +139,29 @@ impl SecuritySheet {
     }
 }
 
+impl SecuritySheet {
+    /// Where provider keys are kept, chosen: saved to the user's own config
+    /// and said to apply at the next start. The agent is not reloaded (it
+    /// reads nothing of it), and the sheet shows the saved choice beside what
+    /// is in force.
+    fn key_store_chosen(
+        &mut self,
+        store: KeyStore,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        if cfg.key_store() == store {
+            return PanelAction::None;
+        }
+        apply_config_change(cfg, global_cfg, writer, |config| {
+            security::apply_key_store(config, store);
+        });
+        self.rebuild(cfg);
+        PanelAction::Message(security::key_store_saved(store))
+    }
+}
+
 impl SheetOwner for SecuritySheet {
     fn sheet(&self) -> &Sheet {
         &self.sheet
@@ -172,12 +196,16 @@ impl SheetOwner for SecuritySheet {
                 );
                 self.setting_changed(change, cfg)
             }
-            SheetEvent::Choose(id) => id
-                .strip_prefix(MODE_ROW)
-                .and_then(Mode::parse)
-                .map_or(PanelAction::None, |mode| PanelAction::SetPermissionMode {
-                    mode,
-                }),
+            SheetEvent::Choose(id) => {
+                if let Some(store) = id.strip_prefix(KEYS_ROW).and_then(KeyStore::parse) {
+                    return self.key_store_chosen(store, cfg, global_cfg, writer);
+                }
+                id.strip_prefix(MODE_ROW)
+                    .and_then(Mode::parse)
+                    .map_or(PanelAction::None, |mode| PanelAction::SetPermissionMode {
+                        mode,
+                    })
+            }
             _ => PanelAction::None,
         }
     }

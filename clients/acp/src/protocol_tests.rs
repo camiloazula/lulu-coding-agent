@@ -5108,9 +5108,9 @@ async fn sandbox_says_its_state_and_saves_a_switch() {
 }
 
 /// `/security` prints the Security page, five headings in the SDK's order,
-/// from the thread's own mode, and takes no argument.
+/// from the thread's own mode, and takes no other argument than `keys`.
 #[tokio::test]
-async fn security_prints_the_page_and_takes_no_argument() {
+async fn security_prints_the_page_and_takes_only_the_keys_argument() {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let sid = initialize_and_open(&cx, &harness.dir.0).await?;
         prompt(&cx, &sid, "/security").await?;
@@ -5147,6 +5147,47 @@ async fn security_prints_the_page_and_takes_no_argument() {
     );
     assert!(text.contains("| shell | asks before it runs |"), "{text}");
     assert!(text.contains("Usage: /security"), "{text}");
+}
+
+/// `/security keys env` saves where keys are kept in the user's own config, says
+/// it applies at the next start, and `/security keys keyring` takes it back; a
+/// wrong word gets the usage. The Keys table marks the saved choice.
+#[tokio::test]
+async fn security_keys_saves_the_key_store() {
+    let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/security keys env").await?;
+        prompt(&cx, &sid, "/security").await?;
+        prompt(&cx, &sid, "/security keys memory").await?;
+        Ok(harness.dir.0.join("config.yaml"))
+    })
+    .await;
+    let text = all_agent_text(&harness.client.lock().unwrap());
+    assert!(
+        text.contains("Provider keys will come from the environment only"),
+        "{text}"
+    );
+    assert!(text.contains("from the next start"), "{text}");
+    assert!(text.contains("| Environment (saved) |"), "{text}");
+    assert!(
+        text.contains("Usage: /security [keys keyring|env]"),
+        "{text}"
+    );
+    let saved = std::fs::read_to_string(&config_file).expect("the setting is saved");
+    assert!(saved.contains("key_store: env"), "{saved}");
+
+    let (config_file, _harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/security keys env").await?;
+        prompt(&cx, &sid, "/security keys keyring").await?;
+        Ok(harness.dir.0.join("config.yaml"))
+    })
+    .await;
+    let saved = std::fs::read_to_string(&config_file).expect("the setting is saved");
+    assert!(
+        !saved.contains("key_store"),
+        "the default leaves the file: {saved}"
+    );
 }
 
 /// `/effort <level>` saves the level for the model's provider, and

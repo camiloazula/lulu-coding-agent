@@ -1,6 +1,8 @@
 use agent::capabilities_core::sandbox::{CAPABILITY, NETWORK, SANDBOX, WRITABLE};
 use crossterm::event::{KeyCode, KeyEvent};
 
+use agent::config::KeyStore;
+
 use super::*;
 use crate::panels::sheet::RowKind;
 
@@ -74,7 +76,7 @@ fn a_mode_row_is_chosen_through_the_one_path_that_asks_the_agent() {
         .sheet()
         .rows()
         .iter()
-        .filter(|row| row.kind == RowKind::Choice { chosen: true })
+        .filter(|row| row.id.starts_with("mode:") && row.kind == RowKind::Choice { chosen: true })
         .map(|row| row.id.as_str())
         .collect();
     assert_eq!(chosen, ["mode:auto"]);
@@ -89,8 +91,62 @@ fn a_mode_row_is_chosen_through_the_one_path_that_asks_the_agent() {
     );
 }
 
+/// Choosing where keys are kept saves it in the user's own config and says it
+/// applies at the next start: no reload, the choice follows in the rows, and
+/// what is in force is shown beside it until the next start.
+#[test]
+fn a_key_store_row_saves_the_choice_and_says_it_applies_at_the_next_start() {
+    let mut cfg = Config::default();
+    cfg.set_keys_in_force(agent::config::KeysInForce::Keyring);
+    let mut cfg = Arc::new(cfg);
+    let mut sheet = sheet(&cfg, Mode::Auto);
+    let chosen = |sheet: &SecuritySheet| -> Vec<String> {
+        sheet
+            .sheet()
+            .rows()
+            .iter()
+            .filter(|row| {
+                row.id.starts_with("keys:") && row.kind == RowKind::Choice { chosen: true }
+            })
+            .map(|row| row.id.clone())
+            .collect()
+    };
+    assert_eq!(chosen(&sheet), ["keys:keyring"]);
+    assert!(sheet
+        .sheet()
+        .rows()
+        .iter()
+        .all(|row| row.id != "fact:keys-in-force"));
+
+    sheet.sheet_mut().set_focus("keys:env");
+    let action = drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]);
+    let PanelAction::Message(words) = action else {
+        panic!("{action:?}");
+    };
+    assert!(words.contains("next start"), "{words}");
+    assert_eq!(cfg.key_store(), KeyStore::Env);
+    assert_eq!(chosen(&sheet), ["keys:env"]);
+    // Still the keyring in force, until the next start.
+    assert!(sheet
+        .sheet()
+        .rows()
+        .iter()
+        .any(|row| row.id == "fact:keys-in-force"));
+
+    // Choosing what is saved changes nothing.
+    let action = drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]);
+    assert!(matches!(action, PanelAction::None), "{action:?}");
+
+    // And back: the default leaves the file.
+    sheet.sheet_mut().set_focus("keys:keyring");
+    drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]);
+    assert_eq!(cfg.key_store, None);
+    assert_eq!(chosen(&sheet), ["keys:keyring"]);
+}
+
 /// What the page only states is never focused: the cursor goes from the last
-/// row it acts on to the first it acts on, past every guard, folder and key.
+/// mode to the first key store, past every guard and folder, and from the last
+/// key store up to the first switch.
 #[test]
 fn facts_are_skipped_by_the_cursor() {
     let mut cfg = Arc::new(Config::default());
@@ -104,10 +160,14 @@ fn facts_are_skipped_by_the_cursor() {
         .collect();
     assert!(facts.iter().any(|id| id == "guard:shell"), "{facts:?}");
     assert!(facts.iter().any(|id| id == "fact:keyring"), "{facts:?}");
-    // Down from the last mode row lands nowhere new: nothing after it acts.
+    // Down from the last mode row skips every guard and folder.
     sheet.sheet_mut().set_focus("mode:bypass");
     drive(&mut sheet, &mut cfg, &[key(KeyCode::Down)]);
-    assert_eq!(focused(&sheet), "mode:bypass");
+    assert_eq!(focused(&sheet), "keys:keyring");
+    // Down from the last key store lands nowhere new: nothing after it acts.
+    sheet.sheet_mut().set_focus("keys:env");
+    drive(&mut sheet, &mut cfg, &[key(KeyCode::Down)]);
+    assert_eq!(focused(&sheet), "keys:env");
     for _ in 0..30 {
         drive(&mut sheet, &mut cfg, &[key(KeyCode::Up)]);
         assert!(!facts.contains(&focused(&sheet)), "{}", focused(&sheet));

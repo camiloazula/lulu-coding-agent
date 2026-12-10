@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use capabilities_core::{Capability, CapabilityGroup, CapabilityKind, CapabilitySetting};
 use capability_permission::{facts, Mode};
+use config::{KeyStore, KeysInForce};
 
 use super::*;
 
@@ -138,14 +139,119 @@ fn the_key_rows_are_the_words_status_uses() {
     };
     cfg.set_keyring_unavailable(true);
     let page = page_for(&cfg, None, Mode::Auto, &[]);
-    let group = page.group(KEYS_GROUP).unwrap();
+    let keyring = page.row("fact:keyring").unwrap();
+    assert_eq!(keyring.kind, Kind::Fact(keyring_label(&cfg).to_string()));
+    assert_eq!(keyring.label, "Keyring");
+    let service = page.row("fact:keyring-service").unwrap();
+    assert_eq!(service.kind, Kind::Fact("lulu-test".to_string()));
+    assert_eq!(service.label, "Keyring service");
+}
+
+/// The Keys group offers each place keys can be kept, marks the saved one, and
+/// says nothing of "in force" while this run is what is saved.
+#[test]
+fn the_keys_group_offers_each_store_and_marks_the_saved_one() {
+    let mut cfg = Config::default();
+    let ids = |page: &Page| -> Vec<(String, Kind)> {
+        page.group(KEYS_GROUP)
+            .unwrap()
+            .rows
+            .iter()
+            .filter(|row| row.id.starts_with(KEYS_ROW))
+            .map(|row| (row.id.clone(), row.kind.clone()))
+            .collect()
+    };
+    let page = page_for(&cfg, None, Mode::Auto, &[]);
     assert_eq!(
-        group.rows[0].kind,
-        Kind::Fact(keyring_label(&cfg).to_string())
+        ids(&page),
+        [
+            ("keys:keyring".to_string(), Kind::Choice { chosen: true }),
+            ("keys:env".to_string(), Kind::Choice { chosen: false }),
+        ]
     );
-    assert_eq!(group.rows[1].kind, Kind::Fact("lulu-test".to_string()));
-    assert_eq!(group.rows[0].label, "Keyring");
-    assert_eq!(group.rows[1].label, "Keyring service");
+    assert!(page.row("fact:keys-in-force").is_none());
+
+    apply_key_store(&mut cfg, KeyStore::Env);
+    let page = page_for(&cfg, None, Mode::Auto, &[]);
+    assert_eq!(
+        ids(&page),
+        [
+            ("keys:keyring".to_string(), Kind::Choice { chosen: false }),
+            ("keys:env".to_string(), Kind::Choice { chosen: true }),
+        ]
+    );
+    // Nothing has stamped what this process does: no claim about it.
+    assert!(page.row("fact:keys-in-force").is_none());
+}
+
+/// A saved change that has not started, and `LULU_KEYRING`, both show what is in
+/// force; a run that is what is saved shows nothing extra.
+#[test]
+fn the_page_shows_what_is_in_force_when_it_differs_from_the_saved_value() {
+    let in_force = |saved: KeyStore, now: KeysInForce| {
+        let mut cfg = Config::default();
+        cfg.set_key_store(saved);
+        cfg.set_keys_in_force(now);
+        let page = page_for(&cfg, None, Mode::Auto, &[]);
+        page.row("fact:keys-in-force").map(|row| row.kind.clone())
+    };
+    let words = |now| Some(Kind::Fact(in_force_words(now).to_string()));
+    let env_now = KeysInForce::Env { by_variable: false };
+    // The setting is what runs.
+    assert_eq!(in_force(KeyStore::Keyring, KeysInForce::Keyring), None);
+    assert_eq!(in_force(KeyStore::Env, env_now), None);
+    // Saved, not yet started.
+    assert_eq!(
+        in_force(KeyStore::Env, KeysInForce::Keyring),
+        words(KeysInForce::Keyring)
+    );
+    assert_eq!(in_force(KeyStore::Keyring, env_now), words(env_now));
+    // The variable wins.
+    for now in [KeysInForce::Memory, KeysInForce::Env { by_variable: true }] {
+        for saved in KeyStore::ALL {
+            assert_eq!(in_force(saved, now), words(now), "{saved:?} {now:?}");
+        }
+    }
+}
+
+#[test]
+fn the_keyring_row_does_not_say_there_is_none_when_it_is_off_by_choice() {
+    let mut cfg = Config::default();
+    cfg.set_key_store(KeyStore::Env);
+    cfg.set_keys_in_force(KeysInForce::Env { by_variable: false });
+    cfg.set_keyring_unavailable(true);
+    let words = keyring_label(&cfg);
+    assert!(words.starts_with("off (key_store: env"), "{words}");
+    assert!(!words.contains("unavailable"), "{words}");
+    let page = page_for(&cfg, None, Mode::Auto, &[]);
+    let markdown = page.to_markdown();
+    assert!(markdown.contains("| Environment (saved) |"), "{markdown}");
+    assert!(markdown.contains("| OS keyring |"), "{markdown}");
+}
+
+#[test]
+fn keys_keyring_and_env_are_the_forms_that_save_the_store() {
+    for (arg, store) in [
+        ("keys keyring", KeyStore::Keyring),
+        ("keys env", KeyStore::Env),
+        ("  KEYS   Env ", KeyStore::Env),
+    ] {
+        match parse(arg) {
+            Ask::SetKeyStore { store: got, said } => {
+                assert_eq!(got, store, "{arg}");
+                assert!(said.contains("next start"), "{said}");
+            }
+            other => panic!("{arg}: {other:?}"),
+        }
+    }
+    for bad in ["keys", "keys memory", "keys env now", "env", "keyring"] {
+        assert_eq!(parse(bad), Ask::Error(USAGE.to_string()), "{bad}");
+    }
+    let mut cfg = Config::default();
+    apply_key_store(&mut cfg, KeyStore::Env);
+    assert_eq!(cfg.key_store(), KeyStore::Env);
+    apply_key_store(&mut cfg, KeyStore::Keyring);
+    assert_eq!(cfg.key_store, None, "the default leaves the file");
 }
 
 #[test]
@@ -159,7 +265,7 @@ fn a_fact_carries_no_terminal_control() {
 }
 
 #[test]
-fn the_command_takes_no_arguments() {
+fn the_bare_command_opens_the_page() {
     assert_eq!(parse(""), Ask::Open);
     assert_eq!(parse("  "), Ask::Open);
     assert_eq!(parse("on"), Ask::Error(USAGE.to_string()));

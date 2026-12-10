@@ -205,8 +205,9 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
 
     let bridge = Bridge::new().unwrap();
     // Keys in memory only: on macOS the Keychain is not scoped by the home.
-    let keys = agent::boot_keys::KeySource::from_setting_in(
+    let keys = agent::boot_keys::KeySource::choose(
         Some("memory"),
+        agent::config::KeyStore::Keyring,
         "lulu-coding-agent:/app-live-flow".to_string(),
     );
     let booted = bridge

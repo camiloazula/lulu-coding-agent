@@ -327,10 +327,35 @@ async fn sandbox_opens_io_and_a_form_saves_its_switch() {
     );
 }
 
-/// `/security` opens Settings › Security on the sandbox switch, and takes no
-/// argument (`agent::commands::security`).
+/// `/security keys env` saves where keys are kept in the user's own config and
+/// says it applies at the next start, without a sheet; `keys keyring` takes it
+/// back.
 #[tokio::test]
-async fn security_opens_its_tab_and_takes_no_argument() {
+async fn security_keys_saves_the_key_store_and_says_it_applies_at_the_next_start() {
+    use agent::config::KeyStore;
+    let mut tui = app();
+    run(&mut tui, "/security keys env").await;
+    assert!(!tui.panel.is_open());
+    assert_eq!(tui.settings.config.key_store(), KeyStore::Env);
+    assert_eq!(tui.settings.global_config.key_store(), KeyStore::Env);
+    assert!(
+        tui.conversation
+            .transcript
+            .pending_blocks
+            .iter()
+            .any(|block| format!("{block:?}").contains("next start")),
+        "{:?}",
+        tui.conversation.transcript.pending_blocks
+    );
+    run(&mut tui, "/security keys keyring").await;
+    assert_eq!(tui.settings.config.key_store(), KeyStore::Keyring);
+    assert_eq!(tui.settings.global_config.key_store, None);
+}
+
+/// `/security` opens Settings › Security on the sandbox switch, and takes no
+/// other argument than `keys` (`agent::commands::security`).
+#[tokio::test]
+async fn security_opens_its_tab_and_takes_only_the_keys_argument() {
     let mut tui = app();
     assert_eq!(run(&mut tui, "/security").await, SlashAction::Continue);
     assert_eq!(tui.panel.settings_tab(), Some(SettingsTab::Security));

@@ -175,11 +175,18 @@ pub(crate) fn open_source(
     setting: Option<&str>,
     service: &str,
 ) -> Result<agent::boot_keys::KeySource, String> {
-    let source = agent::boot_keys::KeySource::from_setting_in(setting, service.to_string());
+    // This command cleans the keyring whatever the saved `key_store` says
+    // (`env` leaves keys there, and the person may be removing them for that
+    // reason), so only the variable is read.
+    let source = agent::boot_keys::KeySource::choose(
+        setting,
+        agent::config::KeyStore::Keyring,
+        service.to_string(),
+    );
     if source.warning().is_some() {
         return Err(format!(
-            "{}={} is not recognised; refusing to touch the OS keyring (use `memory` or \
-             `unavailable`, or unset it)",
+            "{}={} is not recognised; refusing to touch the OS keyring (use `keyring`, `memory` \
+             or `unavailable`, or unset it)",
             agent::boot_keys::KEYRING_ENV,
             setting.unwrap_or_default()
         ));

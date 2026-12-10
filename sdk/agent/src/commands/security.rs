@@ -19,14 +19,14 @@ use std::path::PathBuf;
 
 use capabilities_core::sandbox::{self as keys, Settings, PLATFORM_HAS_SANDBOX};
 use capabilities_core::{mark_hostile, PermissionFacts, Registry};
-use config::Config;
+use config::{Config, KeyStore, KeysInForce};
 
 use crate::capability_rows::{self, SettingFieldKind};
 use crate::commands::sandbox::UNAVAILABLE;
 use crate::status_report::{keyring_label, keyring_service_label, markdown_cell};
 
 /// The usage line, as every frontend shows it on a bad argument.
-pub const USAGE: &str = "Usage: /security";
+pub const USAGE: &str = "Usage: /security [keys keyring|env]";
 
 /// What `/security <arg>` asks of a frontend.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,17 +34,64 @@ pub enum Ask {
     /// Show the page: the Security tab, or [`Page::to_markdown`] where there
     /// is none.
     Open,
-    /// The command takes no arguments: the usage.
+    /// `keys keyring|env`: save where provider keys are kept in the user's
+    /// own config ([`apply_key_store`]), and say `said`. It applies at the next
+    /// start.
+    SetKeyStore { store: KeyStore, said: String },
+    /// The arguments are not a form of the command: the usage.
     Error(String),
 }
 
 /// `/security` with whatever followed it.
 #[must_use]
 pub fn parse(arg: &str) -> Ask {
-    if arg.trim().is_empty() {
-        Ask::Open
-    } else {
-        Ask::Error(USAGE.to_string())
+    let words: Vec<String> = arg.split_whitespace().map(str::to_lowercase).collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        [] => Ask::Open,
+        ["keys", name] => KeyStore::parse(name).map_or_else(
+            || Ask::Error(USAGE.to_string()),
+            |store| Ask::SetKeyStore {
+                store,
+                said: key_store_saved(store),
+            },
+        ),
+        _ => Ask::Error(USAGE.to_string()),
+    }
+}
+
+/// What a saved choice of where keys are kept says: it is the user's own
+/// config's, and it applies at the next start, because the store is chosen
+/// before the agent is built.
+#[must_use]
+pub fn key_store_saved(store: KeyStore) -> String {
+    match store {
+        KeyStore::Keyring => {
+            "Provider keys will be kept in the OS keyring from the next start.".to_string()
+        }
+        KeyStore::Env => "Provider keys will come from the environment only (`api_key_env`) \
+             from the next start; the OS keyring will not be touched. Keys already in it stay \
+             there until `lulu keys forget`."
+            .to_string(),
+    }
+}
+
+/// Save `store` as where keys are kept, in `cfg` (the user's own config; the
+/// project merge never reads one). Applies at the next start.
+pub fn apply_key_store(cfg: &mut Config, store: KeyStore) {
+    cfg.set_key_store(store);
+}
+
+/// Where this run keeps keys, in a phrase.
+#[must_use]
+pub fn in_force_words(in_force: KeysInForce) -> &'static str {
+    match in_force {
+        KeysInForce::Keyring => "the OS keyring",
+        KeysInForce::Env { by_variable: false } => "environment variables only (key_store: env)",
+        KeysInForce::Env { by_variable: true } => {
+            "environment variables only (LULU_KEYRING=unavailable)"
+        }
+        KeysInForce::Memory => "memory only (LULU_KEYRING=memory)",
     }
 }
 
@@ -64,6 +111,13 @@ pub const SANDBOX_POINTER: &str = "The sandbox's settings are on Security.";
 
 /// The prefix of a permission mode row's id (`mode:auto`).
 pub const MODE_ROW: &str = "mode:";
+
+/// The prefix of a key store row's id (`keys:keyring`, `keys:env`).
+pub const KEYS_ROW: &str = "keys:";
+
+/// What the keys group says under its title.
+pub const KEYS_NOTE: &str = "Where provider keys are kept; saved to your own config, it applies \
+     at the next start. LULU_KEYRING, when set, wins for that run.";
 
 /// What the sandbox group says when no agent is running to ask.
 pub const NO_AGENT: &str = "No agent is running.";
@@ -123,7 +177,8 @@ pub struct Row {
 pub enum Kind {
     /// A sandbox setting: a switch, or the list of more writable folders.
     Setting(SettingFieldKind),
-    /// One mode among the permission modes; `chosen` for the one in force.
+    /// One mode among the permission modes, or one place keys can be kept;
+    /// `chosen` for the one in force (a mode) or saved (a key store).
     Choice { chosen: bool },
     /// Something the page states and nothing changes here.
     Fact(String),
@@ -280,23 +335,50 @@ fn protected_group(place: &Place<'_>) -> Group {
 }
 
 fn keys_group(cfg: &Config) -> Group {
+    let saved = cfg.key_store();
+    let mut rows: Vec<Row> = KeyStore::ALL
+        .into_iter()
+        .map(|store| Row {
+            id: format!("{KEYS_ROW}{}", store.as_str()),
+            label: store.title().to_string(),
+            description: store.blurb().to_string(),
+            kind: Kind::Choice {
+                chosen: store == saved,
+            },
+        })
+        .collect();
+    // What this run does, when it is not what is saved: a change not yet
+    // started, or the variable, which wins.
+    if let Some(in_force) = cfg
+        .keys_in_force()
+        .filter(|in_force| in_force.saved_value() != Some(saved))
+    {
+        rows.push(Row::fact(
+            "fact:keys-in-force".to_string(),
+            "In force now",
+            in_force_words(in_force),
+            "This run differs from the saved choice: a change applies at the next start, and \
+             LULU_KEYRING wins over it.",
+        ));
+    }
+    rows.extend([
+        Row::fact(
+            "fact:keyring".to_string(),
+            "Keyring",
+            &keyring_label(cfg),
+            "Whether provider keys can be kept in the OS keyring.",
+        ),
+        Row::fact(
+            "fact:keyring-service".to_string(),
+            "Keyring service",
+            &keyring_service_label(cfg),
+            "Where provider keys are kept: every Lulu home has a service of its own.",
+        ),
+    ]);
     Group {
         title: KEYS_GROUP,
-        note: None,
-        rows: vec![
-            Row::fact(
-                "fact:keyring".to_string(),
-                "Keyring",
-                keyring_label(cfg),
-                "Whether provider keys can be kept in the OS keyring.",
-            ),
-            Row::fact(
-                "fact:keyring-service".to_string(),
-                "Keyring service",
-                &keyring_service_label(cfg),
-                "Where provider keys are kept: every Lulu home has a service of its own.",
-            ),
-        ],
+        note: Some(KEYS_NOTE.to_string()),
+        rows,
     }
 }
 
@@ -323,10 +405,10 @@ impl Page {
                 let (label, value) = match &row.kind {
                     Kind::Setting(field) => (row.label.clone(), setting_words(field)),
                     Kind::Choice { chosen } => (
-                        if *chosen {
-                            format!("{} (in force)", row.label)
-                        } else {
-                            row.label.clone()
+                        match (*chosen, row.id.starts_with(KEYS_ROW)) {
+                            (true, true) => format!("{} (saved)", row.label),
+                            (true, false) => format!("{} (in force)", row.label),
+                            (false, _) => row.label.clone(),
                         },
                         row.description.clone(),
                     ),
