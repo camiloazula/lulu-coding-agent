@@ -40,6 +40,7 @@ pub(super) async fn connect_client(
             env,
             env_from,
             secrets,
+            secret_env,
             cwd,
             confine,
             egress,
@@ -97,6 +98,7 @@ pub(super) async fn connect_client(
                 .for_spawn(
                     id,
                     secrets,
+                    secret_env,
                     |name| {
                         env_from
                             .get(name)

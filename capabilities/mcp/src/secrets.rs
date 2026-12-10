@@ -14,6 +14,17 @@
 //! made, so another spawn of the same server (a test connection, a race)
 //! never speaks for it.
 //!
+//! Where the person left the OS keyring off (`key_store: env`) there is no
+//! store to read: each declared secret `VAR` is read from lulu's own
+//! environment, from the variable `VAR` or the one the user's config maps it
+//! to (`secret_env`, [`capabilities_core::SecretEnv`]), as the server spawns.
+//! The value is set in that one child's environment, learned by the redaction
+//! engine and kept nowhere, as a keyring's is. A required one that is not
+//! exported refuses the connection's calls with a line that says which
+//! variable to export. The environment does not change during a run, so such
+//! a connection keeps no fingerprints ([`Held`]) and is never restarted for a
+//! key.
+//!
 //! A key changes while the server runs: the person saves a new one, sets a
 //! missing one or forgets one, in a frontend or with `lulu keys` from another
 //! process. So each connection also keeps what every entry it read held, as a
@@ -145,8 +156,9 @@ impl ServerKeys {
     }
 
     /// Why the store leaves the OS keyring alone by the person's choice
-    /// (`key_store: env`), which a refusal says: a server's key is kept there
-    /// only, so no command or form that sets it can work.
+    /// (`key_store: env`): where it does, a server's secret is read from
+    /// lulu's environment, which a refusal says, and no command or form that
+    /// sets a key in the keyring can work.
     pub(super) fn off_because(&self) -> Option<String> {
         self.store()
             .and_then(|store| store.off_because().map(str::to_string))
@@ -166,6 +178,11 @@ impl ServerKeys {
         let Some(store) = self.store() else {
             return accounts.iter().map(|_| None).collect();
         };
+        // A store that is off by choice holds nothing to ask, and its refusal
+        // is no news worth a warning for each read.
+        if store.off_because().is_some() {
+            return accounts.iter().map(|_| None).collect();
+        }
         let count = accounts.len();
         tokio::task::spawn_blocking(move || {
             accounts
@@ -194,20 +211,30 @@ impl ServerKeys {
     /// the store has none. With `record`, what was found becomes the server's
     /// status until the connection is adopted ([`Self::record`]); a test
     /// connection, which never serves a call, does not record.
+    ///
+    /// Where the store is off by choice, the values come from lulu's
+    /// environment instead, each from the variable `mapped` names for it
+    /// (declared variable to source variable) or the one of its own name
+    /// ([`Self::read_environment`]); and what the connection was made with
+    /// is nothing to fingerprint.
     pub(super) async fn for_spawn(
         &self,
         id: &str,
         secrets: &[SecretFromStore],
+        mapped: &BTreeMap<String, String>,
         supplied: impl Fn(&str) -> bool,
         record: bool,
     ) -> Spawn {
         let accounts: Vec<String> = secrets.iter().map(|secret| secret.account(id)).collect();
-        let values = if secrets.is_empty() {
-            Vec::new()
+        let (values, held) = if secrets.is_empty() {
+            (Vec::new(), Held::default())
+        } else if self.off_because().is_some() {
+            (self.read_environment(id, secrets, mapped), Held::default())
         } else {
-            self.read(accounts.clone()).await
+            let values = self.read(accounts.clone()).await;
+            let held = Held::of(&accounts, &values);
+            (values, held)
         };
-        let held = Held::of(&accounts, &values);
         let mut found = Vec::with_capacity(secrets.len());
         let mut env = Vec::new();
         for (secret, value) in secrets.iter().zip(values) {
@@ -224,6 +251,34 @@ impl ServerKeys {
             env,
             keyed: Keyed { found, held },
         }
+    }
+
+    /// The value of each of `secrets` in lulu's own environment, where the
+    /// store is off by choice: the variable `mapped` names for it, else the
+    /// one it is declared as. One that is unset or empty, or whose mapping
+    /// cannot be used (which is logged, naming no value), is missing.
+    fn read_environment(
+        &self,
+        id: &str,
+        secrets: &[SecretFromStore],
+        mapped: &BTreeMap<String, String>,
+    ) -> Vec<Option<SecretString>> {
+        secrets
+            .iter()
+            .map(|secret| {
+                let variable = match capabilities_core::source_variable(&secret.env, mapped) {
+                    Ok(variable) => variable,
+                    Err(why) => {
+                        tracing::warn!(mcp.server = id, why, "an MCP server's secret is not read");
+                        return None;
+                    }
+                };
+                std::env::var(&variable)
+                    .ok()
+                    .filter(|value| !value.is_empty())
+                    .map(SecretString::from)
+            })
+            .collect()
     }
 
     /// Keep `found` as what the server `id`'s status says of its secrets:
@@ -243,6 +298,11 @@ impl ServerKeys {
     /// answers before the environment. What the entry held comes with it, for
     /// the connection made with it.
     pub(super) async fn value(&self, id: &str, env: &str) -> (Option<SecretString>, Held) {
+        // Where the store is off by choice the token comes from the
+        // environment alone, which does not change: nothing to fingerprint.
+        if self.off_because().is_some() {
+            return (None, Held::default());
+        }
         let account = config::credentials::mcp_server_account(id, env);
         let value = self.read(vec![account.clone()]).await.pop().flatten();
         let held = Held::of(&[account], std::slice::from_ref(&value));
@@ -414,9 +474,10 @@ impl Drop for Rechecking {
 /// that declared the server, `None` for one the user configured. The server
 /// is told by its `name`; the command to set the key keeps its `id`, which the
 /// account is made of. Where the OS keyring is off by the person's choice
-/// (`off`: `key_store: env`), the line says that instead of sending them to a
-/// form and a command that both fail: a server's key cannot be kept anywhere
-/// else.
+/// (`off`: `key_store: env`), the key is read from lulu's environment, so the
+/// line names the variable to export (`mapped`: what the user's config maps
+/// each secret to) and says it is read when the server starts, instead of
+/// sending them to a form and a command that both fail.
 pub(super) fn refusal(
     id: &str,
     name: &str,
@@ -424,17 +485,37 @@ pub(super) fn refusal(
     tool: &str,
     missing: &[SecretFromStore],
     off: Option<&str>,
+    mapped: &BTreeMap<String, String>,
 ) -> String {
     let labels: Vec<&str> = missing.iter().map(|secret| secret.label.as_str()).collect();
+    let is = if labels.len() == 1 { "is" } else { "are" };
     if let Some(why) = off {
-        return format!(
-            "{} {} not set, so lulu did not call `{tool}` on the MCP server `{name}`: the OS \
-             keyring is off ({why}), and a server's key is kept there only. Set `key_store: \
-             keyring` in your config (Settings › Security) and start lulu again; LULU_KEYRING, \
-             when set, wins.",
+        let mut variables = Vec::new();
+        let mut problems = Vec::new();
+        for secret in missing {
+            match capabilities_core::source_variable(&secret.env, mapped) {
+                Ok(variable) => variables.push(variable),
+                Err(problem) => problems.push(problem),
+            }
+        }
+        let mut line = format!(
+            "{} {is} not set, so lulu did not call `{tool}` on the MCP server `{name}`: with \
+             {why}, a server's key is read from lulu's own environment",
             labels.join(" and "),
-            if labels.len() == 1 { "is" } else { "are" },
         );
+        if !variables.is_empty() {
+            let _ = write!(line, "; {}", capabilities_core::export_words(&variables));
+        }
+        for secret in missing {
+            if let Some(url) = &secret.url {
+                let _ = write!(line, " (get the {} at {url})", secret.label);
+            }
+        }
+        line.push('.');
+        for problem in problems {
+            let _ = write!(line, " {problem}.");
+        }
+        return line;
     }
     let commands: Vec<String> = missing
         .iter()

@@ -138,6 +138,17 @@ impl ServerHandler for FixtureServer {
         }
         let result = if let Some(fixture) = images::fixture_reply(message) {
             fixture
+        } else if message == "env-names" {
+            // The names (never the values) of every variable this server was
+            // started with, sorted.
+            let mut names: Vec<String> = std::env::vars_os()
+                .map(|(name, _)| name.to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            CallToolResult::success(vec![ContentBlock::text(format!(
+                "names={}",
+                names.join(",")
+            ))])
         } else if let Some(name) = message.strip_prefix("env:") {
             // `"env:NAME"` answers the value of that variable, as a server
             // that quotes its key in an error would.
@@ -1957,6 +1968,7 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
         env,
         env_from: BTreeMap::new(),
         secrets: Vec::new(),
+        secret_env: BTreeMap::new(),
         cwd: Some(root.clone()),
         trusted: false,
         startup_timeout_secs: 5,
@@ -2053,6 +2065,7 @@ async fn a_plugin_servers_guard_is_asked_before_each_spawn() {
 mod images;
 mod names;
 mod reserved;
+mod secret_env;
 mod secrets;
 mod unreachable;
 

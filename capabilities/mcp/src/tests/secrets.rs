@@ -2,6 +2,7 @@
 //! credential store as it spawns, through the real stdio transport; a missing
 //! one refuses the server's tool calls before they reach it.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use capabilities_core::{Capability, CapabilityContext};
@@ -16,7 +17,7 @@ use crate::McpCapability;
 const ACCOUNT: &str = "mcp:fixture:FIXTURE_TOKEN";
 
 /// The fixture server with `secrets` (and any other fields) added.
-fn keyed_config(extra: &Value) -> config::Config {
+pub(super) fn keyed_config(extra: &Value) -> config::Config {
     let mut value = serde_json::to_value(fixture_config()).unwrap();
     let server = &mut value["capabilities"]["mcp"]["configurations"]["servers"]["fixture"];
     for (key, field) in extra.as_object().unwrap() {
@@ -25,11 +26,14 @@ fn keyed_config(extra: &Value) -> config::Config {
     serde_json::from_value(value).unwrap()
 }
 
-fn token_secret() -> Value {
+pub(super) fn token_secret() -> Value {
     json!([{"env": "FIXTURE_TOKEN", "label": "Fixture token", "url": "https://example.com/keys"}])
 }
 
-async fn capability_with(store: Arc<dyn CredentialStore>, cfg: &config::Config) -> McpCapability {
+pub(super) async fn capability_with(
+    store: Arc<dyn CredentialStore>,
+    cfg: &config::Config,
+) -> McpCapability {
     let capability = McpCapability::default();
     let folder = scratch_folder("secrets");
     capability.manager.set_workspace_dirs(Arc::from([folder]));
@@ -44,7 +48,7 @@ async fn capability_with(store: Arc<dyn CredentialStore>, cfg: &config::Config) 
     capability
 }
 
-async fn echo(capability: &McpCapability, message: &str) -> Result<String, String> {
+pub(super) async fn echo(capability: &McpCapability, message: &str) -> Result<String, String> {
     let tools = capability.tools();
     let call_tool = tools
         .iter()
@@ -110,61 +114,6 @@ async fn a_user_server_whose_key_is_missing_refuses_its_calls() {
          `lulu keys set \"mcp:fixture:FIXTURE_TOKEN\"` (get the Fixture token at \
          https://example.com/keys)."
     );
-    capability
-        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
-        .await;
-}
-
-/// A store that leaves the OS keyring alone by the person's choice
-/// (`key_store: env`).
-struct OffStore;
-
-impl CredentialStore for OffStore {
-    fn get(&self, _account: &str) -> Result<Option<SecretString>, CredentialError> {
-        Err(CredentialError::Off(
-            "the OS keyring is off (key_store: env)".to_string(),
-        ))
-    }
-
-    fn set(&self, account: &str, _secret: &SecretString) -> Result<(), CredentialError> {
-        self.get(account).map(|_| ())
-    }
-
-    fn delete(&self, account: &str) -> Result<(), CredentialError> {
-        self.get(account).map(|_| ())
-    }
-
-    fn is_available(&self) -> bool {
-        false
-    }
-
-    fn off_because(&self) -> Option<&str> {
-        Some("key_store: env")
-    }
-}
-
-/// Under `key_store: env` a server's key has nowhere to be kept: the refusal
-/// says the OS keyring is off and how to turn it on, instead of sending the
-/// person to a form and a command that both fail.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_server_whose_key_cannot_be_kept_under_env_says_the_keyring_is_off() {
-    let capability = capability_with(
-        Arc::new(OffStore),
-        &keyed_config(&json!({"secrets": token_secret()})),
-    )
-    .await;
-    let refused = echo(&capability, "env:FIXTURE_TOKEN").await.unwrap_err();
-    assert!(
-        refused.starts_with(
-            "Fixture token is not set, so lulu did not call `echo` on the MCP server \
-             `fixture`: the OS keyring is off (key_store: env), and a server's key is kept \
-             there only."
-        ),
-        "{refused}"
-    );
-    assert!(refused.contains("`key_store: keyring`"), "{refused}");
-    assert!(!refused.contains("lulu keys set"), "{refused}");
-    assert!(!refused.contains("Settings › Integrations"), "{refused}");
     capability
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
@@ -366,7 +315,7 @@ impl CredentialStore for Flaky {
 const FIRST: &str = "fixture-token-first-0123456789";
 const SECOND: &str = "fixture-token-second-9876543210";
 
-fn keep(store: &dyn CredentialStore, value: &str) {
+pub(super) fn keep(store: &dyn CredentialStore, value: &str) {
     store
         .set(ACCOUNT, &SecretString::from(value.to_owned()))
         .unwrap();
@@ -374,7 +323,7 @@ fn keep(store: &dyn CredentialStore, value: &str) {
 
 /// The fixture server with `secrets`, adding a line to a file of its own
 /// each time it starts: the config, and that file.
-fn counted_config(name: &str, secrets: &Value) -> (config::Config, std::path::PathBuf) {
+pub(super) fn counted_config(name: &str, secrets: &Value) -> (config::Config, std::path::PathBuf) {
     let starts = scratch_folder(&format!("starts-{name}")).join("starts");
     let _ = std::fs::remove_file(&starts);
     let cfg = keyed_config(&json!({
@@ -384,7 +333,7 @@ fn counted_config(name: &str, secrets: &Value) -> (config::Config, std::path::Pa
     (cfg, starts)
 }
 
-fn starts(file: &std::path::Path) -> usize {
+pub(super) fn starts(file: &std::path::Path) -> usize {
     std::fs::read_to_string(file)
         .unwrap_or_default()
         .lines()
@@ -425,7 +374,7 @@ async fn token(capability: &McpCapability) -> Result<Token, String> {
     })
 }
 
-fn collect_texts(value: &Value, texts: &mut Vec<String>) {
+pub(super) fn collect_texts(value: &Value, texts: &mut Vec<String>) {
     match value {
         Value::String(text) => texts.push(text.clone()),
         Value::Array(items) => items.iter().for_each(|item| collect_texts(item, texts)),
@@ -688,7 +637,9 @@ async fn a_recheck_beside_a_running_one_waits_for_it_and_sees_the_change() {
     keys.set_store(Some(store.clone()));
     let secrets: Vec<capabilities_core::SecretFromStore> =
         serde_json::from_value(token_secret()).unwrap();
-    let spawn = keys.for_spawn("fixture", &secrets, |_| false, false).await;
+    let spawn = keys
+        .for_spawn("fixture", &secrets, &BTreeMap::new(), |_| false, false)
+        .await;
     drop(spawn.env);
     let held = spawn.keyed.held;
 
@@ -716,7 +667,9 @@ async fn a_store_read_that_does_not_answer_in_time_keeps_the_running_connection(
     keys.set_store(Some(store.clone()));
     let secrets: Vec<capabilities_core::SecretFromStore> =
         serde_json::from_value(token_secret()).unwrap();
-    let spawn = keys.for_spawn("fixture", &secrets, |_| false, false).await;
+    let spawn = keys
+        .for_spawn("fixture", &secrets, &BTreeMap::new(), |_| false, false)
+        .await;
     drop(spawn.env);
     let held = spawn.keyed.held;
     assert_eq!(keys.recheck("fixture", &held).await, Recheck::Same);

@@ -94,6 +94,13 @@ pub(super) enum ServerConfig {
         /// user's `secrets` list, or a plugin's `secrets` stanza for one of
         /// its servers. The value wins over an `env_from` of the same name.
         secrets: Vec<capabilities_core::SecretFromStore>,
+        /// Where the OS keyring is off by choice (`key_store: env`), the
+        /// variable of lulu's own environment each of `secrets` is read from
+        /// when the user's config maps it to one (`secret_env`): declared
+        /// variable to source variable. Never read from a server's own entry;
+        /// the manager fills it from the user's config as the servers are
+        /// built ([`ServerConfig::with_secret_env`]).
+        secret_env: BTreeMap<String, String>,
         /// The folder the server starts in; the workspace's first folder when
         /// none is given.
         cwd: Option<PathBuf>,
@@ -165,6 +172,7 @@ impl std::fmt::Debug for ServerConfig {
                 env,
                 env_from,
                 secrets,
+                secret_env,
                 cwd,
                 trusted,
                 startup_timeout_secs,
@@ -182,6 +190,7 @@ impl std::fmt::Debug for ServerConfig {
                 .field("env", &KeysOnly(env))
                 .field("env_from", env_from)
                 .field("secrets", secrets)
+                .field("secret_env", secret_env)
                 .field("cwd", cwd)
                 .field("trusted", trusted)
                 .field("startup_timeout_secs", startup_timeout_secs)
@@ -340,6 +349,16 @@ impl ServerConfig {
         }
     }
 
+    /// Where the OS keyring is off, which variable of lulu's environment each
+    /// of the server's secrets is read from when the user's config maps it
+    /// (declared variable to source); empty for a server that has none.
+    pub(super) fn secret_env(&self) -> BTreeMap<String, String> {
+        match self {
+            Self::Stdio { secret_env, .. } => secret_env.clone(),
+            Self::Http { .. } | Self::Refused { .. } => BTreeMap::new(),
+        }
+    }
+
     /// The canonical tools the server serves for its plugin; none for a
     /// server the user configured.
     pub(super) fn aliases(&self) -> &[capabilities_core::ToolAlias] {
@@ -410,6 +429,7 @@ impl ServerConfig {
                 env,
                 env_from,
                 secrets,
+                secret_env: BTreeMap::new(),
                 cwd,
                 trusted,
                 startup_timeout_secs,
@@ -446,6 +466,27 @@ impl ServerConfig {
         }
     }
 
+    /// This server with the part of the user's `secret_env` that is its own:
+    /// which variable of lulu's environment each secret is read from where the
+    /// OS keyring is off. A server with no secrets has none to map.
+    pub(super) fn with_secret_env(
+        mut self,
+        id: &str,
+        mapped: &capabilities_core::SecretEnv,
+    ) -> Self {
+        if let Self::Stdio {
+            secret_env,
+            secrets,
+            ..
+        } = &mut self
+        {
+            let mut mine = mapped.for_server(id);
+            mine.retain(|declared, _| secrets.iter().any(|secret| secret.env == *declared));
+            *secret_env = mine;
+        }
+        self
+    }
+
     /// A server a plugin's `mcp.json` declared, as it starts. A plugin's
     /// server is never trusted the way a user can mark one: its read-only
     /// hints are not believed, so every call it serves goes through the
@@ -473,6 +514,7 @@ impl ServerConfig {
                 env,
                 env_from: BTreeMap::new(),
                 secrets,
+                secret_env: BTreeMap::new(),
                 cwd: Some(cwd),
                 trusted: false,
                 startup_timeout_secs: DEFAULT_STARTUP_TIMEOUT_SECS,

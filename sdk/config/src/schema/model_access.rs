@@ -213,7 +213,51 @@ impl Config {
                 }
             }
         }
+        for name in self.server_secret_env_vars() {
+            if !vars.contains(&name) {
+                vars.push(name);
+            }
+        }
         vars
+    }
+
+    /// The variables a server's secret is read from where the OS keyring is
+    /// off by choice (`key_store: env`): each mapped one (`secret_env` under
+    /// the `mcp` capability, the user's own config) and each one a server the
+    /// user configured declares in its `secrets`. They hold credentials
+    /// lulu hands to a server, so a command the model runs must not read them
+    /// back. Where the keyring is used they are not credentials of lulu's, and
+    /// none is named.
+    fn server_secret_env_vars(&self) -> Vec<String> {
+        if !self.keyring_off_by_choice() {
+            return Vec::new();
+        }
+        let Some(entry) = self.capabilities.get("mcp") else {
+            return Vec::new();
+        };
+        let mapped = entry
+            .configurations
+            .get("secret_env")
+            .and_then(serde_json::Value::as_object)
+            .into_iter()
+            .flat_map(|servers| servers.values())
+            .filter_map(serde_json::Value::as_object)
+            .flat_map(|variables| variables.values())
+            .filter_map(serde_json::Value::as_str);
+        let declared = entry
+            .configurations
+            .get("servers")
+            .and_then(serde_json::Value::as_object)
+            .into_iter()
+            .flat_map(|servers| servers.values())
+            .filter_map(|server| server.get("secrets")?.as_array())
+            .flatten()
+            .filter_map(|secret| secret.get("env")?.as_str());
+        mapped
+            .chain(declared)
+            .filter(|name| is_key_variable_name(name))
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Whether `provider` has any way to come by a key in this config: a
