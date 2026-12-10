@@ -2047,12 +2047,18 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   Capabilities page saves them (`capability_rows::set_setting`), under a note
   that says whether the sandbox is in force here and by what. **Permission
   mode**: the Permissions page's choose-one list again (`security-mode`),
-  saved as the same default. **Guards**, **Protected places** and **Keys**
-  only state facts (what each guard reads and what the mode does on its
-  finding, the folders no command may touch, the keyring and its service), as
-  plain rows under a heading the search finds; nothing in them can be changed.
-  `/security` and a bare `/sandbox` open the page; `/sandbox <on|off>` as
-  before. Boards: `app-settings-security` (the top) and
+  saved as the same default. **Guards** and **Protected places** only state
+  facts (what each guard reads and what the mode does on its finding, the
+  folders no command may touch), as plain rows under a heading the search
+  finds; nothing in them can be changed. **Keys** is a choose-one list of where
+  provider keys are kept (`security-keys`: `OS keyring` or `Environment`,
+  `key_store` in the user's own config), saved without rebuilding the agent
+  and saying it applies at the next start; under it an `In force now` fact while
+  this run differs from the saved choice (a change not yet started, or
+  `LULU_KEYRING`, which wins), then the keyring and its service as facts (the
+  keyring row says `off (key_store: env; …)` where it is off by choice, not that
+  the machine has none). `/security` and a bare `/sandbox` open the page;
+  `/sandbox <on|off>` as before. Boards: `app-settings-security` (the top) and
   `app-settings-security-guards` (scrolled to its end).
 - **Capabilities** are switches, in the capability's own groups (`Core`,
   `Context`, `Tools`, `Search and web`), each with its own name and

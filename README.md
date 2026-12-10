@@ -281,7 +281,8 @@ and sends the key to no address but the one it was typed or saved for.
   providers named `anthropic` and `openai`, and any provider can name a variable
   of its own with `api_key_env: GROQ_KEY` (the form's `API key variable` row):
   a set, non-empty variable is that provider's key and wins over the keyring,
-  an unset one falls back to it, and the config records only the name. That is
+  an unset one falls back to it (or, with `key_store: env`, to nothing), and the
+  config records only the name. That is
   the headless path for a custom provider: `GROQ_KEY=… lulu -1 "…"`. A name is
   letters, digits and `_`, not starting with a digit, and not a variable every
   process needs (`PATH`, `HOME`, `SHELL`, `LANG`, `LC_*` and the like); another
@@ -302,6 +303,13 @@ and sends the key to no address but the one it was typed or saved for.
   `LULU_KEYRING=unavailable` behaves as such a machine, for trying it out;
   `LULU_KEYRING=memory` keeps keys in memory only (a key typed in `/provider` is
   refused), for tests and machines where the keyring must not be touched.
+- To keep the keyring out of it on purpose, set `key_store: env` (Settings ›
+  Security, or `/security keys env`; `keyring` is the default). Saved to your own
+  config (a project's is ignored), it applies at the next start: lulu then never
+  touches the OS keyring, takes no key in `/provider`, and every key comes from
+  its `api_key_env`. `LULU_KEYRING` wins for one run (`keyring`, `memory` or
+  `unavailable`), and the page shows what is in force when it differs from what
+  is saved.
 - Each Lulu home keeps its keys in a keyring service of its own (see
   [Running an agent in a sandbox](#running-an-agent-in-a-sandbox)).
 - What a project's config can do to a provider or its key is in

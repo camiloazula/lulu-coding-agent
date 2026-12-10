@@ -429,7 +429,12 @@ nothing. Re-add each piece to its file in the release PR.
   - A Security page (the terminal's Security tab, the app's Security section,
     `/security` in an editor; a bare `/sandbox` opens it): the sandbox's
     switches, the permission mode, what each guard reads and does in the
-    mode, the protected places and where provider keys are kept.
+    mode, the protected places and where provider keys are kept. There you
+    can also choose where keys are kept: `key_store: keyring` (the default) or
+    `env`, which never touches the OS keyring and reads every key from
+    `api_key_env`. It is saved to your own config (a project's is ignored),
+    applies at the next start, and `LULU_KEYRING` wins for a run; in an editor
+    it is `/security keys keyring|env`.
   - Telemetry is inert by default: nothing leaves the machine until an OTLP
     endpoint is configured in your own config, and payloads are exported
     only when `capture_payloads` is on.

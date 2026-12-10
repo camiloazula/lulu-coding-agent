@@ -1213,7 +1213,11 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   detail line says `No OS keyring on this machine. Set OPENAI_API_KEY in the
   environment instead.` (the variable of the provider named `anthropic` or
   `openai`, or the one the provider's `api_key_env` names; any other provider's
-  line says it has no key source until it has an `api_key_env`). Saving a
+  line says it has no key source until it has an `api_key_env`). Where the
+  keyring is off by choice (`key_store: env`, or `LULU_KEYRING`; see the Security
+  tab, below) the detail line says so instead of that the machine has none:
+  `The OS keyring is off (key_store: env). Set OPENAI_API_KEY in the environment
+  instead.` (the row still says `keyring unavailable`). Saving a
   typed key gives that line as a message and stores nothing. The model list
   says the same in place of `No API key: ctrl+e to add one.` The row shows
   the state once it is known: from a failed read, a failed write, or a probe
@@ -1228,11 +1232,14 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   its terminal control characters replaced by `U+FFFD` where it is built (`StatusRow::new`), the
   `cwd` and `home` paths included (replaced, not removed: a path with a character taken out could
   read as another directory). `/status` has a `keyring` row: `available`
-  (not known to be otherwise) or `unavailable (keys come from the environment)`,
+  (not known to be otherwise), `unavailable (keys come from the environment)`,
+  or, where the keyring is off by choice, `off (key_store: env; keys come from
+  the environment)` (the reason is `key_store: env`, `LULU_KEYRING=unavailable`
+  or `LULU_KEYRING=memory`),
   and a `keyring service` row: the service the keys are kept in
   (`lulu-coding-agent:<path of the home>` for every home, the default one included,
-  or `none (keys are not kept in the OS keyring)` with `LULU_KEYRING=memory`;
-  `LULU_KEYRING=unavailable` still names the service), so the entries of a deleted sandbox can be found.
+  or `none (keys are not kept in the OS keyring)` with `LULU_KEYRING=memory` or
+  `key_store: env`; `LULU_KEYRING=unavailable` still names the service), so the entries of a deleted sandbox can be found.
 - A destructive action or `ctrl+d` asks on the detail line (`⊘ …?`, `enter
   delete · esc keep`).
 - A sub-screen keeps the tab row and states its trail on the title row
@@ -1575,7 +1582,7 @@ command naming one). An entry may name the key that does the same
 | `/settings` | Settings, on the tab last shown (Model at first) |
 | `/capabilities` | Settings › Capabilities |
 | `/sandbox [on \| off \| network on\|off \| secrets on\|off \| processes on\|off]` | Bare, Settings › Security on the sandbox switch ([sandbox.md](sandbox.md)); in ACP, the page as a report and the usage. A form waits for a turn in flight, then sets one, saved as the default each session's next turn runs under, in `agent::commands::sandbox`'s words (`Sandbox network off. Applies from each session's next turn.`); on Windows every form, bare included, says `The sandbox is unavailable on Windows: commands run without it.` |
-| `/security` | Settings › Security; takes no argument (`Usage: /security`, `agent::commands::security::USAGE`). The tab is `agent::commands::security::page` drawn as a sheet: **Sandbox** (io's five sandbox settings as toggle and value rows, each with its description on the detail line, under a note saying whether the sandbox is in force and by what), **Permission mode** (the three modes, `enter` saves the choice as the Permissions tab does), **Guards** (what each guard reads and does in the mode), **Protected places** and **Keys** (the keyring and its service); the notes and the facts are rows the cursor skips (`Row::inert`) and the filter does not list. In ACP the page is Markdown tables |
+| `/security [keys keyring\|env]` | Settings › Security; `keys keyring` or `keys env` saves where provider keys are kept in the user's own config and says it applies at the next start, the sheet not opened (`Usage: /security [keys keyring\|env]`, `agent::commands::security::USAGE`). The tab is `agent::commands::security::page` drawn as a sheet: **Sandbox** (io's five sandbox settings as toggle and value rows, each with its description on the detail line, under a note saying whether the sandbox is in force and by what), **Permission mode** (the three modes, `enter` saves the choice as the Permissions tab does), **Guards** (what each guard reads and does in the mode), **Protected places** and **Keys** (two choice rows, `OS keyring` and `Environment`, the saved one chosen, `enter` saves it as `key_store` in the user's own config with a message that it applies at the next start and no reload of the agent; then an `In force now` fact only while this run differs from the saved choice, which is a change not yet started or `LULU_KEYRING`, which wins; then the keyring and its service as facts, `off (key_store: env; …)` where the keyring is off by choice); the sheet's note says sandbox changes apply from the next command and where keys are kept from the next start; the notes and the facts are rows the cursor skips (`Row::inert`) and the filter does not list. In ACP the page is Markdown tables |
 | `/mcp` | Settings › Integrations, that row's sheet |
 | `/websearch [name]` | Settings › Integrations, the Web search section on the one in use: every installed plugin that declares a `web_search` alias, its value column saying where its claim stands (`plugin`, `plugin · off`, `plugin · shadowed by <plugin>`, `plugin · asks before it loads`). `enter` chooses one: the plugin is turned on and the other claimants off. `ctrl+e` opens the keys a plugin's server is owed (its key rows, as in Settings › Integrations › MCP servers › <plugin>/<server>). With no search plugin installed the section is one row, `Search plugins`, `none installed`, focused, and its detail line says `Lulu has no web search of its own. Add a plugin with `lulu plugin add lulu-tavily` (or lulu-brave, lulu-exa).` While the config switches web search off here (a project's `tools: { web_search: { enabled: false } }`), nothing is chosen and that row's detail says `The config switches web search off here, so no plugin serves it.` instead (`agent::capability_rows::web_search_notice`), and `/websearch <name>` says that as a failure. With a name (`/websearch lulu-tavily`), chooses it and reloads (`Web search uses lulu-tavily from the next turn.`), in `agent::capability_rows::web_search_ask`'s words, as ACP and the app do |
 | `/logger`, `/telemetry` | Settings › Logs |
