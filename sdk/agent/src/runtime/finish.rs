@@ -54,6 +54,22 @@ pub(super) async fn nudge<O>(
         .await;
 }
 
+/// Say, in the trace and the log only, that lulu knows something it does
+/// not tell the model: no message is added to the conversation, and the
+/// next request is the one it would have been ([`RunEvent::Nudged`]).
+pub(super) async fn note<O>(tx: &mpsc::Sender<RunEvent<O>>, kind: crate::NudgeKind, text: String) {
+    let mut shown = text;
+    redaction::scrub_text(&mut shown);
+    tracing::info!(kind = ?kind, "{shown}");
+    let _ = tx
+        .send(RunEvent::Nudged {
+            kind,
+            text: Some(shown),
+            calls: Vec::new(),
+        })
+        .await;
+}
+
 /// What [`Runner::handle_terminal_text`] decided for a turn that ended with no
 /// tool calls. The loop dispatches on this small enum: `Continue` re-enters the
 /// loop (a repair/nudge/veto already pushed its messages), `Finish` breaks out
@@ -293,20 +309,33 @@ where
         // never waited on it: the answer goes back once, with what it needs
         // to know. The news is said once; the running job is held for once.
         if let Some(board) = self.job_board(deps, iteration_n, total_usage, run_id) {
-            let news = board.take_news();
-            if !news.is_empty() {
+            let news = board.take_news(run_id);
+            // A job an earlier run started is that run's news: this run is
+            // not told, and is not reopened for it.
+            if !news.other.is_empty() {
+                note(
+                    tx,
+                    crate::NudgeKind::JobEndedEarlier,
+                    super::job_news::ended_text(&news.other),
+                )
+                .await;
+            }
+            if !news.own.is_empty() {
                 backfill_placeholder(history);
                 nudge(
                     tx,
                     history,
                     crate::NudgeKind::JobEnded,
-                    super::job_news::ended_text(&news),
+                    super::job_news::ended_text(&news.own),
                 )
                 .await;
                 return TerminalAction::Continue;
             }
             if !state.job_answer_held {
-                if let Some(job) = board.running().filter(|job| !job.waited) {
+                if let Some(job) = board
+                    .running()
+                    .filter(|job| !job.waited && job.run_id == run_id)
+                {
                     state.job_answer_held = true;
                     backfill_placeholder(history);
                     nudge(

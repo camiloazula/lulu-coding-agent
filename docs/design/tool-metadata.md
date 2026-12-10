@@ -989,6 +989,12 @@ all.
 **The model is told, not polled.** The run loop adds what the model must hear
 and a tool call cannot carry: a job that ended unnoticed, an answer given while
 one runs, the poll of its log ([weak-model guards](weak-model-guards.md#polling-a-job)).
+Only for a job **the run itself started** (`JobInfo::run_id`): the news of a job
+an earlier run started, which ended while no one looked, is never a message to
+the model and never reopens a finished answer (`JobBoard::take_news` splits it
+as `own` and `other`); the run records it as `NudgeKind::JobEndedEarlier` in the
+trace and the log, and `wait` still gives the result when the model asks. A
+job an earlier run left running does not hold this run's answer either.
 `AgentOp::OneShot` marks a session whose process ends with its prompt (`lulu
 -1`): a job still running when the turn ends is stopped with a notice.
 
@@ -1009,13 +1015,15 @@ same command again, an adopted `&`, a helper a program starts for itself left
 untracked), `sdk/capabilities-core/src/jobs.rs` (the run, the board, a result
 taken by its job, a run that is over never signalled, a released run let go,
 a sink attached to a run, the board's subject, `job_label`, a stopped run's
-job ended with its group and no news, another run's job left running),
+job ended with its group and no news, another run's job left running, news split
+by run),
 `process.rs` (`GroupWatch`), `bash.rs`'s
 tests (the hard limit keeps the partial output, the user's shell is not told
 of `background`), the golden schema
 `tests/golden/io.json` and `golden_schemas.rs` (`background` and no `timeout`),
 and the run-loop side by `runtime/tests/bad_model/jobs.rs` (a stopped turn
-ends its job) and `bad_model/recovery.rs` (the journal names it).
+ends its job; an earlier run's job is no news, after an answer or a tool call,
+and `wait` still gives it) and `bad_model/recovery.rs` (the journal names it).
 
 ## What a `wait` and a `stop` show
 

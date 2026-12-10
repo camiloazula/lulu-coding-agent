@@ -421,6 +421,138 @@ async fn a_job_that_ended_unwaited_is_reported_in_the_next_request() {
     assert_eq!(seen.nudged(NudgeKind::JobRunning), 0);
 }
 
+/// Run one leaves a job running, and the test ends it between the runs: the
+/// session now holds news of a job no one in the next run asked for.
+async fn leave_a_job_that_ends_between_runs(dir: &tempfile::TempDir, ctx: &CapabilityContext) {
+    let model = ScriptedModel::new(vec![
+        call_turn("b1", "bash", &background(&until_go("migrated-ok"))),
+        text_turn("Started it."),
+        text_turn("Started it, and I am done."),
+    ]);
+    let first = play(jobs_runner(model, dir, 10), ctx.clone()).await;
+    assert_eq!(first.nudged(NudgeKind::JobRunning), 1, "the job was left");
+    std::fs::write(dir.path().join("go"), "").expect("the job may end");
+    let board = JobBoard::existing(&ctx.session_state).expect("a board");
+    for _ in 0..500 {
+        if board.ended() == 1 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("the job never ended");
+}
+
+/// The news of a job reaches the model only in the run that started it. A
+/// later run that answers is not reopened for it, and sees nothing of it in
+/// any message: the trace records that lulu knew.
+#[tokio::test]
+async fn a_job_an_earlier_run_started_is_no_news_to_a_later_answer() {
+    let (dir, ctx) = workspace(&[]);
+    set_session_mode(&ctx, Mode::Bypass);
+    leave_a_job_that_ends_between_runs(&dir, &ctx).await;
+
+    let model = ScriptedModel::new(vec![text_turn("Nothing to do.")]);
+    let requests = model.requests.clone();
+    let seen = play(jobs_runner(model, &dir, 10), ctx.clone()).await;
+
+    assert_eq!(requests.lock().unwrap().len(), 1, "answered at once");
+    assert_eq!(seen.nudged(NudgeKind::JobEnded), 0);
+    assert_eq!(seen.nudged(NudgeKind::JobEndedEarlier), 1);
+    let noted = seen
+        .nudges
+        .iter()
+        .find(|(kind, _)| *kind == NudgeKind::JobEndedEarlier)
+        .map(|(_, text)| text.as_str())
+        .expect("the trace has it");
+    assert!(
+        noted.contains("Job 1") && noted.contains("migrated-ok"),
+        "{noted}"
+    );
+    for request in requests.lock().unwrap().iter() {
+        for message in &request.messages {
+            assert!(
+                !message.text_content().contains("Job 1"),
+                "the model was told: {message:?}"
+            );
+        }
+    }
+    for message in &seen.messages {
+        assert!(!message.text_content().contains("Job 1"), "{message:?}");
+    }
+}
+
+/// The same after a batch of tool calls, the other place news is said.
+#[tokio::test]
+async fn a_job_an_earlier_run_started_is_no_news_after_a_tool_call_either() {
+    let (dir, ctx) = workspace(&[]);
+    set_session_mode(&ctx, Mode::Bypass);
+    leave_a_job_that_ends_between_runs(&dir, &ctx).await;
+
+    let model = ScriptedModel::new(vec![
+        call_turn("c1", "bash", &command("echo hello")),
+        text_turn("Said hello."),
+    ]);
+    let requests = model.requests.clone();
+    let seen = play(jobs_runner(model, &dir, 10), ctx.clone()).await;
+
+    assert_eq!(requests.lock().unwrap().len(), 2, "no request was added");
+    assert_eq!(seen.nudged(NudgeKind::JobEnded), 0);
+    assert_eq!(seen.nudged(NudgeKind::JobEndedEarlier), 1);
+    for request in requests.lock().unwrap().iter() {
+        for message in &request.messages {
+            assert!(
+                !message.text_content().contains("Job 1"),
+                "the model was told: {message:?}"
+            );
+        }
+    }
+}
+
+/// A `wait` in the later run still gives the earlier job's result: the model
+/// asked.
+#[tokio::test]
+async fn wait_in_a_later_run_still_gives_an_earlier_jobs_result() {
+    let (dir, ctx) = workspace(&[]);
+    set_session_mode(&ctx, Mode::Bypass);
+    leave_a_job_that_ends_between_runs(&dir, &ctx).await;
+
+    let model = ScriptedModel::new(vec![
+        call_turn("w1", "wait", "{}"),
+        text_turn("It migrated."),
+    ]);
+    let seen = play(jobs_runner(model, &dir, 10), ctx.clone()).await;
+
+    let result = seen.result("w1");
+    assert!(
+        result.contains("job 1 ended") && result.contains("migrated-ok"),
+        "{result}"
+    );
+    assert_eq!(seen.nudged(NudgeKind::JobEnded), 0);
+}
+
+/// A job an earlier run left running does not hold a later run's answer: the
+/// model of this run never started it.
+#[tokio::test]
+async fn a_job_an_earlier_run_left_running_does_not_hold_a_later_answer() {
+    let (dir, ctx) = workspace(&[]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let first = ScriptedModel::new(vec![
+        call_turn("b1", "bash", &background("sleep 300")),
+        text_turn("Started it."),
+        text_turn("Started it, and I am done."),
+    ]);
+    let seen = play(jobs_runner(first, &dir, 1), ctx.clone()).await;
+    assert_eq!(seen.nudged(NudgeKind::JobRunning), 1);
+
+    let second = ScriptedModel::new(vec![text_turn("Nothing to do.")]);
+    let requests = second.requests.clone();
+    let seen = play(jobs_runner(second, &dir, 1), ctx.clone()).await;
+
+    assert_eq!(requests.lock().unwrap().len(), 1);
+    assert_eq!(seen.nudged(NudgeKind::JobRunning), 0);
+    end_job(&ctx);
+}
+
 /// A job that ends is a change in the world: a call the repeat guard would
 /// have refused a third time runs again, since what it reads may have
 /// changed. (Its start is no change.)
@@ -795,6 +927,10 @@ async fn stopping_a_turn_ends_the_job_it_started() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     assert!(!group_alive(group), "its whole group is gone");
-    assert!(board.take_news().is_empty(), "its end is no news");
+    let news = board.take_news("any");
+    assert!(
+        news.own.is_empty() && news.other.is_empty(),
+        "its end is no news"
+    );
     assert!(board.take_result().is_none(), "and no `wait` result");
 }

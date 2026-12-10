@@ -999,20 +999,28 @@ its output. The run loop does four things for that (`runtime/polling.rs`,
   has an `exit` that is not its command's. A run starts
   counting from the jobs that had ended when it began, so one that ended
   between two turns is no change inside the next.
-- **A job the model never waited on is told to it.** A job that ended while the
-  model did something else puts "Job N (`command`) exited with code C after Ns.
+- **A job the model never waited on is told to it, in the run that started
+  it.** A job that ended while the model did something else puts "Job N (`command`) exited with code C after Ns.
   The end of its output: …" in the next request as lulu's own message
   (`NudgeKind::JobEnded`), once. A final answer given while a job the model
   never waited on still runs is held once, with "Job N (`command`) is still
   running and you have not waited on it. Call `wait` for its result, or
   `stop` to end it, then answer." (`NudgeKind::JobRunning`); an answer given
   again stands, and the job stays the session's. A job the model has called
-  `wait` on does not hold an answer: it chose to leave it. In a one-shot run
+  `wait` on does not hold an answer: it chose to leave it. Both are about the
+  **current run's** job (`JobInfo::run_id`). A job an earlier turn started that
+  ended, or still runs, is no news to this one: telling it as a user message
+  once reopened a finished turn half an hour later, and the model did 32
+  minutes of work no one had asked for. Its end is recorded in the trace and
+  the log (`NudgeKind::JobEndedEarlier`, its own kind: no message is added and
+  no request is made), and `wait` gives the result when the model asks. In a one-shot run
   (`lulu -1`, `AgentOp::OneShot`) the process ends with the answer, so a job
   still running when the turn ends is stopped, with a notice in the log and the
   trace (`NudgeKind::JobStopped`, its own kind: it is no hold of the answer);
   and whatever the frontend, a session that ends (a boundary, the agent's
-  shutdown) kills its job with its whole process group.
+  shutdown) kills its job with its whole process group, and so does a turn the
+  user stops, for the job that turn started
+  ([tool-metadata.md](tool-metadata.md#jobs-a-bash-command-that-outlives-its-call)).
 - **A job's end is a check, and its start is not.** Grounding does not take a
   `bash` call that carried on as a job (`data.job` set, with no `exit` or with
   the `exit` of the shell that sent it to the background, `cargo test > log

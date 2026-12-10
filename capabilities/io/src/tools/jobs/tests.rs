@@ -743,7 +743,7 @@ async fn wait_gives_the_result_of_the_job_it_waited_on_not_an_older_one() {
     // The first ends while nobody waits, and the next request tells so.
     env.go("go1");
     env.jobs_ended(1).await;
-    let news = env.board().take_news();
+    let news = env.board().take_news("").own;
     assert_eq!(news.len(), 1);
     assert_eq!(news[0].id, 1);
     // A second job, and a `wait` on it.
@@ -781,7 +781,7 @@ async fn wait_with_no_job_running_gives_the_last_started_not_an_older_one() {
     env.go("go1");
     env.jobs_ended(1).await;
     // The first ended unwaited, and the next request told so.
-    assert_eq!(env.board().take_news().len(), 1);
+    assert_eq!(env.board().take_news("").own.len(), 1);
     let second = env.bash(&until("go2", "second-result")).await;
     assert_eq!(data(&second).job, Some(2), "{second:?}");
     env.go("go2");

@@ -605,7 +605,11 @@ async fn a_cancelled_turn_ends_the_job_it_started_and_the_journal_names_it() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     assert!(!group_alive(group), "its whole group is gone");
-    assert!(board.take_news().is_empty(), "its end is no news");
+    let news = board.take_news("any");
+    assert!(
+        news.own.is_empty() && news.other.is_empty(),
+        "its end is no news"
+    );
 
     let cancelled = session
         .journal()
