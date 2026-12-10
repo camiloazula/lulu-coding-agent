@@ -195,7 +195,9 @@ async fn boot_from(
         folders,
         facts,
         catalog,
-        notices: _,
+        // The launch folder's project notices came above; what the start adds
+        // is the sandbox's, which every session says (`start_notice`).
+        notices: sandbox,
         hidden_command,
     } = fleet.start(workspace).await?;
     Ok(Booted {
@@ -212,6 +214,7 @@ async fn boot_from(
         notices: notices
             .iter()
             .map(|notice| shown(notice))
+            .chain(sandbox.iter().map(|notice| shown(notice)))
             .chain(hidden_command)
             .collect(),
         telemetry,

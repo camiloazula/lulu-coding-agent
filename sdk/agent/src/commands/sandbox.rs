@@ -8,7 +8,9 @@
 //! global: a change applies to every session's next command, so the words
 //! never say "for this session".
 
-use capabilities_core::sandbox::{self as keys, PLATFORM_HAS_SANDBOX};
+use std::path::PathBuf;
+
+use capabilities_core::sandbox::{self as keys, Refusal, Settings, PLATFORM_HAS_SANDBOX};
 use config::Config;
 
 /// What `/sandbox <arg>` asks of a frontend.
@@ -103,11 +105,62 @@ pub fn apply(cfg: &mut Config, key: &str, on: bool) {
     cfg.set_capability_config_value(keys::CAPABILITY, key, serde_json::Value::Bool(on));
 }
 
+/// The notice a session opens with when the sandbox is on and no command
+/// can run in `workspace_dirs` (lulu started from a folder its commands may
+/// write, a workspace that holds the home folder): the reason and the fix, so
+/// the person hears it before the model's first command is refused. `None`
+/// when commands can run, the sandbox is off or the platform has none.
+/// Shown at every session start, not once a folder: a session that cannot run
+/// a command should say so each time.
+#[must_use]
+pub fn start_notice(cfg: &Config, workspace_dirs: &[PathBuf]) -> Option<String> {
+    if !PLATFORM_HAS_SANDBOX {
+        return None;
+    }
+    keys::blocked(workspace_dirs, &Settings::from_config(cfg)).map(|refusal| notice_of(&refusal))
+}
+
+/// The notice's words for `refusal`. A path in them is the person's own and
+/// may hold a terminal control.
+fn notice_of(refusal: &Refusal) -> String {
+    let said = refusal.to_string();
+    let notice = format!(
+        "The sandbox is on, but commands cannot run: {}. See /security.",
+        said.trim_end_matches('.')
+    );
+    capabilities_core::mark_hostile(&notice).into_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(all(unix, not(lulu_no_sandbox)))]
-    use capabilities_core::sandbox::Settings;
+
+    #[test]
+    fn the_notice_gives_the_reason_the_fix_and_where_to_look() {
+        let refusal = Refusal {
+            brief: "a few words".to_string(),
+            why: "this program runs from /work/lulu/target/debug/lulu-app".to_string(),
+            fix: Some("Run an installed lulu.".to_string()),
+        };
+        assert_eq!(
+            notice_of(&refusal),
+            "The sandbox is on, but commands cannot run: this program runs from \
+             /work/lulu/target/debug/lulu-app. Run an installed lulu. See /security."
+        );
+        // A reason with no fix, as the kernel words it, keeps one full stop.
+        assert_eq!(
+            notice_of(&Refusal::said("Landlock not available.")),
+            "The sandbox is on, but commands cannot run: Landlock not available. See /security."
+        );
+        let hostile = Refusal::said("run from /work/a\u{1b}[2Jb");
+        assert!(!notice_of(&hostile).contains('\u{1b}'));
+    }
+
+    #[test]
+    fn nothing_is_said_while_no_check_is_recorded() {
+        // This libtest binary never calls `enter`, so nothing can be asked.
+        assert_eq!(start_notice(&Config::default(), &[]), None);
+    }
 
     #[cfg(all(unix, not(lulu_no_sandbox)))]
     #[test]

@@ -90,7 +90,9 @@ pub struct Started {
     pub catalog: Catalog,
     /// What the folder's project config tried to set and lulu ignores, in the
     /// TUI's words: given with the folder's first agent only, so a second
-    /// session does not repeat them.
+    /// session does not repeat them. And, with every session, why commands
+    /// cannot run when the sandbox is on and refuses them
+    /// (`agent::commands::sandbox::start_notice`).
     pub notices: Vec<String>,
     /// The notice that a skill or plugin command named `project` is hidden
     /// (`/project` is lulu's own), if one is: said once, with the app's start.
@@ -348,6 +350,13 @@ impl Fleet {
             })?
             .map_err(|error| anyhow::anyhow!("cannot build the agent: {error}"))?;
         let folders = bundle.workspace_dirs().to_vec();
+        // A session that cannot run a command says so every time it starts,
+        // not once a folder: it is the session's, not the project file's.
+        let mut notices = notices;
+        notices.extend(agent::commands::sandbox::start_notice(
+            &bundle.config,
+            &folders,
+        ));
         let folder = folders.first().cloned().unwrap_or(workspace);
         let facts = Facts::new((*bundle.config).clone(), bundle.model.clone());
         let hidden_command = agent::project::hidden_command_notice(&bundle.slash_commands(""));
