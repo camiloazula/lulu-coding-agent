@@ -219,7 +219,7 @@ down, which is the proof it moved rather than changed.
   `agent::file_picker`, the `@` picker's files, rows, mention and the state that opens, narrows and closes it.
 - **Providers, keys and settings** (`agent::provider_ops`, `provider_form`,
   `model_ops`, `config_writer`, `boot_keys`, `capability_rows`, `mcp_config`,
-  `settings_fields`, `commands::plan`): creating, renaming, re-pointing and
+  `settings_fields`, `commands::plan`, `commands::security`): creating, renaming, re-pointing and
   deleting a provider, a key saved off the event loop and bound to an address,
   the form's fields and their words, the model lists, the writer of the user's
   config. A frontend gets an `Effect` back and carries it out.

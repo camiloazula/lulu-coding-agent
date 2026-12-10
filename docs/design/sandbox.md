@@ -295,9 +295,10 @@ toolbox, a snapshot tree) is read as any other folder.
 ## Settings
 
 Each switch nono's sandbox has is a setting of the io capability, saved in the
-Lulu home's `config.yaml` under `capabilities.io-local.configurations`, listed
-under io in Settings › Capabilities (the TUI's `/capabilities`, the app's
-Settings sheet) and set by `/sandbox` ([The command](#the-command)):
+Lulu home's `config.yaml` under `capabilities.io-local.configurations`, shown
+on Settings › Security (the TUI's Security tab, the app's Security page; io's
+row on Capabilities keeps `bash_foreground_secs` and points there, and ACP's
+`/security` prints the page) and set by `/sandbox` ([The command](#the-command)):
 
 | Key | Label | Default | What nono does |
 |---|---|---|---|
@@ -369,7 +370,7 @@ the frontends only map it):
 
 | Form | Does |
 |---|---|
-| `/sandbox` | the TUI and the app open Settings › Capabilities on io; ACP says the state in `/status`'s words and the usage |
+| `/sandbox` | the TUI and the app open Settings › Security, on the sandbox switch; ACP prints the Security page (its Sandbox group says the state in force) and the usage. `/security` opens the same page and takes no argument |
 | `/sandbox on`, `off` | the master switch |
 | `/sandbox network on\|off` | `sandbox_network` |
 | `/sandbox secrets on\|off` (or `credentials`) | `sandbox_secrets` |
@@ -452,7 +453,7 @@ no command it cannot run. It used to name `/sandbox off`, and in a
 Terminal-Bench trial under qemu emulation (no Landlock syscalls) a weak model
 typed `/sandbox off git status` and the like as shell lines, six times among
 25 refused calls, until the loop guard ended the turn (#761). Turning the
-sandbox off stays the user's setting: `/sandbox`, Settings › Capabilities, or
+sandbox off stays the user's setting: `/sandbox`, Settings › Security, or
 `sandbox: false` in the config, the one way for a one-shot run; `/status`
 says when it cannot be applied.
 

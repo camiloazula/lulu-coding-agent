@@ -4,7 +4,6 @@ use capabilities_core::{Capability, CapabilityGroup, CapabilityKind, CapabilityS
 use capability_permission::{facts, Mode};
 
 use super::*;
-use crate::capability_rows::{setting_id, setting_of};
 
 /// The io capability as the page reads it: its name and the settings the real
 /// one declares on this platform.
@@ -196,6 +195,7 @@ fn no_agent_says_so_and_has_no_sandbox_rows() {
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 mod with_a_sandbox {
     use super::*;
+    use crate::capability_rows::{setting_id, setting_of};
     use capabilities_core::sandbox::{NETWORK, PROCESSES, SANDBOX, SECRETS, WRITABLE};
 
     #[test]

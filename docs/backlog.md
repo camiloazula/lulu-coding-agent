@@ -426,6 +426,10 @@ nothing. Re-add each piece to its file in the release PR.
   - Three modes of one binary: the TUI, `--one-shot`, and `acp` for editors
     that speak the Agent Client Protocol, with saved sessions reopened from
     the editor.
+  - A Security page (the terminal's Security tab, the app's Security section,
+    `/security` in an editor; a bare `/sandbox` opens it): the sandbox's
+    switches, the permission mode, what each guard reads and does in the
+    mode, the protected places and where provider keys are kept.
   - Telemetry is inert by default: nothing leaves the machine until an OTLP
     endpoint is configured in your own config, and payloads are exported
     only when `capture_payloads` is on.

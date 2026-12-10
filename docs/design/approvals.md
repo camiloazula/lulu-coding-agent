@@ -3,6 +3,11 @@
 A writable tool call goes through one gate (`capability-permission`, the
 authority of `Slot("approval")`) and is decided by one of two routes.
 
+What each guard does in each mode, as the Security page states it (Settings ›
+Security, `/security`), is computed from the same policy
+(`capability_permission::facts`, `policy/summary.rs`), not written twice: a
+change to what a mode does with a finding changes the page.
+
 ## Inline
 
 The session layer installs an `ApprovalProvider` that asks the user while the

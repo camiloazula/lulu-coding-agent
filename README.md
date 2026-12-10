@@ -191,6 +191,7 @@ commands below open their tab. Old names (`/permissions`,
 | `/settings`, `/provider`, `/model`, `/mode`, `/effort`, `/thinking`, `/profile` | Add, edit and delete providers (`/provider`), and configure the model, approval mode, reasoning effort (`/effort`), thinking on or off (`/thinking`, where the engine has a switch) and agent conventions. The mode, the effort, thinking and the profile (`AGENTS.md` or `CLAUDE.md` conventions, or `off` for neither) apply to the session at once and are saved as the default, so a new session starts with them. |
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
+| `/security`, `/sandbox` | Settings › Security: the sandbox's switches, the permission mode, what the guards watch, the protected places and where keys are kept. |
 | `/plugins` | List plugins, turn one on or off, trust or untrust a project plugin, remove one or reload them all. |
 | `/websearch` | Choose which search plugin serves `web_search` and set its key (lulu ships no search of its own: add one with `lulu plugin add lulu-tavily`, or `lulu-brave`, `lulu-exa`). |
 | `/resume`, `/archive`, `/exit` | Browse saved sessions (`enter` loads one, `ctrl+d` deletes it after asking), put the current one away (`/archive`; `/resume --archived` lists the archived ones and loading one restores it) or leave. |
@@ -530,7 +531,7 @@ names you give). `--service` is refused (exit 2) unless it starts with
   folders and the build caches, nothing else, whatever the mode; a sandbox
   that cannot be applied runs nothing. The sandbox itself, the network, the
   credential files, signals to other processes and more writable folders are
-  each a setting under io in Settings › Capabilities, or `/sandbox`:
+  each a setting on Settings › Security, or `/sandbox`:
 
   ```yaml
   capabilities:
