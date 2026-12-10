@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use agent::capabilities_core::ServerSecrets;
+use agent::capabilities_core::{SecretEnv, ServerSecrets};
 use agent::server_keys::{find_row, key_rows, KeyBook, KeyRow};
 use agent::Config;
 use lulu_sdk::capabilities::plugins::sheet;
@@ -19,6 +19,30 @@ use crate::format::Unset;
 /// line, in `err` while the server cannot be called without it. Editing is
 /// masked and starts empty, so the key is never on screen.
 pub(crate) fn row(key: &KeyRow) -> Row {
+    // A key read from the environment has nothing to type: a fact that says
+    // where it comes from and whether it is set (`From $BRAVE_API_KEY · set`),
+    // which `enter` edits nothing of.
+    if key.read_only() {
+        let row = Row::value(
+            &key.id(),
+            key.label(),
+            Some(&key.state_words()),
+            Unset::NotSet,
+        )
+        .fixed()
+        .undeletable();
+        let row = if key.blocks_calls() {
+            row.failing()
+        } else if key.is_set() {
+            row
+        } else {
+            row.quiet()
+        };
+        return match key.hint() {
+            Some(hint) => row.detail(&hint),
+            None => row,
+        };
+    }
     let row = Row::value(
         &key.id(),
         key.label(),
@@ -41,8 +65,8 @@ pub(crate) fn row(key: &KeyRow) -> Row {
 }
 
 /// What the key rows of `declared` read as in `book`.
-pub(crate) fn rows(declared: &[ServerSecrets], book: &KeyBook) -> Vec<KeyRow> {
-    key_rows(declared, book)
+pub(crate) fn rows(declared: &[ServerSecrets], book: &KeyBook, env: &SecretEnv) -> Vec<KeyRow> {
+    key_rows(declared, book, env)
 }
 
 /// `enter` on the key row `row_id` with `typed` in the editor: the one shared
@@ -51,10 +75,11 @@ pub(crate) fn rows(declared: &[ServerSecrets], book: &KeyBook) -> Vec<KeyRow> {
 pub(crate) fn edit(
     declared: &[ServerSecrets],
     book: &KeyBook,
+    env: &SecretEnv,
     row_id: &str,
     typed: &str,
 ) -> PanelAction {
-    let keys = key_rows(declared, book);
+    let keys = key_rows(declared, book, env);
     match find_row(&keys, row_id) {
         Some(key) => PanelAction::ServerKey(book.edit(key, typed)),
         None => PanelAction::None,
@@ -124,8 +149,84 @@ mod tests {
         assert_eq!(found[0].server, "keyed-plugin/local");
         assert_eq!(found[0].plugin.as_deref(), Some("keyed-plugin"));
         let book = KeyBook::inline(Arc::new(MemoryStore::new()));
-        let rows = rows(&found, &book);
+        let rows = rows(&found, &book, &SecretEnv::default());
         assert_eq!(rows[0].value_text(), "key missing: Search API key");
         assert!(plugin_servers(&Config::default(), &[]).is_empty());
+    }
+
+    /// A store that leaves the OS keyring alone by choice (`key_store: env`).
+    struct KeyringOff;
+
+    impl agent::credentials::CredentialStore for KeyringOff {
+        fn get(
+            &self,
+            _account: &str,
+        ) -> Result<Option<agent::credentials::SecretString>, agent::credentials::CredentialError>
+        {
+            Err(agent::credentials::CredentialError::Off("off".to_string()))
+        }
+
+        fn set(
+            &self,
+            account: &str,
+            _secret: &agent::credentials::SecretString,
+        ) -> Result<(), agent::credentials::CredentialError> {
+            self.get(account).map(|_| ())
+        }
+
+        fn delete(&self, account: &str) -> Result<(), agent::credentials::CredentialError> {
+            self.get(account).map(|_| ())
+        }
+
+        fn is_available(&self) -> bool {
+            false
+        }
+
+        fn off_because(&self) -> Option<&str> {
+            Some("key_store: env")
+        }
+    }
+
+    /// Where the keyring is off by choice, a key is a fact the cursor stops on
+    /// and `enter` edits nothing of: where it comes from and whether it is
+    /// set, in the words the other frontends share, and no masked field.
+    #[test]
+    fn a_key_read_from_the_environment_is_a_row_with_nothing_to_type() {
+        let declared = ServerSecrets::of_plugin(
+            "lulu-brave",
+            "lulu-brave",
+            [agent::capabilities_core::SecretFromStore {
+                env: "BRAVE_API_KEY".to_string(),
+                label: "Brave Search API key".to_string(),
+                url: Some("https://api-dashboard.search.brave.com".to_string()),
+                optional: false,
+            }],
+        )
+        .unwrap();
+        let book = KeyBook::inline(Arc::new(KeyringOff));
+        let env = SecretEnv::from_value(&serde_json::json!({
+            "lulu-brave/lulu-brave": {"BRAVE_API_KEY": "WORK_BRAVE"}
+        }));
+        for (exported, words, failing) in [
+            (
+                false,
+                "From $WORK_BRAVE · not set — export it before starting lulu",
+                true,
+            ),
+            (true, "From $WORK_BRAVE · set", false),
+        ] {
+            let keys = agent::server_keys::key_rows_in(
+                std::slice::from_ref(&declared),
+                &book,
+                &env,
+                &|name| exported && name == "WORK_BRAVE",
+            );
+            let key = row(&keys[0]);
+            assert_eq!(key.label, "Brave Search API key");
+            assert_eq!(key.value_words(), words);
+            assert!(key.fixed && !key.secret, "nothing to type or mask");
+            assert_eq!(key.failed, failing);
+            assert_eq!(key.detail, "Get a key at api-dashboard.search.brave.com");
+        }
     }
 }

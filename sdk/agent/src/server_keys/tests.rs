@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use capabilities_core::{SecretFromStore, ServerSecrets};
+use capabilities_core::{SecretEnv, SecretFromStore, ServerSecrets};
 use config::credentials::{CredentialStore, ExposeSecret, MemoryStore, SecretString};
 use serde_json::json;
 
@@ -48,7 +48,7 @@ fn block<T>(future: impl Future<Output = T>) -> T {
 #[test]
 fn a_declared_secret_is_one_row_with_its_label_hint_and_note() {
     let (book, store) = book();
-    let rows = key_rows(&[plugin_server()], &book);
+    let rows = key_rows(&[plugin_server()], &book, &SecretEnv::default());
     assert_eq!(rows.len(), 1);
     let row = &rows[0];
     assert_eq!(row.server, "lulu-tavily/lulu-tavily");
@@ -64,7 +64,11 @@ fn a_declared_secret_is_one_row_with_its_label_hint_and_note() {
     store
         .set(&row.account, &SecretString::from(VALUE.to_string()))
         .unwrap();
-    let rows = key_rows(&[plugin_server()], &book.clone_fresh());
+    let rows = key_rows(
+        &[plugin_server()],
+        &book.clone_fresh(),
+        &SecretEnv::default(),
+    );
     assert_eq!(rows[0].value_text(), "key set: Tavily API key");
     assert_eq!(rows[0].state_words(), "Set");
     assert!(rows[0].is_set() && !rows[0].blocks_calls());
@@ -86,7 +90,7 @@ fn an_optional_secret_says_so_and_never_blocks_a_call() {
         [secret("TAVILY_API_KEY", "Tavily API key", None, true)],
     )
     .unwrap();
-    let rows = key_rows(&[server], &book);
+    let rows = key_rows(&[server], &book, &SecretEnv::default());
     assert_eq!(rows[0].value_text(), "no key (optional): Tavily API key");
     assert_eq!(rows[0].state_words(), "Optional: none set");
     assert_eq!(rows[0].hint(), None);
@@ -120,7 +124,7 @@ fn the_rows_keep_the_declared_order_under_a_plugin_and_under_a_configured_server
     )
     .expect("two usable declarations");
     assert_eq!(configured.plugin, None);
-    let rows = key_rows(&[plugin, configured], &book);
+    let rows = key_rows(&[plugin, configured], &book, &SecretEnv::default());
     let order: Vec<(&str, &str)> = rows
         .iter()
         .map(|row| (row.server.as_str(), row.secret.env.as_str()))
@@ -148,7 +152,7 @@ fn the_rows_keep_the_declared_order_under_a_plugin_and_under_a_configured_server
 #[test]
 fn a_plugin_row_gets_the_one_line_notice_of_a_missing_required_key() {
     let (book, store) = book();
-    let rows = key_rows(&[plugin_server()], &book);
+    let rows = key_rows(&[plugin_server()], &book, &SecretEnv::default());
     assert_eq!(
         missing_notice(&rows).as_deref(),
         Some("key missing: Tavily API key")
@@ -156,14 +160,18 @@ fn a_plugin_row_gets_the_one_line_notice_of_a_missing_required_key() {
     store
         .set(&rows[0].account, &SecretString::from(VALUE.to_string()))
         .unwrap();
-    let rows = key_rows(&[plugin_server()], &book.clone_fresh());
+    let rows = key_rows(
+        &[plugin_server()],
+        &book.clone_fresh(),
+        &SecretEnv::default(),
+    );
     assert_eq!(missing_notice(&rows), None);
 }
 
 #[test]
 fn editing_writes_the_store_and_an_empty_edit_forgets_the_entry() {
     let (book, store) = book();
-    let row = key_rows(&[plugin_server()], &book).remove(0);
+    let row = key_rows(&[plugin_server()], &book, &SecretEnv::default()).remove(0);
 
     let said = block(book.edit(&row, &format!("  {VALUE}\n")));
     assert!(!said.failed, "{said:?}");
@@ -187,7 +195,7 @@ fn editing_writes_the_store_and_an_empty_edit_forgets_the_entry() {
 #[test]
 fn a_key_with_a_space_or_a_line_break_is_refused_and_nothing_is_written() {
     let (book, store) = book();
-    let row = key_rows(&[plugin_server()], &book).remove(0);
+    let row = key_rows(&[plugin_server()], &book, &SecretEnv::default()).remove(0);
     for typed in ["Bearer abc", "abc\ndef"] {
         let said = block(book.edit(&row, typed));
         assert!(said.failed, "{typed:?}");
@@ -200,7 +208,7 @@ fn a_key_with_a_space_or_a_line_break_is_refused_and_nothing_is_written() {
 fn a_store_that_fails_changes_nothing_and_says_why() {
     let store = Arc::new(MemoryStore::unavailable());
     let book = KeyBook::inline(store);
-    let row = key_rows(&[plugin_server()], &book).remove(0);
+    let row = key_rows(&[plugin_server()], &book, &SecretEnv::default()).remove(0);
     assert_eq!(row.state, KeyState::Unreadable);
     assert_eq!(row.value_text(), "keyring not readable: Tavily API key");
     let said = block(book.edit(&row, VALUE));
@@ -219,11 +227,11 @@ fn a_store_that_fails_changes_nothing_and_says_why() {
 #[test]
 fn the_value_never_appears_in_a_row_a_hint_a_notice_or_an_answer() {
     let (book, store) = book();
-    let row = key_rows(&[plugin_server()], &book).remove(0);
+    let row = key_rows(&[plugin_server()], &book, &SecretEnv::default()).remove(0);
     let mut seen = vec![format!("{book:?}")];
     let said = block(book.edit(&row, VALUE));
     seen.push(format!("{said:?}"));
-    let rows = key_rows(&[plugin_server()], &book);
+    let rows = key_rows(&[plugin_server()], &book, &SecretEnv::default());
     for row in &rows {
         seen.push(format!("{row:?}"));
         seen.push(row.value_text());
@@ -254,7 +262,7 @@ fn the_book_wakes_its_frontend_when_an_answer_lands() {
     book.on_change(move || {
         counter.fetch_add(1, Ordering::SeqCst);
     });
-    let row = key_rows(&[plugin_server()], &book).remove(0);
+    let row = key_rows(&[plugin_server()], &book, &SecretEnv::default()).remove(0);
     let after_read = woken.load(Ordering::SeqCst);
     assert!(after_read >= 1);
     block(book.edit(&row, VALUE));
@@ -265,7 +273,7 @@ fn the_book_wakes_its_frontend_when_an_answer_lands() {
 fn a_threaded_book_answers_through_the_future() {
     let store = Arc::new(MemoryStore::new());
     let book = KeyBook::new(store.clone());
-    let row = key_rows(&[plugin_server()], &book).remove(0);
+    let row = key_rows(&[plugin_server()], &book, &SecretEnv::default()).remove(0);
     block(book.refresh([row.account.clone()]));
     assert_eq!(book.state(&row.account), KeyState::Missing);
     let said = block(book.edit(&row, VALUE));
@@ -325,7 +333,7 @@ fn a_refresh_during_a_read_still_answers_for_its_account() {
         kept: MemoryStore::new(),
     });
     let book = KeyBook::new(store.clone());
-    let row = key_rows(&[plugin_server()], &book).remove(0);
+    let row = key_rows(&[plugin_server()], &book, &SecretEnv::default()).remove(0);
     let first = book.refresh([row.account.clone()]);
     while store.reads.load(Ordering::SeqCst) == 0 {
         std::thread::yield_now();
@@ -387,7 +395,7 @@ fn a_write_that_panics_is_a_failure_and_the_next_edit_is_not_refused() {
         } else {
             KeyBook::inline(store.clone())
         };
-        let row = key_rows(&[plugin_server()], &book).remove(0);
+        let row = key_rows(&[plugin_server()], &book, &SecretEnv::default()).remove(0);
         block(book.refresh([row.account.clone()]));
         let said = block(book.edit(&row, VALUE));
         assert!(said.failed, "{said:?}");
@@ -439,29 +447,161 @@ impl OffStore {
     }
 }
 
-/// Where the keyring is off by the person's choice, a server's key has nowhere
-/// to be kept, and the rows and an edit say the keyring is off and why, not
-/// that it "is not readable".
-#[test]
-fn rows_and_edits_say_the_keyring_is_off_by_choice() {
+/// The map of a user who renamed the Tavily key's variable.
+fn renamed() -> SecretEnv {
+    SecretEnv::from_value(&json!({
+        "lulu-tavily/lulu-tavily": {"TAVILY_API_KEY": "WORK_TAVILY_KEY"},
+    }))
+}
+
+/// Rows where the keyring is off by choice, with `exported` as the environment.
+fn env_rows(env: &SecretEnv, exported: &[&str]) -> Vec<KeyRow> {
     let book = KeyBook::inline(Arc::new(OffStore));
-    let row = key_rows(&[plugin_server()], &book).remove(0);
-    assert_eq!(row.state, KeyState::Unreadable);
-    assert_eq!(row.off.as_deref(), Some("key_store: env"));
+    key_rows_in(&[plugin_server()], &book, env, &|variable| {
+        exported.contains(&variable)
+    })
+}
+
+/// Where the keyring is off by the person's choice a server's key is read from
+/// lulu's environment: the row says from which variable and whether it is
+/// set, in the words every frontend shares, and the keyring is never asked.
+#[test]
+fn a_row_under_env_says_which_variable_it_is_read_from_and_whether_it_is_set() {
+    let none = SecretEnv::default();
+    let row = env_rows(&none, &[]).remove(0);
+    assert!(row.read_only() && row.off.as_deref() == Some("key_store: env"));
+    assert_eq!(row.variable(), Some("TAVILY_API_KEY"));
+    assert_eq!(row.state, KeyState::Missing);
+    assert_eq!(
+        row.state_words(),
+        "From $TAVILY_API_KEY · not set — export it before starting lulu"
+    );
     assert_eq!(
         row.value_text(),
-        "keyring off (key_store: env): Tavily API key"
+        "key missing: Tavily API key (export $TAVILY_API_KEY before starting lulu)"
     );
-    assert_eq!(row.state_words(), "Keyring off (key_store: env)");
-    for typed in [VALUE, ""] {
-        let said = block(book.edit(&row, typed));
-        assert!(said.failed, "{said:?}");
-        assert!(
-            said.text.contains("the OS keyring is off (key_store: env)"),
-            "{said:?}"
-        );
-        assert!(said.text.contains("key_store: keyring"), "{said:?}");
-        assert!(!said.text.contains(VALUE));
+    assert!(row.blocks_calls());
+
+    let row = env_rows(&none, &["TAVILY_API_KEY"]).remove(0);
+    assert_eq!(row.state, KeyState::Set);
+    assert_eq!(row.state_words(), "From $TAVILY_API_KEY · set");
+    assert_eq!(
+        row.value_text(),
+        "key set: Tavily API key (from $TAVILY_API_KEY)"
+    );
+    assert!(row.is_set() && !row.blocks_calls());
+
+    // Renamed: the mapped variable is the one asked, and the declared name's
+    // being exported counts for nothing.
+    let row = env_rows(&renamed(), &["TAVILY_API_KEY"]).remove(0);
+    assert_eq!(row.state, KeyState::Missing);
+    assert_eq!(
+        row.state_words(),
+        "From $WORK_TAVILY_KEY · not set — export it before starting lulu"
+    );
+    let row = env_rows(&renamed(), &["WORK_TAVILY_KEY"]).remove(0);
+    assert_eq!(row.state_words(), "From $WORK_TAVILY_KEY · set");
+    assert_eq!(row.variable(), Some("WORK_TAVILY_KEY"));
+}
+
+#[test]
+fn an_optional_key_under_env_is_no_block_and_a_bad_mapping_says_why() {
+    let book = KeyBook::inline(Arc::new(OffStore));
+    let optional = ServerSecrets::of_plugin(
+        "p",
+        "s",
+        [secret("OPTIONAL_KEY", "Optional key", None, true)],
+    )
+    .unwrap();
+    let row = key_rows_in(&[optional], &book, &SecretEnv::default(), &|_| false).remove(0);
+    assert_eq!(row.state_words(), "From $OPTIONAL_KEY · not set (optional)");
+    assert_eq!(
+        row.value_text(),
+        "no key (optional): Optional key (from $OPTIONAL_KEY)"
+    );
+    assert!(!row.blocks_calls());
+
+    let bad =
+        SecretEnv::from_value(&json!({"lulu-tavily/lulu-tavily": {"TAVILY_API_KEY": "PATH"}}));
+    let row = key_rows_in(&[plugin_server()], &book, &bad, &|_| true).remove(0);
+    assert_eq!(row.state, KeyState::Missing, "a bad mapping reads nothing");
+    assert!(row
+        .state_words()
+        .starts_with("secret_env maps TAVILY_API_KEY to"));
+    assert_eq!(row.variable(), None);
+    assert!(row.blocks_calls());
+}
+
+/// Under env the keyring is never asked and a key row is never `checking`.
+#[test]
+fn rows_under_env_never_ask_the_keyring() {
+    use std::sync::atomic::AtomicBool;
+    struct Asked(AtomicBool);
+    impl CredentialStore for Asked {
+        fn get(
+            &self,
+            _account: &str,
+        ) -> Result<Option<SecretString>, config::credentials::CredentialError> {
+            self.0.store(true, Ordering::SeqCst);
+            Ok(None)
+        }
+        fn set(
+            &self,
+            _account: &str,
+            _secret: &SecretString,
+        ) -> Result<(), config::credentials::CredentialError> {
+            self.0.store(true, Ordering::SeqCst);
+            Ok(())
+        }
+        fn delete(&self, _account: &str) -> Result<(), config::credentials::CredentialError> {
+            self.0.store(true, Ordering::SeqCst);
+            Ok(())
+        }
+        fn is_available(&self) -> bool {
+            true
+        }
+        fn off_because(&self) -> Option<&str> {
+            Some("key_store: env")
+        }
+    }
+    let store = Arc::new(Asked(AtomicBool::new(false)));
+    let book = KeyBook::inline(store.clone());
+    let rows = key_rows_in(&[plugin_server()], &book, &SecretEnv::default(), &|_| true);
+    assert_eq!(rows[0].state, KeyState::Set);
+    drop(block(book.edit(&rows[0], VALUE)));
+    drop(block(book.edit(&rows[0], "")));
+    assert!(!store.0.load(Ordering::SeqCst), "the keyring was asked");
+}
+
+/// An edit under env changes nothing and names the variable to export.
+#[test]
+fn an_edit_under_env_is_refused_in_words_that_name_the_variable() {
+    let book = KeyBook::inline(Arc::new(OffStore));
+    for (env, variable) in [
+        (SecretEnv::default(), "TAVILY_API_KEY"),
+        (renamed(), "WORK_TAVILY_KEY"),
+    ] {
+        let row = key_rows_in(&[plugin_server()], &book, &env, &|_| false).remove(0);
+        for typed in [VALUE, ""] {
+            let said = block(book.edit(&row, typed));
+            assert!(said.failed, "{said:?}");
+            assert_eq!(
+                said.text,
+                format!(
+                    "Could not change Tavily API key: with key_store: env, Tavily API key is read \
+                     from ${variable} and no key is kept in the OS keyring. Nothing was changed. \
+                     Export {variable} before you start lulu: a server's key is read from lulu's \
+                     environment when the server starts."
+                )
+            );
+            for gone in ["Settings", "lulu keys set", "key_store: keyring", VALUE] {
+                assert!(!said.text.contains(gone), "{gone}: {said:?}");
+            }
+        }
+        // The words a frontend that takes no key says.
+        assert!(set_in_terminal_words(&row).starts_with(&format!("Export {variable} before")));
+        assert!(no_key_here_words(&row).contains(&format!("Export {variable} before")));
+        assert!(!set_in_terminal_words(&row).contains("lulu keys set"));
     }
 }
 
@@ -471,18 +611,23 @@ fn rows_and_edits_say_the_keyring_is_off_by_choice() {
 #[test]
 fn a_key_is_not_written_once_env_is_chosen_for_the_next_start() {
     let (book, store) = book();
-    let row = key_rows(&[plugin_server()], &book).remove(0);
+    let row = key_rows(&[plugin_server()], &book, &SecretEnv::default()).remove(0);
     assert!(row.off.is_none(), "this run still has the keyring");
     block(book.edit(&row, VALUE));
     assert!(store.get(&row.account).unwrap().is_some());
 
     book.keyring_chosen_off(true);
-    let row = key_rows(&[plugin_server()], &book).remove(0);
+    let row = key_rows(&[plugin_server()], &book, &SecretEnv::default()).remove(0);
     for typed in ["tvly-another", ""] {
         let said = block(book.edit(&row, typed));
         assert!(said.failed, "{said:?}");
         assert!(said.text.contains("key_store: env is chosen"), "{said:?}");
         assert!(said.text.contains("from the next start"), "{said:?}");
+        assert!(said.text.contains("$TAVILY_API_KEY"), "{said:?}");
+        assert!(
+            said.text.contains("Export TAVILY_API_KEY before"),
+            "{said:?}"
+        );
     }
     assert_eq!(
         store

@@ -11,6 +11,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use agent::capabilities_core::SecretEnv;
 use agent::config_writer::ConfigWriter;
 use agent::server_keys::{KeyBook, KeyRow};
 use agent::Config;
@@ -35,6 +36,9 @@ pub(crate) struct PluginsSheet {
     /// Where the keys the plugins' servers are owed are kept; none for a sheet
     /// built bare, which then shows no key rows.
     keys: Option<KeyBook>,
+    /// Which variable each key is read from where the keyring is off
+    /// (`secret_env` of the user's config), as the config said last.
+    secret_env: SecretEnv,
 }
 
 impl PluginsSheet {
@@ -53,6 +57,7 @@ impl PluginsSheet {
             profile,
             sheet,
             keys: None,
+            secret_env: SecretEnv::of_config(cfg),
         }
     }
 
@@ -74,7 +79,7 @@ impl PluginsSheet {
             .iter()
             .flat_map(|entry| entry.secrets.iter().cloned())
             .collect();
-        super::server_keys::rows(&declared, keys)
+        super::server_keys::rows(&declared, keys, &self.secret_env)
     }
 
     /// The sheet with `text` typed into its filter, as `/plugins <text>`
@@ -86,6 +91,7 @@ impl PluginsSheet {
 
     /// Read the plugins again, keeping the focus on its row.
     fn rebuild(&mut self, cfg: &Config) {
+        self.secret_env = SecretEnv::of_config(cfg);
         self.found = sheet::entries(cfg, &self.workspace_dirs);
         self.sheet.set_rows(rows(&self.found, &self.key_rows()));
     }
@@ -312,7 +318,9 @@ impl SheetOwner for PluginsSheet {
                     .flat_map(|entry| entry.secrets.iter().cloned())
                     .collect();
                 match &self.keys {
-                    Some(keys) => super::server_keys::edit(&declared, keys, &row, &value),
+                    Some(keys) => {
+                        super::server_keys::edit(&declared, keys, &self.secret_env, &row, &value)
+                    }
                     None => PanelAction::None,
                 }
             }

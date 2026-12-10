@@ -7,13 +7,19 @@
 //! on the Web search page. The words `/status` prints (`key missing: <label>`)
 //! are for where nothing names the key beside them; here the label does.
 //!
+//! Where the person left the OS keyring off (`key_store: env`) a key is read
+//! from lulu's environment and there is nothing to type: the field is one
+//! read-only line that says where it comes from and whether it is set (`From
+//! $BRAVE_API_KEY · set`, or `From $BRAVE_API_KEY · not set — export it before
+//! starting lulu`), with no box, no eye and no **Forget**.
+//!
 //! The key is typed into a masked box that starts empty and is written when
 //! the box is left (`enter` or focus away); the box then empties, so the key is
 //! never on screen. The keyring is written on a thread of its own, off the
 //! window's: the book answers through the bridge, and the page says `saving`
 //! until it has.
 
-use agent::capabilities_core::ServerSecrets;
+use agent::capabilities_core::{SecretEnv, ServerSecrets};
 use agent::server_keys::{find_row, key_rows, KeyBook, KeyRow, KeyState, KEY_ROW};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
@@ -65,7 +71,11 @@ impl SettingsSheet {
 
     /// The key rows of the servers `declared` lists, as the book knows them.
     pub(super) fn keys_of(&self, declared: &[ServerSecrets]) -> Vec<KeyRow> {
-        key_rows(declared, &self.key_book())
+        key_rows(
+            declared,
+            &self.key_book(),
+            &SecretEnv::of_config(&self.backend.saver.global()),
+        )
     }
 
     /// A key written or forgotten: the keyring is answered off the window's
@@ -146,6 +156,9 @@ impl SettingsSheet {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = row.id();
+        if row.read_only() {
+            return self.key_line(row, labelled, t);
+        }
         // The empty box says what to do with it under a label that names the
         // key, and names the key where no label does. It never says the key's
         // state: the line under it does, once.
@@ -206,6 +219,49 @@ impl SettingsSheet {
                     .text_color(tone.colour(t))
                     .child(words),
             )
+            .into_any_element()
+    }
+}
+
+impl SettingsSheet {
+    /// A key read from the environment, as one read-only line: where it comes
+    /// from and whether it is set, in `err` while the server cannot be called
+    /// for want of it, and the address to get it at under the line. Nothing to
+    /// type, show or forget.
+    fn key_line(&self, row: &KeyRow, labelled: bool, t: &crate::theme::Tokens) -> AnyElement {
+        let id = row.id();
+        let words = row.state_words();
+        let tone = if row.blocks_calls() || row.variable().is_none() {
+            Tone::Err
+        } else if row.is_set() {
+            Tone::Text
+        } else {
+            Tone::Muted
+        };
+        let field: ElementId = (ElementId::from("server-key"), id).into();
+        let line = div()
+            .id((field.clone(), "line"))
+            .test_support()
+            .aria_label(words.clone())
+            .slot(Slot::Ui, t)
+            .text_color(tone.colour(t))
+            .child(words);
+        let hint = row.hint();
+        if labelled {
+            return kit::field(
+                field,
+                row.label(),
+                line,
+                hint.map(|hint| (hint, Tone::Hint)),
+                t,
+            );
+        }
+        v_flex()
+            .id(field.clone())
+            .test_support()
+            .gap(px(6.))
+            .child(line)
+            .children(hint.map(|hint| kit::note((field, "hint"), hint, Tone::Hint, t)))
             .into_any_element()
     }
 }

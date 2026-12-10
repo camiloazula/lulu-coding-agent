@@ -1,4 +1,7 @@
 //! `lulu keys set <account>`: keep an MCP server's secret in the OS keyring.
+//! Where the keyring is off by choice (`key_store: env`) there is nothing to keep
+//! it in: the secret is read from lulu's environment, and the command says which
+//! variable to export.
 //!
 //! The account is `mcp:<server>:<variable>` (`credentials::mcp_server_account`),
 //! as `lulu plugin list`, `/status` and a refused tool call name it. The value
@@ -16,6 +19,7 @@ use std::io::{BufRead, IsTerminal as _, Write};
 use std::process::ExitCode;
 
 use agent::boot_keys::KeySource;
+use agent::capabilities_core::SecretEnv;
 use agent::config::KeysInForce;
 use agent::credentials::{
     parse_mcp_server_account, CredentialStore, ExposeSecret as _, SecretString,
@@ -36,7 +40,8 @@ pub(crate) fn run(account: &str) -> ExitCode {
     }
     // Before the prompt: a person must not type a secret to be told afterwards
     // that nothing can keep it.
-    if let Some(words) = refusal(&source) {
+    let env = SecretEnv::of_config(&agent::config::load_global_config());
+    if let Some(words) = refusal(&source, account, &env) {
         eprintln!("lulu: {}", shown(&words));
         return ExitCode::from(1);
     }
@@ -59,21 +64,39 @@ pub(crate) fn run(account: &str) -> ExitCode {
     ExitCode::from(code)
 }
 
-/// Why nothing can be kept, when this run keeps no key anywhere: a server's
-/// secret lives in the OS keyring and nowhere else, so `key_store: env` (and
-/// the variable's `memory` and `unavailable`) leave nowhere to put it. `None`
+/// Why nothing can be kept, when this run keeps no key in the OS keyring: a
+/// server's secret lives there and nowhere else, so `key_store: env` and
+/// `LULU_KEYRING=memory` leave nowhere to put it (the secret is read from lulu's
+/// environment instead, from the variable `env` says `account` is read from),
+/// and `LULU_KEYRING=unavailable` stands in for a machine with none. `None`
 /// when the keyring is in force.
-pub(crate) fn refusal(source: &KeySource) -> Option<String> {
+pub(crate) fn refusal(source: &KeySource, account: &str, env: &SecretEnv) -> Option<String> {
     let in_force = source.in_force();
     if in_force == KeysInForce::Keyring {
         return None;
     }
-    let why = match (in_force.off_because(), in_force) {
-        (Some(why), _) => format!("the OS keyring is off ({why})"),
-        (None, KeysInForce::Env { .. }) => {
+    if let Some(why) = in_force.off_because() {
+        let variable = parse_mcp_server_account(account).map_or_else(
+            || Err(String::new()),
+            |(server, declared)| env.variable(server, declared),
+        );
+        let what = match variable {
+            Ok(variable) => format!(
+                "export {variable} before you start lulu (it is read when the server starts)"
+            ),
+            Err(problem) if problem.is_empty() => "export the variable it names".to_string(),
+            Err(problem) => problem,
+        };
+        return Some(format!(
+            "the OS keyring is off ({why}): a server's secret is read from lulu's own \
+             environment, so nothing was kept; {what}."
+        ));
+    }
+    let why = match in_force {
+        KeysInForce::Env { .. } => {
             "LULU_KEYRING=unavailable stands in for a machine with no OS keyring".to_string()
         }
-        (None, _) => "no OS keyring is in force".to_string(),
+        _ => "no OS keyring is in force".to_string(),
     };
     Some(format!(
         "{why}, and a server's secret is kept there only, so nothing was kept. Set `key_store: \
@@ -256,30 +279,45 @@ mod tests {
         use agent::config::{KeyStore, SavedKeyStore};
 
         let service = || "lulu-coding-agent:/x".to_string();
+        let none = SecretEnv::default();
         let keyring = KeySource::choose(None, KeyStore::Keyring, service());
-        assert_eq!(refusal(&keyring), None);
+        assert_eq!(refusal(&keyring, ACCOUNT, &none), None);
 
+        // Under env there is nowhere to keep it, and the words name the
+        // variable the secret is read from instead.
         let env = KeySource::choose(None, KeyStore::Env, service());
-        let words = refusal(&env).expect("a refusal under env");
+        let words = refusal(&env, ACCOUNT, &none).expect("a refusal under env");
+        assert_eq!(
+            words,
+            "the OS keyring is off (key_store: env): a server's secret is read from lulu's own \
+             environment, so nothing was kept; export TAVILY_API_KEY before you start lulu \
+             (it is read when the server starts)."
+        );
+        let renamed = SecretEnv::from_value(&serde_json::json!({
+            "lulu-tavily/lulu-tavily": {"TAVILY_API_KEY": "WORK_TAVILY"}
+        }));
+        let words = refusal(&env, ACCOUNT, &renamed).expect("a refusal under env");
         assert!(
-            words.starts_with("the OS keyring is off (key_store: env), and"),
+            words.contains("export WORK_TAVILY before you start lulu"),
             "{words}"
         );
-        assert!(
-            words.contains("a server's secret is kept there only"),
-            "{words}"
-        );
-        assert!(words.contains("nothing was kept"), "{words}");
-        assert!(words.contains("key_store: keyring"), "{words}");
+        let bad = SecretEnv::from_value(&serde_json::json!({
+            "lulu-tavily/lulu-tavily": {"TAVILY_API_KEY": "PATH"}
+        }));
+        let words = refusal(&env, ACCOUNT, &bad).expect("a refusal under env");
+        assert!(words.contains("secret_env maps TAVILY_API_KEY"), "{words}");
+        for text in [&words, &refusal(&env, ACCOUNT, &none).unwrap()] {
+            assert!(!text.contains("key_store: keyring"), "{text}");
+        }
 
         let memory = KeySource::choose(Some("memory"), KeyStore::Keyring, service());
-        assert!(refusal(&memory)
+        assert!(refusal(&memory, ACCOUNT, &none)
             .expect("a refusal in memory mode")
             .contains("LULU_KEYRING=memory"));
         let pretend = KeySource::choose(Some("unavailable"), KeyStore::Keyring, service());
-        assert!(refusal(&pretend)
-            .expect("a refusal with no keyring")
-            .contains("LULU_KEYRING=unavailable"));
+        let said = refusal(&pretend, ACCOUNT, &none).expect("a refusal with no keyring");
+        assert!(said.contains("LULU_KEYRING=unavailable"), "{said}");
+        assert!(said.contains("key_store: keyring"), "{said}");
 
         // An unreadable config fails closed to the environment: refused too.
         let unreadable = SavedKeyStore {
@@ -287,7 +325,7 @@ mod tests {
             problem: Some(agent::config::SavedKeyStoreProblem::Unreadable),
         };
         let source = KeySource::choose_saved(None, &unreadable, service());
-        assert!(refusal(&source).is_some());
+        assert!(refusal(&source, ACCOUNT, &none).is_some());
     }
 
     #[test]

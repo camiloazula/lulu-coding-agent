@@ -14,6 +14,7 @@ const LIVE_MODELS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 /// servers are owed are kept: a keyring that asks the person first never
 /// holds up the editor; its answer lands in the book later.
 const KEY_READ_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+use agent::capabilities_core::SecretEnv;
 use agent::config::Profile;
 use agent::present;
 use agent::ModelRef;
@@ -68,6 +69,7 @@ impl AcpState {
         let accounts: Vec<String> = self
             .server_key_rows()
             .iter()
+            .filter(|row| !row.read_only())
             .map(|row| row.account.clone())
             .collect();
         let _ = tokio::time::timeout(KEY_READ_WAIT, book.refresh(accounts)).await;
@@ -90,7 +92,7 @@ impl AcpState {
                 }
             }
         }
-        agent::server_keys::key_rows(&declared, &book)
+        agent::server_keys::key_rows(&declared, &book, &SecretEnv::of_config(&cfg))
     }
 
     /// Put first among each of `entries`' notes, as `/plugins` lists them,
@@ -108,12 +110,15 @@ impl AcpState {
             .iter()
             .flat_map(|entry| entry.secrets.iter().cloned())
             .collect();
-        let accounts = agent::server_keys::key_rows(&declared, &book)
+        let env = SecretEnv::of_config(&self.current_config());
+        // A key read from the environment is never asked of the keyring.
+        let accounts = agent::server_keys::key_rows(&declared, &book, &env)
             .into_iter()
+            .filter(|row| !row.read_only())
             .map(|row| row.account);
         let _ = tokio::time::timeout(KEY_READ_WAIT, book.refresh(accounts)).await;
         for entry in entries {
-            let notes = agent::server_keys::key_rows(&entry.secrets, &book)
+            let notes = agent::server_keys::key_rows(&entry.secrets, &book, &env)
                 .iter()
                 .map(agent::server_keys::KeyRow::value_text)
                 .collect::<Vec<_>>();
@@ -1075,11 +1080,21 @@ fn key_option(row: &agent::server_keys::KeyRow, name: &str) -> SessionConfigOpti
         Some(hint) => format!("{hint}. {terminal}"),
         None => terminal,
     };
-    let mut choices = vec![
-        SessionConfigSelectOption::new(row.state.word(), row.value_text()),
-        SessionConfigSelectOption::new(CHECK_WORD, "Check the keyring again"),
-    ];
-    if row.is_set() {
+    // A key read from the environment has one choice, where it comes from
+    // and whether it is set: there is no keyring to read again and nothing to
+    // forget, and the environment does not change during a run.
+    let mut choices = if row.read_only() {
+        vec![SessionConfigSelectOption::new(
+            row.state.word(),
+            row.state_words(),
+        )]
+    } else {
+        vec![
+            SessionConfigSelectOption::new(row.state.word(), row.value_text()),
+            SessionConfigSelectOption::new(CHECK_WORD, "Check the keyring again"),
+        ]
+    };
+    if row.is_set() && !row.read_only() {
         choices.push(SessionConfigSelectOption::new(
             FORGET_WORD,
             "Forget the key",
@@ -1109,6 +1124,10 @@ impl AcpState {
             return Err(Error::invalid_params().data(format!("unknown config option `{option}`")));
         };
         if value == CHECK_WORD || KeyState::from_word(value).is_some() {
+            if row.read_only() {
+                // Nothing to read again: the environment is the one it was.
+                return Ok(());
+            }
             let _ = tokio::time::timeout(KEY_READ_WAIT, book.refresh([row.account.clone()])).await;
             return Ok(());
         }

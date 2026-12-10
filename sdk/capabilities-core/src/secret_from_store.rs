@@ -242,6 +242,28 @@ impl SecretFromStore {
     }
 }
 
+impl SecretFromStore {
+    /// [`Self::note`] where the secret is read from lulu's environment (the OS
+    /// keyring is off by choice): which variable it comes from, and what to do
+    /// when it is not set. `source` is the variable ([`crate::SecretEnv`]), or
+    /// why the user's mapping cannot be used. Never the value.
+    #[must_use]
+    pub fn env_note(&self, source: &Result<String, String>, set: bool) -> String {
+        let label = &self.label;
+        match source {
+            Ok(variable) if set => format!("key set: {label} (from ${variable})"),
+            Ok(variable) if self.optional => {
+                format!("no key (optional): {label} (from ${variable})")
+            }
+            Ok(variable) => {
+                format!("key missing: {label} (export ${variable} before starting lulu)")
+            }
+            Err(why) if self.optional => format!("no key (optional): {label} ({why})"),
+            Err(why) => format!("key missing: {label} ({why})"),
+        }
+    }
+}
+
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,
@@ -319,6 +341,33 @@ mod tests {
         assert_eq!(
             optional.account("lulu-tavily/lulu-tavily"),
             "mcp:lulu-tavily/lulu-tavily:KEY"
+        );
+    }
+
+    #[test]
+    fn the_env_note_says_where_the_key_comes_from_and_never_a_value() {
+        let required = secret("KEY", "Brave key", None);
+        let ok = Ok("WORK_KEY".to_owned());
+        assert_eq!(
+            required.env_note(&ok, true),
+            "key set: Brave key (from $WORK_KEY)"
+        );
+        assert_eq!(
+            required.env_note(&ok, false),
+            "key missing: Brave key (export $WORK_KEY before starting lulu)"
+        );
+        let optional = SecretFromStore {
+            optional: true,
+            ..required.clone()
+        };
+        assert_eq!(
+            optional.env_note(&ok, false),
+            "no key (optional): Brave key (from $WORK_KEY)"
+        );
+        let bad = Err("secret_env maps KEY to \"PATH\"".to_owned());
+        assert_eq!(
+            required.env_note(&bad, true),
+            "key missing: Brave key (secret_env maps KEY to \"PATH\")"
         );
     }
 

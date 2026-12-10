@@ -7458,6 +7458,130 @@ async fn a_servers_key_is_a_config_option_that_takes_no_key_and_forgets() {
     assert!(kept.get(ACCOUNT).unwrap().is_none(), "forget cleared it");
 }
 
+/// A store that leaves the OS keyring alone by the person's choice
+/// (`key_store: env`), and holds nothing.
+struct KeyringOff;
+
+impl agent::credentials::CredentialStore for KeyringOff {
+    fn get(
+        &self,
+        _account: &str,
+    ) -> Result<Option<agent::credentials::SecretString>, agent::credentials::CredentialError> {
+        Err(agent::credentials::CredentialError::Off("off".to_string()))
+    }
+
+    fn set(
+        &self,
+        account: &str,
+        _secret: &agent::credentials::SecretString,
+    ) -> Result<(), agent::credentials::CredentialError> {
+        self.get(account).map(|_| ())
+    }
+
+    fn delete(&self, account: &str) -> Result<(), agent::credentials::CredentialError> {
+        self.get(account).map(|_| ())
+    }
+
+    fn is_available(&self) -> bool {
+        false
+    }
+
+    fn off_because(&self) -> Option<&str> {
+        Some("key_store: env")
+    }
+}
+
+/// Where the keyring is off by choice a server's key is read from lulu's
+/// environment (here the variable the user's config maps it to): its option
+/// has one choice, where it comes from and whether it is set, offers no
+/// keyring to check nor key to forget, and says to export the variable; a key
+/// sent as the value, and `forget`, are refused with the variable named.
+#[tokio::test]
+async fn a_servers_key_under_env_is_one_read_only_choice_that_names_its_variable() {
+    use agent::server_keys::KeyBook;
+    const VALUE: &str = "srch-0123456789abcdef-THE-KEY";
+    const OPTION: &str = "key:mcp:mine:MINE_KEY";
+    const SOURCE: &str = "LULU_ACP_ENVTEST_MINE_KEY";
+    std::env::remove_var(SOURCE);
+    let mut cfg = config_with_a_keyed_server();
+    cfg.set_capability_config_value(
+        "mcp",
+        "secret_env",
+        serde_json::json!({"mine": {"MINE_KEY": SOURCE}}),
+    );
+    let ((opened, sent, forgotten, checked), _) = run_with(
+        cfg,
+        "manual",
+        "allow",
+        Some("openai:alpha"),
+        async move |cx, harness| {
+            harness
+                .state
+                .set_server_keys(KeyBook::new(Arc::new(KeyringOff)));
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            let session = cx
+                .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                .block_task()
+                .await?;
+            let sid = session.session_id;
+            let opened = session.config_options.unwrap_or_default();
+            let ask = async |value: &'static str| {
+                cx.send_request(SetSessionConfigOptionRequest::new(
+                    sid.clone(),
+                    OPTION,
+                    value,
+                ))
+                .block_task()
+                .await
+                .map(|answered| answered.config_options)
+                .map_err(|error| format!("{error:?}"))
+            };
+            let sent = ask(VALUE).await;
+            let forgotten = ask("forget").await;
+            let checked = ask("check").await;
+            Ok((opened, sent, forgotten, checked))
+        },
+    )
+    .await;
+
+    let words = format!("From ${SOURCE} · not set — export it before starting lulu");
+    assert_eq!(
+        select_choices(&opened, OPTION),
+        [("missing".to_string(), words)],
+        "nothing to check or forget"
+    );
+    let option = opened
+        .iter()
+        .find(|option| option.id.0.as_ref() == OPTION)
+        .unwrap();
+    let wire = serde_json::to_value(option).unwrap();
+    assert_eq!(wire["name"], "Mine key (mine)");
+    assert_eq!(
+        wire["description"],
+        format!(
+            "Get a key at example.com. Export {SOURCE} before you start lulu: a server's key is \
+             read from lulu's environment when the server starts."
+        )
+    );
+    let sent = sent.expect_err("a key sent as the value is refused");
+    assert!(
+        sent.contains(&format!("Export {SOURCE} before you start lulu")),
+        "{sent}"
+    );
+    assert!(
+        !sent.contains("lulu keys set") && !sent.contains(VALUE),
+        "{sent}"
+    );
+    let forgotten = forgotten.expect_err("nothing to forget is a refusal");
+    assert!(forgotten.contains(&format!("${SOURCE}")), "{forgotten}");
+    assert!(
+        checked.is_ok(),
+        "a check of an environment that cannot change is no error"
+    );
+}
+
 /// `/plugins` lists, under a plugin whose server is owed a key, the key's
 /// state in the words `/status` prints: a missing one is said there.
 #[tokio::test]

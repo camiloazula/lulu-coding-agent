@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use agent::capabilities_core::ServerSecrets;
+use agent::capabilities_core::{SecretEnv, ServerSecrets};
 use agent::mcp_config::{self, Field, ServerFormField, ServerFormKind, SECONDS_UNIT};
 use agent::server_keys::{KeyBook, KeyRow};
 use agent::Config;
@@ -365,7 +365,7 @@ impl McpSheet {
             .into_iter()
             .filter(|server| server.server == id)
             .collect();
-        super::server_keys::rows(&declared, keys)
+        super::server_keys::rows(&declared, keys, &SecretEnv::of_config(global_cfg))
     }
 
     /// Server `id`'s form: every field of its transport, and a row for each
@@ -395,7 +395,13 @@ impl McpSheet {
         let Some(keys) = &self.keys else {
             return PanelAction::None;
         };
-        super::server_keys::edit(&self.declared(global_cfg), keys, row, typed)
+        super::server_keys::edit(
+            &self.declared(global_cfg),
+            keys,
+            &SecretEnv::of_config(global_cfg),
+            row,
+            typed,
+        )
     }
 
     /// Open the form of server `id` with its first key row focused, as
