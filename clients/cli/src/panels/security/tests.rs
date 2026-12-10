@@ -1,4 +1,4 @@
-use agent::capabilities_core::sandbox::{CAPABILITY, NETWORK, SANDBOX, WRITABLE};
+use agent::capabilities_core::sandbox::{CAPABILITY, NETWORK, WRITABLE};
 use crossterm::event::{KeyCode, KeyEvent};
 
 use agent::config::KeyStore;
@@ -144,46 +144,92 @@ fn a_key_store_row_saves_the_choice_and_says_it_applies_at_the_next_start() {
     assert_eq!(chosen(&sheet), ["keys:keyring"]);
 }
 
-/// What the page only states is never focused: the cursor goes from the last
-/// mode to the first key store, past every guard and folder, and from the last
-/// key store up to the first switch.
+/// What the page only states is a row the cursor stops on, as it does on
+/// `/skills`' folders: the list scrolls to the focused row, so a row the
+/// cursor skipped would keep every row after it (the Keys' choices) off the
+/// screen. `enter` does nothing on one, and a sentence under a heading (a
+/// note) is the one thing skipped.
 #[test]
-fn facts_are_skipped_by_the_cursor() {
+fn facts_are_rows_the_cursor_stops_on_and_notes_are_not() {
     let mut cfg = Arc::new(Config::default());
     let mut sheet = sheet(&cfg, Mode::Auto);
     let facts: Vec<String> = sheet
         .sheet()
         .rows()
         .iter()
-        .filter(|row| row.inert)
+        .filter(|row| row.fixed)
         .map(|row| row.id.clone())
         .collect();
     assert!(facts.iter().any(|id| id == "guard:shell"), "{facts:?}");
     assert!(facts.iter().any(|id| id == "fact:keyring"), "{facts:?}");
-    // Down from the last mode row skips every guard and folder.
+    let notes: Vec<&str> = sheet
+        .sheet()
+        .rows()
+        .iter()
+        .filter(|row| row.inert)
+        .map(|row| row.id.as_str())
+        .collect();
+    assert_eq!(notes.len(), 4, "{notes:?}");
+    assert!(notes.iter().all(|id| id.starts_with("note:")), "{notes:?}");
+
+    // Down from the last mode row stops on the first guard, and goes on
+    // through every fact to the Keys' choices.
     sheet.sheet_mut().set_focus("mode:bypass");
     drive(&mut sheet, &mut cfg, &[key(KeyCode::Down)]);
-    assert_eq!(focused(&sheet), "keys:keyring");
-    // Down from the last key store lands nowhere new: nothing after it acts.
-    sheet.sheet_mut().set_focus("keys:env");
-    drive(&mut sheet, &mut cfg, &[key(KeyCode::Down)]);
-    assert_eq!(focused(&sheet), "keys:env");
-    for _ in 0..30 {
-        drive(&mut sheet, &mut cfg, &[key(KeyCode::Up)]);
-        assert!(!facts.contains(&focused(&sheet)), "{}", focused(&sheet));
+    assert_eq!(focused(&sheet), "guard:shell");
+    let mut stopped = vec![focused(&sheet)];
+    for _ in 0..40 {
+        let before = focused(&sheet);
+        drive(&mut sheet, &mut cfg, &[key(KeyCode::Down)]);
+        if focused(&sheet) == before {
+            break;
+        }
+        stopped.push(focused(&sheet));
     }
-    assert_eq!(focused(&sheet), format!("set:{CAPABILITY}/{SANDBOX}"));
+    for id in ["guard:denied", "keys:keyring", "keys:env", "fact:keyring"] {
+        assert!(
+            stopped.iter().any(|stopped| stopped == id),
+            "{id}: {stopped:?}"
+        );
+    }
+    assert!(
+        stopped.iter().all(|id| !id.starts_with("note:")),
+        "{stopped:?}"
+    );
+    assert_eq!(
+        stopped.last().map(String::as_str),
+        Some("fact:keyring-service")
+    );
 }
 
+/// `enter` on a fact edits nothing and answers nothing: no field opens.
 #[test]
-fn it_opens_on_the_sandbox_switch() {
-    let sheet = sheet(&Config::default(), Mode::Manual);
-    assert_eq!(focused(&sheet), "set:io-local/sandbox");
+fn enter_on_a_fact_does_nothing() {
+    let mut cfg = Arc::new(Config::default());
+    let mut sheet = sheet(&cfg, Mode::Auto);
+    for id in ["guard:shell", "fact:keyring"] {
+        sheet.sheet_mut().set_focus(id);
+        assert_eq!(focused(&sheet), id);
+        let action = drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]);
+        assert!(matches!(action, PanelAction::None), "{id}: {action:?}");
+        // No field was opened: `esc` closes the sheet rather than ending an
+        // edit.
+        let closed = drive(&mut sheet, &mut cfg, &[key(KeyCode::Esc)]);
+        assert!(matches!(closed, PanelAction::Close), "{id}: {closed:?}");
+    }
 }
 
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 mod with_a_sandbox {
     use super::*;
+
+    /// Where the platform has no sandbox the sheet has no sandbox row to open
+    /// on, so this is the sandbox platforms' alone.
+    #[test]
+    fn it_opens_on_the_sandbox_switch() {
+        let sheet = sheet(&Config::default(), Mode::Manual);
+        assert_eq!(focused(&sheet), "set:io-local/sandbox");
+    }
 
     /// A switch is the io capability's setting: toggled, it is saved in the
     /// config and the agent reloads; the row follows.

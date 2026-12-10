@@ -5149,6 +5149,55 @@ async fn security_prints_the_page_and_takes_only_the_keys_argument() {
     assert!(text.contains("Usage: /security"), "{text}");
 }
 
+/// `/security` is the thread's own mode, not the saved default: A is in
+/// `bypass`, B then chose `manual` (which is saved as the default), and each
+/// thread's page marks its own mode and says what that mode does with a
+/// finding and with lulu's own folders.
+#[tokio::test]
+async fn security_shows_the_threads_own_mode_not_the_saved_default() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let a = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
+            .block_task()
+            .await?;
+        let b = cx
+            .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+            .block_task()
+            .await?
+            .session_id;
+        cx.send_request(SetSessionModeRequest::new(b.clone(), "manual"))
+            .block_task()
+            .await?;
+        prompt(&cx, &a, "/security").await?;
+        prompt(&cx, &b, "/security").await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let pages: Vec<String> = agent_messages(&client)
+        .into_iter()
+        .filter(|message| message.starts_with("# Security"))
+        .collect();
+    assert_eq!(pages.len(), 2, "{pages:#?}");
+    let (a, b) = (&pages[0], &pages[1]);
+    assert!(a.contains("| Bypass (in force) |"), "{a}");
+    assert!(!a.contains("| Manual (in force) |"), "{a}");
+    assert!(
+        a.contains("| shell | runs without asking, but denies"),
+        "{a}"
+    );
+    assert!(
+        a.contains("In Bypass: a delete is refused, a write runs without asking"),
+        "{a}"
+    );
+    assert!(b.contains("| Manual (in force) |"), "{b}");
+    assert!(b.contains("| shell | asks before it runs |"), "{b}");
+    assert!(
+        b.contains("In Manual: a write or delete asks before it runs"),
+        "{b}"
+    );
+}
+
 /// `/security keys env` saves where keys are kept in the user's own config, says
 /// it applies at the next start, and `/security keys keyring` takes it back; a
 /// wrong word gets the usage. The Keys table marks the saved choice.

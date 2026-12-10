@@ -151,9 +151,12 @@ pub(crate) struct Row {
     /// Words the filter also finds the row by (the plugin a hook line is
     /// under), though they are not drawn.
     pub(crate) keywords: String,
-    /// A fact the page states and nothing acts on: drawn like a value row,
-    /// and the cursor skips it as it skips a locked one.
+    /// A note the page states under a heading: drawn like a value row, and
+    /// the cursor skips it as it skips a locked one.
     pub(crate) inert: bool,
+    /// A fact among rows that act: the cursor stops on it (so the list
+    /// scrolls to it and its description shows), and `enter` edits nothing.
+    pub(crate) fixed: bool,
 }
 
 impl Row {
@@ -181,6 +184,7 @@ impl Row {
             undeletable: false,
             keywords: String::new(),
             inert: false,
+            fixed: false,
         }
     }
 
@@ -381,6 +385,13 @@ impl Row {
     /// Skipped by the cursor: nothing is done with the row.
     pub(crate) const fn inert(mut self) -> Self {
         self.inert = true;
+        self
+    }
+
+    /// A fact the cursor stops on and `enter` does nothing with, in a sheet
+    /// whose other value rows edit.
+    pub(crate) const fn fixed(mut self) -> Self {
+        self.fixed = true;
         self
     }
 
@@ -1030,7 +1041,7 @@ impl Sheet {
                     bindings.extend(match row.kind {
                         RowKind::Choice { .. } => Some(CHOOSE),
                         RowKind::Toggle { .. } => Some(TOGGLE),
-                        RowKind::Value { .. } if self.read_only => None,
+                        RowKind::Value { .. } if self.read_only || row.fixed => None,
                         RowKind::Value { .. } => Some(EDIT),
                         RowKind::Link { .. } => Some(OPEN),
                         RowKind::Action { destructive: true } => Some(ASK),

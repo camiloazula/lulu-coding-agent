@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use agent::capability_rows::{self, build_rows, SettingFieldKind, SETTING};
-use agent::commands::security::{self, Kind, Page, Place, KEYS_ROW, MODE_ROW};
+use agent::commands::security::{self, Kind, Place, KEYS_ROW, MODE_ROW};
 use agent::config::KeyStore;
 use agent::config_writer::{apply_config_change, ConfigWriter};
 use agent::{Config, Registry};
@@ -39,7 +39,8 @@ impl SecuritySheet {
         workspace_dirs: Arc<[std::path::PathBuf]>,
         mode: Mode,
     ) -> Self {
-        let rows = Self::rows(cfg, &registry, &workspace_dirs, mode);
+        let nodes = build_rows(cfg, &registry);
+        let rows = Self::rows(cfg, &registry, &workspace_dirs, mode, &nodes);
         let mut sheet = Sheet::new("Security", Scope::Saved, rows)
             .with_note("Sandbox changes apply from the next command; where keys are kept, from the next start.");
         // Open on the sandbox switch, not on whichever row is chosen.
@@ -48,39 +49,38 @@ impl SecuritySheet {
             agent::capabilities_core::sandbox::SANDBOX,
         ));
         Self {
-            nodes: build_rows(cfg, &registry),
             sheet,
             registry,
             workspace_dirs,
             mode,
+            nodes,
         }
     }
 
-    fn page(
-        cfg: &Config,
-        registry: &Registry,
-        workspace_dirs: &[std::path::PathBuf],
-        mode: Mode,
-    ) -> Page {
-        let permission = facts(mode);
-        security::page(&Place {
-            cfg,
-            registry: Some(registry),
-            permission: &permission,
-            workspace_dirs,
-        })
-    }
-
+    /// The rows of the SDK's page. `nodes` are the capability rows of `cfg`
+    /// and `registry`, built once by the caller (which also saves a setting
+    /// through them).
     fn rows(
         cfg: &Config,
         registry: &Registry,
         workspace_dirs: &[std::path::PathBuf],
         mode: Mode,
+        nodes: &[capability_rows::Row],
     ) -> Vec<Row> {
-        let page = Self::page(cfg, registry, workspace_dirs, mode);
+        let permission = facts(mode);
+        let page = security::page_with(
+            &Place {
+                cfg,
+                registry: Some(registry),
+                permission: &permission,
+                workspace_dirs,
+            },
+            Some(nodes),
+        );
         let mut rows = Vec::new();
         for group in &page.groups {
             if let Some(note) = &group.note {
+                // A sentence under the heading: nothing to stop on.
                 rows.push(
                     Row::fact(&format!("note:{}", group.title), note, None)
                         .inert()
@@ -104,9 +104,13 @@ impl SecuritySheet {
                     Kind::Choice { chosen } => {
                         Row::choice(&row.id, &row.label, *chosen).describe(&row.description)
                     }
+                    // The cursor stops on a fact, as it does on `/skills`'
+                    // folders: the list follows the cursor, so a fact the
+                    // cursor skipped would leave every row after it (the
+                    // Keys' choices) off the screen. `enter` does nothing.
                     Kind::Fact(value) => Row::fact(&row.id, &row.label, Some(value))
                         .describe(&row.description)
-                        .inert(),
+                        .fixed(),
                 };
                 Some(drawn.in_group(group.title))
             }));
@@ -117,7 +121,13 @@ impl SecuritySheet {
     /// Read the config and the session's mode again into the rows.
     fn rebuild(&mut self, cfg: &Config) {
         self.nodes = build_rows(cfg, &self.registry);
-        let rows = Self::rows(cfg, &self.registry, &self.workspace_dirs, self.mode);
+        let rows = Self::rows(
+            cfg,
+            &self.registry,
+            &self.workspace_dirs,
+            self.mode,
+            &self.nodes,
+        );
         self.sheet.set_rows(rows);
     }
 

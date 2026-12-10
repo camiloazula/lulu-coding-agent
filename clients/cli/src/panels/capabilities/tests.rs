@@ -488,3 +488,84 @@ fn sensitive_values_and_edit_buffers_are_redacted_from_panel_state_debug() {
     assert!(!debug.contains("super-secret-key"), "{debug}");
     assert!(debug.contains("<redacted>"), "{debug}");
 }
+
+/// The io capability as the page reads it: its name and the settings the real
+/// one declares on this platform.
+struct FakeIo;
+
+impl Capability for FakeIo {
+    fn name(&self) -> &'static str {
+        agent::capabilities_core::sandbox::CAPABILITY
+    }
+
+    fn kind(&self) -> CapabilityKind {
+        CapabilityKind::Slot("io")
+    }
+
+    fn group(&self) -> CapabilityGroup {
+        CapabilityGroup::Core
+    }
+
+    fn settings(&self) -> &'static [CapabilitySetting] {
+        agent::capabilities_core::sandbox::SETTINGS
+    }
+}
+
+fn io_sheet() -> CapabilitiesSheet {
+    let registry = Registry::new();
+    registry.register(|_| Arc::new(FakeIo));
+    settings_of(&Config::default(), Arc::new(registry), "io-local")
+}
+
+#[cfg(all(unix, not(lulu_no_sandbox)))]
+mod with_a_sandbox {
+    use super::*;
+
+    /// io's sub-screen keeps the foreground budget, and a line says where its
+    /// sandbox settings went: `enter` on its link opens Settings › Security
+    /// on the sandbox switch.
+    #[test]
+    fn io_points_to_security_and_the_link_opens_it() {
+        let mut sheet = io_sheet();
+        let ids: Vec<String> = sheet
+            .sheet()
+            .rows()
+            .iter()
+            .map(|row| row.id.clone())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "cap:io-local".to_string(),
+                "set:io-local/bash_foreground_secs".to_string(),
+                "link:security".to_string(),
+            ]
+        );
+        let link = &sheet.sheet().rows()[2];
+        assert_eq!(link.label, "The sandbox's settings are on Security.");
+        sheet.sheet_mut().set_focus("link:security");
+        let mut cfg = Arc::new(Config::default());
+        let action = drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]);
+        let PanelAction::OpenSettings { tab, row } = action else {
+            panic!("{action:?}");
+        };
+        assert_eq!(tab, crate::panels::SettingsTab::Security);
+        assert_eq!(row, "set:io-local/sandbox");
+    }
+}
+
+#[cfg(any(not(unix), lulu_no_sandbox))]
+mod without_a_sandbox {
+    use super::*;
+
+    /// With no sandbox there is nothing to point to.
+    #[test]
+    fn io_has_no_link_to_settings_that_are_not_there() {
+        let sheet = io_sheet();
+        assert!(sheet
+            .sheet()
+            .rows()
+            .iter()
+            .all(|row| row.id != "link:security"));
+    }
+}
