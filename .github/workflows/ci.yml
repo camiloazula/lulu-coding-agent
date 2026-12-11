@@ -24,9 +24,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Least privilege: no job writes to the repo.
+# Least privilege: no job writes to the repo. `actions: write` only lets a
+# failing job cancel the rest of its own run (the last step of each job).
 permissions:
   contents: read
+  actions: write
 
 env:
   CARGO_TERM_COLOR: always
@@ -72,12 +74,20 @@ jobs:
       - run: just verify
         timeout-minutes: 140
 
+      # The first job to fail stops the others: a red run is not waited on.
+      - name: Cancel the rest of the run
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} --repo ${{ github.repository }}
+
   # The same two commands as `just lint` and `just test`, written out so the
   # job needs no `just` (and on Windows no POSIX shell to run its recipes).
   build-and-test:
     name: ${{ matrix.name }}
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           - name: linux
@@ -116,10 +126,18 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Clippy (just lint)
-        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+        run: cargo clippy --keep-going --workspace --all-targets --all-features --locked -- -D warnings
 
       - name: Tests (just test)
         run: cargo test --workspace --all-features --locked
+
+      # The first job to fail stops the others: a red run is not waited on.
+      - name: Cancel the rest of the run
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} --repo ${{ github.repository }}
 
   advisories:
     name: advisories
