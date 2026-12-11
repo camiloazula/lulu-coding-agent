@@ -1,11 +1,17 @@
-# One job that runs the gate the way it runs locally: `just verify` (format,
-# clippy, every test with coverage, the dependency gates and the notices),
-# over the whole workspace, the desktop app included. The app is built on
-# GPUI and its screenshot test is macOS only, so the job runs on macOS.
+# Every pull request and every push to main is checked on the three
+# platforms lulu runs on, so nothing needs a local machine to merge:
+#
+# - `verify` runs the gate exactly as it runs locally, `just verify` (format,
+#   clippy, every test with coverage, the no-sandbox path, the dependency
+#   gates and the notices), on macOS: the desktop app's screenshot test and
+#   bundle test only run there.
+# - `linux` and `windows` build the whole workspace, the desktop app
+#   included, on their own platform: clippy with warnings denied (`just
+#   lint`) and every test (`just test`). Coverage is measured once, on macOS.
+#
 # Installation is `cargo install` on the user's own machine, so nothing here
-# builds for a platform or produces an artefact. Advisories also run as their
-# own job, because they change without a commit and must not be confused with
-# a code failure.
+# produces an artefact. Advisories also run as their own job, because they
+# change without a commit and must not be confused with a code failure.
 name: CI
 
 on:
@@ -35,7 +41,7 @@ env:
 
 jobs:
   verify:
-    name: verify
+    name: verify (macOS)
     runs-on: macos-latest
     timeout-minutes: 150
     steps:
@@ -65,6 +71,55 @@ jobs:
 
       - run: just verify
         timeout-minutes: 140
+
+  # The same two commands as `just lint` and `just test`, written out so the
+  # job needs no `just` (and on Windows no POSIX shell to run its recipes).
+  build-and-test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-latest
+          - name: windows
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      # A build of every test binary fills most of the Linux runner's disk;
+      # the preinstalled SDKs lulu does not use give it room.
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      # The libraries the desktop app's GPUI links on Linux (X11 keyboard,
+      # xcb, fonts, Wayland).
+      - name: Install GPUI's system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfreetype-dev libfontconfig-dev libwayland-dev libvulkan1
+
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Install Rust 1.99.1
+        uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master
+        with:
+          toolchain: "1.99.1"
+          components: clippy
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          key: "epoch-${{ vars.RUST_CACHE_EPOCH || '1' }}"
+          cache-on-failure: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Clippy (just lint)
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+      - name: Tests (just test)
+        run: cargo test --workspace --all-features --locked
 
   advisories:
     name: advisories

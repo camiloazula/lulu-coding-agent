@@ -2,7 +2,9 @@
 
 use std::io::Write as _;
 use std::os::unix::process::CommandExt as _;
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use nono::{AccessMode, CapabilitySet, ProcessInfoMode, Sandbox, SignalMode};
