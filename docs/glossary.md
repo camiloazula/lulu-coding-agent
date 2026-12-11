@@ -228,7 +228,7 @@ Also used for: three types named `View`: the sidebar's list
 
 **window**: the model's context window: `WindowPlan::window`
 (`sdk/capabilities-core/src/budget.rs`).
-Also used for: the app's OS window (`docs/design/app.md` "2. What the terminal
+Also used for: the app's OS window (`docs/design/app/foundations.md` "2. What the terminal
 decided, and the window undoes"); a frontend's screen ("The asides of a
 window", `Asides`, `sdk/agent/src/aside/card.rs`).
 
