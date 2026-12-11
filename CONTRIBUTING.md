@@ -67,7 +67,7 @@ cargo install cargo-llvm-cov                        # for just coverage
 hoc; a release goes on with `just bundle-sign <identity>` (the hardened
 runtime and a secure timestamp), `just bundle-notarize <profile>` (Apple's
 notarization, its ticket stapled) and `just bundle-archive` (the zip, below).
-No Developer ID identity exists yet, so only the ad hoc seal and the archive
+No Developer ID identity exists, so only the ad hoc seal and the archive
 have run. macOS only: the recipes need Xcode's command line tools.
 
 gpui delivers a system notification only to a process that has a bundle id, so
@@ -141,8 +141,7 @@ lulu's own log when `logger.enabled` is on in the config
 `just verify` runs on a Mac and CI's `verify` job is a macOS runner (CI is out
 of budget, so the local gate is the evidence). Linux and Windows have
 been audited only: their dependencies are licence- and advisory-checked and
-their crates are in `THIRD-PARTY-NOTICES-lulu-app.md`, so adding a build later
-meets no surprise there. What the app asks of the system (opening an address,
+their crates are in `THIRD-PARTY-NOTICES-lulu-app.md`. What the app asks of the system (opening an address,
 a folder or a file, the alert sound, the icon's count) has an answer for each
 of the three platforms in `clients/app/src/platform.rs`, and its unit tests
 read all three on any host, but nothing on Linux or Windows has been run. A
@@ -161,7 +160,7 @@ scripts.
 - Commit messages describe the change and why. No tool trailers (no
   `Co-Authored-By` or "Generated with" lines) on commits or pull request
   descriptions.
-- Nothing is released yet. When there is a release, it is a version bump pull
+- Nothing is released. When there is a release, it is a version bump pull
   request, a tag that is never moved, release notes on GitHub, and a Homebrew
   formula bump. Each release archive holds the binary it ships with
   `LICENSE-MIT`, `LICENSE-APACHE` and that binary's notices file

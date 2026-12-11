@@ -316,7 +316,7 @@ read a repository's config before you trust it near a private prompt.
 
 ## Supported versions
 
-Nothing is released yet. Fixes go to `main` only; build from source with
+Nothing is released. Fixes go to `main` only; build from source with
 `cargo install --locked` and update by running the same command again.
 
 ## Dependencies

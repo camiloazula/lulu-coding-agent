@@ -591,7 +591,7 @@ fn judge_url(ctx: &CapabilityContext, args: &Value) -> Option<Judged> {
 }
 
 /// What the guards find in the arguments an MCP tool call carries, each by
-/// its key (lulu has no metadata yet that says what an argument of a
+/// its key (lulu has no metadata that says what an argument of a
 /// discovered tool is, so the key is what tells): the URL guard's findings
 /// for its addresses (`mcp_addresses`), the file guard's for its paths
 /// (`mcp_paths`, read where the tool is read-only and written otherwise) and

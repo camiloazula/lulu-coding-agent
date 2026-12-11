@@ -84,7 +84,7 @@ Through `lulu engine check` (window, count, overflow, the effort sweep) in a thr
 
 | Fact | Result | How it was measured |
 |---|---|---|
-| Window | `n_ctx` of a slot, from `/props` and `/v1/models` `meta.n_ctx`; read by the adapter on both APIs | `engine check`: 262,144 (ornith), 131,072 (gpt-oss), 8,192 on a `-c 8192` launch with `n_ctx_train` 262,144 beside it (`props.json`, `props-gpt-oss.json`, `props-ctx-8192.json`, `models-ctx-8192.json`). On 48 GiB `--fit` left both models at their training maximum, so open question 2 has its answer for this machine only. |
+| Window | `n_ctx` of a slot, from `/props` and `/v1/models` `meta.n_ctx`; read by the adapter on both APIs | `engine check`: 262,144 (ornith), 131,072 (gpt-oss), 8,192 on a `-c 8192` launch with `n_ctx_train` 262,144 beside it (`props.json`, `props-gpt-oss.json`, `props-ctx-8192.json`, `models-ctx-8192.json`). On 48 GiB `--fit` left both models at their training maximum, so the `n_ctx` it picks on a smaller machine is not measured. |
 | Prompt over the window | HTTP 400 `exceed_context_size_error` with `n_prompt_tokens` and `n_ctx`, the same OpenAI-shaped body on `/v1/messages` | `engine check` overflow probe, 262,145 words: "request (262155 tokens) exceeds the available context size (262144 tokens)" on both APIs (`error-overflow.json`, `error-overflow-anthropic.json`); 131,073 words on gpt-oss, the same shape. |
 | Prompt + `max_tokens` over the window | **accepted**: only the prompt is checked | A 4,896-token prompt (the reply's `prompt_tokens`) with `max_tokens: 8192` on the `-c 8192` launch answered 200 (`chat-reply-past-window-accepted.json`). |
 | History over the window | **refused whole, never cut** | 37 messages, 9,515 tokens by the server's refusal, on the `-c 8192` launch: HTTP 400 with the overflow body on both APIs (`error-history-over-window.json`). |
@@ -94,7 +94,7 @@ Through `lulu engine check` (window, count, overflow, the effort sweep) in a thr
 | Prefill speed | about 656 tokens a second cold at 46k (ornith), 870 at 34k (gpt-oss), 1,131 at 5.5k (ornith) | `timings.prompt_per_second` on the cold requests above (†). On a cached prompt `prompt_per_second` counts only the tokens evaluated (4 of 46,439 at 77 a second), so it is no prefill rate there; `prompt_n` and `cache_n` say which. |
 | KV pool full (concurrent slots) | HTTP 500 `{"error":{"code":500,"message":"Context size has been exceeded.","type":"server_error"}}` for every request in flight | Four requests at once, about 3,400 prompt tokens each with `ignore_eos`, on the `-c 8192` launch: each failed after the decode retries halved the batch to 1 (`error-oom.json`). |
 | While loading | HTTP 503 `{"error":{"message":"Loading model","type":"unavailable_error","code":503}}` | `GET /health` and a chat request during a restart (`error-loading.json`). |
-| `tool_choice` as an object | silently `auto` (HTTP 200, a server-log warning); an unknown string is a 400 `Invalid tool_choice: bogus` | curl (†); open question 5. |
+| `tool_choice` as an object | silently `auto` (HTTP 200, a server-log warning); an unknown string is a 400 `Invalid tool_choice: bogus` | curl (†) |
 
 ### Thinking off and the cap
 
@@ -152,17 +152,6 @@ and on gpt-oss over Messages (`output_config.effort`): `low` 371 (321), `high` 2
 - A model-load out-of-memory: the single-model server exits with no HTTP body (`server.cpp` line 478 at v0.5.0); not provoked, to keep the machine's memory safe. `--fit` is on by default to avoid it.
 - Router mode (started without `-m`): not run. The adapter's `?model=` reading is tested against the recorded single-model answers only.
 - Context shift on (`--context-shift`): not run; the profile records the default, off.
-
-## Open for the live check
-
-The questions the spec left, answered by the run above:
-
-1. With default auto `-np` (4 slots, unified KV), does a single request near `n_ctx` succeed while the other slots are idle, and does an idle slot's cached prompt get evicted before failing? **Yes**: on the `-c 8192` launch, with earlier prompts cached in other slots, one reply ran to the whole 8,192 (`chat-stops-at-window.json`). Four requests in flight that together outgrow the pool all fail with the 500 above.
-2. Exact `n_ctx` after `--fit` on a 36 GB Mac for a 30B-A3B Q4 model? Not on 36 GB: on 48 GiB both models kept their training maximum (262,144 and 131,072).
-3. Does `/v1/messages/count_tokens` count `tools` and `system` the same way inference does? **Yes**, 274 = 274 on both APIs (†).
-4. Is `finish_reason: "length"` from a full window distinguishable in any OpenAI-route field? **No**; only `prompt_tokens + completion_tokens == n_ctx`.
-5. Is the object-form `tool_choice` fallback silent (200) rather than 400? **Yes, silent**; a log line only.
-6. Does a real build send `timings.cache_n` in the last streamed chunk beside `usage`, and does `usage.prompt_tokens` count the cached prefix? **Yes to both**, and b11960 sends `prompt_tokens_details.cached_tokens` too (`chat-stream-cached.sse`).
 
 ## Fixtures
 

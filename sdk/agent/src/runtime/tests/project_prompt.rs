@@ -1,5 +1,5 @@
-//! A cloned repository cannot replace lulu's built-in system prompt (#285, of
-//! the epic #249). The config the loader builds from a user's global file and a
+//! A cloned repository cannot replace lulu's built-in system prompt (#285).
+//! The config the loader builds from a user's global file and a
 //! project's `.lulu/config.yaml` goes through the pieces that compose the
 //! system prompt (the agent's base text and the `workspace-context`
 //! capability), and a loopback server for each protocol sees what the model is

@@ -1,4 +1,4 @@
-//! A turn's trace kept on disk and read back (trace PR 4): a conversation of
+//! A turn's trace kept on disk and read back: a conversation of
 //! every shape the trace draws, recorded as the session layer records it,
 //! written and read as the record's lines, and replayed into a fresh
 //! reducer, gives the same turns, trace and walk; what the record does not

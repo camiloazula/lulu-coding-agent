@@ -229,8 +229,7 @@ pub(super) fn user_bubble(
 }
 
 /// The `@path` words of a message, as byte ranges. This is the TUI's
-/// typed-text rule (`tui/typed.rs`) for paths alone; #472 promotes it to
-/// `agent::typed`, and this goes when that lands.
+/// typed-text rule (`tui/typed.rs`) for paths alone.
 pub(super) fn at_paths(text: &str) -> Vec<std::ops::Range<usize>> {
     let mut found = Vec::new();
     let mut start = None;

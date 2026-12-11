@@ -166,7 +166,7 @@ async fn panicking_before_tool_denies_writable_tool() {
 
 /// A panic in any phase of the tool gate is a denial, not an abstention: a
 /// read-only tool, which runs when no gate objects, does not run past a gate
-/// that failed (epic #618, #629: a panic in the permission gate used to let a
+/// that failed (#629: a panic in the permission gate used to let a
 /// read-only `web_fetch` through). The refusal says the gate failed.
 #[tokio::test]
 async fn a_panicking_gate_denies_even_a_read_only_tool_and_says_so() {

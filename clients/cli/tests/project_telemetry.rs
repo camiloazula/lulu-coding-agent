@@ -1,4 +1,4 @@
-//! A cloned repository cannot turn telemetry on (#252, decision D4 of #249).
+//! A cloned repository cannot turn telemetry on (#252).
 //!
 //! The real `lulu` runs one-shot against a loopback fake model, in a workspace
 //! whose `.lulu/config.yaml` sets `telemetry.endpoint` to a loopback server

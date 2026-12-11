@@ -1653,8 +1653,8 @@ impl Setting {
     }
 }
 
-/// The reasoning a session runs at, in the words every frontend shows (D10 of
-/// epic #218): `Thinking: on · Effort: low`, `Thinking: off` (the effort is
+/// The reasoning a session runs at, in the words every frontend shows:
+/// `Thinking: on · Effort: low`, `Thinking: off` (the effort is
 /// kept, but without thinking there is none to show), or just
 /// `Effort: low` on an engine with no independent thinking switch, where there
 /// is no `thinking` to show; empty with neither. `thinking` is `Some` only
@@ -1703,7 +1703,7 @@ pub fn effort_title(level: &str) -> String {
 
 /// What `/thinking` says where the engine has no independent thinking switch
 /// recorded: it reports that instead of mapping `on` or `off` onto some effort
-/// level (D5 of epic #218).
+/// level.
 pub const THINKING_UNSUPPORTED: &str = "This engine has no independent thinking switch: lulu has not detected it yet or has no recorded off switch for it. Use /effort to set how much it reasons.";
 
 /// What `/effort` says where the engine ignores a reasoning-effort hint (its
@@ -1717,7 +1717,7 @@ pub const EFFORT_IGNORED: &str = "This engine or model takes no reasoning-effort
 /// sends none, because it will not claim a control it cannot back (#356).
 pub const EFFORT_UNKNOWN: &str = "lulu does not know which reasoning-effort levels this engine or model takes, so it offers and sends none. Declare them under the provider in your config (effort_levels: [low, medium, high]; names the protocol does not have are ignored), or run `lulu engine check --efforts` to find out.";
 
-/// An effort notice said while thinking is off (D5 of epic #218): the level
+/// An effort notice said while thinking is off: the level
 /// is stored, and applies once thinking is turned on.
 #[must_use]
 pub fn applies_when_thinking_is_on(notice: &str) -> String {

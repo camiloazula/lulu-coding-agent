@@ -1,6 +1,6 @@
-//! The arguments a call carries that are not a fetch's own `url` (epic #618,
-//! #629): an MCP tool's `url`, `uri` and `href` arguments, its path and
-//! command arguments, and the arguments a caller edited
+//! The arguments a call carries that are not a fetch's own `url` (#629): an
+//! MCP tool's `url`, `uri` and `href` arguments, its path and command
+//! arguments, and the arguments a caller edited
 //! on a resumed run (`Decision::ApproveWith`), which are judged like the
 //! model's.
 

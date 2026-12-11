@@ -15,9 +15,6 @@ command can reach while it runs, including what a line does not show (a
 `build.rs`, a test, a `just` recipe, a script). Both read the same workspace
 folders.
 
-The decisions behind this page, and the alternatives set aside, are on the
-epic, camiloazula/lulu-coding-agent#704.
-
 ## What runs in it
 
 | Command | Sandboxed |

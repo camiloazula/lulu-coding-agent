@@ -1,5 +1,5 @@
 //! A plugin's server tool under the canonical `web_search` name, through the
-//! real bundle assembly (milestone 23, ticket #766).
+//! real bundle assembly (#766).
 //!
 //! A fixture plugin bundles the stdio test server and declares, in the `tools`
 //! stanza of its `dev.lulu/hooks.json`, that the server's `search_fixture(q,

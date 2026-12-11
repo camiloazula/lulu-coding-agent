@@ -483,8 +483,7 @@ window, that each icon is 14 px wide and high.
   view drawn again draws every cached view inside it again, so the session in
   front would be drawn for every step of the light on a running title in the
   sidebar, which the sidebar's rule (§13) forbids. Its cost is therefore the shell's draw at
-  the display's rate while a turn runs in front; a cached sidebar would take it
-  down to the line's own.
+  the display's rate while a turn runs in front.
 - **The light** (`glint`) is a window of three letters in the `glint` colour
   that moves from the first letter of a text to past the last, then comes round
   again (`glint::head`, `glint::lit`: one pure rule for both users). On the live
@@ -802,7 +801,8 @@ by default.
   move them). A button with nowhere to go is `line`, with no
   pointer, no hover and no click, and keeps its tooltip (`Back`, `Forward`,
   never their keys) and its label; a press on it is no drag of the window
-  either. The native title bar's drag area may take their clicks on macOS. The buttons press what their keys press.
+  either. The native title bar's drag area may take their clicks on macOS.
+  The buttons press what their keys press.
 - **The running line.** Along the strip's bottom rule, over the centre column
   only, runs a line 2 px tall that says what the session in front is doing, for
   a reader who has scrolled up, or is far from the live node in Trace. It is
@@ -1633,7 +1633,7 @@ How they are built, where it differs from the first design, and why:
   in the same breath as a message lands on the session the message runs in.
 - **The tray's transient words** are for what a fact cannot say: the armed
   `esc`, `enter queues while the turn runs`, a refusal, a saved default, a
-  command the app does not have yet. A choice that works says nothing: the
+  command the app does not have. A choice that works says nothing: the
   tray's own fact moving is the answer, shown at once and put back if the agent
   refuses.
 - **The model menu's `enter` swaps the running agent and saves the model as
@@ -2502,7 +2502,7 @@ context); with none, `No key, command or tool matches`. About is not
 searched: a search leaves it for the rows found and `esc` brings it back. The
 lists no longer have a filter of their own, and a section chosen starts
 unsearched. Every key and every command is
-built, so Keys marks no row and the sheet has no "not available yet" notice
+built, so Keys marks no row and the sheet has no "not available" notice
 for a command, and a command with no arm in
 `Workspace::run_builtin` does not compile. The Help menu, the
 corner's Help button and `?` on an empty composer open it too (`?` is typed
@@ -3356,12 +3356,6 @@ documentation.
   D-Bus call; the count stays in the sidebar, the notifications and the cards,
   which every platform has. `Platform::has_badge` says so, and the dock tile
   call is the macOS build's alone.
-- **Not run on the other machines**: what the Settings row named `macOS` says
-  off macOS (it reads `Notifications need the Lulu app` and means the
-  bundle), whether gpui's notifications arrive on Linux and Windows with the
-  same buttons, the Windows build's console window (no `windows_subsystem`
-  attribute), and screenshot references for each; the references are macOS's
-  alone.
 
 ## 14. Review
 
@@ -3589,8 +3583,7 @@ Where the pane differs from the first design, and why:
 The pane's fourth tab is a terminal: the person's own shell, in a window of
 the pane's body, for the things you would otherwise leave the app to type. It
 is a simple one by intent: it runs a shell, draws it in the theme, takes keys,
-a paste and the wheel, and nothing else of what a terminal application does
-(What the terminal does not do, below).
+a paste and the wheel, and nothing else of what a terminal application does.
 
 - **Opening.** Pressing the tab, or `⌃`` (the View menu's Terminal, Help's
   Composer group): the pane opens on the tab and the keyboard goes to the
@@ -3727,7 +3720,7 @@ a paste and the wheel, and nothing else of what a terminal application does
   the program asked (`ESC [ 200 ~`, with any escape in the text taken out so
   that it cannot end the paste) and otherwise with its line ends as `CR`. `⌃⇧C` off a Mac is
   swallowed rather than sent as an interrupt: it is the copy key there, and
-  there is nothing to copy yet.
+  the terminal has no selection to copy.
 - **When the shell ends** (the user typed `exit`, or it was killed) the grid
   stays as it was, and a line under it says `[process exited]` (with the code,
   when it is not 0), and a Restart button, which `enter` is too while the
@@ -3756,18 +3749,6 @@ a paste and the wheel, and nothing else of what a terminal application does
   and the cols and rows a box fits. `terminal/session.rs`: a session fed
   bytes holds them, and has no shell to end. The board `app-terminal` draws a
   fixture of the same kind (§11). No live shell is in the gates.
-- **What the terminal does not do.** It has no selection or copy (`⌘C`,
-  `⌃⇧C` and the mouse); it does not report the mouse to the program (modes
-  1000 to 1006), so an editor in the terminal gets no clicks or wheel; it does
-  not draw the composition of an input method or a dead key at the cursor (the
-  text is held and not drawn: the commit is typed, and the candidate window is
-  put at the cursor); `Option` is not Meta on a Mac where it composes; the
-  sandbox does not deny the pty devices to the model's commands; it has no
-  search in the scrollback, no links, one terminal for a session and none
-  beside a conversation that is not the pane's tab (a bottom panel); it takes
-  neither the title the program sets nor the bell nor focus reports (`CSI I`,
-  `CSI O`) nor the kitty keyboard protocol; and the shell's title and exit do
-  not show in the sidebar.
 
 ## 15. The transcript
 
@@ -4695,12 +4676,11 @@ places and draws them (`views/trace/`).
     too near what the transcript already is to be worth a switch.
   - *The trace is a typed read of the reducer*, not of the telemetry spans
     ([frontends.md](frontends.md#the-trace-of-a-conversation) says why).
-  - *Not built, on purpose*: a trace in the TUI or ACP (the read is in the SDK,
-    neither is asked for), a cost in money (lulu's models are mostly local;
-    tokens and time are the units), a comparison of two turns or sessions and
-    an export (MLflow does both through `/telemetry`), and any editing: the
-    plane is a picture of what ran, and no node is added, rewired or run again
-    from it.
+  - *What it leaves out, on purpose*: a cost in money (lulu's models are
+    mostly local; tokens and time are the units), a comparison of two turns or
+    sessions and an export (MLflow does both through `/telemetry`), and any
+    editing: the plane is a picture of what ran, and no node is added,
+    rewired or run again from it.
 
 ## Sources of the sessions sidebar
 

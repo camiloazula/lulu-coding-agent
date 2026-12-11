@@ -1189,8 +1189,7 @@ mod tests {
 
     /// Five OpenAI-compatible providers, each at its own server: listing and
     /// reading metadata through each name answers with that server's models and
-    /// window, and no provider overwrites another's state (epic #172's first
-    /// success criterion).
+    /// window, and no provider overwrites another's state.
     #[tokio::test]
     async fn five_openai_compatible_providers_coexist() {
         let mut cfg = Config::default();

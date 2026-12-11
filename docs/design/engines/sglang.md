@@ -110,7 +110,7 @@ documented until a second model confirms them.
 | Stop at the window | `finish_reason: length` at `total_tokens` **32,766** of 32,768 | `chat-stop-at-window.json`: 28,970 prompt tokens, no `max_tokens`, a 5,000-word story asked for. The reply got 3,796 tokens: the scheduler's "fill the window" default. `stops_at_window` was checked on Chat Completions only, so the profile keeps it unknown. |
 | Silent cut | not toggled | `allow_auto_truncate: false` on `/server_info`; every overflow was refused. The flag was not switched on, so `silent_cut` stays documented `Configurable`. |
 | `cached_tokens` | **not reported** on this config | `prompt_tokens_details: null` in every Chat Completions reply, `--enable-cache-report` set; the radix cache is off (`--disable-radix-cache`, it crashes on this hybrid model under MLX). Messages `usage` has `input_tokens`/`output_tokens` only. Cost stays unknown: this is the launch config, not the engine. |
-| `reasoning_tokens` | reported at **`usage.reasoning_tokens`** (top level), 198 on the sweep prompt | `chat-effort-*.json`. The sweep read only `completion_tokens_details.reasoning_tokens` and printed "not reported" until the follow-up PR, which also reads this top-level field (the detailed count wins where both are sent). |
+| `reasoning_tokens` | reported at **`usage.reasoning_tokens`** (top level), 198 on the sweep prompt | `chat-effort-*.json`. The sweep read only `completion_tokens_details.reasoning_tokens` and printed "not reported"; it now reads this top-level field too (the detailed count wins where both are sent). |
 | Tool calls | `tool_calls` key present (`null`) with `--tool-call-parser qwen3_coder` | Not exercised in this run. |
 | Prefill speed | not measured | The reply carries no timing. The server log shows decode at 65–80 tokens/s on the sweep prompt. No prefill rate was taken: the over-window probes were refused before prefill, and the stop-at-window run (28,970 prompt tokens) was not timed. |
 
@@ -128,7 +128,7 @@ documented until a second model confirms them.
 - **Effort:** all seven levels accepted, none refused, and the six non-`none` answers identical to the byte. SGLang auto-detected `effort_kwarg=None` for this template at start-up: it has no effort knob, so a level other than `none` is dropped. On this model the effort hint is on/off only. The profile keeps `effort` documented (SGLang honours it where a template takes one); for this model a person should declare no `effort_levels`, or `none` only.
 - **Cap:** no working cap, from source. Chat Completions has no field. Messages accepts `budget_tokens` (floor 1,024: `budget_tokens: 64` → 400 `thinking.budget_tokens must be >= 1024`, `error-messages-budget.json`) and does not enforce it: `anthropic/serving.py` logs "accepted for SDK compatibility but the local backend has no equivalent hard-cap knob". `cap` is documented false, from that source.
 - **Parsing needs the flag.** Without `--reasoning-parser`, SGLang returns `False` from `_get_reasoning_from_request` for every request: thinking arrives inline in `content` as `…</think>answer` and `reasoning_content` stays empty, so a sweep reads 0 at every level. This is from the source, not a measurement: the first sweep here died with the server, so it says nothing about parsing. The launch script now sets `--reasoning-parser qwen3` (`auto` picks `deepseek-r1` for this template, which toggles the same way).
-- **The reading line** said "the reasoning differs between levels with no trend" for six identical answers plus `none`. The follow-up PR keeps the classification (one sample of the lowest level cannot tell a switch from noise) and names the shape in the printed reading.
+- **The reading line** said "the reasoning differs between levels with no trend" for six identical answers plus `none`. The classification is kept (one sample of the lowest level cannot tell a switch from noise), and the printed reading names the shape.
 
 ### Not measured (still documented or unknown)
 
@@ -138,7 +138,7 @@ documented until a second model confirms them.
 - A second model with another chat template, for the thinking rows and the effort answer.
 - Everything on a CUDA build of SGLang proper (v0.5.21): this run is the Metal fork.
 
-## Second model (live, 2026-10-15, #224 follow-up)
+## Second model (live, 2026-10-15)
 
 The thinking and effort rows need a second model with a different chat template before the profile records them. Two were tried on the same server (SGLang Metal fork, same flags as above):
 
@@ -146,17 +146,6 @@ The thinking and effort rows need a second model with a different chat template 
 - **Qwen3.8 35B-A3B Distill (MLX 4-bit, `qwen3_5_moe`): loads, and its thinking matches ornith.** Same window (32,768), input bound (32,762) and count (13). `reasoning_effort: "none"` gave zero reasoning; `minimal` through `max` gave identical answers (141 reasoning tokens, 394 characters) in one sweep. The fixtures are in `sdk/providers/tests/fixtures/engines/sglang/qwen38-distill/`, marked `live`.
 
 The Distill model's chat template differs from ornith's in one place only: how earlier assistant turns render their thinking (`preserve_thinking` handling). The generation prompt, where the thinking switch sits, is the same. So this run confirms the off switch on different weights, but it is not a different template, and the rule in `docs/design/engines.md` ("a fact that depends on the chat template needs a second model") still is not met. The profile rows stay documented.
-
-## Open for the live check
-
-The spec's questions, with the answers from this run:
-
-- `GET /server_info` layout: **flat** (535 top-level keys; `context_length`, `allow_auto_truncate`, `max_req_input_len` at the top). Answered.
-- Is `max_req_input_len` stable after start-up: two reads a minute apart gave 32,762. One rank only; not checked across DP ranks.
-- `GET /` returns the JSON-quoted string with `content-type: application/json`. Answered.
-- Streaming overflow from the scheduler: HTTP 200, the error is the first event, `[DONE]` follows, nothing between. Answered.
-- `/tokenize` `max_model_len` vs `/v1/models`: 262,144 vs 32,768 on this model. Answered.
-- `Server` header: `uvicorn`. Answered.
 
 ## Fixtures
 
@@ -168,4 +157,4 @@ In `sdk/providers/tests/fixtures/engines/sglang/`, provenance `live` unless said
 - `messages-thinking-disabled.json`, `messages-thinking-enabled.json`, `error-messages-budget.json`.
 - `ollama-show.json`, `ollama-tags.json` (the Ollama emulation).
 - `error-oom.json`, `error-busy.json`: `source` drafts, not reproduced.
-- `qwen38-distill/`: the effort sweep of the Qwen3.8 35B-A3B Distill model (second model, #224 follow-up), live; not the same template, see "Second model".
+- `qwen38-distill/`: the effort sweep of the Qwen3.8 35B-A3B Distill model (second model), live; not the same template, see "Second model".

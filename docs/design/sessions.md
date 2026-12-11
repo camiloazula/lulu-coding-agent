@@ -467,7 +467,7 @@ The transcript holds each turn as your message and its final answer, and
 nothing else. Beside it the memory capability keeps a record of what each turn
 did, so a saved session shows its turns' steps and not only the words.
 
-Decided on #488 (epic #483, decision 3) not to keep one: a frontend showed a
+Decided on #488 not to keep one: a frontend showed a
 saved turn as your message and the answer, and said so. Reversed once the
 Trace view ([app.md](app.md) §16) made yesterday's session the one most worth
 looking at: that changed the record's value, and its cost is paid as below.

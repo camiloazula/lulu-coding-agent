@@ -253,7 +253,7 @@ mod tests {
     fn a_version_is_the_same_for_the_same_text_and_differs_for_another() {
         assert_eq!(Version::of_text("a"), Version::of_text("a"));
         assert_ne!(Version::of_text("a"), Version::of_text("b"));
-        // Fixed across processes and releases: a key PR 4's record can keep.
+        // Fixed across processes and releases: a key a saved record can keep.
         assert_eq!(
             Version::of_text("").to_string().len(),
             32,

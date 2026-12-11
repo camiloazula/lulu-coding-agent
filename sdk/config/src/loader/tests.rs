@@ -97,7 +97,7 @@ fn overlay_capability_configurations_merge_by_key() {
 
 #[test]
 fn a_project_overlay_cannot_set_telemetry_and_keeps_the_global_values() {
-    // D4 (#249): where spans and prompts are exported is the user's alone. A
+    // Where spans and prompts are exported is the user's alone. A
     // project overlay that sets telemetry changes none of it, and so
     // are its logger settings (#287).
     let base = Config {

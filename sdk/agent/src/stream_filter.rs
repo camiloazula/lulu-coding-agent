@@ -7,10 +7,9 @@
 //! markup. The filter hides it as the text streams, and the sanitizer
 //! capability removes markup from the final answer; the sanitizer is the
 //! authority on what is markup, and the filter follows it for the cases it
-//! knows: only prose is. Text in a fenced
-//! code block or an inline code span (a reply working on lulu's own source
-//! quotes these tags) passes through as it is, and a mention of a tag that
-//! never closes takes nothing with it.
+//! knows: only prose is. Text in a fenced code block or an inline code span
+//! (a reply working on lulu's own source quotes these tags) passes through as
+//! it is, and a mention of a tag that never closes takes nothing with it.
 //!
 //! That needs a view of the text the stream has not shown yet, so the filter
 //! holds back what it cannot tell yet: the start of a tag, the line of a

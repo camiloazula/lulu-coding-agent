@@ -75,7 +75,7 @@ fn set_mtime(dir: &Path, id: &str, at: SystemTime) {
 }
 
 /// What a listing says of the log at `path` with no summary at all: the
-/// whole file replayed into its messages (as PR 1 listed), the turns and the
+/// whole file replayed into its messages, the turns and the
 /// first-line title read from them.
 fn plainly(path: &Path) -> Option<SessionMeta> {
     let content = String::from_utf8_lossy(&std::fs::read(path).ok()?).into_owned();
@@ -126,7 +126,7 @@ fn plainly(path: &Path) -> Option<SessionMeta> {
 
 const TITLE_MAX: usize = capabilities_core::TITLE_MAX_CHARS;
 
-/// Every log in `dir` listed plainly, in PR 1's order: the last save newest
+/// Every log in `dir` listed plainly, in the list's order: the last save newest
 /// first (one whose time does not read last), a tie by id.
 fn plain_list(dir: &Path) -> Vec<SessionMeta> {
     let mut metas: Vec<SessionMeta> = std::fs::read_dir(dir)

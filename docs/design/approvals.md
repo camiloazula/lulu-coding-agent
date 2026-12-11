@@ -147,8 +147,7 @@ run waits.
   home folder and the system as above, so the workspace's own `.env` is no
   finding and runs in Auto as before.
 
-  **Manual's promise** (decided 2026-11-01, epic #618, decision 4, ticket
-  #622, narrowed after review): it asks before anything that changes the
+  **Manual's promise** (decided 2026-11-01, #622): it asks before anything that changes the
   machine or reads beyond the workspace, and runs what only reads inside it.
   Every other agent runs a read-only line without a question, and for a weak
   local model that reads a lot before it writes, a question on `ls` and `git
@@ -730,7 +729,7 @@ file guard `write_protected` (`writes to lulu's settings`). No new rule and no
 new table row: Manual and Auto ask. Bypass runs a write (the shell's
 `Overwrite`, the file guard's `write_protected`) or a change of permissions, as
 it runs any risky write, but refuses a delete, which is the shell's `Delete` and
-one of the seven rules Bypass denies (epic #618, decision 5). The Security page
+one of the seven rules Bypass denies. The Security page
 states what the mode in force does with each from the policy itself
 (`capability_permission::facts`, `protected`). Reading them is quiet: a path the caller
 protects inside the workspace counts as a workspace read. The guard's own pin
@@ -800,7 +799,7 @@ rule (see
 [The egress proxy](plugins.md#the-egress-proxy)). A rule kept for a safe page
 never covers a risky address.
 
-**Beyond the first address** (epic #618, #629). The gate reads the address a
+**Beyond the first address** (#629). The gate reads the address a
 call names. These are the other ways an address is reached, and each is
 judged by the same URL guard.
 
@@ -848,8 +847,7 @@ judged by the same URL guard.
   a key nested in another value, and a value that is no string are not read;
   `mcp_read_resource` is not read either (a resource URI names the server's own
   thing in its own scheme, and a question on each would teach answering
-  without reading). The tool metadata of milestone 10 will replace the key
-  match when it can mark an argument as an address.
+  without reading).
 - **An MCP tool's path and command arguments.** Read where the address
   arguments are, by the same key match. A string under `path`, `file`,
   `filename`, `dir` or `directory` (without regard to ASCII case) that carries

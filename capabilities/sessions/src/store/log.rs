@@ -9,7 +9,7 @@
 //! the log not ending in a newline starts its line on a new one. Every append
 //! takes the log's sidecar lock, `<id>.jsonl.lock`, for the length of the one
 //! write. A log grown far past its conversation is rewritten compactly, in
-//! one durable rename, by the session's writer (on unix; not yet elsewhere).
+//! one durable rename, by the session's writer (on unix only).
 
 use std::fs::File;
 use std::hash::Hasher as _;

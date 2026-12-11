@@ -1,5 +1,4 @@
-//! Web search through a real search plugin's declaration (milestone 23, ticket
-//! #770): lulu ships no search of its own, a search plugin offers
+//! Web search through a real search plugin's declaration (#770): lulu ships no search of its own, a search plugin offers
 //! `web_search`, and the model must see the contract's tool. The plugin is
 //! `lulu-tavily`, whose key is required: with none a call is refused before it
 //! reaches the server, and with one it goes through.

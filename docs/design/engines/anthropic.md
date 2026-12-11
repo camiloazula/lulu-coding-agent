@@ -67,12 +67,6 @@ data: {"type": "error", "error": {"type": "overloaded_error", "message": "Overlo
 - Capabilities to check before sending: `capabilities.effort.{low,medium,high,xhigh,max}`, `capabilities.thinking.types.{adaptive,enabled}`, `capabilities.structured_outputs`, `capabilities.context_management.compact_20260112` (models/list).
 - The `anthropic-beta` header on Models list is deprecated (models/list, Headers).
 
-## Open for the live check
-- Exact current `prompt is too long` message text and whether it still includes `<N> tokens > <limit> maximum`.
-- Exact integer `max_input_tokens` for 1M models (1,000,000?) and whether any current model returns `null`.
-- Exact 400 message when `max_tokens` exceeds the model's `max_tokens`.
-- Does `count_tokens` itself reject a prompt larger than the window, or count it?
-
 ## Draft fixtures
 - `fixtures/anthropic/models.json` — docs: https://platform.claude.com/docs/en/api/models/list (shape from the 200 example; `id`/limits from the models overview table)
 - `fixtures/anthropic/count.json` — docs: https://platform.claude.com/docs/en/api/messages/count_tokens (200 example)

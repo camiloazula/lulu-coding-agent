@@ -7,8 +7,8 @@
 //! step for a model that does not take it. Instead the model list is read
 //! once per model, in the background and fail soft, and what it publishes is
 //! kept here, tagged *documented* (the API's published answer, not a live run
-//! of the request; D2 of epic #218). A model whose entry lists nothing is not
-//! here, and a model not here sends today's request (D1).
+//! of the request). A model whose entry lists nothing is not
+//! here, and a model not here sends today's request.
 //!
 //! Ollama publishes the control per model too, in `POST /api/show`
 //! (`thinking.values`, or only the `thinking` capability), read with the
@@ -98,7 +98,7 @@ pub(crate) fn anthropic_thinking(item: &Value) -> Option<ThinkingControl> {
     };
     let documented = |value: Option<bool>| value.map_or(Fact::Unknown, Fact::Documented);
     let effort = supported(capabilities.get("effort"));
-    // A model with an effort control keeps it as its knob (D5): a cap
+    // A model with an effort control keeps it as its knob: a cap
     // recorded for it would add a fixed thinking budget (`thinking: {type:
     // enabled}`) to its `output_config.effort`. The cap is recorded only
     // where the model has no effort control to give up.

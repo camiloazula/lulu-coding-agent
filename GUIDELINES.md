@@ -128,7 +128,8 @@ enforced are in [docs/design/architecture.md](docs/design/architecture.md).
 - Design pages: [docs/design/](docs/design/). The ones above, plus
   [engines](docs/design/engines.md) (what lulu knows about each local
   engine) and [model references](docs/design/model-ref.md).
-- The repository holds no backlog, roadmap or list of future work; design docs describe what is built.
+- Design docs describe what is built. The repository holds no backlog,
+  roadmap or list of future work.
 - What belongs here: only what the code and `cargo`/`clippy` cannot tell you.
 - A convention a coding agent gets wrong: add the fix here, as one line, with
   its detail on a design page.

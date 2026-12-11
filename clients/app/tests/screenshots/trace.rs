@@ -3765,7 +3765,7 @@ fn same_ids_after() -> Vec<Beat> {
     ]
 }
 
-/// A call is one call (trace PR 3): two turns that give their calls the
+/// A call is one call: two turns that give their calls the
 /// same ids. A press on each turn's call, the pane's previous and next, the
 /// walk and a step opened from the conversation each land on that turn's
 /// call; the question on the second turn's run is that run's, and its wait

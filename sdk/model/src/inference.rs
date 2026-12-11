@@ -29,7 +29,7 @@ pub enum ToolChoice {
     Required,
 }
 
-/// What a request means to do about the model's reasoning (D3 of epic #218).
+/// What a request means to do about the model's reasoning.
 /// How each instruction is written is the provider's and the engine's: the
 /// level goes out verbatim where the model takes it, and the engine's adapter
 /// writes `Off` and the cap where its profile records them.

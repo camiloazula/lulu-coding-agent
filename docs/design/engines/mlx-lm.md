@@ -84,13 +84,6 @@ Live against `mlx_lm.server` 0.32.0 (Homebrew, `mlx` 0.32.3, Python 3.14.8, the 
 
 **What the sweep's reading said.** `lulu engine check --efforts` printed "the reasoning did not change with the level: the engine may ignore the hint", which is the right reading here.
 
-## Open for the live check
-- Does an MLX/Metal out-of-memory during prefill raise a Python exception (which kills the generation thread, as above) or abort the whole process? No safe request provokes it: the 279,715-token prompt ran on a 48 GiB machine, and filling the memory would risk the machine, not only the server. `error-generation-dead.json` stays `source`.
-- Does `max_tokens: 0` really kill the generation thread on a batchable model? Not run: if the source is right it leaves the person's server dead until it is restarted. lulu never sends 0.
-- Do models whose `make_cache` builds rotating caches for sliding-window layers (Gemma or Mistral variants) silently drop old context on a long prompt, and do they reuse a cached prefix after an edit? Nemotron-H has no such cache; no second model was installed.
-- Does a second chat template agree on effort and on thinking off? The effort answer rests on the server never reading the field, so it should; the off switch is the template's (Nemotron's reads `enable_thinking`).
-- Why an exact repeat sent after two edited long prompts reported 0 cached tokens (a cache of 10, hybrid entries not trimmable, or something else).
-
 ## Fixtures
 Under `fixtures/mlx-lm/`, each with a `.provenance` file. All were recorded on 2026-10-10 with `mlx-lm 0.32.0` and Nemotron 3.5 Lightning 30B-A3B 4-bit, except those marked `source`. The version line of every sidecar was set by hand: `lulu engine check` writes `unknown`, because the server has no version endpoint. The prompts of the large requests (23k to 279k tokens of log lines) are not kept; each sidecar says how it was built.
 - `models.json`: live. `models-hf-cache.json`: source, `handle_models_request` (lines 1665-1721), the ids as the Hugging Face cache would list them.

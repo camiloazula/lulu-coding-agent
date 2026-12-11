@@ -5,10 +5,7 @@ folder. lulu reads the folder, runs its hooks as separate programs, and never
 loads the plugin's code into its own process. A plugin that crashes, hangs or
 lies cannot take lulu down, and cannot loosen a gate.
 
-This page is the spec. The decisions behind it, and the alternatives set aside,
-are on the epic, camiloazula/lulu-coding-agent#713 (milestone 21). Nothing
-here is built when this page lands: each ticket of the milestone builds the
-part it names, to this page. The crate is `capability-plugins`
+This page is the spec. The crate is `capability-plugins`
 (`capabilities/plugins`), a capability registered **last** in
 `sdk/lulu-sdk/src/capabilities.rs` ([architecture.md](architecture.md)).
 

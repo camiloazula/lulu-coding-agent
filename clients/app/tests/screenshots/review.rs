@@ -261,7 +261,7 @@ pub(crate) fn then_review_the_changes(
     git(workspace, &["add", "a.txt", "d.txt"]);
     git(workspace, &["commit", "-q", "-m", "start"]);
 
-    // The agent asks nothing: this window cannot answer a question yet.
+    // The agent asks nothing: Bypass never asks.
     cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
     let turns = cx.update(|cx| ws.read(cx).conversation.turns().len());
     // The meter's card the last step left open is closed first (the meter

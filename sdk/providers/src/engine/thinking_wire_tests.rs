@@ -1,5 +1,5 @@
 //! What an engine's thinking adapter writes on the wire, per API, and the
-//! fail-soft retry (D4 and D13 of epic #218): oMLX's and vLLM's measured rows
+//! fail-soft retry: oMLX's and vLLM's measured rows
 //! are written, an engine with no recorded fact gets today's request, and an
 //! engine that rejects the field gets the request once more without it.
 
@@ -503,7 +503,7 @@ async fn vllm_without_a_reasoning_parser_is_retried_without_the_cap() {
 /// The fail-soft retry works the same for each documented row: a 400 that
 /// names the field the adapter wrote sends the request once more without it.
 /// The error bodies are made up to name the field (no engine's real wording is
-/// recorded here; epic #230 records it), so this tests the mechanism, not any
+/// recorded here), so this tests the mechanism, not any
 /// engine's message. (`mlx_lm` answers a bad parameter with a 404 or a closed
 /// socket, which is not retried; it reads the kwargs it is sent.)
 #[tokio::test]

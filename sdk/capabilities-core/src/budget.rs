@@ -285,8 +285,8 @@ impl WindowPlan {
     /// The plan for a model's limits ([`model::ModelLimits`]) on its engine
     /// ([`model::EngineProfile`]): the window, a separate input limit and the
     /// output cap shape the reply and the input budget. No recorded fact
-    /// changes the numbers yet (D9 of epic #218: the plan differs per engine
-    /// only where a measurement says it should), so every engine's plan is
+    /// changes the numbers (the plan differs per engine only where a
+    /// measurement says it should), so every engine's plan is
     /// the plan of its limits alone.
     pub fn compute(limits: &ModelLimits, profile: &EngineProfile) -> Self {
         let _ = profile;
