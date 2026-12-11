@@ -16,4 +16,5 @@
 ## Before you change code
 
 - Read `GUIDELINES.md`: the rules, each with a link to its detail in `docs/design/`. Its rules win on any conflict.
+- Read `docs/glossary.md` for what each word means: one word, one meaning, and the type that carries it.
 - Read `CONTRIBUTING.md` before you run the gates or open a pull request: how to build, test and submit, and the only place the gates are described.

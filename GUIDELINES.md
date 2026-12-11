@@ -47,6 +47,9 @@ enforced are in [docs/design/architecture.md](docs/design/architecture.md).
   [Architecture](docs/design/architecture.md)
 - **Decompose by responsibility, not line count.**
   [Architecture](docs/design/architecture.md)
+- **One word, one meaning.** A new word that names something already named
+  uses that name; a word used for something else gets a glossary entry or a
+  new word. [Glossary](docs/glossary.md)
 
 ### Behaviour
 
