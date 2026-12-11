@@ -92,3 +92,7 @@ tokio = { workspace = true, features = ["test-util"] }
 # write PNG stills + an animated GIF. Test-only: the binary never draws pixels.
 ab_glyph = "0.2"
 image = { version = "0.25", default-features = false, features = ["png", "gif"] }
+# The code standard's ratchet (`tests/code_standard.rs`) parses every Rust
+# file of the workspace: the same `syn` and `proc-macro2` `#[tool]` is built with.
+proc-macro2 = "1"
+syn = { version = "2", features = ["full"] }
