@@ -7,7 +7,8 @@
 #   bundle test only run there.
 # - `linux` and `windows` build the whole workspace, the desktop app
 #   included, on their own platform: clippy with warnings denied (`just
-#   lint`) and every test (`just test`). Coverage is measured once, on macOS.
+#   lint`) and every test (`just test`), which Windows builds but does not
+#   run yet. Coverage is measured once, on macOS.
 #
 # Installation is `cargo install` on the user's own machine, so nothing here
 # produces an artefact. Advisories also run as their own job, because they
@@ -74,6 +75,16 @@ jobs:
       - run: just verify
         timeout-minutes: 140
 
+      # A board that differs leaves the render and a diff that marks each
+      # changed pixel in red: kept for a week, to read without a Mac.
+      - name: Keep the screenshot boards
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: target/screenshots/
+          retention-days: 7
+
       # The first job to fail stops the others: a red run is not waited on.
       - name: Cancel the rest of the run
         if: failure()
@@ -92,8 +103,13 @@ jobs:
         include:
           - name: linux
             os: ubuntu-latest
+            tests: run
+          # lulu's commands (the bash tool, `!cmd`, jobs) have no shell on
+          # Windows yet, so there the tests are built, not run, until lulu
+          # is ported.
           - name: windows
             os: windows-latest
+            tests: build
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     steps:
@@ -129,7 +145,12 @@ jobs:
         run: cargo clippy --keep-going --workspace --all-targets --all-features --locked -- -D warnings
 
       - name: Tests (just test)
+        if: matrix.tests == 'run'
         run: cargo test --workspace --all-features --locked
+
+      - name: Build the tests
+        if: matrix.tests == 'build'
+        run: cargo test --no-run --workspace --all-features --locked
 
       # The first job to fail stops the others: a red run is not waited on.
       - name: Cancel the rest of the run
