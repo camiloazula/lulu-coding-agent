@@ -319,15 +319,7 @@ async fn caught<F: Future>(fut: F) -> Result<F::Output, Failed> {
 
 /// The text a panic carried, when it carried text.
 pub fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
-    payload
-        .downcast_ref::<String>()
-        .cloned()
-        .or_else(|| {
-            payload
-                .downcast_ref::<&str>()
-                .map(|text| (*text).to_string())
-        })
-        .unwrap_or_else(|| "a panic with no message".to_string())
+    agent::panics::message(payload).unwrap_or_else(|| "a panic with no message".to_string())
 }
 
 /// `first` and every message already queued behind it, in order, without

@@ -109,25 +109,14 @@ fn spawn_agent_build(opts: BuildAgentOptions) -> std::io::Result<AgentBuildRecei
             let result = crate::panics::catch(|| build_agent(opts));
             let result = match result {
                 Ok(result) => AgentBuildThreadResult::Finished(result),
-                Err(payload) => {
-                    AgentBuildThreadResult::Panicked(panic_payload_message(payload.as_ref()))
-                }
+                Err(payload) => AgentBuildThreadResult::Panicked(
+                    crate::panics::message(payload.as_ref())
+                        .unwrap_or_else(|| "unknown panic payload".to_string()),
+                ),
             };
             let _ = result_tx.send(result);
         })?;
     Ok(result_rx)
-}
-
-fn panic_payload_message(payload: &(dyn std::any::Any + Send)) -> String {
-    payload
-        .downcast_ref::<String>()
-        .cloned()
-        .or_else(|| {
-            payload
-                .downcast_ref::<&str>()
-                .map(|message| (*message).to_string())
-        })
-        .unwrap_or_else(|| "unknown panic payload".to_string())
 }
 
 /// The agent holds no session: no id, no per-session state, no conversation

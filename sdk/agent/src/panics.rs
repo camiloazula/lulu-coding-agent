@@ -14,6 +14,9 @@
 //! is polling it, which is the thread a panic in it would run the hook on, and a
 //! panic on any other thread (a spawned task, the UI's own) is never taken for a
 //! handled one.
+//!
+//! What a caught panic said is read with [`message`]; each caller words the
+//! panic that said nothing.
 
 use std::any::Any;
 use std::cell::Cell;
@@ -91,6 +94,17 @@ pub async fn catch_async<F: Future>(work: F) -> Result<F::Output, Payload> {
         caught.as_mut().poll(cx)
     })
     .await
+}
+
+/// The text a panic carried: the `&str` of `panic!("…")` with no arguments,
+/// or the `String` of a formatted `panic!`, `unwrap` or `assert!`. `None` for
+/// any other payload (`panic_any` of another type).
+#[must_use]
+pub fn message(payload: &(dyn Any + Send)) -> Option<String> {
+    payload
+        .downcast_ref::<&str>()
+        .map(|text| (*text).to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
 }
 
 #[cfg(test)]
