@@ -3,6 +3,7 @@
 //! loopback fake, the window typed into and its send button clicked, and the
 //! streamed answer waited for. Then the render goes to
 //! `target/screenshots/app-live-turn.png`.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use crate::Settle as _;
 use std::path::{Path, PathBuf};

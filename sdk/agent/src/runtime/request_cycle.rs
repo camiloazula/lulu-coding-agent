@@ -72,7 +72,7 @@ where
         )
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "request assembly needs the current turn state but owns no state itself"
     )]

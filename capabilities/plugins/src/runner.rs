@@ -420,7 +420,7 @@ fn check<R: DeserializeOwned>(stdout: &[u8]) -> Result<R, Reason> {
 
 /// A parse error as a [`Reason`]: serde quotes the reply's own text (an
 /// unknown variant, say), so it is bounded as an error's message is.
-#[allow(
+#[expect(
     clippy::needless_pass_by_value,
     reason = "used as `map_err(bad_json)`, which hands the error over by value"
 )]
@@ -431,6 +431,7 @@ fn bad_json(error: serde_json::Error) -> Reason {
 /// A hook's own text, made fit for a log line or a row: at most
 /// [`MAX_DETAIL`] characters, every control character a `?`, so a program
 /// can neither flood the log nor write escape codes to a screen.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn bounded(text: &str) -> String {
     let mut out: String = text
         .chars()
@@ -744,6 +745,7 @@ impl Drop for AsyncProcesses {
 /// killed on time. However it ends, `group` (the process and all it started)
 /// is killed and the process reaped; a dropped task kills the group through
 /// `guard`.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 async fn supervise(
     mut child: Child,
     mut guard: KillGroupOnDrop,

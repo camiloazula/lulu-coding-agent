@@ -28,7 +28,7 @@ use crate::trust::hash_pinned;
 /// Each claim among `found` under the switches `off` and the pins `pins`,
 /// with the switch key of the plugin that makes it, in plugin order. A name in
 /// `switched_off` (the config switches it off) has no owner.
-#[allow(
+#[expect(
     clippy::implicit_hasher,
     reason = "the config hands these over as std collections; no caller has another hasher"
 )]

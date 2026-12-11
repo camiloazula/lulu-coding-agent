@@ -63,6 +63,7 @@ impl Hex {
 
     /// The nearest `#rrggbb` to a red, green and blue, each from 0 to 1.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(in crate::theme) fn of_rgb(r: f32, g: f32, b: f32) -> Self {
         let byte = |channel: f32| (channel.clamp(0., 1.) * 255.).round() as u32;
         Self::new(byte(r) << 16 | byte(g) << 8 | byte(b))
@@ -564,12 +565,14 @@ pub fn sans(cx: &App) -> SharedString {
 /// How wide `text` (one line) is in the interface face at `slot`, at the
 /// text size `t` holds, regular weight: what a box is held to so that what
 /// it holds never breaks inside a word.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn text_width(text: &str, slot: Slot, t: &Tokens, window: &Window, cx: &App) -> f32 {
     text_width_in(text, slot, false, t, window, cx)
 }
 
 /// [`text_width`] in [`STRONG`] when `strong`: a label that turns strong when
 /// it is the one in force is held to the room it takes then.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn text_width_in(
     text: &str,
     slot: Slot,
@@ -818,6 +821,7 @@ pub const STRONG: FontWeight = FontWeight::MEDIUM;
 /// How a view sets its type: by slot, never by size.
 pub trait Type: Styled + Sized {
     /// Inter at `slot`'s size and line at the text size in force (`t.size`).
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn slot(self, slot: Slot, t: &Tokens) -> Self {
         self.text_size(px(slot.size_at(t.size)))
             .line_height(px(slot.line_at(t.size)))
@@ -826,6 +830,7 @@ pub trait Type: Styled + Sized {
     /// Geist Mono (`mono`, from [`mono`]) at `slot`'s code size, on its line,
     /// at the text size in force: a path, a command, a diff, a hash, a model
     /// id.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn code(self, slot: Slot, t: &Tokens, mono: impl Into<SharedString>) -> Self {
         self.font_family(mono)
             .text_size(px(slot.code_size_at(t.size)))
@@ -834,6 +839,7 @@ pub trait Type: Styled + Sized {
 
     /// Inter named (`sans`, from [`sans`]) at `slot`, inside a code island
     /// that would otherwise hand its face down: a code block's language label.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn sans(self, slot: Slot, t: &Tokens, sans: impl Into<SharedString>) -> Self {
         self.font_family(sans).slot(slot, t)
     }
@@ -875,10 +881,13 @@ pub mod space {
     /// Between an icon and its word, under a heading.
     pub const XS: f32 = 4.;
     /// Between a row's parts; a tab's padding; a menu's inner inset.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub const S: f32 = 8.;
     /// A row's side padding; a heading's room above its rows.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub const M: f32 = 12.;
     /// A panel's inset: the sidebar's, the pane's, a popover's, a sheet's.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub const L: f32 = 16.;
     /// Between sections; a page's padding.
     pub const XL: f32 = 24.;
@@ -926,6 +935,7 @@ fn heading_size(level: u8, size: TextSize) -> Pixels {
 /// with a `line` border and the syntax colours of the tokens, tables with
 /// `line` borders under a `hint` header. Links, rules, quote bars and the
 /// colour of the body come from the theme (`theme_config`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn text_view_style(cx: &App) -> TextViewStyle {
     let t = tokens(cx);
     let code_block = StyleRefinement::default()
@@ -961,6 +971,7 @@ pub fn text_view_style(cx: &App) -> TextViewStyle {
     })
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn hex(color: Hsla) -> String {
     let Rgba { r, g, b, a } = color.to_rgb();
     let byte = |v: f32| (v * 255.0).round() as u8;
@@ -979,6 +990,7 @@ fn hex(color: Hsla) -> String {
 
 /// gpui-kit's theme JSON for one token set: every colour a library widget
 /// draws, from the tokens.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn theme_config(name: &str, t: &Tokens, font: &str, mono: &str) -> serde_json::Value {
     let clear = hex(t.clear());
     json!({
@@ -1472,6 +1484,7 @@ pub fn fonts(cx: &mut App) -> Vec<SharedString> {
 }
 
 /// Register the embedded faces and put the default look in force, dark.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn install(cx: &mut App) {
     if let Err(e) = cx
         .text_system()
@@ -1575,6 +1588,7 @@ fn config_of(look: &Look, dark: bool) -> Result<Rc<ThemeConfig>, serde_json::Err
 }
 
 /// Put the dark or the light set of the look in force.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn set_dark(dark: bool, window: Option<&mut Window>, cx: &mut App) {
     let look = look(cx).clone();
     cx.set_global(look.tokens(dark));
@@ -1611,10 +1625,11 @@ pub fn set_dark(dark: bool, window: Option<&mut Window>, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    #![allow(
+    #![expect(
         clippy::unreadable_literal,
         reason = "each colour reads as `app.md` §4 writes it, `#rrggbb`"
     )]
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
     use std::path::{Path, PathBuf};
 

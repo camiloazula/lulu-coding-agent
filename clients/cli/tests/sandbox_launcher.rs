@@ -3,7 +3,7 @@
 //! applies it and becomes the command, and nothing else of lulu runs.
 
 #![cfg(unix)]
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup: a failed step should fail the test loudly"
 )]

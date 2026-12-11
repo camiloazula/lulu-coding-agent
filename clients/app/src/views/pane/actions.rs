@@ -184,6 +184,7 @@ impl Workspace {
 
     /// Make, replace or drop the row `change` is about, in the record's order
     /// (by path, a folder's files together).
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn update_rows(&mut self, change: &ChangeEvent) {
         self.pane.rows.retain(|row| row.path != change.path);
         if let Some(file) = &change.file {

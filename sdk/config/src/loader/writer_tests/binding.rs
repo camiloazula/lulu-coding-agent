@@ -209,6 +209,7 @@ impl Process {
 
 /// Every two-step script of the actions two processes can take on `Y`, each
 /// after loading the file, run against every way the two can interleave.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn every_two_process_run(writer: fn(&Home, &mut Config)) -> (usize, usize) {
     let actions = [Step::Enter, Step::MoveTo(3), Step::MoveTo(2), Step::Save];
     let scripts: Vec<Vec<Step>> = actions

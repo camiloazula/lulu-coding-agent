@@ -94,6 +94,7 @@ pub fn derive_tool_result(input: TokenStream) -> TokenStream {
 /// `display_only(...)` for the result `data` fields only a frontend shows.
 #[proc_macro_attribute]
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     let method = parse_macro_input!(item as ImplItemFn);
     let args = parse_macro_input!(attr with Punctuated::<Meta, Token![,]>::parse_terminated);
@@ -347,6 +348,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// `model::tool_display::is_one_word_verb`, which a proc-macro crate cannot
 /// depend on; `capabilities_core::check_tool_display` checks the same at
 /// test time.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_one_word_verb(verb: &str) -> bool {
     let mut chars = verb.chars();
     chars.next().is_some_and(|first| first.is_ascii_uppercase())
@@ -395,6 +397,7 @@ fn ok_type(output: &ReturnType) -> Option<&Type> {
 }
 
 /// Extract a `String` from a string-literal expression, else `None`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn lit_str(expr: &Expr) -> Option<String> {
     match expr {
         Expr::Lit(ExprLit {

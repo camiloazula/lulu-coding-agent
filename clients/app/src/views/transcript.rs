@@ -436,6 +436,7 @@ pub(super) fn keep_current(ws: &mut Workspace, cx: &mut Context<Workspace>) {
 }
 
 /// What a row needs to be drawn, taken once per frame.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) struct Paint {
     t: Tokens,
     mono: SharedString,
@@ -546,6 +547,7 @@ pub(super) fn sync_cards(ws: &mut Workspace, window: &mut Window, cx: &mut Conte
     cards::sync(ws, window, cx);
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     ws: &mut Workspace,
     window: &Window,
@@ -627,6 +629,7 @@ pub(super) fn render(
 /// The live area alone (the question card, the line, the queued
 /// messages): what the Trace view keeps under its plane, as the transcript
 /// keeps it under its list.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn live_area(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let t = *tokens(cx);
     let mono = theme::mono(cx);
@@ -634,6 +637,7 @@ pub(super) fn live_area(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<A
 }
 
 /// One row of the list, with the space above it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn row_view(p: &Paint, ix: usize, row: &Row, cx: &mut App) -> AnyElement {
     let element = match row.place {
         Place::Notice(at) => prose::notice(
@@ -684,6 +688,7 @@ const WORK_RULE_AT: f32 = 6.;
 /// How far the rows of an opened work are from the rule.
 const WORK_INDENT: f32 = 16.;
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn block_view(p: &Paint, ix: usize, turn: usize, at: usize, cx: &mut App) -> AnyElement {
     let block = &*p.frame.turns[turn].blocks[at].block;
     match block {

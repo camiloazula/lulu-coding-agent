@@ -35,6 +35,7 @@ impl ProgressScrub {
 
 /// Where a block that has begun and not ended starts (its line), or the
 /// text's length when none is open.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn open_block(text: &str) -> usize {
     const BEGIN: &str = "-----BEGIN ";
     const END: &str = "-----END ";

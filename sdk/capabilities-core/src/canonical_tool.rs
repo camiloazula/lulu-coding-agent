@@ -346,6 +346,7 @@ pub struct ToolAlias {
 /// ASCII letters, digits, `_`, `-` and `.`, so it can only ever name a thing,
 /// never a path, a pattern or a template.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn is_plain_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= MAX_ALIAS_NAME
@@ -595,17 +596,12 @@ impl ClaimState {
 #[cfg(test)]
 #[derive(JsonSchema)]
 #[schemars(rename = "tools")]
-#[allow(dead_code, reason = "only its schema is read")]
+#[expect(dead_code, reason = "only its schema is read")]
 /// The `tools` stanza: each canonical tool lulu knows (`web_search`) mapped to
 /// the tool of one of the plugin's MCP servers that serves it.
 struct ToolsStanza(BTreeMap<String, ToolAliasDeclaration>);
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests: a failed step should fail the test loudly"
-)]
 mod tests {
     use std::path::Path;
 

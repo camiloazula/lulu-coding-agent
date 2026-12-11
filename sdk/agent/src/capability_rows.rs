@@ -394,6 +394,7 @@ pub fn capability_page_fields(cap: &CapabilityNode) -> (Vec<SettingField>, Optio
 /// Turn capability `id` on or off. A capability that holds a slot, or is
 /// turned on, takes the slot. Whether anything changed: none does for an
 /// unknown or locked capability.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn toggle_capability(
     nodes: &[Row],
     id: &str,
@@ -419,6 +420,7 @@ pub fn toggle_capability(
 /// Turn `slot` on or off: while one of its members holds it, turn every
 /// member off; otherwise turn every member on, and the one chosen takes it
 /// again. Whether anything changed: none does for an unknown or locked slot.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn toggle_slot(
     nodes: &[Row],
     slot: &str,
@@ -476,6 +478,7 @@ impl SettingChange {
 /// ([`setting_id`]). Empty text for a number or a boolean is a clear, back to
 /// the declared default; text the setting refuses leaves the stored value as
 /// it is and says why.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn set_setting(
     nodes: &[Row],
     row_id: &str,
@@ -625,6 +628,7 @@ pub fn web_search_member_named<'a>(members: &'a [Member], text: &str) -> Option<
 /// Make member `id` of [`web_search_members`] the one web search uses, in
 /// `c`: the plugin is turned on and every other plugin that claims
 /// `web_search` off. Whether `id` could be chosen.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn apply_web_search_choice(
     c: &mut Config,
     registry: &Registry,
@@ -689,6 +693,7 @@ pub fn web_search_ask(
 /// [`apply_web_search_choice`], saved: `enter` on a web search row. Whether
 /// `id` is a member that could be chosen; the frontend reloads the agent
 /// when it is.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn choose_web_search(
     id: &str,
     registry: &Registry,

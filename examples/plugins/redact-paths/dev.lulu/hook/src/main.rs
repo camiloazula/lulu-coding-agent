@@ -147,6 +147,7 @@ fn redact(params: &Value, home: Option<&str>) -> Result<Value, &'static str> {
 /// shortened long flags (`--rec --for`), or `rm` built from pieces. It also
 /// refuses a command that only mentions `rm -rf`, such as `echo rm -rf`. It is
 /// a guard against the model's habit, not a sandbox.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn runs_rm_recursive_force(command: &str) -> bool {
     command
         .split(|c: char| {
@@ -158,6 +159,7 @@ fn runs_rm_recursive_force(command: &str) -> bool {
         .any(segment_runs_rm_recursive_force)
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn segment_runs_rm_recursive_force(segment: &str) -> bool {
     let words: Vec<&str> = segment
         .split_whitespace()
@@ -200,6 +202,7 @@ fn segment_runs_rm_recursive_force(segment: &str) -> bool {
 /// left as it is, since `~` would name the wrong folder. A home of `/` or a
 /// relative one changes nothing. It does not catch a path split over two
 /// lines, or the home spelled another way (through a link, or `$HOME`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn redact_home(text: &str, home: &str) -> String {
     let home = home.trim_end_matches('/');
     if !home.starts_with('/') || home.len() < 2 {
@@ -222,6 +225,7 @@ fn redact_home(text: &str, home: &str) -> String {
 /// Whether the `len` bytes at `at` (which spell the home) are the whole
 /// folder: a path starts there (`/tmp/Users/me` is not the home) and the name
 /// ends there (`/Users/me2` is not `/Users/me`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_home_at(text: &str, at: usize, len: usize) -> bool {
     let name_char = |c: char| c.is_alphanumeric() || "_-.".contains(c);
     let starts_a_path = text[..at]
@@ -246,12 +250,6 @@ fn is_home_at(text: &str, at: usize, len: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "tests: a failed step should fail the test loudly"
-    )]
-
     use super::*;
     use agent::capabilities_core::plugin_wire::{
         AfterToolReply, DescribeReply, HookMethod, HookPoint, HookRequest, HookResponse,

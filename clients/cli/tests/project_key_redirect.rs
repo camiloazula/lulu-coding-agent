@@ -9,7 +9,7 @@
 //! receives the key, and a project file that only restates A's address (another
 //! spelling of it) keeps the key with no notice.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]

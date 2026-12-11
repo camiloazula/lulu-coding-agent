@@ -46,6 +46,7 @@ pub(crate) struct Description {
 }
 
 /// Ask `model` about `image`. `Err` carries the model-facing failure detail.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn describe(
     model: &Arc<dyn Model>,
     image: Part,
@@ -165,6 +166,7 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::test_support::Scripted;
     use super::*;
     use model::{CompletionResponse, ModelError};

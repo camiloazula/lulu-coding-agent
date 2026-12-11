@@ -35,6 +35,7 @@ pub(super) struct Commit {
 }
 
 /// The dialog over a scrim, while it is open.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn render(
     ws: &Workspace,
     window: &Window,

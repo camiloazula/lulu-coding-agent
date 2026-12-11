@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
@@ -2719,10 +2720,6 @@ impl CannotRead {
 }
 
 impl CredentialStore for CannotRead {
-    #[allow(
-        clippy::panic,
-        reason = "a backend that panics is what this store is for"
-    )]
     fn get(
         &self,
         account: &str,

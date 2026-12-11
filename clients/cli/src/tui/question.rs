@@ -161,6 +161,7 @@ pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
 
 /// An approval's rows inside the card: the title, the first `preview` rows
 /// of the preview, the choices.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn approval_lines(
     app: &App,
     prompt: &ApprovalPrompt,
@@ -212,6 +213,7 @@ fn title(text: &str) -> Vec<Span<'static>> {
 
 /// What the call would do: the command and its folder, the diff of an edit,
 /// or one line summing it up.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn preview_lines(prompt: &ApprovalPrompt, width: usize) -> Vec<Line<'static>> {
     let t = theme();
     let indented = |spans: Vec<Span<'static>>| {
@@ -293,6 +295,7 @@ fn preview_lines(prompt: &ApprovalPrompt, width: usize) -> Vec<Line<'static>> {
 
 /// One choice: the focus lead, the label (bold when focused), its letter on
 /// the right; the focused row on `raised`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn choice_line(
     prompt: &ApprovalPrompt,
     choice: Choice,

@@ -32,7 +32,7 @@ where
     /// Build and consume one model iteration, including its telemetry span and
     /// run-level usage accounting. Terminal policy and tool dispatch remain in
     /// the outer loop.
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "iteration processing receives the explicit immutable run policy"
     )]
@@ -452,6 +452,7 @@ where
     /// report the stops are not counted: the report's own request limit bounds
     /// them. A request that cannot ask for less is told instead
     /// ([`Self::tell_thinking_stopped`]).
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     pub(super) async fn recover_thinking_stop(
         &self,
         state: &mut RunState,
@@ -517,6 +518,7 @@ where
     /// kept; `true` when it did. While the turn is asked for its final report
     /// nothing is counted and nothing is added: the request goes again as it
     /// was, and the report's own request limit bounds it.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     pub(super) async fn tell_thinking_stopped(
         &self,
         state: &mut RunState,
@@ -557,6 +559,7 @@ where
 
     /// The thinking was stopped once too often: name the stop and end the
     /// turn incomplete for `reason`, the results of the calls that ran kept.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     async fn end_on_thinking_stop(
         &self,
         state: &mut RunState,
@@ -581,6 +584,7 @@ where
 
     /// Log a thinking stop, mark the text the stream showed first a draft,
     /// and send the event that names it.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     async fn name_thinking_stop(
         &self,
         state: &RunState,

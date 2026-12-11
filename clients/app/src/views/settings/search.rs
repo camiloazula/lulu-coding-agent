@@ -184,6 +184,7 @@ impl SettingsSheet {
 
     /// The rows found, grouped by section, in the place of the section list:
     /// the row `enter` opens is marked, and a line says when nothing matches.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn found_list(&self, t: &Tokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let found = self.found();
         if found.is_empty() {

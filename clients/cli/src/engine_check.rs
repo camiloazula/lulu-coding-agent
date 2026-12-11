@@ -18,6 +18,7 @@ use anyhow::{anyhow, Context, Result};
 /// Run the check for `model` (else the configured model), against
 /// `base_url` when given (else the provider section's), and print the report
 /// to stdout.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn run(
     model: Option<ModelRef>,
     base_url: Option<String>,

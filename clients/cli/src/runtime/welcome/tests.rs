@@ -1,4 +1,5 @@
 //! The welcome block's facts and rows (§9.16).
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::sync::Arc;
 

@@ -292,6 +292,7 @@ impl OpenAIModel {
         request::encode_messages(msgs)
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn build_tools(&self, tools: &[ToolDef]) -> Vec<Value> {
         tools
             .iter()

@@ -195,6 +195,7 @@ impl Logo {
 
 /// The glyph and style of the cell whose top half is the pixel `top` and
 /// bottom half `bottom` (`#`, `a`, `b`, or anything else for empty).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn half_block(top: char, bottom: char) -> (&'static str, Style) {
     let t = theme();
     let colour = |pixel| match pixel {
@@ -337,6 +338,7 @@ impl Welcome {
 
     /// `lulu` in accent bold and the version, then what it is: the tagline
     /// only when the whole row fits in `room` columns, never cut.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn identity(&self, room: usize) -> Vec<Span<'static>> {
         let t = theme();
         let hint = Style::default().fg(t.hint);
@@ -361,6 +363,7 @@ impl Welcome {
 
     /// The workspace in `room` columns: the path gives up its leading
     /// folders first. A defined project's name leads it.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn folder(&self, room: usize) -> Vec<Span<'static>> {
         let t = theme();
         // A defined project's name leads, in `text`: `lulu · ~/Development/…`.
@@ -410,6 +413,7 @@ impl Welcome {
     /// The branch (`text`), the languages and the guide file or files (`hint`),
     /// joined by `  ·  `; a part there is none of is left out with its
     /// separator, and with none the row is empty.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn facts(&self) -> Vec<Span<'static>> {
         let t = theme();
         let (text, hint) = (Style::default().fg(t.text), Style::default().fg(t.hint));

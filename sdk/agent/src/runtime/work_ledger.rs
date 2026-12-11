@@ -35,6 +35,7 @@ impl WorkLedger {
     /// `_return_output` (never a gather action). Re-recording the same
     /// normalized (name, digest) key is a no-op, so repeated/near-repeated
     /// calls don't grow the ledger.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn record(&mut self, name: &str, args_digest: &str, result: &str) {
         // The structured-output finish tool is terminal (handled before tool
         // dispatch), so it never reaches here in practice; skip defensively.
@@ -75,6 +76,7 @@ impl WorkLedger {
     /// result was shed from the request, so it is no longer something the
     /// model has, and the line must not say a repeat returns it. Keyed like
     /// [`Self::record`].
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn remove(&mut self, name: &str, args_digest: &str) {
         let key = format!("{name}\u{0}{}", canonical_args(args_digest).0);
         self.entries.retain(|(k, _)| k != &key);
@@ -222,6 +224,7 @@ pub(super) fn normalize_arg_digest(args: &str) -> String {
 /// Returns `None` for error envelopes (an `error` field present, or no
 /// `summary`/`code` at all) so failed or non-envelope calls aren't logged as
 /// completed work.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn envelope_summary(result: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(result).ok()?;
     if v.get("error").is_some() {

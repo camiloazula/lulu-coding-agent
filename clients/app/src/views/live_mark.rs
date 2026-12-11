@@ -216,6 +216,7 @@ fn snapped(length: f32, scale: f32) -> f32 {
 /// `pose` in the slot the session reported, if it did: each layer's polygons,
 /// moved by its place, filled together in its colour and opacity, clipped to
 /// the stage so that a carton dropped from above comes in at its top.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn paint(window: &mut Window, slot: &Slot, pose: &Pose, cast: &Cast) {
     let Some(slot) = slot.get() else {
         return;

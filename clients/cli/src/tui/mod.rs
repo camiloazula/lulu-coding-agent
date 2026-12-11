@@ -168,6 +168,7 @@ impl ChromeLayout {
     /// The recorded (minimum) height of a section, or 0 when it is absent
     /// this frame.
     #[cfg(test)]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn height_of(&self, section: Section) -> u16 {
         self.sections
             .iter()
@@ -177,6 +178,7 @@ impl ChromeLayout {
 
     /// The rows `section` keeps (its [`least`](Self::least) entry); 0 for a
     /// section without one.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn least_of(&self, section: Section) -> u16 {
         self.least
             .iter()
@@ -219,6 +221,7 @@ impl ChromeLayout {
     /// when that is not enough, the sections of
     /// [`shrink_order`](Self::shrink_order) give up theirs, so the input and
     /// its status row stay on screen.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn heights_within(&self, rows: u16) -> Vec<u16> {
         let rest: u16 = self
             .sections
@@ -270,6 +273,7 @@ fn queue_height(app: &App) -> u16 {
 /// [`INPUT_MAX_ROWS`]; beyond that the input area scrolls to keep the caret
 /// visible rather than growing without bound. `aside_rows` is the aside
 /// card's ([`aside::height`], which wraps its answer at the same width).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn compute_chrome(
     app: &App,
     input_rows: u16,
@@ -442,6 +446,7 @@ fn with_borders(area: Rect) -> Rect {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame) {
     // The open sheet's rows follow what changed since the last frame: the
     // config, a model list or a server that came in.
@@ -745,6 +750,7 @@ fn activity_spans(spinner: &str, label: &str, glint: std::ops::Range<usize>) -> 
 /// else to do first). The count is the tokens the model has written this
 /// turn (`out_tok`); what it reads is the status row's meter. When the row
 /// is too narrow the count goes first, then the time.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn working_line(
     spinner: &str,
     label: &str,

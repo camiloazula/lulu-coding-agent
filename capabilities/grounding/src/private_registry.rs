@@ -132,6 +132,7 @@ fn head_of(path: &Path) -> Option<String> {
 /// holds `registry=` and not `registry.npmjs.org`. The line every logged-in
 /// user has (`//registry.npmjs.org/:_authToken=…`) and a registry that is
 /// npm's own are not a private one.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn npmrc_sets_a_private_registry(text: &str) -> bool {
     text.lines().any(|line| {
         let line: String = line.chars().filter(|c| !c.is_whitespace()).collect();

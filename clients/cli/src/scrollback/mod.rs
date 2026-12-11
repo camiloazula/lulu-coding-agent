@@ -46,6 +46,7 @@ use crate::turn::{
 /// the last kind pushed to scrollback, and before every problem state and
 /// diff (each is a block of its own, §7). Shared by `pending_lines` and
 /// `reflow_now` so spacing is identical for live and rebuilt output.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn section_separator(
     combined: &mut Vec<Line<'static>>,
     last_blank: &mut bool,
@@ -221,6 +222,7 @@ const EMIT_LINES_PER_BATCH: usize = 256;
 /// dodging the `usize -> u16` row-count overflow of the old single-Buffer path
 /// (`line_count as u16` truncated modulo `65_536` past `65_535` rows, silently
 /// dropping most of a long transcript from rendered scrollback on resize).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn emit_wrapped<B>(
     terminal: &mut Terminal<B>,
     lines: Vec<Line<'static>>,
@@ -251,6 +253,7 @@ where
 /// wrapping. With a bounded batch the count never approaches `u16::MAX` in
 /// practice, so the saturating clamp is a defensive floor against a single
 /// pathologically long line, not a routine truncation.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn emit_batch<B>(terminal: &mut Terminal<B>, lines: Vec<Line<'static>>, w: u16) -> Result<()>
 where
     B: Backend<Error = io::Error> + Write,
@@ -265,6 +268,7 @@ where
 
 /// Word-wrap logical `lines` to `w` columns and read back one styled `Line`
 /// per physical row — the exact rows `insert_before` pushes into scrollback.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn wrap_rows(lines: Vec<Line<'static>>, w: u16) -> Vec<Line<'static>> {
     if lines.is_empty() {
         return Vec::new();
@@ -303,6 +307,7 @@ pub(crate) fn wrap_rows(lines: Vec<Line<'static>>, w: u16) -> Vec<Line<'static>>
 /// live in `app.conversation.transcript.active_block` and render into the live viewport region.
 /// They become reflowable only once a block boundary peels a stable
 /// prefix into `transcript_cells`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn reflow_now<B>(terminal: &mut Terminal<B>, app: &mut App) -> Result<u16>
 where
     B: Backend<Error = io::Error> + Write,
@@ -353,6 +358,8 @@ where
 /// Append taken `cell`'s rows at `width` as the scrollback shows it: the rows
 /// a loaded session prints before it ([`resume::Folds`]), then its own,
 /// unless it is one that session does not print.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn append_cell(
     cache: &mut crate::turn::RenderCache,
     folds: &resume::Folds,
@@ -413,6 +420,7 @@ fn trim_trailing_blanks(lines: &mut Vec<Line<'static>>) {
     }
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn line_is_default_blank(line: &Line<'_>) -> bool {
     line.spans
         .iter()

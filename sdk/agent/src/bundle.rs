@@ -979,6 +979,7 @@ pub async fn read_model_engine_limits(model: Option<&ModelRef>, cfg: &Config) ->
 /// the full discovered tool set, the composed system prompt, and the approval
 /// gateway. There is no role/decision variant — one agent runs every turn.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentError> {
     let mut config = opts.config.unwrap_or_default();
     if let Some(store) = &opts.credentials {
@@ -1312,6 +1313,7 @@ pub enum RereadWhy {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// One handler per canonical name, or none: an owner's alias serves it; with

@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;

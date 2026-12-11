@@ -5,6 +5,7 @@
 use super::tests::OPTION_LOCK;
 use super::*;
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn scrub(s: &str) -> String {
     let mut t = s.to_string();
     redact(&mut t);

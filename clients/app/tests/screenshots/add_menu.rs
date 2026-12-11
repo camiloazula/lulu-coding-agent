@@ -5,6 +5,7 @@
 //! bugs a person found in the first build (one highlight, where the menu
 //! stands, the way to a submenu, an off switch on a lit row). The choosers
 //! are a test's (`platform::Choosers`): the test answers them itself.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::Path;
 

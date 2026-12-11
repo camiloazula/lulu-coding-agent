@@ -4,7 +4,7 @@
 //! refusal of an oversized request; with `--record` it writes those answers
 //! back as live fixtures identical to the ones the adapter's tests read.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]

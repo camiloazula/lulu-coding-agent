@@ -614,6 +614,7 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 /// What a click does on the Working board: a folded work opens into its rows
 /// and shuts again from its own row, the three reads open into three,
 /// an edit shows its diff, a queued message edits or goes.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn clicks(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,

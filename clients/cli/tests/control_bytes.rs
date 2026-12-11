@@ -8,7 +8,7 @@
 //! test also checks the text it is about is there, so a run that printed
 //! nothing proves nothing.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]

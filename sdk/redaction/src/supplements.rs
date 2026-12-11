@@ -34,6 +34,7 @@ pub(super) fn find(text: &str) -> Vec<Span> {
 /// as the scrub always did, when the run holds a digit: a key is random, and
 /// a long kebab name (`sk-circle-fade-dot-child-element`, a CSS class) is not.
 /// Rule `api_key`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn sk_dash_keys(text: &str) -> Vec<Span> {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| compiled(r"\bsk-[A-Za-z0-9_\-]{20,}"));
@@ -93,6 +94,7 @@ fn colon_assignments(text: &str) -> Vec<Span> {
 }
 
 /// Whether the value after `name: ` is a secret and not code or a stand-in.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_secret_value(value: &str) -> bool {
     const TYPES_AND_LITERALS: [&str; 16] = [
         "string",
@@ -146,7 +148,7 @@ pub(super) fn is_stand_in(value: &str) -> bool {
 }
 
 fn compiled(pattern: &str) -> Regex {
-    #[allow(
+    #[expect(
         clippy::expect_used,
         reason = "the patterns are constants, and the suite runs each"
     )]

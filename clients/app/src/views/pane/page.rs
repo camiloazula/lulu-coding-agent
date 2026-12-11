@@ -318,6 +318,7 @@ impl Workspace {
 
 /// One fact (number `at` of its block): its name in `hint` in a column
 /// `name_w` wide, its value in its tone, its box never under `least` wide.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fact(fact: &Fact, at: usize, name_w: f32, least: f32, one_line: bool, t: &Tokens) -> AnyElement {
     let colour = match fact.tone {
         FactTone::Plain => t.text,
@@ -355,6 +356,7 @@ fn fact(fact: &Fact, at: usize, name_w: f32, least: f32, one_line: bool, t: &Tok
 
 /// The facts as a caption sets them: one under the other, the names in a
 /// column, each value on one line cut with `…` (a list says how many).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn fact_rows(facts: &[Fact], t: &Tokens) -> AnyElement {
     let name_w = names_width(t);
     v_flex()
@@ -375,11 +377,13 @@ const LONG_VALUE: usize = 16;
 
 /// The room a caption's fact name takes: the longest name, `Waited on you`
 /// (a caption is as wide at every text size, and holds few facts).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn names_width(t: &Tokens) -> f32 {
     (7.5 * Slot::Meta.size_at(t.size)).round()
 }
 
 /// A kind's tile and its type's word in the kind's colour.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn kind_word(kind: Kind, word: &str, t: &Tokens) -> AnyElement {
     h_flex()
         .flex_none()
@@ -457,6 +461,8 @@ impl FactsLayout {
 /// The sections over a step or a page (`sections`): its Details, the facts
 /// two to a row where they fit whole ([`facts_block`]), then a section for
 /// each fact that is a long list, which the details leave out.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn fact_sections(
     ws: &Workspace,
     word: &str,
@@ -507,6 +513,7 @@ pub(super) fn fact_sections(
 /// The facts of a step or a page (`pane-facts`) in a pane `width` wide,
 /// two to a row where they fit whole, so the step under it keeps its room
 /// ([`FactsLayout`]); its section names it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn facts_block(
     word: &str,
     facts: &[Fact],
@@ -564,6 +571,7 @@ fn facts_block(
 }
 
 /// A lane's colour, as the Far block paints it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn share_colour(track: Track, t: &Tokens) -> Colour {
     match track {
         Track::You => t.muted,
@@ -575,6 +583,7 @@ fn share_colour(track: Track, t: &Tokens) -> Colour {
 
 /// Where a turn's time went: a row a lane, its name, a bar of its share and
 /// its words (`36% · 2.2s`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn shares(shares: &[Share], t: &Tokens) -> AnyElement {
     let name_w = names_width(t);
     v_flex()
@@ -624,6 +633,7 @@ fn shares(shares: &[Share], t: &Tokens) -> AnyElement {
 
 /// A page's head: its type's tile and word, its title, and at its right
 /// end where it is in the walk (`7 of 27 · turn 2`), as a step's says.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn head(page: &PageView, place: &str, t: &Tokens) -> AnyElement {
     h_flex()
         .id("pane-head")
@@ -671,6 +681,7 @@ fn head(page: &PageView, place: &str, t: &Tokens) -> AnyElement {
 
 /// The calls a page lists, a row each: its tile and word, its title and
 /// what qualifies it; a press opens its step.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn calls(
     title: &'static str,
     rows: Vec<CallRow>,
@@ -703,6 +714,7 @@ fn calls(
 
 /// One call a page lists (`pane-call-N`): its tile and word, its title and
 /// what qualifies it; a press opens its step.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn call_row(
     at: usize,
     row: CallRow,
@@ -749,6 +761,7 @@ pub(super) fn call_row(
 /// A Prompt node's Diff as one block: each section under its title, its
 /// change drawn as a step's whole diff is, or why there is none; its rows
 /// line up one for one with the view's rows, which the search reads.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn diff_of(read: &PageRead, t: &Tokens, cx: &App) -> DiffBlock {
     let theme = highlight_theme(cx);
     let mut rows = Vec::new();
@@ -767,6 +780,7 @@ fn diff_of(read: &PageRead, t: &Tokens, cx: &App) -> DiffBlock {
 /// A page's views as tabs (`pane-view-0`…): the one shown underlined; a
 /// press shows another, and the pane keeps the choice for the next page of
 /// the kind.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn views_bar(
     tabs: &'static [PageTab],
     shown: PageTab,
@@ -819,6 +833,7 @@ fn views_bar(
 /// blocks, each changed here or unchanged since an earlier request, a press
 /// on one opening the Prompt node that says it changed; then how it asked
 /// to be answered and what was added at its end.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn sent_part(sent: &SentWith, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
     let name_w = names_width(t);
     let raised = t.raised;
@@ -925,6 +940,7 @@ fn rows_of(text: &str) -> Vec<Row> {
 
 /// The Steps tab on a page: its head, its facts, and its text (searched and
 /// copied as a step's content), its calls or where its time went.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
     ws: &mut Workspace,
     key: &StepKey,

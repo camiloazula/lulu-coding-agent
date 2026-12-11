@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 #[tokio::test]
@@ -303,7 +304,10 @@ async fn after_turn_runs_on_abort() {
     struct HangingModel;
     #[async_trait::async_trait]
     impl Model for HangingModel {
-        #[allow(clippy::unnecessary_literal_bound)]
+        #[expect(
+            clippy::unnecessary_literal_bound,
+            reason = "the trait method returns &str, and this type's name is a fixed literal"
+        )]
         fn name(&self) -> &str {
             "hang"
         }
@@ -380,7 +384,10 @@ struct FailingStartCap {
 
 #[async_trait::async_trait]
 impl Capability for FailingStartCap {
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
     fn name(&self) -> &str {
         "failing-start"
     }
@@ -452,7 +459,10 @@ async fn dropping_run_future_cancels_model_work_and_runs_cleanup() {
     struct HangingModel;
     #[async_trait::async_trait]
     impl Model for HangingModel {
-        #[allow(clippy::unnecessary_literal_bound)]
+        #[expect(
+            clippy::unnecessary_literal_bound,
+            reason = "the trait method returns &str, and this type's name is a fixed literal"
+        )]
         fn name(&self) -> &str {
             "hang"
         }

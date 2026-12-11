@@ -1,6 +1,7 @@
 //! The sanitizer in a real run: what it cleans, what it must never touch, and
 //! why `lulu` registers it ahead of `redaction` (pinned in
 //! `clients/cli/src/registration.rs`).
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 use capability_io::LocalIo;

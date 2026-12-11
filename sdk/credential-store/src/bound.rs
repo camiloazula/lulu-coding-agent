@@ -138,6 +138,7 @@ impl BoundKey {
 
     /// Read what [`BoundKey::encode`] wrote. Anything else is an error, and the
     /// caller does not use it.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn decode(stored: &SecretString) -> Result<Self, BindError> {
         let text = stored.expose_secret();
         let (header, rest) = text.split_once('\n').ok_or(BindError::Unrecognised)?;

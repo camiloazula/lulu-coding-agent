@@ -178,6 +178,7 @@ impl Draft {
 
     /// A save was refused: the dialog says why, in the SDK's words, with the
     /// control characters a name or a path from a file may hold left out.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn refused(&mut self, error: &impl std::fmt::Display) {
         self.error = Some(
             error
@@ -191,6 +192,7 @@ impl Draft {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn defined(primary: &Path, other: &Path) -> Config {

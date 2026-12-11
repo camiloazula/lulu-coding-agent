@@ -27,6 +27,7 @@ const STRICT_SUPPORTED_FORMATS: &[&str] = &[
 /// emits (`default`, integer `format`s) are stripped on every node. Recurses
 /// through nested objects, array items, combinators (`anyOf`/`oneOf`/`allOf`),
 /// and `$defs`/`definitions` so referenced subschemas conform too.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn strictify_schema(schema: &mut Value) {
     let Some(map) = schema.as_object_mut() else {
         return;
@@ -111,6 +112,7 @@ pub(crate) fn strictify_schema(schema: &mut Value) {
 /// field be listed in `required` (as strict mode demands) while still modelling
 /// "absent". Adds `"null"` to a `type`, or wraps a ref/combinator schema in an
 /// `anyOf` with a null branch.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn make_nullable(schema: &mut Value) {
     let Some(map) = schema.as_object_mut() else {
         return;
@@ -164,6 +166,7 @@ fn branch_is_null(branch: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     #[test]

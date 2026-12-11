@@ -1,4 +1,5 @@
 //! What the detail view shows of each kind of step, and how it is searched.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use serde_json::{json, Value};
 

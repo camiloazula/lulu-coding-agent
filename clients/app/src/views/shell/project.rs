@@ -407,6 +407,8 @@ impl Shell {
     /// when they `changed`, and a primary not in the sidebar is opened (the
     /// dialog of Open project, `opens`, brings its primary to the front
     /// whether it was in the sidebar or not).
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn project_saved(
         &mut self,
         generation: u64,
@@ -484,6 +486,7 @@ impl Shell {
 
 /// The dialog, centred in the window on the scrim every overlay has; a press
 /// on the scrim cancels, as `esc` does.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     shell: &Shell,
     window: &Window,
@@ -551,6 +554,7 @@ pub(super) fn render(
 }
 
 /// The Name field and what a refusal said, under it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn name_field(dialog: &Dialog, t: &Tokens) -> impl IntoElement {
     v_flex()
         .gap(px(8.))
@@ -572,6 +576,7 @@ fn name_field(dialog: &Dialog, t: &Tokens) -> impl IntoElement {
 }
 
 /// A button that asks for the folder chooser as `pick`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn chooser_button(
     id: &'static str,
     words: &'static str,
@@ -589,6 +594,7 @@ fn chooser_button(
 
 /// Create project and Edit project: the name, then the folders, the first
 /// the primary.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn create_form(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     let Some(dialog) = shell.project.as_ref() else {
         return div().into_any_element();
@@ -630,6 +636,7 @@ fn create_form(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoE
 
 /// Open project: the main folder with Choose… (nothing until it is chosen),
 /// the other folders with Add folder… (after it), then the name.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn open_form(
     shell: &Shell,
     window: &Window,
@@ -681,6 +688,7 @@ fn open_form(
 /// The main folder of Open project in mono, or what is missing, with the
 /// button that chooses it. The button has the keyboard until a folder is
 /// chosen: `enter` or space asks for the chooser.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn main_row(
     dialog: &Dialog,
     home: Option<&std::path::Path>,
@@ -750,12 +758,14 @@ fn main_row(
 }
 
 /// A field's label, in `hint`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn label(words: &'static str, t: &Tokens) -> impl IntoElement {
     div().slot(Slot::Meta, t).text_color(t.hint).child(words)
 }
 
 /// One folder of the list: its path in mono, `primary` after the first and a
 /// remove button on each other.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn folder_row(at: usize, shown: String, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     let shell = cx.entity();
     h_flex()

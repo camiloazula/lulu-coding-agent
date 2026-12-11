@@ -7,12 +7,12 @@
 //! (`CARGO_BIN_EXE_*` is set for the crate's own integration tests), and the
 //! agent must not depend on this crate.
 #![cfg(unix)]
-#![allow(
+#![expect(
     clippy::unwrap_used,
     clippy::expect_used,
-    clippy::panic,
     reason = "tests: a failed step should fail the test loudly"
 )]
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -52,7 +52,10 @@ impl ScriptedModel {
 
 #[async_trait::async_trait]
 impl Model for ScriptedModel {
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
     fn name(&self) -> &str {
         "scripted-mock"
     }

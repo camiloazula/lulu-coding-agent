@@ -68,6 +68,10 @@ struct Entry {
 
 /// Every capability this build enables, in Lulu's registration order (see the
 /// module docs).
+#[expect(
+    clippy::allow_attributes,
+    reason = "vec_init_then_push fires with a capability feature on, unused_mut with all off"
+)]
 #[allow(
     clippy::vec_init_then_push,
     unused_mut,

@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::test_keys::{press, universe};
 use super::*;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};

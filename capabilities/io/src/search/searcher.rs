@@ -112,6 +112,7 @@ pub(crate) fn search(query: &Query, root: &Path, opts: &SearchOptions) -> Search
 /// Run several queries — potentially for different languages — against every file
 /// under `root`, walking the tree exactly ONCE. Grouping files by language
 /// and running queries of that language prevents re-walking and re-parsing.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn search_all(
     queries: &[&Query],
     root: &Path,
@@ -267,6 +268,7 @@ fn search_file(query: &Query, file: &str, source: &str, opts: &SearchOptions, hi
     }
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn truncate_text(text: &str, budget: usize) -> String {
     if text.len() <= budget {
         return text.to_string();
@@ -279,6 +281,7 @@ fn truncate_text(text: &str, budget: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use std::io::Write;
     use std::path::PathBuf;
@@ -337,7 +340,10 @@ struct Foo {}
     }
 
     #[test]
-    #[allow(clippy::format_push_string)] // test fixture data, perf irrelevant
+    #[expect(
+        clippy::format_push_string,
+        reason = "test fixture data; performance does not matter"
+    )]
     fn respects_limit_option() {
         let tmp = tempdir().unwrap();
         let mut body = String::new();

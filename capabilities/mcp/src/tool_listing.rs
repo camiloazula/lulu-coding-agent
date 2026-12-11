@@ -142,6 +142,7 @@ pub(super) fn has_tool(listed: &[McpTool], reserved: &[ToolAlias], name: &str) -
 /// ` [read-only]`; and, when that holds `: `, the part before the first one
 /// (a line's name).
 pub(super) fn pasted_names(text: &str) -> Vec<String> {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn clean(text: &str) -> &str {
         let text = text.trim_matches(|c: char| c.is_whitespace() || c == '`');
         text.strip_suffix(READ_ONLY_MARK)
@@ -161,6 +162,7 @@ pub(super) fn pasted_names(text: &str) -> Vec<String> {
 /// canonical tool (`web_search: …`), the name to call, with the contract's
 /// description and schema, never under its own name.
 /// With `only`, the one tool of that name, with its schema.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn server_tools(
     server: &str,
     trusted: bool,

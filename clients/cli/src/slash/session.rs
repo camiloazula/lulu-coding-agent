@@ -129,6 +129,7 @@ async fn start_new_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) -> bool
 /// `/copy` and `/copy N` (§10): the answer `plan::copy` picks, with terminal
 /// controls, bidi overrides and zero-width characters stripped, so a paste
 /// into a shell cannot carry an escape sequence the TUI never showed.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn copy(app: &mut App, arg: &str) {
     match plan::copy(arg, &app.conversation.transcript) {
         plan::CopyAsk::Text { text, copied } => match copy_to_clipboard(&text) {
@@ -312,6 +313,7 @@ fn say_worktree(app: &mut App, outcome: &agent::worktree::Outcome) {
     }
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn copy_to_clipboard(text: &str) -> Result<(), String> {
     // Verify the clipboard is reachable on the calling thread so /copy
     // can report an error synchronously, then hand off ownership to a

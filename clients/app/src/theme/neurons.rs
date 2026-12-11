@@ -25,6 +25,7 @@ pub struct Look {
 impl Look {
     /// The field's colours in `t`.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub const fn of(t: &Tokens) -> Self {
         Self {
             bg: t.sunk,
@@ -83,6 +84,7 @@ impl Look {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     #[test]

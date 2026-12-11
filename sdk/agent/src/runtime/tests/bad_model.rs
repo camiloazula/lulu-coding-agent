@@ -4,6 +4,7 @@
 //! workspace, with the real sanitizer, grounding and permission capabilities, so what
 //! is asserted is what a user of `lulu` would see, not what a fake tool
 //! returns.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 use std::fmt::Write as _;
@@ -385,7 +386,10 @@ async fn a_tool_that_declares_the_path_it_reads_is_asked_about_a_key() {
     let counted = ran.clone();
     #[derive(serde::Deserialize)]
     struct Args {
-        #[allow(dead_code)]
+        #[expect(
+            dead_code,
+            reason = "the field is only parsed from the arguments, never read"
+        )]
         path: String,
     }
     let peek = Tool::<CapabilityContext>::typed(

@@ -48,6 +48,7 @@ impl Catalog {
     /// The skills among `commands` (the ones that are not builtins, and not
     /// the terminal's alone) and the tools `defs` describe, by name.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn new(commands: Vec<SlashCommandSpec>, defs: Vec<ToolDef>) -> Self {
         let skills = commands
             .into_iter()
@@ -74,6 +75,7 @@ impl Catalog {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     #[test]

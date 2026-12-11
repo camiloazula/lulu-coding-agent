@@ -5,6 +5,7 @@ use model::{Message, Part, Role, ToolDef};
 /// durable history is never touched. With no leading system message (an empty
 /// system prompt) the suffix becomes one, so context a capability put there is
 /// never dropped.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn fold_system_suffix(messages: &mut Vec<Message>, suffix: &str) {
     let Some(first) = messages.first_mut().filter(|m| m.role == Role::System) else {
         messages.insert(0, Message::system(suffix));

@@ -5,7 +5,18 @@
 //! the checks around them assert that the frame renders and that the window's
 //! parts are there. Skipped on other platforms.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
+#![expect(
+    clippy::print_stderr,
+    reason = "each PNG written, or the skip, is reported on stderr"
+)]
+#![cfg_attr(
+    target_os = "macos",
+    expect(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "a failed step should fail the run loudly"
+    )
+)]
 // As for the binary (`src/main.rs`): Apple's linker notes the size of GPUI's
 // unwind table in a debug build.
 #![allow(linker_messages, reason = "ld notes the size of GPUI's unwind table")]
@@ -137,7 +148,7 @@ trait Settle {
 
 #[cfg(target_os = "macos")]
 impl Settle for gpui_kit::HeadlessAppContext {
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "the one call, with the runtime's wakes delivered"
     )]

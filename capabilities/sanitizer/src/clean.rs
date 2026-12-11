@@ -94,7 +94,7 @@ pub(crate) fn clean_text(text: &str, cleaned: &mut Cleaned) -> Option<String> {
 /// hyperlinks) and two-character escapes.
 pub(crate) fn strip_escapes(text: &str) -> (String, usize) {
     static ESCAPE: OnceLock<Regex> = OnceLock::new();
-    #[allow(clippy::unwrap_used, reason = "the regex is a constant literal")]
+    #[expect(clippy::unwrap_used, reason = "the regex is a constant literal")]
     let escape = ESCAPE.get_or_init(|| {
         Regex::new(concat!(
             r"\x1b(?:",

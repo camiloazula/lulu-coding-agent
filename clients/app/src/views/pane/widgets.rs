@@ -29,6 +29,7 @@ pub(super) enum Look {
 }
 
 /// A button (§4: 30 px tall, 6 px radius). A disabled one answers no click.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -75,6 +76,7 @@ pub(super) fn button(
 /// The row of controls between the tabs and what the tab shows, over a `line` rule: what can be done to
 /// what the tab shows, each a button you can see and press. It never says
 /// which key does the same; Help and the palette tell that.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn toolbar(controls: Vec<gpui_kit::AnyElement>, t: &Tokens) -> impl IntoElement {
     h_flex()
         .id("pane-toolbar")
@@ -92,6 +94,8 @@ pub(super) fn toolbar(controls: Vec<gpui_kit::AnyElement>, t: &Tokens) -> impl I
 /// A 28 px icon button of the toolbar, its words in its tooltip and its
 /// accessible label. `on` draws it held (the search field is open); a
 /// disabled one is `hint` and answers no click.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tool(
     id: &'static str,
     chrome: Chrome,
@@ -131,6 +135,7 @@ pub(super) fn tool(
 }
 
 /// The toolbar's labelled button: an icon and its words (`← Back to steps`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tool_with_words(
     id: &'static str,
     chrome: Chrome,
@@ -170,6 +175,7 @@ pub(in crate::views) struct Named {
     pub label: &'static str,
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn search_box(
     named: Named,
     input: &gpui_kit::Entity<gpui_kit::component::input::InputState>,

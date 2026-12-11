@@ -391,6 +391,7 @@ fn shown_words(text: &str) -> String {
 
 /// Whether the words of `command` are a search that goes through folders:
 /// `find`, `fd`, `rg`, or `grep` with a recursive flag.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn searches_folders(command: &str) -> bool {
     let words: Vec<&str> = command
         .split(|c: char| c.is_whitespace() || matches!(c, '|' | ';' | '&' | '(' | ')'))

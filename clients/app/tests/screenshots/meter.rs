@@ -5,6 +5,7 @@
 //! where they were drawn; then the ways it closes, and `/context`. The live
 //! chain (`live.rs`) checks the card against the real agent's report and that
 //! `/compact` moves it. Each render goes to `target/screenshots/`.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use crate::Settle as _;
 use std::path::{Path, PathBuf};

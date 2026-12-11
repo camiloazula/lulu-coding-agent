@@ -4,6 +4,7 @@
 //! session created and shows as a step in the transcript; Commit commits only
 //! the files checked, through the shell backend, and shows as a `Run` step.
 //! It continues the live test's session (one agent per process).
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use crate::Settle as _;
 use std::path::Path;

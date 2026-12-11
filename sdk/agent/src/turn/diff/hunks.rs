@@ -86,6 +86,7 @@ pub(super) fn pairs(rows: &[Row], range: Range<usize>) -> Vec<(usize, usize)> {
 
 /// The first `n` lines of `s` (all of it when it has fewer), so syntax
 /// highlighting stops at the last line drawn.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn first_n_lines(s: &str, n: usize) -> &str {
     if n == 0 {
         return "";

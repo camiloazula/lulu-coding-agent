@@ -108,10 +108,11 @@ struct WrapResult {
 /// a run with no spaces still wraps (a raw terminal would). The caret is placed
 /// at its insertion point — where the next typed char would land — so filling a
 /// row exactly moves it to column 0 of a fresh row rather than one past the edge.
-#[allow(
+#[expect(
     clippy::unwrap_used,
     reason = "`rows` is seeded with one element and only ever pushed to, so `.last()`/`.last_mut()` are infallible"
 )]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn wrap_rows(input: &str, cursor_pos: usize, text_width: usize) -> WrapResult {
     let tw = text_width.max(1);
     let chars: Vec<char> = input.chars().collect();
@@ -267,6 +268,7 @@ pub(crate) fn visual_row_count(app: &App, width: u16) -> u16 {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::wrap_rows;
 
     fn rows(input: &str, cursor: usize, width: usize) -> (Vec<String>, (usize, usize)) {

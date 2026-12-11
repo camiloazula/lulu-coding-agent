@@ -38,6 +38,7 @@ pub(crate) fn known_verb_len(app: &App, text: &str) -> Option<usize> {
 }
 
 /// The style of each char of `typed.text`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn styles(typed: &Typed<'_>) -> Vec<Style> {
     let t = theme();
     typed::looks(&typed::Typed {
@@ -79,6 +80,7 @@ pub(crate) fn spans(row: &[char], styles: &[Style]) -> Vec<Span<'static>> {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use std::ops::Range;
 
     use super::*;

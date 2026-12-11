@@ -1,6 +1,7 @@
 //! What each server is called: the names the model is shown and passes back
 //! (`ServerNames`), the names of the tools, and a configured server whose name
 //! breaks the rule.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, PoisonError};

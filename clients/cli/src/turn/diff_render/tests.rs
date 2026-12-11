@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use crate::theme::{with_theme, Depth, Mode, Theme, Token};
 use crate::turn::render::block_to_lines;

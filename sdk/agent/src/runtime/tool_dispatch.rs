@@ -42,6 +42,7 @@ where
     /// argument says (`capabilities_core::job_label`). The board is asked as
     /// the call starts, so the row names the job from its first frame; a run
     /// with no job on its board shows the static label.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn start_label(
         &self,
         deps: &D,
@@ -86,6 +87,7 @@ where
     /// returned unchanged; otherwise a curated alias (e.g. `str_replace_editor`
     /// → `edit`) is used ONLY if that target tool actually exists. Unknown names
     /// pass through so the unknown-tool error still fires.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn resolve_tool_name<'a>(&self, name: &'a str) -> &'a str {
         if self.tools.iter().any(|t| t.def.name == name) {
             return name;
@@ -111,7 +113,7 @@ where
     ///
     /// Only a capability-enabled `CapabilityContext` agent installs the typed
     /// adapter; without one the handler gets a plain clone, as before.
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "per-call run-loop state threaded explicitly; dispatch_tool_call is the sole caller"
     )]
@@ -185,10 +187,11 @@ where
     /// interactive approval), and oversized-result offload. Telemetry is
     /// recorded on whatever `tool.call` span the caller instruments this
     /// call with (see the `tool_span` at the call site).
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "per-call run-loop state threaded explicitly; run_loop is the sole caller"
     )]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) async fn dispatch_tool_call(
         &self,
         deps: &D,
@@ -347,6 +350,7 @@ where
     /// before approval). Mirrors the `ToolStart`/`ToolEnd` event shape
     /// [`dispatch_tool_call`] uses so the UI still shows the call and its
     /// (error) result, then records the pairing in `tool_results`.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     pub(super) async fn emit_synthetic_error(
         &self,
         tx: &mpsc::Sender<RunEvent<O>>,

@@ -63,7 +63,7 @@ pub(super) fn launcher() -> Option<PathBuf> {
 pub(super) fn enter() {
     if let Some(plan) = std::env::var_os(PLAN_VAR) {
         let code = run_launcher(&plan.to_string_lossy());
-        #[allow(
+        #[expect(
             clippy::exit,
             reason = "launcher mode: the sandbox could not be applied and nothing of the \
                       program may run after it, so the process ends here with its code"
@@ -155,6 +155,7 @@ fn apply(caps: &CapabilitySet) -> Result<(), String> {
 /// `sandbox_init` prints its own refusal there (`sandbox initialization
 /// failed: …`), which would reach the command's output; the launcher says why
 /// in its own words instead. Where stderr cannot be moved, `f` runs as is.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn quietly<T>(f: impl FnOnce() -> T) -> T {
     let saved = nix::unistd::dup(std::io::stderr());
     let null = std::fs::OpenOptions::new().write(true).open("/dev/null");

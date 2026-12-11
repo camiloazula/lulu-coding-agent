@@ -735,6 +735,7 @@ pub fn test_passed(tools: usize, implementation: Option<&str>) -> String {
 /// `status` has it (`None`: not loaded yet). A server that failed says
 /// `error`, the error on its detail line.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn server_state(
     id: &str,
     status: Option<&McpServerStatus>,

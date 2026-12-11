@@ -77,6 +77,7 @@ pub(super) struct Shot {
 
 impl Rasterizer {
     /// Load Regular + Bold from `dir` (the vendored `docs/assets/fonts`).
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn load(dir: &Path) -> Result<Self, String> {
         let load = |name: &str| -> Result<FontVec, String> {
             let path = dir.join(name);
@@ -173,6 +174,7 @@ impl Rasterizer {
         )
     }
 
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn draw_char(&self, img: &mut RgbImage, ch: char, px: u32, py: u32, fg: Rgb<u8>, bold: bool) {
         if let Some((dy, height)) = block_rows(ch, self.cell_h) {
             fill_rect(img, px, py + dy, self.cell_w, height, fg);
@@ -198,6 +200,7 @@ impl Rasterizer {
     }
 
     /// Primitive drawings for the symbols `JetBrains Mono` does not carry.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn draw_fallback(&self, img: &mut RgbImage, ch: char, px: u32, py: u32, fg: Rgb<u8>) {
         let w = self.cell_w as f32;
         let h = self.cell_h as f32;
@@ -347,6 +350,7 @@ fn block_rows(ch: char, cell_h: u32) -> Option<(u32, u32)> {
 /// Resolve a cell's (fg, bg) to concrete pixels: terminal defaults for
 /// `Reset`, the dark palette for indexed colours, `Rgb` straight through;
 /// then `DIM` darkens the foreground and `REVERSED` swaps the pair.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn cell_colors(fg: Color, bg: Color, modifier: Modifier) -> (Rgb<u8>, Rgb<u8>) {
     let mut fg = to_rgb(fg, terminal(Token::Text));
     let mut bg = to_rgb(bg, terminal(Token::Bg));
@@ -359,6 +363,7 @@ fn cell_colors(fg: Color, bg: Color, modifier: Modifier) -> (Rgb<u8>, Rgb<u8>) {
     (fg, bg)
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn to_rgb(color: Color, default: Rgb<u8>) -> Rgb<u8> {
     match color {
         Color::Reset => default,
@@ -385,6 +390,7 @@ fn to_rgb(color: Color, default: Rgb<u8>) -> Rgb<u8> {
 
 /// The xterm 256-colour table beyond the first 16: a 6×6×6 cube, then a
 /// 24-step grey ramp.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn indexed(i: u8) -> Rgb<u8> {
     match i {
         0..=15 => ANSI[usize::from(i)],
@@ -400,6 +406,7 @@ fn indexed(i: u8) -> Rgb<u8> {
     }
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn blend(img: &mut RgbImage, x: i64, y: i64, fg: Rgb<u8>, coverage: f32) {
     if coverage <= 0.0 || x < 0 || y < 0 {
         return;
@@ -418,6 +425,7 @@ fn blend(img: &mut RgbImage, x: i64, y: i64, fg: Rgb<u8>, coverage: f32) {
     img.put_pixel(x, y, Rgb(mixed));
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fill_rect(img: &mut RgbImage, x: u32, y: u32, w: u32, h: u32, color: Rgb<u8>) {
     for py in y..(y + h).min(img.height()) {
         for px in x..(x + w).min(img.width()) {
@@ -426,6 +434,7 @@ fn fill_rect(img: &mut RgbImage, x: u32, y: u32, w: u32, h: u32, color: Rgb<u8>)
     }
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fill_disc(img: &mut RgbImage, cx: f32, cy: f32, r: f32, color: Rgb<u8>) {
     let x0 = (cx - r - 1.0).floor().max(0.0) as i64;
     let y0 = (cy - r - 1.0).floor().max(0.0) as i64;
@@ -442,6 +451,7 @@ fn fill_disc(img: &mut RgbImage, cx: f32, cy: f32, r: f32, color: Rgb<u8>) {
 }
 
 /// A circle's outline: a stroke of `thickness` pixels at radius `r`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn ring(img: &mut RgbImage, cx: f32, cy: f32, r: f32, thickness: f32, color: Rgb<u8>) {
     let point = |deg: f32| {
         let rad = deg.to_radians();
@@ -455,6 +465,7 @@ fn ring(img: &mut RgbImage, cx: f32, cy: f32, r: f32, thickness: f32, color: Rgb
 }
 
 /// The right half of a disc: the pixels at or right of its centre line.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fill_right_half(img: &mut RgbImage, cx: f32, cy: f32, r: f32, color: Rgb<u8>) {
     let (y0, y1) = ((cy - r).floor().max(0.0) as i64, (cy + r).ceil() as i64);
     for y in y0..=y1 {
@@ -470,6 +481,8 @@ fn fill_right_half(img: &mut RgbImage, cx: f32, cy: f32, r: f32, color: Rgb<u8>)
 }
 
 /// An anti-aliased stroke of `thickness` pixels from (x0, y0) to (x1, y1).
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn line(img: &mut RgbImage, x0: f32, y0: f32, x1: f32, y1: f32, thickness: f32, color: Rgb<u8>) {
     let (dx, dy) = (x1 - x0, y1 - y0);
     let len = (dx * dx + dy * dy).sqrt().max(0.001);
@@ -491,6 +504,7 @@ fn line(img: &mut RgbImage, x0: f32, y0: f32, x1: f32, y1: f32, thickness: f32, 
 }
 
 /// A filled triangle, one sample per pixel centre.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn triangle(img: &mut RgbImage, a: (f32, f32), b: (f32, f32), c: (f32, f32), color: Rgb<u8>) {
     let min_x = a.0.min(b.0).min(c.0).floor().max(0.0) as i64;
     let max_x = a.0.max(b.0).max(c.0).ceil() as i64;
@@ -514,6 +528,7 @@ fn triangle(img: &mut RgbImage, a: (f32, f32), b: (f32, f32), c: (f32, f32), col
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use ratatui::layout::Rect;
 
     use super::super::rasterizer;

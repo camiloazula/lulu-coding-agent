@@ -11,10 +11,8 @@
 //! Nothing here reads or writes the developer's own folders: every root is a
 //! temporary folder.
 #![cfg(unix)]
-#![allow(
+#![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
     reason = "tests: a failed step should fail the test loudly"
 )]
 

@@ -192,6 +192,7 @@ impl Chosen {
 /// were last in front, the one reached marked with the `accent` bar and
 /// `raised`. A press on the scrim closes it and leaves the session reached in
 /// front.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn chooser(
     shell_view: &Shell,
     window: &Window,

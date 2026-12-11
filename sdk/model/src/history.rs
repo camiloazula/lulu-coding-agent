@@ -26,6 +26,7 @@ const MAX_TOOL_RETURN_CHARS: usize = 2_200;
 /// Cut `s` to at most `n` bytes, on a character boundary. A cut text ends
 /// with a note that says it and how much was kept (`…[cut: 3998 of 6871 bytes
 /// kept]`), so a reader knows the rest is gone and not merely hidden.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn truncate(s: &str, n: usize) -> String {
     if n == 0 {
         return String::new();
@@ -49,6 +50,7 @@ fn cut_note(kept: usize, total: usize) -> String {
     format!("…[cut: {kept} of {total} bytes kept]")
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn normalize_part(part: Part, role: &Role) -> Option<Part> {
     match part {
         Part::Text { content } => {
@@ -97,6 +99,7 @@ fn normalize_part(part: Part, role: &Role) -> Option<Part> {
 
 /// Normalize a message. Returns `None` if the message becomes empty after
 /// part-level filtering (e.g. a lone thinking block).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn normalize_message(msg: Message) -> Option<Message> {
     let Message {
         role,

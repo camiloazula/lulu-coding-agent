@@ -16,6 +16,7 @@ mod binding;
 struct Home(PathBuf);
 
 impl Home {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn new() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static CTR: AtomicU64 = AtomicU64::new(0);
@@ -1265,6 +1266,7 @@ fn assert_loads_back(home: &Home) {
 /// them. The deletion by the other is not applied then, and the provider the
 /// model names stays (this is what a save did before deletions were merged).
 #[test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn deletions_by_two_processes_never_empty_the_file() {
     let home = seeded_with(&["P", "Q"], "P:m");
     let mut a = home.load();
@@ -1287,6 +1289,7 @@ fn deletions_by_two_processes_never_empty_the_file() {
 /// The file's model gives way only to a provider that will exist: A picks `P`,
 /// B deletes `P` and picks `Q`, A deletes `Q`. `P` stays with A's pick.
 #[test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn a_selection_is_not_replaced_by_a_model_whose_provider_this_save_deletes() {
     let home = seeded_with(&["Groq", "P", "Q"], "Groq:m");
     let mut a = home.load();
@@ -1308,6 +1311,7 @@ fn a_selection_is_not_replaced_by_a_model_whose_provider_this_save_deletes() {
 /// A provider that resolves without a section (`anthropic`) is still there
 /// when another process deletes its section: this process's pick of it is kept.
 #[test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn a_selection_of_a_provider_that_needs_no_section_is_kept() {
     let home = Home::new();
     let mut cfg = Config {
@@ -1419,6 +1423,7 @@ fn a_provider_made_anew_elsewhere_is_the_files_not_the_old_section() {
 /// The same with a model that needs no provider section: nothing but the
 /// fail-safe keeps the two deletions from emptying the file.
 #[test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn deletions_by_two_processes_never_empty_the_file_whatever_the_model() {
     let home = seeded_with(&["P", "Q"], "anthropic:x");
     let mut a = home.load();

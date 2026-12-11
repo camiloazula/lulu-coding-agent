@@ -3,6 +3,7 @@
 //! before the first), a request shed to fit, a compaction's summary call,
 //! your own `!cmd`, a call a hook rewrote, what could not be placed, and a
 //! call known by its turn when an engine gives its ids again.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::support::{
     ask_bash, end_ok, request_end, request_start, start_bash, start_read, text_delta, Held,

@@ -149,6 +149,7 @@ fn prints_file_text(command: &str) -> bool {
 
 /// Whether `git <rest>` prints file text. Global options before the
 /// subcommand are skipped, with the value of `-C` and `-c`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn git_prints_file_text(rest: &[&str]) -> bool {
     let mut words = rest.iter();
     let subcommand = loop {

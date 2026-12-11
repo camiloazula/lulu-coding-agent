@@ -70,6 +70,7 @@ pub(super) struct TurnEvidence<'a> {
 /// file but NOT in its visible head/tail excerpt (R11b — content the model
 /// cannot have seen). A span that matches nothing abstains: we can't
 /// enumerate every legitimate source the model may be quoting.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn r11_feedback(
     output: &str,
     evidence: &TurnEvidence<'_>,
@@ -249,6 +250,7 @@ async fn names_workspace_path(
 }
 
 /// `path:12` and `path:12:5` → `path`; anything else is returned unchanged.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn strip_line_suffix(span: &str) -> &str {
     let mut rest = span;
     for _ in 0..2 {
@@ -266,6 +268,7 @@ pub(super) fn strip_line_suffix(span: &str) -> &str {
 
 /// Lexically resolve `path` to an absolute, `.`/`..`-folded string against the
 /// workspace root (no filesystem access, so it works for not-yet-created files).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn norm_at(path: &str, workspace: &Path) -> String {
     let p = Path::new(path);
     let joined = if p.is_absolute() {

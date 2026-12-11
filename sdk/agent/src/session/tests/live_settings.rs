@@ -31,7 +31,10 @@ pub(super) struct ScriptedTurns {
 
 #[async_trait::async_trait]
 impl model::Model for ScriptedTurns {
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
     fn name(&self) -> &str {
         "scripted-turns"
     }

@@ -89,6 +89,7 @@ impl Workspace {
 }
 
 /// The lightbox over the session, if it is open.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     ws: &Workspace,
     window: &mut Window,
@@ -194,11 +195,13 @@ pub(super) fn render(
 
 /// The scale that fits a `w`×`h` bitmap in `room_w`×`room_h` points, never
 /// above 1: a bitmap is drawn at its own size, not enlarged.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fit(w: f32, h: f32, room_w: f32, room_h: f32) -> f32 {
     (room_w / w).min(room_h / h).clamp(0., 1.)
 }
 
 /// A line of words in the box, in `colour`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn note(words: String, colour: Hsla, t: &theme::Tokens) -> AnyElement {
     div()
         .py(px(6.))

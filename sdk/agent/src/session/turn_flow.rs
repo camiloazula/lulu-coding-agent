@@ -156,6 +156,7 @@ impl Agent {
     /// On `Cancel` / `Shutdown` the task is aborted — dropping its future tree,
     /// which propagates through the agent's `AbortOnDrop` down to the live model
     /// stream, so the current call is dropped AND no further steps run.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn drive_turn(
         &mut self,
         turn: AgentTurn,
@@ -227,6 +228,7 @@ impl Agent {
     /// user request plus a cancelled or errored marker, both under the run's
     /// `run_id`), refresh the gauge, and save it, so the next message can
     /// resume it.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     async fn record_unfinished_turn(
         &self,
         ending: Unfinished<'_>,

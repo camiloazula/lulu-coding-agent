@@ -19,6 +19,7 @@
 //!
 //! Both run only when `PROMPTBENCH_TASKS` names them, so the default table
 //! is unchanged.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::fmt::Write as _;
 use std::path::Path;

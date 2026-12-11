@@ -583,6 +583,7 @@ impl ToolResultShedTarget<'_> {
 /// or the overflow is irreducible, and to forget what it kept of those calls:
 /// [`SHED_STUB`] invites a re-run). `kind_of` is asked once per result about to
 /// be stubbed, and says which stub it gets.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn shed_stale_tool_results(
     mut target: ToolResultShedTarget<'_>,
     keep_recent: usize,
@@ -628,6 +629,7 @@ pub fn shed_stale_tool_results(
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use model::Role;
 

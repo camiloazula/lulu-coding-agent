@@ -143,6 +143,7 @@ where
     /// Like [`Self::run_with_events_images`], resuming the session's
     /// unfinished last turn as `recovery` says: the conversation layer's
     /// entry point for every turn it runs.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     pub(crate) async fn run_prompt_with_events(
         self: &Arc<Self>,
         deps: D,
@@ -198,6 +199,7 @@ where
 
     /// Drive one run to its [`AgentResult`], forwarding intermediate events
     /// to `events`. The shared body of every non-streaming entry point.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn run_input_with_events(
         self: &Arc<Self>,
         deps: D,

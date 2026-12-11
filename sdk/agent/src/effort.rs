@@ -201,6 +201,7 @@ impl Ceiling {
     /// The lower of two ceilings, levels ranked by their position in `scale`
     /// (the effort setting's values, weakest first). A level `scale` has no
     /// place for loses to one it has.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn lower_of(self, other: Self, scale: &[&str]) -> Self {
         let rank = |level: &str| scale.iter().position(|known| *known == level);
         match (self, other) {
@@ -403,6 +404,7 @@ fn reasoning_state(
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use model::BackendProtocol;
 

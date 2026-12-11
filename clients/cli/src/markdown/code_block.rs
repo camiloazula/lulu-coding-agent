@@ -18,6 +18,7 @@ pub(crate) struct CodeBlockFrame {
 }
 
 impl CodeBlockFrame {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn new(lang: Option<String>) -> Self {
         let lang = lang.and_then(|s| {
             let trimmed = s.trim();
@@ -33,6 +34,7 @@ impl CodeBlockFrame {
         }
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn push_text(&mut self, t: &str) {
         self.body.push_str(t);
     }

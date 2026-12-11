@@ -274,6 +274,7 @@ struct Head {
     rest: Vec<u8>,
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn read_head(client: &mut TcpStream) -> Result<Head, Refusal> {
     let mut buffer = Vec::with_capacity(1024);
     let end = loop {
@@ -349,6 +350,7 @@ fn find_blank_line(buffer: &[u8]) -> Option<usize> {
 }
 
 /// An HTTP token (RFC 9110 §5.6.2): what a method or a header name is made of.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_token(text: &str) -> bool {
     !text.is_empty()
         && text
@@ -412,6 +414,7 @@ async fn tunnel(client: &mut TcpStream, upstream: &mut TcpStream) {
 }
 
 /// A plain-HTTP request with an absolute-form target.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn forward(
     client: &mut TcpStream,
     head: Head,
@@ -681,6 +684,7 @@ fn is_loopback(ip: IpAddr) -> bool {
 /// of letters, digits, `-`, `_` and `.`, or a bracketed IPv6 address, so the
 /// host the rules read is the host that is looked up: no `?`, `#`, `@`, `%`
 /// or anything else a URL parser would cut the host at.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn split_authority(target: &str) -> Option<(String, u16)> {
     let (host, port) = if let Some(rest) = target.strip_prefix('[') {
         let (inside, after) = rest.split_once(']')?;
@@ -701,10 +705,6 @@ fn split_authority(target: &str) -> Option<(String, u16)> {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    reason = "tests: a failed step should fail the test loudly"
-)]
 mod tests {
     use super::*;
 

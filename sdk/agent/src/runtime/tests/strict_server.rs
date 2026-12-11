@@ -3,6 +3,7 @@
 //! (`docs/design/engines.md`, "How engines enforce a window"). The server
 //! counts tokens its own way and reports them; lulu learns from the report
 //! and sizes every request to fit, so the server never sees one it rejects.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};

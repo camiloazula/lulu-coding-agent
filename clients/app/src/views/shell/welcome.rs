@@ -135,6 +135,7 @@ impl Shell {
     /// Start the agent for `marker`, with what the session that comes is to
     /// take along. One already on its way is not started again, and the one
     /// that comes takes the first carry asked for.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn start_carrying(
         &mut self,
         path: PathBuf,

@@ -735,6 +735,7 @@ impl Shell {
     /// of its row in its workspace. At the pointer when `pointer` is given (a
     /// right click), else hung from the row's `…` button, its right edge on the
     /// button's (it covers the row's meta, which the button replaced).
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     pub(in crate::views) fn open_menu(
         &mut self,
         group: usize,
@@ -1469,6 +1470,7 @@ fn placed(
 
 /// The menu over the window: a sheet at the point it was asked at, kept
 /// inside the window.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn layer(
     shell: &Shell,
     window: &Window,
@@ -1549,6 +1551,7 @@ struct Line {
     why_not: Option<&'static str>,
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn menu_item(at: usize, line: Line, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     let Line {
         item,

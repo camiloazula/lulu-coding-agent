@@ -1,4 +1,5 @@
 //! Steps from start to end, and who settles one that has none.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::support::*;
 use crate::turn::{Block, ToolStatus};

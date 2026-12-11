@@ -7,7 +7,7 @@
 //! in the user's global config: it does receive the export, so the silence
 //! above is the project file's doing and not an exporter that never runs.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]

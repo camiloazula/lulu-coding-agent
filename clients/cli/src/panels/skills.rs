@@ -77,6 +77,7 @@ impl SkillsSheet {
     }
 
     /// Turn the skill or the folder of row `id` on or off.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn switch(
         &mut self,
         id: &str,
@@ -106,6 +107,7 @@ impl SkillsSheet {
     /// Remove the row `id` after its question: a skill from lulu's folder
     /// (the one in that row's folder, as the skills capability removes it),
     /// or a folder the user added from the places skills are read.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn remove(
         &mut self,
         id: &str,
@@ -215,6 +217,7 @@ fn folder_row(folder: &FolderRow) -> Row {
     }
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn first_chars(s: &str, max: usize) -> String {
     crate::ui_text::truncate_to_width(s.trim_end(), max)
 }
@@ -350,6 +353,7 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use crossterm::event::{KeyCode, KeyEvent};
 
     use capability_skills::SkillsConfigExt as _;

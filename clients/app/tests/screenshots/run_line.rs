@@ -3,6 +3,7 @@
 //! waiting with the pane open beside, a failed turn under Trace), where it
 //! lies and how wide it is, and what it costs: it alone asks for frames, and
 //! only while a turn runs in front of the active window on a moving clock.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -105,7 +106,6 @@ fn distance(a: [u8; 3], b: [u8; 3]) -> u32 {
 /// column, from `left` and `width` wide, and the rule beyond it (over a pane
 /// beside the column, when `beyond`) is `line`, the plain rule. Each of the
 /// line's colours is opaque, so every row reads the same.
-#[allow(clippy::many_single_char_names, reason = "x and y: a pixel's place")]
 fn assert_drawn_over_the_rule(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,

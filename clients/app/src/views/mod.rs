@@ -834,6 +834,7 @@ async fn reserve_session_id(
 }
 
 impl Render for Workspace {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
         // The running line, when it is drawn, says where its mark is as it is

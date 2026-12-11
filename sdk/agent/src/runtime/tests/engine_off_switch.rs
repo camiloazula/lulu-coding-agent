@@ -3,6 +3,7 @@
 //! off switch where the engine's profile records one (oMLX; the documented
 //! local engines write theirs in `providers`' own tests), and today's request
 //! elsewhere.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 

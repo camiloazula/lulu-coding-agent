@@ -34,6 +34,7 @@ enum SseLine<'a> {
     Unknown(String),
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn classify_line(line: &str) -> SseLine<'_> {
     let line = line.trim();
     if line.is_empty() || line.starts_with(':') {

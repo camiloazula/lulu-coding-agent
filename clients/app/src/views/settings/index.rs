@@ -226,6 +226,7 @@ fn nothing(_: &SettingValues) -> String {
 /// row tied to a kind the config has none of is left out, and so is one that
 /// is drawn only for a session when none is in front (`front`).
 #[must_use]
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub fn settings(
     config: &Config,
     global: &Config,
@@ -511,6 +512,7 @@ pub fn statics(home: &str) -> Vec<Setting> {
 /// labels and notes are the form's own. A field both forms have under one name
 /// is any server's; one only a transport's form has (Command, Headers) is that
 /// transport's, for its id (`mcp.primary`, `mcp.map`) is the same in both.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn mcp_form_rows() -> Vec<Setting> {
     let servers = serde_json::json!({
         "stdio": { "transport": STDIO },

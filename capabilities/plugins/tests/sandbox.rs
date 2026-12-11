@@ -6,7 +6,7 @@
 //! `capability_io::sandbox::enter()` before anything else, then runs each
 //! case in turn. A libtest binary cannot be one: its `main` is not ours.
 #![cfg(unix)]
-#![allow(
+#![expect(
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
@@ -137,7 +137,10 @@ struct NoModel;
 
 #[async_trait::async_trait]
 impl Model for NoModel {
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
     fn name(&self) -> &str {
         "none"
     }

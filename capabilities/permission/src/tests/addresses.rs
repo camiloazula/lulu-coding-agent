@@ -3,6 +3,7 @@
 //! arguments, and the arguments a caller edited
 //! on a resumed run (`Decision::ApproveWith`), which are judged like the
 //! model's.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 use capabilities_core::DeferredApproval;

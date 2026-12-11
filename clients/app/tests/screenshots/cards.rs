@@ -4,6 +4,7 @@
 //! settled as `Denied by you`, a saved `!cmd` going with the next message as
 //! the TUI sends it, an aside kept or dismissed, the esc ladder in the spec's
 //! order, and the buttons after a problem.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use crate::Settle as _;
 use std::path::{Path, PathBuf};

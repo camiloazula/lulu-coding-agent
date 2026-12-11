@@ -428,6 +428,7 @@ const ROWS_WALK: capabilities_core::workspace_fs::WalkOptions =
 /// main languages (`folder: Rust 90%, TOML 10%`), or `None` when it has none.
 /// The map keeps the root's alone and its full budget; the rows are how the
 /// model learns the others are there and what is in them.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn other_folders(workspace: &[std::path::PathBuf]) -> Option<String> {
     let rows: Vec<String> = workspace
         .iter()
@@ -458,6 +459,7 @@ fn other_folders(workspace: &[std::path::PathBuf]) -> Option<String> {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn run_repo_map(
     workspace: &[std::path::PathBuf],
     path_arg: Option<&str>,
@@ -630,6 +632,7 @@ pub fn run_repo_map(
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use serde_json::Value;
     use std::path::Path;

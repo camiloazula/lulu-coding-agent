@@ -5,36 +5,43 @@
 use std::f32::consts::{PI, TAU};
 
 /// `v` held to 0 to 1.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn c01(v: f32) -> f32 {
     v.clamp(0., 1.)
 }
 
 /// `a` to `b` as `t` goes 0 to 1.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
 /// How far `p` is from `a` to `b`, held to 0 to 1.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn seg(p: f32, a: f32, b: f32) -> f32 {
     c01((p - a) / (b - a))
 }
 
 /// Smoothstep.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn ss(t: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
 /// 0, up to 1 and back to 0 over `a` to `b`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn bump(p: f32, a: f32, b: f32) -> f32 {
     (PI * seg(p, a, b)).sin()
 }
 
 /// `n` sine waves over the loop, `ph` of a wave late.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn wave(p: f32, n: f32, ph: f32) -> f32 {
     (TAU * (n * p + ph)).sin()
 }
 
 /// One sine wave over the loop.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn wave1(p: f32) -> f32 {
     wave(p, 1., 0.)
 }
@@ -49,6 +56,7 @@ pub(super) fn cos_d(deg: f32) -> f32 {
 
 /// How a track eases into a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) enum Ease {
     /// Smoothstep.
     S,
@@ -63,6 +71,7 @@ pub(super) enum Ease {
 }
 
 impl Ease {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn at(self, t: f32) -> f32 {
         match self {
             Self::S => ss(t),
@@ -83,6 +92,7 @@ impl Ease {
 pub(super) type Key = (f32, f32, Ease);
 
 /// A key eased with smoothstep.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) const fn k(at: f32, value: f32) -> Key {
     (at, value, Ease::S)
 }
@@ -109,6 +119,7 @@ pub(super) const fn kb(at: f32, value: f32) -> Key {
 
 /// The track's value at `p`: the first key's before it, the last's after it,
 /// and between two keys the eased way from one to the other.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn kf(p: f32, keys: &[Key]) -> f32 {
     let (first, last) = (keys[0], keys[keys.len() - 1]);
     if p <= first.0 {
@@ -126,6 +137,7 @@ pub(super) fn kf(p: f32, keys: &[Key]) -> f32 {
 
 /// A 2D move: `x' = a x + c y + e`, `y' = b x + d y + f`.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub struct Affine {
     pub a: f32,
     pub b: f32,
@@ -159,6 +171,7 @@ impl Affine {
     /// Turns by `deg` degrees about the origin (clockwise on a screen whose
     /// y runs down).
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn rotate(deg: f32) -> Self {
         let (s, c) = (sin_d(deg), cos_d(deg));
         Self {
@@ -196,6 +209,7 @@ impl Affine {
 
     /// Where the move takes `p`.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn apply(self, p: [f32; 2]) -> [f32; 2] {
         [
             self.a * p[0] + self.c * p[1] + self.e,
@@ -214,6 +228,7 @@ impl Affine {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn close(a: f32, b: f32) -> bool {

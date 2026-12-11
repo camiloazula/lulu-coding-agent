@@ -1,7 +1,4 @@
-#![allow(
-    clippy::expect_used,
-    reason = "tests: a failed step should fail the test loudly"
-)]
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use serde::{Deserialize, Serialize};
 
@@ -228,7 +225,7 @@ impl Parrot {
         target = "{text}",
         read_only
     )]
-    #[allow(
+    #[expect(
         clippy::unused_async,
         clippy::unused_async_trait_impl,
         reason = "`#[tool]` takes an async method; this one has nothing to wait for"

@@ -29,3 +29,13 @@ disallowed-methods = [
 # `#[expect(clippy::too_many_lines, reason = "...")]`, which fails once the
 # function fits.
 too-many-lines-threshold = 120
+
+# A function takes at most 6 parameters (GUIDELINES.md, Code standard): past
+# this, clippy::too_many_arguments warns. Values that travel together become a
+# named struct.
+too-many-arguments-threshold = 6
+
+# The only one-letter names clippy::min_ident_chars accepts (GUIDELINES.md,
+# Code standard): a loop index (`i`, `j`), a count (`n`) and a coordinate
+# (`x`, `y`). No `..`: clippy's own defaults (`z`, `w`) are not accepted.
+allowed-idents-below-min-chars = ["i", "j", "n", "x", "y"]

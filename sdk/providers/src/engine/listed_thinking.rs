@@ -349,6 +349,7 @@ pub(crate) fn mark_catalog_read(protocol: BackendProtocol, endpoint: &str) {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use serde_json::json;
 

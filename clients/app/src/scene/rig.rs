@@ -39,6 +39,7 @@ pub struct Layer {
 /// What a layer is moved by, about its pivot: scaled, turned and moved, in
 /// that order, then faded.
 #[derive(Debug, Clone, Copy)]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) struct Move {
     pub x: f32,
     pub y: f32,
@@ -63,6 +64,7 @@ impl Move {
 /// The move and turn of the whole critter, about its bottom centre: every
 /// layer of it follows.
 #[derive(Debug, Clone, Copy)]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) struct Whole {
     pub x: f32,
     pub y: f32,
@@ -78,11 +80,13 @@ impl Whole {
     }
 
     /// Where `p`, a point of the critter at rest, is now.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn to_world(self, p: [f32; 2]) -> [f32; 2] {
         self.at().apply(p)
     }
 
     /// Where a point of the world is on the critter at rest.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn to_local(self, p: [f32; 2]) -> [f32; 2] {
         let (x, y) = (p[0] - self.x - BASE[0], p[1] - self.y - BASE[1]);
         [
@@ -331,6 +335,7 @@ impl Rigged {
 
 /// The critter posed as `body` says.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn rig(body: &Body) -> Rigged {
     let sy = body.sy;
     let sx = body.sx.unwrap_or(1. + (1. - sy) * 0.6);
@@ -417,6 +422,7 @@ pub(super) fn rig(body: &Body) -> Rigged {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn close(a: [f32; 2], b: [f32; 2]) -> bool {

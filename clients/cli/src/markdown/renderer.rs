@@ -95,6 +95,7 @@ impl Renderer {
         }
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn handle(&mut self, event: Event<'_>) {
         // While inside a code block, collect text/code events verbatim and
         // do nothing else until we get the End(CodeBlock).
@@ -102,7 +103,7 @@ impl Renderer {
             match event {
                 Event::Text(t) => frame.push_text(&t),
                 Event::End(TagEnd::CodeBlock) => {
-                    #[allow(
+                    #[expect(
                         clippy::unwrap_used,
                         reason = "guarded by the enclosing `if let Some` on the same field"
                     )]
@@ -166,6 +167,7 @@ impl Renderer {
         }
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn start_tag(&mut self, tag: Tag<'_>) {
         match tag {
             Tag::Paragraph => {
@@ -309,6 +311,7 @@ impl Renderer {
         }
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn handle_in_table(&mut self, event: Event<'_>) {
         let Some(builder) = self.table.as_mut() else {
             return;
@@ -337,6 +340,7 @@ impl Renderer {
 
     // ── inline helpers ────────────────────────────────────────────────────
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn push_text(&mut self, t: &str) {
         let style = self.merged_style();
         self.cur_spans.push(Span::styled(t.to_string(), style));
@@ -347,6 +351,7 @@ impl Renderer {
         self.cur_spans.push(Span::styled(content, merged));
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn push_style(&mut self, s: Style) {
         self.style_stack.push(s);
     }
@@ -359,6 +364,7 @@ impl Renderer {
         self.merge_into(Style::default())
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn merge_into(&self, base: Style) -> Style {
         let mut s = base;
         for layer in &self.style_stack {
@@ -381,6 +387,7 @@ impl Renderer {
         self.out.push(Line::from(prefixed));
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn flush_heading(&mut self, level: HeadingLevel) {
         let spans = std::mem::take(&mut self.cur_spans);
         let (modifier, fg) = match level {

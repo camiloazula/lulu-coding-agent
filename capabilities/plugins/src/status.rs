@@ -36,7 +36,7 @@ impl PluginState {
 }
 
 /// The state of `found` given the config's off list and pins.
-#[allow(
+#[expect(
     clippy::implicit_hasher,
     reason = "the config hands these over as std collections; no caller has another hasher"
 )]
@@ -78,7 +78,7 @@ fn count(n: usize, one: &str, many: &str) -> String {
 
 /// One `/status` row per plugin found: its name (and where a project plugin
 /// is), its state and its hook count.
-#[allow(
+#[expect(
     clippy::implicit_hasher,
     reason = "the config hands these over as std collections; no caller has another hasher"
 )]
@@ -164,7 +164,7 @@ pub fn status_rows(
 /// The plugins as a table for `/plugins` where no sheet draws them: name,
 /// where it lives, state and hook count, and what it says it is. `filter`
 /// keeps the plugins whose name holds the text.
-#[allow(
+#[expect(
     clippy::implicit_hasher,
     reason = "the config hands these over as std collections; no caller has another hasher"
 )]

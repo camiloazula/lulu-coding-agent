@@ -160,6 +160,7 @@ pub fn finish_provenance(
 /// Finish provenance while retaining the observation identities used to
 /// synthesize a derived assistant deliverable.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn finish_provenance_with_lineage(
     before: FreshnessBasis,
     after: FreshnessBasis,

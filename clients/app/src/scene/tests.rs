@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use agent::capabilities_core::ToolIdentity;
 use agent::turn::Phase;
 use std::sync::Arc;

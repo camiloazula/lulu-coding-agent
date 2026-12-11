@@ -6,10 +6,11 @@
 //! `HOME`) and a loopback fake server; the keyring-service test uses
 //! `LULU_KEYRING=unavailable` instead, which never reaches the OS keyring.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 mod common;
 

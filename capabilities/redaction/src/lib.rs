@@ -39,6 +39,7 @@ impl Capability for RedactionCapability {
         configure_from(cfg);
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn default_config(&self) -> serde_json::Map<String, serde_json::Value> {
         // Entropy is opt-in (it garbles a coding agent's code/hashes); the
         // structured rules are always on.

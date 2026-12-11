@@ -87,6 +87,7 @@ enum Name {
 }
 
 impl Tag {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn matches(&self, text: &str) -> Name {
         let (text, name) = (text.as_bytes(), self.name.as_bytes());
         let same = |a: &[u8], b: &[u8]| {
@@ -141,6 +142,7 @@ pub(super) enum Angle {
 /// Read the tag at the front of `rest`, which starts with `<`. A tag runs to
 /// the first `>` (`<turn_incomplete reason="x">` has attributes), as the
 /// sanitizer reads one.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn angle(rest: &str, last: bool) -> Angle {
     let bytes = rest.as_bytes();
     // lulu's own markers may be written with spaces after the `<` and after
@@ -264,6 +266,7 @@ const MAX_BLANK_SCAN: usize = 256;
 /// holds no backtick), so any other line is told apart at once, and a line
 /// longer than [`MAX_FENCE_LINE_LEN`] is no fence. Each answer depends on the
 /// text alone, never on how much of it has arrived.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn fence_line(rest: &str, last: bool) -> FenceLine {
     let newline = rest
         .bytes()
@@ -313,6 +316,7 @@ pub(super) fn fence_line(rest: &str, last: bool) -> FenceLine {
 /// Whether the line after a newline is blank, so a paragraph ends there:
 /// `None` when the text ends before the line does. A line that is whitespace
 /// past [`MAX_BLANK_SCAN`] is not taken for blank.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn blank_line_follows(after_newline: &str, last: bool) -> Option<bool> {
     for (at, c) in after_newline.char_indices() {
         if c == '\n' {

@@ -1,5 +1,6 @@
 //! The index (`index.sqlite`): it says what replaying the logs says, reads
 //! only what a log grew by, and never stands in the way of a save.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 

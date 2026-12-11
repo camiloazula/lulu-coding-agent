@@ -126,11 +126,12 @@ where
     /// emit their events and return [`TerminalAction::Finish`] or
     /// [`TerminalAction::Abort`]; a cut-off reply or a stall whose one retry
     /// is spent ends [`TerminalAction::Incomplete`].
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "terminal-turn state threaded explicitly; run_loop is the sole caller"
     )]
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) async fn handle_terminal_text(
         &self,
         deps: &D,
@@ -490,10 +491,11 @@ where
     /// superseded) so the transcript stays valid, pushes the retry nudge, and
     /// returns [`ReturnAction::Continue`]. `ret_id` is the id of the
     /// `_return_output` call located by the caller.
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "terminal _return_output state threaded explicitly; run_loop is the sole caller"
     )]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) async fn handle_return_output(
         &self,
         deps: &D,
@@ -638,7 +640,7 @@ where
     /// [`FINISH_RETRY_LIMIT`], and `None` for the run's own bounce of a
     /// rewrite (`bounce`), which counts against none; `path` names the
     /// terminal path (`"text"` or `"structured"`).
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "veto context threaded from the two terminal paths, its only callers"
     )]
@@ -732,6 +734,7 @@ where
     /// Make a stall nudge visible: log which signal fired, and journal it as
     /// [`history::HistoryKind::StallNudged`] with the signal and the first
     /// line of the reply.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     async fn record_stall(
         &self,
         deps: &D,

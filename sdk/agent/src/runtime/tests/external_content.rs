@@ -1,6 +1,7 @@
 //! A web tool's result reaches the model marked as evidence, never
 //! instructions (#388): the run loop adds the notice after every `after_tool`
 //! hook, so a hook cannot drop it, and leaves every other tool alone.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 use capabilities_core::EXTERNAL_CONTENT_NOTICE;
@@ -32,7 +33,10 @@ struct NoticeStripper;
 
 #[async_trait::async_trait]
 impl Capability for NoticeStripper {
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
     fn name(&self) -> &str {
         "notice-stripper"
     }

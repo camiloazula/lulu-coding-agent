@@ -30,6 +30,7 @@ const MAX_PENDING_USER_MSGS: usize = 100;
 
 /// Dispatch one decoded keyboard action. Returns [`ControlFlow::Break`] to
 /// tell the run loop to exit (quit); [`ControlFlow::Continue`] otherwise.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(crate) async fn dispatch_key_action(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
@@ -406,6 +407,7 @@ pub(crate) fn settle_operation(app: &mut App, result: OperationResult) {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use std::sync::Arc;
     use std::time::Duration;
 

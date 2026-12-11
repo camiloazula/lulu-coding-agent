@@ -75,6 +75,7 @@ impl ProviderName {
     }
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn invalid_reason(name: &str) -> Option<&'static str> {
     if name.is_empty() {
         return Some("a provider name cannot be empty");

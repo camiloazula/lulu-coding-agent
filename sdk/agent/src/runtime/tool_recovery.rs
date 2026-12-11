@@ -70,6 +70,7 @@ fn parse_call_array(
 /// remains once the agent strips the `[TOOL_CALLS]` marker from a model that
 /// did not wrap the call in an array. Requires the whole trimmed text to be
 /// the call so ordinary prose with a brace in it is never hijacked.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn parse_name_then_object(
     text: &str,
     valid: &std::collections::HashSet<String>,
@@ -145,6 +146,7 @@ fn canon_recovered_name(name: &str, valid: &std::collections::HashSet<String>) -
 /// Whether a terminal answer LOOKS like an attempted tool call (used only after
 /// [`recover_tool_call`] failed to extract a real one): the tool-call markup tags
 /// (strong signal), or a message that is essentially a bare JSON tool-call object.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn looks_like_tool_call(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     if lower.contains("<function")
@@ -292,6 +294,7 @@ fn has_inner_blank_run(trimmed: &str) -> bool {
 /// Best-effort typing of a stringy parameter value so a text-emitted call decodes
 /// against typed tool args: bool, integer, float, or (stripping surrounding
 /// quotes) the string.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn infer_json_value(s: &str) -> serde_json::Value {
     let t = s.trim();
     match t.to_ascii_lowercase().as_str() {
@@ -334,6 +337,7 @@ fn tool_call_candidates(text: &str) -> Vec<&str> {
 /// Parse one candidate into `(name, args_json)` if it names a known tool. Handles
 /// the common shapes: `{name, arguments}`, `{tool, parameters}`, and the
 /// OpenAI-style `{function: {name, arguments}}` (where `arguments` is a string).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn parse_tool_call_json(
     candidate: &str,
     valid: &std::collections::HashSet<String>,
@@ -390,6 +394,7 @@ fn fenced_block(text: &str) -> Option<&str> {
 
 /// The first balanced `{…}` object substring (string-aware brace matching), or
 /// `None` if there isn't a complete one.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn balanced_object(text: &str) -> Option<&str> {
     let start = text.find('{')?;
     let bytes = text.as_bytes();

@@ -3,7 +3,7 @@
 //! notices-check` keeps them in step with `Cargo.lock`; this checks what they
 //! must say and that the places that point at them name them right.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test harness: a missing file should fail the test loudly"
 )]

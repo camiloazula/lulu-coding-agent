@@ -123,6 +123,7 @@ fn partial_tag_start(buf: &str, tag: &str) -> usize {
 
 #[cfg(test)]
 mod thinking_split_tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     #[test]

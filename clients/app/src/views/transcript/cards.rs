@@ -92,6 +92,7 @@ impl Cards {
 
 /// The cards the live area draws, in the order they sit: the question, the
 /// shell card, the aside. Empty when none is up.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn live(
     ws: &Workspace,
     t: &Tokens,

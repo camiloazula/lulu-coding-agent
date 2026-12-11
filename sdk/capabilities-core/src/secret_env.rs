@@ -366,10 +366,6 @@ fn joined(variables: &[String]) -> String {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    reason = "tests: a failed step should fail the test loudly"
-)]
 mod tests {
     use serde_json::json;
 

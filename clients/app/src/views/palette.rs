@@ -212,6 +212,7 @@ impl Palette {
 
 /// `text` with the characters at `hits` (indices of characters) in `accent`
 /// and bold.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn marked(text: &str, hits: &[usize], t: &Tokens) -> StyledText {
     let starts: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
     let mut ranges: Vec<Range<usize>> = Vec::new();
@@ -238,6 +239,7 @@ pub(in crate::views) fn marked(text: &str, hits: &[usize], t: &Tokens) -> Styled
 }
 
 /// One row of the list: the name with its key, the description, the value.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn row_content(row: &Row, t: &Tokens) -> impl IntoElement {
     h_flex()
         .flex_1()
@@ -273,6 +275,7 @@ fn row_content(row: &Row, t: &Tokens) -> impl IntoElement {
 
 /// The filter above the list: a search icon in `hint`, then the text at
 /// [`FILTER_SIZE`] and the placeholder in `hint` after the caret.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn filter_row(input: &Entity<InputState>, t: &Tokens) -> impl IntoElement {
     h_flex()
         .id("palette-filter")
@@ -293,6 +296,7 @@ fn filter_row(input: &Entity<InputState>, t: &Tokens) -> impl IntoElement {
 }
 
 /// The keys row under the list: the palette's own keys, from the keymap.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn keys_row(t: &Tokens) -> impl IntoElement {
     h_flex()
         .id("palette-keys")
@@ -325,6 +329,7 @@ fn keys_row(t: &Tokens) -> impl IntoElement {
 }
 
 impl Render for Palette {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
         let whens = &self.whens;

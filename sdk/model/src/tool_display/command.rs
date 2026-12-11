@@ -166,6 +166,7 @@ fn is_setup_line(line: &str) -> bool {
 }
 
 /// Whether `word` is `NAME=value`, an environment assignment.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_assignment(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
         !name.is_empty()

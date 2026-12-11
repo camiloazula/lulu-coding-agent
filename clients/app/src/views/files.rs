@@ -201,6 +201,7 @@ fn position_of(done: &Completion) -> Position {
 }
 
 /// The list over the composer, while it is up.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     ws: &Workspace,
     window: &Window,
@@ -231,6 +232,7 @@ pub(super) fn render(
 
 /// One row: a folder's or a file's icon, then the path in mono, the folder it
 /// sits in `muted` and the part the mention matched in `accent` bold.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn row(
     pick: &Pick,
     at: usize,
@@ -263,6 +265,7 @@ fn row(
 }
 
 /// A row's path: the folder it sits in in `muted`, the matched part bold.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn marked(pick: &Pick, t: &Tokens) -> StyledText {
     let starts: Vec<usize> = pick
         .label

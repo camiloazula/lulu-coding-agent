@@ -51,6 +51,7 @@ impl Global for Standing {}
 
 /// What macOS last said about Lulu's notifications.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn current(cx: &App) -> Authorization {
     let answered = cx.try_global::<Standing>().and_then(|s| s.answered);
     answered.unwrap_or_else(|| {

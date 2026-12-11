@@ -355,6 +355,7 @@ pub fn shared<T: 'static>(cx: &mut Context<T>) -> Entity<Pictures> {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use std::io::Cursor;
 
     use super::*;

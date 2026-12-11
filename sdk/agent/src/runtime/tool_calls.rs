@@ -226,11 +226,12 @@ where
     /// prompt, an egress check, an Auto-mode classifier request) to calls that
     /// may run in this round. The listed arguments of a later call are
     /// therefore the ones before any pure-gate rewrite.
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "per-turn dispatch state threaded explicitly; run_loop is the sole caller"
     )]
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) async fn run_tool_calls(
         &self,
         deps: &D,
@@ -889,7 +890,7 @@ where
     /// `read` would refuse for its size (it answers with a shell line to run,
     /// which this would send back to `read`) and a file the in-process read
     /// has no business serving keep running in the sandboxed shell.
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "the run's context, the request's tools and the call, threaded explicitly like run_tool_calls"
     )]
@@ -956,6 +957,7 @@ where
     /// is never scratch, however the workspace is placed, so the roots and the
     /// shell's folder (the first root before its first command) come from the
     /// run's context.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn gathers(
         &self,
         deps: &D,

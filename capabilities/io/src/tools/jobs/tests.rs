@@ -1,6 +1,7 @@
 //! The job model end to end through the tools' own runs: a command that
 //! outlives its foreground budget, `background`, `wait`, `stop`, and what a
 //! cancel, a session's end and a shell's `&` do to what they started.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

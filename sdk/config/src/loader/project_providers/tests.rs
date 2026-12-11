@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use crate::loader::project_overrides::project_settings_in;
 use crate::loader::{overlay_project, read_global, unique_path_for_tests};

@@ -449,6 +449,7 @@ impl McpManager {
         Self::reap_retired(&mut refresh);
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) async fn run_tracked<F, Fut, T>(self: Arc<Self>, f: F) -> Result<T, String>
     where
         F: FnOnce(Arc<McpManager>, u64) -> Fut + Send + 'static,

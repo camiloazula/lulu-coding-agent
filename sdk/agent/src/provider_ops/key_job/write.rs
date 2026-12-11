@@ -14,6 +14,7 @@ use crate::config_writer::{ConfigWriter, FlushError};
 
 /// The loop's half of a job that writes or moves a key, once the keyring
 /// answered `result`.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(super) fn finish(
     provider: ProviderName,
     op: &Op,

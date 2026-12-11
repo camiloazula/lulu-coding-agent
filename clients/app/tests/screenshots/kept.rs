@@ -5,11 +5,6 @@
 //! sheet keeps no size of its own, and a file an earlier build wrote with one
 //! still loads.
 
-#![allow(
-    clippy::panic,
-    reason = "a test that waited in vain says what it waited for"
-)]
-
 use crate::Settle as _;
 use std::path::Path;
 use std::sync::Arc;

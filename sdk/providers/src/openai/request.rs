@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 /// is sent as [`model::NO_OUTPUT`]. The Anthropic transport keeps its signed
 /// blocks (the API requires them) and sends a step of unsigned thinking only
 /// the same way.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn encode_messages(msgs: &[Message]) -> Vec<Value> {
     let mut out = Vec::new();
     for msg in msgs {
@@ -114,6 +115,7 @@ pub(crate) fn encode_messages(msgs: &[Message]) -> Vec<Value> {
 /// meaning-preserving (the appended fragments carry their own leading
 /// separators) and lets text-only messages flatten to a plain string, while
 /// a message that also carries an image still gets the array form it needs.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn coalesce_text_parts(parts: Vec<Value>) -> Vec<Value> {
     let is_text = |v: &Value| v.get("type").and_then(Value::as_str) == Some("text");
     let mut out: Vec<Value> = Vec::with_capacity(parts.len());
@@ -152,6 +154,7 @@ fn coalesce_text_parts(parts: Vec<Value>) -> Vec<Value> {
 /// stream ended. Some local servers attach cumulative counts to every content
 /// chunk, so the decoder must record usage and still read the same chunk's
 /// `delta`. Only the stream actually ending is terminal.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn chunk_usage(chunk: &Value) -> Option<&Value> {
     chunk.get("usage").filter(|u| !u.is_null())
 }
@@ -183,6 +186,7 @@ pub(super) fn cached_prompt_tokens(chunk: &Value, usage: &Value, prompt_tokens: 
 /// reject or deprecate `max_tokens`) and otherwise sends none, so the account
 /// default applies; a local server takes `max_tokens` (Ollama reads only that
 /// one), with [`crate::UNSET_MAX_TOKENS`] when nothing named a value.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn apply_openai_settings(
     body: &mut Value,
     settings: &ModelSettings,
@@ -230,6 +234,7 @@ pub(super) fn apply_tool_choice(body: &mut Value, choice: ToolChoice, has_tools:
 /// Merge configured `extra_body` fields onto a request body (verbatim). Called
 /// last in request assembly so a user's escape-hatch values override lulu's
 /// computed fields. The `body` must be a JSON object (it always is here).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn apply_extra_body(body: &mut Value, extra: &serde_json::Map<String, Value>) {
     if let Some(obj) = body.as_object_mut() {
         for (k, v) in extra {

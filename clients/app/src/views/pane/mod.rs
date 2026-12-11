@@ -1056,6 +1056,7 @@ impl Workspace {
 }
 
 /// The pane, drawn: `beside` the transcript at 480 px, or in its place.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     ws: &mut Workspace,
     window: &mut Window,
@@ -1157,6 +1158,7 @@ pub(super) fn render(
 /// search field (always there, like the sessions' one), copy, then the previous and the next stop of the walk; `Back to
 /// steps` over an image. On the Changes tab: Revert all… and Commit N
 /// files…, what is done to every file. An empty tab has nothing to act on.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn toolbar(ws: &mut Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     if ws.pane.tab == Tab::Terminal {
         return None;
@@ -1246,6 +1248,7 @@ fn toolbar(ws: &mut Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Optio
 
 /// The Files tab's toolbar, as the Steps tab's: the search field for the
 /// file shown, copy it, and the previous and the next file.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn file_toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let at = ws.pane.front?;
     let count = ws.pane.files.len();
@@ -1374,6 +1377,7 @@ impl Strip {
 /// in `room` pixels. They give up, in this order as the room narrows, their
 /// counts, their spacing, and last their words ([`Strip`]). The strip's Hide
 /// Side Panel closes it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn tabs(
     current: Tab,
     counts: [usize; 3],
@@ -1452,6 +1456,7 @@ fn tabs(
 }
 
 /// A line of muted words in the pane's body: an empty tab says why.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn empty(words: impl Into<SharedString>, t: &Tokens) -> AnyElement {
     div()
         .id("pane-empty")

@@ -53,6 +53,7 @@ pub(super) async fn delete_session_record(
 /// The ids of the logs past the newest `keep` without the index: each log
 /// replayed, in the index's order ([`summary::list_order`]); one that cannot
 /// be read is not ranked.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn ranked_replaying(dir: &Path, keep: usize) -> Vec<String> {
     let mut ranked: Vec<(Option<i64>, String, String)> = scan_logs(dir)
         .unwrap_or_default()

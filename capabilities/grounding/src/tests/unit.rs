@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::r11::{r11_layout, spill_workspace};
 use super::*;
 use crate::hooks::extract_target;

@@ -10,6 +10,7 @@ use crate::skill::MAX_SKILL_BODY_BYTES;
 
 const FILE_TRUNCATED_MARKER: &str = "\n[truncated: skill file exceeds 64KiB]";
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn first_chars(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         return s.to_string();

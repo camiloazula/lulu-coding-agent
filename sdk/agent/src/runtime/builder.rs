@@ -31,21 +31,25 @@ impl<
         }
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn model(mut self, m: impl Model) -> Self {
         self.model = Some(Arc::new(m));
         self
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn model_arc(mut self, m: Arc<dyn Model>) -> Self {
         self.model = Some(m);
         self
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn system_prompt(mut self, s: impl Into<String>) -> Self {
         self.system_prompt = s.into();
         self
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn tool(mut self, t: Tool<D>) -> Self {
         self.tools.push(t);
         self

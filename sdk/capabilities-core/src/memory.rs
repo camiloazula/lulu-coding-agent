@@ -203,6 +203,7 @@ pub const TRACE_VERSION: u32 = 1;
 /// session shows its steps. Memory owns this envelope; what a turn's `body`
 /// holds is the agent's, and memory never reads it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub struct TraceLine {
     /// [`TRACE_VERSION`].
     pub v: u32,
@@ -339,6 +340,7 @@ impl SessionLayout {
     /// `<safe>` is ASCII alphanumerics, `-`, `_` and `.` only. The manifest is
     /// workspace-controlled input, so nothing else may be opened from it.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn is_spill_path(&self, path: &str) -> bool {
         if path.is_empty() || path.chars().any(char::is_control) {
             return false;
@@ -438,6 +440,7 @@ pub trait SessionMemory: Send + Sync + 'static {
     /// The pinned sessions of every workspace, in the order they were pinned
     /// (a tie by id), however long ago each was last saved. The default reads
     /// the whole list; a backend that keeps the pins apart overrides it.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn pinned_sessions(&self) -> Vec<SessionMeta> {
         let mut pinned: Vec<SessionMeta> = self
             .list_sessions(usize::MAX)

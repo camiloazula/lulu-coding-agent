@@ -239,6 +239,7 @@ mod tests {
 /// so a path that is only right from the search root reads the wrong file.
 #[cfg(test)]
 mod round_trip {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use std::sync::Arc;
 
     use capabilities_core::ToolCode;

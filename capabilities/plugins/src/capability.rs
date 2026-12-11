@@ -333,6 +333,7 @@ impl PluginsCapability {
     /// Run an observe-only hook: an `async` one is started in the background
     /// (never after `shutdown`) and the reply of a synchronous one is read
     /// and dropped. A failure is logged by the runner and changes nothing.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     async fn observe(
         &self,
         active: &Active,
@@ -490,6 +491,7 @@ impl PluginsCapability {
     /// The plugins last scanned, a project plugin whose trust was dropped
     /// since the scan (its folder changed) shown unhashed, so it reads as
     /// untrusted everywhere it is shown.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn found_now(&self) -> Vec<Found> {
         let mut found = self.found();
         let active = self.active();
@@ -1157,6 +1159,7 @@ const MAX_REASON_CHARS: usize = 500;
 /// characters (a newline included) become spaces or are dropped, and it is cut
 /// at [`MAX_REASON_CHARS`]. A plugin's words are data, not a way to put a
 /// screen's worth of text or an escape sequence into the conversation.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn clean_reason(reason: &str) -> String {
     let plain: String = reason
         .chars()

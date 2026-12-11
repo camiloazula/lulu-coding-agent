@@ -2,6 +2,7 @@
 //! process-global one: two agents in one process never see each other's
 //! capabilities, not at build time and not after a rebuild, and an agent
 //! given no registry loads none.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use capabilities_core::{Capability, Instruction, Registry, WorkflowStep};
 

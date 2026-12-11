@@ -87,6 +87,7 @@ impl App {
     /// Bulk-insert a string at the cursor (used for pasted text). `\r\n`
     /// and lone `\r` are normalised to `\n` so a paste from Windows /
     /// classic-Mac clipboards doesn't leave stray CRs in the buffer.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn insert_str(&mut self, s: &str) {
         let normalised: String = s.replace("\r\n", "\n").replace('\r', "\n");
         let byte = self
@@ -174,6 +175,7 @@ impl App {
     /// recent prompt lands at the end, so it's the first surfaced by Up. Mirrors
     /// [`Self::take_input`]'s dedup (skip empties and consecutive repeats),
     /// enforces the same cap, and resets the browse cursor.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn seed_input_history(&mut self, prompts: Vec<String>) {
         for p in prompts {
             if p.is_empty() || self.composer.input_history.last() == Some(&p) {
@@ -260,6 +262,7 @@ impl App {
     /// (the user kept the chip), returning their image parts in attachment
     /// order. Attachments whose chip was edited out of the text are dropped.
     /// Clears the attachment list either way — a submit consumes the composer.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn take_attachments_for(&mut self, text: &str) -> Vec<Part> {
         let taken = self
             .composer

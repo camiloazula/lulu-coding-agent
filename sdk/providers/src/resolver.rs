@@ -87,6 +87,7 @@ pub fn protocol_for(provider: &ProviderName, cfg: &Config) -> Result<BackendProt
 /// place models become
 /// `Arc<dyn Model>`, so it's the natural choke-point for cross-cutting
 /// concerns like telemetry, retries, or rate limiting.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn wrap<M: Model>(m: M) -> Arc<dyn Model> {
     Arc::new(InstrumentedModel::new(m))
 }
@@ -621,6 +622,7 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use config::Config;
     use secrecy::SecretString;

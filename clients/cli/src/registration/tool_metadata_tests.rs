@@ -162,6 +162,7 @@ fn code_spans(text: &str) -> impl Iterator<Item = &str> {
 }
 
 /// Whether `word` is a bare lowercase identifier: `[a-z][a-z0-9_]*`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_bare_identifier(word: &str) -> bool {
     let mut chars = word.chars();
     chars.next().is_some_and(|first| first.is_ascii_lowercase())
@@ -182,6 +183,7 @@ fn texts(def: &ToolDef) -> Vec<(String, &str)> {
 
 /// Whether `text` has a line break, a tab, two spaces in a row, or a space at
 /// either end.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn has_stray_whitespace(text: &str) -> bool {
     text.chars().any(|c| matches!(c, '\n' | '\r' | '\t'))
         || text.contains("  ")
@@ -191,6 +193,7 @@ fn has_stray_whitespace(text: &str) -> bool {
 /// The words of `text` outside backticks that are written as an identifier
 /// with an underscore (`start_line`): an argument or a tool named outside
 /// backticks is not found by a rename.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn snake_case_outside_backticks(text: &str) -> Vec<&str> {
     text.split('`')
         .step_by(2)
@@ -203,6 +206,7 @@ fn snake_case_outside_backticks(text: &str) -> Vec<&str> {
 /// label): `(rule, detail)` for each problem. `knows` says whether a backticked
 /// word names something that exists here; an allow-list entry for `tool`
 /// excuses the rest, and is noted in `used`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn text_problems(
     place: &str,
     text: &str,

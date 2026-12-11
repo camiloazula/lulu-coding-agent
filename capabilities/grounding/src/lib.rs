@@ -436,6 +436,7 @@ impl Default for GroundingCapability {
     }
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn truncate(s: &str, max: usize) -> String {
     if s.len() <= max {
         return s.to_string();

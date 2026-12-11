@@ -66,6 +66,7 @@ pub(super) fn preview_of(prompt: &Prompt) -> Option<Rc<EditInfo>> {
 }
 
 /// `why am I asked?`, opened: the reason, said as a sentence.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn why_words(reason: &str) -> String {
     let mut chars = reason.chars();
     let first = chars.next().map(|c| c.to_uppercase().collect::<String>());
@@ -76,7 +77,8 @@ fn why_words(reason: &str) -> String {
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn card(
     prompt: &Prompt,
     focus: &FocusHandle,
@@ -144,6 +146,7 @@ pub(super) fn card(
 }
 
 /// `⊘ Edit a file?` in `warn`, and on the right what asks and why.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn head(
     title: &str,
     reason: Option<&str>,
@@ -188,6 +191,7 @@ fn head(
 }
 
 /// What the call would do.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn body(
     prompt: &Prompt,
     preview: Option<Rc<EditInfo>>,
@@ -272,6 +276,7 @@ fn body(
 
 /// The choices, one under the other: the label, its letter on the right, the
 /// focused one bold on `raised`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn choices(prompt: &Prompt, t: &Tokens, cx: &mut Context<Workspace>) -> impl gpui_kit::IntoElement {
     let t = *t;
     let focused = prompt.focused();

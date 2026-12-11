@@ -151,6 +151,7 @@ pub fn recording<R>(draw: impl FnOnce() -> R) -> (R, Vec<Drawn>) {
 /// and, when a search aimed at it, given the sensor and (for a heading, a
 /// field or a row) the mark, a bar of `accent` at its left. A choice is not marked: it is chosen or hovered
 /// already.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn reach(
     element: Stateful<Div>,
     id: &ElementId,
@@ -202,6 +203,7 @@ pub enum Tone {
 }
 
 impl Tone {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn colour(self, t: &Tokens) -> Paint {
         match self {
             Self::Text => t.text,
@@ -214,11 +216,13 @@ impl Tone {
 }
 
 /// The page's title: the section or the provider being edited.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn title(text: impl Into<SharedString>, t: &Tokens) -> impl IntoElement {
     div().slot(Slot::Heading, t).strong().child(text.into())
 }
 
 /// A group's heading inside a page: `Meta`, medium, in `hint`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn heading(text: &str, t: &Tokens) -> impl IntoElement {
     let id = heading_id(text);
     reach(div().id(id.clone()), &id, Part::Heading, text, t)
@@ -232,6 +236,7 @@ pub fn heading(text: &str, t: &Tokens) -> impl IntoElement {
 /// A group's heading the search does not take you to ([`heading`] without
 /// the id): drawn the same, for a group whose own rows are what the search
 /// finds (Security's sandbox and permission mode).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn heading_plain(text: &str, t: &Tokens) -> AnyElement {
     div()
         .pt(px(6.))
@@ -243,6 +248,7 @@ pub fn heading_plain(text: &str, t: &Tokens) -> AnyElement {
 }
 
 /// A line of small words: a note under a field, a status, a footer.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn note(
     id: impl Into<ElementId>,
     text: impl Into<SharedString>,
@@ -262,6 +268,7 @@ pub fn note(
 /// it (`hint`, or `err` when the field is a warning). Both are the page's
 /// width less 24 px (`app.md` §9.12), so a long label or note wraps with the
 /// page and not in a column of its own.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn field(
     id: impl Into<ElementId>,
     label: &str,
@@ -292,6 +299,7 @@ pub fn field(
 /// `muted`, both on the left and wrapping, the control on the right and
 /// centred (`app.md` §9.12). The row's accessibility label is the name; the
 /// rule between rows is [`rows`]'.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn row(
     id: impl Into<ElementId>,
     label: &str,
@@ -324,6 +332,7 @@ pub fn row(
 
 /// A run of [`row`]s (or anything else the page lists the same way): padded
 /// alike, with a `line` rule between one and the next and none after the last.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn rows(items: Vec<AnyElement>, t: &Tokens) -> AnyElement {
     let last = items.len().saturating_sub(1);
     v_flex()
@@ -346,6 +355,7 @@ pub enum Kind {
 
 /// A 30 px button, 6 px radius: `surface` on a `line` border; the primary one
 /// is `accent`; the one that deletes has its word in `err`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn button(
     id: impl Into<ElementId>,
     label: &str,
@@ -414,6 +424,7 @@ where
 /// calls `on_click` (the page opens or closes [`problem_details`]) and its
 /// label says what a press does. A long word is cut short in the pill and
 /// whole in its tooltip.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn problem_pill(
     id: impl Into<ElementId>,
     word: impl Into<SharedString>,
@@ -466,6 +477,7 @@ pub fn problem_pill(
 /// The raw words behind a [`problem_pill`], as the server or the transport
 /// said them: in code, in `err`, on a sunk block under the pill. Its label is
 /// the words themselves.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn problem_details(
     id: impl Into<ElementId>,
     words: &str,
@@ -489,6 +501,7 @@ pub fn problem_details(
 
 /// A 30 px square [`button`] that shows `icon` in `muted`; `label` is its
 /// tooltip and its accessibility label, so it carries no word of its own.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn icon_button(
     id: impl Into<ElementId>,
     icon: Chrome,
@@ -522,6 +535,7 @@ pub fn icon_button(
 /// A switch: its colour is the state (`ok` when on, the track when off) and
 /// its accessibility label names the row, so it carries no word of its own.
 /// The control of a [`row`].
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn switch(
     id: impl Into<ElementId>,
     on: bool,
@@ -540,6 +554,7 @@ pub fn switch(
 /// A [`switch`] that cannot be turned: a setting that is saved and has no
 /// effect now (`agent::commands::security::Row::dormant`). Its state is what
 /// is saved, and a press does nothing.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn switch_disabled(id: impl Into<ElementId>, on: bool, label: &str, t: &Tokens) -> AnyElement {
     Switch::new(id)
         .checked(on)
@@ -551,6 +566,7 @@ pub fn switch_disabled(id: impl Into<ElementId>, on: bool, label: &str, t: &Toke
 
 /// What a [`row`] holds where its switch would be when it cannot be turned
 /// off: `locked` in italic `hint`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn locked_word(t: &Tokens) -> AnyElement {
     div()
         .italic()
@@ -562,6 +578,7 @@ pub fn locked_word(t: &Tokens) -> AnyElement {
 
 /// A row of a choose-one list: `●` chosen, `○` the others, the label, what it
 /// is in `muted`; the focused one is `raised`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn choice(
     id: impl Into<ElementId>,
     label: &str,
@@ -623,6 +640,7 @@ const DOT_BUTTON: f32 = 22.;
 /// accessibility label, and it says whether it is chosen. A choice of the
 /// row it sits in, which is what the search finds, so it does not
 /// [`reach`].
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn picture(
     id: impl Into<ElementId>,
     label: &str,
@@ -687,6 +705,8 @@ pub struct Dot {
 /// typed), then the text box `state` with no border of its own. `id` names
 /// the box (`{id}-box`). `popover` is placed by its owner against the pill's
 /// bounds, which [`Dot::pill`] holds.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn hex_field(
     state: &Entity<InputState>,
     id: impl Into<SharedString>,
@@ -787,6 +807,7 @@ pub fn hex_field(
 }
 
 /// A row that is there and cannot be changed: `locked` in italic `hint`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn locked(id: impl Into<ElementId>, label: &str, description: &str, t: &Tokens) -> AnyElement {
     h_flex()
         .id(id)
@@ -819,6 +840,7 @@ pub fn locked(id: impl Into<ElementId>, label: &str, description: &str, t: &Toke
 /// A text box for a field: a control tall, the input's own border. `id` names
 /// the field to a person using it and to a test; the box is `{id}-box`. Two
 /// fields of a page that can share a name are drawn by [`input_box_keyed`].
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn input_box(
     state: &Entity<InputState>,
     id: impl Into<SharedString>,
@@ -831,6 +853,7 @@ pub fn input_box(
 /// [`input_box`] for a field whose name is not its own: `key`, which is
 /// unique on the page (the field's id, not its words), is what the box is
 /// `{key}-box` by, and `name` is what the field is called.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn input_box_keyed(
     state: &Entity<InputState>,
     key: impl Into<SharedString>,
@@ -847,6 +870,7 @@ pub fn input_box_keyed(
 
 /// [`input_box_keyed`] for a field that cannot be edited: a setting that is
 /// saved and has no effect now. It takes no focus and no text.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn input_box_disabled(
     state: &Entity<InputState>,
     key: impl Into<SharedString>,
@@ -874,6 +898,7 @@ pub type Reach = Rc<Cell<Option<Bounds<Pixels>>>>;
 /// The box never holds a stored secret, so the eye shows only what was typed.
 /// `reach` takes the box's bounds, the eye included, at each draw: a press
 /// there is not a leaving of the field.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn secret_box(
     state: &Entity<InputState>,
     key: impl Into<SharedString>,
@@ -933,6 +958,7 @@ pub fn secret_box(
 
 /// A section's page: its title, then what it holds, scrolling with `scroll`,
 /// which a search moves to bring a setting into view.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn page(
     scroll: &ScrollHandle,
     id: &'static str,

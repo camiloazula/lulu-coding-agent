@@ -227,6 +227,7 @@ impl GlobalConfig {
 }
 
 impl AcpState {
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn new(
         op_tx: mpsc::Sender<AgentOp>,
         event_rx: mpsc::Receiver<AgentEvent>,

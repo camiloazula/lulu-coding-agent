@@ -95,6 +95,7 @@ pub fn word_start(text: &str, query: &str) -> Option<Match> {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     #[test]

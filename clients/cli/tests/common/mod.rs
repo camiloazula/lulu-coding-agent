@@ -6,7 +6,7 @@
     dead_code,
     reason = "each integration test compiles this module on its own and uses only its part"
 )]
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup: a failed step should fail the check loudly"
 )]

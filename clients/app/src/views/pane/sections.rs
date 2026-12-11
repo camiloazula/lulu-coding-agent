@@ -113,6 +113,7 @@ pub(super) struct Head<'a> {
 /// `hint` and a copy button at its right end), then `body` unless it is
 /// folded. A press on the header folds it or opens it; the copy button puts
 /// `copy` on the clipboard and says so under the content.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn section(
     ws: &Workspace,
     head: Head<'_>,
@@ -221,6 +222,7 @@ pub(super) fn list_summary(fact: &Fact) -> String {
 /// prefix its items share said once over them (`mcp__lulu-chrome__`, and
 /// how many) and each item after a `…`; the first [`LIST_SHOWN`] until
 /// `Show all` is pressed.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn list(
     ws: &Workspace,
     fact: &Fact,

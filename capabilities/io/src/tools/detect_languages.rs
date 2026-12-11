@@ -86,6 +86,7 @@ impl LanguagesData {
     /// fit, then `and N more` for the rest (or, when not even one fits, how
     /// many there are). `ecosystems` keeps every one.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn summary_line(&self) -> String {
         let langs = self
             .languages
@@ -133,6 +134,7 @@ impl LanguagesData {
 }
 
 /// Map a manifest filename to its ecosystem label, or `None` if not a manifest.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn ecosystem_for_manifest(filename: &str) -> Option<&'static str> {
     let eco = match filename {
         "Cargo.toml" => "Rust (Cargo)",
@@ -184,6 +186,7 @@ pub fn run_detect_languages(
 /// entries) gives a rough picture cheaply, as `repo_map`'s rows for a
 /// project's other folders want.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn run_detect_languages_with(
     workspace: &[std::path::PathBuf],
     path_arg: Option<&str>,
@@ -292,6 +295,7 @@ pub(crate) fn run_detect_languages_with(
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// A bounded walk reads at most its entries and its depth: the rows of

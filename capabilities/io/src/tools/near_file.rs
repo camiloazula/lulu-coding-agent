@@ -193,6 +193,7 @@ fn twin_error(workspace: &[PathBuf], twin: &Path) -> Option<String> {
 /// (a link, a file, outside every root) or holds nothing to show. The names
 /// are relative to the folder, a directory with a `/` after it, sorted, as
 /// many as fit an error, with how many more there are.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn listing(workspace: &[PathBuf], asked: &Path, spelling: &ToolSpelling) -> Option<String> {
     let parent = asked.parent()?;
     let under_a_root = |place: &Path| {
@@ -416,6 +417,7 @@ fn close_names(workspace: &[PathBuf], asked: &Path) -> Option<Vec<(PathBuf, bool
 
 /// Candidates (rank, lower-case name, name as written, what it names) by rank,
 /// then by name; the name as written settles `Foo.rs` and `foo.rs`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn order<T>(ranked: &mut [((u8, usize), String, String, T)]) {
     ranked.sort_by(|a, b| (a.0, &a.1, &a.2).cmp(&(b.0, &b.1, &b.2)));
 }
@@ -453,6 +455,7 @@ fn rank(wanted: &str, name: &str) -> Option<(u8, usize)> {
 }
 
 /// The Levenshtein distance of two names, over characters.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn edit_distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut row: Vec<usize> = (0..=b.len()).collect();

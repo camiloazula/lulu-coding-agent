@@ -38,6 +38,7 @@ impl Workspace {
 }
 
 /// The tab's body while an image is open.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
     ws: &mut Workspace,
     picture: &Picture,

@@ -324,6 +324,7 @@ pub(crate) fn missing_paths(words: &[String], started_in: &Path) -> Vec<String> 
 
 /// Whether `raw`, a word as the line spells it, expands: a `$` or a backtick
 /// outside single quotes (`'foo$'` does not, `"$HOME"` does).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn expands(raw: &str) -> bool {
     let mut single = false;
     let mut double = false;
@@ -357,6 +358,7 @@ const RUNS_PROGRAMS: [&str; 2] = ["--pre", "--pre-glob"];
 /// the stage is not a search by a plain name (`sudo grep`, `$GREP`), when a
 /// word of it expands (`$` or a backtick outside single quotes: a value that
 /// may be another now), or when a program option would run another program.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn probe_command(raw: &[String], started_in: &Path) -> Option<String> {
     let assignment = |word: &str| {
         word.split_once('=').is_some_and(|(name, _)| {
@@ -452,6 +454,7 @@ pub(crate) fn pattern_fix(
 /// is then the backslash's). A bare one pairs with a bare one and an escaped
 /// one with an escaped one. A bracket that closes (`[(]`) holds its
 /// characters as letters.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn unmatched(pattern: &str, (open, close): (char, char), extended: bool) -> Option<(usize, bool)> {
     let chars: Vec<(usize, char)> = pattern.char_indices().collect();
     let mut bare: Vec<usize> = Vec::new();
@@ -511,6 +514,7 @@ fn unmatched(pattern: &str, (open, close): (char, char), extended: bool) -> Opti
 
 /// `fixed` as a note shows it: whole when short, else the part between the
 /// `|`s around `at`, else a window of it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fragment(fixed: &str, at: usize) -> String {
     if fixed.chars().count() <= PATTERN_CHARS {
         return fixed.to_string();

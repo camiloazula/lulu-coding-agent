@@ -221,6 +221,7 @@ fn segments_of(rest: &str) -> Option<Vec<Segment>> {
     parts.into_iter().map(segment_of).collect()
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn segment_of(part: &str) -> Option<Segment> {
     if part.chars().all(|c| c == '*') {
         return match part.len() {
@@ -248,6 +249,7 @@ fn segment_of(part: &str) -> Option<Segment> {
 /// `..`. A wildcard never matches a leading dot, so only a part that starts
 /// with one, with a class that can hold one, or with anything this does not
 /// read (an escape, a quote) may.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn may_start_with_dot(part: &str, plain: impl Fn(char) -> bool) -> bool {
     let mut chars = part.chars();
     let Some(first) = chars.next() else {
@@ -279,6 +281,7 @@ fn may_start_with_dot(part: &str, plain: impl Fn(char) -> bool) -> bool {
 
 /// Whether two characters are the same letter in any case: a superset of the
 /// shell's own comparison, which is by case on most systems.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn same_letter(a: char, b: char) -> bool {
     a == b || a.to_lowercase().eq(b.to_lowercase()) || a.to_uppercase().eq(b.to_uppercase())
 }
@@ -286,6 +289,7 @@ fn same_letter(a: char, b: char) -> bool {
 /// Whether `name` may match `pattern` (`*` any run of characters, the others
 /// themselves). A name that is not text is one this cannot read, and may match
 /// anything.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn wild_matches(pattern: &[char], name: &OsStr) -> bool {
     let Some(name) = name.to_str() else {
         return true;
@@ -432,6 +436,7 @@ enum Entry {
 /// Checks the entry `name` of `folder`, and goes on into it when it is a
 /// folder and the pattern goes on. `listed` says the name came from the
 /// folder's own listing, so it must be there.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn entry_inside(
     folder: &Path,
     name: &OsStr,

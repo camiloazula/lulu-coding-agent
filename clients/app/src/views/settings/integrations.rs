@@ -212,6 +212,7 @@ impl SettingsSheet {
     }
 
     /// The fields of a capability's settings, as rows under it.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn setting_rows(
         &mut self,
         cap: &CapabilityNode,
@@ -341,6 +342,7 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn capabilities_page(
         &mut self,
         t: &Tokens,
@@ -484,6 +486,7 @@ impl SettingsSheet {
 
     // -- Web search -----------------------------------------------------
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn web_search_page(
         &mut self,
         t: &Tokens,
@@ -727,6 +730,7 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn mcp_page(
         &mut self,
         t: &Tokens,
@@ -974,6 +978,7 @@ impl SettingsSheet {
     /// the button that tests it. A server that failed shows `Error`, and
     /// pressing that shows what it failed with, as the server said it. A test
     /// that failed is the newer word, so it stands in for the list's.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn mcp_status(
         &self,
         state: &ServerState,
@@ -1065,6 +1070,8 @@ impl SettingsSheet {
     /// that a plugin bundles: the plugin owns its command, so the form is its
     /// status and the keys it is owed. Where to change
     /// the rest is said under them.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn plugin_server_form(
         &mut self,
         name: &str,
@@ -1100,6 +1107,8 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn mcp_form(
         &mut self,
         form: mcp_config::ServerForm,

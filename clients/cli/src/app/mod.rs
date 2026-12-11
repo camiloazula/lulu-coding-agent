@@ -458,6 +458,7 @@ impl App {
         )
     }
 
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     pub(crate) fn new_with_runtime_capabilities(
         model: Option<agent::ModelRef>,
         config: Arc<Config>,

@@ -165,6 +165,7 @@ impl AcpState {
             .unwrap_or_default()
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn current_model(&self) -> Option<ModelRef> {
         self.model.lock().ok().and_then(|m| m.clone())
     }
@@ -361,6 +362,7 @@ impl AcpState {
     /// provider name then model id, for a stable order. On the wire a model is
     /// its `provider:id` STRING; `set_config_option` parses the chosen one back
     /// into a [`ModelRef`].
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn configured_models(
         &self,
         cfg: &Config,
@@ -906,6 +908,7 @@ impl AcpState {
     /// never on a runtime worker. A failure is logged: a setting that is only a
     /// default for the next thread is not worth a message
     /// ([`Self::try_persist_global_config`] says it, for the one that is).
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn persist_global_config(&self, f: impl FnOnce(&mut Config)) {
         let _ = self.try_persist_global_config(f).await;
     }
@@ -913,6 +916,7 @@ impl AcpState {
     /// [`Self::persist_global_config`] saying how it went: the words of the
     /// failure, for a command whose answer must not claim a save that did not
     /// happen.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn try_persist_global_config(&self, f: impl FnOnce(&mut Config)) -> Result<(), String> {
         let mut saved = None;
         if let Ok(mut cfg) = self.global_config.lock() {
@@ -1002,12 +1006,14 @@ impl AcpState {
     /// thread whose gauge the agent republishes. Waits out a model switch in
     /// flight, as the TUI's save waits out a rebuild, so the config it hands
     /// the agent carries the model the agent is switching to.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) async fn save_default(&self, conversation: &str, f: impl Fn(&mut Config)) {
         let _settings = self.settings.lock().await;
         self.save_default_holding(conversation, f).await;
     }
 
     /// [`Self::save_default`] for a caller that already holds `settings`.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn save_default_holding(&self, conversation: &str, f: impl Fn(&mut Config)) {
         if let Ok(mut cfg) = self.config.lock() {
             f(&mut cfg);

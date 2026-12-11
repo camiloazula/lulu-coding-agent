@@ -451,6 +451,7 @@ impl Seen {
     /// A directory's listing: each entry is a place under the directory, so
     /// the same layout under another directory (a sibling crate's `src`) is
     /// new.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn take_in_listing(&mut self, key: &str, data: &Value, owner: Owner) -> bool {
         let excerpt = data.get("excerpt").and_then(Value::as_str).unwrap_or("");
         let mut new = false;

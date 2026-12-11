@@ -31,6 +31,7 @@ use agent::turn::diff::Extent;
 const MENU_WIDTH: f32 = 180.;
 
 /// The tab's body: the question of a revert, then the files.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
     ws: &mut Workspace,
     _window: &mut Window,
@@ -134,6 +135,7 @@ fn matches(path: &str, words: &str) -> bool {
 /// search, with `2 of 5` at its end while it holds words), then Revert all…
 /// and Commit N files…, or what each waits for while one is queued for the
 /// end of the turn. Those two act on every file, the filter or not.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn toolbar_buttons(
     ws: &Workspace,
     t: &Tokens,
@@ -219,6 +221,7 @@ pub(super) fn toolbar_buttons(
 /// One file: a chevron that says whether its diff is open, its letter in its
 /// colour, its path, its counts, and its `…` menu. A press on it opens or
 /// shuts its diff.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn file_row(
     ix: usize,
     row: &ChangeRow,
@@ -307,6 +310,7 @@ fn file_row(
 }
 
 /// A file's diff for the theme in force, built once.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn drawn(compared: &Compared, t: &Tokens, cx: &Context<Workspace>) -> Rc<DiffBlock> {
     if let Some((dark, block)) = &*compared.drawn.borrow() {
         if *dark == t.dark {
@@ -325,6 +329,7 @@ fn drawn(compared: &Compared, t: &Tokens, cx: &Context<Workspace>) -> Rc<DiffBlo
 
 /// The question of a revert, over the list: what it puts back, what it would
 /// also discard, and its two buttons.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn question(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let asking = ws.pane.asking.as_ref()?;
     let t = *t;
@@ -424,6 +429,7 @@ fn question(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<A
 
 /// The `…` menu of a file, over the window: Open in editor (not for a file
 /// the session deleted), Revert file… (or `Revert queued`) and Copy path.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn menu(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let (path, at) = ws.pane.menu.clone()?;
     let t = *t;

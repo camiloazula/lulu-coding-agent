@@ -2,6 +2,7 @@
 //! final answer: markup in a fenced block or an inline span is a quote and
 //! passes, a mention that never closes takes nothing with it, and none of it
 //! depends on where the stream was cut into pieces.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 use capabilities_core::TURN_MARKER_TAGS;

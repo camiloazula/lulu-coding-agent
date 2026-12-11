@@ -11,7 +11,7 @@
 //! cannot start, which is enough to see the exit status, the failed line and
 //! the record the sheet reads.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]

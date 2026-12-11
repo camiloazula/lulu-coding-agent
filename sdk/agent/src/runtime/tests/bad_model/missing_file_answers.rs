@@ -5,6 +5,7 @@
 //! Each test plays the habit
 //! through the real run loop, the real io tools and the real grounding
 //! capability.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 

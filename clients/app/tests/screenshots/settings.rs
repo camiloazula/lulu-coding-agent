@@ -3,10 +3,11 @@
 //! the main window. Renders to `target/screenshots/` and asserts what the
 //! board shows is there.
 
-#![allow(
+#![expect(
     clippy::panic,
     reason = "a test that waited in vain says what it waited for"
 )]
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use crate::Settle as _;
 use std::path::Path;

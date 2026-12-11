@@ -1461,6 +1461,7 @@ struct Harness {
 
 struct TempDir(PathBuf);
 impl TempDir {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn new() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         // The clock alone is not unique: macOS reports microseconds, so
@@ -1538,6 +1539,7 @@ async fn run_with<R: Send + 'static>(
 /// [`run_with`] over `registry`, the capabilities the server reads settings
 /// from (the page of `/security` lists io's sandbox switches from it).
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn run_registered<R: Send + 'static>(
     mut cfg: Config,
     registry: Arc<agent::Registry>,
@@ -2032,6 +2034,7 @@ async fn a_cancel_stops_a_bang_command_the_editors_terminal_runs() {
 /// A `session/cancel` names a thread: with `!cmd` running in thread A, a cancel
 /// for thread B leaves it running to its end, and a cancel for A stops it.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_cancel_for_another_thread_does_not_stop_a_bang_command() {
     let ((first, second), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let started = harness.dir.0.join("started");
@@ -2117,6 +2120,7 @@ async fn ends(prompt: impl std::future::Future<Output = Result<StopReason>>) -> 
 /// `!cmd` ends that prompt `cancelled` at once, with A's command still
 /// running, and it never runs: no command, no call, and A ends as it would.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_cancel_ends_a_queued_prompt_without_running_it() {
     let ((a, b), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let dir = &harness.dir.0;
@@ -2155,6 +2159,7 @@ async fn a_cancel_ends_a_queued_prompt_without_running_it() {
 /// queues and runs like any other, and the boot's notices, which the cancelled
 /// prompt did not take, are shown by the one that runs.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_cancel_does_not_carry_over_to_the_next_prompt() {
     let (texts, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let dir = &harness.dir.0;
@@ -2190,6 +2195,7 @@ async fn a_cancel_does_not_carry_over_to_the_next_prompt() {
 /// and is not kept for a prompt that comes later: not when the agent is idle,
 /// nor when only another thread's prompt runs.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_cancel_with_nothing_queued_is_not_kept() {
     let ((idle, busy), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let dir = &harness.dir.0;
@@ -2219,6 +2225,7 @@ async fn a_cancel_with_nothing_queued_is_not_kept() {
 /// handler queues it as the request arrives. Both with nothing running and
 /// with A's `!cmd` running, B ends `cancelled` and never runs.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_cancel_right_behind_its_prompt_still_cancels_it() {
     let ((idle, busy, a), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let dir = &harness.dir.0;
@@ -2253,6 +2260,7 @@ async fn a_cancel_right_behind_its_prompt_still_cancels_it() {
 /// A cancel names a thread: of two prompts queued behind A's `!cmd`, from B
 /// and from C, the one for B is skipped and C's runs in its turn.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_cancel_skips_only_the_queued_prompt_of_its_thread() {
     let ((a, b, c), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let dir = &harness.dir.0;
@@ -2415,6 +2423,7 @@ async fn a_bang_command_runs_in_the_folder_of_its_own_thread() {
 }
 
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_new_session_carries_a_persistent_id_and_the_pickers() {
     let (session, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let sid = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -2444,6 +2453,7 @@ async fn a_new_session_carries_a_persistent_id_and_the_pickers() {
 
 #[tokio::test]
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn the_clients_permission_answer_reaches_the_waiting_request() {
     for (decision, allowed, status) in [
         ("allow", ApprovalAnswer::AllowOnce, "completed"),
@@ -2739,6 +2749,7 @@ async fn a_risky_call_shows_its_findings_to_the_editor() {
 }
 
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn text_held_back_before_a_run_error_still_reaches_the_editor() {
     let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let sid = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -2784,6 +2795,7 @@ async fn text_held_back_before_a_run_error_still_reaches_the_editor() {
 /// message is the shared notice, and a reply cut off at the length limit
 /// ends the prompt `max_tokens`.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
     for (text, reason, recovery_spent) in INCOMPLETE_PROMPTS {
         let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
@@ -2955,6 +2967,7 @@ async fn a_mentioned_file_reaches_the_agent_as_an_at_reference() {
 /// record names as held as the live turn showed it (completed, `held by
 /// lulu`, lulu's notice), and a call it does not name as the failure it was.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_reopened_session_shows_a_held_call_as_held() {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         use agent::turn::trace::RecordWriter;
@@ -3064,6 +3077,7 @@ async fn a_reopened_session_shows_a_held_call_as_held() {
 /// your message and the answer, under an id of the replay's own, and every
 /// chunk names its message.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_reopened_session_replays_its_recorded_steps_as_calls() {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         use agent::turn::trace::RecordWriter;
@@ -3174,6 +3188,7 @@ async fn a_reopened_session_replays_its_recorded_steps_as_calls() {
 }
 
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_saved_session_is_listed_and_reopens_with_its_transcript() {
     let (listed, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let cwd = harness.dir.0.clone();
@@ -3329,6 +3344,7 @@ async fn the_editors_session_list_puts_pinned_sessions_first() {
 }
 
 /// A session saved in `cwd`, as the agent saves one.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn saved_in(harness: &Harness, cwd: &Path) -> Result<String> {
     std::fs::create_dir_all(cwd).map_err(|e| util::internal_error(e.to_string()))?;
     let id = harness
@@ -3453,6 +3469,7 @@ impl Deleted {
 
 /// `/resume delete` of a session saved in a worktree `ab12cd34` of a real
 /// repository, the editor answering with `decision`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn deleted_in_worktree(decision: &'static str, worktree: Worktree) -> Deleted {
     let (found, harness) = run(decision, Some("openai:alpha"), async move |cx, harness| {
         let repo = harness.dir.0.join("repo");
@@ -3860,6 +3877,7 @@ async fn an_unknown_session_reopens_empty_under_its_id() {
 /// `/retry` is advertised, and runs the thread's last question again as a
 /// turn the editor sees like any other: never a slash command's text.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn retry_runs_the_threads_last_question_as_a_turn() {
     let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let sid = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -3905,6 +3923,7 @@ async fn retry_runs_the_threads_last_question_as_a_turn() {
 /// `/` menu never offers it, though the agent lists it, and a prompt naming
 /// it is not run as a command but goes to the model like any text.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_terminal_only_command_is_never_advertised() {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let sid = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -3973,6 +3992,7 @@ async fn clear_keeps_the_threads_session_id() {
 }
 
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn deleting_the_threads_conversation_moves_the_thread_to_a_new_one() {
     let ((), harness) = run("delete", Some("openai:alpha"), async |cx, harness| {
         let sid = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -4027,6 +4047,7 @@ fn mode_value(options: &[SessionConfigOption]) -> serde_json::Value {
 }
 
 /// The current value of option `id` in `options`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn option_value(options: &[SessionConfigOption], id: &str) -> serde_json::Value {
     let option = options
         .iter()
@@ -4041,6 +4062,7 @@ fn option_value(options: &[SessionConfigOption], id: &str) -> serde_json::Value 
 /// reports its own level through the config options and `/effort`; `/effort`
 /// tells the editor, so the effort selector follows.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn effort_on_one_session_is_where_a_new_session_starts() {
     let ((a_options, b_options), harness) =
         run("allow", Some("openai:alpha"), async |cx, harness| {
@@ -4135,6 +4157,7 @@ fn advertised_skills(client: &ClientSide) -> Vec<String> {
 /// profile and lists its own profile's skills, and `/profile` takes an alias
 /// and tells the editor, so the selector follows.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_profile_on_one_session_is_where_a_new_session_starts() {
     let ((a_options, b_options), harness) = run("allow", None, async |cx, harness| {
         let a = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -4214,6 +4237,7 @@ async fn config_options_change_the_agent_and_answer_with_the_refreshed_set() {
 /// through the config options and `/permissions`, and only A's session's
 /// change reached the agent as a session setting.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn bypass_on_one_session_is_where_a_new_session_starts() {
     let ((a_options, b_options), harness) =
         run("allow", Some("openai:alpha"), async |cx, harness| {
@@ -4332,6 +4356,7 @@ async fn prompt(cx: &ConnectionTo<Agent>, sid: &SessionId, text: &str) -> Result
 }
 
 /// Save a one-message transcript in `harness`'s store; returns its id.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn saved_session(harness: &Harness) -> Result<String> {
     let cwd = harness.dir.0.clone();
     let id = harness
@@ -4369,6 +4394,7 @@ fn announced_modes(client: &ClientSide) -> Vec<String> {
 /// choice (`bypass`), saved as the configured default, is looser than thread
 /// A's (`manual`), so a reset of A would silently let its writes through.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
     let (saved, harness) = run_in(
         "bypass",
@@ -4436,6 +4462,7 @@ async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
 /// `manual`, chosen after A's `bypass`, is the default A returns to. B is
 /// opened first: the thread opened last is the one `/session load` moves.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn loading_or_clearing_a_threads_session_announces_the_default() {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let b = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -4485,6 +4512,7 @@ async fn loading_or_clearing_a_threads_session_announces_the_default() {
 /// the one it opens, and the thread ends the one it leaves, so that
 /// conversation's state does not outlive it (#510).
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn loading_a_session_ends_the_conversation_the_thread_left() {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let a = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -4505,6 +4533,7 @@ async fn loading_a_session_ends_the_conversation_the_thread_left() {
 /// `/resume load` says what a session keeps, in the words every frontend
 /// uses: your messages and its answers, not the steps.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn loading_a_session_says_it_shows_the_words_only() {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let a = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -4732,6 +4761,7 @@ async fn a_clamped_bash_step_ends_as_a_whole_one_does() {
 /// A replayed step ends as a live one does, with its size and no time: a
 /// read titled `Read a.rs · 3 lines`, an edit with the same diff.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_replayed_step_ends_as_a_live_one() {
     let (cwd, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let cwd = harness.dir.0.clone();
@@ -5276,6 +5306,7 @@ async fn security_prints_the_page_and_takes_only_the_keys_argument() {
 /// thread's page marks its own mode and says what that mode does with a
 /// finding and with lulu's own folders.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn security_shows_the_threads_own_mode_not_the_saved_default() {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let a = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -5428,6 +5459,7 @@ async fn effort_and_profile_save_the_default() {
 /// is kept when the editor answers Keep; an unknown form says how to write
 /// one.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn skills_forms_save_the_switch_and_refuse_another_agents_skill() {
     let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let skill = harness.dir.0.join(".agents/skills/theirs");
@@ -5480,6 +5512,7 @@ async fn skills_forms_save_the_switch_and_refuse_another_agents_skill() {
 /// convention's folder) changes and rebuilds nothing and says why; `folder
 /// off` keeps the folder listed and stops reading it.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn skills_folder_forms_save_the_folder_and_refuse_in_words() {
     let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let skill = harness.dir.0.join("tools/one");
@@ -5630,6 +5663,7 @@ async fn plugins_remove_deletes_the_folder_once_the_editor_answers_remove() {
 /// `/title <words>` names the thread's saved conversation, in the SDK's
 /// words; before anything is saved it says to send a message first.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn title_names_the_threads_saved_conversation() {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let sid = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -5668,6 +5702,7 @@ async fn title_names_the_threads_saved_conversation() {
 /// conversation is kept (the next turn does not write over it), and before
 /// anything is saved it says to send a message first.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn archive_puts_the_threads_conversation_away_and_moves_the_thread_on() {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let sid = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -5717,6 +5752,7 @@ async fn archive_puts_the_threads_conversation_away_and_moves_the_thread_on() {
 /// `/resume list` leaves archived sessions out and `/resume --archived` lists
 /// them alone, marked; loading an archived one restores it and says so.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn resume_list_leaves_archived_out_and_archived_lists_them_alone() {
     let ((kept, away), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let a = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -5756,6 +5792,7 @@ async fn resume_list_leaves_archived_out_and_archived_lists_them_alone() {
 /// `/resume list` puts the pinned sessions first, in pin order, and marks them
 /// `pinned` in a State column; with no pin the table has no State column.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn resume_list_puts_pinned_sessions_first_and_marks_them() {
     let ((oldest, newest), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let a = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -5790,6 +5827,7 @@ async fn resume_list_puts_pinned_sessions_first_and_marks_them() {
 /// `Delete session <id>?` with `Delete` and `Keep`; only `Delete` deletes,
 /// and a question closed unanswered keeps the session, over the wire.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn resume_delete_asks_and_deletes_only_on_delete() {
     // A question the editor closes unanswered keeps the session too.
     for (answer, deleted) in [("delete", true), ("keep", false), ("cancelled", false)] {
@@ -5903,6 +5941,7 @@ async fn an_aside_never_reaches_the_sessions_agent() {
 /// A server out of memory reaches the editor as the TUI's problem block
 /// (§9.10): its own title, the server's words, and the way forward.
 #[tokio::test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_server_out_of_memory_reaches_the_editor_as_its_own_problem() {
     let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let sid = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -6599,6 +6638,7 @@ async fn a_loaded_session_saved_under_no_known_folder_uses_the_requests() {
 
 /// The diff paths a load replays for a session saved under `saved_in` that
 /// edited `src/a.rs`, and the folder the load request named.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn loaded_diff_paths(saved_in: &'static str) -> (Vec<PathBuf>, PathBuf) {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let cwd = harness.dir.0.clone();
@@ -6715,6 +6755,7 @@ async fn serve_model_list(id: &'static str) -> String {
 }
 
 /// The (value, label) pairs of the select option `id`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn select_choices(options: &[SessionConfigOption], id: &str) -> Vec<(String, String)> {
     let option = options
         .iter()
@@ -6820,6 +6861,7 @@ fn llamacpp_config() -> Config {
 }
 
 /// The ids of the config options, in the order the editor lists them.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn option_ids(options: &[SessionConfigOption]) -> Vec<String> {
     options.iter().map(|o| o.id.0.to_string()).collect()
 }

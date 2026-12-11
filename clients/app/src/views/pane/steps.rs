@@ -44,6 +44,7 @@ const TAB: usize = 4;
 
 /// The tab's body: the title rule, the facts of the step, the content, and
 /// the lower rule; a page of the Trace view in place of a step.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
     ws: &mut Workspace,
     running: &[(String, u64)],
@@ -141,6 +142,7 @@ pub(super) fn tab(
 /// transcript's diff block, else its lines in their tones, the search's
 /// matches marked in either, in a scrolled box.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
     let Some(drawn) = pane.drawn.as_ref() else {
         return div().into_any_element();
@@ -331,6 +333,8 @@ const COPY_ROOM: f32 = 20.;
 /// name in its marks, and while folded what it holds in a line (the first
 /// line of its description); a press opens it or folds it, and the pane
 /// keeps that for the tool on the next Prompt node.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fold_head(
     ix: usize,
     row: &detail::Row,
@@ -389,6 +393,7 @@ fn fold_head(
 /// The row that heads a group of folds (a server's tools, `pane-row-N`):
 /// its words in `muted`, and at its end `Expand all`, or `Fold all` once
 /// every one of them is open.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn group_head(
     ix: usize,
     row: &detail::Row,
@@ -443,6 +448,7 @@ fn group_head(
 
 /// Under the content, only a notice (`Copied the content`): the search field
 /// is the toolbar's, over it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn notice(pane: &Pane, t: &Tokens) -> Option<AnyElement> {
     pane.notice.as_ref().map(|(words, failed)| {
         let glyph = if *failed {
@@ -476,6 +482,7 @@ const WAITS_LISTED: usize = 3;
 /// (`Started by`), a `bash` step the `wait` and `stop` steps about its job
 /// (`Waited on by`). Each is a row that opens its step. Nothing when the other
 /// steps are not in the conversation.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn job_links(
     link: &JobLink,
     steps: &[(StepKey, &Block)],
@@ -576,6 +583,8 @@ fn printed(block: &Block) -> Option<(bool, usize, bool)> {
 /// Draw `block` again if it is not what the pane drew last: another step, a
 /// step that settled or printed more, a theme that changed. Says whether it
 /// did.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn refresh(
     pane: &mut Pane,
     key: &StepKey,
@@ -622,6 +631,7 @@ fn refresh(
 }
 
 /// The title rule: the step's row, where it is in the walk at its end.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn head(
     block: &Block,
     place: &str,
@@ -722,6 +732,7 @@ fn head(
 /// The matches of a search in a diff, by row of the block. A row of the
 /// content is `<sign> <code>` (`agent::turn::detail`), so a match in the code
 /// starts two chars in; a tab in it is the four spaces the block draws.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn diff_marks(
     lines: &[detail::Row],
     block: &DiffBlock,
@@ -768,6 +779,7 @@ fn diff_marks(
 
 /// The matches in line `row` as highlight ranges (bytes): on `accent_soft`,
 /// the current one bold.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn marks_in(
     text: &str,
     row: usize,
@@ -821,6 +833,7 @@ fn kept_lines(
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// A match in a diff is marked on its row of the block, after the sign

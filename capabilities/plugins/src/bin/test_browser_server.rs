@@ -8,10 +8,6 @@
 //! `HTTPS_PROXY`), follows one redirect as a browser would, and says what
 //! came back. A refusal from the proxy is returned as the tool result, reason
 //! and all.
-#![allow(
-    clippy::print_stdout,
-    reason = "a stdio MCP server answers on stdout on purpose"
-)]
 
 use std::io::{BufRead, Read, Write};
 use std::net::TcpStream;

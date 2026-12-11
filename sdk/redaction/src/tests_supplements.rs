@@ -6,6 +6,7 @@ use super::tests::OPTION_LOCK;
 use super::*;
 use crate::spans::stripe_test_key;
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn scrub(s: &str) -> String {
     let _options = OPTION_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     set_options(Options::default());

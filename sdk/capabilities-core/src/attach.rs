@@ -76,6 +76,7 @@ pub fn unescape(raw: &str) -> String {
 /// trying the un-escaped form first, then the literal, and joining `cwd` for a
 /// relative path. `None` when no candidate is an existing file.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn resolve_image_path(raw: &str, cwd: &Path) -> Option<PathBuf> {
     for candidate in [unescape(raw), raw.to_string()] {
         let p: PathBuf = if candidate.starts_with('/') || candidate.starts_with('~') {
@@ -146,6 +147,7 @@ pub enum ImageLoadError {
 }
 
 impl std::fmt::Display for ImageLoadError {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnsupportedType { ext: Some(ext) } => write!(
@@ -173,6 +175,7 @@ impl std::fmt::Display for ImageLoadError {
 }
 
 impl std::error::Error for ImageLoadError {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Unreadable(e) => Some(e),
@@ -205,6 +208,7 @@ pub fn try_load_image_part(path: &Path) -> Result<LoadedImage, ImageLoadError> {
 
 /// [`try_load_image_part`], and the bytes it read as well: a frontend that
 /// draws the image (a thumbnail) reads the file once, through the same gates.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn try_read_image(path: &Path) -> Result<(Vec<u8>, LoadedImage), ImageLoadError> {
     let ext = path
         .extension()
@@ -277,6 +281,7 @@ pub fn load_image_part(path: &Path) -> Option<Part> {
 /// and a path resolves to a non-file and returns `None`, falling back to the
 /// in-text `@path`/bare-path detection.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn load_dropped_image(s: &str, cwd: &Path) -> Option<(String, Part)> {
     let p = dropped_file(s, cwd)?;
     let part = load_image_part(&p)?;
@@ -290,6 +295,7 @@ pub fn load_dropped_image(s: &str, cwd: &Path) -> Option<(String, Part)> {
 /// delivers one (see [`load_dropped_image`]); `None` when `s` is not a lone
 /// existing file. Whether it is an image is the loader's to say.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn dropped_file(s: &str, cwd: &Path) -> Option<PathBuf> {
     let t = s.trim();
     // Strip one layer of matching surrounding quotes (some terminals quote a
@@ -306,6 +312,7 @@ pub fn dropped_file(s: &str, cwd: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// A file the loader accepts as a PNG: the real signature, then filler.

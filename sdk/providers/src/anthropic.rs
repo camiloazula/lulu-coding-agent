@@ -168,6 +168,7 @@ impl AnthropicModel {
         self
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn build_messages(&self, msgs: &[Message]) -> (Option<String>, Vec<Value>) {
         let mut system: Option<String> = None;
         let mut out: Vec<Value> = Vec::new();
@@ -254,6 +255,7 @@ impl AnthropicModel {
         out
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn build_tools(&self, tools: &[ToolDef]) -> Vec<Value> {
         tools
             .iter()
@@ -273,6 +275,7 @@ impl AnthropicModel {
 /// `max_tokens` is handled separately by the caller (it's a required wire field
 /// that also interacts with the thinking budget). `seed`/penalties are
 /// OpenAI-only and intentionally omitted.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn apply_anthropic_settings(body: &mut Value, settings: &ModelSettings) {
     if let Some(t) = settings.temperature {
         body["temperature"] = json!(t);

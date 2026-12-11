@@ -600,6 +600,7 @@ impl Shell {
 
 /// The card, centred in the window on the scrim every overlay has; a press
 /// on the scrim keeps, as `esc` does.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     shell: &Shell,
     window: &Window,
@@ -619,6 +620,7 @@ pub(super) fn render(
     ))
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn card(
     ask: &Ask,
     t: &Tokens,

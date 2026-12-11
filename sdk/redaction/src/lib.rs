@@ -116,6 +116,7 @@ fn redact_json(value: &mut serde_json::Value) -> u32 {
 
 /// Scrub a single message part's text, leaving `Thinking` (signed) and `Image`
 /// (binary) untouched. Returns the hit count.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn redact_part(part: &mut Part) -> u32 {
     match part {
         Part::Text { content } | Part::ToolResult { content, .. } => {
@@ -165,6 +166,7 @@ impl PartKey {
         }
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn same(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Content(a), Self::Content(b)) => Arc::ptr_eq(a, b),
@@ -207,6 +209,7 @@ pub fn scrub_messages(messages: &mut [Message]) -> u32 {
 }
 
 /// Scrub outgoing messages while reusing a caller-owned session cache.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn scrub_messages_cached(messages: &mut [Message], cache: &mut RedactionCache) -> u32 {
     let mut hits = 0u32;
     let learned = learned::generation();

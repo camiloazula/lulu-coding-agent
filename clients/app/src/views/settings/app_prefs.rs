@@ -157,6 +157,7 @@ impl SettingsSheet {
         }
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn editor_page(
         &mut self,
         t: &Tokens,
@@ -301,6 +302,7 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn logs_page(
         &mut self,
         t: &Tokens,

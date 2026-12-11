@@ -82,7 +82,7 @@ impl Session {
         let term = Term::new(config(true), &start.size, events.clone());
         let term = Arc::new(FairMutex::new(term));
 
-        #[allow(
+        #[expect(
             clippy::needless_update,
             reason = "the options have one more field on Windows, which the default fills"
         )]
@@ -189,6 +189,7 @@ fn config(blinking: bool) -> Config {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use alacritty_terminal::grid::Dimensions as _;
 
     use super::super::frame::frame;

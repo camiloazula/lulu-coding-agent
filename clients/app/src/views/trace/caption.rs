@@ -33,6 +33,7 @@ const TITLE_LINES: usize = 2;
 /// The look of a caption's card, the plane's and the turn rail's: on
 /// `surface` in a `hint` border, 8 px round, its shadow under it, 12 px of
 /// room inside and 8 px between its rows.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn card_look<E: Styled>(card: E, t: &Tokens) -> E {
     card.p(px(space::M))
         .gap(px(space::S))
@@ -51,6 +52,7 @@ pub(in crate::views) fn card_look<E: Styled>(card: E, t: &Tokens) -> E {
 
 /// How tall a caption of `caption` is likely to be before it is drawn and
 /// measured: its head, its title wrapped and its facts.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn estimate(caption: &Caption, m: &Metrics, t: &Tokens) -> f32 {
     let size = t.size;
     let across = (m.caption_w - 2. * space::M).max(1.);
@@ -67,6 +69,7 @@ fn estimate(caption: &Caption, m: &Metrics, t: &Tokens) -> f32 {
 /// The caption shown on the plane, if one is: placed by the node it is
 /// about, at the height it was last drawn at (one frame more when that
 /// height changed, as the plane does with its own size).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn caption(
     ws: &Workspace,
     drawn: &Drawn,
@@ -175,6 +178,7 @@ pub(super) fn caption(
 /// control at its right: what is typed finds nodes by their
 /// title and type, `enter` goes to the next and `N of M` says where. A
 /// press on it is never a press on the plane.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn find_field(
     ws: &Workspace,
     place: Option<String>,

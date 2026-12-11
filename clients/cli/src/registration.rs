@@ -81,6 +81,7 @@ pub(crate) fn label_of(name: &str, args: &serde_json::Value) -> agent::ToolLabel
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// Every key in `schema` (at any depth) that a model has no use for.

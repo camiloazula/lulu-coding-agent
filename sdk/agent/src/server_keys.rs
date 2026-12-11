@@ -676,6 +676,7 @@ impl KeyBook {
     /// Edit the key of `row` to what was typed: an empty edit forgets the
     /// entry, anything else (surrounding space trimmed) is the new value. The
     /// answer says what happened, and never holds the key.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn edit(&self, row: &KeyRow, typed: &str) -> Done {
         if let Some(words) = self.edit_refusal(row) {
             return Done(DoneInner::Now(Some(Said::refused(words))));

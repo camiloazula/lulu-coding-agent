@@ -64,6 +64,7 @@ impl Capability for SkillsCapability {
         self.configure_state(cfg);
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn default_config(&self) -> serde_json::Map<String, Value> {
         let mut m = serde_json::Map::new();
         m.insert(

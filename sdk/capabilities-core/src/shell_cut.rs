@@ -64,6 +64,7 @@ pub fn head_cuts(command: &str, stdout: &str) -> Vec<HeadCut> {
     read_cuts(command, stdout).unwrap_or_default()
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn read_cuts(command: &str, stdout: &str) -> Option<Vec<HeadCut>> {
     let line = ShellLine::parse(command);
     let mut parts = Vec::new();
@@ -190,6 +191,7 @@ fn banner_of(args: &[String]) -> Option<String> {
 /// `--lines=N`, or none, which is 10) and reads no file of its own. `None`
 /// for any other last command, a `head` that counts bytes (`-c`), and a lone
 /// `head` (which reads a file or the terminal, not a pipe).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn head_limit(pipeline: &[Vec<String>]) -> Option<usize> {
     let [_, .., last] = pipeline else {
         return None;

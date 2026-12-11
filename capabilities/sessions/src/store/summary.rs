@@ -58,6 +58,7 @@ impl Messages for Roles {
         self.roles.len()
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn splice(&mut self, from: usize, items: Vec<RoleTag>) {
         self.roles.truncate(from);
         // The first user message was cut (or there was none): the first of
@@ -75,6 +76,7 @@ impl Messages for Roles {
 
 impl Roles {
     /// How many user turns the log holds.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn turns(&self) -> usize {
         self.roles.chars().filter(|c| *c == USER).count()
     }
@@ -83,6 +85,7 @@ impl Roles {
 /// What a session is about, from its first user message: the first line of
 /// its first text part, without the context lulu appends to a prompt, cut to
 /// fit a list row. What a session was named wins over it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn title_of(message: &RoleTag) -> Option<String> {
     const MAX_CHARS: usize = capabilities_core::TITLE_MAX_CHARS;
     let text = message
@@ -158,6 +161,7 @@ pub(super) fn saved_ns(saved_at: Option<&str>) -> Option<i64> {
 /// newest first, a save whose time does not read last; a tie by the id the
 /// log names, then by the id it is stored under. The index's `ORDER BY` is
 /// the same.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn list_order(
     a: (Option<i64>, &str, &str),
     b: (Option<i64>, &str, &str),

@@ -4,6 +4,7 @@
 //! thinking can be turned off the plan's allowance is the limit and the run
 //! asks again with reasoning off; on any other request the limit is the
 //! backstop (the request's `max_tokens`) and the model is told.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::fmt::Write as _;
 

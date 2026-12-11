@@ -15,6 +15,7 @@ pub type Poly = Vec<[f32; 2]>;
 
 /// A piece of an outline: where it starts, or a straight or curved way on.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub enum Seg {
     /// Lift the pen and start again here.
     M(f32, f32),
@@ -26,6 +27,7 @@ pub enum Seg {
 
 /// One thing a layer draws.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub enum Shape {
     /// A filled rectangle with round corners of radius `r`.
     Rect {
@@ -83,6 +85,7 @@ const CORNER: usize = 8;
 const ROUND: usize = 40;
 
 /// Twice a polygon's area, signed.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn area(poly: &[[f32; 2]]) -> f32 {
     let mut sum = 0.;
     for (i, p) in poly.iter().enumerate() {
@@ -109,6 +112,7 @@ fn hole(mut poly: Poly) -> Poly {
 }
 
 /// The points of an arc of an ellipse, `steps + 1` of them.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn arc_points(
     (cx, cy): (f32, f32),
     (rx, ry): (f32, f32),
@@ -122,6 +126,7 @@ fn arc_points(
     })
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn ellipse(cx: f32, cy: f32, rx: f32, ry: f32) -> Poly {
     (0..ROUND)
         .map(|i| {
@@ -131,10 +136,11 @@ fn ellipse(cx: f32, cy: f32, rx: f32, ry: f32) -> Poly {
         .collect()
 }
 
-#[allow(
+#[expect(
     clippy::many_single_char_names,
     reason = "a box's x, y, w, h and radius"
 )]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Poly {
     let r = r.min(w / 2.).min(h / 2.).max(0.);
     if r < 0.01 {
@@ -153,6 +159,7 @@ fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Poly {
 }
 
 /// A line from `a` to `b` `w` wide with round ends, as one polygon.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn capsule(a: [f32; 2], b: [f32; 2], w: f32) -> Poly {
     let r = w / 2.;
     let heading = (b[1] - a[1]).atan2(b[0] - a[0]).to_degrees();
@@ -175,6 +182,7 @@ fn capsule(a: [f32; 2], b: [f32; 2], w: f32) -> Poly {
 }
 
 /// The points of an outline, one run for each pen-down stretch.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn flatten(segs: &[Seg]) -> Vec<Vec<[f32; 2]>> {
     let mut runs: Vec<Vec<[f32; 2]>> = Vec::new();
     for seg in segs {
@@ -204,6 +212,7 @@ fn flatten(segs: &[Seg]) -> Vec<Vec<[f32; 2]>> {
 }
 
 /// A convex polygon with a margin of `by` all round it, corners round.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn grown(points: &[[f32; 2]], by: f32) -> Poly {
     let n = points.len();
     let centre = points.iter().fold([0., 0.], |acc, p| {
@@ -247,6 +256,7 @@ fn grown(points: &[[f32; 2]], by: f32) -> Poly {
 impl Shape {
     /// The polygons that fill the shape, in its own units.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn polygons(&self) -> Vec<Poly> {
         match *self {
             Self::Rect { x, y, w, h, r } => vec![outer(rounded(x, y, w, h, r))],
@@ -320,6 +330,7 @@ impl Shape {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn bounds(polys: &[Poly]) -> (f32, f32, f32, f32) {

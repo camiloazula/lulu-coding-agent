@@ -1,6 +1,7 @@
 //! A loopback OpenAI-compatible server and a throwaway `HOME` pointing lulu
 //! at it, for the tests that drive the real binary end to end
 //! (`acp_stdio.rs`, `one_shot_permission_mode.rs`, `named_providers.rs`).
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::sync::{Arc, Mutex};
 

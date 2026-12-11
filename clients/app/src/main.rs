@@ -15,7 +15,7 @@ fn main() -> std::process::ExitCode {
         Err(error) => {
             // The window is not up, so the terminal that started the app is
             // the one place left to say why.
-            #[allow(clippy::print_stderr, reason = "no window to show the error in")]
+            #[expect(clippy::print_stderr, reason = "no window to show the error in")]
             {
                 eprintln!("lulu-app: {error:#}");
             }

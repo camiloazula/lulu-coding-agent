@@ -102,6 +102,7 @@ impl<E: SpanExporter> SpanExporter for ReportOnce<E> {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use opentelemetry_sdk::error::OTelSdkError;
     use std::fmt::Write as _;

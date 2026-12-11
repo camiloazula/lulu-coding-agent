@@ -1,5 +1,6 @@
 //! The run result's `new_messages`: exactly the tail the run appended, every
 //! message stamped with the run and its conversation, the prefix untouched.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 

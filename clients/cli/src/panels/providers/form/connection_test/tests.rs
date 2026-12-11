@@ -1,5 +1,6 @@
 //! `Test connection` against loopback servers: what the form sends and to
 //! whom, the words it shows, and that it stops when it should.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;

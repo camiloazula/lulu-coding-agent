@@ -70,6 +70,7 @@ pub(crate) fn can_dispatch_queued_turn(app: &App) -> bool {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn run_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
@@ -400,6 +401,7 @@ where
 
 /// [`flush_and_draw`] at `now`, which times the terminal's progress bar: the loop
 /// passes the clock, a test its own instants.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn flush_and_draw_at<B>(terminal: &mut Terminal<B>, app: &mut App, now: Instant) -> Result<()>
 where
     B: ratatui::backend::Backend<Error = io::Error> + io::Write,

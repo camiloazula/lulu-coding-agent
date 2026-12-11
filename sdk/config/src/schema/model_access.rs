@@ -27,6 +27,7 @@ pub const SECRET_ENV_VARS: &[&str] = &[
 /// secret is not, so a message may echo a name that passes and must not echo
 /// one that fails.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn is_variable_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars

@@ -256,6 +256,7 @@ fn rehydrate(
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use agent::config::FileStamp;
     use agent::credentials::{ExposeSecret, MemoryStore, SecretString};

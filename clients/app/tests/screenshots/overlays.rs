@@ -3,6 +3,7 @@
 //! and the strip, at the window's sizes and at one shorter than the app allows, where the cap
 //! bites and the list is what scrolls; with the review pane open beside the
 //! conversation; and the lightbox of an attached image, which fits its image.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use crate::Settle as _;
 use gpui_kit::test::TestWindowExt as _;

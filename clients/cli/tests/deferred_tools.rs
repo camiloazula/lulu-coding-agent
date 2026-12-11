@@ -9,6 +9,7 @@
 //! run loop clones the aggregated tool set into each request and applies exactly
 //! this `before_request` before sending (`runtime.rs`), so the post-filter set
 //! below is what actually reaches the model.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::sync::Arc;
 

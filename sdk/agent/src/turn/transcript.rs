@@ -1185,6 +1185,7 @@ impl Transcript {
     /// The step `call_id` settled with `result` after `elapsed`, if it is one
     /// that was kept running: it leaves to be taken. `false` when no running
     /// step has that id.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn settle_running_step(
         &mut self,
         call_id: &str,
@@ -1248,6 +1249,7 @@ impl Transcript {
     /// drawn from `unstarted` (or from the call announced by its request),
     /// timed from the request. A `ToolStart` or `ToolEnd` that arrives for it
     /// later changes nothing.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn settle_unfinished(
         &mut self,
         call_id: &str,
@@ -1325,6 +1327,7 @@ impl Transcript {
     /// the running steps (a step is kept when the next one opens), the
     /// active block's, and the calls announced by their request, each where
     /// its time puts it.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn running_call_ids(&self) -> Vec<String> {
         let mut running: Vec<String> = self
             .running_steps

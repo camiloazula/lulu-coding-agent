@@ -10,7 +10,7 @@
 //! in `config`, the composition for both protocols in `agent`, and the first
 //! reply over ACP in `acp_stdio.rs`.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]

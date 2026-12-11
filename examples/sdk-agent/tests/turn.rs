@@ -8,10 +8,11 @@
 //! the `#[tool]` the example declares (its state kept across both calls),
 //! and back out as the printed answer.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

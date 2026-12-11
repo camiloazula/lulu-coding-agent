@@ -111,6 +111,8 @@ pub(crate) fn is_action(row_id: &str) -> bool {
 /// Run the action `row_id` names on the key of `declared` it is for: write
 /// the mapping to (or take it from) the user's own config. What was done, in
 /// words; `None` when the action names no key the servers hold.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn run_action(
     declared: &[ServerSecrets],
     book: &KeyBook,

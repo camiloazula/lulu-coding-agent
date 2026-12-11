@@ -28,6 +28,7 @@ const CHIP_RADIUS: f32 = 8.;
 const EDGE: f32 = 2.;
 
 /// What every element of the plane is drawn with, taken once per frame.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) struct Look {
     pub t: Tokens,
     pub m: Metrics,
@@ -102,6 +103,7 @@ fn key(id: NodeId) -> usize {
 /// The colour of the edge down a card's left side: none for done, `accent`
 /// while it runs, `warn` while it waits on you, `err` once it failed, was
 /// denied or was stopped.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn status_edge(status: NodeStatus, t: &Tokens) -> Option<Colour> {
     match status {
         NodeStatus::Done => None,
@@ -116,6 +118,7 @@ fn status_edge(status: NodeStatus, t: &Tokens) -> Option<Colour> {
 /// A turn's frame: rounded, a dashed border in the frames' colour, its title
 /// inside it at its top left, clear of the border (a div paints its border
 /// over its children, so nothing of the frame crosses the words).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn frame(look: &Look, turn: &TraceTurn, placed: &FramePlace) -> AnyElement {
     let t = &look.t;
     let title = turn.title();
@@ -154,6 +157,7 @@ fn path_words(path: &str, workspace: &std::path::Path) -> String {
 /// What stands at a card's right end: the status glyph when there is one to
 /// show (the turning ring, the question, the cross, the pause), else its
 /// time. The end has neither: its tile says how the turn ended.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn right_end(look: &Look, node: &TraceNode, took: Option<String>) -> Option<AnyElement> {
     let t = &look.t;
     if matches!(node.kind, NodeKind::End(_)) {
@@ -191,6 +195,7 @@ fn right_end(look: &Look, node: &TraceNode, took: Option<String>) -> Option<AnyE
 /// in `ahead`, and how long it thought in `hint` when `time` is given (a
 /// card; a chip has the glyph alone). Its words are read on the request's
 /// Thinking tab.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn thought_mark(t: &Tokens, time: Option<&str>) -> AnyElement {
     h_flex()
         .id("trace-thought")
@@ -218,6 +223,7 @@ fn heard(value: String, thought: Option<&str>) -> SharedString {
 }
 
 /// The tile that names a kind: its colour at a tile's tint, its icon in it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn tile(kind: Kind, size: f32, t: &Tokens) -> AnyElement {
     div()
         .flex()
@@ -234,6 +240,7 @@ pub(in crate::views) fn tile(kind: Kind, size: f32, t: &Tokens) -> AnyElement {
 /// A node at Mid: a chip of its kind's tile and its type's word, with its
 /// ports and its status edge, and no title or time; its reader still hears
 /// its title and status. Chosen, its border is its kind's colour.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn chip(look: &Look, turn: &TraceTurn, node: &TraceNode, placed: &NodePlace) -> AnyElement {
     let (t, m) = (&look.t, &look.m);
     let kind = Kind::of(&node.kind);
@@ -299,6 +306,7 @@ fn chip(look: &Look, turn: &TraceTurn, node: &TraceNode, placed: &NodePlace) -> 
 /// right end, the title on the second row with what qualifies it after it in
 /// `muted`, and the status edge down its left side. The pointer raises its
 /// border; chosen, its border is its kind's colour.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn card(
     look: &Look,
     turn: &TraceTurn,
@@ -424,6 +432,7 @@ pub(super) fn card(
 /// they held (into its fold when it is folded), the question's glyph and how
 /// long the turn stood waiting on you; several are one chip that counts them
 /// (`6 waits · 12.4s`). A click chooses the first and opens the call it held.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn wait(look: &Look, turn: &TraceTurn, placed: &ChipPlace) -> AnyElement {
     let t = &look.t;
     let first = &turn.nodes[placed.nodes[0]];
@@ -487,6 +496,7 @@ pub(super) fn wait(look: &Look, turn: &TraceTurn, placed: &ChipPlace) -> AnyElem
 
 /// A hook that ran long, or what was cut or compacted: a small quiet chip
 /// aside the row it happened in, its kind's icon and its words in `muted`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn aside(
     look: &Look,
     turn: &TraceTurn,
@@ -543,6 +553,7 @@ pub(super) fn aside(
 
 /// The quiet row over the first saved turn: a saved session keeps your
 /// messages and the answers, and says so as the transcript does.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn saved_notice(look: &Look, rect: Rect) -> AnyElement {
     let t = &look.t;
     look.placed(h_flex(), rect)
@@ -564,6 +575,7 @@ pub(super) fn saved_notice(look: &Look, rect: Rect) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// A call lulu held back is a notice: no edge down its card, where a

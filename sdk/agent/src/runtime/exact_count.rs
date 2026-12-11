@@ -21,6 +21,7 @@ const EXACT_COUNT_TIMEOUT: Duration = Duration::from_secs(2);
 /// request leaves the machine as a turn's does. `None` when the model has no
 /// count, or it fails, is late or answers nothing; after two such failures
 /// in a row the session stops asking for this model.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(crate) async fn exact_count(
     model: &dyn Model,
     count: &RequestCount,

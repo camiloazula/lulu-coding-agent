@@ -128,6 +128,7 @@ impl Default for TextSearchOptions {
 
 /// Search every text file under `root` for `pattern`, using ripgrep's
 /// engine. `root` may be a directory (walked) or a single file.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn text_search(
     pattern: &str,
     root: &Path,
@@ -302,6 +303,7 @@ fn truncate(line: &str, budget: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use std::io::Write;
     use tempfile::tempdir;

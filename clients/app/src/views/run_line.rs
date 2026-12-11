@@ -183,6 +183,7 @@ impl Default for RunLine {
 }
 
 impl Render for RunLine {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
         let t = *tokens(cx);
@@ -223,6 +224,7 @@ impl Render for RunLine {
 }
 
 /// The line, named for a test that reads where it is.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn line(look: Look, elapsed: u64, t: &Tokens) -> gpui_kit::AnyElement {
     div()
         .id("run-line")
@@ -233,6 +235,7 @@ fn line(look: Look, elapsed: u64, t: &Tokens) -> gpui_kit::AnyElement {
 }
 
 /// The line as drawn: nothing, a full-width colour, or the band at `elapsed`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn paint(look: Look, elapsed: u64, t: &Tokens) -> gpui_kit::AnyElement {
     let full = |colour| div().size_full().bg(colour).into_any_element();
     match look {
@@ -268,6 +271,7 @@ fn paint(look: Look, elapsed: u64, t: &Tokens) -> gpui_kit::AnyElement {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn close(a: f32, b: f32) -> bool {

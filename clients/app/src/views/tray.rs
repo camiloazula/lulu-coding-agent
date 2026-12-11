@@ -56,6 +56,7 @@ fn least(marks: u8) -> f32 {
     2. * FACT_PAD + NAME_LEAST + f32::from(marks) * (NAME_GAP + icons::SIZE)
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     ws: &Workspace,
     window: &Window,
@@ -133,6 +134,7 @@ pub(super) fn render(
 /// its whole id, which the fact may cut. Only the model and the provider
 /// give way in a row too narrow for every fact.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn facts_row(
     ws: &Workspace,
     t: &Tokens,
@@ -282,6 +284,7 @@ fn facts_row(
 /// is over it, as wide as what it holds (`flex_none`: a fact that gives way
 /// says so). Where it is drawn is kept in `bounds`, for a menu to hang
 /// from it. A press that closed its own menu does not open it again.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fact(
     id: &'static str,
     which: Which,

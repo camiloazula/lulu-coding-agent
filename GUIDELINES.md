@@ -122,11 +122,29 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **`dbg!`, `unimplemented!` and `mem::forget` are `deny`**;
   `unwrap`/`expect`/`panic` are `warn` in production (idiomatic in tests).
   Prefer `Result` and `?`; gate a deliberate panic behind
-  `#[allow(clippy::expect_used, reason = "...")]`.
+  `#[expect(clippy::expect_used, reason = "...")]`.
+- **A lint exception is `#[expect(<lint>, reason = "...")]`, never `#[allow]`**
+  (`clippy::allow_attributes`, `clippy::allow_attributes_without_reason`): an
+  expectation fails once the code no longer needs it. An inner `#![allow]`
+  stays only for a lint that fires on some builds and not under clippy
+  (`linker_messages`), or in some of the crates that share a module and not
+  others (`dead_code` in `clients/cli/tests/common`).
 - **A function is at most 120 lines** (`clippy::too_many_lines`, limit in
   `clippy.toml`). A longer one carries
   `#[expect(clippy::too_many_lines, reason = "...")]`, which fails once the
   function fits.
+- **A function takes at most 6 parameters** (`clippy::too_many_arguments`,
+  `too-many-arguments-threshold` in `clippy.toml`): values that travel together
+  become a named struct.
+- **A function takes at most 3 `bool` parameters**
+  (`clippy::fn_params_excessive_bools`, clippy's default limit): a choice is an
+  enum.
+- **No one-letter names but `i`, `j`, `n`, `x` and `y`**
+  (`clippy::min_ident_chars`, `allowed-idents-below-min-chars` in
+  `clippy.toml`), and at most 4 one-letter bindings in a scope
+  (`clippy::many_single_char_names`).
+- **Imports are named, not globbed** (`clippy::wildcard_imports`);
+  `use super::*` in a test module is fine.
 - **The clippy opt-outs in `Cargo.toml` are deliberate**; change one only
   with a reason.
 - **tokio features are enumerated, not `full`**: add a new module's feature to

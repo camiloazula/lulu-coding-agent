@@ -276,6 +276,7 @@ impl<T: Copy> TraceLog<T> {
     /// reducer's clock to milliseconds from the turn's start, as a saved
     /// record keeps it, and back.
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(in crate::turn) fn timed<U: Copy>(&self, at: impl Fn(T) -> U) -> TraceLog<U> {
         let at = &at;
         let opt = |time: Option<T>| time.map(at);
@@ -427,6 +428,7 @@ impl<T: Copy> TraceLog<T> {
 
     /// Every node id the record gives out: its own, not those it refers to
     /// in other turns.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(in crate::turn) fn own_ids(&self) -> Vec<NodeId> {
         let mut ids = vec![self.you, self.end, self.loose_fold, self.gap];
         for r in &self.requests {
@@ -449,6 +451,7 @@ impl<T: Copy> TraceLog<T> {
     /// request a piece was first sent with, in turn `turn`): what a record
     /// saved and read back does to its ids. The turns that origins name
     /// are read through `turn`.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(in crate::turn) fn renumber(
         &mut self,
         own: &impl Fn(NodeId) -> NodeId,
@@ -540,6 +543,7 @@ impl TraceLog {
 
     /// The turn's tokens, in and out: what `Done` said, else the sum of its
     /// requests' so far.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn tokens(&self) -> (u32, u32) {
         self.totals.unwrap_or_else(|| {
             self.requests.iter().fold((0, 0), |(i, o), request| {

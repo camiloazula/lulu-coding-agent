@@ -204,6 +204,7 @@ impl SentBack {
 
 /// The reply-to-the-note words `text` opens with, as written, past
 /// whitespace and the marks of a heading, emphasis or a quote.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn opener(text: &str) -> Option<String> {
     let start =
         text.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '#' | '*' | '_' | '>'));

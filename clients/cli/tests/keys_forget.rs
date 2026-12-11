@@ -4,7 +4,7 @@
 //! OS keyring, and the entries a real run would remove are covered in the unit
 //! tests over `MemoryStore`.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]

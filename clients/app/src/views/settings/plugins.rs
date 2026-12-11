@@ -630,6 +630,7 @@ impl SettingsSheet {
 
     // -- drawing --------------------------------------------------------
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn plugins_page(
         &mut self,
         t: &Tokens,
@@ -692,6 +693,7 @@ impl SettingsSheet {
 
     /// The title, **Refresh**, and the **Add plugin** split button with its
     /// menu.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn plugins_header(&mut self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let refresh = labelled_button(
             "plugins-refresh",
@@ -782,6 +784,7 @@ impl SettingsSheet {
     }
 
     /// The chevron's menu, under the split button, right edges aligned.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn add_menu(&mut self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let raised = t.raised;
         let item = |id: &'static str, label: &'static str| {
@@ -860,6 +863,7 @@ impl SettingsSheet {
     }
 
     /// Where the plugin goes: Global, and Project when there is a workspace.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn where_choices(&self, t: &Tokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let workspace = !self.skills_at(cx).folders.is_empty();
         let project = self.plugins.project && workspace;
@@ -892,6 +896,7 @@ impl SettingsSheet {
 
     /// The panel that installs: a text box, where it goes, **Install**, and
     /// the install's report under it.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn add_panel(&mut self, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let input = self.field(
             ADD_KEY,
@@ -950,6 +955,7 @@ impl SettingsSheet {
     }
 
     /// The panel that makes a plugin to write: a name and where it goes.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn new_panel(&mut self, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let input = self.field(NEW_KEY, "", "my-plugin", false, window, cx);
         let create = kit::button(
@@ -992,6 +998,7 @@ impl SettingsSheet {
 
     /// The registry's rows: what it is doing, why it failed, or the plugins it
     /// offers that are not installed.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn registry_rows(&self, found: &Found, t: &Tokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let words = |id: &'static str, text: String, tone| vec![kit::note(id, text, tone, t)];
         match &self.plugins.registry {
@@ -1037,6 +1044,7 @@ impl SettingsSheet {
 
     /// A plugin the registry offers: its tile, name and version, description
     /// and **Install**.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn offer_row(
         &self,
         at: usize,
@@ -1077,6 +1085,7 @@ impl SettingsSheet {
     /// A plugin's row: tile, name with its state, description and switch; a
     /// click opens its lines and what can be done with it under it, the row
     /// and its lines one card.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn plugin_entry(
         &mut self,
         at: usize,
@@ -1187,6 +1196,8 @@ impl SettingsSheet {
     /// it contains, its folder), what can be done with it beside the line it
     /// is about, and the removal's question while one is asked.
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn plugin_detail(
         &mut self,
         at: usize,
@@ -1440,6 +1451,7 @@ impl SettingsSheet {
 // -- pieces -------------------------------------------------------------
 
 /// A section's title row: its heading, and a quiet note at the right.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn section_title(heading: &str, aside: Option<String>, t: &Tokens) -> AnyElement {
     h_flex()
         .items_baseline()
@@ -1477,6 +1489,7 @@ fn control_lead(size: TextSize) -> f32 {
 /// One line of a plugin's opened row: its label in `hint` in a column of its
 /// own, lowered by `lead`, then what it says, which takes the rest of the
 /// width and wraps there.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn line(label: &str, lead: f32, value: AnyElement, t: &Tokens) -> AnyElement {
     h_flex()
         .items_start()
@@ -1497,6 +1510,7 @@ fn line(label: &str, lead: f32, value: AnyElement, t: &Tokens) -> AnyElement {
 /// Words with the buttons that act on them at the right of the same line; in
 /// a narrow window the buttons go under the words. The words keep a
 /// control's height either way, so the line's label sits level with them.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn beside(words: AnyElement, buttons: Vec<AnyElement>, t: &Tokens) -> AnyElement {
     h_flex()
         .items_center()
@@ -1542,6 +1556,7 @@ fn initials(name: &str) -> String {
 }
 
 /// A plugin's tile: its [`initials`] on a square tinted by its name.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn tile(name: &str, t: &Tokens) -> AnyElement {
     let tint = t.tint(tint_index(name, Tokens::TINTS));
     div()
@@ -1560,6 +1575,7 @@ fn tile(name: &str, t: &Tokens) -> AnyElement {
 }
 
 /// A small badge: a state beside a name, or a version.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn pill_element(id: (&'static str, usize), text: &str, tone: PillTone, t: &Tokens) -> AnyElement {
     let (word, fill) = match tone {
         PillTone::Quiet => (t.muted, t.raised),
@@ -1582,6 +1598,7 @@ fn pill_element(id: (&'static str, usize), text: &str, tone: PillTone, t: &Token
 
 /// The name, in `colour`, with its badge, over a one-line description that
 /// ends in an ellipsis when it is long.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn titles(
     name: &str,
     colour: Paint,
@@ -1619,6 +1636,7 @@ fn titles(
 }
 
 /// A 30 px button with an icon before its label.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn labelled_button(
     id: impl Into<gpui_kit::ElementId>,
     icon: Option<gpui_kit::component::Icon>,
@@ -1653,6 +1671,7 @@ fn labelled_button(
 
 /// The lines of an install's report: what the capability says, in `err` when
 /// the plugin's check failed or nothing was installed.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn report_lines(report: &Report, t: &Tokens) -> AnyElement {
     // A report quotes the plugin and git: what a reader would obey goes.
     let shown = |line: &str| agent::capabilities_core::sanitize_text(line).into_owned();
@@ -1678,10 +1697,11 @@ fn report_lines(report: &Report, t: &Tokens) -> AnyElement {
 
 /// An inline panel under the header: a title, a field, the choice of where,
 /// its buttons and, when there is one, a report.
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     reason = "a panel is its parts; two callers"
 )]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn panel(
     id: &'static str,
     title: &str,

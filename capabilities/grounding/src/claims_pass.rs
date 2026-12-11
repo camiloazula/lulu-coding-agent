@@ -116,6 +116,7 @@ impl Place {
 }
 
 /// Every problem of the answer and of the prose of `input`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn run(input: &PassInput) -> Vec<Issue> {
     let mut issues = Vec::new();
     let mut resolver = Resolver::new(&input.shown, &input.roots);
@@ -333,6 +334,7 @@ fn citation_issue(
 
 /// R14, the quote: a call the sentence quotes is on none of the lines it
 /// cites, or what it calls non-test (or only tests) is the other.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn quote_issue(
     issues: &mut Vec<Issue>,
     resolver: &mut Resolver<'_>,

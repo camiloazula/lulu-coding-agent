@@ -1,5 +1,6 @@
 //! The two themes (`docs/design/app.md` §4): every element has the same role
 //! in dark and light, and `ui.theme: auto` follows the system.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::HashMap;
 
@@ -277,7 +278,7 @@ pub(crate) fn drawn_in_roles(
 /// How many pixels of the element `id` are drawn in the colour of `role`, give
 /// or take a few steps a channel: what tells a few letters in `glint` from the
 /// text around them, which `ink` (the most common colour) cannot.
-#[allow(
+#[expect(
     clippy::many_single_char_names,
     reason = "x, y, w, h and px: a rectangle's corners and a pixel"
 )]
@@ -316,7 +317,7 @@ pub(crate) fn shows_role(
 
 /// Whether the element `id` draws nothing but its ground: every pixel of it is
 /// the colour of its first, give or take a step a channel.
-#[allow(
+#[expect(
     clippy::many_single_char_names,
     reason = "x, y, w, h and px: a rectangle's corners and a pixel"
 )]

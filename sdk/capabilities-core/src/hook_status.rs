@@ -105,6 +105,7 @@ impl Drop for HookStatusGuard {
 
 /// `word` as one line: control characters become spaces, runs of spaces
 /// collapse, and the rest is cut at [`MAX_WORD_CHARS`].
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn one_line(word: &str) -> String {
     let spaced: String = word
         .chars()

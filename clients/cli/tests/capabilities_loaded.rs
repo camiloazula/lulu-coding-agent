@@ -1,6 +1,7 @@
 //! Integration check: the permission and compaction capabilities register and
 //! are discovered, and the compaction capability contributes a history
 //! maintainer.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use agent::capabilities_core::{discover_external, register_capability, Registry};
 use capability_permission::PermissionConfigExt;

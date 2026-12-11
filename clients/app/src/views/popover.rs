@@ -53,6 +53,7 @@ pub(super) enum Place {
 /// is never taller than the window less a margin, and its list is the part
 /// that scrolls. The scrim blocks what is under it, and a press on it is
 /// `close`. The caller adds the panel's key context, its focus and its rows.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn overlay(
     id: &'static str,
     place: Place,
@@ -98,6 +99,7 @@ pub(super) fn overlay(
 
 /// The panel of an overlay: a column `width` wide that gives way, list
 /// first, when the workspace is shorter than its rows.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn shell(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::Stateful<gpui_kit::Div> {
     v_flex()
         .id(id)
@@ -115,6 +117,7 @@ pub(super) fn shell(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::State
 
 /// The shadow every overlay's panel casts, the sheet of Settings and Help
 /// too.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn drop_shadow(t: &Tokens) -> Vec<BoxShadow> {
     vec![BoxShadow {
         color: t.shadow(),
@@ -126,6 +129,7 @@ pub(super) fn drop_shadow(t: &Tokens) -> Vec<BoxShadow> {
 }
 
 /// The popover over the session, if one is open.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     ws: &Workspace,
     window: &Window,
@@ -161,6 +165,7 @@ pub(super) fn render(
     ))
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
     h_flex()
         .id("popover-title")
@@ -195,6 +200,7 @@ fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl Int
         })
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn list(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
     let sheet = &open.sheet;
     let focused = sheet.focused().map(|row| row.id.clone());
@@ -246,6 +252,7 @@ fn list(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElemen
         .children(children)
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
     let id = row.id.clone();
     let actionable = row.actionable();
@@ -321,6 +328,7 @@ fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<Workspace>) -> An
         .into_any_element()
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn foot(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
     v_flex()
         .id("popover-foot")
@@ -452,6 +460,7 @@ impl List {
 /// (`↑↓`, `⏎`, `esc`, and letters that search the model list or jump
 /// elsewhere); a press outside closes it.
 /// The Add menu's Plugins submenu is drawn beside its row.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn menu(
     ws: &Workspace,
     open: &Open,
@@ -592,6 +601,7 @@ struct Hang {
 /// The height the menu's rows come to when whole, to the cap: a list whose
 /// length is not known yet (the model list, still loading) is taken as tall as
 /// it gets, so the menu does not change sides as it fills.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn natural_height(sheet: &Sheet, t: &Tokens) -> f32 {
     if sheet.filterable() {
         return MENU_LIST_HEIGHT;
@@ -622,6 +632,7 @@ fn natural_height(sheet: &Sheet, t: &Tokens) -> f32 {
 /// and never covers its edge. It opens above unless that would cut it and
 /// there is more room below: the composer is not always at the bottom of the
 /// window (`app.md` §9.16).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn hang(
     ws: &Workspace,
     open: &Open,
@@ -667,6 +678,7 @@ fn hang(
 
 /// A menu's sheet: `surface`, a `line` border, 8 px radius and a shadow, the
 /// keyboard's key context; it occludes what is under it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn panel(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::Stateful<gpui_kit::Div> {
     v_flex()
         .id(id)
@@ -690,6 +702,8 @@ fn panel(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::Stateful<gpui_ki
 
 /// The rows of a menu's list: a rule between groups, a group's name over
 /// its rows where every row has one, the focused row kept in view.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn rows(
     list: List,
     sheet: &Sheet,
@@ -768,6 +782,7 @@ fn rows(
 /// plugin, then `Manage…` behind the gear under a rule. It has the keyboard
 /// when `enter`, `→` or a press opened it (`←` and `esc` give it back), not
 /// when the pointer did.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn submenu(
     ws: &Workspace,
     sub: &add_menu::Sub,
@@ -848,6 +863,7 @@ fn submenu(
 /// The search field over the model list: the magnifier in `hint`, what is
 /// typed (or `Search models` in `hint`) and a 2 px `accent` caret, over a
 /// `line` rule. The menu has the keyboard, so letters land here.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn search_field(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
     let typed = sheet.filter().to_string();
     let caret = div().flex_none().w(px(2.)).h(px(16.)).bg(t.accent);
@@ -897,6 +913,7 @@ fn add_icon(id: &str, paint: crate::theme::Colour) -> Option<gpui_kit::component
 /// when on, `hint` when off, so it shows on a `raised` row too, its thumb
 /// the background's colour) but answering nothing itself: a press on its
 /// row flips it, so the menu keeps the keyboard.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn switch_look(on: bool, t: &Tokens) -> impl IntoElement {
     div()
         .flex()
@@ -922,6 +939,8 @@ fn switch_look(on: bool, t: &Tokens) -> impl IntoElement {
 /// is its focus, which the pointer moves (`add_pointer`); the submenu's rows
 /// a switch, its link the gear.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn menu_item(
     list: List,
     row: &Row,

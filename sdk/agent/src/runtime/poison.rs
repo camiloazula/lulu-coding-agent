@@ -68,6 +68,7 @@ struct FileCall {
 
 /// Every file call in `messages`, by call id. A step is one assistant
 /// message that made calls, counted within the run that appended it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn file_calls(messages: &[Message], resolve: Resolve<'_>) -> HashMap<String, FileCall> {
     let mut steps: HashMap<Option<Arc<str>>, u32> = HashMap::new();
     let mut calls = HashMap::new();

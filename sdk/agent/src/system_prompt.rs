@@ -82,6 +82,7 @@ pub fn compose_system_prompt(cfg: &Config, instructions: &[Instruction]) -> Stri
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use capabilities_core::ToolCode;
     use model::ModelRef;

@@ -255,6 +255,7 @@ pub struct Pt {
 
 /// A rectangle on the plane.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub struct Rect {
     pub x: f32,
     pub y: f32,
@@ -318,6 +319,7 @@ impl Rect {
 
     /// The smallest rectangle that holds both points.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn spanning(a: Pt, b: Pt) -> Self {
         let (x, y) = (a.x.min(b.x), a.y.min(b.y));
         Self {
@@ -597,6 +599,7 @@ fn is_card(node: &agent::turn::trace::TraceNode) -> bool {
 
 /// The middle of a card in a row: the spine, or its place in a fan centred
 /// on it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn centre_of(lane: Lane, m: &Metrics) -> f32 {
     match lane {
         Lane::Fan { at, of } => {
@@ -610,6 +613,7 @@ fn centre_of(lane: Lane, m: &Metrics) -> f32 {
 /// Lay `trace` out at `m`: its turns as frames down the plane, oldest first,
 /// with the quiet row over the first saved one.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn lay_out(trace: &Trace, m: &Metrics) -> Plane {
     let turns: Vec<(TurnLayout, bool)> = trace
         .turns
@@ -623,6 +627,7 @@ pub fn lay_out(trace: &Trace, m: &Metrics) -> Plane {
 /// The turns laid out on their own (each with whether it is a saved one),
 /// stacked down the plane a gap apart, with the quiet row over the first
 /// saved one.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn assemble<'a>(turns: impl IntoIterator<Item = (&'a TurnLayout, bool)>, m: &Metrics) -> Plane {
     let mut plane = Plane::default();
     for (layout, saved) in turns {
@@ -635,6 +640,7 @@ impl Plane {
     /// Turn `layout` (a saved one when `saved`) stacked under the turns the
     /// plane holds, a gap under the last, with the quiet row over it when it
     /// is the first saved one.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn push_turn(&mut self, layout: &TurnLayout, saved: bool, m: &Metrics) {
         let at = self.frames.len();
         let mut y = self
@@ -730,6 +736,7 @@ impl Plane {
 /// at `y = 0`, with its cards, edges and small nodes.
 #[must_use]
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, m: &Metrics) -> TurnLayout {
     let mut layout = TurnLayout {
         frame: Rect::default(),
@@ -883,6 +890,7 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, m: &Metrics) -> TurnLayout
 
 /// Where the waits on the edge into `into` (drawn at `rect`) stand: the
 /// middle of that edge, or over the card when no edge comes into it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn wait_centre(edges: &[EdgePlace], into: NodeId, rect: Rect, m: &Metrics) -> Pt {
     let mid = edges.iter().find(|edge| edge.to == into).map_or(
         Pt {
@@ -919,6 +927,7 @@ pub fn controls(start: Pt, end: Pt) -> (Pt, Pt) {
 
 /// `samples + 1` points along the edge from `start` to `end`.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn along(start: Pt, end: Pt, samples: usize) -> Vec<Pt> {
     let (a, b) = controls(start, end);
     (0..=samples)
@@ -937,6 +946,7 @@ pub fn along(start: Pt, end: Pt, samples: usize) -> Vec<Pt> {
 /// The dashes of a line through `points`: `on` drawn, `off` left out, the
 /// pattern moved `offset` along it (a dash that moves forward with each tick).
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn dashes(points: &[Pt], on: f32, off: f32, offset: f32) -> Vec<Vec<Pt>> {
     let period = on + off;
     if points.len() < 2 || on <= 0. || period <= 0. {
@@ -1004,6 +1014,7 @@ pub struct Pan {
 
 /// The size of the part of the window the plane is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub struct View {
     pub w: f32,
     pub h: f32,
@@ -1038,6 +1049,7 @@ pub fn clamp(pan: Pan, bounds: Rect, view: View) -> Pan {
 /// of the plane's controls (the `Search nodes` field at the left, `Fit turn`
 /// and the zoom control at the right) and a gap under it, so the frame's
 /// border and title are never under any of them.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn top_room(m: &Metrics) -> f32 {
     space::M + m.control_h + space::S
 }
@@ -1056,6 +1068,7 @@ pub struct Safe {
 impl Safe {
     /// The safe area at `m`, the turn rail drawn or not.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn of(m: &Metrics, rail: bool) -> Self {
         Self {
             top: top_room(m),
@@ -1065,6 +1078,7 @@ impl Safe {
 }
 
 /// The spine in the middle and the last turn's top in view.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn last_top(plane: &Plane, m: &Metrics) -> Pan {
     let top = plane.frames.last().map_or(0., |frame| frame.rect.y);
     Pan {
@@ -1077,6 +1091,7 @@ fn last_top(plane: &Plane, m: &Metrics) -> Pan {
 /// the last turn's top in view; the whole session from its top when it all
 /// fits.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn opening(plane: &Plane, m: &Metrics, view: View) -> Pan {
     if plane.bounds.h + top_room(m) + m.frame_pad <= view.h {
         return Pan {
@@ -1090,6 +1105,7 @@ pub fn opening(plane: &Plane, m: &Metrics, view: View) -> Pan {
 /// Whether the whole session is as tall as a view of `view`, or less, when it
 /// is placed from its top.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn fits_tall(plane: &Plane, m: &Metrics, view: View) -> bool {
     plane.bounds.h + top_room(m) + m.frame_pad <= view.h
 }
@@ -1097,6 +1113,7 @@ pub fn fits_tall(plane: &Plane, m: &Metrics, view: View) -> bool {
 /// Whether the whole session is in a view of `view` when it is placed from
 /// its top.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn fits(plane: &Plane, m: &Metrics, view: View) -> bool {
     fits_tall(plane, m, view) && plane.bounds.w <= view.w
 }
@@ -1125,6 +1142,7 @@ pub fn keep_in_view(pan: Pan, rect: Rect, view: View, safe: Safe) -> Pan {
 /// Where the plane shows turn `turn` (from 0): the spine in the middle, the
 /// turn's top in view. `None` for a turn it does not hold.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn revealing(plane: &Plane, m: &Metrics, turn: usize) -> Option<Pan> {
     let frame = plane.frames.get(turn)?;
     Some(Pan {
@@ -1141,6 +1159,7 @@ pub fn revealing(plane: &Plane, m: &Metrics, turn: usize) -> Option<Pan> {
 /// under them: the frame's own room at its foot may go past the view's foot
 /// instead.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn follow(pan: Pan, plane: &Plane, m: &Metrics, view: View) -> Pan {
     let Some(frame) = plane.frames.last().map(|frame| frame.rect) else {
         return pan;
@@ -1180,6 +1199,7 @@ pub fn newest_in_view(pan: Pan, plane: &Plane, view: View) -> bool {
 /// the spine in the middle, the newest at the view's foot, or the plane as
 /// it was when the newest is in view already.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn follow_now(pan: Pan, plane: &Plane, m: &Metrics, view: View) -> Pan {
     if newest_in_view(pan, plane, view) {
         return pan;
@@ -1267,6 +1287,7 @@ pub fn keep_rect_in_view(pan: Pan, rect: Rect, view: View, safe: Safe) -> Pan {
 /// turn rail's room at its right, kept off both sides so the spine stays in
 /// the middle, and the row of controls over and under.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn fit_room(view: View, m: &Metrics) -> View {
     View {
         w: (view.w - 2. * m.rail_w).max(0.),
@@ -1290,6 +1311,7 @@ pub fn fit_step(near: Rect, room: View) -> Zoom {
 /// spine in the middle, the stretch in the middle of the view when it fits
 /// between the rows of controls, else its top under them.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn spanning(m: &Metrics, top: f32, foot: f32, view: View) -> Pan {
     let h = (foot - top).max(0.);
     let y = if h + 2. * top_room(m) <= view.h {
@@ -1306,6 +1328,7 @@ pub fn spanning(m: &Metrics, top: f32, foot: f32, view: View) -> Pan {
 /// Where the plane shows turn `turn` fitted: the spine in the middle, the
 /// frame in the middle of the view when it fits it, else its top in view.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn centring(plane: &Plane, m: &Metrics, turn: usize, view: View) -> Option<Pan> {
     let frame = plane.frames.get(turn)?.rect;
     let y = if frame.h + 2. * top_room(m) <= view.h {
@@ -1407,6 +1430,7 @@ fn stops(plane: &Plane, turns: &[std::rc::Rc<TraceTurn>]) -> (Vec<Stop>, Vec<Sto
 /// it, `↓` from it back onto the card, `↑` on up to the row above. `None`
 /// where there is nothing that way.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn step_to(
     plane: &Plane,
     turns: &[std::rc::Rc<TraceTurn>],
@@ -1502,6 +1526,7 @@ pub fn step_to(
 /// The card nearest `at` (a point of the plane): where an arrow key starts
 /// when nothing is chosen.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn nearest_card(plane: &Plane, at: Pt) -> Option<NodeId> {
     plane
         .nodes
@@ -1527,6 +1552,7 @@ pub const CAPTION_GAP: f32 = space::M;
 /// when there is no room under it either, so it never covers its node. It
 /// is held inside the safe part, [`CAPTION_GAP`] from its edges.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn caption_at(node: Rect, w: f32, h: f32, view: View, safe: Safe) -> Pt {
     let right_edge = view.w - safe.right.max(0.) - CAPTION_GAP;
     let (top_edge, foot) = (safe.top.max(CAPTION_GAP), view.h - CAPTION_GAP);
@@ -1552,6 +1578,7 @@ pub fn caption_at(node: Rect, w: f32, h: f32, view: View, safe: Safe) -> Pt {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     use agent::turn::trace::{

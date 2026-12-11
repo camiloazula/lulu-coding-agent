@@ -1,4 +1,5 @@
 //! The palette's groups, match and keys (§9.13).
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::sync::Arc;
 

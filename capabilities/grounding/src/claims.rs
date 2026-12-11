@@ -106,6 +106,7 @@ fn push_new(found: &mut Vec<&'static str>, hint: &'static str) {
 /// The substring match on a whole line, for one that is not read word by word:
 /// a phrase anywhere in it, but not inside a longer word at its start (`cargo
 /// test` is no `go test`, `cmake` no `make`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn substring_hints(command: &str) -> Vec<&'static str> {
     let lower = command.to_ascii_lowercase();
     HINTS
@@ -231,6 +232,7 @@ fn wrapper_flags(program: &str) -> Option<&'static Flags> {
 /// How many of `args` (the words after a wrapper) are its flags and their
 /// values; `None` for a flag that is not known. `--` ends the flags. A flag
 /// that takes a value with no word after it takes none, and nothing is left.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn flag_words(args: &[String], flags: &Flags) -> Option<usize> {
     let mut used = 0;
     while let Some(word) = args.get(used) {
@@ -332,6 +334,7 @@ fn shell_runner(args: &[String]) -> Runner<'_> {
 /// A script that is a check, run through a package manager: `npm run test`,
 /// `yarn test:unit`, `pnpm run build:prod`. Its phrase, which the list holds
 /// for the manager (`npm run test`, `yarn build`, `pnpm test`, …).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn script_hint(program: &str, rest: &[String]) -> Option<&'static str> {
     let word = |at: usize| rest.get(at).map(String::as_str);
     let script = match program {
@@ -383,6 +386,7 @@ fn canonical_program(name: &str) -> &str {
 }
 
 /// `python`, `python3`, `python3.11` and `py`: what `-m module` runs a module of.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_python(program: &str) -> bool {
     program == "py"
         || program
@@ -391,6 +395,7 @@ fn is_python(program: &str) -> bool {
 }
 
 /// `NAME=value`, which a shell runs the command with and is not the program.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_assignment(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
         !name.is_empty()
@@ -441,6 +446,7 @@ pub(super) fn is_test_path(path: &str) -> bool {
 /// tight so it only fires on a clear claim of an APPLIED file edit — bare
 /// "i created"/"i wrote" are excluded (they fire on innocent prose like "I
 /// created a plan" / "I wrote a brief explanation").
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn claims_code_change(lower: &str) -> bool {
     const CLAIMS: &[&str] = &[
         "i edited",
@@ -471,6 +477,7 @@ pub(super) fn claims_code_change(lower: &str) -> bool {
 /// list matches anywhere, the second only as whole words (not inside a longer
 /// word at either end) and not after a "not", "never" or "n't". A curly
 /// apostrophe is read as a straight one.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn claims_success(lower: &str) -> bool {
     const CLAIMS: &[&str] = &[
         "tests pass",
@@ -523,6 +530,7 @@ fn straight_apostrophes(text: &str) -> String {
 /// Whether the final answer says that it did not run or check its work: the
 /// way out R6a and R9 offer. An answer that says so makes no claim to check. A
 /// phrase that also appears in other sentences only skips a bounce.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn discloses_unverified(lower: &str) -> bool {
     const DISCLOSURES: &[&str] = &[
         "did not run",
@@ -559,6 +567,7 @@ pub(super) fn discloses_unverified(lower: &str) -> bool {
 /// Whether `sentence` asserts a zero/none count — the R10 trigger, checked
 /// per-sentence against a search pattern that actually found hits this turn.
 /// The `0` must start a number: "10 matches" is not a zero claim.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn claims_zero(sentence: &str) -> bool {
     const ZERO_PHRASES: &[&str] = &[
         "zero ",
@@ -578,6 +587,7 @@ pub(super) fn claims_zero(sentence: &str) -> bool {
 /// ("5 `unwrap(` calls"). Both arguments are lowercase. A number that names a
 /// position rather than a count ("line 12 matches", "the first 3 hits") is
 /// not a claim.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn claimed_counts(sentence: &str, pattern: &str) -> Vec<usize> {
     const COUNT_NOUNS: &[&str] = &[
         "match",

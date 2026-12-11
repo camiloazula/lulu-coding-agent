@@ -19,6 +19,7 @@ pub fn mint_session_id(cwd: &Path) -> String {
     format!("{ts}-{}-{}", slugify(&name, 24), Uuid::new_v4().simple())
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn slugify(text: &str, max_len: usize) -> String {
     let slug: String = text
         .chars()

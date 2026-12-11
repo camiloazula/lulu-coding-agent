@@ -21,6 +21,7 @@ use crate::theme::{tokens, Slot, Tokens, Type as _};
 const WIDTH: f32 = 380.;
 
 /// The cards of the sessions that are not in front, newest at the bottom.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl IntoElement> {
     let t = *tokens(cx);
     let notices: Vec<Notice> = shell
@@ -44,6 +45,7 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl Into
     )
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn card(notice: Notice, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     let asks = matches!(notice.kind, Kind::Question { .. });
     let glyph = if asks { Glyph::Waiting } else { Glyph::Done };

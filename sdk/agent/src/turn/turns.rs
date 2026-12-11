@@ -308,6 +308,8 @@ fn elapsed_ms(began: Instant, ended: Instant) -> u64 {
     u64::try_from(ended.saturating_duration_since(began).as_millis()).unwrap_or(u64::MAX)
 }
 
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn view<'a>(
     turn: usize,
     message: Option<&'a str>,
@@ -424,6 +426,7 @@ fn answer_summary(blocks: &[&Block]) -> String {
 /// `text` up to the end of its first sentence: its first paragraph, its
 /// whitespace folded, cut after the first `.`, `!` or `?` that ends a word.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn first_sentence(text: &str) -> String {
     let paragraph = text
         .split("\n\n")

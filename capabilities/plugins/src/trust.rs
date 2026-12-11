@@ -45,7 +45,7 @@ pub fn trust_key(scope: Scope, dir: &Path, name: &str) -> Option<String> {
 /// its state can be told. An unpinned plugin is untrusted whatever its hash,
 /// so its folder is not read: a scan stays cheap however large a project's
 /// plugins are.
-#[allow(
+#[expect(
     clippy::implicit_hasher,
     reason = "the config hands these over as std collections; no caller has another hasher"
 )]

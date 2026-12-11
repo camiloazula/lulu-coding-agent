@@ -327,6 +327,7 @@ impl SettingsSheet {
         }
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn context_page(
         &mut self,
         t: &Tokens,
@@ -350,6 +351,7 @@ impl SettingsSheet {
 
     /// The first block: the headline, the bar, the parts, the plan and what
     /// compacting does.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn this_session(
         &mut self,
         front: &Front,
@@ -447,6 +449,8 @@ impl SettingsSheet {
     }
 
     /// The second block: the three limits of `model` as boxes.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn limits(
         &mut self,
         model: Option<&ModelRef>,
@@ -496,6 +500,7 @@ impl SettingsSheet {
 
     /// The third block: the compaction capability's switch, the Capabilities
     /// page's row and the same save. Nothing without the agent's registry.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn compaction_row(
         &mut self,
         config: &Config,
@@ -545,6 +550,7 @@ impl SettingsSheet {
 
 /// A line of small words that says what it holds to a test or a screen
 /// reader.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn line(id: &'static str, words: impl Into<String>, tone: Tone, t: &Tokens) -> AnyElement {
     let words: String = words.into();
     div()
@@ -559,6 +565,7 @@ fn line(id: &'static str, words: impl Into<String>, tone: Tone, t: &Tokens) -> A
 
 /// A block's heading: the page's heading style, but not a row a search takes
 /// you to (the rows under it are).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn group(text: &str, t: &Tokens) -> AnyElement {
     div()
         .id((ElementId::from("context-group"), text.to_string()))
@@ -573,6 +580,7 @@ fn group(text: &str, t: &Tokens) -> AnyElement {
 
 /// `14% used` and `~39.1K / 262K`: the percent strong, as the card's head. An
 /// unknown window has no percent: the count takes its place.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn headline(card: &Card, t: &Tokens) -> AnyElement {
     let (figure, right) = match card.percent {
         Some(percent) => (format!("{percent}%"), card.used.clone()),
@@ -619,6 +627,7 @@ fn headline(card: &Card, t: &Tokens) -> AnyElement {
 
 /// A read-only row: its name (behind a swatch where it is a part of the
 /// request) and the note under it on the left, its value on the right.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fact(
     id: impl Into<ElementId>,
     swatch: Option<Hsla>,

@@ -64,6 +64,7 @@ struct Frontmatter {
 ///
 /// The file has no frontmatter, its YAML is invalid, the name or the
 /// description is missing, the name is not a valid one or is not the folder's.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn parse(bytes: &[u8], dir_name: Option<&str>) -> Result<SkillMd, SkillMdError> {
     // Normalize CRLF before fence detection so a skill authored on Windows
     // (or checked out with `core.autocrlf`) still parses; the fence match is
@@ -147,6 +148,7 @@ fn sanitize_description(raw: &str) -> String {
 /// # Errors
 ///
 /// The name is not one a skill may have.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn validate_name(name: &str) -> Result<(), SkillMdError> {
     let char_count = name.chars().count();
     if char_count == 0

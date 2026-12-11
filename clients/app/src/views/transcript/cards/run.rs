@@ -19,6 +19,7 @@ use crate::icons::Glyph;
 use crate::theme::{Slot, Tokens, Type as _};
 use crate::views::{StepKey, Workspace};
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn card(
     runs: &Runs,
     t: &Tokens,
@@ -102,6 +103,7 @@ pub(super) fn card(
 }
 
 /// One run: its icon, the command, and how much it printed.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn row(
     at: usize,
     run: &Run,

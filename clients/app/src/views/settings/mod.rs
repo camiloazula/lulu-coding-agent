@@ -527,6 +527,7 @@ impl SettingsSheet {
     /// The input box `id`, made the first time it is asked for, showing
     /// `value`. A box whose text is the config's last value follows the
     /// config; one being edited is left alone.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn field(
         &mut self,
         id: &str,
@@ -777,6 +778,7 @@ impl SettingsSheet {
 
     /// The left column: the search field over the section list, which gives
     /// way to the rows the search found while the field holds text.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn nav(&self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let list = if self.searching() {
             self.found_list(t, cx)
@@ -824,6 +826,7 @@ impl SettingsSheet {
     }
 
     /// The sections in their four groups.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn section_list(&self, t: &Tokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let current = self.section;
         Group::ALL
@@ -875,6 +878,7 @@ impl SettingsSheet {
     }
 
     /// The words under the content: the last thing said.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn status_line(&self, t: &Tokens) -> Option<AnyElement> {
         let (tone, words) = self.status.as_ref()?;
         Some(
@@ -895,6 +899,7 @@ impl SettingsSheet {
 }
 
 impl Render for SettingsSheet {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
         self.drawn.clear();

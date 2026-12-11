@@ -147,6 +147,7 @@ impl FileStamp {
     }
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<Option<FileStamp>> {
     #[cfg(unix)]
     let mut file = {

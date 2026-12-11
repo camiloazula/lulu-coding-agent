@@ -35,9 +35,8 @@
 //! workspace are temporary, and both profiles live under the plugins' data
 //! folders in that home.
 #![cfg(unix)]
-#![allow(
+#![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
     clippy::panic,
     clippy::print_stderr,
     reason = "tests: a failed step should fail the test loudly, and a skip says why"

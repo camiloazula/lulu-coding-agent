@@ -10,6 +10,7 @@ use gpui_kit::{
 use crate::theme::{space, Slot, Tokens, Type as _};
 
 /// A button saying `label`. `primary` is the one to press.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn pill(
     id: impl Into<ElementId>,
     label: &'static str,
@@ -50,6 +51,7 @@ pub(in crate::views) fn pill(
 
 /// A button that cannot be pressed yet: [`pill`] dimmed, with no pointer and
 /// no click. `id` is still drawn, so a screen reader finds what is missing.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn pill_off(
     id: impl Into<ElementId>,
     label: &'static str,

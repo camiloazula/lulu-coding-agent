@@ -606,6 +606,7 @@ impl Workspace {
 /// Whether `position` is on the way from `apex` (where the pointer left the
 /// submenu's row) to the submenu `to`: inside the triangle of `apex` and the
 /// submenu's near edge, a little past its corners.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn heading_for(position: Point<Pixels>, apex: Point<Pixels>, to: Bounds<Pixels>) -> bool {
     let slack = px(AIM_SLACK);
     let top = gpui_kit::point(to.left(), to.top() - slack);
@@ -627,6 +628,7 @@ fn heading_for(position: Point<Pixels>, apex: Point<Pixels>, to: Bounds<Pixels>)
 /// tooltip `Add files and more` while its menu is closed, `raised` under the
 /// pointer and while its menu is open. A press opens the Add menu over the
 /// composer; a press that closed it does not open it again.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn button(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
     let open = ws.add_menu_open();
     let raised = t.raised;

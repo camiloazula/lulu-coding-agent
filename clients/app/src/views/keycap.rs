@@ -8,6 +8,7 @@ use crate::theme::{Slot, Tokens, Type as _};
 
 /// `label` as a key. `strong` is the key at the head of a Help row, in
 /// `text`; otherwise it is `hint`, a key beside a name.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn keycap(label: impl Into<SharedString>, t: &Tokens, strong: bool) -> impl IntoElement {
     div()
         .flex_none()

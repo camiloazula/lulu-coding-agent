@@ -192,6 +192,7 @@ pub(crate) struct TextSearchArgsRef<'a> {
     pub(crate) limit: Option<usize>,
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn run_text_search_in(
     workspace: &[std::path::PathBuf],
     args: TextSearchArgsRef<'_>,
@@ -292,6 +293,7 @@ fn format_text_search_folders(
 /// says of one, with the lines of each folder after the last, its matches
 /// counted as the folders' sum, `folders` giving each folder's own count, and
 /// a capped result's `next` naming the folders to narrow to.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn format_across_folders(
     searched: &[Searched],
     opts: &TextSearchOptions,
@@ -403,6 +405,7 @@ fn narrow_next_folders(count: usize, total: usize, searched: &[Searched]) -> Str
 
 /// The lines of `outcome`'s hits, written as `file:line: text` after those in
 /// `lines`: a rule between hits when there is context around them.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn push_hit_lines(
     outcome: &TextSearchOutcome,
     paths: &ResultPaths,
@@ -444,6 +447,7 @@ fn push_hit_lines(
 /// sub-path, or gitignore. Every file the result names is written as the path
 /// the file tools take ([`ResultPaths`]); `sub_path` is whether the call gave
 /// a `path`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn format_text_search_hits(
     outcome: &TextSearchOutcome,
     paths: &ResultPaths,
@@ -576,6 +580,7 @@ fn narrow_next(
 /// (or files) one level under the deepest directory that holds every match,
 /// so that each is a narrower `path` than the one searched. Fewer than two
 /// places means one file holds every match.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn narrow_places(by_file: &[(String, usize)]) -> Vec<(String, usize)> {
     let parts: Vec<Vec<&str>> = by_file
         .iter()
@@ -627,6 +632,7 @@ fn zero_hit_scope(root: &Path, opts: &TextSearchOptions, sub_path: bool) -> Text
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use serde_json::{json, Value};
     use std::path::Path;

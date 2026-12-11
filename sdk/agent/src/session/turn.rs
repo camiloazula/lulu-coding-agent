@@ -75,6 +75,7 @@ impl AgentTurn {
 /// forwarded — they are consumed by `run_with_events`'s return value (the
 /// assembled output, the usage, and any error).
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn forward_agent_events(
     mut rx: mpsc::Receiver<RunEvent<String>>,
     tx: impl EventOut,

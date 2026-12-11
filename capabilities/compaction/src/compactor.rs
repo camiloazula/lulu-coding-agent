@@ -163,6 +163,7 @@ impl LlmSummaryCompactor {
     /// ([`crate::maintainer::CompactionMaintainer`]) owns the accept/reject
     /// decision on the result. `called` is set to the model call it made,
     /// when the model answered (its summary may still be set aside).
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) async fn compact(
         &self,
         messages: Vec<Message>,
@@ -289,6 +290,7 @@ fn build_summary_user_message(transcript: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use crate::compact::render_transcript;
     use model::{CompletionResponse, ModelError, Part, Role, StopReason, Usage};

@@ -81,6 +81,7 @@ where
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
 {
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) async fn run_loop(
         &self,
         deps: D,

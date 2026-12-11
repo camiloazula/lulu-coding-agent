@@ -1,12 +1,12 @@
 //! The hook runner against the real `test_hook` program: every failure mode
 //! maps to its `Reason`, none yields a reply, and a timed-out child is gone.
 #![cfg(unix)]
-#![allow(
+#![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
     clippy::panic,
     reason = "tests: a failed step should fail the test loudly"
 )]
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

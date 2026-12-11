@@ -646,6 +646,7 @@ async fn anthropic_list(server: &Server<'_>, model: &str) -> Option<Value> {
 /// answer is wrapped as a one-entry list under the id that was asked for, so the
 /// readers that match by id find it. `None` when the id is not a plain model id
 /// (it goes into a URL path), the request fails, or the answer is not a model.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn anthropic_one(server: &Server<'_>, model: &str) -> Option<Value> {
     let plain = !model.is_empty()
         && model
@@ -679,6 +680,7 @@ pub(crate) fn served_limits(models: &Value, model: &str) -> Option<ModelLimits> 
 /// `SGLang`'s scheduler rejects a prompt over `max_req_input_len` (from
 /// `/server_info`), below the window when the KV pool is smaller: that is
 /// the prompt limit then.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn sglang_limits(limits: ModelLimits, server_info: Option<&Value>) -> ModelLimits {
     let input = server_info
         .and_then(|info| info.get("max_req_input_len"))

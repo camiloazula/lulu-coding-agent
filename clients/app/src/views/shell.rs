@@ -1000,6 +1000,7 @@ impl Shell {
         &mut self.groups[at]
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn glance(ws: &Workspace) -> Glance {
         Glance {
             state: ws.state(),
@@ -1306,6 +1307,7 @@ impl Shell {
 
     /// Start an agent for a session of the workspace `path`, in the folder
     /// `place` says, and adopt it as a session, resuming one if asked.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn start(
         &mut self,
         path: PathBuf,
@@ -1420,6 +1422,7 @@ impl Shell {
 
     /// Put the saved turns of `resume.id` into `ws`, and bring the one with
     /// `resume.find` into view.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn load(&mut self, ws: &Entity<Workspace>, resume: Resume, cx: &mut Context<Self>) {
         let Some(env) = self.env.clone() else {
             return;
@@ -2024,6 +2027,7 @@ fn global_of(env: Option<&Env>) -> agent::Config {
 }
 
 /// What the window says when every workspace has been closed.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn nothing_open(t: &theme::Tokens) -> impl IntoElement {
     gpui_kit::component::v_flex()
         .id("no-workspace")
@@ -2064,6 +2068,7 @@ fn nothing_open(t: &theme::Tokens) -> impl IntoElement {
 
 impl Render for Shell {
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
         let t = *tokens(cx);

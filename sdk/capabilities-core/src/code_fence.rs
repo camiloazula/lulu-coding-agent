@@ -16,6 +16,7 @@ impl CodeFence {
     /// indentation (a fence inside a list item is indented). A backtick
     /// fence's info string cannot hold a backtick.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn opening(line: &str) -> Option<Self> {
         let body = line.trim_start();
         let marker = body.chars().next().filter(|c| matches!(c, '`' | '~'))?;
@@ -27,6 +28,7 @@ impl CodeFence {
     /// Whether `line` closes this fence: a run of its character at least as
     /// long, and nothing after it but whitespace.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn closes(self, line: &str) -> bool {
         let body = line.trim();
         let len = body.chars().take_while(|c| *c == self.marker).count();

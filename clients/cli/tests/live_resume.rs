@@ -24,7 +24,7 @@
 //! `MODEL=provider:id` overrides the model in `~/.lulu/config.yaml`. Each
 //! replay is saved as a session in the user's store like any one-shot.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "a manual check: a failed step should fail it loudly"
 )]

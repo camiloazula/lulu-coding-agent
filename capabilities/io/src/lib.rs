@@ -569,6 +569,7 @@ impl LocalIo {
         read_only
     )]
     #[tracing::instrument(name = "tool.text_search", skip_all, fields(tool.pattern = %args.pattern))]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn text_search(
         &self,
         args: TextSearchArgs,
@@ -605,6 +606,7 @@ impl LocalIo {
 /// shell start, and every one may be read and written by absolute path.
 #[cfg(test)]
 mod two_folder_tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use crate::state::{BashOutput, ReadOutput, MAX_FILE_BYTES};
     use std::path::Path;
@@ -694,6 +696,7 @@ mod two_folder_tests {
 
 #[cfg(test)]
 mod cap_metadata_tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use capabilities_core::Capability;
 

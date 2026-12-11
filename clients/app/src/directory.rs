@@ -460,6 +460,7 @@ pub fn needs_you<'a>(
 /// the workspace's name in the row's `workspace`, as Needs you's are.
 /// `groups` gives each workspace's place, name and every row.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn pinned<'a>(
     groups: impl IntoIterator<Item = (usize, &'a str, &'a [Entry])>,
 ) -> Vec<(usize, Entry)> {

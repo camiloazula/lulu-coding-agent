@@ -7,6 +7,7 @@
 //! the same request goes again with a note that its thinking was stopped, and
 //! a second stop in a row ends the turn. A thought that only quotes itself is
 //! read as it comes, on every engine.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use model::{Message, Part, Reasoning};
 

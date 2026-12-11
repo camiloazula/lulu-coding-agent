@@ -221,6 +221,7 @@ impl CapabilitySet {
     /// gates (a plugin's among them, which may rewrite the arguments) have
     /// already judged the call, and the call does not run on this outcome. A
     /// caller's own `Deny` for the call keeps its reason.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     pub(crate) async fn gate_announcing<F, Fut, C>(
         &self,
         ctx: &CapabilityContext,
@@ -877,6 +878,7 @@ fn apply_verdict(gate: ToolGate, authorized: &mut bool) -> Option<GateOutcome> {
 /// warn-logged and the hook treated as a no-op: `Some(output)` on success,
 /// `None` on panic. Each dispatch method picks the fail-safe default for
 /// `None` (a gate denies, a validator accepts, a `before_turn` aborts).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn catch_hook<T>(
     fut: impl Future<Output = T>,
     cap_name: &str,
@@ -899,6 +901,7 @@ pub(super) async fn catch_hook<T>(
 /// Best-effort extraction of a human-readable message from a caught panic
 /// payload. `panic!("…")` and `assert!`/`unwrap` produce either `&str` or
 /// `String`; anything else we can't render, so report the type opaquely.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     if let Some(s) = payload.downcast_ref::<&str>() {
         (*s).to_string()

@@ -291,6 +291,7 @@ impl Inner {
     /// [`ReadOutput::TooLarge`] without being read) or list a directory. The
     /// path may be outside the workspace: the permission gate decided the call
     /// before it ran, as it decides a `bash` line that reads the same file.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) async fn read(&self, path: &Path, max_bytes: u64) -> SandboxResult<ReadOutput> {
         let p = self.resolve(path);
         let resolved =
@@ -378,6 +379,7 @@ impl Inner {
 
     /// Write `content` to `path`, creating the folders that are missing. The
     /// path may be outside the workspace, as for [`Self::read`].
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) async fn write(&self, path: &Path, content: &[u8]) -> SandboxResult<()> {
         let p = self.resolve(path);
         let resolved =
@@ -403,6 +405,7 @@ impl Inner {
 
     /// Remove the file at `path`. No tool offers this: the working set's
     /// revert of a file the session created is its one caller.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) async fn remove(&self, path: &Path) -> SandboxResult<()> {
         let p = self.resolve(path);
         let resolved =
@@ -933,6 +936,7 @@ pub(crate) fn normalize_path(path: &Path) -> PathBuf {
 
 /// Summarize a [`SandboxError`] into a short, stable code for the tool
 /// response. Shared by every filesystem/shell adapter.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn err_summary(e: &SandboxError) -> &'static str {
     match e {
         SandboxError::NotFound => "file not found",

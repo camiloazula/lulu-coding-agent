@@ -100,6 +100,7 @@ fn reason(error: &std::io::Error) -> String {
 /// `path:42`: the path a link names and the line after it, if any (counted
 /// from 1). A colon followed by anything but digits is the path's own.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn split_line(spelled: &str) -> (&str, Option<usize>) {
     match spelled.rsplit_once(':') {
         Some((path, digits))
@@ -505,6 +506,7 @@ impl Pane {
 /// name and a close button, its path in the tooltip; the one shown on
 /// `surface` with a `line` border. A sub-tab keeps its width: a row longer
 /// than the pane scrolls.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn strip(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
     let t = *t;
     let files = ws.pane.files.iter().enumerate().map(|(at, open)| {
@@ -567,6 +569,7 @@ fn strip(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement 
 
 /// The Files tab: the row of open files, then the file shown: its path as a
 /// breadcrumb with Open in editor, and the code under it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
     ws: &mut Workspace,
     window: &mut Window,
@@ -715,7 +718,7 @@ fn reveal_step(
                     let mut offset = state.scroll_offset();
                     if offset.y < px(0.) {
                         let row = px(Slot::Ui.line_at(size));
-                        #[allow(
+                        #[expect(
                             clippy::cast_precision_loss,
                             reason = "a pane shows a few dozen rows"
                         )]

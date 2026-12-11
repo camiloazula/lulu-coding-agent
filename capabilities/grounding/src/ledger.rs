@@ -385,6 +385,7 @@ pub(super) struct Ledger {
 impl Ledger {
     /// Append `obs` and update every incrementally-maintained field in one
     /// place — the single writer all of `Ledger`'s O(1) readers depend on.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn record(&mut self, obs: Observation) {
         let tool = ToolIdentity::parse(&obs.tool);
         if obs.ok && tool == Some(ToolIdentity::Read) {
@@ -505,6 +506,7 @@ impl Ledger {
     /// What every `read` of this turn and of the last one that read anything
     /// returned of each file, oldest first: a file read in both turns is the
     /// lines of the two together.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn read_spans(&self, session: &SessionState) -> Vec<ReadSpan> {
         let mut spans = carried_spans(session);
         for span in &self.read_spans {
@@ -595,6 +597,7 @@ impl Ledger {
     /// Note a successful search: with `path` as its folder (`None` for the
     /// workspace) and listing `hit_files`. It looked into every miss whose
     /// folder holds the searched folder or one of the files it hit.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn note_search(&mut self, path: Option<&str>, hit_files: &[String]) {
         let searched = path.map(|path| self.normalize(path));
         let hit: Vec<String> = hit_files.iter().map(|file| self.normalize(file)).collect();
@@ -739,6 +742,7 @@ impl Ledger {
 
     /// Whether any `write`/`edit` succeeded this run — the "you actually changed
     /// something" signal R5 checks claims against.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn wrote_anything(&self) -> bool {
         self.observations.iter().any(|o| {
             o.ok && !o.unchanged
@@ -802,6 +806,7 @@ impl Ledger {
     /// A plain scan (not incrementally maintained like `last_verify`): searches
     /// are rare per turn, so there's no hot-path cost to justify the extra
     /// bookkeeping the bash-exit fields carry.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn searches(&self) -> impl Iterator<Item = (&str, SearchHits, bool)> {
         let structured = self.observations.iter().filter_map(|o| {
             if !ToolIdentity::parse(&o.tool).is_some_and(ToolIdentity::is_search) {

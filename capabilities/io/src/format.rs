@@ -15,6 +15,7 @@ pub(crate) const MAX_FILE_PREVIEW_LINES: usize = 250;
 pub(crate) const LARGE_FILE_HEAD: usize = 100;
 pub(crate) const LARGE_FILE_TAIL: usize = 50;
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn sha256_hex(content: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(content);
@@ -26,6 +27,7 @@ pub(crate) fn sha256_hex(content: &[u8]) -> String {
     out
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn truncate_chars(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         return s.to_string();
@@ -46,6 +48,7 @@ const EXCERPT_TAIL_CHARS: usize = 3_000;
 
 /// Clamp a `read` excerpt to [`MAX_EXCERPT_CHARS`] by keeping its head and tail
 /// with an omitted-middle marker. Returns the text unchanged when it already fits.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn clamp_excerpt_chars(s: &str) -> String {
     clamp_chars_with_hint(s, "narrow start_line/end_line to see more")
 }
@@ -53,6 +56,7 @@ pub(crate) fn clamp_excerpt_chars(s: &str) -> String {
 /// The clamp behind [`clamp_excerpt_chars`], with a caller-supplied hint on how
 /// to see the omitted middle (a `read` narrows by line range; a `bash` output
 /// narrows by re-running through `head`/`grep`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn clamp_chars_with_hint(s: &str, narrow_hint: &str) -> String {
     let total = s.chars().count();
     if total <= MAX_EXCERPT_CHARS {
@@ -70,6 +74,7 @@ pub(crate) fn clamp_chars_with_hint(s: &str, narrow_hint: &str) -> String {
 /// Does this file name match a test-file naming convention? Covers the Rust
 /// `_test.rs`/`_tests.rs` suffix and the JS/TS `*.test.*` / `*.spec.*` family.
 /// Pure string check — no disk access.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_test_file_name(file_rel: &str) -> bool {
     // Compare on the final path component only, so a directory like
     // `foo_tests/` doesn't count — the convention is about file names.
@@ -91,6 +96,7 @@ fn is_test_file_name(file_rel: &str) -> bool {
 /// with `#[cfg(test)]`, or `None` if there is none. This marks the start of the
 /// test module: clippy's `items_after_test_module` is enforced workspace-wide,
 /// so everything at or after this line is test code (rule 3).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn first_cfg_test_line(text: &str) -> Option<usize> {
     text.lines()
         .position(|l| l.trim_start().starts_with("#[cfg(test)]"))
@@ -160,6 +166,7 @@ pub(crate) fn is_test_context(
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     #[test]

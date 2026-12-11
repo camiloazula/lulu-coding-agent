@@ -508,6 +508,7 @@ pub fn sweep_recording_files(sweep: &EffortSweep, date: &str) -> Vec<(String, St
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn accepted(level: &'static str, reasoning: u64) -> EffortProbe {

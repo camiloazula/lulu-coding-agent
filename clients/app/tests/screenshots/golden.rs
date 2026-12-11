@@ -8,6 +8,7 @@
 //! `cargo test -p lulu-app --test screenshots -- bless` renders the boards
 //! again and writes every reference that no longer matches; read the diff
 //! before committing it.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -550,7 +551,7 @@ pub(crate) fn lock() -> std::fs::File {
 
 /// End a run that is still going at [`LOCK_LIMIT`], from the watchdog's
 /// thread: the run's own thread is the one that hangs.
-#[allow(
+#[expect(
     clippy::exit,
     reason = "a hung run cannot unwind; exiting fails it and frees the lock"
 )]

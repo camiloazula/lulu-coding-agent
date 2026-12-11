@@ -5,6 +5,7 @@
 //! move, and so does whatever a capability registered after tool-search adds
 //! behind it (in `lulu`, the skills index), but nothing before it. This
 //! passes on `main` too: it pins the order, it is not a test of a change.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::dispatch_order::OrderCap;
 use super::*;

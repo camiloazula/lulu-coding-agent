@@ -1,6 +1,7 @@
 //! Unit tests for the agent run-loop ([`super`]). Topic modules live in
 //! `runtime/tests/` so each behavioral area stays readable without changing
 //! the production module's visibility.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 use model::StopReason;
@@ -378,7 +379,10 @@ fn off_switch_profile() -> model::EngineProfile {
 
 #[async_trait::async_trait]
 impl Model for ScriptedModel {
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
     fn name(&self) -> &str {
         "scripted-mock"
     }
@@ -394,10 +398,6 @@ impl Model for ScriptedModel {
         limits.reasoning_budget = self
             .reasoning_budget
             .map(|tokens| model::Limit::new(tokens, model::LimitSource::Configured));
-        #[allow(
-            clippy::expect_used,
-            reason = "test-only mock; lock can't be poisoned here"
-        )]
         if let Some(tokens) = *self.memory_limit.lock().expect("memory lock") {
             limits.input = Some(model::Limit::new(tokens, model::LimitSource::Memory));
         }
@@ -417,10 +417,6 @@ impl Model for ScriptedModel {
         })
     }
     fn memory_limit(&self, tokens: Option<usize>) {
-        #[allow(
-            clippy::expect_used,
-            reason = "test-only mock; lock can't be poisoned here"
-        )]
         let mut limit = self.memory_limit.lock().expect("memory lock");
         *limit = tokens;
     }
@@ -436,10 +432,6 @@ impl Model for ScriptedModel {
         req: CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         if let Some(text) = &self.completion {
-            #[allow(
-                clippy::expect_used,
-                reason = "test-only mock; lock can't be poisoned here"
-            )]
             self.completions.lock().expect("completions lock").push(req);
             return Ok(model::CompletionResponse {
                 message: Message::assistant_text(text),
@@ -484,10 +476,6 @@ impl Model for ScriptedModel {
         let out_of_memory = self.out_of_memory_above.is_some_and(|limit| {
             request::post_hook_request_tokens(&req.messages, &req.tools) > limit
         });
-        #[allow(
-            clippy::expect_used,
-            reason = "test-only mock; lock can't be poisoned here"
-        )]
         self.requests.lock().expect("requests lock").push(req);
         if out_of_memory {
             return Box::pin(futures::stream::iter(vec![Err(
@@ -497,10 +485,6 @@ impl Model for ScriptedModel {
                 },
             )]));
         }
-        #[allow(
-            clippy::expect_used,
-            reason = "test-only mock; lock can't be poisoned here"
-        )]
         let frames = self
             .turns
             .lock()
@@ -741,7 +725,10 @@ impl RecordingCap {
 
 #[async_trait::async_trait]
 impl Capability for RecordingCap {
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
     fn name(&self) -> &str {
         "recording"
     }

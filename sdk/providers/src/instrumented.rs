@@ -110,6 +110,7 @@ fn role_str(role: &Role) -> &'static str {
 /// to a chat-shaped JSON object. Every `Part` is represented so a
 /// tool-call or tool-result message stays legible instead of
 /// collapsing to empty `content`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn message_to_json(m: &Message) -> serde_json::Value {
     let mut text = String::new();
     let mut thinking = String::new();
@@ -409,6 +410,7 @@ impl Stream for InstrumentedStream {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use futures::StreamExt;
     use model::{BackendProtocol, Usage};
@@ -444,7 +446,10 @@ mod tests {
             })
         }
 
-        #[allow(clippy::match_wild_err_arm)] // test mock: error variants are deliberately unsupported
+        #[expect(
+            clippy::match_wild_err_arm,
+            reason = "test mock: the error variants are deliberately unsupported"
+        )]
         fn stream(&self, _req: CompletionRequest) -> BoxStream {
             let events = self
                 .events

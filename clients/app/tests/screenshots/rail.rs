@@ -4,6 +4,7 @@
 //! what a press and a drag do, what it keeps clear of and what its dots say;
 //! and the timeline across the Trace view's top, which takes the rail's
 //! place there, its window and what a press and a drag on it do.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::Path;
 
