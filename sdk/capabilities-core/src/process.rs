@@ -65,6 +65,8 @@ pub fn group_alive(process_group_id: i32) -> bool {
 pub struct GroupWatch {
     group: i32,
     /// A process found in the group, which may have left or died since.
+    /// Only Unix looks for one.
+    #[cfg(unix)]
     member: Option<i32>,
 }
 
@@ -73,6 +75,7 @@ impl GroupWatch {
     pub const fn new(group: i32) -> Self {
         Self {
             group,
+            #[cfg(unix)]
             member: None,
         }
     }
