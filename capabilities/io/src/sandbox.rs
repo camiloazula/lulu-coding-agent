@@ -1263,5 +1263,8 @@ mod platform {
 }
 
 // The plan is what the macOS and Linux launchers apply; Windows has none.
-#[cfg(all(test, unix))]
+// Two attributes, not `all(test, unix)`: clippy finds a test module by a
+// `cfg(test)` of its own, and lets its tests unwrap.
+#[cfg(test)]
+#[cfg(unix)]
 mod tests;
