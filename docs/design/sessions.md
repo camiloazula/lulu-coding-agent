@@ -470,9 +470,8 @@ did, so a saved session shows its turns' steps and not only the words.
 
 Decided on #488 (epic #483, decision 3) not to keep one: a frontend showed a
 saved turn as your message and the answer, and said so. Reversed once the
-Trace view ([app-trace-proposal.md](app-trace-proposal.md) §6) made yesterday's
-session the one most worth looking at: that changed the record's value, and
-its cost is paid as below.
+Trace view ([app.md](app.md) §16) made yesterday's session the one most worth
+looking at: that changed the record's value, and its cost is paid as below.
 
 **Where it is.** `<id>.trace` in the home store, beside the session's log
 `<id>.jsonl`, with the same owner-only mode. Never in the workspace: a window draws

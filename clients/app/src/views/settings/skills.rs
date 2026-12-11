@@ -1,4 +1,4 @@
-//! Settings › Skills (`app.md` §10, `app-chrome-proposal.md` §3 and §4): the
+//! Settings › Skills (`app.md` §10): the
 //! skills the session in front finds, managed where the other settings are.
 //!
 //! Under **Project** and **Global**, one switch row per skill, on or off, a

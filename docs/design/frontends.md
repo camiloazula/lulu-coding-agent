@@ -164,7 +164,7 @@ a rule it wants changed is changed there (below).
   counted, never taken for yours. The app
   draws the trace as its Trace view ([app.md](app.md) §16) and the summaries
   as its turn rail, on either view (§7); the TUI and ACP do not
-  ([app-trace-proposal.md](app-trace-proposal.md)).
+  ([the trace of a conversation](#the-trace-of-a-conversation)).
 
 **A change to a turn's rules is one pull request in the reducer, with its test
 there, plus a drawing test per client**: what the TUI draws for the new block
@@ -331,6 +331,90 @@ shows a saved `!cmd` run before the message is its own. `/resume load` in an
 editor replays nothing and says so (`present::SAVED_KEEPS`).
 One-shot prints no turns of a session it continues. A change here is a change in the SDK and one drawing test per
 frontend, as for any turn.
+
+## The trace of a conversation
+
+The trace is the conversation as what ran: each turn as typed nodes joined by
+edges, with when each began and how long it took, laid out in cells a frontend
+turns into points. It is the turn reducer's second read
+(`Transcript::trace()`, `trace_at` on a given clock, `trace_turn_at` for one
+turn), so its rules are written once, in `agent::turn::trace`, and any
+frontend could draw it. The app draws it ([app.md](app.md) §16); the TUI and
+ACP do not. The trace is not read from the telemetry spans: it has their shape
+(turn, request, call) and is fed from the same places in the run, but it is
+typed and per session, where a span's name and fields are strings on a
+process-wide subscriber, and telemetry picks no location, so it could keep
+nothing beside a session. Telemetry is the way to send a run out; the trace is
+the way to look at it here.
+
+```text
+Trace
+ └─ TraceTurn        n, began (wall clock), elapsed, tokens, how it ended
+     ├─ TraceNode    id, kind, label, began_ms (from the turn's start),
+     │               elapsed_ms, status, request (which model call it belongs
+     │               to), cell (row and lane in the turn), inside, step
+     └─ TraceEdge    from, to, kind (Call, Result, Next)
+```
+
+`NodeKind` is an enum, and a node's type, colour and icon come from it, never
+from a string:
+
+| Kind | Fed by | What the node says |
+| --- | --- | --- |
+| `You` | `Block::UserBar` | The first line of your message |
+| `Prompt` | what `RequestStart` says the request was sent with | `Initial system prompt`, or what changed since the request before (`System prompt and tools updated`); only where something did |
+| `Request` | `RequestStart`, `RequestEnd` | Model name, `in → out` tokens, cache read %, time to first token, stop reason |
+| `Thinking` | `Block::Thinking` | How long, first line; rides in its request, never a node of its own |
+| `Text` | `Block::Text` | First line; the last one of a turn is the answer |
+| `Draft` | `Block::RejectedDraft` | Which capability sent it back, and why |
+| `Tool` | `Block::ToolCall` | The tool's label (verb and target, never its name), size and time (`present::meta`); your own `!cmd` and the window's own runs are `Tool` nodes with `yours` set |
+| `Fold` | more than `FAN_MAX` (5) calls in one reply | `6 files`; holds its calls |
+| `Waiting` | `ApprovalRequest` to its answer; the question card | How long the turn stood waiting on you, and the answer |
+| `Hook` | `HookRunning` | A hook that ran past 300 ms, by its label |
+| `Context` | `Compacting`/`Compacted` (with the model call that wrote the summary), `PromptCut`, `Shed` | What was cut, `before → after`; `Shed 2 old tool results`, the tokens freed and the calls |
+| `Nudge` | `Nudged` (a guard's own message to the model, by its `NudgeKind`) | `Lulu asked again` and why: `Announced an action, made no call`; what lulu sent, as the model was sent it |
+| `Setting` | `ModelChanged`, `ToolsChanged`, `SessionSettingChanged`, `SessionSettingKept` | `Model changed`, `Mode changed`, `Tool removed`, `Tools added`, `Mode kept`; was and is |
+| `Unplaced` | what the reducer could not place, counted by kind | `2 events could not be placed`, the kinds on its page |
+| `End` | `Stats`, `Cancelled`, `Incomplete`, `Failed` | How the turn ended |
+
+What the trace holds that the transcript alone does not:
+
+- **Request boundaries.** `RequestStart { n }` and `RequestEnd { n, usage,
+  first_token_ms, stop }` are sent where the run opens and closes
+  `agent.iteration` and `gen_ai.call`. `usage` carries the cache read and
+  creation counts. Every block between the two belongs to request `n`.
+- **What a request was sent.** `RequestStart` carries it after redaction
+  (`agent::sent::RequestSent`): the system prompt, the blocks the capabilities
+  added to it and at the request's end, each by who added it, the tools, the
+  reasoning, max tokens and tool choice. Each piece is known by a version (128
+  bits of its SHA-256) and carries its text only when the session's last
+  request was not sent that version. The reducer keeps each version once, to a
+  bound (`KEPT_BYTES`), and a request by its versions; a `Prompt` node stands
+  where they changed ([system-prompt.md](system-prompt.md), "What the trace
+  shows of a request").
+- **A start per block.** Each node keeps its offset from the turn's start, and
+  the turn keeps one wall-clock time, so a frontend can say `15:44:49` and a
+  zoomed-out turn can draw its time.
+- **Waiting.** The time between an `ApprovalRequest` (or a question) and its
+  answer is a node of its own and is taken out of the call's time, so "the
+  tool was slow" and "it waited for you" are never the same node.
+- **What lulu says on its own, and what changes around a turn.** `Nudged` is
+  sent where a guard adds a message of its own (the guards decide; it only
+  tells), `Shed` where a request is shed to fit, `ModelChanged` and
+  `ToolsChanged` where a rebuild is adopted; `SessionSettingChanged` says what
+  a setting was. What arrives with no turn open is kept with the turn before
+  it, after its end (before the first turn: above its message); what has no
+  place at all is counted in an `Unplaced` node, never dropped in silence. Your
+  own `!cmd` is told to the reducer by the frontend that ran it
+  (`Transcript::ran_locally`).
+- **A call is one call.** A call is known by its turn, its id and how many of
+  the turn's calls had that id before it (`CallRef`), since an engine may name
+  its calls `call_0`, `call_1` in every reply; the model and ACP are sent the
+  id alone.
+
+The events behind the trace change nothing the other frontends draw: the
+transcript's drawing ignores them. A saved session's trace is read back from
+its record ([A saved session is shown from its record](#a-saved-session-is-shown-from-its-record)).
 
 ## What ACP and one-shot do not show, and why
 

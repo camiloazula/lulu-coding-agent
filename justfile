@@ -172,7 +172,7 @@ promptbench:
 
 # Count the static floor of a request (system prompt, workspace block,
 # tool-search note, tool schemas) on a live engine's count_tokens endpoint and
-# print the table ROADMAP.md shows. Manual: it needs an engine. MODEL=openai:id,
+# print the table docs/design/system-prompt.md shows. Manual: it needs an engine. MODEL=openai:id,
 # PROMPTBENCH_BASE_URL (clients/cli/tests/request_size.rs; the byte sizes it
 # pins run in every `just verify`).
 request-size:

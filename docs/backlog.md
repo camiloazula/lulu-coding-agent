@@ -54,6 +54,16 @@ on their own.
 
 ### Workspace file reads
 
+- **A part of a file reads as its whole length on its row.** A `read` that
+  returned the first 100 and last 50 lines of a 423-line file, or a line range
+  of it, shows `423 lines` on its step row, the same as a whole read
+  (`present::meta`, `Kind::Read`, from `data.lines`, the file's total). The
+  row should say what the model got (`150 of 423 lines`), as the task state
+  does for the files it names (`excerpt_ranges`,
+  [tool-metadata.md](design/tool-metadata.md)). *From:* a session whose turn
+  read 150 lines of a 423-line file. *Where:* `sdk/agent/src/present.rs`.
+  *Done when:* a partial read's row says how much it returned and of how many,
+  in the TUI, the app and ACP, with a test in `present`.
 - **A FIFO swapped in for a file blocks the read.** `workspace_fs`'s no-follow
   reads (`read_to_string_nofollow` and the walker's `.git` and `config` reads)
   check that a path is a regular file and then open it, so a FIFO put there in
@@ -203,7 +213,7 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   the sidebar with it; the session comes from its cache. Hanging the line
   beside a cached shell does not help: a cached view drawn again draws every
   cached view inside it, so the session would be drawn for each step of a
-  sidebar light (`docs/design/app-trace-proposal.md` §10). Making the sidebar
+  sidebar light ([app.md](design/app.md) §5). Making the sidebar
   a cached view of its own inside the shell would let a frame of the line
   reuse it, so the shell's cost per frame while a turn runs would fall to the
   line's own. *Where:* `clients/app/src/views/shell.rs`,
@@ -248,6 +258,14 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   `sdk/agent/src/shell.rs` and the session layer (`sdk/agent/src/session/`).
   *Done when:* a `!cmd`, and a revert or a commit from the Changes pane, are
   recorded like a turn's calls, with a test that reads each back.
+- **A turn's work row does not open the Trace view.** A click on a folded
+  work row in the conversation (`3 steps · 8.1s`) opens the row in place and
+  nothing more; there is no way from it to the turn's frame on the plane.
+  *From:* the Trace view's first design, which named it and did not build it.
+  *Where:* `clients/app/src/views/transcript/`, `clients/app/src/views/trace/`.
+  *Done when:* a way from the work row (a control on it, or a key) switches
+  the session to Trace with that turn's frame in view, with a screenshot test
+  for the control.
 
 ## 2. Needs live answers or the cloud
 
@@ -370,7 +388,8 @@ nothing. Re-add each piece to its file in the release PR.
   of `ui.*`. Not built yet: a terminal the allow-list gets wrong is fixed in
   the list first. Add it to the config schema (`sdk/config/src/schema/ui.rs`),
   to `docs/design/tui.md` section 4 and to the README's colours paragraph.
-- **CHANGELOG:** the first entry, drafted below, dated on the release day.
+- **CHANGELOG:** add `CHANGELOG.md` with the first entry, drafted below, dated on
+  the release day.
 
   The draft (written 2026-10-08, after the providers hardening; rewrite it
   from `git log` before using it):

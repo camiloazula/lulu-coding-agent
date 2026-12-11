@@ -486,10 +486,22 @@ window, that each icon is 14 px wide and high.
   asked for (`App::reduce_motion`; gpui-pre 0.3.9 does not read that from the
   system, [backlog](../backlog.md)). Measured headless on a debug build, with
   sixty sessions in the sidebar, a second of a running turn draws the line, the
-  critter and the shell at the display's rate and the session only at the tick (the
-  numbers are in [app-trace-proposal.md](app-trace-proposal.md) §10: a frame
-  of the line is about 0.6 ms, a tick's about 1 ms; the critter's frame is
-  one more view of that size).
+  critter and the shell at the display's rate and the session only at the tick:
+  in a 1440 px window, with the line still (the tick alone) the line, the shell
+  and the session are drawn 13, 15 and 15 times in 14 frames that took 14.0 ms
+  (the worst 1.9 ms); with the band at 60 Hz 72, 73 and 13 times in 60 frames,
+  40.3 ms (worst 1.7 ms); at 120 Hz 132, 134 and 14 times in 120 frames, 63.3 ms
+  (worst 1.5 ms). A frame is timed whole, the clock moving on, what it wakes
+  and the draw after it; a frame of the line costs about 0.6 ms and a tick's
+  about 1 ms, which draws the session too; the critter's frame is one more view
+  of that size (`only_the_line_asks_for_frames`, `-- line` in the screenshot
+  tests). The line hangs in the shell, as the last child of the column under the
+  strip, and not in a view of its own beside a cached shell: a cached view drawn
+  again draws every cached view inside it again, so the session in front would
+  be drawn for every step of the light on a running title in the sidebar, which
+  the sidebar's rule (§13) forbids. Its cost is therefore the shell's draw at
+  the display's rate while a turn runs in front; a cached sidebar would take it
+  down to the line's own ([backlog](../backlog.md)).
 - **The light** (`glint`) is a window of three letters in the `glint` colour
   that moves from the first letter of a text to past the last, then comes round
   again (`glint::head`, `glint::lit`: one pure rule for both users). On the live
@@ -782,7 +794,7 @@ by default.
   state the strip is, the sidebar docked, hidden or closed where it does not
   dock, and they replace
   the sidebar's foot, which cost every window about 130 px of its list
-  (`views/strip.rs`, [app-chrome-proposal.md](app-chrome-proposal.md) §2).
+  (`views/strip.rs`).
   The pane's toggle is 28 px with a 16 px icon, `hint`, `raised`
   under the pointer, with a tooltip that says what it does (`Show Side Panel`,
   `Hide Side Panel` while it is open); the pane has no close button of its
@@ -1985,7 +1997,7 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   The plan's thresholds (where compaction fires, where old output is shed) are
   the plan's and are shown, never edited. `/context` still opens the card; the
   section has no slash command of its own.
-- **Skills** (`views/settings/skills.rs`, `app-chrome-proposal.md` §3 and §4)
+- **Skills** (`views/settings/skills.rs`)
   lists the skills of the session in front, by its profile and folder, under
   **Project** and **Global**: every skill a switch row, on or off, a global
   one too (none is locked); its note says its trust and folder (`Asks before
@@ -2550,7 +2562,7 @@ palette:
   carries them out, in the skills capability's words (`capability_skills::ops`);
   `remove <name>` asks on the skill's row, and `folder remove` asks nothing. The
   first design's Skills popover is gone: a skill is managed where the other
-  settings are ([app-chrome-proposal.md](app-chrome-proposal.md) §3).
+  settings are.
 - **`/plugins [text | form]`** opens Settings on Plugins, its search holding
   `text`, or carries out a form of
   `capability_plugins::ops` (`reload`, `on`, `off`, `trust`, `untrust`,
@@ -4128,9 +4140,9 @@ How the transcript differs from the first design, and what it adds:
 
 The session as a plane of what ran: every turn a frame, every request, call
 and wait a typed node, joined by curved edges, time running top to bottom,
-the way the conversation scrolls. The design, the reasons for it and the
-steps still to come are [app-trace-proposal.md](app-trace-proposal.md); this
-section is what the window draws. The trace is the turn reducer's
+the way the conversation scrolls. The trace's model is
+[frontends.md](frontends.md), "The trace of a conversation"; this section is
+what the window draws, and, at its end, why it is drawn so. The trace is the turn reducer's
 (`agent::turn::trace`, `Transcript::trace_at` on the window's clock, so a held
 clock gives fixed times): its nodes, their cells and edges, the words a card
 says (`TraceTurn::words`, `TraceTurn::title`) are the SDK's, and the window
@@ -4675,8 +4687,40 @@ only places and draws them (`views/trace/`).
   `!cmd`. `the_facts_never_break_a_word` checks on a long model id and a
   name with no space, at both ends of the pane's widths and text sizes,
   that every value ends inside the pane and that a word that fits the row
-  is never narrower than its box. The running line is the proposal's next
-  step.
+  is never narrower than its box.
+- **Why it is drawn so.**
+  - *A mode of the centre column*, not a block inside the conversation (a plane
+    that pans inside a list that scrolls fights it) and not a pane tab (the
+    pane is 320 to 760 px, and it is where a node is read). The strip's switch
+    names its parts `Chat` and `Trace`: `Chat` and not `Conversation`, so the
+    title keeps its room; `Trace` and not `Graph`, since it names what is shown,
+    what ran, and not how it is drawn.
+  - *Time runs top to bottom on one plane for the whole session*, the way the
+    conversation scrolls, so the two views of a session read in one direction;
+    a card keeps its width and a turn grows the way a window scrolls. Left to
+    right would make a long turn very wide, set a card's title against its
+    neighbours' and scroll the plane against the conversation.
+  - *Nodes stay where the layout puts them*: the layout is a rule, with no graph
+    library and no solver, and the reader does not drag a node, since a layout
+    moved by hand would have to be kept per session and defended against every
+    new event of a live turn. A free graph (a force layout, nodes dragged
+    anywhere) would throw away the one thing a turn has, its order.
+  - *Zoom is in three steps* because GPUI scales no element tree: a free zoom
+    would mean painting every card and its text by hand and losing focus,
+    selection and the tests. Three node designs at one scale each need none of
+    that.
+  - *Lanes are the Far step*, not a view of their own: lanes alone are good at
+    time and poor at what a node is. A column of cards with no plane reads well
+    and is no sense of the session as a place; an outline with a time band is
+    too near what the transcript already is to be worth a switch.
+  - *The trace is a typed read of the reducer*, not of the telemetry spans
+    (frontends.md says why).
+  - *Not built, on purpose*: a trace in the TUI or ACP (the read is in the SDK,
+    neither is asked for), a cost in money (lulu's models are mostly local;
+    tokens and time are the units), a comparison of two turns or sessions and
+    an export (MLflow does both through `/telemetry`), and any editing: the
+    plane is a picture of what ran, and no node is added, rewired or run again
+    from it.
 
 ## Sources of the sessions sidebar
 

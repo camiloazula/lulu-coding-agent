@@ -104,6 +104,22 @@ from the first request the real binary sends, within 1% either way; a change
 that moves it updates the constants there, and `just request-size` prints its
 tokens on a live engine for the pull request.
 
+The floor is kept small because a model does not answer better with more
+context: past a point it answers worse, and a small local model reaches that
+point early. The window is not the budget; the model's attention is. Its four
+parts:
+
+| Part | What it holds | Pinned in `request_size.rs` |
+|---|---|---|
+| System prompt | identity, workflow, tool results, rules (`SYSTEM_PROMPT.md`, `SYSTEM_INSTRUCTIONS.md`, and each capability's `instructions()`) | with the next two, `SYSTEM_BYTES` |
+| Workspace block | the date, session id, folder, branch and the guide's name (above) | with them |
+| Tool-search note | the hidden tools by name, a capability's tools on one line (`browser_navigate, browser_snapshot, …: control Chrome`) | `NOTE_BYTES`, inside the system message |
+| Tool schemas | the advertised tools as the chat template renders them, `deferred` tools left out | `TOOLS_BYTES`, as compact JSON |
+
+`just request-size` prints the same four rows with their tokens, as an engine's
+`count_tokens` counts them (the empty request's tokens taken away, each row
+what it adds to the one above), and their sum, the static floor.
+
 ## The tail says nothing the request already says
 
 Memory's recall (`capabilities/memory/src/recall.rs`) adds two blocks to the

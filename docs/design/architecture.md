@@ -130,6 +130,22 @@ The seam to understand first is **agent -> capabilities**.
     to (`bind_resources`), the same folder it lists as its roots; a capability
     bound to none starts it in the process's folder, and a bound folder that is
     gone fails the start with a message that says so.
+  - `skills` reads a skill (a folder holding a `SKILL.md`) from lulu's own
+    folders, `<lulu home>/skills` (global, always trusted) and the workspace's
+    `.lulu/skills` (project, asks before it loads until trusted), under every
+    profile, `off` included, and from the profile's convention folders
+    (`.claude/skills`, `.agents/skills`, `.codex/skills`) and the folders the
+    user adds, as the config switches them. A global skill wins over a project
+    one of its name, the first root wins among project roots, lulu's roots come
+    first in their kind, and a root holds at most 50 skills. A skill switched
+    off (`capabilities.skills.configurations.off`, by the skill's folder, so two
+    skills of one name are switched apart) is in no index and no `/name`, and
+    `use_skill` refuses it by name. Lulu writes its own skill folders and never
+    another agent's: `capability_skills::ops::run` is the one flow every client
+    drives to create (a name the parser accepts and the session does not list,
+    through no link, into a folder that is not full; a project skill lulu wrote
+    is pinned trusted to that content), remove (asked first), trust and
+    switch, so the TUI, ACP and the app say the same words.
   - `compaction`.
   - `sanitizer` (tidies tool output and, last, answer prose; never file text,
     call args or code blocks).
