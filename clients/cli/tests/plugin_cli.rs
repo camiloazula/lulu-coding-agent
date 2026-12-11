@@ -560,13 +560,17 @@ fn a_path_outside_the_plugin_roots_is_never_removed() {
     assert!(outside.join("plugin.json").is_file());
 
     // A link in a plugin root to a folder outside it is no plugin folder:
-    // it is not found, and the target is untouched.
-    std::fs::create_dir_all(fx.plugins()).expect("make the root");
-    std::os::unix::fs::symlink(&outside, fx.plugins().join("outsider")).expect("link");
-    let output = fx.plugin(&["remove", "outsider", "--yes"]);
-    assert_eq!(code(&output), 1, "{}", describe(&output));
-    assert!(outside.join("plugin.json").is_file());
-    assert!(std::fs::symlink_metadata(fx.plugins().join("outsider")).is_ok());
+    // it is not found, and the target is untouched. Links are made on Unix
+    // only, as in the other link tests.
+    #[cfg(unix)]
+    {
+        std::fs::create_dir_all(fx.plugins()).expect("make the root");
+        std::os::unix::fs::symlink(&outside, fx.plugins().join("outsider")).expect("link");
+        let output = fx.plugin(&["remove", "outsider", "--yes"]);
+        assert_eq!(code(&output), 1, "{}", describe(&output));
+        assert!(outside.join("plugin.json").is_file());
+        assert!(std::fs::symlink_metadata(fx.plugins().join("outsider")).is_ok());
+    }
 }
 
 #[test]
@@ -626,6 +630,7 @@ fn a_project_plugin_is_installed_unprobed_and_check_asks_before_running_it() {
 
 /// A repository whose `.lulu` is a link to the home's own folder cannot make
 /// a project add land among the global plugins, where it would run trusted.
+#[cfg(unix)]
 #[test]
 fn a_project_add_through_a_linked_folder_is_refused() {
     let fx = Fx::new();
@@ -647,6 +652,7 @@ fn a_project_add_through_a_linked_folder_is_refused() {
 /// `--data` deletes only the plugin's own folder under `plugins/data`: a
 /// `data` that is a link is not gone through, the plugin folder still goes,
 /// and the exit says the data stayed.
+#[cfg(unix)]
 #[test]
 fn remove_data_never_goes_through_a_link() {
     let fx = Fx::new();

@@ -43,7 +43,6 @@ mod log;
 mod report;
 mod wide;
 
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -127,13 +126,28 @@ impl Drop for RunGroup {
     fn drop(&mut self) {
         // The group id is the child's pid (`process_group(0)`). Killing an
         // already-finished group fails, which is fine.
+        #[cfg(unix)]
         let _ = Command::new("kill")
             .args(["-KILL", &format!("-{}", self.0.id())])
             .stderr(Stdio::null())
             .status();
+        // No process groups off Unix: lulu alone is killed.
+        #[cfg(not(unix))]
+        let _ = self.0.kill();
         let _ = self.0.wait();
     }
 }
+
+/// Puts `command` in a process group of its own, which [`RunGroup`] kills whole.
+#[cfg(unix)]
+fn in_own_group(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    command.process_group(0);
+}
+
+/// Off Unix there is no process group to start.
+#[cfg(not(unix))]
+fn in_own_group(_command: &mut Command) {}
 
 /// A run's two throwaway directories: the workspace lulu works in (where it
 /// leaves its session journal) and the home it is told to use (where it leaves
@@ -182,10 +196,11 @@ fn run_once(task: &Task, settings: &Settings) -> RunResult {
     let stdout = home.path().join("stdout.txt");
     let stderr = home.path().join("stderr.txt");
     let started = Instant::now();
-    let child = Command::new(env!("CARGO_BIN_EXE_lulu"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_lulu"));
+    in_own_group(&mut command);
+    let child = command
         .args(["--permission-mode", "bypass", "-1", task.prompt])
         .current_dir(root)
-        .process_group(0)
         .env("HOME", home.path())
         // The Keychain is not scoped by HOME: without this the boot would
         // move the throwaway config's key into the developer's real keyring.
