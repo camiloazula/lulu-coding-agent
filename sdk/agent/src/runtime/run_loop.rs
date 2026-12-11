@@ -80,6 +80,7 @@ where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
 {
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(super) async fn run_loop(
         &self,
         deps: D,

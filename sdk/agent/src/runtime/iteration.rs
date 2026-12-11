@@ -36,6 +36,7 @@ where
         clippy::too_many_arguments,
         reason = "iteration processing receives the explicit immutable run policy"
     )]
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(super) async fn process_iteration(
         &self,
         deps: &D,

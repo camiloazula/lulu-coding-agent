@@ -733,6 +733,7 @@ fn answers_reach_the_agent(mut cx: HeadlessAppContext) {
 /// the TUI sends it (`agent::shell`'s parts, after the message's words);
 /// sending with the card up saves it; skipping leaves it out; a run that
 /// waits out a turn is printed after the turn's rows.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let agent = linked(&mut cx, dir.path().to_path_buf());
@@ -1455,6 +1456,7 @@ const SCROLLBAR_SHOWN: Duration = Duration::from_millis(1_000);
 /// The States board: notices, a turn that ended stopped early, one stopped by
 /// you, a server out of memory with its buttons, the shell and aside cards
 /// with theirs, two attachments in the composer, bypass in the tray.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));

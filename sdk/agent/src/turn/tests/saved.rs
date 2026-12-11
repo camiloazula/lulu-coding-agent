@@ -89,6 +89,7 @@ fn model(id: &str) -> Option<ModelRef> {
 
 /// A conversation of every shape: its turns' messages and runs, and the
 /// last instant it was read at.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn conversation(rec: &mut Rec) -> (Held, Vec<(&'static str, &'static str)>, u64) {
     let mut held = Held::new();
     let mut turns = Vec::new();

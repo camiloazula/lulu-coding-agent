@@ -291,6 +291,7 @@ fn painted(buffer: &Buffer) -> Vec<Color> {
 type Screen<'a> = Box<dyn Fn(&mut Frame, Rect) + 'a>;
 
 /// The panels, the status bar and the live area, drawn with `theme`.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn draw_screens(theme: Theme) -> Vec<Buffer> {
     let cfg = Config::default();
     let mut app = crate::app::App::new(

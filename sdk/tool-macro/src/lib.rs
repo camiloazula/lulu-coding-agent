@@ -93,6 +93,7 @@ pub fn derive_tool_result(input: TokenStream) -> TokenStream {
 /// `deferred` flags, `guards(...)` for the arguments a guard reads, and
 /// `display_only(...)` for the result `data` fields only a frontend shows.
 #[proc_macro_attribute]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     let method = parse_macro_input!(item as ImplItemFn);
     let args = parse_macro_input!(attr with Punctuated::<Meta, Token![,]>::parse_terminated);

@@ -813,6 +813,7 @@ fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
 
 /// The composer with two images, a long paste and typed text, bypass in the
 /// tray (the States board's composer).
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn attachments(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let config = board_config();
     let model = config.model.clone();

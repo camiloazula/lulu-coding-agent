@@ -177,6 +177,7 @@ async fn assert_same(dir: &Path, indexed: &SessionStore, ids: &[&str]) {
 /// says, before and after each log grows (read on from the row), and with
 /// lines a crash or a hand left.
 #[tokio::test]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
     let (sessions, store) = saved_store(&[]).await;
     let dir = sessions.path();

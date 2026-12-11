@@ -536,6 +536,7 @@ impl SettingsSheet {
 
     /// A skill's row, its note with what can be done to it, and the removal's
     /// question under it while one is asked.
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     fn skill_entry(
         &self,
         at: usize,

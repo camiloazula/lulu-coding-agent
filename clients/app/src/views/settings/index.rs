@@ -268,6 +268,7 @@ pub fn over_draft(settings: &mut Vec<Setting>, openai: bool) {
 /// The rows every page draws whatever the config holds (a form's, only when it
 /// is up), in the sections' order.
 #[must_use]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub fn statics(home: &str) -> Vec<Setting> {
     use Section::{
         Appearance, Capabilities, Context, Defaults, Editor, Effort, Logs, Mcp, Permissions,

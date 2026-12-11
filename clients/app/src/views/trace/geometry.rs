@@ -729,6 +729,7 @@ impl Plane {
 /// One turn (number `turn_at` of the trace) on its own: its frame, its top
 /// at `y = 0`, with its cards, edges and small nodes.
 #[must_use]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, m: &Metrics) -> TurnLayout {
     let mut layout = TurnLayout {
         frame: Rect::default(),

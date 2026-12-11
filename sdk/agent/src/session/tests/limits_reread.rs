@@ -65,6 +65,7 @@ impl FakeOllama {
         Self::start_with(up, "ollama").await
     }
 
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     async fn start_with(up: bool, engine: &'static str) -> Self {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await

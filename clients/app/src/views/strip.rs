@@ -58,6 +58,7 @@ fn changes_words(files: usize, added: usize, removed: usize) -> String {
 }
 
 /// The strip.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> impl IntoElement {
     let t = *tokens(cx);
     // No sidebar beside the session: hidden, or floating in a narrow window.

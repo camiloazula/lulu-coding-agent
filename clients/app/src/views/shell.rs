@@ -369,6 +369,7 @@ pub struct Shell {
 
 impl Shell {
     /// The window over nothing yet: sessions are adopted as they start.
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub fn new(
         env: Option<Env>,
         kept: WindowState,
@@ -2062,6 +2063,7 @@ fn nothing_open(t: &theme::Tokens) -> impl IntoElement {
 }
 
 impl Render for Shell {
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
         let t = *tokens(cx);

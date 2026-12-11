@@ -621,6 +621,7 @@ mod tests {
     /// keeps the protocol's levels. Read through a loopback list, the way the
     /// agent reads a cloud's.
     #[tokio::test]
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     async fn the_levels_for_a_model_follow_its_published_list() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let level = |supported: bool| serde_json::json!({ "supported": supported });

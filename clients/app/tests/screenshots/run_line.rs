@@ -365,6 +365,7 @@ pub(crate) fn the_line_spans_the_column(mut cx: HeadlessAppContext) {
 /// While a turn runs on a moving clock, the line asks for every frame and the
 /// shell is drawn on each: the sidebar's and the side panel's toggles still
 /// answer the mouse, as they do between turns.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn the_toggles_answer_while_a_turn_runs(mut cx: HeadlessAppContext) {
     let (handle, ws, shell) = window(&mut cx, 1440., false, super::boards::sessions());
     cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));

@@ -1334,6 +1334,7 @@ pub(crate) fn job_wait_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
 /// so the pane sits beside the transcript, on the running `Run`: its command
 /// and the lines it has printed so far, which the result replaces once the
 /// command ends.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -1533,6 +1534,7 @@ pub(crate) fn changed(
 /// files changed` opens the Changes tab on the first file, its diff against
 /// the base under the rows, and Open in editor, Revert file and Commit 2
 /// files…. Revert asks first; Commit opens its dialog with the files checked.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));

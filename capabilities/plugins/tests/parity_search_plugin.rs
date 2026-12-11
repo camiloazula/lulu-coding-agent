@@ -115,6 +115,7 @@ fn settled(mcp: &capability_mcp::McpCapability) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
     let registry = match checkout() {
         Ok(path) => path,

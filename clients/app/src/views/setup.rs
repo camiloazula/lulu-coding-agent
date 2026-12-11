@@ -157,6 +157,7 @@ impl Workspace {
 
 /// The row, with its controls; none when the window has told the session
 /// nothing of where it is (a window of one scripted session).
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn render(
     ws: &Workspace,
     t: &Tokens,

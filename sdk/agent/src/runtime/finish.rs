@@ -130,6 +130,7 @@ where
         clippy::too_many_arguments,
         reason = "terminal-turn state threaded explicitly; run_loop is the sole caller"
     )]
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(super) async fn handle_terminal_text(
         &self,
         deps: &D,

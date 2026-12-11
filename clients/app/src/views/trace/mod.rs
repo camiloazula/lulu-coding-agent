@@ -1734,6 +1734,7 @@ pub(super) fn render(
 /// over them, the ports over those, then the controls and the `Follow`
 /// chip; a drag on the ground or the wheel moves it, a pinch or
 /// `⌘` with the wheel zooms it. Only what meets the view is built.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn plane(
     ws: &Workspace,
     drawn: &Drawn,

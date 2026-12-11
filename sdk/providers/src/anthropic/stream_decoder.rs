@@ -40,6 +40,7 @@ fn map_stop_reason(raw: &str) -> (StopReason, bool) {
 /// placement differ from OpenAI-compatible streams. A payload this decoder
 /// cannot parse or does not recognise is skipped with a warning
 /// ([`Skipped`]), never silently.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn decode(
     response: reqwest::Response,
 ) -> impl futures::Stream<Item = Result<StreamEvent, ModelError>> {

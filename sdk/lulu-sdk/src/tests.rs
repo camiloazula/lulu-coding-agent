@@ -348,6 +348,7 @@ fn plugins_register_last_whatever_else_is_on() {
 /// enables, the first turn carrying them, a later turn referring to them.
 /// The sizes are printed (`--nocapture`) and held to a bound.
 #[tokio::test]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn a_turns_record_costs_little_with_a_real_prompt_and_tool_set() {
     use std::sync::Arc;
     use std::time::{Duration, Instant};

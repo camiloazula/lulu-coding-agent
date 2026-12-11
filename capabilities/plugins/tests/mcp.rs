@@ -328,6 +328,7 @@ async fn a_bundled_server_lists_its_tools_under_the_plugins_name() {
 /// the name. A second server keeps `<plugin>/<server>`, both in its tools'
 /// names and in what the model reads.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
     let fx = Fx::new();
     let server =

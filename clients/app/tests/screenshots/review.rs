@@ -239,6 +239,7 @@ fn click(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, id: impl Into<gpu
     .unwrap();
 }
 
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn then_review_the_changes(
     cx: &mut HeadlessAppContext,
     handle: AnyWindowHandle,
@@ -451,6 +452,7 @@ fn reverts(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> (usize, Optio
 /// queued`, nothing is touched, and when the turn has ended the revert runs
 /// and lands after the turn's footer as a step of its own, settled `Done`
 /// (a step added during the turn would have been settled as failed by it).
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn then_queue_a_revert_during_a_turn(
     cx: &mut HeadlessAppContext,
     handle: AnyWindowHandle,

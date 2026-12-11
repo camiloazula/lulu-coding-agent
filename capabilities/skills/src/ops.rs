@@ -1095,6 +1095,7 @@ mod tests {
     /// Every folder form against a workspace and one plugin: what each saves
     /// and says, and what it refuses and why.
     #[test]
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     fn the_folder_forms_save_or_refuse_in_words() {
         let workspace = tempfile::tempdir().unwrap();
         let elsewhere = tempfile::tempdir().unwrap();

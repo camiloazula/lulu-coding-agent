@@ -386,6 +386,7 @@ impl AcpState {
 
     /// Send `op`, which starts a turn (a `Chat` or a `Retry`), and relay the
     /// turn to the editor until it settles.
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(super) async fn run_agent_turn(
         &self,
         running: &Running,

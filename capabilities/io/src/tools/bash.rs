@@ -41,6 +41,7 @@ fn shell_limit(timeout_secs: u32) -> Duration {
     Duration::from_secs(u64::from(timeout_secs).clamp(1, crate::state::HARD_LIMIT_SECS))
 }
 
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) async fn run_bash(
     inner: &Arc<Inner>,
     ctx: &CapabilityContext,

@@ -338,6 +338,7 @@ fn spawn_startup_build(
 }
 
 #[tokio::main]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn main() -> Result<std::process::ExitCode> {
     // First, before anything reads an argument or a file: in launcher mode
     // this process is a sandboxed command's (`capability_io::sandbox`) and
@@ -1237,6 +1238,7 @@ async fn run_one_shot(
 /// is printed; a rejected draft is dropped with a notice on `err`. An
 /// incomplete turn's narration is dropped too, and the run fails with the
 /// incomplete notice as its error.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn run_one_shot_to(
     op_tx: &tokio::sync::mpsc::Sender<AgentOp>,
     event_rx: &mut tokio::sync::mpsc::Receiver<agent::AgentEvent>,
@@ -2849,6 +2851,7 @@ mod cli_tests {
     /// until it has a place; the names below list them all once. Only the
     /// answer reaches stdout, and an approval is denied.
     #[tokio::test]
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     async fn every_event_variant_has_its_place_in_one_shot() {
         let events = vec![
             AgentEvent::TextDelta {

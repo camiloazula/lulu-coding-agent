@@ -1186,6 +1186,7 @@ impl SettingsSheet {
     /// trusted, the keys its servers are owed, its hooks, what it runs, what
     /// it contains, its folder), what can be done with it beside the line it
     /// is about, and the removal's question while one is asked.
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     fn plugin_detail(
         &mut self,
         at: usize,

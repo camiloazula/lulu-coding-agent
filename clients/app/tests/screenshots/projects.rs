@@ -440,6 +440,7 @@ fn live(cx: &mut HeadlessAppContext, lulu: &Path, store: &Path, file: &Path) -> 
 /// project on the header takes a folder off again. (The app's start, which
 /// says the skipped entry once, is `boot`'s, which a process runs once: the
 /// live turn's. `boot::start_notices` has the unit test.)
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(mut cx: HeadlessAppContext) {
     let parent = tempfile::tempdir().unwrap();
     for name in ["lulu", "guards", "other", "store"] {

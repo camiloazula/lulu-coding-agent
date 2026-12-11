@@ -66,6 +66,7 @@ fn rows(cx: &mut HeadlessAppContext, rig: &Rig, count: usize) -> Vec<(String, St
 /// a running one does not) and its whole branch after the state or the time in
 /// its tooltip, not as a workspace of its own; the strip shows its branch while
 /// the workspace's header keeps the folder's.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessAppContext) {
     let lulu = super::boards::repo();
     let _ = folder("coco-mcp-inspector");

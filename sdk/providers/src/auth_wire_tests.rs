@@ -47,6 +47,7 @@ struct Case {
 }
 
 #[tokio::test]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
     let cases = [
         Case {

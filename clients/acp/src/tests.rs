@@ -1661,6 +1661,7 @@ fn test_memory() -> Arc<dyn agent::capabilities_core::SessionMemory> {
 /// One of each `AgentEvent` variant, with the name of each. The match names
 /// every variant, so a new one fails to compile here, in `is_turn_event` and
 /// in the turn loop until it has a place.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
     let events = vec![
         AgentEvent::TextDelta { data: "a".into() },

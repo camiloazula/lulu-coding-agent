@@ -281,6 +281,7 @@ const INCOMPLETE_PROMPTS: [(&str, agent::IncompleteReason, bool); 3] = [
 ///
 /// Its profile works the same way: each session lists one skill command,
 /// `<profile>-skill`, for the profile it chose (`agents` until it does).
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn scripted_agent(
     mut op_rx: mpsc::Receiver<AgentOp>,
     event_tx: mpsc::Sender<AgentEvent>,
@@ -1536,6 +1537,7 @@ async fn run_with<R: Send + 'static>(
 
 /// [`run_with`] over `registry`, the capabilities the server reads settings
 /// from (the page of `/security` lists io's sandbox switches from it).
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn run_registered<R: Send + 'static>(
     mut cfg: Config,
     registry: Arc<agent::Registry>,
@@ -2441,6 +2443,7 @@ async fn a_new_session_carries_a_persistent_id_and_the_pickers() {
 }
 
 #[tokio::test]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn the_clients_permission_answer_reaches_the_waiting_request() {
     for (decision, allowed, status) in [
         ("allow", ApprovalAnswer::AllowOnce, "completed"),

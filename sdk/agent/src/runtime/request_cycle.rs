@@ -76,6 +76,7 @@ where
         clippy::too_many_arguments,
         reason = "request assembly needs the current turn state but owns no state itself"
     )]
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(super) async fn build_iteration_request(
         &self,
         deps: &D,

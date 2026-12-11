@@ -661,6 +661,7 @@ fn name(turn: &TraceTurn, w: f32) -> String {
 /// named at its left. Under [`LEAST_TURNS`] turns it is a ghost
 /// ([`crate::theme::ghost`]) with no window (the session is in view), whole again under
 /// the pointer, so the reader learns it is there before it is needed.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let t = *crate::theme::tokens(cx);
     let drawn: &Drawn = ws.trace.drawn.as_ref()?;

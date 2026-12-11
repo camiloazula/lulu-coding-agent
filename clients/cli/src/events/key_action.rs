@@ -224,6 +224,7 @@ fn approval_ops(approval_id: u64, answer: agent::ApprovalAnswer) -> Vec<AgentOp>
 /// Every outcome is a notice or an error (§9.9), as the typed command's: a
 /// panel selection and the typed `/name value` form are the same command
 /// and read the same in the transcript.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) async fn dispatch_panel_action(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,

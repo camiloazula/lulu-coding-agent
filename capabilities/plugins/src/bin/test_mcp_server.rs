@@ -29,6 +29,7 @@ use std::io::{BufRead, Write};
 
 use serde_json::{json, Value};
 
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn main() {
     let behaviour = std::env::args().nth(1);
     if behaviour.as_deref() == Some("exit") {

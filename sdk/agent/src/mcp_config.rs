@@ -836,6 +836,7 @@ pub fn server_secrets(cfg: &Config) -> Vec<capabilities_core::ServerSecrets> {
 
 /// Server `id`'s form, `None` when the config holds no such server.
 #[must_use]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
     let server = server_object(cfg, id)?;
     let http = server_str_value(server, "transport", STDIO) == HTTP;

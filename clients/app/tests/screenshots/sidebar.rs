@@ -593,6 +593,7 @@ fn ticking(
 /// the sweep, none while the light rests, none while the sidebar is hidden,
 /// none while nothing runs. The session in front is drawn from its cache
 /// whatever the sidebar does (counted by its own renders).
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn the_light_sweeps_a_running_title(mut cx: HeadlessAppContext) {
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
     let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
@@ -1110,6 +1111,7 @@ pub(crate) fn drag_edge(
 /// double click puts it back to 260 px, or as near as that room allows. A
 /// pane opened beside a sidebar widened while it was closed gives way, and
 /// hiding the sidebar mid-drag ends the hold.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn the_sidebar_edge_drags(mut cx: HeadlessAppContext) {
     let lulu = super::boards::repo();
     let rig = rig(&mut cx, 1300., 0, true, None, |window, cx| {
@@ -1482,6 +1484,7 @@ pub(crate) fn titles(cx: &mut HeadlessAppContext, rig: &Rig, count: usize) -> Ve
 
 /// Dragging a workspace, and what the window keeps. Nothing else is arranged
 /// by hand: a session is not dragged, and the window keeps no order of them.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
     let handle = rig.handle;
     // Each workspace's sessions in one list, newest activity first: the open

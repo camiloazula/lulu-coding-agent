@@ -647,6 +647,7 @@ mod macos {
         worktrees::opening_a_saved_session_in_a_worktree(context());
     }
 
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(crate) fn run() {
         // One run at a time on the boards' fixed folder; held to the end.
         let _turn = golden::lock();

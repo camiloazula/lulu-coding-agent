@@ -54,6 +54,7 @@ fn skip_unused_delta_fields(delta: &Value, skipped: &mut Skipped) {
 /// model adapter; this type owns only protocol state. A chunk or field this
 /// decoder cannot parse or does not recognise is skipped with a warning
 /// ([`Skipped`]), never silently.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn decode(
     response: reqwest::Response,
     thinking_active: bool,

@@ -538,6 +538,7 @@ mod tests {
 
     /// Any word outside the positive shape means no rule: Allow once only.
     #[test]
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     fn a_command_outside_the_positive_shape_has_no_rule() {
         for command in [
             // More than one simple command, or shell syntax in a word.

@@ -87,6 +87,7 @@ fn without_thinking(body: &Value) -> Value {
 /// `disabled` or `enabled` field). Once the list is read, Haiku is told to
 /// stop thinking and how much it may use; Opus gets today's request.
 #[tokio::test]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability() {
     let key = SecretString::from("k");
     let (base, requests) = serve(

@@ -1194,6 +1194,7 @@ pub(crate) fn boards(context: fn() -> HeadlessAppContext, out: &Path, dark: bool
 /// text's size), `⌘` with the wheel and a pinch about the pointer, Fit; at
 /// Far a click chooses a turn, a double click and `enter` fit it; a press on
 /// the turn rail goes to a turn; the `Follow` chip follows again.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn the_zoom_steps_fits_and_follows(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     let (handle, ws) = shapes_session(&mut cx, 1440.);
@@ -1410,6 +1411,7 @@ pub(crate) fn the_switch_and_its_key_change_the_view(mut cx: HeadlessAppContext)
 /// At full width a click on a node chooses it and opens its step in the
 /// pane beside, at every width. A click on the ground clears the choice, and a drag pans the plane
 /// and stops it following.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppContext) {
     let (handle, ws) = fan_sized(&mut cx, 1440., 1080.);
     let run = node_of(&mut cx, &ws, call("c"));
@@ -1980,6 +1982,7 @@ fn rest_on(
 /// node; `enter` opens it; `esc` closes the pane, clears the choice, then
 /// goes back to the chat; the search finds nodes and goes from hit to hit,
 /// its field taking every key; the caption shows after a rest and goes.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     // As tall as the turn, so every card it presses is in view.
@@ -2435,6 +2438,7 @@ fn in_view(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: NodeId) 
 /// request and is none; the buttons
 /// are inert only at the ends; the walk crosses turns, a saved one's two
 /// nodes counted, the rail following; Chat and Trace keep the stop.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     let (handle, ws) = fan_sized(&mut cx, 1440., 1080.);
@@ -3039,6 +3043,7 @@ pub(crate) fn prompt_tools_board(mut cx: HeadlessAppContext, out: &Path, dark: b
 /// next; a request's "Sent with this request", whose rows open the Prompt
 /// node through the one selection, and its context view; the walk through
 /// a Prompt node; the caption says what changed, no payload.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     let (handle, ws) = prompt_session(&mut cx);
@@ -3198,6 +3203,7 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
 ///   previous and next go to the pages around it, your message and the
 ///   request;
 /// - `/expand` opens your own `!cmd` when it is the last step.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     // A page's row, then Changes beside the plane.

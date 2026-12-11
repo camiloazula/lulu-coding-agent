@@ -366,6 +366,7 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 }
 
 /// `/` at the start of an empty composer, `?` there, `esc`, `⌘B`, `⌘W`.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn keys(mut cx: HeadlessAppContext) {
     cx.update(|cx| {
         lulu_app::keymap::bind(cx);

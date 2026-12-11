@@ -373,6 +373,7 @@ fn shown_ranges(excerpt: &str) -> Vec<(usize, usize)> {
     ranges
 }
 
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn format_file(
     path: String,
     on_disk: &str,

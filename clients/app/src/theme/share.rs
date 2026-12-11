@@ -235,6 +235,7 @@ mod tests {
 
     /// A line is taken whole or not at all: each of these changes nothing.
     #[test]
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     fn a_bad_line_changes_nothing() {
         let mut cases: Vec<(&str, String, Refusal)> = vec![
             ("empty", String::new(), Refusal::NotATheme),

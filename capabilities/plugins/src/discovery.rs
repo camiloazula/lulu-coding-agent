@@ -166,6 +166,7 @@ fn list_root(root: &RootSpec) -> Vec<PathBuf> {
 }
 
 /// Load the plugin in `dir`, a child of `root`.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
     let reject = |reason: String| {
         tracing::warn!(plugin = %name, reason = %reason, "plugin rejected");
