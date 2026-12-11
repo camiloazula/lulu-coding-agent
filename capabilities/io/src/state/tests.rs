@@ -496,6 +496,56 @@ async fn bash_child_does_not_inherit_secret_env_vars() {
     }
 }
 
+// Where the keyring is off by choice a variable the user allowed a plugin's
+// server to read (`secret_env`), and one an HTTP server of theirs takes its
+// token from, hold credentials lulu hands on: a model-run `env` must not print
+// them. A variable nothing reads stays, and with the keyring in force so
+// does every one of them.
+#[tokio::test]
+async fn bash_child_does_not_inherit_the_variables_a_server_is_read_from() {
+    let (root, _g) = temp_workspace();
+    let inner = inner_at(root);
+    let ctx = CapabilityContext::detached();
+    let (allowed, token, plain) = (
+        "LULU_IOTEST_ALLOWED_SOURCE",
+        "LULU_IOTEST_GATEWAY_TOKEN",
+        "LULU_IOTEST_NOT_READ_BY_ANY_SERVER",
+    );
+    let mut cfg = config::Config::default();
+    capabilities_core::SecretEnv::allow(&mut cfg, "some-plugin/server", allowed);
+    cfg.set_capability_config_value(
+        "mcp",
+        "servers",
+        serde_json::json!({"gateway": {
+            "transport": "http",
+            "url": "https://gateway.example.test/mcp",
+            "bearer_token_env": token,
+        }}),
+    );
+    // Names only this test reads, set for the one call.
+    for variable in [allowed, token, plain] {
+        std::env::set_var(variable, "lulu-leak-canary-7b21");
+    }
+    let mut seen = Vec::new();
+    for in_force in [
+        config::KeysInForce::Keyring,
+        config::KeysInForce::Env { by_variable: false },
+    ] {
+        cfg.set_keys_in_force(in_force);
+        inner.set_secret_env(cfg.secret_env_vars());
+        let out = inner
+            .bash(&ctx, "env", Duration::from_secs(5))
+            .await
+            .unwrap();
+        seen.push([allowed, token, plain].map(|name| out.stdout.contains(&format!("{name}="))));
+    }
+    for variable in [allowed, token, plain] {
+        std::env::remove_var(variable);
+    }
+    assert_eq!(seen[0], [true, true, true], "the keyring is in force");
+    assert_eq!(seen[1], [false, false, true], "under env");
+}
+
 // A `cd` out of the workspace is not remembered as the shell's home: the
 // next call starts where the previous one did.
 #[tokio::test]

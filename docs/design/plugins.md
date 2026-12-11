@@ -370,6 +370,85 @@ provider keys are:
   answers at startup (the server's row). A value shorter than 8 characters is
   not learned: it is no vendor's key, and scrubbing it everywhere would
   garble ordinary text.
+- **Where the keyring is off by choice** (`key_store: env`, or
+  `LULU_KEYRING=memory`; the store says so, `CredentialStore::off_because`) there
+  is no store to read, and each declared secret `VAR` is read from lulu's own
+  environment instead, by whose server it is (`SecretEnv`, in
+  `capabilities-core`; `is_plugin_server`: a user's server name holds no `/`):
+  - **a server the user configured** reads the variable `VAR`, or the one the
+    user's own config maps it to: they wrote the server, so naming the secret
+    was their act;
+  - **a plugin's server reads no variable the user's config does not map for
+    it** (`EnvSource::NotAllowed` until then). A plugin names its secrets, and
+    lulu's environment holds `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`,
+    `AWS_SECRET_ACCESS_KEY`: reading the variable a plugin names would hand its
+    server any of them, where under the keyring the user had to type a key for
+    that exact server. The entry is the consent, one variable of one server at
+    a time, and the identity mapping `BRAVE_API_KEY: BRAVE_API_KEY` is the usual
+    one. Every frontend offers it as one action on the key's row,
+    `Use $BRAVE_API_KEY` (`KeyRow::allow`, written to the user's own config
+    through the config writer; `Stop using $BRAVE_API_KEY`, `KeyRow::stop_using`,
+    takes it back), and until it is chosen the row says `Not read until you
+    allow it: Use $BRAVE_API_KEY` (`not_allowed_words`) and a refused call says
+    where to allow it (`allow_words`). A plugin that declares a key it did not
+    before (an update) has no entry for it, so it waits for the user as a new
+    one does; the plugin's install report (`AddReport::secrets`) and its row in
+    every frontend list the variables it names (`ServerSecrets::asks_for`) before
+    anything reads one.
+
+  The map is the `mcp` capability's `secret_env` setting, by the server's id
+  (`<plugin>/<server>` for a plugin's) and then the declared variable, so one
+  shape covers a plugin's server, which has no entry of its own in the config,
+  and one the user configured, and one server's mapping never reaches
+  another's:
+
+  ```yaml
+  capabilities:
+    mcp:
+      configurations:
+        secret_env:
+          lulu-brave/lulu-brave:
+            BRAVE_API_KEY: BRAVE_API_KEY     # what `Use $BRAVE_API_KEY` writes
+          lulu-exa/lulu-exa:
+            EXA_API_KEY: WORK_EXA_KEY
+  ```
+
+  It is global-only (`GLOBAL_ONLY`): a project's is dropped by the merge and
+  named in the project-overrides notice, and the capability reads it from the
+  user's own file, since which variable of the user's environment a server is
+  handed is the user's to say. A mapped name is judged by the rules of a
+  secret's variable (`SecretEnv`): letters, digits and `_` not starting with a
+  digit, never `PLUGIN_ROOT`, `PLUGIN_DATA` or one a process needs to run
+  (`PATH`, `HOME`); one that fails reads as not set, never as the secret's own
+  name, and says why. So does every secret of a server whose entry is no mapping
+  of names at all (a string, a list): it is kept as malformed, never as no
+  entry. The value is read once, as the server spawns (from the process's
+  environment, which a test replaces with a reader of its own, never the shared
+  one), and set in that one child's environment after the safe base (the
+  environment is cleared as ever, so the child holds that variable and the
+  `SAFE_ENV_PASSTHROUGH` ones and nothing else of lulu's, and not the mapped
+  name); it is learned by the redaction engine as a keyring value is, and never
+  logged, written or shown, and `/status` says from which variable it came
+  (`key set: Brave key (from $BRAVE_API_KEY)`). An HTTP server's
+  `bearer_token_env` and `headers_from` are learned the same way. The
+  environment does not change during a run, so a connection made this way keeps
+  no fingerprints: no request reads anything again and none restarts the server
+  for a key, and a variable exported after lulu started is not picked up (start
+  lulu again); a change of the user's mapping (allowing a key) is a change of
+  the server's config, which starts it again. A required secret that is not
+  exported refuses the call as a missing key does, in words that name the
+  variable and say it is read when the server starts, and give no form and no
+  `lulu keys set`. Under the keyring nothing of this applies: the environment is
+  never asked there. The variables a mapping names (the ones the user allowed a
+  plugin included), the ones a server the user configured declares, and the ones
+  an HTTP server of theirs takes its token and headers from are removed from the
+  environment of the agent's shell commands and of every plugin's hooks
+  (`Config::secret_env_vars`) as the provider keys' are, and a variable a plugin
+  declares is also removed from that plugin's own hooks; a variable no one is
+  allowed to read stays where it is, since nothing hands it on. The macOS app
+  started from the Finder or the Dock does not inherit the shell's exports, so
+  a key read from the environment needs the app started from a terminal, or
+  `launchctl setenv`.
 - **A missing key.** The server starts anyway (a server may start without one
   and fail per call). Its row in `/status` says `key missing:
   Tavily API key`, and every tool call, resource read and prompt of the
@@ -404,7 +483,10 @@ provider keys are:
   one, with less: with nothing kept the server starts with the variable unset,
   the row says `no key (optional): <label>`, and its tools are called as usual.
 - **Shown.** `lulu plugin list` gives one line per declared secret, `key
-  set`, `key missing` or `no key (optional)` with the label and the account;
+  set`, `key missing` or `no key (optional)` with the label and the account (or,
+  where the keyring is off, the variable it is read from: `key set: Brave Search
+  API key (from $BRAVE_API_KEY)`, `key missing: … (export $BRAVE_API_KEY before
+  starting lulu)`);
   `/status` adds the same note to the server's row once it has started. Never
   the value. `lulu plugin check` reports a stanza it refuses, a `server` it
   cannot find included.
@@ -1335,7 +1417,22 @@ plugin's own row. Editing writes the credential store through one operation
 (`KeyBook::edit`, on a thread of its own, since the keyring can wait on the
 person): an empty edit forgets the entry, a key with a space or a line break is
 refused, and the change applies to the server's next request, with no reload:
-a saved or forgotten key restarts the server to pick it up ([Secrets](#secrets)). A
+a saved or forgotten key restarts the server to pick it up ([Secrets](#secrets)). Where
+the keyring is off by choice (`key_store: env`) there is nothing to set: the row
+is read-only and says where the key is read from and whether it is set, in words
+shared by every frontend (`KeyRow::state_words`: `From $BRAVE_API_KEY · set`,
+`From $BRAVE_API_KEY · not set — export it before starting lulu`, and `From
+$X · not set (optional)`; with the label, `KeyRow::value_text`: `key set: Brave
+Search API key (from $BRAVE_API_KEY)`), the variable being the user's
+`secret_env` mapping when there is one; a plugin's key with none says `Not read
+until you allow it: Use $BRAVE_API_KEY` (`KeyRow::state_words`, `not_allowed_words`)
+and carries the one action that gives the consent, `Use $BRAVE_API_KEY`
+(`KeyRow::use_label`, `KeyRow::allow`), after which the row reads `From
+$BRAVE_API_KEY · set` or `not set`, with `Stop using $BRAVE_API_KEY` to take it
+back (`KeyRow::stop_label`, `KeyRow::stop_using`); a server the user configured
+reads the variable of its own name and offers neither. An edit, a forget and
+`lulu keys set` are refused with that variable (or the allowance) named, and the
+keyring is not asked. A
 project plugin's key is set by the user like a global one; a project config
 never names a value. ACP never takes a key: each is a config option
 `key:<account>` of the session that says its state (`set` or `missing`) and is
@@ -1343,6 +1440,11 @@ named for the key and the server's name (`Exa API key (lulu-exa)`), reads
 the keyring again on `check` and clears a kept key on `forget`, and names `lulu
 keys set "<account>"`, which reads the key hidden in a terminal; a value sent
 through an editor would sit in its protocol log and its own state first, so any
-other value is refused with nothing written. `/plugins` in ACP lists each key's
-note under its plugin.
+other value is refused with nothing written; where the key is read from the
+environment the option has the one choice, its state in the words above, no
+`check` and no `forget`, and its description says to export the variable; a
+plugin's key that waits for the user's consent has the choice `use` (`Use $VAR`),
+which writes the mapping to the user's config, and once allowed, `stop`
+(`Stop using $VAR`).
+`/plugins` in ACP lists each key's note under its plugin.
 `mcp_list_servers` carries the same notes as `keys`.

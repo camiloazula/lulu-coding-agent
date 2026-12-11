@@ -12,7 +12,7 @@
 │ filter  type to narrow the list                                                                                      │
 │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
 │                                                                                                                      │
-│    … 17 above                                                                                                        │
+│    … 18 above                                                                                                        │
 │      Where provider keys are kept; saved to your own config, it applies at the next start. LULU_KEYRING, when set…   │
 │    ○ OS keyring                        Keys you enter are kept in the OS keyring.                                    │
 │  › ● Environment                       Keys come from environment variables only (`api_key_env`); the OS keyring is… │

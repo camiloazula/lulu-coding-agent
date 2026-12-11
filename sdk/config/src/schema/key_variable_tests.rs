@@ -293,3 +293,62 @@ fn a_system_variable_is_never_a_key_variable_nor_scrubbed() {
     assert_eq!(key.unwrap().expose_secret(), "held");
     assert!(!cfg.secret_env_vars().iter().any(|var| var == "PATH"));
 }
+
+/// Where the keyring is off by choice, the variables a server's secrets are
+/// read from hold credentials lulu hands on: the user's mapped ones and the
+/// ones a server they configured declares, scrubbed from a command the model
+/// runs. Where the keyring is used they are nothing of lulu's.
+#[test]
+fn the_variables_a_servers_secrets_are_read_from_are_scrubbed_under_env_only() {
+    let mut cfg = Config::default();
+    cfg.set_capability_config_value(
+        "mcp",
+        "secret_env",
+        serde_json::json!({"p/s": {"KEY": "WORK_KEY", "BAD": "PATH", "WORSE": 7}}),
+    );
+    cfg.set_capability_config_value(
+        "mcp",
+        "servers",
+        serde_json::json!({"mine": {"secrets": [{"env": "MINE_TOKEN", "label": "Mine"}, {"env": "HOME", "label": "No"}]}}),
+    );
+    let scrubbed = |cfg: &Config| {
+        let vars = cfg.secret_env_vars();
+        ["WORK_KEY", "MINE_TOKEN", "PATH", "HOME"].map(|name| vars.iter().any(|var| var == name))
+    };
+    assert_eq!(scrubbed(&cfg), [false; 4], "no mark says where keys are");
+    cfg.set_keys_in_force(KeysInForce::Keyring);
+    assert_eq!(scrubbed(&cfg), [false; 4]);
+    for in_force in [KeysInForce::Env { by_variable: false }, KeysInForce::Memory] {
+        cfg.set_keys_in_force(in_force);
+        assert_eq!(scrubbed(&cfg), [true, true, false, false], "{in_force:?}");
+    }
+    // A stand-in for a machine with no keyring is no choice of the person's.
+    cfg.set_keys_in_force(KeysInForce::Env { by_variable: true });
+    assert_eq!(scrubbed(&cfg), [false; 4]);
+}
+
+/// The variables an HTTP server the user configured takes its bearer token and
+/// headers from are credentials lulu hands on too: scrubbed under env, and a
+/// system variable among them never.
+#[test]
+fn the_variables_an_http_server_takes_its_credentials_from_are_scrubbed_under_env() {
+    let mut cfg = Config::default();
+    cfg.set_capability_config_value(
+        "mcp",
+        "servers",
+        serde_json::json!({"gateway": {
+            "transport": "http",
+            "url": "https://gateway.example.test/mcp",
+            "bearer_token_env": "GATEWAY_TOKEN",
+            "headers_from": {"X-Org-Key": "ORG_KEY", "X-Home": "HOME", "X-Bad": 7},
+        }}),
+    );
+    let scrubbed = |cfg: &Config| {
+        let vars = cfg.secret_env_vars();
+        ["GATEWAY_TOKEN", "ORG_KEY", "HOME"].map(|name| vars.iter().any(|var| var == name))
+    };
+    cfg.set_keys_in_force(KeysInForce::Keyring);
+    assert_eq!(scrubbed(&cfg), [false; 3]);
+    cfg.set_keys_in_force(KeysInForce::Env { by_variable: false });
+    assert_eq!(scrubbed(&cfg), [true, true, false]);
+}

@@ -216,6 +216,8 @@ impl McpManager {
         if !user.capability_enabled(MCP_CAPABILITY) {
             return servers;
         }
+        // Read from the user's own config, which a project never reaches.
+        let secret_env = capabilities_core::SecretEnv::of_config(user);
         let provider = self
             .plugin_servers
             .read()
@@ -244,6 +246,12 @@ impl McpManager {
             servers.insert(id, ServerConfig::from_plugin(server));
         }
         servers
+            .into_iter()
+            .map(|(id, config)| {
+                let config = config.with_secret_env(&id, &secret_env);
+                (id, config)
+            })
+            .collect()
     }
 
     pub(super) fn client_handler(&self) -> LuluClientHandler {
@@ -677,10 +685,10 @@ impl McpManager {
                     .filter(|entry| entry.config == *cfg && !entry.client.is_closed())
                 {
                     // Another spawn won: its connection, with what it found.
-                    self.keys.record(server, &entry.keyed.found);
+                    self.keys.record(server, &entry.keyed);
                     selected = Some(Connection::of(entry));
                 } else if let Some(client) = pending_client.take() {
-                    self.keys.record(server, &keyed.found);
+                    self.keys.record(server, &keyed);
                     let entry = ClientEntry {
                         config: cfg.clone(),
                         client,
@@ -740,6 +748,7 @@ impl McpManager {
                 what,
                 &missing,
                 self.keys.off_because().as_deref(),
+                &cfg.secret_env(server),
             ))
         }
     }

@@ -615,7 +615,12 @@ mod tests {
             }],
         )
         .expect("a usable declaration")];
-        let row = crate::server_keys::key_rows(&servers, writer.server_keys()).remove(0);
+        let row = crate::server_keys::key_rows(
+            &servers,
+            writer.server_keys(),
+            &capabilities_core::SecretEnv::default(),
+        )
+        .remove(0);
         let edit = |typed: &str| {
             let book = writer.server_keys().clone();
             let row = row.clone();

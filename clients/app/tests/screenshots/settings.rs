@@ -75,7 +75,7 @@ pub(crate) fn backend(cfg: &Config, dir: &Path) -> (Backend, Arc<Saver>) {
 pub(crate) fn backend_keeping(
     cfg: &Config,
     dir: &Path,
-    store: Arc<MemoryStore>,
+    store: Arc<dyn agent::credentials::CredentialStore>,
 ) -> (Backend, Arc<Saver>) {
     let mut writer = ConfigWriter::new(dir.join("config.yaml"));
     writer.set_credentials(store);
@@ -889,6 +889,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     a_project_that_moves_the_address_shows_the_same_words(context());
     every_section_has_its_page(context());
     security_checks(context());
+    security_dormant_checks(context());
     io_points_to_security_and_its_button_goes_there(context());
     delete_asks_first(context());
     a_key_job_finishes_when_its_sheet_closes(context());
@@ -928,6 +929,8 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     an_http_servers_bearer_token_is_masked_and_saved(context());
     a_failed_server_is_marked_and_its_form_shows_and_tests_it(context(), out);
     a_servers_key_is_a_masked_box_that_saves_and_forgets(context());
+    a_servers_key_under_env_is_one_read_only_line(context());
+    a_plugins_key_under_env_waits_for_use(context());
     a_refused_setting_keeps_its_value_and_says_why(context());
 }
 
@@ -1321,6 +1324,126 @@ pub(crate) fn security_boards(mut cx: HeadlessAppContext, out: &Path, dark: bool
         &super::golden::named("app-settings-security-guards", dark),
     );
 }
+
+/// The Security page's config with the sandbox switch off: the four settings
+/// under it are saved and have no effect, so the page dims them
+/// (`security_dormant_checks`, `app-settings-security-sandbox-off`).
+fn security_sandbox_off_config() -> Config {
+    use agent::capabilities_core::sandbox as keys;
+    let mut cfg = security_config();
+    cfg.set_capability_config_value(
+        keys::CAPABILITY,
+        keys::SANDBOX,
+        serde_json::Value::Bool(false),
+    );
+    cfg
+}
+
+/// Settings › Security with Sandbox off (`app-settings-security-sandbox-off`,
+/// `app.md` §10, §11): the top of the page, where the switch is off, the four
+/// settings under it are dimmed with their saved values, and "Applies when
+/// Sandbox is on." closes the group. (Where the platform has no sandbox its
+/// settings are not listed, and the board is the page without them.)
+pub(crate) fn security_sandbox_off_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, _) = with_registry(&security_sandbox_off_config(), dir.path());
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Security));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        assert!(window.try_find("security").is_some(), "the page is drawn");
+        #[cfg(all(unix, not(lulu_no_sandbox)))]
+        assert!(
+            window.try_find(("security-footnote", 0usize)).is_some(),
+            "the sandbox group says when its settings apply"
+        );
+    })
+    .unwrap();
+    save(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-settings-security-sandbox-off", dark),
+    );
+}
+
+/// With Sandbox off the four settings under it do nothing: a press on a switch
+/// saves nothing, the words say when they apply, and turning Sandbox on gives
+/// the page back as saved, with no line. Where the platform has no sandbox
+/// there is none of it.
+#[cfg(all(unix, not(lulu_no_sandbox)))]
+pub(crate) fn security_dormant_checks(mut cx: HeadlessAppContext) {
+    use agent::capabilities_core::sandbox as keys;
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, saver) = with_registry(&security_sandbox_off_config(), dir.path());
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Security));
+    frame(&mut cx, handle);
+    let id = |key: &str| format!("set:{}/{key}", keys::CAPABILITY);
+    let saved = |saver: &Arc<Saver>, key: &str| {
+        saver
+            .global()
+            .capability_config_value(keys::CAPABILITY, key)
+            .cloned()
+    };
+    cx.update_window(handle.into(), |_, window, _| {
+        assert!(
+            window.try_find(("security-footnote", 0usize)).is_some(),
+            "the group says when the dimmed settings apply"
+        );
+    })
+    .unwrap();
+
+    // A press on a dimmed switch changes nothing.
+    assert_eq!(saved(&saver, keys::NETWORK), None);
+    let network = (
+        gpui_kit::ElementId::from("setting-switch"),
+        id(keys::NETWORK),
+    );
+    cx.update_window(handle.into(), |_, window, cx| window.click(network, cx))
+        .unwrap();
+    frame(&mut cx, handle);
+    assert_eq!(
+        saved(&saver, keys::NETWORK),
+        None,
+        "the dimmed switch saved nothing"
+    );
+
+    // The sandbox's own switch is not dimmed: turned on, the line goes and the
+    // switch under it answers again.
+    let sandbox = (
+        gpui_kit::ElementId::from("setting-switch"),
+        id(keys::SANDBOX),
+    );
+    cx.update_window(handle.into(), |_, window, cx| window.click(sandbox, cx))
+        .unwrap();
+    frame(&mut cx, handle);
+    assert_eq!(saved(&saver, keys::SANDBOX), Some(serde_json::json!(true)));
+    cx.update_window(handle.into(), |_, window, _| {
+        assert!(
+            window.try_find(("security-footnote", 0usize)).is_none(),
+            "with Sandbox on every setting applies, and the line goes"
+        );
+    })
+    .unwrap();
+    let network = (
+        gpui_kit::ElementId::from("setting-switch"),
+        id(keys::NETWORK),
+    );
+    cx.update_window(handle.into(), |_, window, cx| window.click(network, cx))
+        .unwrap();
+    frame(&mut cx, handle);
+    assert_eq!(
+        saved(&saver, keys::NETWORK),
+        Some(serde_json::json!(false)),
+        "the switch answers once Sandbox is on"
+    );
+}
+
+#[cfg(any(not(unix), lulu_no_sandbox))]
+pub(crate) fn security_dormant_checks(_cx: HeadlessAppContext) {}
 
 /// The sandbox's switches are io's settings and are saved as such, the mode is
 /// the Permissions page's, and the list of sections has the page.
@@ -3096,6 +3219,216 @@ pub(crate) fn a_servers_key_is_a_masked_box_that_saves_and_forgets(mut cx: Headl
     assert!(!file.contains(VALUE), "{file}");
     let said = cx.update(|cx| settings.read(cx).status().cloned());
     assert!(!format!("{said:?}").contains(VALUE));
+}
+
+/// A store that leaves the OS keyring alone by the person's choice
+/// (`key_store: env`), and holds nothing.
+struct KeyringOff;
+
+impl agent::credentials::CredentialStore for KeyringOff {
+    fn get(
+        &self,
+        _account: &str,
+    ) -> Result<Option<SecretString>, agent::credentials::CredentialError> {
+        Err(self.refusal())
+    }
+
+    fn set(
+        &self,
+        _account: &str,
+        _secret: &SecretString,
+    ) -> Result<(), agent::credentials::CredentialError> {
+        Err(self.refusal())
+    }
+
+    fn delete(&self, _account: &str) -> Result<(), agent::credentials::CredentialError> {
+        Err(self.refusal())
+    }
+
+    fn is_available(&self) -> bool {
+        false
+    }
+
+    fn off_because(&self) -> Option<&str> {
+        Some("key_store: env")
+    }
+}
+
+impl KeyringOff {
+    fn refusal(&self) -> agent::credentials::CredentialError {
+        agent::credentials::CredentialError::Off("the OS keyring is off".to_string())
+    }
+}
+
+/// Where the keyring is off by choice a server's key is read from lulu's
+/// environment, and its field is one read-only line: where it comes from and
+/// whether it is set, with the address to get it at under it, and no box, no
+/// eye and no **Forget**. The variable the user's config maps it to is the one
+/// named. The key is in no line or file.
+pub(crate) fn a_servers_key_under_env_is_one_read_only_line(mut cx: HeadlessAppContext) {
+    const VARIABLE: &str = "LULU_APP_ENVTEST_MINE_KEY";
+    const SOURCE: &str = "LULU_APP_ENVTEST_MINE_SOURCE";
+    const VALUE: &str = "mine-env-0123456789abcdef-THE-KEY";
+    const BOX: &str = "i.key:mcp:mine:LULU_APP_ENVTEST_MINE_KEY";
+    std::env::remove_var(VARIABLE);
+    std::env::remove_var(SOURCE);
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = board_config();
+    cfg.capabilities.insert(
+        "mcp".to_string(),
+        agent::config::schema::CapabilityEntry {
+            enabled: true,
+            configurations: [
+                (
+                    "servers".to_string(),
+                    serde_json::json!({"mine": {"transport": "stdio", "command": "my-server",
+                        "secrets": [{"env": VARIABLE, "label": "Mine key",
+                                     "url": "https://example.com/keys"}]}}),
+                ),
+                (
+                    "secret_env".to_string(),
+                    serde_json::json!({"mine": {VARIABLE: SOURCE}}),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        },
+    );
+    let (backend, saver) = backend_keeping(&cfg, dir.path(), Arc::new(KeyringOff));
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Mcp));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(("mcp-server", 0usize), cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    let field: gpui_kit::ElementId = (
+        gpui_kit::ElementId::from("server-key"),
+        format!("key:mcp:mine:{VARIABLE}"),
+    )
+        .into();
+    let line =
+        |cx: &mut HeadlessAppContext| super::sidebar::label_of(cx, handle, (field.clone(), "line"));
+    assert_eq!(
+        line(&mut cx),
+        format!("From ${SOURCE} · not set — export it before starting lulu")
+    );
+    assert_eq!(
+        super::sidebar::label_of(&mut cx, handle, (field.clone(), "note")),
+        "Get a key at example.com"
+    );
+    assert!(
+        cx.update(|cx| settings.read(cx).input_of(BOX)).is_none(),
+        "no box to type in"
+    );
+    let forget: gpui_kit::ElementId = (
+        gpui_kit::ElementId::from("server-key-forget"),
+        format!("key:mcp:mine:{VARIABLE}"),
+    )
+        .into();
+    assert!(!super::boards::has(&mut cx, handle, forget));
+
+    // Exported, the same line says it is set.
+    std::env::set_var(SOURCE, VALUE);
+    frame(&mut cx, handle);
+    assert_eq!(line(&mut cx), format!("From ${SOURCE} · set"));
+    std::env::remove_var(SOURCE);
+
+    saver.flush().unwrap();
+    let file = std::fs::read_to_string(dir.path().join("config.yaml")).unwrap_or_default();
+    assert!(!file.contains(VALUE), "{file}");
+}
+
+/// Where the keyring is off by choice a plugin's key is read from nothing until
+/// the person allows it: its line says so, and **Use $VAR** beside it is the one
+/// act that writes the mapping to the user's own config, after which the line
+/// says where the key is read from and **Stop using $VAR** takes it back.
+pub(crate) fn a_plugins_key_under_env_waits_for_use(mut cx: HeadlessAppContext) {
+    const VARIABLE: &str = "APP_ENVTEST_PLUGIN_KEY";
+    const ACCOUNT: &str = "key:mcp:lulu-env/local:APP_ENVTEST_PLUGIN_KEY";
+    std::env::remove_var(VARIABLE);
+    super::sheets::plugins_home();
+    super::sheets::keyed_plugin(
+        "lulu-env",
+        "A plugin whose server is owed a key",
+        VARIABLE,
+        "Env key",
+        "https://example.com/keys",
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, saver) = backend_keeping(&board_config(), dir.path(), Arc::new(KeyringOff));
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Mcp));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(("mcp-server", 0usize), cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    let field: gpui_kit::ElementId =
+        (gpui_kit::ElementId::from("server-key"), ACCOUNT.to_string()).into();
+    let line =
+        |cx: &mut HeadlessAppContext| super::sidebar::label_of(cx, handle, (field.clone(), "line"));
+    let button: gpui_kit::ElementId = (
+        gpui_kit::ElementId::from("server-key-use"),
+        ACCOUNT.to_string(),
+    )
+        .into();
+    assert_eq!(
+        line(&mut cx),
+        format!("Not read until you allow it: Use ${VARIABLE}")
+    );
+    assert_eq!(
+        super::sidebar::label_of(&mut cx, handle, button.clone()),
+        format!("Use ${VARIABLE}")
+    );
+    assert_eq!(
+        saver.config().capability_config_value("mcp", "secret_env"),
+        None
+    );
+
+    // Pressing it is the consent.
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(button.clone(), cx);
+    })
+    .unwrap();
+    wait_until(&mut cx, "the mapping to be saved", |_| {
+        saver
+            .config()
+            .capability_config_value("mcp", "secret_env")
+            .is_some()
+    });
+    frame(&mut cx, handle);
+    assert_eq!(
+        saver.config().capability_config_value("mcp", "secret_env"),
+        Some(&serde_json::json!({
+            "lulu-env/local": {VARIABLE: VARIABLE}
+        }))
+    );
+    assert_eq!(
+        line(&mut cx),
+        format!("From ${VARIABLE} · not set — export it before starting lulu")
+    );
+    assert_eq!(
+        super::sidebar::label_of(&mut cx, handle, button.clone()),
+        format!("Stop using ${VARIABLE}")
+    );
+
+    // And taking it back.
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(button.clone(), cx);
+    })
+    .unwrap();
+    wait_until(&mut cx, "the mapping to be taken back", |_| {
+        saver
+            .config()
+            .capability_config_value("mcp", "secret_env")
+            .is_none()
+    });
+    frame(&mut cx, handle);
+    assert_eq!(
+        line(&mut cx),
+        format!("Not read until you allow it: Use ${VARIABLE}")
+    );
 }
 
 /// What a list of a provider says, for a scripted Defaults page.
