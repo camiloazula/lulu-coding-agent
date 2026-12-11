@@ -61,6 +61,10 @@ newer than it, so no gate needs a second compiler.
 `clients/cli/tests/architecture.rs` also fails when `verify` skips a gate, when
 clippy or coverage leaves a package out, or when a recipe picks another
 compiler.
+`clients/cli/tests/doc_links.rs` fails when a relative Markdown link or
+`#anchor` lands nowhere, when an `app.md` §N citation names a section that
+is not in `docs/design/app/`, or when a page under `docs/` carries a status
+line.
 
 `just verify` needs three tools beyond Rust. Install them once:
 
