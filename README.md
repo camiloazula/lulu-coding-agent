@@ -693,7 +693,8 @@ just screenshots # regenerate docs/tour.gif and the stills from the headless UI 
 What `just verify` runs and the tools it needs are in
 [CONTRIBUTING.md](CONTRIBUTING.md#the-gates).
 
-Architecture and conventions are in [GUIDELINES.md](GUIDELINES.md); how to
+The architecture is in [docs/design/architecture.md](docs/design/architecture.md)
+and the rules in [GUIDELINES.md](GUIDELINES.md); how to
 contribute is in [CONTRIBUTING.md](CONTRIBUTING.md); how to report a
 vulnerability is in [SECURITY.md](SECURITY.md).
 

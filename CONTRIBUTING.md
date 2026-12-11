@@ -10,7 +10,12 @@ Requires [`just`](https://github.com/casey/just) and rustup; plain `just`
 lists the recipes. The guards,
 [milo-guards](https://github.com/camiloazula/milo-guards), come from
 crates.io like every other dependency; a bump is one line in `Cargo.toml`
-and `cargo update -p milo-guards`.
+and `cargo update -p milo-guards`. To try a guard checkout before its release,
+point cargo at it for one command, with the path to your checkout (absolute,
+or relative to the directory you run in):
+`cargo test --config 'patch.crates-io.milo-guards.path="/path/to/milo-guards/crates/guards"'`.
+It rewrites `Cargo.lock` (the guards lose their registry source), so run
+`git checkout Cargo.lock` before the gates, which are `--locked`.
 
 One Rust builds everything: `rust-toolchain.toml` pins it (rustup installs it,
 with clippy, rustfmt and `llvm-tools-preview`, the first time `cargo` runs
@@ -36,10 +41,10 @@ included:
 |---|---|
 | `just format-check` | `cargo fmt --all --check` |
 | `just lint` | clippy, `--all-targets --all-features`, zero warnings (`cargo lint` runs the same) |
-| `just coverage` | every test, `--all-features --locked`, run once in an instrumented build, and line coverage against the floor in the `justfile` (`--fail-under-lines`; the app's files are not counted); raise it as coverage lands, never lower it to pass |
-| `just no-sandbox` | the platform-without-an-OS-sandbox path (Windows'), built on this machine with `--cfg lulu_no_sandbox` in `target/no-sandbox` and the tests of `capabilities-core`, `capability-io` and `agent` run on it, warnings denied: commands run without a sandbox and `/sandbox` says it is unavailable |
-| `just deny` | the dependency gates in `deny.toml`: permissive licences only, crates.io only, no RustSec advisories |
-| `just notices-check` | both notices files match `Cargo.lock`: fails when a dependency was added, removed or bumped without `just notices` |
+| `just coverage` | every test, `--all-features --locked`, run once in an instrumented build, and line coverage against the floor in the `justfile` (`--fail-under-lines`; the app's files are not counted) |
+| `just no-sandbox` | the platform-without-an-OS-sandbox path (Windows'), built on this machine with `--cfg lulu_no_sandbox` in `target/no-sandbox` and the lib tests of `capabilities-core`, `capability-io` and `agent` run on it, warnings denied |
+| `just deny` | `cargo deny check`: the dependency gates in `deny.toml` (licences, bans, sources, RustSec advisories) |
+| `just notices-check` | both notices files match `Cargo.lock`: fails when a dependency was added, removed or bumped without `just notices`, which that change runs in the same pull request |
 
 It compiles twice: clippy's check pass, and the one instrumented build every
 test runs from. The tests include the desktop app's: its unit tests and the
@@ -52,6 +57,9 @@ quicker while working.
 
 Clippy reads `rust-version` and its `incompatible_msrv` lint fails on an API
 newer than it, so no gate needs a second compiler.
+`clients/cli/tests/architecture.rs` also fails when `verify` skips a gate, when
+clippy or coverage leaves a package out, or when a recipe picks another
+compiler.
 
 `just verify` needs three tools beyond Rust. Install them once:
 

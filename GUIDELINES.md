@@ -5,48 +5,41 @@ runs a tool-using model loop, and everything else is plugged in as a
 **capability**. The core loop works with no network; networked features
 degrade gracefully and never block the offline path.
 
-This page is the short version of how the code is organised and the rules that
-keep it that way. Each rule links to the page that explains it. These rules win
-on any conflict with other guidance. How to build, test and submit a change is
-in [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## How it fits together
-
-The workspace has three layers:
-
-- `clients/` - the frontends: `cli` (the `lulu` terminal UI), `acp` (an
-  editor server speaking the Agent Client Protocol) and `app` (the desktop
-  app, drawn by GPUI; [its design](docs/design/app.md)).
-- `sdk/` - what a client builds on: the model interface (`model`), the HTTP
-  backends (`providers`), and the agent (`agent`) that drives a turn.
-- `capabilities/` - the features, one `capability-*` crate each: tools,
-  permissions, sessions, compaction, grounding and so on.
-
-A client talks to the agent with operations in and events out. The agent runs
-the model loop and calls capabilities through hooks. The crates, what each one owns and how the layers are
-enforced are in [docs/design/architecture.md](docs/design/architecture.md).
+This page holds every rule. Each rule links to the page that explains it, and
+these rules win on any conflict with other guidance. The layers and crates are
+described in [docs/design/architecture.md](docs/design/architecture.md); how to
+build, test and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Rules
 
 ### Structure
 
-- **Add a feature as a capability, not as an agent edit.**
-  [Architecture](docs/design/architecture.md)
+- **Add a feature as a capability, not as an agent edit.** A `capability-*`
+  crate implementing `Capability`; its `#[tool]` crate needs `serde_json` as a
+  real dependency, never a dev-dependency.
+  [Architecture](docs/design/architecture.md#capabilities-and-the-sdk)
 - **Layers only point one way**, and a test enforces it. The app depends on
-  `sdk/` and `capabilities/` only, never on `clients/cli`, and the gates build
-  and test it with the rest of the workspace.
-  [Architecture](docs/design/architecture.md)
+  `sdk/` and `capabilities/` only, never on `clients/cli`.
+  [Architecture](docs/design/architecture.md#the-layers)
 - **The SDK picks no location**: a client chooses where files live.
-  [Architecture](docs/design/architecture.md)
+  [Architecture](docs/design/architecture.md#capabilities-and-the-sdk)
 - **One capability may own each singleton resource**; alternatives share a
-  `Slot`. [Architecture](docs/design/architecture.md)
-- **An enum is the single source of truth for its variants**, and logic keys on
-  protocol and tool-identity variants, never on a provider name.
-  [Architecture](docs/design/architecture.md)
+  `Slot`. [Architecture](docs/design/architecture.md#capabilities-and-the-sdk)
+- **A capability owns its config defaults**; boot writes the global doc only,
+  never a project-scoped key back.
+  [Architecture](docs/design/architecture.md#capabilities-and-the-sdk)
+- **Keep the structured-output path** (`Runner<D, O>`, `_return_output`, the
+  repair ladder), though only tests use it today.
+  [Architecture](docs/design/architecture.md#capabilities-and-the-sdk)
+- **An enum is the single source of truth for its variants**: no parallel
+  `const` arrays of its values (use `ALL` and `as_str`), and tables keyed by the
+  variant, not by magic strings.
+  [Architecture](docs/design/architecture.md#types-and-providers)
+- **Logic keys on protocol and tool-identity variants** (`BackendProtocol`,
+  `ToolIdentity`), never on a raw string or a provider name.
+  [Architecture](docs/design/architecture.md#types-and-providers)
 - **Two transports, any number of named providers.**
-  [Architecture](docs/design/architecture.md)
-- **Decompose by responsibility, not line count.**
-  [Architecture](docs/design/architecture.md)
+  [Architecture](docs/design/architecture.md#types-and-providers)
 - **One word, one meaning.** A new word that names something already named
   uses that name; a word used for something else gets a glossary entry or a
   new word. [Glossary](docs/glossary.md)
@@ -89,39 +82,48 @@ enforced are in [docs/design/architecture.md](docs/design/architecture.md).
 
 ### Safety
 
-- **No `unsafe`**: it is forbidden workspace-wide.
-  [Architecture](docs/design/architecture.md)
+- **No `unsafe`**: it is forbidden workspace-wide (`unsafe_code = "forbid"`).
 - **The model's commands run in the OS sandbox** where the platform has one,
   and a sandbox that cannot be applied runs nothing. Every program built on
   the SDK calls `capability_io::sandbox::enter()` first in `main`. The user's
   `!cmd` is not sandboxed. [Sandbox](docs/design/sandbox.md)
 - **Redaction is mandatory and final**, applied where a request is serialized.
-  [Architecture](docs/design/architecture.md)
+  [Architecture](docs/design/architecture.md#redaction-and-file-traversal)
 - **All workspace file traversal goes through
-  `capabilities_core::workspace_fs`.** [Architecture](docs/design/architecture.md)
-- **Dependencies are permissive, and the notices travel with the binary.**
-  A crate must carry a licence on the allow list in `deny.toml` (MIT, Apache-2.0,
-  BSD and MPL-2.0, a file-level copyleft that asks for attribution only, among
-  them); no GPL, AGPL, LGPL or source-available licence, and `just deny` fails
-  on one. A dependency change regenerates the notices files
-  (`just notices`), and `just notices-check` fails when they are stale.
-  [Architecture](docs/design/architecture.md)
-- **Do not re-enable the disabled clippy lints**, and gate a deliberate panic
-  behind `#[allow(..., reason = "...")]`.
-  [Architecture](docs/design/architecture.md)
+  `capabilities_core::workspace_fs`**; never hand-roll symlink handling.
+  [Architecture](docs/design/architecture.md#redaction-and-file-traversal)
+- **Dependencies are permissive, from crates.io, with no git dependency.** A
+  crate must carry a licence on the allow list in `deny.toml` (permissive ones
+  and MPL-2.0, a file-level copyleft that asks for attribution only); no GPL,
+  AGPL, LGPL or source-available licence. The notices travel with each binary.
+  [Architecture](docs/design/architecture.md#dependencies-and-licences)
 
 ### Tests
 
 - **Extend the existing harnesses before mocking a neighbour**, and the
-  coverage floor never goes down. [Frontends](docs/design/frontends.md),
-  [CONTRIBUTING.md](CONTRIBUTING.md#the-gates)
+  coverage floor in the `justfile` never goes down.
+  [Frontends](docs/design/frontends.md)
 - **An app test waits for the window with `bridge::settle`**, and what
   reaches the window from another thread crosses in `bridge::channel`.
-  [Architecture](docs/design/architecture.md)
+  [Architecture](docs/design/architecture.md#the-crates)
 - **A change to what the TUI draws updates [its spec](docs/design/tui.md) and
   its golden screens**, and a change to what the app draws updates
   [its spec](docs/design/app.md) and its screenshot references; a change to
   what ACP sends updates [acp.md](docs/design/acp.md).
+
+## Code standard
+
+- **Decompose by responsibility, not line count.** The smell is a giant
+  *method*; about 500 production lines is a soft review trigger.
+- **`dbg!`, `unimplemented!` and `mem::forget` are `deny`**;
+  `unwrap`/`expect`/`panic` are `warn` in production (idiomatic in tests).
+  Prefer `Result` and `?`; gate a deliberate panic behind
+  `#[allow(clippy::expect_used, reason = "...")]`.
+- **Do not re-enable the disabled clippy lints.** The per-lint opt-outs in
+  `Cargo.toml` (such as `too_many_lines`) are deliberate; change one only with
+  a reason.
+- **tokio features are enumerated, not `full`**: add a new module's feature to
+  `[workspace.dependencies].tokio`.
 
 ## Where to look
 

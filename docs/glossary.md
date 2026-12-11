@@ -31,7 +31,7 @@ Also used for: a command's foreground time before it becomes a job
 **bundle**: an agent as built: runner, config, model, registry and
 capabilities, `AgentBundle` (`sdk/agent/src/bundle.rs:164`).
 Also used for: the macOS app, `Lulu.app` ("The app bundle",
-`CONTRIBUTING.md:64`).
+`CONTRIBUTING.md:72`).
 
 **capability**: a feature plugged into the agent: a `capability-*` crate
 implementing `Capability` (`sdk/capabilities-core/src/capability.rs:443`); the
@@ -77,7 +77,7 @@ one-shot (`sdk/agent/src/present.rs:2753`).
 (`sdk/capabilities-core/src/hooks.rs:109`).
 Also used for: the permission mode, `question::Gate`
 (`sdk/agent/src/question.rs:87`); grounding as a draft gate on answer text
-(`docs/design/acp.md:19`); `just verify` (`CONTRIBUTING.md:30`).
+(`docs/design/acp.md:19`); `just verify` (`CONTRIBUTING.md:35`).
 
 **guard**: a check of one kind of argument, from `milo-guards`: `Guard`, shell,
 file, secrets or url (`capabilities/permission/src/policy/summary.rs:23`).
@@ -149,7 +149,7 @@ Also used for: a repository's `.lulu/` folder, as in `ProjectFile`
 
 **provider**: a named model endpoint the user configured, `ProviderName`
 (`sdk/model/src/provider_name.rs:23`), over one wire protocol,
-`BackendProtocol`, which `GUIDELINES.md:46` calls a transport.
+`BackendProtocol`, which `GUIDELINES.md:41` calls a transport.
 Also used for: the crate `sdk/providers`, the protocol backends;
 `ApprovalProvider` (`sdk/model/src/approval.rs:66`).
 
@@ -228,6 +228,6 @@ screen ("The asides of a window", `sdk/agent/src/aside/card.rs:45`).
 
 **workspace**: the folder a session works in, `workspace_dirs`
 (`sdk/capabilities-core/src/context.rs:190`).
-Also used for: the Cargo workspace (`GUIDELINES.md:15`); a sidebar group,
+Also used for: the Cargo workspace (`docs/design/architecture.md:9`); a sidebar group,
 `Group` (`clients/app/src/directory.rs:83`); a session's view in the app,
-`Workspace` (`docs/design/architecture.md:197`).
+`Workspace` (`docs/design/architecture.md:198`).
