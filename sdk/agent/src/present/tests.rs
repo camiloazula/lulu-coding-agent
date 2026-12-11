@@ -10,5 +10,5 @@ mod problem;
 mod provider;
 mod sessions;
 mod settings;
-mod steps;
-mod trace;
+mod step_words;
+mod trace_words;
