@@ -1,6 +1,6 @@
 //! `lulu --worktree`: the session runs in a git worktree of its own, made
-//! from the folder `lulu` was started in (`docs/design/tui.md`, "Starting in a
-//! worktree"). The checkout, the branch and the words are the SDK's
+//! from the folder `lulu` was started in (`docs/design/tui.md` §9.16, the
+//! `lulu --worktree` paragraph). The checkout, the branch and the words are the SDK's
 //! (`agent::worktree`), the app's New session in a worktree gets the same from
 //! the same functions; this is only the terminal's way in: the process moves
 //! into the worktree before anything reads the working directory, so the

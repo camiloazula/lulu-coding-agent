@@ -33,8 +33,8 @@ enforced are in [docs/design/architecture.md](docs/design/architecture.md).
 - **Add a feature as a capability, not as an agent edit.**
   [Architecture](docs/design/architecture.md)
 - **Layers only point one way**, and a test enforces it. The app depends on
-  `sdk/` and `capabilities/` only, never on `clients/cli`, and the gates never
-  build it: its recipes are its own.
+  `sdk/` and `capabilities/` only, never on `clients/cli`, and the gates build
+  and test it with the rest of the workspace.
   [Architecture](docs/design/architecture.md)
 - **The SDK picks no location**: a client chooses where files live.
   [Architecture](docs/design/architecture.md)

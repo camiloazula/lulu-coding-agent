@@ -1,5 +1,5 @@
-//! Thin CLI entry — argument parsing, capability registration, dispatch into
-//! `runtime::run` (TUI) or a one-shot drain.
+//! The `lulu` binary: the command line, startup and shutdown, the dispatch to
+//! the TUI, ACP, a subcommand or a one-shot run, and the one-shot run itself.
 
 mod app;
 mod aside;

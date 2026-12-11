@@ -18,8 +18,7 @@ below merged after `just verify` on its exact merge into main:
 
 Tickets 9 and 10 were the "Left for later" items below; their benches are in
 `docs/design/engines.md` ("A window under the model's limit", "Every line
-numbered"). What the milestone left behind is in `docs/backlog.md`, "Left by
-the context-rot roadmap".
+numbered").
 
 
 A model does not answer better with more context; past a point it answers

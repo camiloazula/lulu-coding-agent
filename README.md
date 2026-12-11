@@ -37,7 +37,7 @@ loop. So LULU does those things first:
   that degrade to "not loaded" and never block the rest.
 - **A gate you can read.** File edits, shell commands and MCP calls (a
   browser plugin's included) pass an approval gate that fails closed. The
-  mode (ask, auto, bypass) is one command away, and an empty result is
+  mode (manual, auto, bypass) is one command away, and an empty result is
   never taken as proof that something is safe.
 - **Nothing leaves quietly.** Telemetry is inert until an endpoint is
   configured, and payloads are exported only when you say so. A redaction

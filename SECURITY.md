@@ -41,8 +41,9 @@ outside it. What it does not stop is listed in
 
 Reading is not confined to the workspace, sandbox or not, and writing is
 not where the sandbox is off. The permission gate is what stands between
-the model and the shell: in the default mode a command runs without a question only
-when the shell guard reads it in full, finds nothing risky in it, and finds
+the model and the shell. The mode starts as `auto`; in `manual` mode a
+command runs without a question only when the shell guard reads it in full,
+finds nothing risky in it, and finds
 that it only reads and everything it reads is inside the workspace or in a
 temporary file (`ls`, `git status`, `rg TODO src`, `cat src/main.rs`); any other
 command is shown before it runs (one that changes the machine, one that reads
@@ -54,7 +55,7 @@ tool no guard reads, falling back to asking you; bypass runs it.
 The file tools run in lulu's own process, outside the sandbox, and reach as
 far as an unsandboxed shell would; the same gate decides where. They place a path as the gate judges it (relative to the workspace,
 `~` the home folder) and refuse only a symlink as its last part. In the
-default mode a write or an edit is always shown, and a `read` or a search is
+`manual` mode a write or an edit is always shown, and a `read` or a search is
 shown when it lands beyond the workspace on the disk (`read /etc/hosts`),
 as `cat /etc/hosts` is. Auto mode asks about a write beyond the workspace
 and a read of a key (`read ~/.ssh/id_ed25519`), and runs any other read, as
@@ -68,11 +69,11 @@ reads or writes outside the workspace is by design and not a vulnerability.
 A way past the gate is, and so is a file tool touching a place other than
 the one the gate judged.
 
-One limit of the default and auto modes is known: a repository's own
+One limit of the manual and auto modes is known: a repository's own
 configuration can make git run a program. `core.fsmonitor` does it on `git
 status`, and `diff.external` and a textconv filter do it on `git diff`, `git
 show`, `git log -p` and `git blame`. The shell guard reads these as commands
-that only read, so in a cloned repository you do not trust, the default and
+that only read, so in a cloned repository you do not trust, the manual and
 auto modes run such a program without asking. Open an untrusted repository
 only in a mode you would not mind running its code, or read its `.git/config`
 first.
@@ -95,9 +96,10 @@ resolved by the server against a folder lulu does not know, so it is not
 read. A shell line is judged for what it says, not for where the server runs
 it.
 
-What the default mode counts as a secret is a place under the home folder or
+What the guards count as a secret is a place under the home folder or
 the system, not a name: `cat .env`, `cat secrets/id_rsa` and `cat server.pem`
-inside the workspace run without a question, as the `read` tool already allows.
+inside the workspace run without a question in the manual and auto modes, as
+the `read` tool already allows.
 
 The built-in redaction pass scrubs common credential patterns before a
 request is serialised and on selected tool-data paths. It is pattern based

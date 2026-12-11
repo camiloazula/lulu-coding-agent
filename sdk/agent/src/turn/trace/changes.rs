@@ -1,5 +1,5 @@
 //! The nodes the trace draws beside the model's own chain
-//! (`docs/design/app-trace-proposal.md` §3, "The kinds"): lulu speaking to
+//! (`docs/design/app-trace-proposal.md` §3, the table of node kinds): lulu speaking to
 //! the model on its own ([`NudgeFacts`]), a change to the session
 //! ([`Change`]), what was shed to fit the window or compacted
 //! ([`ContextAside`]), what the reducer could not place ([`Unplaced`]), and

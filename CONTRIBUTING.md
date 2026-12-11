@@ -61,6 +61,8 @@ cargo install cargo-about --locked --version 0.9.2  # for just notices and notic
 cargo install cargo-llvm-cov                        # for just coverage
 ```
 
+## The app bundle
+
 gpui delivers a system notification only to a process that has a bundle id, so
 a build run with `cargo run` shows the in-window card and nothing else. From
 the bundle, a question in a session while the window is **behind** (another

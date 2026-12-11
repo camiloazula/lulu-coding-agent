@@ -769,7 +769,7 @@ argument **before** the read-only shortcut, for these tools: `web_fetch`
 (below), and, by a key match, an MCP
 tool's address arguments (below). Each tool declares that the guard reads
 its `url` (`#[tool(guards(address = "url"))]`, see
-[Declared arguments](#declared-arguments)); `capabilities_core::fetches_url`
+the **Declared arguments** item below); `capabilities_core::fetches_url`
 stays for the canonical `web_fetch` alone, as the name match for a call the
 gate reads with no declaration. The address is judged with the same `Paths` as the shell
 guard (they place a `file:` URL), built in one place for every guard and

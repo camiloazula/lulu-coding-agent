@@ -18,15 +18,15 @@ The Cargo workspace has three folders:
 
 - A client uses only `agent` (it re-exports the rest) and `lulu-sdk` from
   `sdk/`, and may use `capabilities/` for the instances it holds itself (the
-  app holds memory, mcp and permission); an example agent that builds
+  app holds memory, mcp, permission and skills); an example agent that builds
   on `lulu-sdk` uses nothing else.
 - `sdk/` uses only `sdk/`, bar `lulu-sdk`.
 - Capabilities never use `agent` or `providers`.
 - Only `lulu` uses a client (`acp`); the app uses none.
 - Nothing in `sdk/` implements `Capability`.
-- The gates never build the app (see "Gates and the app" below): only
-  `lulu-app` reaches GPUI, the `justfile` names packages with `-p` and never
-  `--workspace`, and no gate recipe runs an app recipe.
+- The gates build and test the app with everything else (see "Gates and the
+  app" below): only `lulu-app` reaches GPUI, and the gate recipes run over
+  the whole workspace.
 
 The seam to understand first is **agent -> capabilities**.
 
@@ -184,7 +184,8 @@ The seam to understand first is **agent -> capabilities**.
     palette and Help.
   - Tests: unit tests, and the screenshot tests of `tests/screenshots/` whose
     references are `docs/design/app-screens/` ([app.md](app.md) §11).
-  Only its own `just` recipes build it.
+  Its own `just` recipes (`run-app`, `bundle`) run and package it; the gates
+  build and test it with the rest of the workspace.
 - `examples/http-host` - a stateless host (a turn per `POST /turn` in a fresh
   `AgentBundle::stateless_context`).
 - `examples/plugins/redact-paths` - the example plugin ([plugins.md](plugins.md)).
@@ -236,8 +237,8 @@ lists the gates.
 ## Dependencies and licences
 
 `deny.toml` is the policy, and `just deny` enforces it over the whole graph,
-the app's included: crates come from crates.io only, bar the guards'
-own repository (below); the licence must be on the
+the app's included: crates come from crates.io only, with no git
+dependency (the guards included, below); the licence must be on the
 allow list in `deny.toml` (permissive ones such as MIT, Apache-2.0, BSD, ISC and
 Zlib, and MPL-2.0); no GPL, AGPL, LGPL or source-available licence; no web view (the app is drawn by GPUI,
 never a web engine) and no OpenSSL; every RustSec advisory fails, bar the ones
