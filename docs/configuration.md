@@ -92,12 +92,10 @@ What does not move: the workspace's own `.lulu/` (project config, project
 skills, spilled output) and the other agents' global skill roots in your real
 home (`~/.claude`, `~/.agents`, `~/.codex`), which the new home still reads.
 
-Each home keeps its provider keys in a keyring service of its own,
-`lulu-coding-agent:<canonical path of the home>` (a symlink and its target are
-one home; `/status` shows it on the `keyring service` row). A lulu started with
-`--home`, `LULU_HOME` or only another `HOME` starts with none of your keyring's
-keys. Moving or renaming a home (your own home folder included) changes its
-service: enter its keys again. For a key without a keyring, see
+Each home keeps its provider keys in a keyring service of its own (`/status`
+shows it on the `keyring service` row), so a new home starts with none of your
+keys, and moving or renaming a home means entering its keys again
+([SECURITY.md](../SECURITY.md#where-keys-live)). For a key without a keyring, see
 [Keys](#keys).
 
 Deleting a home folder, or moving one, leaves its keyring entries behind.
@@ -146,7 +144,7 @@ list, search, new, remove; [plugins.md](plugins.md)).
 Slash commands open a sheet or act on the conversation. `/keys` (or `?` on an
 empty input) lists every key and command with its description, argument hints
 and aliases, including the commands loaded capabilities and discovered skills
-contribute. These open a settings tab:
+contribute. These reach a setting:
 
 | Command | Opens |
 | --- | --- |
@@ -222,20 +220,15 @@ accepts an `http` `base_url` beyond loopback and private addresses.
 
 ## Keys
 
-A key goes to the OS keyring (macOS Keychain, Linux Secret Service, Windows
-Credential Manager), never to a file: `config.yaml` only records that the
-provider has one (`has_keyring_secret`). Enter it in `/provider`; the entry
-records the protocol and address the key was entered for, and lulu sends the key
-only there. If a provider's `base_url` or protocol is changed outside
-`/provider` (editing the file, another lulu process), the saved key is not used
-and lulu says once at start to enter it again; `/provider` moves the key along
-when you change the address.
-
-An `api_key:` line under a provider, in the global file or in a project's
-`.lulu/config.yaml`, is not a key: it is ignored, with one notice at every
-start. lulu never writes a project file (remove the line yourself); it saves
-the global file, and the line goes with the next save (the start that announces
-it saves nothing), so enter the key in `/provider` first.
+Enter a provider's key in `/provider`. It goes to the OS keyring (macOS
+Keychain, Linux Secret Service, Windows Credential Manager), never to a file,
+and is sent only to the address and protocol it was entered for. Change a
+provider's address in `/provider`, which moves the key with it; an address
+changed by editing the file leaves the key unused, and lulu says at start to
+enter it again. An `api_key:` line in a config file is not a key and is
+ignored: enter the key in `/provider`, and remove the line from a project's file
+yourself. What lulu guarantees about keys is in
+[SECURITY.md](../SECURITY.md#where-keys-live).
 
 ### From the environment
 
@@ -275,11 +268,8 @@ the next start: lulu then never touches the OS keyring, takes no key in
 `/provider` (a key typed after choosing it, before the restart, is refused too),
 and every provider key comes from its `api_key_env`. The keys of MCP servers and
 plugins (`secrets`) are read from the environment too, when the server starts;
-see [MCP servers](#mcp-servers). A config file that cannot be read as YAML keeps
-lulu on the environment (with a notice) rather than the keyring, and a
-`key_store` that is neither `keyring` nor `env` is reported and read as
-`keyring`. The Security page shows what is in force when it differs from what is
-saved.
+see [MCP servers](#mcp-servers). The Security page shows what is in force when
+it differs from what is saved.
 
 ### Server and plugin keys
 
@@ -426,7 +416,7 @@ capabilities:
 | `sandbox_network` | on | `/sandbox network on\|off` |
 | `sandbox_secrets` | on (credential files unreadable) | `/sandbox secrets on\|off` |
 | `sandbox_processes` | on (signals to other processes allowed) | `/sandbox processes on\|off` |
-| `sandbox_writable` | empty | Settings only: absolute folders, comma-separated or a YAML list |
+| `sandbox_writable` | empty | Settings or the file: absolute folders (`~/` is the home folder), comma-separated, one per line or a YAML list |
 
 `sandbox: false` is the way through on a machine that cannot apply a sandbox (a
 Linux kernel without Landlock, a container under emulation) for a one-shot run,
@@ -518,8 +508,8 @@ capabilities:
 A stdio server that reads a key from its environment can get it from the OS
 keyring instead of a file or your shell: `secrets: [{ env: GITHUB_TOKEN, label:
 GitHub token }]` under the server, and `lulu keys set
-"mcp:<server>:GITHUB_TOKEN"` (the value is read from stdin, never the command
-line). lulu sets the variable when it starts the server and nowhere else, and
+"mcp:<server>:GITHUB_TOKEN"` ([Server and plugin keys](#server-and-plugin-keys)).
+lulu sets the variable when it starts the server and nowhere else, and
 scrubs the value from what the model reads. Until a value is kept, `/status` says
 `key missing: GitHub token` and the server's tool calls are refused with a line
 saying where to set it; add `optional: true` for a server that works without one.
@@ -589,30 +579,11 @@ endpoint is set.
 ## A project's config
 
 A workspace's `.lulu/config.yaml` takes the same keys, and a repository can carry
-one, so lulu reads only part of it. It may set:
-
-- the model pick (`model:`), `instructions` (added after lulu's built-in prompt,
-  framed as untrusted workspace content like `AGENTS.md`), the profile and the
-  UI settings;
-- a provider's `protocol`, `base_url` and `allow_insecure_http`, and a model's
-  sampling (`temperature`, `top_p`, `top_k`, `seed`, the two penalties);
-- a short list of harmless capability settings (`memory.backend`,
-  `io-local.bash_foreground_secs`, `redaction.entropy`, `redaction.phone`,
-  `workspace-context.guide_fallback`, a provider's default thinking and effort),
-  and a capability switched off, never on (the sanitizer and the master switch
-  are yours alone), and `tools: { web_search: { enabled: false } }`.
-
-Everything else is read from your own config file only; a project's value is
-ignored, and lulu says so at start in a notice that names the file and the
-settings, never a value. That covers `telemetry`, `logger`, `capability_slots`,
-`projects`, `app`, `agent`, `system_prompt`, `key_store`, any other capability
-setting (MCP servers, the permission mode, the sandbox, skill and plugin trust),
-a provider's `extra_body`, `engine`, `effort_levels`, `stream_watchdog`,
-`constrain_tools` and `api_key_env`, and a model's output cap, thinking budget,
-stop sequences, context window and `stream_watchdog`.
-
-A project that changes a provider's `base_url` or `protocol`, turns
-`allow_insecure_http` on, or names an `api_key_env` your config does not, leaves
-that provider with no key in that project, and lulu says so at start. A key typed
-in `/provider` for a provider whose address only a project's config gives is
-refused until you set the address in your own config.
+one, so lulu reads only part of it: the model pick, `instructions` (added after
+lulu's built-in prompt, never replacing it), the profile, the UI settings, a
+provider's address and a model's sampling, a short list of harmless capability
+settings, and a capability or `web_search` switched off, never on. Every other
+value is ignored, and lulu says so at start in a notice that names the file and
+the settings, never a value. The full lists, and what happens to your key when a
+project moves a provider's address, are in
+[SECURITY.md](../SECURITY.md#what-a-projects-config-may-set).

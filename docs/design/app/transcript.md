@@ -192,25 +192,23 @@ How the transcript differs from the first design, and what it adds:
   project (`path` or `path:line`) is a link; fenced code is on `surface`
   with the syntax colours. The links are made once, when an answer's text
   changes, never while drawing.
-- **The column** (#515, then the capped column). The transcript's rows, the
+- **The column.** The transcript's rows, the
   live area and the composer share one measure, held to 760 px
   (`views::MEASURE`, `empty::WIDTH`: the welcome's block, so the composer
   keeps its width when the first message goes) and centred in the centre
-  column. #515 took the 880 px cap off the transcript because the text and the
-  box it answers sat on two measures; capping the composer with it passes the
-  same test, text and box share one width at 1100 and at 1800 px, and the
-  measure is the shorter one: a line of prose is about 115 characters, not 265
+  column, so the text and the box it answers sit on one measure: they share
+  one width at 1100 and at 1800 px, and the measure is the shorter one: a line of prose is about 115 characters, not 265
   at 1,800 px. The column's left edge is `views::column_side`, the margin
   (`COLUMN_MARGIN`, 16 px) or what centres 760 px, whichever is more, and the
   rows, the live area (`views::centred`) and the composer all start there, so
   they start on one line at every width. Below 760 px and the margins nothing
-  is capped and the layout is the old one: the 16 px margin at the left, the
+  is capped: the 16 px margin at the left, the
   rail's gutter at the right. The turn rail stays at the list's right edge,
   by the scrollbar, not at the column's: in a column under about 1,400 px its
   caption reaches into the column, over the bubbles, while the pointer is on
   the rail. What the cap costs: the empty sides (234 px each at a 1,228 px
-  column, 520 at 1,800); a `Run` row shows about 75 characters of its command
-  where it showed 135, cut with `…` as before, hover copies the whole and a
+  column, 520 at 1,800); a `Run` row shows about 75 characters of its command,
+  cut with `…`, hover copies the whole and a
   click opens the step in the pane; fenced code past about 95 columns scrolls
   sideways, a diff shows about 90 columns and cuts a longer row at the block's
   edge, as it does in a narrow window (its whole is one click away in the
@@ -226,7 +224,7 @@ How the transcript differs from the first design, and what it adds:
   column's side and the gutter), on `surface`, 12 px round, 14 px across and
   8 px down inside, no accent bar: the side and the ground say whose words
   they are, and the right edge is an index of the turns. The `@path`s in it
-  are `tag_path` and a `/command` `accent`, as before; lulu shows no time on a
+  are `tag_path` and a `/command` `accent`; lulu shows no time on a
   message. The copy control ("Copy, part by part") is left of it, 6 px away,
   bottom-aligned. A message of more than six lines shows its first five and
   `… N more lines` in `hint` inside the bubble (the terminal's rule, tui.md
@@ -234,10 +232,9 @@ How the transcript differs from the first design, and what it adds:
   message of one long paragraph shows whole); a click on it shows the whole
   message and the control then says `Show less` (`Opened.messages`).
   Thumbnails sit inside, under the words (`images::row`). A pasted block is
-  drawn in the same face as the rest of the message: the mono rows the design
-  sketched for a paste are not done, since the message holds its words and not
-  what was a paste.
-- **The Markdown scale** (#515). The app owns it, in `theme::text_view_style`
+  drawn in the same face as the rest of the message, since the message holds
+  its words and not what was a paste.
+- **The Markdown scale.** The app owns it, in `theme::text_view_style`
   (and `theme_config` for what is a colour of the theme), and no view names a
   size: body Inter 14 px on a 22 px line (`Slot::Body`), blocks 10 px
   apart, h1 18 px, h2 16 px, h3 to h6 14 px (the library draws every heading
@@ -246,7 +243,7 @@ How the transcript differs from the first design, and what it adds:
   at 0.875 of the body, 12.25 px where the design says 13), fenced code on
   `surface` in a 1 px `line` border with an 8 px radius (the diff block's), a
   table in a `line` border with its header row in `hint`, links in `accent` (the
-  theme's `link`; they were `tag_path` blue; a file path is a link, so the same
+  theme's `link`; a file path is a link, so the same
   chip in `accent`, underlined by the library at 0.4 opacity, which no style
   turns off), a block quote's 2 px `line` bar and its `muted` text and the
   rule's 1 px `line` as the library draws them. What the library cannot style is
@@ -277,34 +274,16 @@ How the transcript differs from the first design, and what it adds:
   own that draws nothing of the session: the running line's band (§5, §7)
   and the critter on the live line (§5, `views::live_mark`) while a turn runs,
   and the neurons under an empty session (§9.16), on their own 33 ms timer.
-- **gpui-kit 0.7.3** (#495). gpui-kit, gpui-pre and gpui-component-macros are
-  pinned exactly (`=0.7.3`, `=0.3.9`, `=0.7.3`). Moving from 0.6.1 changed what
-  some of the references draw (Help and Settings are unchanged);
-  they were re-blessed after every diff was read:
-  - an answer's Markdown is drawn at the 14 px §4 gives it (0.6.1 drew it at
-    13 px), with a taller line and a deeper list indent;
-  - the composer's text, typed or placeholder, moved 8 px to the left, onto the
-    left edge of the tray's other text (the `Editor`'s inset changed);
-  - on the Context boards (both themes, and the limits board) the `Compact now`
-    button's label moved about 1 px, and on the Sidebar and Sidebar narrow
-    boards, which show notification cards, the `Open session` label of the second card did, by the same amount;
-  - on the States board the transcript's scrollbar thumb is longer (the
-    list is a little shorter).
-- **Inline code in a wrapped paragraph** (#495). #451 saw `TextView` in 0.6.1
-  draw the word before an inline code span on a line of its own;
+- **gpui-kit 0.7.3.** gpui-kit, gpui-pre and gpui-component-macros are
+  pinned exactly (`=0.7.3`, `=0.3.9`, `=0.7.3`).
+- **Inline code in a wrapped paragraph.** `TextView` before 0.6.2 could draw
+  the word before an inline code span on a line of its own;
   [longbridge/gpui-kit#3046](https://github.com/longbridge/gpui-kit/pull/3046)
-  ("prevent inline-code fragments from wrapping twice", in 0.6.2) is the
-  upstream fix that matches it, and the app's Markdown styling has no
-  workaround. The headless renderer did **not** reproduce the symptom on 0.6.1
-  (the new paragraph on the Done board at 1100 px, and the turn still at 1280
-  px, both drew correctly there), so the Done board's paragraph with two spans
-  that wraps is a reference for how it looks on 0.7.3, not a proof that it
-  fails on 0.6.1; the symptom was seen in the real window only.
-- **ast-grep.** `capability-io` moved from 0.44 to the exact `=0.45.2`, the
-  last release asking for tree-sitter ^0.26.3 (0.45.3 and later ask for
-  ^0.27.0). `deny.toml` lost the `bzip2-1.0.6` allowance, whose crate
-  (`libbz2-rs-sys`) is no longer in the graph, and its GPUI-tree ignores were
-  re-checked against 0.7.3 (all three crates are still in the tree).
+  ("prevent inline-code fragments from wrapping twice") is the upstream fix,
+  and the app's Markdown styling has no workaround. The Done board's paragraph
+  with two spans that wraps is the reference for how it looks on 0.7.3.
+- **ast-grep.** `capability-io` pins ast-grep at exactly `=0.45.2`, the last
+  release asking for tree-sitter ^0.26.3 (0.45.3 and later ask for ^0.27.0).
 - **Scripted sessions.** A window on a held clock does not tick, and
   `Workspace::advance_clock` lets a script give its steps the times a board
   reads, so the screenshots are the same on every run. The tests assert on
@@ -314,36 +293,29 @@ How the transcript differs from the first design, and what it adds:
   (`Slot::Filter`). `Command` fixes the size of the field it draws, so
   the palette turns its own field off (`searchable(false)`) and draws an
   `Input` of its own in the header, which feeds the same query to the same
-  rows and clears on `esc` before it closes. The Files dialog moved the
-  project to the footer and the current folder into the filter as a muted
-  prefix; the picker's state, the multiple selection and what `enter` writes
-  are as before. `FileEntry` gained `len`, the size the walk already read,
-  for a file's row.
-- **Only open-ended overlays have a filter (#530).** Since #523 every popover
-  drew a filter row; now `popover::Sheet` has a `filterable` the builder sets
-  (Model; Skills was one until it moved to Settings), and `views::popover`
-  draws the row only for those. On
+  rows and clears on `esc` before it closes. The Files dialog shows the
+  project in its footer and the current folder in the filter as a muted
+  prefix; a file's row shows its size (`FileEntry::len`, read by the walk).
+- **Only open-ended overlays have a filter.** `popover::Sheet` has a
+  `filterable` the builder sets (Model), and `views::popover` draws the row
+  only for those. On
   the others a letter jumps to the next choosable row whose label starts with
   it (`Sheet::type_char`), and `space` does nothing. Help's
-  Popovers rows gained `letters`; a popover's own keys row leaves it out. The
+  Popovers rows list `letters`; a popover's own keys row leaves it out. The
   choice is an argument of `Sheet::new` (`popover::Filter`). The Mode,
-  Profile, Effort, Clear and Status sheets lost their filter row; the new
+  Profile, Effort, Clear and Status sheets have no filter row; the
   `app-effort-popover` board pins one without it (and its 8 px of list
   padding), `app-model-popover` keeps its own (the headless `commands` flow
-  asserts the Status sheet has no filter row, that letters jump on it, and that
-  Skills has one).
-- **The provider and model switchers.** The tray's model fact, which opened
-  the one centred popover left (every provider a group, a filter row, a
-  detail line and a keys row), is now two facts with a rule between them,
-  the provider and the model, each opening a menu over itself (§9.12): the
+  asserts the Status sheet has no filter row and that letters jump on it).
+- **The provider and model switchers.** The tray's model is two facts with
+  a rule between them, the provider and the model, each opening a menu over itself (§9.12): the
   provider menu lists the providers, the model menu one provider's models
   under a search field, and the row in use is ticked in `accent`.
   A provider that does not work is marked in `err` with the alert icon,
   from SDK state the TUI and ACP can read too
   (`agent::model_ops::provider_problem`, `ModelListState::problem`). The
-  reasoning fact lost its sentence for one or two words behind a brain
+  reasoning fact is one or two words behind a brain
   (`agent::reasoning_brief_shown`, `present::effort_title`: `xhigh` is
   `Extra`), and its menu names its levels by their titles and leaves out a
-  locked row while another can be chosen. The dots between the tray's facts
-  went with it. The `app-provider-popover` board is new; the model and
-  effort boards were redrawn as menus, and every board's tray changed.
+  locked row while another can be chosen. No dots stand between the tray's
+  facts. The `app-provider-popover`, model and effort boards draw the menus.

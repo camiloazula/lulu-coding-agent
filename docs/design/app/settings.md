@@ -126,7 +126,7 @@ them, reached through the SDK and the one dispatcher
 (`Workspace::run_builtin`, `views/sheets.rs`), from the composer and the
 palette:
 
-- **`/title <words>`** names the session the sidebar lists (#517): the
+- **`/title <words>`** names the session the sidebar lists: the
   words and the notice are `agent::title::set`'s, as the TUI's and an editor's
   (`Session titled: <name>`); with nothing saved yet it says to send a message
   first. The sidebar's Rename is the same call.

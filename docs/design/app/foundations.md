@@ -497,17 +497,17 @@ window, that each icon is 14 px wide and high.
   copy (a path, a session's id, or a theme), edit (a queued message, and **Rename** in a
   session's menu: the one pencil), remove, close, a pasted text's file, a
   starter's arrow (`accent`), and the
-  session row's own (#517; the table above): `Chrome::More`, `Delete`, `Folder`,
+  session row's own (the table above): `Chrome::More`, `Delete`, `Folder`,
   `FolderOpen` and `PaneToggle` (Trash, Folder and FolderOpen, the open folder of a project's header, are added in `assets.rs`), the
   window corner's (§7): `Chrome::OpenWorkspace` (a folder with a plus),
   `Settings` (a gear) and `Help` (a badge with a question mark, apart from the
   circled one that waits on you), Lucide's `folder-plus`, `settings` and
   `badge-question-mark`, added in `assets.rs`, and the
-  archive's (#536): `Chrome::Archive` (a box), `Restore` (the box with an arrow
+  archive's: `Chrome::Archive` (a box), `Restore` (the box with an arrow
   out of it), `Back` (a left arrow, the Archived view's way back), `View` (the
   view menu's sliders, at the right of the search) and `Checked` (the view in
   use, in that menu) and `Time` (By time's calendar, in that menu; Lucide's, added in `assets.rs`), and the
-  pin's (#539): `Chrome::Pin` (a pin: the Pinned section's heading and the
+  pin's: `Chrome::Pin` (a pin: the Pinned section's heading and the
   row menu's Pin) and `Unpin` (the pin struck through: Unpin), Lucide's `pin`
   and `pin-off`, added in `assets.rs`. `▸ N more` and
   `▾ Show fewer` use the fold's chevrons, right while the list is folded to the

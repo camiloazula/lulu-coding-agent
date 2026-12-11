@@ -196,9 +196,9 @@ How they are built, where it differs from the first design, and why:
   provider menu mark (§7). The model in use is the one the session runs,
   not the saved default. The row of a provider that lists no model says why, in
   the reason alone (`present::Frontend::App`'s words: no terminal key), and
-  links to Providers, a Settings section, which opens on that provider (#462): keys are entered there and are
+  links to Providers, a Settings section, which opens on that provider: keys are entered there and are
   kept in the OS keyring, never in the config file.
-- **Only open-ended overlays have a filter** (#530). A filter earns its room
+- **Only open-ended overlays have a filter.** A filter earns its room
   where the length of the list depends on the user's data and can grow
   without limit; a fixed set or a read-only report has nothing to narrow, and
   a filter row over three choices invites typing into nothing. The ruling:
@@ -687,7 +687,7 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   `unsafe`, and the workspace forbids `unsafe`. The error case was seen from
   the bundle: the handler fires within 40 ms with an error and `granted` false
   while usernoted's alert panel (the prompt) comes to the front; what the
-  error means is unconfirmed (the hand check of #494), which is why that row
+  error means is unconfirmed, which is why that row
   offers both buttons. **Only three things ask**: launch (with the switch on,
   the default, once per launch), turning the switch on, and **Ask macOS**,
   so the first real notification is never the one that asks. Opening Settings

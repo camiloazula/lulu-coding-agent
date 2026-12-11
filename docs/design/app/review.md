@@ -83,7 +83,7 @@ Where the pane differs from the first design, and why:
   has nothing to drag. The pane is a 480 px column on the right (`sunk`, a
   1 px `line` on its left) that the window lays out beside the transcript at
   every window width (`Workspace::pane_beside`), or in its place when it is
-  expanded. Its width is 480 px until its left edge is dragged (320 to 760 px; #458); its width, whether it is open and its tab are kept between launches (#489).
+  expanded. Its width is 480 px until its left edge is dragged (320 to 760 px); its width, whether it is open and its tab are kept between launches.
 - **Opening.** `⇧⌘O` toggles it on the tab it was on (Steps the first time),
   a click on a step row, a thought or a rejected draft opens that step (and
   chooses it on the Trace view's plane), the turn footer's `N
@@ -197,7 +197,7 @@ Where the pane differs from the first design, and why:
   session that is being reset); **quit** says so the first time (`A revert or a
   commit is queued for the end of the turn and quitting drops it: quit again`)
   and drops it the second, with nothing touched on disk; **closing the
-  session** (#487) asks as it does for a running turn and names the held op,
+  session** asks as it does for a running turn and names the held op,
   and drops it when the person closes anyway.
 - **Commit N files…** is a dialog over a scrim (the one the design allows): a
   message field, every changed file checked, Cancel and Commit (`⌘⏎`). The

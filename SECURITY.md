@@ -36,7 +36,7 @@ the Lulu home or a source's `.git/config` and hooks; the network, the
 credential files and signals to other processes are settings of their own.
 A sandbox that cannot be applied runs no command. The sandbox is a setting
 (`sandbox`, on by default, which a project's config cannot change) and you
-can turn it off; Windows has none (#712), and there a command can reach any
+can turn it off; Windows has none, and there a command can reach any
 file you can. Your own `!cmd` and the MCP servers your config names run
 outside it. What it does not stop is listed in
 [docs/design/sandbox.md](docs/design/sandbox.md#limits).
@@ -317,8 +317,9 @@ only turn off); and it may switch a capability off, never back on.
   `plugins.trusted`, `plugins.off`.
 - What a request says or costs: `system_prompt` (the project cannot replace
   lulu's built-in prompt), a provider's `extra_body` (which could override
-  `model`, `messages`, `n`, `max_tokens` or `store`), `constrain_tools` and
-  `engine`, `stream_watchdog` (how long lulu waits on a silent stream: a
+  `model`, `messages`, `n`, `max_tokens` or `store`), `constrain_tools`,
+  `engine` and `effort_levels` (whether an effort field is sent at all),
+  `stream_watchdog` (how long lulu waits on a silent stream: a
   repository must not switch that off), and a model's `max_tokens`,
   `reasoning_budget`, `stop_sequences`, `context_window` and `stream_watchdog`,
   for a provider the project adds as much as for yours.

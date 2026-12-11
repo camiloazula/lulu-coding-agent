@@ -132,10 +132,10 @@ by default.
   runs a **strip**, 34 px (the sidebar's title row: `TITLE_BAR_HEIGHT`), with a
   `line` rule along its bottom edge, so the two read as one bar across the
   window; the transcript, the empty session, the pane and the composer start
-  under it, and nothing scrolls behind its buttons (#519). Over the welcome
+  under it, and nothing scrolls behind its buttons. Over the welcome
   (§9.16) it is on `sunk`, the sidebar's colour and the welcome's ground, so the
   window reads as one surface. It says where you
-  are and acts on it (#521): at the left the **session's title** with a chevron
+  are and acts on it: at the left the **session's title** with a chevron
   (the name its sidebar row shows; a click opens the session's menu, the row's
   `…` menu hung from the title: Rename, Pin or Unpin, Copy session id, Archive, Close,
   Delete…, about the session itself; Rename edits the title there, in the strip, since the row may be
@@ -185,7 +185,7 @@ by default.
   the sidebar hidden (`⌘B`), or closed where it does not dock (§7), the strip
   starts after the window controls with the
   sidebar's toggle (`Show sidebar`) and Back and Forward before the title, so
-  the folder is never out of sight (built, #458, #517). Apart from its buttons
+  the folder is never out of sight. Apart from its buttons
   the strip is the window's handle: a press and a move drag the window and a
   double click zooms it (`window.titlebar_double_click()` on macOS, which
   follows the system's setting; `zoom_window()` elsewhere), as the sidebar's row
@@ -332,7 +332,7 @@ by default.
   separator, Archive all done and Close project (it asks when a turn runs or a question waits, §13;
   the bare `×` it replaces is gone), on `…` and on a right click, and `⇥` `↑` `↓`
   reach a header as a row, `⌘.` (the context-menu key, `⇧F10`) opening its menu.
-  **One list per project, by last activity** (#534): a session is a row and
+  **One list per project, by last activity**: a session is a row and
   its state is on the row; whether an agent is loaded is never shown and never
   sorts. Open and saved sessions are one list, newest activity first, where
   the activity is the newer of when the transcript was saved and when its agent
@@ -351,7 +351,7 @@ by default.
   sidebar has no foot. Open project, Settings and Help are the window's
   corner (the strip, above); Skills is `/skills` and the palette's (§10).
   Create project is in the File menu and the palette (§10).
-  - **Every project collapses** (#549). (The word is the project's: the
+  - **Every project collapses**. (The word is the project's: the
     list of sessions *folds*, `▸ N more`; a project *collapses* to its
     header.) A header begins with a folder icon (14 px,
     `muted` as the name, `folder-open` while the project is open and `folder`,
@@ -395,7 +395,7 @@ by default.
     not drawn when it is empty. A mirrored row's menu has no
     Rename (the title is edited in the row of its project, which the fold
     or the collapse opens if it hides it); the dock badge is unchanged.
-  - **Pinned** (#539) is a section under Needs you and above the project
+  - **Pinned** is a section under Needs you and above the project
     groups, in By time too, that lists the pinned sessions of every
     project. The pin is the memory capability's (`SessionMeta::pinned`,
     `sessions.md`), so a pin is the same in every frontend, and a session
@@ -528,7 +528,7 @@ by default.
     line are `agent::sessions::delete`'s, which the TUI calls too. Rename saves
     nothing for a field left as it began, takes the name back for an emptied one
     (`/title --clear`), and works on an open session the list has not read yet.
-  - **Archive** (#536) puts a session away: out of every list, kept, found by
+  - **Archive** puts a session away: out of every list, kept, found by
     search. It is the memory capability's mark (`SessionMeta::archived`,
     `sessions.md`) and `agent::sessions::archive`'s words and refusal, the
     TUI's `/archive` too. From the row's menu, the strip's menu and `⇧⌘A` (the
@@ -553,7 +553,7 @@ by default.
     already there, else a new one), as closing the last one does; the notice is
     `Archived 12 sessions`, or the first thing that went wrong. With nothing to
     archive it says `Nothing to archive in <workspace>.` and asks nothing.
-  - **Select** (#549) several sessions and act on them together. `⌘`-click on a
+  - **Select** several sessions and act on them together. `⌘`-click on a
     row adds it to the selection or takes it off; `⇧`-click selects from the row
     last clicked (plainly or with `⌘`: the row, not the session) to this one,
     over the rows as drawn, Needs you's mirrors first, then Pinned's rows, a
@@ -596,7 +596,7 @@ by default.
     view the selection is the same (`⌘`-click, `⇧`-click, `⌘A`, `esc`) and its
     menu is `Restore 2 sessions` and `Delete 2 sessions…`; Restore says
     `Restored 2 sessions`. The selection clears when one of these is chosen.
-  - **A session in a worktree** (#538). Every session of a project shares its
+  - **A session in a worktree**. Every session of a project shares its
     working tree and its branch, so two of them edit the same files; a worktree
     gives a session a checkout and a branch of its own. **New session in a
     worktree** (`⌥⌘N`, the project header's menu after New session, File ›,
@@ -672,7 +672,7 @@ by default.
     for the same): **By project** (the column as above), **By time**, a
     separator, **Archived** (a check marks the one in use). One axis at a time,
     never both.
-  - **By time** (#537) lists the same rows under the day groups of
+  - **By time** lists the same rows under the day groups of
     `sessions::Age` (Today, Yesterday, Last 7 days, Older, by calendar day in
     the person's zone; a group with nothing in it is not drawn) across every
     open project, newest activity first (`directory::by_time`). A row is in
@@ -760,7 +760,7 @@ by default.
     three-finger swipe between pages (when the system sends it as a swipe
     event) reach the window as navigation presses and are heard; the two-finger
     trackpad swipe reaches it as a scroll and is not.
-  - **`⌃⇥` and `⌃⇧⇥` cycle the recent sessions** (#537). The window keeps the
+  - **`⌃⇥` and `⌃⇧⇥` cycle the recent sessions**. The window keeps the
     open sessions in the order they were last in front, the one in front first
     (`Shell::recent`, by the key of each session's slot, so a close or a move of
     a project does not disturb it). `⌃⇥` brings the session before this one

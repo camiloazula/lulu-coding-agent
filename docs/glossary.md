@@ -8,8 +8,8 @@ moves with every edit); it records the collision and decides nothing.
 **agent**: the loop that drives a model through tools: `Agent` takes ops and
 sends events (`sdk/agent/src/session.rs`); built, it is an `AgentBundle`.
 Also used for: lulu as a whole (`GUIDELINES.md`, its opening paragraph); the
-other coding agents, the products (`README.md` "Why"); `Profile`, an agent convention
-(`sdk/config/src/schema/profile.rs`).
+other coding agents, the products (`README.md` "Why"); `Profile`, an agent
+convention (`sdk/config/src/schema/profile.rs`).
 
 **approval**: a person's decision on one tool call, asked while the run waits:
 `ApprovalProvider` asks and `ApprovalDecision` answers
@@ -109,7 +109,8 @@ in-process secret store, `MemoryStore` (`sdk/credential-store/src/lib.rs`).
 `capability_permission::Mode` (`capabilities/permission/src/modes.rs`).
 Also used for: how lulu runs, TUI, one-shot or ACP (`docs/configuration.md`
 "Command line"); whether a provider form adds or edits, `Mode`
-(`sdk/agent/src/provider_form.rs`); how a hook's command runs, `HookMode` (`capabilities/plugins/src/hooks.rs`).
+(`sdk/agent/src/provider_form.rs`); how a hook's command runs, `HookMode`
+(`capabilities/plugins/src/hooks.rs`).
 
 **model**: the language model a session talks to: `model::Model`
 (`sdk/model/src/inference.rs`), chosen by `ModelRef`, a provider and an id
@@ -165,8 +166,8 @@ Also used for: a process, `jobs::Run`
 
 **sandbox**: the OS sandbox a `bash` child runs in: `capability_io::sandbox`,
 entered with `sandbox::enter()` (`capabilities/io/src/sandbox.rs`).
-Also used for: a separate Lulu home (`docs/configuration.md` "A separate home
-for one agent").
+Also used for: a separate Lulu home, "a sandbox folder" (`SECURITY.md` "Where
+keys live").
 
 **session**: a saved conversation with an id, owned by the memory capability
 (`mint_session_id`, `capabilities/memory/src/identity.rs`).
@@ -228,9 +229,9 @@ Also used for: three types named `View`: the sidebar's list
 
 **window**: the model's context window: `WindowPlan::window`
 (`sdk/capabilities-core/src/budget.rs`).
-Also used for: the app's OS window (`docs/design/app/foundations.md` "2. What the terminal
-decided, and the window undoes"); a frontend's screen ("The asides of a
-window", `Asides`, `sdk/agent/src/aside/card.rs`).
+Also used for: the app's OS window (`docs/design/app/foundations.md` "2. What
+the terminal decided, and the window undoes"); a frontend's screen ("The asides
+of a window", `Asides`, `sdk/agent/src/aside/card.rs`).
 
 **workspace**: the folder a session works in, `CapabilityContext::workspace_dirs`
 (`sdk/capabilities-core/src/context.rs`).

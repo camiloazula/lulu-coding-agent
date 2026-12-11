@@ -76,9 +76,9 @@ Where several sessions and projects differ from the first design, and why:
   is the new agent's from the moment it is adopted, before its turns are read.
 - **Closing a session or a project** (`views/shell/closing.rs`,
   `Fleet::close`). `⌘W` (once the palette, the meter's card, a popover and the
-  pane have nothing open), Close in a session's row menu (`…` or a right click,
-  #517), or File › Close closes a session; `⇧⌘W`, Close project in a
-  project header's menu (#519) or File › Close project closes a project and every session open in
+  pane have nothing open), Close in a session's row menu (`…` or a right click),
+  or File › Close closes a session; `⇧⌘W`, Close project in a
+  project header's menu or File › Close project closes a project and every session open in
   it. A turn running or a question waiting asks first, on a card centred in the
   window on a scrim, the overlay of §9.12 (the Close ask board: a press on the
   scrim keeps, as `esc` does; `⌘W` again or its button closes; `⏎`, which is the
@@ -189,7 +189,7 @@ Where several sessions and projects differ from the first design, and why:
   the SDK's `archive` and `archive_current` say every outcome, the app closes
   the open session first (the agent is stopped before the mark is set, as
   Delete does) and reads the lists again.
-- **A session's row** (`views/shell/rows.rs`, `views/sidebar.rs`, #517) is the
+- **A session's row** (`views/shell/rows.rs`, `views/sidebar.rs`) is the
   same for an open session and a saved one. Its menu is a `Shell` state (the
   row it is for, where it opens, the item the keyboard is on) drawn over the
   window; its keys are taken while it is up. Rename is a field in the row
@@ -427,7 +427,7 @@ Where several sessions and projects differ from the first design, and why:
   `window_state.rs` test the pure parts (the activity order, the fold, the
   mirror and its count, the By time groups with the project named in each row and
   a fold of their own, the keys a file from an earlier build still holds and a
-  `group_by` this build does not know). The Sidebar board is the design board (#517); the same file walks
+  `group_by` this build does not know). The Sidebar board is the design board; the same file walks
   the rows from the keyboard (`⇥` from the search field, `↓`, `F2`, `⌘.`, `⌘⌫`),
   Rename (the menu's item, `esc`, an unchanged and an emptied field), Delete…
   (asks, `esc` and `⌘W` keep, the button deletes, a running turn refuses, an
@@ -511,14 +511,13 @@ documentation.
 
 ## Sources of the sessions sidebar
 
-What #533 read before deciding how the sidebar lists sessions, archives them and
-gives one a worktree (the design proposal that listed it was folded into §7 and
-§13 and deleted with #538). Where the peers went wrong, so lulu need not: Codex
-lost worktree threads from the project-grouped view for months (a thread in a
-worktree is a thread of its project, and is listed under it, §7); the Claude app
-detaches a pinned session from its project, and users ask for it back (so
-a row in lulu's Pinned section names its project; #539 decided pin: yes);
-Zed's history was once cut loose from its projects.
+The peers' sidebars that §7 and §13 were measured against: how each lists
+sessions, archives them and gives one a worktree. Three choices answer what
+users of those apps report: a session in a worktree is a session of its project
+and is listed under it (§7), where Codex has lost worktree threads from its
+project-grouped view; a row in the Pinned section names its project, where the
+Claude app detaches a pinned session from it; and a session's history stays
+with its project, where Zed's has been cut loose from its projects.
 
 - Codex app: [overview](https://developers.openai.com/codex/app), [projects
   and chats](https://learn.chatgpt.com/docs/projects), [changelog](https://developers.openai.com/codex/changelog)
@@ -530,7 +529,7 @@ Zed's history was once cut loose from its projects.
   sort within projects only [#31836](https://upd.dev/openai/codex/issues/31836).
 - Claude app: [desktop docs](https://code.claude.com/docs/en/desktop)
   (sessions, split view, worktrees, group and sort, archive); the sidebar's
-  own sections and views as this session reads them (Pinned, Routines,
+  own sections and views (Pinned, Routines,
   Sessions; group by date, project, state, custom; sort by recency, name,
   created; status active, archived); requests anthropics/claude-code
   [#98957](https://github.com/anthropics/claude-code/issues/98957) (a running
