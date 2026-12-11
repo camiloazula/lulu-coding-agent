@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::ratchet::{self, Files, Rows, BLESS};
-use super::{audit_tags, is_test_file, observe, SourceFile};
+use super::{audit_tags, observe, SourceFile};
 
 /// The `(key, count)` rows `rule` finds in `files`, each `(path, text)` in
 /// the package before its `src` or `tests` folder.
@@ -240,16 +240,6 @@ fn counts_inner_allows_and_silenced_limits() {
     );
     assert_eq!(found("expect-min_ident_chars", &file), one("p/src/a.rs", 1));
     assert!(found("expect-expect_used", &file).is_empty());
-}
-
-#[test]
-fn a_test_file_is_named_or_placed_as_one() {
-    assert!(is_test_file("a/tests.rs"));
-    assert!(is_test_file("a/x_tests.rs"));
-    assert!(is_test_file("a/tests/b.rs"));
-    assert!(is_test_file("a/x_tests/b.rs"));
-    assert!(!is_test_file("a/b.rs"));
-    assert!(!is_test_file("a/contests/b.rs"));
 }
 
 #[test]

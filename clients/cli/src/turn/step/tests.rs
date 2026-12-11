@@ -91,7 +91,7 @@ fn string_literals(code: &str) -> Vec<&str> {
 /// is written as a literal here.
 #[test]
 fn no_tool_name_is_a_literal_outside_tool_identity() {
-    use crate::glyph::tests::{production_lines, rust_files, source_root};
+    use crate::glyph::tests::{is_test_file, production_lines, rust_files, source_root};
     use std::path::Path;
 
     let mut names: Vec<&str> = ToolIdentity::ALL.iter().map(|tool| tool.as_str()).collect();
@@ -115,10 +115,7 @@ fn no_tool_name_is_a_literal_outside_tool_identity() {
     let exempt = |path: &Path| {
         // The screenshot module is test-only.
         path.starts_with(root.join("tui/screenshots"))
-            || path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name == "tests.rs" || name.ends_with("_tests.rs"))
+            || is_test_file(path.strip_prefix(&root).unwrap())
     };
     let mut files = Vec::new();
     rust_files(&root, &mut files);

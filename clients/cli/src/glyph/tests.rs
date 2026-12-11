@@ -176,7 +176,7 @@ pub(crate) fn source_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
 }
 
-pub(crate) use crate::source_scan::{production_lines, rust_files};
+pub(crate) use crate::source_scan::{is_test_file, production_lines, rust_files};
 
 /// A status glyph written as a literal: any vocabulary symbol, spinner frame
 /// or retired symbol. `→`, `└` and `!` are also an arrow key's name, a table
@@ -208,10 +208,7 @@ fn no_status_glyph_is_written_outside_the_vocabulary() {
             // The screenshot rasteriser draws symbols from primitives, and
             // the screenshot module is test-only.
             || path.starts_with(root.join("tui/screenshots"))
-            || path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name == "tests.rs" || name.ends_with("_tests.rs"))
+            || is_test_file(path.strip_prefix(&root).unwrap())
     };
     let mut files = Vec::new();
     rust_files(&root, &mut files);

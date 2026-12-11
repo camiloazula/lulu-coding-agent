@@ -5,7 +5,7 @@ use agent::config::DiffPalette;
 
 use super::palette::swatch;
 use super::{theme, with_theme, Depth, Mode, Theme, Token};
-use crate::source_scan::{production_lines, rust_files};
+use crate::source_scan::{is_test_file, production_lines, rust_files};
 
 fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -105,11 +105,7 @@ fn no_style_dims_blinks_or_reverses() {
     let offenders: Vec<String> = files
         .iter()
         .filter(|path| {
-            !translators.contains(path)
-                && !path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name == "tests.rs" || name.ends_with("_tests.rs"))
+            !translators.contains(path) && !is_test_file(path.strip_prefix(&cli).unwrap())
         })
         .flat_map(|path| {
             let source = std::fs::read_to_string(path).unwrap();
@@ -136,10 +132,7 @@ fn no_colour_is_constructed_outside_the_theme_module() {
     let allowed = |path: &Path| {
         path.starts_with(cli.join("theme"))
             || path == cli.join("tui/screenshots/raster.rs")
-            || path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name == "tests.rs" || name.ends_with("_tests.rs"))
+            || is_test_file(path.strip_prefix(&root).unwrap())
     };
     let mut files = Vec::new();
     for folder in ["clients", "sdk", "capabilities", "examples"] {

@@ -57,7 +57,7 @@ fn narrow_hint_rows_keep_navigation_and_close_visible() {
 /// buffer, places the cursor or scrolls a list; `panels/chrome/` is gone.
 #[test]
 fn no_panel_keeps_its_own_edit_buffer_or_scroller() {
-    use crate::glyph::tests::{production_lines, rust_files, source_root};
+    use crate::glyph::tests::{is_test_file, production_lines, rust_files, source_root};
     let panels = source_root().join("panels");
     assert!(!panels.join("chrome").exists());
     let sheet = |path: &std::path::Path| {
@@ -65,12 +65,7 @@ fn no_panel_keeps_its_own_edit_buffer_or_scroller() {
             || path == panels.join("sheet/render.rs")
             || path == panels.join("layout.rs")
             || path == panels.join("edit.rs")
-            || path == panels.join("render_tests.rs")
-            || path.starts_with(panels.join("render_tests"))
-            || path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name == "tests.rs")
+            || is_test_file(path.strip_prefix(&panels).unwrap())
     };
     let mut files = Vec::new();
     rust_files(&panels, &mut files);

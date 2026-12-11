@@ -24,8 +24,9 @@
 //!
 //! `foreign-impl`, `duplicate-*`, `string-error` and `raw-key` read production
 //! code only: not a test file and not a `#[cfg(test)]` item. A test file is
-//! `tests.rs`, `*_tests.rs`, under a `tests` or `*_tests` folder, `#![cfg(test)]`,
-//! the file of an out-of-line `#[cfg(test)] mod`, or in the folder of one.
+//! one the source scans' rule names (`src/source_scan.rs`: `tests.rs`,
+//! `*_tests.rs`, under a `tests` or `*_tests` folder), `#![cfg(test)]`, the
+//! file of an out-of-line `#[cfg(test)] mod`, or in the folder of one.
 //! The other rules count test code too.
 //!
 //! `UPDATE_CODE_STANDARD=1 cargo test -p lulu --test code_standard` rewrites
@@ -39,6 +40,12 @@
 mod items;
 mod planted;
 mod ratchet;
+#[path = "../../src/source_scan.rs"]
+#[expect(
+    dead_code,
+    reason = "the ratchet reads only the test-file rule from it"
+)]
+mod source_scan;
 mod tokens;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,6 +55,7 @@ use std::thread;
 
 use items::TestModule;
 use ratchet::{Files, Rows, BLESS};
+use source_scan::is_test_file;
 
 /// The folders scanned, from the repository root.
 const ROOTS: &[&str] = &["clients", "sdk", "capabilities", "examples"];
@@ -96,18 +104,6 @@ struct FileReport {
 pub(crate) struct Observed {
     pub(crate) rows: Rows,
     pub(crate) files: Files,
-}
-
-/// A test file by its path: `tests.rs`, `*_tests.rs`, or under a `tests` or
-/// `*_tests` folder. [`mark_test_files`] adds the ones only their code names.
-pub(crate) fn is_test_file(path: &str) -> bool {
-    let mut parts: Vec<&str> = path.split('/').collect();
-    let name = parts.pop().unwrap_or_default();
-    name == "tests.rs"
-        || name.ends_with("_tests.rs")
-        || parts
-            .iter()
-            .any(|folder| *folder == "tests" || folder.ends_with("_tests"))
 }
 
 fn repository_root() -> PathBuf {
@@ -294,7 +290,9 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
         .map_err(|error| format!("{}: {error}", file.path))?;
     let syntax: syn::File =
         syn::parse2(stream.clone()).map_err(|error| format!("{}: {error}", file.path))?;
-    let test_file = is_test_file(&file.path);
+    // By its path, as the source scans judge one; `mark_test_files` adds the
+    // files only their code names as test code.
+    let test_file = is_test_file(Path::new(&file.path));
     let facts = items::facts(&syntax, test_file);
     let app_production = file.package == "clients/app" && !test_file && file.path != KEYMAP;
     let counts = tokens::count(&stream, app_production);

@@ -17,7 +17,7 @@ use agent::present::{self, Problem};
 
 #[path = "../src/source_scan.rs"]
 mod source_scan;
-use source_scan::{production_lines, rust_files};
+use source_scan::{is_test_file, production_lines, rust_files};
 
 /// The clients' source folders.
 fn client_roots() -> Vec<PathBuf> {
@@ -26,14 +26,6 @@ fn client_roots() -> Vec<PathBuf> {
         .expect("clients/")
         .to_path_buf();
     vec![clients.join("cli/src"), clients.join("acp/src")]
-}
-
-/// A test file: `tests.rs`, `*_tests.rs`, or under a `tests` folder.
-fn is_test_file(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name == "tests.rs" || name.ends_with("_tests.rs"))
-        || path.components().any(|part| part.as_os_str() == "tests")
 }
 
 /// The string literals on a line of code, escapes kept as written.
@@ -140,7 +132,13 @@ fn offenders_in(path: &Path, source: &str) -> Vec<String> {
 fn no_client_keeps_its_own_copy_of_a_shared_word() {
     let mut files = Vec::new();
     for root in client_roots() {
-        rust_files(&root, &mut files);
+        let mut found = Vec::new();
+        rust_files(&root, &mut found);
+        files.extend(
+            found
+                .into_iter()
+                .filter(|path| !is_test_file(path.strip_prefix(&root).expect("under its root"))),
+        );
     }
     assert!(files.iter().any(|path| path.ends_with("acp/src/turn.rs")));
     assert!(files
@@ -148,7 +146,6 @@ fn no_client_keeps_its_own_copy_of_a_shared_word() {
         .any(|path| path.ends_with("turn/render/problem.rs")));
     let offenders: Vec<String> = files
         .iter()
-        .filter(|path| !is_test_file(path))
         .flat_map(|path| {
             let source = fs::read_to_string(path).expect("a source file");
             offenders_in(path, &source)
