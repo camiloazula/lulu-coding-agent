@@ -17,7 +17,7 @@
 
 use std::path::PathBuf;
 
-use capabilities_core::sandbox::{self as keys, Settings, PLATFORM_HAS_SANDBOX};
+use capabilities_core::sandbox::{self as keys, Refusal, Settings, PLATFORM_HAS_SANDBOX};
 use capabilities_core::{
     mark_hostile, Outcome, PermissionFacts, ProtectedAct, ProtectedFact, Registry,
 };
@@ -297,13 +297,36 @@ pub fn page_with(place: &Place<'_>, nodes: Option<&[capability_rows::Row]>) -> P
     }
 }
 
+/// The id of the fact that says why commands cannot run.
+pub const BLOCKED_ROW: &str = "fact:sandbox-blocked";
+
 fn sandbox_group(place: &Place<'_>, nodes: Option<&[capability_rows::Row]>) -> Group {
+    // Only where there is a sandbox and an agent to ask: with none, the note
+    // says so, and a refusal would be a second word on it.
+    let refusal = (PLATFORM_HAS_SANDBOX && place.registry.is_some())
+        .then(|| keys::blocked(place.workspace_dirs, &Settings::from_config(place.cfg)))
+        .flatten();
+    sandbox_group_with(place, nodes, refusal.as_ref())
+}
+
+/// The sandbox group, given why commands cannot run (`None` when they can):
+/// the seam [`sandbox_group`] asks the io capability through.
+fn sandbox_group_with(
+    place: &Place<'_>,
+    nodes: Option<&[capability_rows::Row]>,
+    refusal: Option<&Refusal>,
+) -> Group {
     let settings = Settings::from_config(place.cfg);
     let (support, signals_scoped) = keys::kernel();
     let note = if !PLATFORM_HAS_SANDBOX {
         UNAVAILABLE.to_string()
     } else if place.registry.is_none() {
         NO_AGENT.to_string()
+    } else if let Some(refusal) = refusal {
+        format!(
+            "In force: {}",
+            Settings::blocked_words(&support, &refusal.brief)
+        )
     } else {
         format!(
             "In force: {}",
@@ -328,6 +351,18 @@ fn sandbox_group(place: &Place<'_>, nodes: Option<&[capability_rows::Row]>) -> G
         })
         .collect();
     let footnote = rows.iter().any(|row| row.dormant).then_some(DORMANT_NOTE);
+    // First: the settings below cannot help while this holds.
+    if let Some(refusal) = refusal.filter(|_| PLATFORM_HAS_SANDBOX) {
+        rows.insert(
+            0,
+            Row::fact(
+                BLOCKED_ROW.to_string(),
+                "Commands cannot run",
+                &refusal.why,
+                refusal.fix.as_deref().unwrap_or_default(),
+            ),
+        );
+    }
     if PLATFORM_HAS_SANDBOX {
         let skipped = settings.skipped_writable();
         if !skipped.is_empty() {
@@ -516,6 +551,11 @@ impl Page {
                         },
                         row.description.clone(),
                     ),
+                    // The fix is this row's description, which a table has no
+                    // column for.
+                    Kind::Fact(value) if row.id == BLOCKED_ROW && !row.description.is_empty() => {
+                        (row.label.clone(), format!("{value}. {}", row.description))
+                    }
                     Kind::Fact(value) => (row.label.clone(), value.clone()),
                 };
                 lines.push(format!(

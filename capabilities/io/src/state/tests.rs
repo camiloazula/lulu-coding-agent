@@ -704,8 +704,20 @@ async fn without_a_launcher_a_command_is_refused_not_run_bare() {
         .await
         .unwrap_err();
     assert!(
-        matches!(&refused, SandboxError::SandboxUnavailable(reason) if reason.contains("launcher")),
+        matches!(&refused, SandboxError::SandboxUnavailable(refusal) if refusal.why.contains("launcher")),
         "{refused:?}"
     );
     assert!(!dir.path().join("ran").exists());
+}
+
+/// A refusal shown as an error is its reason alone: an error's words can
+/// reach the model, and the fix is the person's.
+#[test]
+fn a_refused_command_reads_as_its_reason_without_the_fix() {
+    let refused = SandboxError::SandboxUnavailable(Refusal {
+        brief: "a few words".to_string(),
+        why: "the whole reason".to_string(),
+        fix: Some("Run an installed lulu (`cargo install --path clients/cli`).".to_string()),
+    });
+    assert_eq!(refused.to_string(), "the whole reason");
 }

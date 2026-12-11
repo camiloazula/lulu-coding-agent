@@ -199,12 +199,16 @@ impl Capability for LocalIo {
 
     fn status_rows(&self, ctx: &CapabilityContext) -> Vec<capabilities_core::StatusRow> {
         let settings = self.inner.sandbox();
+        let support = sandbox::support();
+        // On, but a command would be refused: say why and the fix, where the
+        // person looks, instead of the settings the refusal makes moot.
+        let words = match sandbox::refusal_now(&self.inner.workspace, &settings) {
+            Some(refusal) => sandbox::Settings::blocked_words(&support, &refusal.to_string()),
+            None => settings.status_words(&support, sandbox::signals_scoped()),
+        };
         let mut rows = vec![
             working_set::status_row(&self.inner.workspace, ctx),
-            capabilities_core::StatusRow::new(
-                "sandbox",
-                settings.status_words(&sandbox::support(), sandbox::signals_scoped()),
-            ),
+            capabilities_core::StatusRow::new("sandbox", words),
         ];
         let skipped = settings.skipped_writable();
         if settings.enabled && !skipped.is_empty() {

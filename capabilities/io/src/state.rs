@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use capabilities_core::jobs::{JobBoard, JobInfo, JobOrigin, Output, Phase, Run, Sink};
 use capabilities_core::process::{own_process_group, process_group_id};
+use capabilities_core::sandbox::Refusal;
 use capabilities_core::{CapabilityContext, ShellFlavor, ShellLine};
 
 pub(crate) use capabilities_core::jobs::{CWD_MARKER, PIPE_MARKER};
@@ -194,8 +195,10 @@ pub(crate) enum SandboxError {
     #[error("pattern not found in file")]
     PatternNotFound,
     /// The sandbox is on and could not be applied: the command did not run.
-    #[error("{0}")]
-    SandboxUnavailable(String),
+    /// Shown as the reason alone: an error's words can reach the model, and
+    /// the fix is the person's.
+    #[error("{}", .0.why)]
+    SandboxUnavailable(Refusal),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
     #[error("utf-8: {0}")]
@@ -454,13 +457,13 @@ impl Inner {
         let mut nonce = None;
         let mut grant_notes: Vec<String> = Vec::new();
         let mut cmd = if sandboxed {
-            if let Some(reason) = crate::sandbox::blocked() {
-                return Err(SandboxError::SandboxUnavailable(reason));
+            if let Some(refusal) = crate::sandbox::blocked() {
+                return Err(SandboxError::SandboxUnavailable(refusal));
             }
             let Some(launcher) = crate::sandbox::program() else {
-                return Err(SandboxError::SandboxUnavailable(
-                    "this program has no sandbox launcher".to_string(),
-                ));
+                return Err(SandboxError::SandboxUnavailable(Refusal::said(
+                    "this program has no sandbox launcher",
+                )));
             };
             let input = crate::sandbox::PlanInput::current(&self.workspace, &settings);
             let mut plan =
@@ -471,11 +474,12 @@ impl Inner {
                 .flatten()
                 .collect();
             grant_notes = plan.grant(&granted, &homes, Some(&launcher));
-            if let Some(reason) = plan.refusal(input.home.as_deref(), &launcher) {
-                return Err(SandboxError::SandboxUnavailable(reason));
+            if let Some(refusal) = plan.refusal(input.home.as_deref(), &launcher) {
+                return Err(SandboxError::SandboxUnavailable(refusal));
             }
             let mut cmd = tokio::process::Command::new(launcher);
-            crate::sandbox::launch(&mut cmd, &plan).map_err(SandboxError::SandboxUnavailable)?;
+            crate::sandbox::launch(&mut cmd, &plan)
+                .map_err(|reason| SandboxError::SandboxUnavailable(Refusal::said(reason)))?;
             nonce = Some(plan.nonce);
             cmd
         } else {
@@ -666,7 +670,7 @@ impl Inner {
         let exit_code = code.unwrap_or(-1);
         if let Some(nonce) = &spawned.nonce {
             if let Some(reason) = crate::sandbox::launcher_failure(exit_code, &stderr, nonce) {
-                return Err(SandboxError::SandboxUnavailable(reason));
+                return Err(SandboxError::SandboxUnavailable(Refusal::said(reason)));
             }
         }
         for note in &spawned.grant_notes {

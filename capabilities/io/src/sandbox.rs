@@ -55,8 +55,8 @@ pub(crate) const FAILURE_SENTINEL: &str = "\u{1e}lulu-sandbox ";
 
 pub(crate) use capabilities_core::sandbox::SETTINGS;
 pub use capabilities_core::sandbox::{
-    parse_writable, Settings, Support, CAPABILITY, FOREGROUND_SECS, NETWORK, PLATFORM_HAS_SANDBOX,
-    PROCESSES, SANDBOX, SECRETS, WRITABLE,
+    parse_writable, Refusal, Settings, Support, CAPABILITY, FOREGROUND_SECS, NETWORK,
+    PLATFORM_HAS_SANDBOX, PROCESSES, SANDBOX, SECRETS, WRITABLE,
 };
 
 /// Whether the kernel keeps a command's signals in its sandbox when
@@ -81,6 +81,9 @@ pub fn support() -> Support {
 /// sandbox.
 pub fn enter() {
     platform::enter();
+    // After the launcher branch, which never returns: the SDK's frontends ask
+    // this check why commands could not run, for their words and notices.
+    capabilities_core::sandbox::record_blocked_check(refusal_now);
 }
 
 /// The plan format's version. The launcher refuses a plan of another version
@@ -535,20 +538,29 @@ impl Plan {
     /// - the launcher is a file the command may write, so a command could
     ///   replace the program that sandboxes the next one (lulu working on
     ///   lulu from its own `target`).
+    ///
+    /// The model reads the brief and the whole reason; the fix is the
+    /// person's (see [`Refusal`]).
     pub(crate) fn refusal(
         &self,
         home: Option<&std::path::Path>,
         launcher: &std::path::Path,
-    ) -> Option<String> {
+    ) -> Option<Refusal> {
         let home = home.map(canonical);
         for source in &self.no_lulu_below {
             let holds_home = home.as_ref().is_some_and(|home| home.starts_with(source));
             if source.parent().is_none() || holds_home {
-                return Some(format!(
-                    "the workspace {} holds your home folder, and a sandbox that may write it \
-                     protects nothing; open a project folder",
-                    source.display()
-                ));
+                return Some(Refusal {
+                    brief: "the workspace holds the home folder; the user must open a project \
+                            folder"
+                        .to_string(),
+                    why: format!(
+                        "the workspace {} holds your home folder, and a sandbox that may write \
+                         it protects nothing",
+                        source.display()
+                    ),
+                    fix: Some("Open a project folder.".to_string()),
+                });
             }
         }
         // Landlock cannot deny inside a grant, so on Linux a read-only path
@@ -558,17 +570,20 @@ impl Plan {
         if !denies_inside {
             if let Some(lulu_home) = &self.lulu_home {
                 if self.write_dirs.iter().any(|dir| lulu_home.starts_with(dir)) {
-                    return Some(format!(
-                        "lulu's own folder {} is inside one its commands may write, which \
-                         Landlock cannot keep read-only; move it out of the workspace \
-                         (`--home`)",
-                        lulu_home.display()
-                    ));
+                    return Some(Refusal {
+                        brief: "lulu's own folder is inside one its commands may write".to_string(),
+                        why: format!(
+                            "lulu's own folder {} is inside one its commands may write, which \
+                             Landlock cannot keep read-only",
+                            lulu_home.display()
+                        ),
+                        fix: Some("Move it out of the workspace (`--home`).".to_string()),
+                    });
                 }
             }
         }
         if let Some(reason) = &self.unlistable {
-            return Some(reason.clone());
+            return Some(Refusal::said(reason.clone()));
         }
         if !denies_inside {
             // Landlock's write includes read: a writable folder that holds a
@@ -583,12 +598,19 @@ impl Plan {
                         .any(|dir| hidden.starts_with(dir) || dir.starts_with(hidden))
                 });
             if let Some(hidden) = exposed {
-                return Some(format!(
-                    "{} would be readable through a folder the commands may write, which \
-                     Landlock cannot hide; leave it out of the workspace and \
-                     `sandbox_writable`, or turn credential hiding off",
-                    hidden.display()
-                ));
+                return Some(Refusal {
+                    brief: "a credential is inside a folder its commands may write".to_string(),
+                    why: format!(
+                        "{} would be readable through a folder the commands may write, which \
+                         Landlock cannot hide",
+                        hidden.display()
+                    ),
+                    fix: Some(
+                        "Leave it out of the workspace and Also writable, or turn Hide \
+                         credentials off."
+                            .to_string(),
+                    ),
+                });
             }
         }
         let launcher = canonical(launcher);
@@ -602,12 +624,21 @@ impl Plan {
         if writes_launcher
             && !(denies_inside && self.read_only.iter().any(|dir| launcher.starts_with(dir)))
         {
-            return Some(format!(
-                "this program runs from {}, which its commands may write, so a command could \
-                 replace the program that sandboxes the next one; run an installed lulu \
-                 (`cargo install --path clients/cli`)",
-                launcher.display()
-            ));
+            return Some(Refusal {
+                brief: "lulu runs from a folder its commands may write; the user must run an \
+                        installed lulu"
+                    .to_string(),
+                why: format!(
+                    "this program runs from {}, which its commands may write, so a command could \
+                     replace the program that sandboxes the next one",
+                    launcher.display()
+                ),
+                fix: Some(
+                    "Run an installed lulu (`cargo install --path clients/cli`), or one built \
+                     outside the workspace."
+                        .to_string(),
+                ),
+            });
         }
         None
     }
@@ -875,8 +906,8 @@ pub(crate) fn reads_without(
             if dirs.len() + files.len() > MAX_READ_RULES {
                 return Err(format!(
                     "the folders beside your credentials hold more than {MAX_READ_RULES} \
-                     entries, more than a sandbox lists; turn credential hiding off \
-                     (`/sandbox secrets off`) or move them into a folder"
+                     entries, more than a sandbox lists; turn Hide credentials off, or move \
+                     them into a folder"
                 ));
             }
         }
@@ -1000,15 +1031,41 @@ pub(crate) const UNREAD_PLAN: &str =
 /// Why the sandbox cannot be applied to commands now, or `None` when it can.
 /// Only on a platform that has a sandbox: Windows runs commands without one
 /// and says so in `/status` ([`Support::Unavailable`]).
-pub(crate) fn blocked() -> Option<String> {
+pub(crate) fn blocked() -> Option<Refusal> {
     match support() {
-        Support::Unavailable { reason } => Some(reason),
-        Support::Available { .. } => platform::launcher().is_none().then(|| {
-            "this program has no sandbox launcher: it must call \
-             `capability_io::sandbox::enter()` first in `main`"
-                .to_string()
+        Support::Unavailable { reason } => Some(Refusal::said(reason)),
+        Support::Available { .. } => platform::launcher().is_none().then(|| Refusal {
+            brief: "this program has no sandbox launcher".to_string(),
+            why: "this program has no sandbox launcher: it must call \
+                  `capability_io::sandbox::enter()` first in `main`"
+                .to_string(),
+            fix: None,
         }),
     }
+}
+
+/// The refusal of the plan a command would get under `input` and `launcher`
+/// (`None`: the program has no launcher to name), or `None` when it would run.
+/// The plan is built for no program: only the folders matter to the rules.
+pub(crate) fn refusal_with(
+    input: &PlanInput<'_>,
+    launcher: Option<&std::path::Path>,
+) -> Option<Refusal> {
+    let launcher = launcher?;
+    Plan::new(String::new(), Vec::new(), input).refusal(input.home.as_deref(), launcher)
+}
+
+/// Why commands could not run in a workspace of `sources` under `settings`,
+/// as the next command would find out, or `None` when they can (or when the
+/// sandbox is off or the platform has none). What `/status`, the Security
+/// page and the session's opening notice show, so the person hears it before
+/// the model's first command is refused.
+#[must_use]
+pub fn refusal_now(sources: &[PathBuf], settings: &Settings) -> Option<Refusal> {
+    if !settings.enabled || !PLATFORM_HAS_SANDBOX {
+        return None;
+    }
+    blocked().or_else(|| refusal_with(&PlanInput::current(sources, settings), program().as_deref()))
 }
 
 /// Point `cmd` at the launcher with `plan`. The caller checked [`blocked`].
@@ -1071,6 +1128,11 @@ impl Launch {
     /// launcher in this program, a kernel without the sandbox, a launcher
     /// the program could write). Fail-safe: never a bare start in its place.
     ///
+    /// The error is the refusal's reason without its fix: an MCP server's
+    /// start error is its status in `mcp_list_servers`, which the model reads.
+    /// The person reads the fix where the sandbox is shown (`/status`,
+    /// Settings › Security, the session's opening notice).
+    ///
     /// # Errors
     ///
     /// The sandbox is on and cannot be applied.
@@ -1083,15 +1145,15 @@ impl Launch {
         if !settings.enabled || !PLATFORM_HAS_SANDBOX {
             return Ok(None);
         }
-        if let Some(reason) = blocked() {
-            return Err(reason);
+        if let Some(refusal) = blocked() {
+            return Err(refusal.why);
         }
         let launcher = platform::launcher()
             .ok_or_else(|| "this program has no sandbox launcher".to_string())?;
         let input = PlanInput::current(&[], settings);
         let plan = Plan::for_program(program.to_string(), args.to_vec(), &input, access);
-        if let Some(reason) = plan.refusal(input.home.as_deref(), &launcher) {
-            return Err(reason);
+        if let Some(refusal) = plan.refusal(input.home.as_deref(), &launcher) {
+            return Err(refusal.why);
         }
         let json = serde_json::to_string(&plan).map_err(|error| error.to_string())?;
         // Only in a folder the plan opened to write, and made now (nono

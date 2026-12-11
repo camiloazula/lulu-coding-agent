@@ -116,10 +116,14 @@ struct Prompted {
     stop_reason: Option<String>,
 }
 
-/// Open a session in `home`, send `prompt`, answer the permission request
-/// with `decision`, and report what came back.
+/// Open a session in a project folder under `home`, send `prompt`, answer the
+/// permission request with `decision`, and report what came back. The folder
+/// is one a person opens: the sandbox refuses a workspace that holds the home
+/// folder, and says so in a notice ahead of the first reply.
 async fn prompt_once(home: &Path, prompt: Value, decision: &str) -> Prompted {
-    prompt_in(home, home, vec![prompt], decision)
+    let work = home.join("work");
+    std::fs::create_dir_all(&work).expect("the workspace");
+    prompt_in(home, &work, vec![prompt], decision)
         .await
         .remove(0)
 }
@@ -268,6 +272,55 @@ async fn an_allowed_tool_call_runs_and_the_turn_ends_with_the_answer() {
         work.join("hi.txt").exists(),
         "the allowed command wrote its file"
     );
+}
+
+/// A workspace that holds the home folder is one the sandbox refuses: the
+/// session says so as it opens, with the fix, ahead of the first reply, and
+/// the model's result for the refused command holds the reason and not the
+/// fix.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_session_that_cannot_run_a_command_says_so_before_the_first_reply() {
+    let fake = FakeOpenAi::start(CHANGING_COMMAND).await;
+    let home = home_for(&fake.base_url, "manual");
+    let seen = tokio::time::timeout(
+        DEADLINE,
+        prompt_in(home.path(), home.path(), vec![run_echo_hi()], "allow"),
+    )
+    .await
+    .expect("the prompt finishes")
+    .remove(0);
+
+    let first = seen.chunks.first().expect("a notice came first");
+    assert!(
+        first.starts_with("The sandbox is on, but commands cannot run: ")
+            && first.contains("See /security."),
+        "{seen:?}"
+    );
+    assert_eq!(
+        seen.answer.matches("commands cannot run").count(),
+        1,
+        "{seen:?}"
+    );
+    let requests = fake.requests();
+    let tool_result = requests
+        .iter()
+        .flat_map(|r| r["messages"].as_array().cloned().unwrap_or_default())
+        .find(|m| m["role"] == "tool")
+        .expect("a tool result reached the model")
+        .to_string();
+    assert!(
+        tool_result.contains("could not be applied"),
+        "{tool_result}"
+    );
+    for never in [
+        "Open a project folder",
+        "cargo install",
+        "/sandbox",
+        "/security",
+    ] {
+        assert!(!tool_result.contains(never), "{never} in {tool_result}");
+    }
 }
 
 /// A reject is the question card's `Deny, and tell Lulu why` (§9.11): the

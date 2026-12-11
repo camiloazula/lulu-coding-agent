@@ -830,8 +830,12 @@ readable").
 
 With the sandbox on, a command it cannot be applied to is not run, and the
 call returns `code: error` whose summary is `denied: the sandbox could not be
-applied` and whose error names the reason and that turning the sandbox off is
-the user's choice ([sandbox.md](sandbox.md)). It has no `data`: nothing ran.
+applied (<brief>), so no command can run` (at most 180 characters) and whose
+error holds the whole reason, fitted so the closing instructions are never cut
+(400 bytes), and what still works. Neither holds a command, a setting or the
+person's fix, which is theirs alone ([sandbox.md](sandbox.md), "When it cannot
+be applied"). It has no `data`: nothing ran, and a failure with `data` would be
+kept whole in history.
 
 ## Jobs: a `bash` command that outlives its call
 

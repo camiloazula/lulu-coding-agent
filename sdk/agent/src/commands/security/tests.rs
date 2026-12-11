@@ -386,6 +386,39 @@ fn no_agent_says_so_and_has_no_sandbox_rows() {
     assert_eq!(group.note.as_deref(), Some(expected));
 }
 
+/// Why commands cannot run, as the io capability gives it.
+#[cfg(all(unix, not(lulu_no_sandbox)))]
+fn launcher_refusal() -> Refusal {
+    Refusal {
+        brief: "lulu runs from a folder its commands may write; the user must run an installed \
+                lulu"
+            .to_string(),
+        why: "this program runs from /work/lulu/target/debug/lulu-app, which its commands may \
+              write, so a command could replace the program that sandboxes the next one"
+            .to_string(),
+        fix: Some(
+            "Run an installed lulu (`cargo install --path clients/cli`), or one built outside \
+             the workspace."
+                .to_string(),
+        ),
+    }
+}
+
+#[cfg(all(unix, not(lulu_no_sandbox)))]
+fn group_for(refusal: Option<&Refusal>) -> Group {
+    let permission = facts(Mode::Auto);
+    let registry = registry();
+    let cfg = Config::default();
+    let place = Place {
+        cfg: &cfg,
+        registry: Some(&registry),
+        permission: &permission,
+        workspace_dirs: &[],
+    };
+    let nodes = capability_rows::build_rows(&cfg, &registry);
+    sandbox_group_with(&place, Some(&nodes), refusal)
+}
+
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 mod with_a_sandbox {
     use super::*;
@@ -419,6 +452,47 @@ mod with_a_sandbox {
         assert!(!ids.iter().any(|id| id.ends_with(keys::FOREGROUND_SECS)));
         let note = group.note.as_deref().unwrap();
         assert!(note.starts_with("In force: "), "{note}");
+    }
+
+    /// A sandbox that is on and cannot be applied says so first, with the
+    /// reason and the fix; the Markdown an editor reads carries them too.
+    #[test]
+    fn a_refusal_is_the_note_and_the_first_row_with_its_fix() {
+        let refusal = launcher_refusal();
+        let group = group_for(Some(&refusal));
+        let note = group.note.as_deref().unwrap();
+        assert!(
+            note.starts_with("In force: on (") && note.contains("), but commands cannot run: "),
+            "{note}"
+        );
+        assert!(note.ends_with(&refusal.brief), "{note}");
+        let first = &group.rows[0];
+        assert_eq!(first.id, BLOCKED_ROW);
+        assert_eq!(first.label, "Commands cannot run");
+        assert_eq!(first.kind, Kind::Fact(refusal.why.clone()));
+        assert_eq!(Some(first.description.as_str()), refusal.fix.as_deref());
+        // The five settings follow, unchanged.
+        assert_eq!(group.rows.len(), group_for(None).rows.len() + 1);
+        let page = Page {
+            groups: vec![group],
+        };
+        let markdown = page.to_markdown();
+        assert!(
+            markdown.contains(&format!(
+                "| Commands cannot run | {}. {} |",
+                refusal.why,
+                refusal.fix.as_deref().unwrap()
+            )),
+            "{markdown}"
+        );
+    }
+
+    #[test]
+    fn without_a_refusal_the_group_is_what_it_was() {
+        let group = group_for(None);
+        assert!(group.rows.iter().all(|row| row.id != BLOCKED_ROW));
+        let note = group.note.as_deref().unwrap();
+        assert!(note.starts_with("In force: ") && !note.contains("cannot run"));
     }
 
     #[test]

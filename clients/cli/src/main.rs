@@ -606,7 +606,7 @@ async fn main() -> Result<std::process::ExitCode> {
     // Every notice holds a path or a name read from disk. They all leave from
     // here (the one-shot print, the ACP hand-off and the TUI), so this is the
     // one place that strips what a terminal would obey.
-    let key_notices = clean_notices(key_notices);
+    let mut key_notices = clean_notices(key_notices);
     // Make the GLOBAL config file explicit: fill each capability's declared
     // defaults and write it back — but operate on the global doc IN ISOLATION
     // (not the merged runtime `cfg`), so a project's local provider keys /
@@ -671,6 +671,13 @@ async fn main() -> Result<std::process::ExitCode> {
     let model = bundle.model.clone();
     let cfg = bundle.config.clone();
     let workspace_dirs = bundle.workspace_dirs();
+    // A sandbox that is on but refuses every command (lulu run from inside its
+    // own workspace): say so now, in the one place all three outputs read.
+    key_notices.extend(clean_notices(
+        agent::commands::sandbox::start_notice(&cfg, &workspace_dirs)
+            .into_iter()
+            .collect(),
+    ));
     // Frontends list, load, and delete sessions through the bundle's session
     // memory (the registered memory capability's handle).
     let session_memory = bundle
