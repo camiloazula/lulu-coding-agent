@@ -259,7 +259,7 @@ only a change by `write` or `edit` is superseded in the request. The
 read-before-edit gate (R4) is not changed by it; it asks only that the file was
 read or written this turn.
 
-The work ledger the run loop adds is not recall and is unchanged.
+The work ledger the run loop adds is not recall.
 
 ## A note for one request
 

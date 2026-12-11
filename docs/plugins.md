@@ -578,8 +578,7 @@ The model reaches the search through `web_search`, and only so: the server's
 call. A search plugin's server has no other tool. When several search plugins
 are on, only the one that serves `web_search` has a search tool the model can
 reach; the others' are withheld, and their rows say who serves the name.
-`instant_answer` and `find_similar`, which lulu once had, have no
-replacement.
+No plugin serves `instant_answer` or `find_similar`.
 
 The account of a key is `mcp:<plugin>/<server>:<VARIABLE>`, and a first-party
 plugin's server is named like the plugin: `mcp:lulu-exa/lulu-exa:EXA_API_KEY`.

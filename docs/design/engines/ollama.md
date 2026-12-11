@@ -198,7 +198,7 @@ is not a loop:
 - With the switch, a reasoning request on such a model whose list publishes no
   effort level is cut at the reasoning allowance and asked again with thinking
   off, for the rest of the turn, as on every engine that has an off switch
-  (#206, "The client-side thinking cut-off" in `engines.md`). A model whose
+  ("The client-side thinking cut-off" in `engines.md`). A model whose
   list does publish levels (`thinking.values` with `low`, `medium`, ...) has
   its level sent and is no longer cut at the allowance: the level is the
   engine's control, and the length backstop and the repeat watch bound it. A
@@ -225,7 +225,7 @@ for any model), stay unknown. Level
 names outside the protocol's vocabulary are dropped; an Ollama that answers 400
 naming `reasoning_effort` costs one retry without it (fail soft).
 
-## Measured (live, 2026-10-13, #220)
+## Measured (live, 2026-10-13)
 
 Run on one local Ollama 0.35.0 server (`localhost:11434`), model `ornith-1.5:35b`
 (`qwen35moe`, Q4_K_M, 35.5B, 22.6 GB), through `lulu engine check` (window, overflow and the effort sweep) and one curl probe (`history-cut.json`), in a throwaway `--home` for lulu.
@@ -233,7 +233,7 @@ Run on one local Ollama 0.35.0 server (`localhost:11434`), model `ornith-1.5:35b
 (`chat-effort-*`, `api-ps-live.json`, `error-overflow.json`, `history-cut.json`,
 `api-version.json`). **One model only.** The profile is one row for every model the
 engine serves, so no Ollama fact in `engine_profile` changed in this run: each
-result below is recorded here, and it becomes a profile fact once it is checked over Messages too and, for a template-dependent fact, a second model confirms it (the rule in engines.md, "Engine profiles (#199)").
+result below is recorded here, and it becomes a profile fact once it is checked over Messages too and, for a template-dependent fact, a second model confirms it (the rule in engines.md, "Engine profiles").
 
 | Fact | Result | How it was measured |
 |---|---|---|
@@ -284,7 +284,7 @@ thinking off and answered in 147 to 203 tokens, the next step asked for the
 level again, and the turn never finished. The model's uncut thoughts ran 185 to
 1,599 tokens. The cause was the client's cut, not the model: a model whose list
 publishes levels takes its level, so the run now leaves such a request to the
-engine, and a cut elsewhere sticks for the turn (#206, `engines.md`).
+engine, and a cut elsewhere sticks for the turn (`engines.md`, "The client-side thinking cut-off").
 
 ## Fixtures
 

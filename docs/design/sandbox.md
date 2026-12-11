@@ -40,7 +40,7 @@ is lulu's own program started again in launcher mode
    nonce, the program and its arguments, the folders the command may read and
    write, the paths it may not write, the network, the processes) and starts
    the program `enter()` recorded with the plan in `LULU_SANDBOX_PLAN`, the
-   same working directory, pipes and scrubbed environment as before.
+   same working directory, pipes and scrubbed environment as without the sandbox.
 2. The launcher refuses a plan of another version or with a field it does not
    know (a lulu replaced on disk while a frontend runs must not drop a
    restriction it cannot read). It starts a session of its own (`setsid`), so
@@ -50,7 +50,7 @@ is lulu's own program started again in launcher mode
    `Sandbox::apply_auto`, removes `LULU_SANDBOX_PLAN` from the environment,
    sets `LULU_SANDBOXED=<mechanism>` and `exec`s `<shell> -c <command>` (`/bin/bash` when it exists, else `$SHELL`, else `/bin/sh`). The
    shell replaces the launcher: same pid, so the hard limit, the kill of the
-   group and `kill_on_drop` hold as before.
+   group and `kill_on_drop` hold.
 3. A launcher that cannot apply the plan never `exec`s. It writes
    `\x1elulu-sandbox <nonce>: <reason>` on stderr and exits 125, and the
    call's result is the refusal below. The command never sees the nonce (the
@@ -108,7 +108,7 @@ there and the launcher reports every refusal itself.
 The denies are Seatbelt rules written after the grants (Seatbelt applies the
 last matching rule), and they hold through a symlink or a hard link to the
 path (both tested). Landlock has no deny inside a grant, so on Linux what
-protects these paths is the guards' `Protected` set, as before the sandbox.
+protects these paths is the guards' `Protected` set, as without the sandbox.
 lulu's own git reads also pass `-c core.fsmonitor=false`.
 
 A folder that does not exist when the command starts is not granted: nono
@@ -472,10 +472,10 @@ denied: the sandbox could not be applied (<reason>), so no command can run in th
 ```
 
 The model reads it, not the user, so it names what the model can still do and
-no command it cannot run. It used to name `/sandbox off`, and in a
+no command it cannot run. It does not name `/sandbox off`: in a
 Terminal-Bench trial under qemu emulation (no Landlock syscalls) a weak model
-typed `/sandbox off git status` and the like as shell lines, six times among
-25 refused calls, until the loop guard ended the turn (#761). Turning the
+that saw it typed `/sandbox off git status` and the like as shell lines, six
+times among 25 refused calls, until the loop guard ended the turn. Turning the
 sandbox off stays the user's setting: `/sandbox`, Settings › Security, or
 `sandbox: false` in the config, the one way for a one-shot run; `/status`
 says when it cannot be applied.
@@ -548,7 +548,7 @@ than it is:
 |---|---|---|
 | macOS | Seatbelt (`sandbox_init`) | every row above |
 | Linux | Landlock, kernel 5.13+; TCP filtering from 6.7 | `.lulu` and the Lulu home are not denied inside a writable source (see above) |
-| Windows | none | nono has no Windows backend (nolabs-ai/nono#2000, NEP-0005). Commands run without a sandbox, whatever the settings say, and the settings, `/sandbox` and `/status` say `unavailable on Windows`. Re-checked by camiloazula/lulu-coding-agent#712 |
+| Windows | none | nono has no Windows backend (nolabs-ai/nono#2000, NEP-0005). Commands run without a sandbox, whatever the settings say, and the settings, `/sandbox` and `/status` say `unavailable on Windows`. |
 
 `nono` is a Unix-only dependency of `capability-io`
 (`[target.'cfg(unix)'.dependencies]`): its library does not compile for

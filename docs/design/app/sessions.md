@@ -39,8 +39,6 @@ What the app adds is running several at once:
 
 ### How sessions and projects are built
 
-Where several sessions and projects differ from the first design, and why:
-
 - **One agent per open session** (`fleet.rs`). An `agent::Agent` runs one turn
   at a time (the ops that arrive during one wait), so two sessions run at once
   only if each has an agent. The window starts one when a session is opened
@@ -250,7 +248,7 @@ Where several sessions and projects differ from the first design, and why:
   come from the io record.
 - **Notifications.** A question or a finished turn in a session that is not in
   front (or with the window behind) is announced: while the window is in front as
-  a card at its top right, as the first design draws it; while it is behind as the
+  a card at its top right; while it is behind as the
   system's notification (gpui's, with the same buttons; it asks macOS for the
   permission inside its first post and drops that post, so the app asks by
   itself beforehand: at launch, with `app.notifications` on, when the switch
@@ -259,7 +257,7 @@ Where several sessions and projects differ from the first design, and why:
   a build run with `cargo run` shows nothing while the window is behind; when it comes back, the questions still waiting
   and the turns that finished unseen are cards again. A question asked while its
   session was in front is announced once the session is left or the window goes
-  behind (it was not before: nobody had been told). Allow once and Deny answer the question in that session's agent
+  behind (nobody had been told before). Allow once and Deny answer the question in that session's agent
   through the permission capability's op (a deny stops its turn), and only the
   question the notification was about: a press on a notice whose question has
   moved on answers nothing, nor does a press on one an earlier launch left (its tag

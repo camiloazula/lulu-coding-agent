@@ -4,7 +4,7 @@ Release read: v0.30.0 (published 2026-09-22, latest non-prerelease per `api.gith
 
 All source paths below are at tag `v0.30.0` (`raw.githubusercontent.com/vllm-project/vllm/v0.30.0/<path>`).
 
-**Live check, 2026-10-08 (#223), against vLLM 0.31.0** (`GET /version`; `system_fingerprint: vllm-0.31.0-d894e556`): see "Measured" below. Where the live server and the v0.30.0 reading below disagree, the section says so and the live answer wins. Source paths cited in "Measured" are from the installed 0.31.0 package.
+**Live check, 2026-10-08, against vLLM 0.31.0** (`GET /version`; `system_fingerprint: vllm-0.31.0-d894e556`): see "Measured" below. Where the live server and the v0.30.0 reading below disagree, the section says so and the live answer wins. Source paths cited in "Measured" are from the installed 0.31.0 package.
 
 ## Protocols served
 - **OpenAI Chat Completions** `POST /v1/chat/completions` — `vllm/entrypoints/openai/chat_completion/api_router.py:41-80` (`create_chat_completion`). Also `/v1/completions`, `/v1/responses`.

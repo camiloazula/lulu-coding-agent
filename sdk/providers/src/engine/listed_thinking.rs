@@ -1,5 +1,5 @@
 //! The thinking control a cloud's model list publishes, per model
-//! (`docs/design/engines.md`, "The clouds' per-model thinking (#323)").
+//! (`docs/design/engines.md`, "The clouds' per-model thinking").
 //!
 //! Anthropic and `OpenRouter` record how a request may control thinking per
 //! model, so the engine profile (one per engine) holds none for them and an

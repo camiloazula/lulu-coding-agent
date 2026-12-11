@@ -309,8 +309,8 @@ right edge, right-aligned meta too. The input box's text and the status
 row's facts start in that column, inside the border and one column of
 padding (`input::BOX_SIDE`), and the meter ends at the same padding on the
 right. One blank row between blocks, none inside one. Borders are
-`BorderType::Rounded`; a sheet has one column of inner padding. A mockup's
-half-row gap is one blank row here; a sheet's rhythm is §9.12's.
+`BorderType::Rounded`; a sheet has one column of inner padding. A half-row
+gap is one blank row; a sheet's rhythm is §9.12's.
 
 Widths (`tui::WidthTier`): 100 columns and up full; 60–99 compact (the
 status row drops the profile, a step's path is its folder and name,
@@ -789,7 +789,7 @@ that is no usable variable name (or is a system variable such as `PATH`) adds
 `→ api_key_env of Groq is not an environment variable name (letters, digits and
 `_`, …), so it is ignored.` (the bad text itself is never shown).
 A saved key whose keyring entry says it was entered for another address than the
-provider has now, or that is not in the format lulu writes, is not used, and adds
+provider has, or that is not in the format lulu writes, is not used, and adds
 one notice per provider: `→ The saved key for Groq was entered for a different
 address, so it was not used. Enter it again in /provider.` (`… is not in a format
 lulu can read …` for the other; `… was written by a newer lulu … Update lulu, or
@@ -809,7 +809,7 @@ A project file that sets a `capability_slots` pick (which backend a slot uses), 
 that notice too (`→ … sets capability_slots.web-fetch, capabilities.io-local.sandbox, logger.capture_raw_streams, which lulu ignores: …`),
 never a value; the user's own config chooses all of these. A project file that switches web search
 off is not ignored but kept (web search is off for that project, whatever the user picked, from every plugin: [plugins.md](plugins.md#canonical-tools)), by its canonical
-name (`tools: { web_search: { enabled: false } }`; a file that switches off one of the search backends lulu once shipped, the spelling of before, counts too): one more line says so, from the same place (`→ <file> switches off
+name (`tools: { web_search: { enabled: false } }`; a file that switches off a search backend's `capabilities` entry, such as `web-search-ddg`, counts too): one more line says so, from the same place (`→ <file> switches off
 web_search for this project, so no plugin serves it here; your own config is
 unchanged.`), shown by the TUI, ACP and one-shot mode like the ignored-settings notice.
 An entry of the user's `projects:` that lulu cannot use (no name, no folders, a relative folder, a
@@ -884,7 +884,7 @@ below is drawn with its own borders for reference.
 ╰──────────────────────────────────────────────────────────────╯
 ```
 
-The rhythm (the settings, model and form mockups): the title row; a blank
+The rhythm (the settings, model and form screens): the title row; a blank
 row; the tabs; a blank row; the filter with a rule of `─` in `line` across
 the content right under it; a blank row; the list, one blank row between
 groups (and above a destructive action that follows other rows, the form's
@@ -1575,7 +1575,7 @@ conversation, `esc` skips it. Save is the default (`app/shell.rs`,
 
 ## 10. Commands
 
-Canonical names; old names stay as aliases. The table is one enum in
+Canonical names, with aliases. The table is one enum in
 `sdk/agent` (`agent::commands::Builtin`: name, description, usage,
 aliases, keywords, scope, and whether it waits for the turn).
 `slash/catalog.rs` maps each to its handler; the keys sheet and the
@@ -1623,7 +1623,7 @@ the long words (`Thinking: on · Effort: low`) are `/status`'s reasoning row.
 
 Settings tabs: Model · Providers · Permissions · Security · Effort · Profile ·
 Capabilities · Integrations · Logs; `←→` switch them from any level but a field or a
-confirmation. The old names are aliases in every frontend: an editor
+confirmation. The aliases work in every frontend: an editor
 runs `/permissions` and `/session` as `/mode` and
 `/resume` (`acp.md` §10). A value `/mode`, `/effort` or `/profile` does not
 know (`/thinking` among them) is an error in `present::unknown_setting`'s
@@ -1635,17 +1635,13 @@ the value and the choices.
 The golden screens (`panels/render_tests/screens_tests.rs`, goldens in
 `panels/render_tests/screens/`): each drawn whole, as the terminal shows it,
 at 120 × 32 (the narrow one at 80 × 24; `model`, `settings` and `form` at
-120 × 40, since their mockups' half-row gaps are whole rows here), in dark
+120 × 40, since a half-row gap is a whole row in a terminal), in dark
 and light, 24-bit and
 256-colour, and `NO_COLOR`. The text must equal its golden (under `NO_COLOR`
 a solid cell's `█` reads as the blank it is with colour); the colours
 must be the theme's tokens and give every cell the same role in dark and
 light. `just screenshots` draws the README's tour and stills through the
 same compositor.
-
-They carry the names of the design's browser mockups, which were deleted
-when the redesign landed (they, the spec they illustrated and its
-`tokens.json` are in git history, before #100).
 
 Every screen holds the input box with its status row, or with the open
 sheet, palette or file picker in that row's place, and nothing under it;
@@ -1693,14 +1689,3 @@ title row and its keys row, §9.12).
 
 To update them after an intended change, run `cargo test -p lulu
 --all-features -- --ignored bless_the_golden_screens` and read the diff.
-
-## 12. What it replaced
-
-The redesign replaced: colour constants spread over the renderers (now
-`theme/`); 15 hand-drawn panels, `panels/chrome/`, five edit buffers,
-three scrollers and four hint-row renderers (now the `Sheet`); the
-palette and file picker overlays; the inline approval prompt (the question
-card); slash results as tool rows (notices); a status bar hidden by panels;
-`esc` clearing the input; the block-art banner (the welcome, which keeps
-its logo); and `ctrl+r`
-expanding reasoning in scrollback (the detail view).

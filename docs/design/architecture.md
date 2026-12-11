@@ -167,7 +167,7 @@ The seam to understand first is **agent -> capabilities**.
     It also runs the egress proxy a plugin's server can ask for. The two Agent
     Plugins schemas are vendored in
     `sdk/capabilities-core/golden/agent_plugins/1.0.0/`.
-    The capabilities that were only tools have left the tree, each now a
+    The capabilities that are only tools are not in the tree: each is a
     first-party plugin that serves its tools through an MCP server, behind
     lulu's egress proxy (browsing is `lulu-chrome` and `lulu-playwright`, web
     search is `lulu-tavily`, `lulu-brave` and `lulu-exa`, all in

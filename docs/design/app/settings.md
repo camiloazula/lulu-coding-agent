@@ -112,13 +112,13 @@ section's heading and only if it kept a row, so `⌘O` finds its binding and
 `/settings` its command from the same field (the Keys rows still under their
 context); with none, `No key, command or tool matches`. About is not
 searched: a search leaves it for the rows found and `esc` brings it back. The
-lists no longer have a filter of their own, and a section chosen starts
+lists have no filter of their own, and a section chosen starts
 unsearched. Every key and every command is
 built, so Keys marks no row and the sheet has no "not available" notice
 for a command, and a command with no arm in
 `Workspace::run_builtin` does not compile. The Help menu, the
 corner's Help button and `?` on an empty composer open it too (`?` is typed
-anywhere else). The list scrolls; the first design's `… 9 more` is that scroll. A skill runs
+anywhere else). The list scrolls. A skill runs
 from the palette's Skills group or as `/name`.
 
 `/status`, `/skills`, `/clear`, `/copy`, `/title` and `/archive` do what the terminal does with
@@ -153,9 +153,8 @@ palette:
   `remove <name>`, `trust`, `untrust`, `on` and `off <name>`, and `folder add`,
   `remove`, `on` and `off <path>`, are carried out on the page as the terminal
   carries them out, in the skills capability's words (`capability_skills::ops`);
-  `remove <name>` asks on the skill's row, and `folder remove` asks nothing. The
-  first design's Skills popover is gone: a skill is managed where the other
-  settings are.
+  `remove <name>` asks on the skill's row, and `folder remove` asks nothing. A
+  skill is managed where the other settings are.
 - **`/plugins [text | form]`** opens Settings on Plugins, its search holding
   `text`, or carries out a form of
   `capability_plugins::ops` (`reload`, `on`, `off`, `trust`, `untrust`,

@@ -90,7 +90,7 @@ the file it writes (`saved to /tmp/agent-1/config.yaml`).
 
 What does not move: the workspace's own `.lulu/` (project config, project
 skills, spilled output) and the other agents' global skill roots in your real
-home (`~/.claude`, `~/.agents`, `~/.codex`), which the new home still reads.
+home (`~/.claude`, `~/.agents`, `~/.codex`), which the new home reads.
 
 Each home keeps its provider keys in a keyring service of its own (`/status`
 shows it on the `keyring service` row), so a new home starts with none of your

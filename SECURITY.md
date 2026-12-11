@@ -96,8 +96,8 @@ lookup, so a public name whose DNS points at a private address passes the
 guard (`web_fetch` still resolves and refuses it). An MCP tool's address is
 found by the key of its argument (`url`, `uri`, `href`), its path by the keys
 `path`, `file`, `filename`, `dir` and `directory`, and its shell line by
-`command`, `cmd` and `script`, until tool metadata can say what an argument
-is; `mcp_read_resource` is not read for one. A path is judged only when it
+`command`, `cmd` and `script`, since tool metadata does not say what an
+argument is; `mcp_read_resource` is not read for one. A path is judged only when it
 says where it is (from the root, `~`, a drive or a share): a relative path is
 resolved by the server against a folder lulu does not know, so it is not
 read. A shell line is judged for what it says, not for where the server runs
@@ -299,8 +299,9 @@ only turn off); and it may switch a capability off, never back on.
   commands run, `web-fetch` who sees every URL); which plugin serves web
   search (the plugins are yours, installed and switched in your own config); a
   project may only forbid web search for itself, by name, `tools: {
-  web_search: { enabled: false } }` (or by switching off a search backend lulu
-  once shipped, the spelling of before), which is kept and said once at start,
+  web_search: { enabled: false } }` (or by switching off a search backend's
+  `capabilities` entry, such as `web-search-ddg`), which is kept and said once
+  at start,
   and then no plugin's `web_search` serves it there either;
   `logger` (`capture_raw_streams`, whose replies can hold code and secrets,
   `retention_days`, `enabled`, `level`).

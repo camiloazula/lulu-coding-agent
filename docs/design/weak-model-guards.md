@@ -97,7 +97,7 @@ Two stops are not retries of an unfinished reply:
 Two more stops end a stream while the model may be writing a call, and are
 read as a cut reply ([below](#a-reply-cut-while-a-call-was-written)):
 
-- **A silent stream** (#889). No output for the model's budget: 180 s once
+- **A silent stream.** No output for the model's budget: 180 s once
   output has begun, and before the first output 180 s plus 15 s for each
   thousand tokens of the prompt, up to 600 s ([engines.md](engines.md), "The
   silent-stream watchdog"). Output is what `StreamEvent::is_output` says: a
@@ -109,20 +109,20 @@ read as a cut reply ([below](#a-reply-cut-while-a-call-was-written)):
   same way. Ten seconds into a quiet
   stretch after output began, the frontends are told once
   (`RunEvent::StreamQuiet`), and told again when output resumes.
-- **A call whose arguments loop** (#889). The arguments of a call that does not
+- **A call whose arguments loop.** The arguments of a call that does not
   write a file end in one unit said eight or more times, back to back, over at
   least 512 bytes (a one-character unit takes 512 copies; a unit of 64 bytes
   or more, eight). A `write` or `edit` call, a `bash` call with a
   here-document (`<<`), and a tool lulu does not know by identity are not
   watched: their arguments may repeat for good reasons. Text is not watched
-  once a call has begun, as before.
+  once a call has begun.
 
 ### A reply cut while a call was written
 
 Four things end a reply in the middle of a call: the server's length limit
 (`Done` with `MaxTokens`, calls begun and not finished), a connection that
 dropped with no reason (`Truncated`), a silent stream, and a looping call
-(#889, reversing "never salvaged" below). The run reads them one way:
+The run reads them one way:
 
 - **The calls that arrived whole are kept and run.** A call is whole when its
   name is a tool lulu has, its arguments parse as a JSON object (empty
@@ -131,7 +131,7 @@ dropped with no reason (`Truncated`), a silent stream, and a looping call
   permission as in any reply. The rest are dropped: they never get a result
   and are not in the conversation.
 - **The model is told, after the results** (`NudgeKind::CallCut`). The same
-  request is never sent again: the 2026-12-08 session resent a 38,321-token
+  request is never sent again: a recorded session resent a 38,321-token
   request after a cut and the model wrote almost the same 40,960 tokens, so
   88,691 output tokens bought no result. The note says what happened, what
   ran, and what to do:
@@ -170,8 +170,8 @@ dropped with no reason (`Truncated`), a silent stream, and a looping call
   the two were of different kinds (a stopped thought counts as a cut here).
 - **The one identical resend left** is a dropped connection with no whole call
   to keep (`TRUNCATED_RESEND_LIMIT`, once): nothing in the request caused it.
-  The server's own broken-call error (`BrokenCall`) is read as before, whole
-  call or not.
+  The server's own broken-call error (`BrokenCall`) is read as a broken call
+  (below), whole call or not.
 - **The trace** keeps the cut: the request's `broke` carries the calls
   delivered and a code (`length`, `silent`, `args_loop`) beside the server's
   own words for a stream that broke.
@@ -223,12 +223,12 @@ no longer offered, an MCP tool), or the structured-output finish tool.
   the trace can still see the server's complaint. Its tokens stay `not
   reported`.
 - **A delivered call that names a tool lulu has, or a reply with no text**, is
-  a broken call as before: the request is sent again once, and when it breaks
+  a broken call: the request is sent again once, and when it breaks
   again the text is kept and the turn ends incomplete.
 - **A stream that ends with a call still open and no error from the server**
   (`StreamErrorKind::Truncated`) is not salvaged as text: it is a call that
-  was cut off. (Until #889 its whole calls were thrown away with it; they are
-  kept now, [above](#a-reply-cut-while-a-call-was-written).)
+  was cut off. (Its whole calls are kept,
+  [above](#a-reply-cut-while-a-call-was-written).)
 
 Any next message resumes an unfinished turn (incomplete, errored, cancelled):
 the model sees a journal note and the question instead of it
@@ -581,7 +581,7 @@ the bad-model suite pins each one (`tests/bad_model/poisoned_results.rs`).
 - **Shedding takes what misleads first.** When a request is over its
   budget, every failure without output (the newest included) is cut and
   every superseded read stubbed, in the carried conversation too, before any
-  body the model can still use; then the oldest bodies go as before, a
+  body the model can still use; then the oldest bodies go, a
   failure with output among them. Neither a superseded
   read nor a cut failure is ever stubbed over: the stub would say less, and
   a cut failure is smaller than one. The result a stub replaces is forgotten
@@ -957,7 +957,7 @@ yet, or answer with what you have.` `{left}` is the limit less `{made}`. A
 streak that progress broke gets a notice of its own. The opening look at a
 project is not remarked on: it is all progress.
 
-**No backstop on volume** (decided 2026-12-05). A model can wander through
+**No backstop on volume.** A model can wander through
 new, irrelevant files without ever looping, and the window is the limit on
 that. When shedding starts to drop what the model read this turn (the first
 result of one of the run's own gathering calls a request goes without,
@@ -1043,8 +1043,8 @@ its output. The run loop does four things for that (`runtime/polling.rs`,
   (`JobInfo::run_id` and `interested`: a run that `wait`ed on it, timed out, or
   sent its command again). A job an earlier, unrelated turn started that
   ended, or still runs, is no news to this one: telling it as a user message
-  once reopened a finished turn half an hour later, and the model did 32
-  minutes of work no one had asked for. Its end is recorded in the trace and
+  would reopen a finished turn half an hour later, and the model would do
+  work no one had asked for. Its end is recorded in the trace and
   the log (`NudgeKind::JobEndedEarlier`, its own kind: no message is added and
   no request is made), and `wait` gives the result when the model asks. In a one-shot run
   (`lulu -1`, `AgentOp::OneShot`) the process ends with the answer, so a job
@@ -1215,9 +1215,8 @@ read as the user's wish. So there is one label, one builder and one rule.
   cannot be built from `NOTICE_TAG`: the context's `TAIL_CONTEXT_OPEN` and
   `TAIL_CONTEXT_CLOSE` (`hooks.rs`), which a test holds to what `lulu_notice`
   writes for kind `context`; and a log's title reader (`sessions`' `summary.rs`)
-  builds the label it cuts at from `NOTICE_TAG`. The note's own words are unchanged
-  (`Note from lulu (the program running you), not from the user. …` stays
-  inside it). A tag of `TURN_MARKER_TAGS` the body holds, a question or a file
+  builds the label it cuts at from `NOTICE_TAG`. The note's own words stay
+  inside it (`Note from lulu (the program running you), not from the user. …`). A tag of `TURN_MARKER_TAGS` the body holds, a question or a file
   the note quotes, is written `&lt;…` (`defang`), so nothing quoted can end the
   label or forge another.
 - **The kinds.** A nudge's kind is `NudgeKind::id()` (its snake_case name,
@@ -1275,7 +1274,7 @@ read as the user's wish. So there is one label, one builder and one rule.
   a saved session).
 - **What a frontend shows is the words.** `AgentEvent::Nudged.text` is the note
   without its label, so the trace, the goldens and `bad_model/nudges.rs` read
-  the same as before.
+  the same.
 
 ## Grounding
 
@@ -1453,8 +1452,7 @@ Each problem is put to the model once a turn.
 
 **One bounce.** Every problem the finish rules find goes back in one message,
 numbered ("Your answer has N problems. Fix all of them in one revision"); R8
-(a cut-off answer) alone goes back first. The finish retry limit is
-unchanged.
+(a cut-off answer) alone goes back first.
 
 The bounce is once a turn and shares the finish retries with the other
 `before_finish` checks. An answer that still makes the claim once it is
@@ -1483,7 +1481,7 @@ matches) judges every command of the line, past a `cd` and past `echo` or
 `printf` banners, and fires for a `grep`, `rg`, `find` or `fd` anywhere in
 it; this is `shell_hint_kind`, a helper of its own: `classify_shell_line`,
 which decides what a line is to the run loop (a status poll is not a repeat),
-is unchanged for banners. A newline separates commands as `;` does, so `cd x`
+does not look past banners. A newline separates commands as `;` does, so `cd x`
 on its own line is a prelude. There is one hint a turn, shared by both texts:
 the model that ignores the first is not helped by a second, and two texts for
 two kinds of line would say the same thing twice.
@@ -1652,8 +1650,8 @@ them (a `cargo build` for a failed `cargo test`, any other command) leaves it
 and what changed since as they are. A change (a `write` or `edit` that landed,
 a shell line that only writes or edits files) marks it changed. `make test`
 and `make` hold the one phrase `make`, so a passing `make` answers a failed
-`make test`: targets are not told apart. R9 reads the last verify-like command
-as before. R6b, R6c and the test-file refusal read the outstanding failure:
+`make test`: targets are not told apart. R9 reads the last verify-like command.
+R6b, R6c and the test-file refusal read the outstanding failure:
 
 - **R6c**, checked first: there is one, the code changed after it, and the
   answer does not say it did not verify. No other command passes a failed
@@ -1832,8 +1830,8 @@ tasks and prints one table. Both are manual and need a model.
 A turn ends at `agent.max_iterations` (default 100, a user config key; a
 project's `.lulu/config.yaml` may not set it and the notice of ignored project
 keys names it) or when the refused-call streak reaches its limit
-(`REFUSED_CALL_STREAK_LIMIT`). It used to end as an error that threw away
-everything found. Now (`runtime/final_report.rs`):
+(`REFUSED_CALL_STREAK_LIMIT`). It ends with a report of what was found
+(`runtime/final_report.rs`):
 
 1. A WARN log line says the cap was reached: run id, reason, iterations, the
    maximum and the last tool.
@@ -1869,7 +1867,7 @@ report above is what it found and that a call made after the report was asked
 for was held, not that no answer was given), so the next message resumes it
 like any unfinished turn. The next turn's view leaves the turn's own messages
 out, so its note carries the report, and the message is not forced to start
-with a tool call: it answers from the report and calls only if it needs to. `AgentError::IterationCap` and `RepeatLoop` stay
-defined but are no longer emitted. A frontend shows the report as the words of
+with a tool call: it answers from the report and calls only if it needs to. `AgentError::IterationCap` and `RepeatLoop` are
+defined but never emitted. A frontend shows the report as the words of
 an incomplete turn ([Frontends](frontends.md)). If building the report request
 itself fails (the context is full), that error is still the turn's end.

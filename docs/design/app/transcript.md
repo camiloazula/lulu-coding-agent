@@ -4,8 +4,6 @@ Part of [the app design](../app.md).
 
 ## 15. The transcript
 
-How the transcript differs from the first design, and what it adds:
-
 - **Rows, not turns.** The list (`MessageScroller`, gpui-component's virtual
   list that follows its tail and offers a jump button) holds one row per
   block of a turn (your message, each thought, answer text and step, the
@@ -153,7 +151,7 @@ How the transcript differs from the first design, and what it adds:
   output in the pane` for a `Run` and a `Wait`, in whole seconds as the TUI's live line
   counts them (`present::whole_seconds`). A `write` over a file that was
   there says `Edit`, as the TUI's row does. A settled `Run` shows its time
-  only, not the first design's `41 lines · 18.2s`: no size is defined for a run that
+  only: no size is defined for a run that
   worked. A failure's reasons sit under the row behind a 2 px `line` rule.
   Hover shows open in editor on a row whose target is a path, and a copy of
   the target (a path or a command) on every row; the path itself is a link. A click on a step opens it in the pane (§14); an
@@ -240,7 +238,7 @@ How the transcript differs from the first design, and what it adds:
   apart, h1 18 px, h2 16 px, h3 to h6 14 px (the library draws every heading
   semibold in `text` and puts about a line above and a little under it),
   inline code on `raised` in `text` (the library draws it in the theme's mono
-  at 0.875 of the body, 12.25 px where the design says 13), fenced code on
+  at 0.875 of the body, 12.25 px), fenced code on
   `surface` in a 1 px `line` border with an 8 px radius (the diff block's), a
   table in a `line` border with its header row in `hint`, links in `accent` (the
   theme's `link`; a file path is a link, so the same

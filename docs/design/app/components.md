@@ -89,9 +89,9 @@ A **sheet** for Settings and Help (§10), on the same overlay (`popover::Place::
 
 ### 9.13 Palette
 
-The overlay of §9.12 on its scrim, 640 px, centred in the window at its tallest (at the default text size: a 36 px filter row, the 430 px list, a 40 px keys row; `palette::tallest(size)`), and its top stays there as the list shrinks while you type, so the filter never moves (the first design put it 120 px from the top); filter, groups (Commands, Settings, Skills, Sessions across every project, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens it, on every group. Commands are picked into the text by the `/` list (below), not by the palette: `/` in the composer and the Add menu's Slash commands both show that list. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every project are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. `tab` puts the command at the start of the text, before what is written (in place of a word a leading slash starts), the caret after it.
+The overlay of §9.12 on its scrim, 640 px, centred in the window at its tallest (at the default text size: a 36 px filter row, the 430 px list, a 40 px keys row; `palette::tallest(size)`), and its top stays there as the list shrinks while you type, so the filter never moves; filter, groups (Commands, Settings, Skills, Sessions across every project, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens it, on every group. Commands are picked into the text by the `/` list (below), not by the palette: `/` in the composer and the Add menu's Slash commands both show that list. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every project are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. `tab` puts the command at the start of the text, before what is written (in place of a word a leading slash starts), the caret after it.
 
-**The `/` list** (`views/slash_menu.rs`), the one way to pick a command into the text: a `/` typed at the start of the composer, or the Add menu's Slash commands (which writes the `/` at the start, before what is written with a space, the caret after it), and while the caret is in the word after that leading slash (`agent::commands::verb_at`: up to the first whitespace, so `/as why` lists `/aside` with the caret after `as`) a list shows over the composer's top edge, 6 px above it, as wide as the box up to 560 px and 320 px tall at most before it scrolls: the commands and skills the word matches, ranked as the palette ranks them (`palette::matching` in `Scope::Commands`), each row the name with the typed letters in `accent`, what it does in `muted` on one line, and on the right `Skill` or a command's key. It has no filter of its own: the composer's text is the filter and keeps the keyboard. `↑↓` move round the ends, `enter`, `⇥` or a press puts the focused one in place of the word as `/model ` with its space, what followed kept and the caret after the command, and runs nothing; `enter` again sends the line. It follows the caret, which may move without an edit, and goes when the caret leaves the word. `esc` hides it until the next edit, and `⌘W` closes it before the session; nothing matching hides it; a line put in by code (a recalled message) does not show it; a sheet opening closes it, the text kept. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` in `⌘K` goes into the composer. A session chosen opens in the window (`Shell::open_session`); a setting opens the Settings sheet where it shows it: the rows are `Section › Row` over §10's fifteen sections, named by `sections::Section`, the one list the window's navigation reads too. With an empty filter the Settings group lists one headline row for each section (with the value the tray holds, where it holds one); with text in it the group also finds every other row the sheet's index holds (§10: `views/settings/index.rs`, the one source the sheet's search reads too), by a query of three characters or more that starts a word of the row's own name, after the `Section › ` (or by the row's whole name, however short: a server called `gh`) (`Entry::tail`: never by letters apart, never by the section's name, so `e` or `pr` lists none of it and Sessions stay in view), and `enter` goes to that row as the sheet's own search does; only rows the sheet can land on now are listed (§10). The filter is the first and largest thing in it: a search icon in `hint`, the typed text at 15 px (`Slot::Filter`, the Files dialog's too) and a placeholder in `hint`, not the first design's `⌘K` label
+**The `/` list** (`views/slash_menu.rs`), the one way to pick a command into the text: a `/` typed at the start of the composer, or the Add menu's Slash commands (which writes the `/` at the start, before what is written with a space, the caret after it), and while the caret is in the word after that leading slash (`agent::commands::verb_at`: up to the first whitespace, so `/as why` lists `/aside` with the caret after `as`) a list shows over the composer's top edge, 6 px above it, as wide as the box up to 560 px and 320 px tall at most before it scrolls: the commands and skills the word matches, ranked as the palette ranks them (`palette::matching` in `Scope::Commands`), each row the name with the typed letters in `accent`, what it does in `muted` on one line, and on the right `Skill` or a command's key. It has no filter of its own: the composer's text is the filter and keeps the keyboard. `↑↓` move round the ends, `enter`, `⇥` or a press puts the focused one in place of the word as `/model ` with its space, what followed kept and the caret after the command, and runs nothing; `enter` again sends the line. It follows the caret, which may move without an edit, and goes when the caret leaves the word. `esc` hides it until the next edit, and `⌘W` closes it before the session; nothing matching hides it; a line put in by code (a recalled message) does not show it; a sheet opening closes it, the text kept. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` in `⌘K` goes into the composer. A session chosen opens in the window (`Shell::open_session`); a setting opens the Settings sheet where it shows it: the rows are `Section › Row` over §10's fifteen sections, named by `sections::Section`, the one list the window's navigation reads too. With an empty filter the Settings group lists one headline row for each section (with the value the tray holds, where it holds one); with text in it the group also finds every other row the sheet's index holds (§10: `views/settings/index.rs`, the one source the sheet's search reads too), by a query of three characters or more that starts a word of the row's own name, after the `Section › ` (or by the row's whole name, however short: a server called `gh`) (`Entry::tail`: never by letters apart, never by the section's name, so `e` or `pr` lists none of it and Sessions stay in view), and `enter` goes to that row as the sheet's own search does; only rows the sheet can land on now are listed (§10). The filter is the first and largest thing in it: a search icon in `hint`, the typed text at 15 px (`Slot::Filter`, the Files dialog's too) and a placeholder in `hint`
 
 **Widget:** `Command` (`filterable(false)`, `searchable(false)`, the TUI's rules) under a header of its own: an `Input` at `Slot::Filter`, because `Command` fixes the size of the field it draws itself; a bordered key cap of its own (`views/keycap.rs`)
 
@@ -142,13 +142,13 @@ An overlay of §9.12, centred, 480 px, that writes the user's record of a projec
 
 ### The composer, the tray and the popovers
 
-How they are built, where it differs from the first design, and why:
+How they are built:
 
 - **The text is an `Editor`, not a `Textarea`.** gpui-component's textarea
   cannot colour ranges of its text; only the editor mode takes decorations, so
   the composer is an editor with its line numbers, folding, auto-close and
-  smart indent off. What each char is comes from `agent::typed` (moved out of
-  the TUI, which calls it too); the app only gives each its token. `⇧enter`
+  smart indent off. What each char is comes from `agent::typed` (the TUI
+  calls it too); the app only gives each its token. `⇧enter`
   keeps the previous line's indent, an editor habit. Its height is estimated
   from the lines and the width (one to eight rows), not measured.
 - **`↑` and `↓`** walk the history only from the first row going up and the
@@ -239,11 +239,10 @@ How they are built, where it differs from the first design, and why:
   commands Settings', `/resume` the sidebar's search, and `/status`, `/skills`,
   `/clear` and `/copy` are §10's. Every command the terminal lists is in the app.
 - A menu's focused row is `raised` alone (no `›`), and the menu hangs over
-  its fact (§9.12). The first design hung every popover from the composer's
-  box, which grew past the window's edge whenever the composer sat
-  mid-window or the window was short, so they were centred on a scrim; with
-  the composer at the bottom, the tray's choices are menus again, the
-  model's last (it was the one centred popover left), and a menu's list
+  its fact (§9.12). A popover hung from the
+  composer's box would grow past the window's edge whenever the composer sat
+  mid-window or the window was short; with the composer at the bottom, the
+  tray's choices are menus, the model's included, and a menu's list
   scrolls inside the room above its fact. With the composer in the middle of
   the column (the welcome, §9.16) a menu that would be cut above drops under
   its fact where the room is. `esc`, a press outside or a second
@@ -309,27 +308,23 @@ tooltip is not shown while its menu is open. The choosers are asked through
 a test seam (`platform::Choosers`), so the window tests answer them without
 a system dialog.
 
-How the first build went wrong, found in use and each pinned by a window
-test (`tests/screenshots/add_menu.rs`) that fails with the old behaviour:
-the first row was lit on opening and the pointer lit a second beside it
-(three with the submenu's first), and `↓` skipped the first row; the menu
-hung 6 px over the `+`, which is inside the box, so it covered the box's top
-edge; the pointer crossing Slash commands on its way to the submenu closed
-it; an off switch's `line` track vanished on a lit row; and a submenu that
-had the keyboard took it with it when the other replaced it, so `esc` did
-nothing.
+Window tests (`tests/screenshots/add_menu.rs`) pin the menu's lit rows (the
+first on opening, the pointer's beside it, `↓` from the first), the menu's
+place over the `+` and the box's top edge, the pointer's crossing of Slash
+commands on its way to the submenu, an off switch's `line` track on a lit row,
+and the keyboard's passing between the menu and its submenu, so `esc` has an
+effect.
 
 ### The context meter's card
 
 The meter is a pill of a ring and its percent; a press on it, or
 `/context`, opens a card (§9.19) of what the next request carries.
 `app-context-card-dark.png` and `-light.png` are its references. How it
-differs from the first design, and why:
+is built:
 
-- **One card, no inspector, and a way to the details.** The first design's
-  inspector (a centred popover with a stacked bar of four parts, what
-  compacting would free, Compact now and Engine and limits…) is gone: the card
-  is the one quick view of the context, and what the inspector held is
+- **One card, and a way to the details.** The card is the one quick view of
+  the context, and the rest (a stacked bar of four parts, what compacting
+  would free, Compact now and Engine and limits…) is
   Settings › Context (§10), which the card's one row, `Context details…`,
   opens. `/compact` still compacts (`AgentOp::Compact`; the transcript
   gets its `Compacted` notice and the meter its new count from the agent's
@@ -358,7 +353,7 @@ differs from the first design, and why:
 ### The Settings sheet
 
 The sheet (`clients/app/src/views/settings/`, its sections and commands in
-`sections.rs`) differs from the first design, and adds, as follows.
+`sections.rs`) is built as follows.
 
 - **Everything the TUI's sheets reach is the SDK's.** The provider form's rows
   are `agent::provider_form` (the key field with every reason a key is not
@@ -370,7 +365,7 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   `agent::mcp_config`, the logs' fields are
   `agent::settings_fields`, effort, mode and profile are `agent::choices` and
   `agent::commands::plan`. Moving them out of `clients/cli` changed no golden
-  screen. So the words are the TUI's, where the first design's sketch differs: the
+  screen. So the words are the TUI's: the
   list says `no API key` where it says `no key needed`, and a key the
   keyring holds for another address says `key not used (entered for another
   address)` in the list and `not set` in the field, with the reason under it.
@@ -837,7 +832,7 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
 ### The question card, the problem buttons and the cards
 
 The question card, the buttons after a problem, the shell card and the aside
-card, and how they differ from the first design:
+card, and how they are built:
 
 - **The SDK holds what they are; the window holds how they look.** The
   question (`agent::question`: the choices, `Choice::SAFE`, the title, the
@@ -880,7 +875,7 @@ card, and how they differ from the first design:
   A question the pane's own run raises (a revert, a commit) shows on the same
   card with the pane's call id; a deny there sends the stop and settles nothing
   of a turn, since none runs, and the pane's own run ends it.
-- **The live line gives way to the card** (as the first design draws it): the step
+- **The live line gives way to the card**: the step
   the question is about says `waiting on you` in `warn` where its ring would
   turn, and the card is the one place for the eye. The preview is the diff
   through the transcript's block (folded as it folds, `… N more lines` opens

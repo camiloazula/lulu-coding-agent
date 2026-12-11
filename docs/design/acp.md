@@ -201,8 +201,8 @@ nothing, `exit 7` or `exit 7: <output>` for a non-zero exit, `command timed
 out after 120s` for a timeout, and `The folder of this session is gone
 (<folder>); the command was not run.` for a missing folder, which runs
 nothing anywhere else. The timeout is `agent::shell::TIMEOUT`, 2 minutes,
-the one the TUI and the app use; ACP's own constant had the same value and
-is gone, and the wait on the editor's terminal uses it too. A thread the
+the one the TUI and the app use, and the wait on the editor's terminal uses
+it too. A thread the
 server has no record of runs in the folder the server runs in, on both paths;
 a relative folder is dropped on both (the fallback then runs where the
 server runs). The folder goes to `agent::shell::run`, so a folder the server lost reads as
@@ -463,7 +463,7 @@ every row but the terminal's own (`CommandScope::Tui`) and the one the terminal
 and the app share (`/project`, `CommandScope::TuiAndApp`: an editor names the folders it works in itself), then the agent's
 and the skills' commands, each name and alias once
 (`merge_command_lists`). It runs them by variant (`commands/handlers.rs`),
-under the canonical names with the old ones as aliases, as the TUI does:
+under the canonical names with the aliases, as the TUI does:
 
 | Command | What ACP does |
 |---|---|

@@ -75,8 +75,6 @@ launches (the tab the pane was on is).
 
 ### How the pane is built
 
-Where the pane differs from the first design, and why:
-
 - **An own panel, not a `Dock`.** gpui-component's `DockArea` owns the whole
   window as a tree of tab groups that drag, zoom and persist; the centre would
   have to be a panel holding the transcript and the composer, and the window
@@ -98,7 +96,7 @@ Where the pane differs from the first design, and why:
   has the keyboard. Closing the pane gives the keyboard back to the
   composer, or on the Trace view to its plane (unless a question waits, whose
   card keeps it). The row open in the pane is marked `raised` in the transcript.
-- **Steps** is `agent::turn::detail`, moved out of the TUI so both read one
+- **Steps** is `agent::turn::detail`, which the TUI reads too, so both read one
   rule: which steps exist (a folded run of reads is each of its reads), what
   a step opens (an edit's whole diff, a command in full then what it
   returned, a read's excerpt, a search's hit lines or a map's rows, a
@@ -108,8 +106,8 @@ Where the pane differs from the first design, and why:
   walk's (above). The content is drawn as lines in `text`, `muted` or `hint`
   by what they are, a diff through the transcript's diff block; a thought is
   shown as the text it is, not rendered as Markdown, so that search can mark
-  its matches (in a diff they lie over the code). `↑↓` scroll a row. The TUI's `y` now copies the step's source
-  text rather than its wrapped rows.
+  its matches (in a diff they lie over the code). `↑↓` scroll a row. The TUI's `y` copies the step's source
+  text, not its wrapped rows.
 - **Output streams.** `capability-io`'s `bash` reports the whole lines its
   command prints while it runs (`AgentEvent::ToolProgress`), both streams
   together, within the tool-output budget of 12,000 bytes: a line that would
@@ -127,7 +125,7 @@ Where the pane differs from the first design, and why:
   settles without it (stopped, denied, timed out) keeps what it printed: its
   content says why, then `What it printed before it ended:` in `hint` and the
   lines. The transcript's row still says `output in the pane`. A `wait` streams the lines of the job it waits on in the same way, from where the model's view of the job's output ends (`tool-metadata.md`, "What a wait and a stop show"), and its content opens on `$ <the job's command>` as a `Run`'s does. A `wait` or a `stop` has a row under its title, `Started by`, that opens the `Run` that started its job (the row of a call a page lists, `pane-call-N`), and a `Run` that started a job has `Waited on by` and its first three `wait` and `stop` steps, then `+N more`; the ties are `agent::turn::job`'s, read once per frame (`Frame::jobs`). The same
-  content is in the TUI's detail view, which now lists a running step too and
+  content is in the TUI's detail view, which lists a running step too and
   follows it by its call id (a parallel call that settles ahead of it does not
   move the view); ACP does not send it.
 - **Changes** reads the io capability's record once (`AgentOp::WorkingSet`, when
@@ -292,7 +290,7 @@ a paste and the wheel, and nothing else of what a terminal application does.
   the same hue with more contrast against the ground (lighter on dark,
   darker on light). Black and white are greys that read as text on the ground,
   at 3:1 (`GREYS`; 4.5:1 would make a black on dark or a white on light a mid
-  grey, no longer the dark or light end of the sixteen). On dark, black is the
+  grey, not the dark or light end of the sixteen). On dark, black is the
   text faded toward the ground as far as 3:1 allows, white is `muted` and
   bright white `text`; on light, black is `text`, white the text faded to 4:1
   and bright white to 3:1 (the lightest that reads); bright black is halfway

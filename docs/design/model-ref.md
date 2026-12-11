@@ -1,6 +1,6 @@
 # Structured model selection (`ModelRef`) and named providers
 
-## Two words that used to be one
+## Two words: protocol and provider
 
 lulu has two **wire protocols** and any number of **providers** on top of them:
 
@@ -52,7 +52,7 @@ configured ones).
 The top-level `model:` is the one pick a project config keeps (a cost lever by design, inside the
 user's own caps): a provider it names that neither config file defines fails at the first request with
 the configured names, except `anthropic` and `openai`, which reach their official endpoints with
-your environment key; nothing else changes (#287).
+your environment key; nothing else changes.
 
 `Config::provider_names()` lists the configured names: the Providers tab owns the
 list, so a name with no entry is not offered (`anthropic` and `openai` still
@@ -72,24 +72,24 @@ endpoint; any provider may name a variable of its own (`api_key_env`). A key in
 the OS keyring is bound to the address it was entered for, and a project config
 cannot move it (SECURITY.md, "What a project's config may set").
 
-## Problem the structured selection solves
+## Why the selection is structured
 
-"Which model" used to be carried as a flat `provider:model` string and recovered
-by `split_once(':')`. The provider is *data we already have* at every point where
-the string is built — we discarded it and then guessed it back. Three failure
-modes, all observed:
+"Which model" is carried as a `ModelRef`, never as a flat `provider:model`
+string recovered by `split_once(':')`. The provider is *data we already have* at
+every point where the selection is built, so it is carried, not discarded and
+guessed back. A flat string has three failure modes, all observed:
 
 1. **Model names legitimately contain colons.** Ollama uses `qwen3:latest`, and
    other local servers ship ids such as `qwen2.5-14b-instruct-gpu:4`. A bare name
    passed to a prefix parser has its own colon read as the provider separator.
-2. **There was a silent-guess arm.** A colon-free unrecognised string became
-   `Anthropic`, which shipped the *Anthropic* reasoning-effort value on OpenAI
-   requests. (The arm is deleted.)
-3. **The same string type meant two things.** `Config.model` held `provider:model`
-   while `CapabilityContext.model_name` and `Model::name()` held the **bare**
-   name, and two call sites invoked one parser on both.
+2. **A silent-guess arm.** A colon-free unrecognised string guessed to be
+   `Anthropic` would ship the *Anthropic* reasoning-effort value on OpenAI
+   requests. There is no such arm.
+3. **The same string type meaning two things.** `Config.model` would hold
+   `provider:model` while `CapabilityContext.model_name` and `Model::name()` hold
+   the **bare** name, and a parser invoked on both would read one wrongly.
 
-The class is fixed by never encoding the provider into a string that later needs
+The class is avoided by never encoding the provider into a string that later needs
 parsing.
 
 ## The shape
@@ -147,7 +147,7 @@ provider for the empty model and fails much later as a bare 400.
 
 ## Two seams that answer different questions
 
-Keep these distinct; collapsing them is what created the bug.
+Keep these distinct; collapsing them breeds bugs.
 
 - **Selection** — "which model did the user pick?" → `ModelRef`, owned by config
   and the frontends.
@@ -184,7 +184,7 @@ the entire file — and `load_config` then falls back to `Config::default()`: no
 providers, no API keys, no model, reported only to a rotating file logger. So the
 flat form is refused by a hand-written visitor
 (`sdk/config/src/schema/model_ref_compat.rs`) whose whole job is the error message:
-it names the old shape and prints the replacement, including the id with its own
+it names the flat shape and prints the replacement, including the id with its own
 colons intact. For a value whose prefix is a valid provider name the replacement
 is exact; for a bare name (or a prefix that cannot be a name) it asks which
 configured provider serves that id, and never guesses one.
@@ -202,17 +202,16 @@ editing the file. `Config::model` is `skip_serializing_if = "Option::is_none"`,
 so an unset selection is omitted rather than written as `model: null`. The CLI's
 hot-reload path refuses the same transitions.
 
-## What this deleted
+## What the selection leaves out
 
-- `Provider::parse`, `split_model_id`, `validate_model_id` and the Anthropic
-  fallback; `providers::ResolveModelError` (so `BuildAgentError::ModelResolution`);
-  `status_report`'s `ModelProvider` enum.
-- The empty-string "no model" sentinel, replaced by
-  `providers::unconfigured_model()`.
-- The enum-keyed provider map and `BackendProtocol::from_id`: an unknown *protocol*
-  string is a serde error naming `openai-compatible` and `anthropic-compatible`,
-  and an unknown *provider name* is no longer a parse error at all.
+- There is no provider-from-string parser and no Anthropic fallback.
+- "No model" is `providers::unconfigured_model()`, not an empty string.
+- The provider map is keyed by `ProviderName`, not by an enum: an unknown
+  *protocol* string is a serde error naming `openai-compatible` and
+  `anthropic-compatible`, and an unknown *provider name* is not a parse error at
+  all.
 
 The credential accessors (`api_key`, `provider_base_url`, `constrain_tools`,
 `provider_extra_body`, `allow_insecure_http`, `provider_engine`) take
-`&ProviderName`; `Config::provider_names()` replaces every `ALL` loop.
+`&ProviderName`; `Config::provider_names()` lists the providers wherever code
+loops over them.

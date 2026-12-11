@@ -71,7 +71,7 @@ Help is `keymap::command_key`; a test walks the table and finds every
 binding in the menu bar or in Help. Keys a widget handles itself (`enter`,
 `y a n`, `@`) are rows with no chord. The commands with a key are `/mode`
 (`⇧⇥`), `/settings` (`⌘,`), `/keys` (`?`) and `/exit` (`⌘Q`); `/model` opens the
-tray's popover (the first design drew `⌘,` beside it, a slip: `⌘,` is Settings).
+tray's popover (`⌘,` is Settings, not this popover).
 
 Keys stay on screen only where they are the action list of a thing in
 front of you: the question card's choices with their letters, a popover's
@@ -123,9 +123,9 @@ by default.
   ways, as a system dialog is; the palette is centred at its tallest and keeps
   its top as its list shrinks (§9.13). One at a time: opening
   one closes the others. The window is the room, so a panel is never taller
-  than it less a 24 px margin and its list scrolls inside it. The first design
-  centred them on the project (the conversation and the pane beside it,
-  under the strip), which put them right of the window's middle by half the
+  than it less a 24 px margin and its list scrolls inside it. They are not
+  centred on the project (the conversation and the pane beside it, under the
+  strip), which would put them right of the window's middle by half the
   sidebar.
 - **No header, a strip.** The sidebar runs to the window's top edge and holds
   the window controls, as Finder and the Claude app do. Over the centre column
@@ -404,9 +404,8 @@ by default.
     project's list (and in By time its day group), and the row in Pinned is
     its own, not a mirror. Pinning is a lasting choice of where a session
     lives, and a pin is meant to hold a session still, which a second row
-    moving by activity in its project would undo (the first build mirrored
-    it, as Needs you does, and was changed on the day of use: Needs you stays
-    a mirror because what waits on you passes). The row still names its
+    moving by activity in its project would undo (Needs you,
+    unlike it, is a mirror because what waits on you passes). The row still names its
     project, which is what the Claude app loses when it detaches a pin from
     its project (Sources, below). A pinned row is drawn as Needs you's rows
     are: its title, its project's name in `hint` 12 px between the title and

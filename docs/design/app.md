@@ -1,12 +1,8 @@
 # The app design ("calm desktop")
 
-Where the build departs from the first design, the section that describes it
-says how and why.
-
-The first design was a canvas of eleven mockup boards, dark and light; the
-screenshot tests replaced them (§11). A change to what the app draws changes
-this design, the code and its screenshot references together, as
-[tui.md](tui.md) is the TUI's spec.
+The screenshot tests (§11) hold the app's boards, dark and light. A change to
+what the app draws changes this design, the code and its screenshot references
+together, as [tui.md](tui.md) is the TUI's spec.
 
 The app is the fourth frontend. It depends on `sdk/` and `capabilities/`
 only, as `clients/acp` does, never on `clients/cli`; it is drawn by GPUI

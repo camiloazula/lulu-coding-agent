@@ -1,9 +1,9 @@
 # Looping replies
 
-Fixtures for the repeat watch (`runtime/repetition.rs`, #207, #321).
+Fixtures for the repeat watch (`runtime/repetition.rs`).
 
 `fenced_block.txt`, `fenced_call.txt`, `short_lines.txt`, `straddle.txt` and
-`unbroken_line.txt` are written by hand, to the shapes the ticket names, in the
+`unbroken_line.txt` are written by hand, to the shapes of looping replies, in the
 voice of a weak local model. None is a recorded reply.
 
 `recorded_nemotron_list_restart_req1.txt` and `..._req5.txt` are genuinely
@@ -36,8 +36,8 @@ served by oMLX over OpenAI Chat Completions. The prompt was:
 The watch cuts neither, and `recorded_loop.rs` pins that as a known blind spot:
 the restarts are separated by prose that differs each time (with the same
 prose each time the watch cuts), so no block of lines comes round three times, and the alternating lines
-carry a rising number, so no line is said twice. A rule that read them was tried
-and dropped for false cuts. The words and definitions are the only content (nothing to
+carry a rising number, so no line is said twice. No rule reads them: one that did
+made false cuts. The words and definitions are the only content (nothing to
 redact); the files are as received, with no trailing newline.
 
 `thinking_paragraph_loop.txt` is written by hand, to the shape of a thought a

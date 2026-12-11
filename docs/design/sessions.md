@@ -27,7 +27,7 @@ names the path, which the model gives to `describe_image`
 same `path` and `bytes` a screenshot tool returns, and no more: the
 screenshot has no display-only fields, and no frontend draws a picture from a
 tool result, so both show as an ordinary tool row. There is no picture card for
-a tool's image (decided on #727).
+a tool's image.
 
 - The session layer goes through the bundle: `reserve_session_id`,
   `open_session`, `clear_session`, and the turn methods.
@@ -55,10 +55,7 @@ a tool's image (decided on #727).
 ## How a session is stored
 
 A session is one append-only log, `<id>.jsonl` in the home store: a JSON
-object a line, never changed in place. Decided 2026-12-02 after reading how
-Claude Code (one append-only JSONL per session, no database) and Codex
-(append-only JSONL rollouts as the truth, a SQLite index rebuilt from them,
-a writer lock per thread) keep theirs.
+object a line, never changed in place.
 
 - **The records.** The first line is `session` (the log's `version`, the id,
   when it was made, its `cwd` and `model`). After it, in the order they
@@ -121,9 +118,8 @@ a writer lock per thread) keep theirs.
   the writer lock does. The sidecar is unlinked only by one holding it, and
   only while the log is still absent: with its session, by an append that
   found the log removed, and by the prune for one with no log.
-- **Sessions saved as `<id>.json` are not read.** Nothing is released, so the
-  old store is not imported: its files are left where they are and can be
-  deleted by hand.
+- **Sessions saved as `<id>.json` are not read.** Nothing imports them: their
+  files are left where they are and can be deleted by hand.
 
 ### The index
 
@@ -410,7 +406,7 @@ off. `SessionMemory::set_pinned(id, bool)` pins it or takes the pin off
 (`MemoryError::NotFound` for an id with no transcript), and
 `SessionMemory::pinned_sessions()` lists the pinned sessions of every workspace
 in pin order, however long ago each was saved. The memory capability owns it as
-it owns the title and the archive mark. Decided on #539 (pin: yes); in the
+it owns the title and the archive mark. In the
 app's sidebar a pinned session moves to a Pinned section that names its
 workspace (`app.md` §7).
 
@@ -467,10 +463,9 @@ The transcript holds each turn as your message and its final answer, and
 nothing else. Beside it the memory capability keeps a record of what each turn
 did, so a saved session shows its turns' steps and not only the words.
 
-Decided on #488 not to keep one: a frontend showed a
-saved turn as your message and the answer, and said so. Reversed once the
-Trace view ([app.md](app.md) §16) made yesterday's session the one most worth
-looking at: that changed the record's value, and its cost is paid as below.
+The record is kept for the
+Trace view ([app.md](app.md) §16), which makes yesterday's session the one most
+worth looking at; its cost is paid as below.
 
 **Where it is.** `<id>.trace` in the home store, beside the session's log
 `<id>.jsonl`, with the same owner-only mode. Never in the workspace: a window draws

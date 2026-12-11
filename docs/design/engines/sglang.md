@@ -82,7 +82,7 @@ OpenAI routes: `create_error_response` → `ORJSONResponse({"object":"error","me
 - `model` accepts `base-model:adapter` for LoRA (`serving_base.py:39-52`).
 - In-tree Rust server exists (`rust_server/`, referenced by `managers/utils.py:468-470`); `/server_info.frontend` distinguishes it. Not read.
 
-## Measured (live, 2026-10-14, #224)
+## Measured (live, 2026-10-14)
 
 Run against one local SGLang server: the **Metal fork** (`SGLANG_USE_MLX=1`, version
 `0.0.0.dev1+gb2cb24995.d20261008`, not the v0.5.21 the spec above was read from) on an
