@@ -45,7 +45,9 @@ env:
 jobs:
   verify:
     name: verify (macOS)
-    runs-on: macos-latest
+    # Pinned: the screenshot references are this image's renders, and another
+    # macOS smooths glyphs its own way (docs/design/app/screens.md).
+    runs-on: macos-26
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -76,7 +78,8 @@ jobs:
         timeout-minutes: 140
 
       # A board that differs leaves the render and a diff that marks each
-      # changed pixel in red: kept for a week, to read without a Mac.
+      # changed pixel in red: kept for a week, to read without a Mac, and to
+      # bless a meant change from (`just bless-from-ci <run>`).
       - name: Keep the screenshot boards
         if: failure()
         uses: actions/upload-artifact@v4

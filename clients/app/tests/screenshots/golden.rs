@@ -155,8 +155,23 @@ pub(crate) const BOARDS: [&str; 95] = [
 ];
 
 /// How far a channel may differ from the reference before the pixel counts as
-/// different: the renderer's rounding, not a change.
+/// different, on the machine the references come from (CI's macOS runner):
+/// the renderer's rounding, not a change.
 const CHANNEL_TOLERANCE: u8 = 4;
+
+/// The same on any other Mac, whose macOS smooths a glyph's edges its own way
+/// (up to 49 of 255 between macOS 26 and 27): a changed word or colour still
+/// differs by more.
+const OTHER_MAC_TOLERANCE: u8 = 64;
+
+/// The tolerance for this run: CI's (`CI` is set) or another Mac's.
+fn tolerance() -> u8 {
+    if std::env::var_os("CI").is_some() {
+        CHANNEL_TOLERANCE
+    } else {
+        OTHER_MAC_TOLERANCE
+    }
+}
 
 static BLESSING: AtomicBool = AtomicBool::new(false);
 static SEEN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
@@ -195,6 +210,7 @@ struct Difference {
 }
 
 fn differ(actual: &RgbaImage, reference: &RgbaImage) -> Option<Difference> {
+    let tolerance = tolerance();
     let mut found = Difference {
         pixels: 0,
         from: (u32::MAX, u32::MAX),
@@ -206,7 +222,7 @@ fn differ(actual: &RgbaImage, reference: &RgbaImage) -> Option<Difference> {
             .0
             .iter()
             .zip(other.0)
-            .any(|(a, b)| a.abs_diff(b) > CHANNEL_TOLERANCE)
+            .any(|(a, b)| a.abs_diff(b) > tolerance)
         {
             found.pixels += 1;
             found.from = (found.from.0.min(x), found.from.1.min(y));
@@ -218,6 +234,7 @@ fn differ(actual: &RgbaImage, reference: &RgbaImage) -> Option<Difference> {
 
 /// The actual picture with each pixel that differs in red, for a reader.
 fn marked(actual: &RgbaImage, reference: &RgbaImage) -> RgbaImage {
+    let tolerance = tolerance();
     let mut out = actual.clone();
     for (x, y, pixel) in out.enumerate_pixels_mut() {
         let other = reference.get_pixel(x, y);
@@ -225,7 +242,7 @@ fn marked(actual: &RgbaImage, reference: &RgbaImage) -> RgbaImage {
             .0
             .iter()
             .zip(other.0)
-            .any(|(a, b)| a.abs_diff(b) > CHANNEL_TOLERANCE)
+            .any(|(a, b)| a.abs_diff(b) > tolerance)
         {
             *pixel = image::Rgba([255, 0, 0, 255]);
         } else {

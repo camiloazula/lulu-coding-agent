@@ -33,9 +33,10 @@ Put `~/.cargo/bin` before Homebrew on `PATH`, or remove the Homebrew Rust.
 
 ## The gates
 
-`just verify` is the gate: the only check that decides whether a change can
-merge. Run it locally, and paste its result in the pull request. Never push
-while it fails. It runs, in order, over the whole workspace, the desktop app
+`just verify` is the gate: CI runs it on every pull request (with Linux and
+Windows beside it, "What is built and tested where" below), and a change
+merges only when CI is green. Run it locally while working when you have a
+Mac. It runs, in order, over the whole workspace, the desktop app
 included:
 
 | Recipe | What it checks |
@@ -148,24 +149,23 @@ lulu's own log when `logger.enabled` is on in the config
 | | Built | Tested | Audited (`just deny`, `just notices`) |
 |---|---|---|---|
 | macOS (`aarch64-apple-darwin`; `x86_64-apple-darwin` is audited only) | everything, `lulu` and the app | everything: `just verify`, the screenshot boards, the bundle | yes |
-| Linux (`x86_64-unknown-linux-gnu`) | nothing (neither the app nor `lulu`) | nothing run | yes |
-| Windows (`x86_64-pc-windows-msvc`) | nothing (neither the app nor `lulu`) | nothing run | yes |
+| Linux (`x86_64-unknown-linux-gnu`) | everything, `lulu` and the app | clippy and every test (`just lint`, `just test`) | yes |
+| Windows (`x86_64-pc-windows-msvc`) | everything, `lulu` and the app, and every test | clippy only: the tests are built, not run ([#924](https://github.com/camiloazula/lulu-coding-agent/issues/924)) | yes |
 
-`just verify` runs on a Mac, and CI's `verify` job
-(`.github/workflows/ci.yml`) runs it on a macOS runner. Linux and Windows have
-been audited only: their dependencies are licence- and advisory-checked and
-their crates are in `THIRD-PARTY-NOTICES-lulu-app.md`. What the app asks of the system (opening an address,
-a folder or a file, the alert sound, the icon's count) has an answer for each
-of the three platforms in `clients/app/src/platform.rs`, and its unit tests
-read all three on any host, but nothing on Linux or Windows has been run. A
-`cargo check -p lulu-app` for either target from a Mac stops in the
-dependencies' C build scripts (`aws-lc-sys`, `libsqlite3-sys` and the
-tree-sitter grammars need a cross C compiler; on Windows `gpui-pre`'s `build.rs` also needs `llvm-rc`),
-before the app's own code. The OS sandbox's Windows path is the one piece of
-Windows lulu does build and test here, as Rust: `just no-sandbox` compiles it
-with `--cfg lulu_no_sandbox` on the Mac ([docs/design/sandbox.md](docs/design/sandbox.md)),
-since a `cargo check` for the Windows target stops in the same C build
-scripts.
+CI (`.github/workflows/ci.yml`) checks every pull request on all three, and
+the first job to fail cancels the rest. Its `verify` job runs `just verify`
+on a macOS runner (`macos-26`, pinned: the screenshot references are its
+renders, [docs/design/app/screens.md](docs/design/app/screens.md)). Its
+`linux` and `windows` jobs run the commands of `just lint` and `just test`;
+Linux needs the libraries GPUI links (the job's `apt-get install` line names
+them). On Windows lulu's commands have no shell yet (the bash tool, `!cmd`
+and jobs spawn `sh`) and there is no OS sandbox, so its tests are built but
+not run until lulu is ported (#924). `just no-sandbox` builds the
+platform-without-a-sandbox path on a Mac or Linux with `--cfg
+lulu_no_sandbox` ([docs/design/sandbox.md](docs/design/sandbox.md)). What
+the app asks of the system (opening an address, a folder or a file, the
+alert sound, the icon's count) has an answer for each of the three platforms
+in `clients/app/src/platform.rs`; the app has been opened on macOS only.
 
 ## Submitting a change
 

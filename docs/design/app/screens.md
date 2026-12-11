@@ -12,18 +12,32 @@ tests): the test writes it to `target/screenshots/` and compares it with the
 reference committed in `docs/design/app-screens/`, in dark and light. A
 reference is a PNG named `app-<board>-dark.png` or `-light.png`.
 
-A pixel counts as different when a channel is more than 4 of 255 away; one
-difference fails the run, which names the board, how many pixels and where, and
+The references are the renders of CI's macOS runner (`macos-26`, pinned in
+`.github/workflows/ci.yml`), the one machine every change is checked on.
+There a pixel counts as different when a channel is more than 4 of 255 away.
+Another Mac's macOS smooths glyph edges its own way (up to 49 of 255 between
+macOS 26 and 27), so off CI (`CI` unset) a channel may be up to 64 away: a
+changed word or colour still differs by more. One difference fails the run,
+which names the board, how many pixels and where, and
 writes `-diff.png` (the render with the differing pixels red) beside the
 render. The run fails too when a board was not rendered or a reference belongs
 to no board. A change to what the app draws is a change to the references, in
 the same pull request:
 
 ```sh
+just bless-from-ci <run>
+```
+
+copies the boards CI rendered in that run (`gh run list`; a failed `verify`
+keeps them as its `screenshots` artifact for a week) over the references.
+
+```sh
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the ninety-five boards again and writes the references that do not match
+blesses from this Mac's renders instead (CI then finds them off by its glyph
+smoothing unless this Mac runs CI's macOS, so it is for a board being worked
+on, before CI's renders replace it): it renders the ninety-five boards again and writes the references that do not match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. `-- job` renders only the two
 boards of a wait on a background job (`-- job bless` writes their references),
