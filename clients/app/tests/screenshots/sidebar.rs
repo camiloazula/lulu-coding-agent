@@ -277,7 +277,7 @@ pub(crate) fn design_rig(cx: &mut HeadlessAppContext) -> Rig {
 /// workspace with its waiting session, a row with the pointer on it and its
 /// menu open on Delete…, both panel toggles in the window's corners and the
 /// review pane's tooltip showing.
-#[allow(clippy::too_many_lines, reason = "one board, read top to bottom")]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -1419,7 +1419,6 @@ fn memory_with(extra: usize) -> Memory {
 /// arranges workspaces and what the window keeps of it, and a
 /// search whose words are marked in the quote. In dark it also checks the
 /// flows; the board of the search is in both.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 pub(crate) fn arranging_and_searching(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -1898,7 +1897,6 @@ pub(crate) fn an_open_menu_stays_in_the_window_when_the_text_grows(mut cx: Headl
 /// delete; a name saved through `/title`'s own code and read back from the
 /// memory capability; `esc` leaves it; an emptied field takes the name back
 /// and an unchanged one saves nothing.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 pub(crate) fn renaming_from_the_keyboard(mut cx: HeadlessAppContext) {
     let memory = memory();
     let rig = real_rig_at(&mut cx, &memory, 1440.);
@@ -2023,7 +2021,6 @@ pub(crate) fn renaming_from_the_keyboard(mut cx: HeadlessAppContext) {
 /// not in the list yet, Delete… (asks once, `esc` and `⌘W` keep, the button
 /// deletes), the refusal while a turn runs, Close above Delete…, and the
 /// deletion of an open session that is idle.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 pub(crate) fn renaming_and_deleting(mut cx: HeadlessAppContext) {
     let memory = memory();
     let rig = real_rig_at(&mut cx, &memory, 1440.);
@@ -2502,7 +2499,6 @@ fn titles_from(cx: &mut HeadlessAppContext, rig: &Rig, from: usize) -> Vec<Strin
 /// with its workspace after the state; a click opens the session and the row
 /// goes as the state clears, the section with its last row. It mirrors: the
 /// rows stay in their workspaces, and `⌘1…9` never counts it.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 pub(crate) fn needs_you_mirrors_what_waits_and_is_gone_when_nothing_does(
     mut cx: HeadlessAppContext,
 ) {
@@ -2958,7 +2954,6 @@ pub(crate) fn selection_board(mut cx: HeadlessAppContext, out: &Path, dark: bool
 /// workspace's folder and branch, the changes the session's tools made, and
 /// the title's menu, whose Rename edits the title in the strip (also with the
 /// sidebar hidden).
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 pub(crate) fn the_strip_says_where_you_are(mut cx: HeadlessAppContext) {
     let lulu = super::boards::repo();
     let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
@@ -3166,7 +3161,7 @@ pub(crate) fn right_click(
 /// a session waits, and a row with its menu open (Restore, Reveal folder,
 /// Copy session id, Delete…). It is reached as a person reaches it: the view
 /// menu at the search field.
-#[allow(clippy::too_many_lines, reason = "one board, read top to bottom")]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -3345,7 +3340,7 @@ pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
 /// leaves the column at once and stays on disk marked, an open one is closed
 /// first, the SDK's words are said, and a turn that runs refuses with the
 /// SDK's notice and keeps the session open and unmarked.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
     let memory = memory();
     let rig = real_rig_at(&mut cx, &memory, 1440.);
@@ -3525,7 +3520,6 @@ fn ask_to_archive_all(cx: &mut HeadlessAppContext, rig: &Rig, group: usize) -> (
 /// Archive / Keep), `esc` keeps, the button archives them all, the open one
 /// closes and the window lands on an empty session of the workspace; a
 /// session that runs stays, and says so in the ask.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
     let memory = memory();
     let rig = real_rig_at(&mut cx, &memory, 1440.);
@@ -3619,7 +3613,7 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
 /// their time and workspace, Restore from the menu and the button, Delete…
 /// asking as it does in the column, `esc` from a row and the way back going
 /// back, and a floating sidebar opening on the view.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     let memory = memory();
     let rig = real_rig_at(&mut cx, &memory, 1440.);
@@ -3835,7 +3829,6 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
 /// Search finds an archived session by its title and by its transcript, marks
 /// the result `archived` in its meta, and opening it restores it: the agent's
 /// `LoadSession` takes the mark off and the window says so.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 pub(crate) fn search_finds_an_archived_session_and_opening_it_restores_it(
     mut cx: HeadlessAppContext,
 ) {
@@ -4071,7 +4064,7 @@ fn time_rows(
 /// a mirror, no workspace header, a `+` at the search row, today's group folded
 /// at six with `2 more`. It is reached as a person reaches it: the view menu at
 /// the search field.
-#[allow(clippy::too_many_lines, reason = "one board, read top to bottom")]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -4280,7 +4273,6 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 /// the bar and from the palette's Settings group (each ends on the same view),
 /// the fold of each day group on its own, `⌘1…9` counting the rows as drawn,
 /// and a floating sidebar opening on the view.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 /// By time puts every workspace's rows in one list, and the list is a
 /// scrolling column: when it is taller than the window, a row keeps the
 /// height of §4 (`space::ROW`) instead of shrinking to fit (`flex_none`), so
@@ -4526,7 +4518,7 @@ pub(crate) fn plus_on_the_search_row_starts_a_session_in_the_workspace_in_front(
 
 /// `ctrl-tab` and `ctrl-shift-tab` cycle the open sessions in the order they
 /// were last in front, across workspaces, with a chooser while `ctrl` is held.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn ctrl_tab_cycles_the_recent_sessions_across_workspaces(mut cx: HeadlessAppContext) {
     use gpui_kit::{Capslock, Modifiers, ModifiersChangedEvent, PlatformInput};
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
@@ -4786,7 +4778,7 @@ fn rig_of_four(cx: &mut HeadlessAppContext) -> Rig {
 /// after Back drops what was ahead; a `ctrl-tab` cycle records only where it
 /// ends; closing a session takes it out of the walk; the composer and a sheet
 /// do not keep the keys from it or take them.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn back_and_forward_walk_the_sessions_that_were_in_front(mut cx: HeadlessAppContext) {
     use gpui_kit::{
         Capslock, InputEvent as _, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
@@ -5040,7 +5032,6 @@ pub(crate) fn back_and_forward_walk_the_sessions_that_were_in_front(mut cx: Head
 
 /// The grouping is kept in `app-state.json` and read back at the next launch;
 /// the Archived view is a place to look and is not kept.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 pub(crate) fn the_grouping_survives_a_relaunch(mut cx: HeadlessAppContext) {
     use lulu_app::directory::{GroupBy, View};
     let memory = memory();
@@ -5204,7 +5195,7 @@ fn folder_of(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, at: usize)
 /// selection loses the rows it hides, a session that comes to the front opens
 /// it, and the By time view has no headers (coming back from it opens the
 /// workspace of the session in front).
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn a_workspace_collapses_to_its_header(mut cx: HeadlessAppContext) {
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
     let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
@@ -5435,7 +5426,6 @@ pub(crate) fn a_workspace_collapses_to_its_header(mut cx: HeadlessAppContext) {
 /// What is collapsed is kept in `app-state.json` and read back at the next
 /// launch; opening it again removes the key, and the first session of a
 /// launch does not open the workspace it is in.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 pub(crate) fn the_collapse_survives_a_relaunch(mut cx: HeadlessAppContext) {
     let memory = memory();
     let rig = real_rig_at(&mut cx, &memory, 1440.);
@@ -5598,7 +5588,7 @@ fn drawn_ids(cx: &mut HeadlessAppContext, rig: &Rig, count: usize) -> Vec<String
 /// `esc` clear, `⌘A` selects every row and `⇧↓` extends from the row the
 /// keyboard is on; a session not saved yet cannot be selected; and the menu on
 /// a selected row is the selection's, on a row that is not it is the row's own.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn selecting_rows_with_the_pointer_and_the_keyboard(mut cx: HeadlessAppContext) {
     let memory = memory();
     let (worktree, repository) = (memory.worktree.clone(), memory.repository.clone());
@@ -5816,7 +5806,6 @@ pub(crate) fn a_mirrored_row_is_selected_with_its_session(mut cx: HeadlessAppCon
 /// the keyboard lands on the workspace's row. A range replaces the one before
 /// it, the rows toggled with `⌘` stay, `⇧↑` after `⇧↓` shrinks it, and on a
 /// session not saved yet the keyboard moves on without selecting it.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 pub(crate) fn ranges_run_over_the_rows_as_drawn_and_replace_each_other(mut cx: HeadlessAppContext) {
     let rig = states(&mut cx, 1440.);
     let handle = rig.handle;
@@ -5908,7 +5897,6 @@ fn menu_of_row(cx: &mut HeadlessAppContext, rig: &Rig, at: usize) -> Vec<String>
 /// Archive N on real memory: it asks nothing, the rows leave at once, the
 /// sessions are marked on disk, an open one closes (the window lands on an
 /// empty session of its workspace) and a session in use stays and is counted.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 pub(crate) fn archiving_the_selection_leaves_a_session_in_use(mut cx: HeadlessAppContext) {
     let memory = memory();
     let rig = real_rig_at(&mut cx, &memory, 1440.);
@@ -6046,7 +6034,6 @@ pub(crate) fn closing_the_selection_leaves_a_session_in_use(mut cx: HeadlessAppC
 /// the close keys; `⌘⌫` on a selected row asks the same; the button deletes each
 /// as one is deleted (an open one closes first), a session in use is counted
 /// in the ask and left out.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 pub(crate) fn deleting_the_selection_asks_once(mut cx: HeadlessAppContext) {
     let memory = memory();
     let rig = real_rig_at(&mut cx, &memory, 1440.);
@@ -6164,7 +6151,6 @@ pub(crate) fn deleting_the_selection_asks_once(mut cx: HeadlessAppContext) {
 /// The Archived view's selection: `⌘`-click and `⌘A` select, `esc` clears
 /// without leaving, the menu is Restore N and Delete N…, Restore brings them
 /// back with its words, and Delete… asks as it does in the column.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 pub(crate) fn selecting_in_the_archived_view(mut cx: HeadlessAppContext) {
     let memory = memory();
     let rig = real_rig_at(&mut cx, &memory, 1440.);

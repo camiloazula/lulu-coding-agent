@@ -1350,7 +1350,7 @@ fn an_empty_plugins_page_points_at_the_registry(mut cx: HeadlessAppContext) {
 /// The registry failing says why in one line and Refresh asks again; a
 /// plugin added from the Add panel (a folder here: nothing touches the
 /// network) lands in the Global folder, is reported, and moves into the list.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn plugins_are_added_from_the_page(mut cx: HeadlessAppContext) {
     use lulu_sdk::capabilities::plugins::sheet;
 

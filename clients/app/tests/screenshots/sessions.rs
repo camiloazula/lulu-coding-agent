@@ -1374,7 +1374,7 @@ pub(crate) fn say(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle
 /// is written there and nowhere else. A saved session found by search opens
 /// on a new agent at the turn that holds the words, and what the window keeps
 /// between launches is on disk.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn then_two_workspaces(
     cx: &mut HeadlessAppContext,
     handle: gpui_kit::AnyWindowHandle,
