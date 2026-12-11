@@ -61,6 +61,10 @@ newer than it, so no gate needs a second compiler.
 `clients/cli/tests/architecture.rs` also fails when `verify` skips a gate, when
 clippy or coverage leaves a package out, or when a recipe picks another
 compiler.
+The `code_standard` test (`clients/cli/tests/code_standard/`) fails when a
+count of the code standard's ratchet (GUIDELINES.md, "Code standard") differs
+from its `baseline.tsv`: when you fixed something, lower or remove its row;
+never add or raise a row without the reason in the pull request.
 `clients/cli/tests/doc_links.rs` fails when a relative Markdown link or
 `#anchor` lands nowhere, when an `app.md` §N citation names a section that
 is not in `docs/design/app/`, or when a page under `docs/` carries a status
