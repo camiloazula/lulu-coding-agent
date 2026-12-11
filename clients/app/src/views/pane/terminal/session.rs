@@ -82,9 +82,12 @@ impl Session {
         let term = Term::new(config(true), &start.size, events.clone());
         let term = Arc::new(FairMutex::new(term));
 
-        #[expect(
-            clippy::needless_update,
-            reason = "the options have one more field on Windows, which the default fills"
+        #[cfg_attr(
+            not(windows),
+            expect(
+                clippy::needless_update,
+                reason = "the options have one more field on Windows, which the default fills"
+            )
         )]
         let options = tty::Options {
             shell: None,
