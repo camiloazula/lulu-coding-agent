@@ -195,7 +195,9 @@ pub(crate) enum SandboxError {
     #[error("pattern not found in file")]
     PatternNotFound,
     /// The sandbox is on and could not be applied: the command did not run.
-    #[error("{0}")]
+    /// Shown as the reason alone: an error's words can reach the model, and
+    /// the fix is the person's.
+    #[error("{}", .0.why)]
     SandboxUnavailable(Refusal),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),

@@ -1128,6 +1128,11 @@ impl Launch {
     /// launcher in this program, a kernel without the sandbox, a launcher
     /// the program could write). Fail-safe: never a bare start in its place.
     ///
+    /// The error is the refusal's reason without its fix: an MCP server's
+    /// start error is its status in `mcp_list_servers`, which the model reads.
+    /// The person reads the fix where the sandbox is shown (`/status`,
+    /// Settings › Security, the session's opening notice).
+    ///
     /// # Errors
     ///
     /// The sandbox is on and cannot be applied.
@@ -1141,14 +1146,14 @@ impl Launch {
             return Ok(None);
         }
         if let Some(refusal) = blocked() {
-            return Err(refusal.to_string());
+            return Err(refusal.why);
         }
         let launcher = platform::launcher()
             .ok_or_else(|| "this program has no sandbox launcher".to_string())?;
         let input = PlanInput::current(&[], settings);
         let plan = Plan::for_program(program.to_string(), args.to_vec(), &input, access);
         if let Some(refusal) = plan.refusal(input.home.as_deref(), &launcher) {
-            return Err(refusal.to_string());
+            return Err(refusal.why);
         }
         let json = serde_json::to_string(&plan).map_err(|error| error.to_string())?;
         // Only in a folder the plan opened to write, and made now (nono

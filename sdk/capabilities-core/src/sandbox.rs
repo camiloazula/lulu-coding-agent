@@ -459,8 +459,10 @@ impl Refusal {
     }
 }
 
-/// The reason then the fix, as a line a person (a plugin's start, a server's)
-/// reads: `{why}. {fix}`, or the reason alone.
+/// The reason then the fix, as a line only a person reads (`/status`, the
+/// session's opening notice): `{why}. {fix}`, or the reason alone. Never in
+/// what the model can read: a tool result, or a plugin server's start error,
+/// which `mcp_list_servers` reports, carries [`Refusal::why`] alone.
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.fix {
