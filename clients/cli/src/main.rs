@@ -83,7 +83,7 @@ struct Cli {
     )]
     one_shot: Option<String>,
 
-    /// Permission mode for this one-shot run only (`default`, `auto` or
+    /// Permission mode for this one-shot run only (`manual`, `auto` or
     /// `bypass`). The configured default is not changed.
     #[arg(
         long = "permission-mode",

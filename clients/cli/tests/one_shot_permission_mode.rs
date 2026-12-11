@@ -4,7 +4,7 @@
 //! The real binary runs one-shot against a loopback fake whose tool call is
 //! `bash` running `touch marker`, with a throwaway `HOME` whose config says
 //! `bypass`. Without the flag the command runs, so the setup really can
-//! write; with `--permission-mode default` one-shot denies the call, the
+//! write; with `--permission-mode manual` one-shot denies the call, the
 //! file never appears and the model is told the call was denied.
 
 #![allow(
@@ -77,7 +77,7 @@ async fn permission_mode_default_blocks_a_write_the_configured_bypass_would_run(
     .await;
     assert!(
         !guarded.path().join("marker").exists(),
-        "--permission-mode default must stop the write; stderr: {}",
+        "--permission-mode manual must stop the write; stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
     let guarded_requests = fake.requests().split_off(requests_before);

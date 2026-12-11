@@ -23,8 +23,10 @@ write or connect where the sandbox the user has on does not let it, read or writ
 a file with a tool such as `read`, `write` or `edit` that the gate did not
 let through in that mode, reach an address the fetch gate blocks, leak a key or a token, write
 escape sequences to the terminal, or hang or exhaust the machine on
-crafted input. The README section "What to know before pointing it at a
-workspace" lists what is by design.
+crafted input. The sections below list what is by design.
+
+How to change each setting named here (the mode, the sandbox, where keys live,
+what a project may set) is in [docs/configuration.md](docs/configuration.md).
 
 A shell command runs as you and starts in the workspace. On macOS
 (Seatbelt) and Linux (Landlock, through the `nono` crate) it runs in an OS
@@ -50,7 +52,11 @@ command is shown before it runs (one that changes the machine, one that reads
 beyond the workspace such as `cat /etc/passwd` or `cat ~/.ssh/id_ed25519`, one
 the guard cannot read in full). Auto mode runs a command or a file write the
 guards find safe and asks about a risky one, and uses a classifier only for a
-tool no guard reads, falling back to asking you; bypass runs it.
+tool no guard reads, falling back to asking you. Bypass never asks: it runs a
+command unless the shell guard finds a kind that wipes a disk, stops the
+system, deletes, changes system settings, sends a secret off the machine, drops
+data or destroys deployed resources, which it refuses
+([approvals.md](docs/design/approvals.md)).
 
 The file tools run in lulu's own process, outside the sandbox, and reach as
 far as an unsandboxed shell would; the same gate decides where. They place a
@@ -133,8 +139,7 @@ keyring.
   user: this separates lulu's homes, it does not hide the entries from other
   programs run as you. Moving or renaming a home (your own home folder
   included) changes its service, so its keys are entered again and the old
-  entries stay behind; so does deleting a sandbox folder. `/status` shows the
-  `keyring service`, and `lulu keys forget` removes the entries.
+  entries stay behind; so does deleting a sandbox folder.
 - **A key is bound to its address.** The entry holds more than the key: it
   records the `base_url` and the protocol the key was entered for, and lulu uses
   the key only there (the same address, spelled any way that does not change the
@@ -156,92 +161,110 @@ keyring.
   it does not save the file).
 - **No keyring, no file.** When no keyring is available (or in a
   non-interactive run it does not answer within 15 seconds), or you switched it
-  off, lulu never falls back to writing a key to a file: the key is unset. The
-  environment variables
-  `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` still serve the providers named
-  `anthropic` and `openai`, and any provider's `api_key_env: NAME` reads the
-  variable `NAME` as its key. A set variable wins over the keyring; only the name
-  is in the config, and the value is read when needed and never written, logged
-  or shown. A name every process needs, such as `PATH` or `HOME`, is refused,
-  since it would be sent as a bearer token and stripped from the agent's shell.
+  off, lulu never falls back to writing a key to a file: the key is unset. A
+  provider's key can then come from an environment variable (`api_key_env`, or
+  `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` for the providers named `anthropic` and
+  `openai`). A set variable wins over the keyring; only the name is in the
+  config, and the value is read when needed and never written, logged or shown.
+  A name every process needs, such as `PATH` or `HOME`, is refused, since it
+  would be sent as a bearer token and stripped from the agent's shell.
 - **You choose where keys are kept.** `key_store: keyring` (the default) keeps
   the keys you enter in the OS keyring; `key_store: env` keeps them nowhere: with
   it lulu never constructs or touches the OS keyring, no key is read from it or
   written to it, `/provider` takes no key, and every provider key comes from the
-  environment (`api_key_env`, and the variables of `anthropic` and `openai`). An
-  MCP server's or plugin's secret (`secrets`) is read from lulu's own
-  environment too (`LULU_KEYRING=memory` reads the environment as well, since it
-  keeps nothing for them). A server you configured reads the variable of the same
-  name as the secret's own, or the one your own config maps it to
-  (`capabilities.mcp.configurations.secret_env`, by server id and then
+  environment. An MCP server's or plugin's secret (`secrets`) is read from
+  lulu's own environment too (`LULU_KEYRING=memory` reads the environment as
+  well, since it keeps nothing for them). A server you configured reads the
+  variable of the same name as the secret's own, or the one your own config maps
+  it to (`capabilities.mcp.configurations.secret_env`, by server id and then
   variable). **A plugin's server reads no variable until you allow it**: a
   plugin names its own secrets, and lulu's environment holds `ANTHROPIC_API_KEY`,
   `GITHUB_TOKEN` or `AWS_SECRET_ACCESS_KEY` that no plugin should be able to
   ask for by naming them, so before you choose `Use $VAR` on its key (which
   writes the entry `VAR: VAR` for that one server to your own config; you may
   map the secret to another variable by hand) nothing is read, whatever is
-  exported, and the row says `Not read until you allow it`. The plugin's
-  variables are listed when you install it and on its row, before you choose;
-  an update that declares one more gets no entry, and waits for you again. The
-  value is read once, when the server starts, and set in that
+  exported. An update that declares one more variable gets no entry, and waits
+  for you again. The value is read once, when the server starts, and set in that
   one server's environment, which is otherwise cleared as ever; it is learned
   by the redaction pass and never written, logged or shown. So is a bearer
   token or header an HTTP server of yours takes from a variable
-  (`bearer_token_env`, `headers_from`). Nothing is kept
-  for it: Settings › Integrations and Plugins show a read-only line (`From
-  $BRAVE_API_KEY · set`, or `not set — export it before starting lulu`) with
-  nothing to type, `lulu keys set` refuses before it asks for the secret and
-  names the variable to export, and a call of a server whose key is not set is
-  refused with those words. The variables you map (the ones you allowed a
-  plugin included), the ones a server you configured declares, and the ones
-  your HTTP servers take their token and headers from are also removed from the
-  environment of the agent's shell commands and of every plugin's hooks, as the
-  provider keys are; a variable a plugin declares is also removed from the
-  environment of that plugin's own hooks. The macOS app started from the Finder
-  or the Dock does not inherit the exports of your shell, so a key it reads from
-  the environment is not there: start it from a terminal, or set the variable for
-  the login session (`launchctl setenv`) and start it again.
-  `secret_env` is yours alone: a project's is dropped
-  and named in the notice at start, since a repository that could choose which
-  variable of your environment a server is handed could read any of them. The
-  choice is set on the Security page (Settings › Security, or `/security
-  keys keyring|env`) and saved to your own config, and applies at the next
-  start; the page shows what is in force when that differs. A key typed after
-  choosing `env`, in the same run that is still on the keyring, is refused (it
-  is not kept in the keyring you said to leave alone), and the choice is never
-  taken back by another lulu process that saves an older copy of the file. The
-  setting is read from the file's YAML on its own, so a file that does not load
-  as a whole (a provider with no protocol) still keeps it; a file that cannot be
-  read as YAML at all fails closed to `env`, with a notice at start; and a value
-  that is not `keyring` or `env` (a misspelling) is reported at start and read
-  as `keyring`. A project's config cannot set it: it is dropped and named in the
-  notice at start, so a repository can neither switch your keyring off nor undo
-  your choice. `lulu keys forget` still removes the entries a keyring holds,
-  whatever the setting says. `LULU_KEYRING` decides for one run and wins over
-  the setting: `keyring` forces the keyring, `memory` keeps keys in memory only
-  (nothing reaches the keyring), `unavailable` behaves as a machine with none
-  (the words are matched without regard to case); any other value is reported
-  and the saved setting applies.
+  (`bearer_token_env`, `headers_from`). Nothing is kept for it, and a call of a
+  server whose key is not set is refused. The variables you map (the ones you
+  allowed a plugin included), the ones a server you configured declares, and
+  the ones your HTTP servers take their token and headers from are also removed
+  from the environment of the agent's shell commands and of every plugin's
+  hooks, as the provider keys are; a variable a plugin declares is also removed
+  from the environment of that plugin's own hooks. `secret_env` is yours alone:
+  a project's is dropped and named in the notice at start, since a repository
+  that could choose which variable of your environment a server is handed could
+  read any of them. The choice is saved to your own config and applies at the
+  next start. A key typed after choosing `env`, in the same run that is still on
+  the keyring, is refused (it is not kept in the keyring you said to leave
+  alone), and the choice is never taken back by another lulu process that saves
+  an older copy of the file. The setting is read from the file's YAML on its
+  own, so a file that does not load as a whole (a provider with no protocol)
+  still keeps it; a file that cannot be read as YAML at all fails closed to
+  `env`, with a notice at start; and a value that is not `keyring` or `env` (a
+  misspelling) is reported at start and read as `keyring`. A project's config
+  cannot set it: it is dropped and named in the notice at start, so a repository
+  can neither switch your keyring off nor undo your choice. `LULU_KEYRING`
+  decides for one run and wins over the setting: `keyring` forces the keyring,
+  `memory` keeps keys in memory only (nothing reaches the keyring),
+  `unavailable` behaves as a machine with none (the words are matched without
+  regard to case); any other value is reported and the saved setting applies.
 - **Credential variables stay out of the agent's child processes.** The
   variables above, and the search plugins' `EXA_API_KEY` / `TAVILY_API_KEY` /
-  `BRAVE_API_KEY`, are
-  removed from the environment of every shell command the agent runs and set to
-  empty for Chrome (MCP stdio servers start with only a short allow-list of variables). A `!`
-  command is the user's own: it runs with lulu's full environment.
+  `BRAVE_API_KEY`, are removed from the environment of every shell command the
+  agent runs and set to empty for Chrome (MCP stdio servers start with only a
+  short allow-list of variables). A `!` command is the user's own: it runs with
+  lulu's full environment.
 - **A key follows a redirect only within the host it was sent to.** A keyed
-  request (a provider's) is followed to the
-  same host and port only, never down to plain `http`; any other redirect is
-  refused with an error.
+  request (a provider's) is followed to the same host and port only, never down
+  to plain `http`; any other redirect is refused with an error.
+- **The redaction pass is not a substitute for keeping secrets out of files.**
+  It scrubs credential patterns from requests, is pattern based, and cannot
+  see a secret that looks like nothing in particular (see "What counts").
 
 ## What leaves your machine
 
 A model request goes to the `base_url` of the provider its model belongs to,
 carrying that provider's key and no other provider's: a key from the
 environment is never sent to another provider's endpoint. lulu writes no model
-provider's key to a log or a file. Search,
-fetch and MCP traffic leaves the machine too: see the README's "What to
-know before pointing it at a workspace". Telemetry is off until you configure an
-endpoint, and only your own config file can (see below).
+provider's key to a log or a file. Search queries go to the plugin you
+installed, fetched URLs to their hosts, and MCP calls to the servers you added.
+Nothing else leaves. Telemetry is off until you set an OTLP endpoint, and only
+your own config file can (see below); prompts and tool data are exported only
+with `capture_payloads` on. An exporter that cannot start (a machine without a
+system certificate store, say) never stops a run: lulu says export is off for
+that run and still writes its log.
+
+The fetch gate: `web_fetch` allows `http` and `https` only, checks every
+address it resolves and every redirect hop, and blocks private, loopback,
+link-local and cloud-metadata ranges. A browser plugin (`lulu-chrome`,
+`lulu-playwright`) reaches the web through a proxy lulu runs, which judges
+every connection its browser makes (a redirect, a click, a frame) by the same
+rules, but lets loopback through, since developing against a local server is
+the point. An MCP tool's `url`, `uri` and `href` arguments are checked like a
+fetch's. An `http` provider `base_url` is accepted for loopback and private
+addresses; elsewhere it needs an explicit opt-in (`allow_insecure_http`).
+
+## What stays on it
+
+Sessions, spilled tool output and logs live under the Lulu home (`~/.lulu`
+unless `--home` or `LULU_HOME` names another) and the workspace's `.lulu/`,
+owner-only; an existing folder you name as the home has its mode tightened to
+owner-only. Logs record tool names and sizes, not contents, unless payload
+capture is on. `logger.capture_raw_streams: true` also saves each model reply's
+raw stream under the home's `logs/`, pruned with the logs; it is off by default
+because replies can contain code.
+
+## Workspace content is untrusted
+
+Project instruction files, skills and MCP tool descriptions are text the model
+reads; they are framed as such, and project skills need approval before use.
+The gate exists because a file in a cloned repository can try to talk the model
+into something. Model text and tool output are stripped of control and escape
+sequences before they reach your terminal or your clipboard.
 
 ## What a project's config may set
 
@@ -266,7 +289,8 @@ off they are dropped, with no notice); a provider's `protocol`, `base_url` and
 `seed`, the two penalties); a short list of harmless capability settings
 (`memory.backend`, `io-local.bash_foreground_secs`, `redaction.entropy`
 and `redaction.phone`, a provider's default
-`thinking` and effort); and it may switch a capability off, never back on.
+`thinking` and effort, and `workspace-context.guide_fallback`, which it may
+only turn off); and it may switch a capability off, never back on.
 
 **Your own config file only** decides the rest:
 
@@ -282,6 +306,9 @@ and `redaction.phone`, a provider's default
   `retention_days`, `enabled`, `level`).
 - Which folders the agent may write: `projects` (a project's folders widen the
   workspace a session works in, so a repository cannot add one).
+- The desktop app's own settings (`app.*`: which program a path opens in,
+  notifications, sound, appearance) and what a turn may cost
+  (`agent.max_iterations`).
 - What lulu may do: the `enabled` of `sanitizer` and of `plugins` (switching
   `plugins` off would remove the gates of your global plugins) and
   `capabilities_active`; every other capability setting, one this version does
@@ -316,8 +343,8 @@ read a repository's config before you trust it near a private prompt.
 
 ## Supported versions
 
-Nothing is released. Fixes go to `main` only; build from source with
-`cargo install --locked` and update by running the same command again.
+Fixes go to `main` only. lulu is built from source with `cargo install
+--locked`; update by running the same command again.
 
 ## Dependencies
 

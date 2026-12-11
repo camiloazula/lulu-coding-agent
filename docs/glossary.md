@@ -8,7 +8,7 @@ moves with every edit); it records the collision and decides nothing.
 **agent**: the loop that drives a model through tools: `Agent` takes ops and
 sends events (`sdk/agent/src/session.rs`); built, it is an `AgentBundle`.
 Also used for: lulu as a whole (`GUIDELINES.md`, its opening paragraph); the
-model acting through tools (`README.md` "Why"); `Profile`, an agent convention
+other coding agents, the products (`README.md` "Why"); `Profile`, an agent convention
 (`sdk/config/src/schema/profile.rs`).
 
 **approval**: a person's decision on one tool call, asked while the run waits:
@@ -107,8 +107,8 @@ in-process secret store, `MemoryStore` (`sdk/credential-store/src/lib.rs`).
 
 **mode**: the permission mode, `manual`, `auto` or `bypass`:
 `capability_permission::Mode` (`capabilities/permission/src/modes.rs`).
-Also used for: how lulu runs, TUI, one-shot or ACP (`README.md` "Modes");
-whether a provider form adds or edits, `Mode`
+Also used for: how lulu runs, TUI, one-shot or ACP (`docs/configuration.md`
+"Command line"); whether a provider form adds or edits, `Mode`
 (`sdk/agent/src/provider_form.rs`); how a hook's command runs, `HookMode` (`capabilities/plugins/src/hooks.rs`).
 
 **model**: the language model a session talks to: `model::Model`
@@ -165,8 +165,8 @@ Also used for: a process, `jobs::Run`
 
 **sandbox**: the OS sandbox a `bash` child runs in: `capability_io::sandbox`,
 entered with `sandbox::enter()` (`capabilities/io/src/sandbox.rs`).
-Also used for: a separate Lulu home ("Running an agent in a sandbox",
-`README.md`).
+Also used for: a separate Lulu home (`docs/configuration.md` "A separate home
+for one agent").
 
 **session**: a saved conversation with an id, owned by the memory capability
 (`mint_session_id`, `capabilities/memory/src/identity.rs`).

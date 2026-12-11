@@ -12,7 +12,7 @@
 //!
 //! Each run asks the question one-shot (`lulu -1`) in a throwaway copy of the
 //! files git tracks here, never in this repository, and with
-//! `--permission-mode default`: one-shot denies every approval, so the model
+//! `--permission-mode manual`: one-shot denies every approval, so the model
 //! can read and search but not write or run `bash`, whatever mode is
 //! configured (#71). A small model is not deterministic, so `DOGFOOD_RUNS` repeats
 //! the question (once by default) and the test passes only when every run

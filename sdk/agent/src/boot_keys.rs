@@ -501,7 +501,7 @@ fn stamp(cfg: &mut Config, global: &mut Config, source: &KeySource) {
 /// boot. A locked Keychain over SSH, or a Secret Service that never answers,
 /// would otherwise hang a script or an editor with nobody to unlock it; after
 /// this the run goes on with the environment's keys and says so. Observed
-/// behaviour is documented in the README: a keyring with no UI to prompt
+/// behaviour is documented in `docs/configuration.md` ("Keys"): a keyring with no UI to prompt
 /// answers "unavailable" at once, so this bound is for the one that neither
 /// answers nor refuses.
 pub const HEADLESS_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
