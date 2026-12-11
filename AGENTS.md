@@ -1,20 +1,61 @@
 # AGENTS.md
 
-## Architecture in ten lines
+This file is for coding agents working on this repository. The rules are in
+`GUIDELINES.md`, and this file holds none of them.
 
-1. `lulu` is a local, offline-first coding agent: a Rust Cargo workspace in `clients/`, `sdk/` and `capabilities/`.
-2. `model` is the provider-agnostic model interface; `providers` holds the `anthropic` and `openai` HTTP backends.
-3. `agent` drives turns: `session` (ops in, events out), `conversation`, `bundle`, and `runtime` (the run loop); `turn` is the one reducer every frontend shows a turn through, and what two frontends share (typed text, provider and key operations, the question, shell and aside behaviour) lives in `agent`, never in a client.
-4. Features are capabilities (`capability-*` crates implementing `Capability` from `capabilities-core`); reasoning effort and the profile are SDK settings.
-5. `capabilities-core` also holds the context budget (`WindowPlan`) and the shedding of old tool output.
-6. `capability-memory` owns sessions: ids, transcripts, and every session path on disk.
-7. `capability-compaction` compacts a long conversation in memory's store as it nears the context window.
-8. `capability-permission` gates tool calls; `capability-io` is the local file system and shell backend.
-9. `capability-workspace-context` adds the date, session id, working directory and git branch to each request, and names the profile's guide file (this one) without inlining it.
-10. `cli` is the `lulu` terminal UI, `acp` serves editors over the Agent Client Protocol, and `app` is the desktop window (GPUI) on `sdk/` and `capabilities/` only; `just verify` is the one gate and builds the whole workspace, `app` included, with the one Rust `rust-toolchain.toml` pins.
+## What lulu is
+
+`lulu` is a local, offline-first coding agent, written in Rust. One agent runs a
+tool-using model loop, and every feature is a capability plugged into it.
+
+The Cargo workspace has three folders:
+
+- `clients/` holds the frontends: `cli` (the `lulu` terminal UI), `acp` (the
+  Agent Client Protocol server for editors) and `app` (the desktop window).
+- `sdk/` holds what a client builds on: the model interface, the providers and
+  the `agent` that drives turns.
+- `capabilities/` holds the features, one `capability-*` crate each: sessions
+  (`memory`), compaction, permission, the file system and shell (`io`), the
+  workspace context and more.
+
+[docs/design/architecture.md](docs/design/architecture.md) describes the layers
+and what each crate owns.
 
 ## Before you change code
 
-- Read `GUIDELINES.md`: every rule, with a link to its detail in `docs/design/` where it has more. Its rules win on any conflict.
-- Read `docs/glossary.md` for what each word means: one word, one meaning, and the type that carries it.
-- Read `CONTRIBUTING.md` before you run the gates or open a pull request: how to build, test and submit, and the only place the gates are described.
+- Read [GUIDELINES.md](GUIDELINES.md). It holds every rule and the code
+  standard, and links each rule to its detail.
+- Read [docs/glossary.md](docs/glossary.md). It gives each word one meaning.
+
+## Build and check
+
+Plain `just` lists the recipes. These are the ones you use:
+
+- `just verify` is the gate. It runs the format check, clippy, every test with
+  coverage, the sandbox-less build, the dependency checks and the notices
+  check. It passes before a pull request opens.
+- `just test` runs every test without coverage, which is quicker while you work.
+- `just lint` runs clippy on the whole workspace, and `just format` applies
+  rustfmt.
+- `cargo run -p lulu` starts the terminal UI, and `just run-app` opens the
+  desktop app.
+- `just notices` rewrites the third-party notices after a dependency change.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) has the rest: the tools `just verify` needs,
+what is built on each platform, the app bundle and how to submit a change.
+
+## Where things live
+
+- [README.md](README.md): what lulu is, how to install and use it.
+- [docs/configuration.md](docs/configuration.md): settings, config files,
+  providers, permission modes, profiles and environment variables.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability and what lulu
+  guarantees.
+- [CONTRIBUTING.md](CONTRIBUTING.md): building, the gates, the app bundle,
+  submitting.
+- [GUIDELINES.md](GUIDELINES.md): the rules the code follows.
+- [docs/glossary.md](docs/glossary.md): what each word means in the docs and the
+  code.
+- [docs/design/](docs/design/): the specs, one page per area, from
+  architecture to the terminal UI, the app and ACP.
+- [docs/plugins.md](docs/plugins.md): writing and installing plugins.

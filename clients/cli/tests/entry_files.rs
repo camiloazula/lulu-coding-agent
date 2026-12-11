@@ -1,6 +1,7 @@
-//! `CLAUDE.md` and `AGENTS.md` are the same short entry point for two
-//! profiles, so they carry one text and differ only in their title line. A
-//! change to one that misses the other fails here instead of drifting.
+//! `AGENTS.md` is the agent guide and `CLAUDE.md` is its import (`@AGENTS.md`,
+//! which Claude Code follows), so the two never carry a text to keep in step.
+//! The guide holds no rule: it points at `GUIDELINES.md`, the one rules file.
+//! Whether its links land is `doc_links.rs`'s check.
 
 #![allow(
     clippy::expect_used,
@@ -9,24 +10,30 @@
 
 use std::path::PathBuf;
 
-/// The file's text after its title line.
-fn body(file: &str) -> String {
+/// The text of a file at the repository root.
+fn read(file: &str) -> String {
     let root: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", ".."].iter().collect();
-    let text = std::fs::read_to_string(root.join(file)).expect("an entry file at the root");
-    let (title, body) = text.split_once('\n').expect("a title line");
-    assert_eq!(
-        title,
-        format!("# {file}"),
-        "{file} names itself in its title"
-    );
-    body.to_string()
+    std::fs::read_to_string(root.join(file)).expect("an entry file at the root")
 }
 
 #[test]
-fn the_two_entry_files_carry_one_text() {
+fn claude_md_is_the_import_of_agents_md() {
     assert_eq!(
-        body("CLAUDE.md"),
-        body("AGENTS.md"),
-        "CLAUDE.md and AGENTS.md differ below their title; edit both"
+        read("CLAUDE.md").trim(),
+        "@AGENTS.md",
+        "CLAUDE.md holds the import of AGENTS.md and nothing else"
+    );
+}
+
+#[test]
+fn agents_md_points_at_the_guidelines() {
+    let text = read("AGENTS.md");
+    assert!(
+        text.starts_with("# AGENTS.md\n"),
+        "AGENTS.md names itself in its title"
+    );
+    assert!(
+        text.contains("](GUIDELINES.md)"),
+        "AGENTS.md links GUIDELINES.md, where the rules are"
     );
 }

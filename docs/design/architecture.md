@@ -102,7 +102,8 @@ The seam to understand first is **agent -> capabilities**.
   (rebuilt from the logs, never the truth); no other crate uses it.
 - `capabilities-core` - the `Capability` trait, lifecycle hooks, `Slot`
   exclusivity, `CapabilityContext`, `LiveSetting`, and the `Registry` (per
-  agent, never global). It does not depend on `agent`. A frontend reaches a
+  agent, never global). It also holds the context budget (`WindowPlan`) and
+  the shedding of old tool output. It does not depend on `agent`. A frontend reaches a
   capability's own state through traits here, never through the capability:
   `Shell` (a command through the shell backend, gated as `bash`) and the
   working set (what `io` records, below). It also holds the canonical tool
