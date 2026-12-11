@@ -3,12 +3,12 @@
 use super::*;
 
 mod approvals;
-mod context;
+mod context_words;
 mod measure;
 mod notices;
-mod problem;
+mod problem_words;
 mod provider;
-mod sessions;
-mod settings;
-mod steps;
-mod trace;
+mod session_words;
+mod setting_words;
+mod step_words;
+mod trace_words;
