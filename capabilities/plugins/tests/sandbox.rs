@@ -5,7 +5,6 @@
 //! its own sandbox launcher, as lulu's programs are, so `main` calls
 //! `capability_io::sandbox::enter()` before anything else, then runs each
 //! case in turn. A libtest binary cannot be one: its `main` is not ours.
-#![cfg(unix)]
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,

@@ -574,23 +574,27 @@ fn the_check_record_round_trips_and_odd_files_read_as_not_checked() {
         None,
         "another plugin's"
     );
-    std::fs::remove_file(&file).unwrap();
-    let elsewhere = lulu_home().join("forged.json");
-    std::fs::write(&elsewhere, serde_json::to_string(&record).unwrap()).unwrap();
-    std::os::unix::fs::symlink(&elsewhere, &file).unwrap();
-    assert_eq!(
-        CheckRecord::read(&checks_root(), &key),
-        None,
-        "a link is not followed"
-    );
-    // A write replaces the link; it never writes through it.
-    record.write(&checks_root()).unwrap();
-    assert!(!std::fs::symlink_metadata(&file)
-        .unwrap()
-        .file_type()
-        .is_symlink());
-    assert_eq!(CheckRecord::read(&checks_root(), &key), Some(record));
-    std::fs::remove_file(&elsewhere).unwrap();
+    // Links are made on Unix only, as in the other symbolic-link tests.
+    #[cfg(unix)]
+    {
+        std::fs::remove_file(&file).unwrap();
+        let elsewhere = lulu_home().join("forged.json");
+        std::fs::write(&elsewhere, serde_json::to_string(&record).unwrap()).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &file).unwrap();
+        assert_eq!(
+            CheckRecord::read(&checks_root(), &key),
+            None,
+            "a link is not followed"
+        );
+        // A write replaces the link; it never writes through it.
+        record.write(&checks_root()).unwrap();
+        assert!(!std::fs::symlink_metadata(&file)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(CheckRecord::read(&checks_root(), &key), Some(record));
+        std::fs::remove_file(&elsewhere).unwrap();
+    }
 }
 
 /// A plugin cannot say it passed: a record its hooks write where they may

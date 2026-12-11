@@ -514,6 +514,7 @@ fn replace_manifest(dir: &Path, value: &Value) {
     write(dir, "plugin.json", &value.to_string());
 }
 
+#[cfg(unix)]
 fn outside_folder() -> &'static Path {
     static OUTSIDE: std::sync::OnceLock<TempDir> = std::sync::OnceLock::new();
     OUTSIDE
