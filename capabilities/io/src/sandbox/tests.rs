@@ -14,8 +14,16 @@ struct Dirs {
     lulu_home: PathBuf,
 }
 
+/// The fixture's folders, under the build's `target` (ignored) rather than
+/// the system's temp folder: a plan grants every command the temp folder
+/// (`/tmp` on Linux), and a home under it would be writable.
 fn dirs() -> Dirs {
-    let root = tempfile::tempdir().unwrap();
+    let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+    std::fs::create_dir_all(&target).unwrap();
+    let root = tempfile::Builder::new()
+        .prefix("sandbox-plan-")
+        .tempdir_in(&target)
+        .unwrap();
     // As the file system names it (`/var` is `/private/var` on macOS), which
     // is how a plan names every path.
     let base = root.path().canonicalize().unwrap();
@@ -58,7 +66,15 @@ fn a_command_writes_its_sources_and_the_temp_folder_and_not_home() {
     assert!(plan.writes(&dirs.source.join("src/main.rs")));
     assert!(plan.writes(&dirs.temp.join("x")));
     assert!(!plan.writes(&dirs.home.join("notes.txt")));
-    assert_eq!(plan.read_dirs, vec![PathBuf::from("/")]);
+    if cfg!(target_os = "linux") {
+        // Landlock only grants, so the reads are the disk with the hidden
+        // paths left out, one rule per entry beside them.
+        assert!(plan.reads(&dirs.source.join("src/main.rs")));
+        assert!(plan.reads(Path::new("/usr")));
+        assert!(!plan.read_dirs.contains(&PathBuf::from("/")));
+    } else {
+        assert_eq!(plan.read_dirs, vec![PathBuf::from("/")]);
+    }
     assert_eq!(plan.program, "/bin/sh");
 }
 

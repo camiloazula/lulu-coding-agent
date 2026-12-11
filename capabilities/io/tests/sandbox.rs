@@ -121,8 +121,17 @@ async fn the_temp_folder_and_dev_null_are_writable() {
 
 async fn reads_reach_the_whole_disk() {
     let session = Session::new();
+    // On Linux a folder split around a hidden path (`/`, `~`) cannot itself
+    // be listed (`docs/design/sandbox.md`), so the case lists one beside it.
+    let listed = if cfg!(target_os = "linux") {
+        "/usr"
+    } else {
+        "/"
+    };
     let ok = session
-        .run("ls / > /dev/null && cat /etc/hosts > /dev/null && echo ok")
+        .run(&format!(
+            "ls {listed} > /dev/null && cat /etc/hosts > /dev/null && echo ok"
+        ))
         .await;
     assert_eq!(ok["data"]["exit"], 0, "{ok}");
 }
@@ -329,8 +338,14 @@ async fn the_network_setting_cuts_the_network() {
     if output(&on) == "no-nc" {
         return;
     }
-    assert!(!output(&on).contains("Operation not permitted"), "{on}");
-    assert!(output(&off).contains("Operation not permitted"), "{off}");
+    // Seatbelt refuses a connect with EPERM, Landlock with EACCES.
+    let refused = if cfg!(target_os = "linux") {
+        "Permission denied"
+    } else {
+        "Operation not permitted"
+    };
+    assert!(!output(&on).contains(refused), "{on}");
+    assert!(output(&off).contains(refused), "{off}");
 }
 
 async fn the_processes_setting_keeps_signals_in_the_sandbox() {
