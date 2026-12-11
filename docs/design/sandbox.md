@@ -355,9 +355,10 @@ sandbox decides what a command can reach.
 `/status` has a `sandbox` row: `on (Seatbelt) · network on · credentials
 hidden · signals any process` (with `also writable: N folders` when there are
 any), `off` (said first, whatever the kernel allows), or why it cannot be on
-here (`unavailable on Windows`, a kernel without Landlock). On, but with every
-command certain to be refused (lulu run from inside its own workspace), the row
-says so and gives the reason and the fix: `on (Landlock), but commands cannot
+here (`unavailable on Windows`). On, but with every command certain to be
+refused (a kernel without Landlock: `on, but commands cannot run: <the
+kernel's reason>`; lulu run from inside its own workspace), the row says so
+and gives the reason and the fix: `on (Landlock), but commands cannot
 run: this program runs from <path>, which its commands may write, so a command
 could replace the program that sandboxes the next one. Run an installed lulu
 (...)`.
@@ -478,11 +479,15 @@ alone, gets the reason and the fix as its error.
 
 The person is told where they look, before the model's first command is
 refused, by asking the io capability's check (`refusal_now`, recorded by
-`enter()`) without running a command: the tool card, `/status`'s `sandbox`
-row, Settings › Security (the Sandbox group's note, and a first row,
+`enter()`) without running a command: `/status`'s `sandbox` row, Settings ›
+Security (the Sandbox group's note, and a first row,
 `Commands cannot run`, with the fix as its description), and one notice when a
 session opens (`The sandbox is on, but commands cannot run: <why>. <fix> See
-/security.`), at every session start, not once a folder.
+/security.`), at every session start, not once a folder. The refused
+call's step shows the result the model read, which has the reason and no fix.
+A plugin's hook or MCP server that the sandbox refuses gives the reason alone
+too (`Launch::program`): a server's start error is its status in
+`mcp_list_servers`, which the model reads.
 
 Claude Code's sandbox warns and runs the command without it by default; lulu
 does not. Windows is the one exception, said in its settings, its command and

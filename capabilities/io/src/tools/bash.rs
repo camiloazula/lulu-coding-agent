@@ -427,9 +427,10 @@ pub(crate) fn timed_out(
 /// weak model told about `/sandbox off` typed it as a shell line until the
 /// loop guard ended the turn (#761). Turning the sandbox off, or running an
 /// installed lulu, is the user's: `refusal.fix` names those for the person
-/// (the tool card, `/status`, the Security page), and `summary` and `error`
-/// are both model-visible, so neither carries it. The reason is fitted so
-/// the closing words are never the part the envelope cuts.
+/// (`/status`, the Security page, the session's opening notice), and
+/// `summary` and `error` are both model-visible, so neither carries it. The
+/// reason is fitted so the closing words are never the part the envelope
+/// cuts.
 ///
 /// The user's own shell (`own_shell`, the app's review-pane run) is read only
 /// by a person, who gets the fix where the model gets its instructions.
