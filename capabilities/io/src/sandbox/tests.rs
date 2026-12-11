@@ -475,6 +475,18 @@ fn every_plan_becomes_a_capability_set() {
 
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 #[test]
+fn a_read_folder_removed_since_the_plan_is_left_out() {
+    let dirs = dirs();
+    let gone = dirs.home.join("build-scratch");
+    std::fs::create_dir_all(&gone).unwrap();
+    let mut plan = plan(&dirs, &Settings::default());
+    plan.read_dirs.push(gone.clone());
+    std::fs::remove_dir(&gone).unwrap();
+    super::platform::capability_set(&plan).unwrap();
+}
+
+#[cfg(all(unix, not(lulu_no_sandbox)))]
+#[test]
 fn only_a_nested_seatbelt_refusal_inside_a_lulu_sandbox_runs_under_the_outer_one() {
     use super::platform::nested_refusal;
     let refused = "Sandbox initialization failed: Operation not permitted";
