@@ -1631,9 +1631,10 @@ mod tests {
     )]
     #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use super::*;
+    use crate::source_scan::{is_test_file, production_lines, rust_files};
 
     #[test]
     fn the_tokens_are_the_spec_values() {
@@ -2345,36 +2346,6 @@ mod tests {
         }
     }
 
-    fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                rust_files(&path, found);
-            } else if path.extension().is_some_and(|ext| ext == "rs") {
-                found.push(path);
-            }
-        }
-    }
-
-    /// The production lines of a source file: comments skipped, and the file
-    /// ends at its inline `#[cfg(test)] mod … {` block.
-    fn production_lines(source: &str) -> Vec<(usize, &str)> {
-        let lines: Vec<&str> = source.lines().collect();
-        let mut out = Vec::new();
-        for (at, line) in lines.iter().enumerate() {
-            let trimmed = line.trim();
-            let next = lines.get(at + 1).map_or("", |next| next.trim());
-            if trimmed == "#[cfg(test)]" && next.starts_with("mod ") && next.ends_with('{') {
-                break;
-            }
-            if trimmed.starts_with("//") {
-                continue;
-            }
-            out.push((at + 1, line.split(" // ").next().unwrap_or(line)));
-        }
-        out
-    }
-
     /// Whether `path` is the theme module: `src/theme.rs` and what sits in
     /// `src/theme/`, the one place a colour is made and a face is named.
     fn is_the_theme_module(src: &Path, path: &Path) -> bool {
@@ -2382,14 +2353,14 @@ mod tests {
     }
 
     /// The lines of `source`, a file at `path` under `src`, that `flagged`
-    /// objects to; none for the theme module.
+    /// objects to; none for the theme module or a test file.
     fn offenders_in(
         src: &Path,
         path: &Path,
         source: &str,
         flagged: fn(&str) -> bool,
     ) -> Vec<String> {
-        if is_the_theme_module(src, path) {
+        if is_the_theme_module(src, path) || is_test_file(path.strip_prefix(src).unwrap()) {
             return Vec::new();
         }
         production_lines(source)
@@ -2687,10 +2658,10 @@ mod tests {
         );
     }
 
-    /// The guards leave `src/theme.rs` and `src/theme/` alone and still catch
-    /// the same line anywhere else, a view included.
+    /// The guards leave `src/theme.rs`, `src/theme/` and test files alone
+    /// and still catch the same line anywhere else, a view included.
     #[test]
-    fn the_guards_exempt_the_theme_folder_and_nothing_else() {
+    fn the_guards_exempt_the_theme_folder_and_test_files_only() {
         let src = Path::new("/app/src");
         let colour =
             "let c = rgb(0x161719);\nlet d = \"#ff7033\";\nlet e = Hex::parse_hex(\"x\");\n";
@@ -2699,6 +2670,8 @@ mod tests {
             ("/app/src/theme.rs", 0, 0),
             ("/app/src/theme/presets.rs", 0, 0),
             ("/app/src/theme/deep/er.rs", 0, 0),
+            ("/app/src/views/tests.rs", 0, 0),
+            ("/app/src/views/shell_tests/rows.rs", 0, 0),
             ("/app/src/views/settings.rs", 3, 1),
             ("/app/src/views/theme.rs", 3, 1),
             ("/app/src/themes.rs", 3, 1),

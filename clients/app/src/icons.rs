@@ -871,9 +871,10 @@ pub fn send_look(running: bool, waiting: bool) -> (Chrome, Role, &'static str) {
 #[cfg(test)]
 mod tests {
     #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use super::*;
+    use crate::source_scan::{is_test_file, rust_files};
 
     /// `app.md` §5's table: the shape and the role of each meaning, by
     /// identity (`ModeBypass` and `Err` share a value and are two roles).
@@ -1132,17 +1133,6 @@ mod tests {
         }
     }
 
-    fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                rust_files(&path, found);
-            } else if path.extension().is_some_and(|ext| ext == "rs") {
-                found.push(path);
-            }
-        }
-    }
-
     /// Whether a line of code names an icon: the enum of gpui-kit's, or the
     /// path of one of its SVGs.
     fn names_an_icon(code: &str) -> bool {
@@ -1168,6 +1158,34 @@ mod tests {
         }
     }
 
+    /// Whether `path` may name an icon: the icons module (`src/icons.rs` and
+    /// what sits in `src/icons/`), the asset list (`src/assets.rs`), or a
+    /// test file.
+    fn may_name_an_icon(src: &Path, path: &Path) -> bool {
+        path == src.join("icons.rs")
+            || path.starts_with(src.join("icons"))
+            || path == src.join("assets.rs")
+            || is_test_file(path.strip_prefix(src).unwrap())
+    }
+
+    #[test]
+    fn the_icon_scan_exempts_the_icons_module_and_test_files_only() {
+        let src = Path::new("/app/src");
+        for exempt in [
+            "/app/src/icons.rs",
+            "/app/src/icons/tests.rs",
+            "/app/src/icons/glyph.rs",
+            "/app/src/assets.rs",
+            "/app/src/views/tests.rs",
+            "/app/src/views/rail_tests/rows.rs",
+        ] {
+            assert!(may_name_an_icon(src, Path::new(exempt)), "{exempt}");
+        }
+        for scanned in ["/app/src/views/rail.rs", "/app/src/icons_extra.rs"] {
+            assert!(!may_name_an_icon(src, Path::new(scanned)), "{scanned}");
+        }
+    }
+
     /// `app.md` §5: a status icon comes from this module, never from a
     /// literal elsewhere. The asset list (`assets.rs`) is the other file that
     /// has to name them, to embed them.
@@ -1178,10 +1196,7 @@ mod tests {
         rust_files(&src, &mut files);
         assert!(files.len() > 5, "{files:?}");
         let mut offenders = Vec::new();
-        for path in files
-            .iter()
-            .filter(|path| !path.ends_with("src/icons.rs") && !path.ends_with("src/assets.rs"))
-        {
+        for path in files.iter().filter(|path| !may_name_an_icon(&src, path)) {
             let source = std::fs::read_to_string(path).unwrap();
             // A file's production code ends at its inline test module.
             let mut lines = source.lines().enumerate().peekable();

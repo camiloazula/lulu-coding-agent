@@ -41,6 +41,8 @@ pub mod sections;
 pub mod sessions;
 pub mod settings;
 pub mod slash;
+#[cfg(test)]
+mod source_scan;
 pub mod starters;
 pub mod theme;
 pub mod views;
