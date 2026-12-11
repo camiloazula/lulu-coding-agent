@@ -5,10 +5,11 @@ runs a tool-using model loop, and everything else is plugged in as a
 **capability**. The core loop works with no network; networked features
 degrade gracefully and never block the offline path.
 
-This page holds every rule. Each rule links to the page that explains it, and
-these rules win on any conflict with other guidance. The layers and crates are
-described in [docs/design/architecture.md](docs/design/architecture.md); how to
-build, test and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
+This page holds every rule. A rule with more to it than its line links to the
+page that explains it, and these rules win on any conflict with other guidance.
+The layers and crates are described in
+[docs/design/architecture.md](docs/design/architecture.md); how to build, test
+and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Rules
 
@@ -34,12 +35,14 @@ build, test and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **An enum is the single source of truth for its variants**: no parallel
   `const` arrays of its values (use `ALL` and `as_str`), and tables keyed by the
   variant, not by magic strings.
-  [Architecture](docs/design/architecture.md#types-and-providers)
 - **Logic keys on protocol and tool-identity variants** (`BackendProtocol`,
   `ToolIdentity`), never on a raw string or a provider name.
   [Architecture](docs/design/architecture.md#types-and-providers)
 - **Two transports, any number of named providers.**
   [Architecture](docs/design/architecture.md#types-and-providers)
+- **A capability with hooks or resources stays in-tree**; one that is only
+  tools may leave as a first-party plugin behind lulu's egress proxy.
+  [Architecture](docs/design/architecture.md#the-crates)
 - **One word, one meaning.** A new word that names something already named
   uses that name; a word used for something else gets a glossary entry or a
   new word. [Glossary](docs/glossary.md)
@@ -95,7 +98,8 @@ build, test and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Dependencies are permissive, from crates.io, with no git dependency.** A
   crate must carry a licence on the allow list in `deny.toml` (permissive ones
   and MPL-2.0, a file-level copyleft that asks for attribution only); no GPL,
-  AGPL, LGPL or source-available licence. The notices travel with each binary.
+  AGPL, LGPL or source-available licence. The notices travel with each binary:
+  a dependency change runs `just notices` in the same pull request.
   [Architecture](docs/design/architecture.md#dependencies-and-licences)
 
 ### Tests

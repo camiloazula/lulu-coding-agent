@@ -1,8 +1,9 @@
 # Contributing to LULU - Local Coding Agent
 
 Thanks for your interest in contributing. This page is how to build, test and
-submit a change. How the code is organised, and the rules it follows, are in
-[GUIDELINES.md](GUIDELINES.md).
+submit a change. The rules the code follows are in
+[GUIDELINES.md](GUIDELINES.md), and how it is organised in
+[docs/design/architecture.md](docs/design/architecture.md).
 
 ## Building
 
@@ -44,7 +45,7 @@ included:
 | `just coverage` | every test, `--all-features --locked`, run once in an instrumented build, and line coverage against the floor in the `justfile` (`--fail-under-lines`; the app's files are not counted) |
 | `just no-sandbox` | the platform-without-an-OS-sandbox path (Windows'), built on this machine with `--cfg lulu_no_sandbox` in `target/no-sandbox` and the lib tests of `capabilities-core`, `capability-io` and `agent` run on it, warnings denied |
 | `just deny` | `cargo deny check`: the dependency gates in `deny.toml` (licences, bans, sources, RustSec advisories) |
-| `just notices-check` | both notices files match `Cargo.lock`: fails when a dependency was added, removed or bumped without `just notices`, which that change runs in the same pull request |
+| `just notices-check` | both notices files match `Cargo.lock`: fails when a dependency was added, removed or bumped without `just notices` |
 
 It compiles twice: clippy's check pass, and the one instrumented build every
 test runs from. The tests include the desktop app's: its unit tests and the
@@ -101,13 +102,9 @@ What is checked without a person is in the app's tests (`just verify` runs them)
   the rest of the announcing through a recording poster.
 
 What no test can do is macOS's: the permission prompt, the banner and its
-buttons. As of 2026-10-18 the bundle was seen as far as this: from a sealed bundle
-the system showed its permission prompt and took the question's notification,
-with the category that carries Allow once and Deny, into delivery
-(`usernoted`'s log says `Delivering`); nobody pressed a button on it. So **the
-buttons have not answered a question from the bundle.** By hand, with a model
-configured and `/mode` on `manual` (the app asks before a command that changes the machine or reads beyond the
-workspace, and runs one that only reads inside it):
+buttons. A person checks those by hand, with a model configured and `/mode`
+on `manual` (the app asks before a command that changes the machine or reads
+beyond the workspace, and runs one that only reads inside it):
 
 1. `just bundle`, then `open -n target/bundle/Lulu.app`. `lsappinfo list | grep
    -A2 '"Lulu"'` shows the bundle id.
@@ -146,8 +143,8 @@ lulu's own log when `logger.enabled` is on in the config
 | Linux (`x86_64-unknown-linux-gnu`) | nothing (neither the app nor `lulu`) | nothing run | yes |
 | Windows (`x86_64-pc-windows-msvc`) | nothing (neither the app nor `lulu`) | nothing run | yes |
 
-`just verify` runs on a Mac and CI's `verify` job is a macOS runner (CI is out
-of budget, so the local gate is the evidence). Linux and Windows have
+`just verify` runs on a Mac, and CI's `verify` job
+(`.github/workflows/ci.yml`) runs it on a macOS runner. Linux and Windows have
 been audited only: their dependencies are licence- and advisory-checked and
 their crates are in `THIRD-PARTY-NOTICES-lulu-app.md`. What the app asks of the system (opening an address,
 a folder or a file, the alert sound, the icon's count) has an answer for each
