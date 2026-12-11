@@ -1,12 +1,9 @@
-use agent::capabilities_core::sandbox::{
-    CAPABILITY, NETWORK, PROCESSES, SANDBOX, SECRETS, WRITABLE,
-};
 use crossterm::event::{KeyCode, KeyEvent};
 
 use agent::config::KeyStore;
 
 use super::*;
-use crate::panels::sheet::{Row, RowKind};
+use crate::panels::sheet::RowKind;
 
 fn registry() -> Arc<Registry> {
     Arc::new(crate::registration::capability_registry(
@@ -223,7 +220,12 @@ fn enter_on_a_fact_does_nothing() {
 
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 mod with_a_sandbox {
+    use agent::capabilities_core::sandbox::{
+        CAPABILITY, NETWORK, PROCESSES, SANDBOX, SECRETS, WRITABLE,
+    };
+
     use super::*;
+    use crate::panels::sheet::Row;
 
     /// Where the platform has no sandbox the sheet has no sandbox row to open
     /// on, so this is the sandbox platforms' alone.
