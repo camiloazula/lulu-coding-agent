@@ -58,10 +58,23 @@ const MEANT: [(&str, &str, &str); 14] = [
     ("cmd-shift-f", "the commit message", "input::Replace"),
     // `⌘⏎` is a text box's own: a newline in the composer, the line's
     // `PressEnter`; the window's Commit does not run with it.
-    ("cmd-enter", "composer", "input::Enter"),
-    ("cmd-enter", "a text box", "input::Enter"),
-    ("cmd-enter", "the sidebar's search", "input::Enter"),
+    ("cmd-enter", "composer", BOX_CMD_ENTER),
+    ("cmd-enter", "a text box", BOX_CMD_ENTER),
+    ("cmd-enter", "the sidebar's search", BOX_CMD_ENTER),
 ];
+
+/// What runs first for a chord bound to nothing, in [`MEANT`].
+const NOTHING: &str = "nothing";
+
+/// What a text box binds `cmd-enter` to. The box's own is `secondary-enter`:
+/// `⌘⏎` on a Mac, `ctrl-enter` elsewhere, where `cmd` is the super key and
+/// the box binds nothing to it, so with the window's Commit taken away
+/// there the chord is nobody's.
+const BOX_CMD_ENTER: &str = if cfg!(target_os = "macos") {
+    "input::Enter"
+} else {
+    NOTHING
+};
 
 /// The chords whose item must not run behind the box's own either.
 const NOT_BEHIND: [&str; 1] = ["cmd-enter"];
@@ -101,14 +114,16 @@ fn no_chord_of_the_app_is_taken_or_doubled_by_another_binding(cx: &mut TestAppCo
                             .downcast_ref::<Do>()
                             .is_some_and(|run| run.0 == chord.act)
                     };
-                    let Some(first) = found.first() else {
-                        wrong.push(format!("{} in {place} is bound to nothing", chord.stroke));
-                        continue;
-                    };
-                    let name = first.action().name();
+                    let name = found.first().map_or(NOTHING, |first| first.action().name());
                     let meant = MEANT
                         .iter()
                         .any(|(key, at, by)| *key == chord.stroke && *at == place && *by == name);
+                    let Some(first) = found.first() else {
+                        if !meant {
+                            wrong.push(format!("{} in {place} is bound to nothing", chord.stroke));
+                        }
+                        continue;
+                    };
                     if !runs(first) && !meant {
                         wrong.push(format!("{} in {place} is {name}'s", chord.stroke));
                     }
