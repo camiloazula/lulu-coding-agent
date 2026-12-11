@@ -321,14 +321,7 @@ fn spawn_startup_build(
             let result = match result {
                 Ok(result) => StartupBuildResult::Finished(result),
                 Err(payload) => StartupBuildResult::Panicked(
-                    payload
-                        .downcast_ref::<String>()
-                        .cloned()
-                        .or_else(|| {
-                            payload
-                                .downcast_ref::<&str>()
-                                .map(|message| (*message).to_string())
-                        })
+                    agent::panics::message(payload.as_ref())
                         .unwrap_or_else(|| "unknown panic payload".to_string()),
                 ),
             };

@@ -71,3 +71,22 @@ fn only_the_first_hook_call_of_an_unwind_is_handled() {
     let again = catch(begin_handled).expect("no panic");
     assert!(again, "the mark ended with the catch");
 }
+
+#[test]
+fn a_message_is_read_from_a_str_payload() {
+    let payload = catch(|| -> () { panic::resume_unwind(Box::new("boom")) }).expect_err("a panic");
+    assert_eq!(message(payload.as_ref()).as_deref(), Some("boom"));
+}
+
+#[test]
+fn a_message_is_read_from_a_string_payload() {
+    let payload = catch(|| -> () { panic::resume_unwind(Box::new(String::from("boom 7"))) })
+        .expect_err("a panic");
+    assert_eq!(message(payload.as_ref()).as_deref(), Some("boom 7"));
+}
+
+#[test]
+fn a_payload_of_another_type_has_no_message() {
+    let payload = catch(|| -> () { panic::resume_unwind(Box::new(7_u32)) }).expect_err("a panic");
+    assert_eq!(message(payload.as_ref()), None);
+}

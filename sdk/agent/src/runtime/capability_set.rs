@@ -898,16 +898,8 @@ pub(super) async fn catch_hook<T>(
     }
 }
 
-/// Best-effort extraction of a human-readable message from a caught panic
-/// payload. `panic!("…")` and `assert!`/`unwrap` produce either `&str` or
-/// `String`; anything else we can't render, so report the type opaquely.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+/// The text a caught panic carried ([`crate::panics::message`]); a payload
+/// with no text is reported opaquely.
 pub(super) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
-    if let Some(s) = payload.downcast_ref::<&str>() {
-        (*s).to_string()
-    } else if let Some(s) = payload.downcast_ref::<String>() {
-        s.clone()
-    } else {
-        "non-string panic payload".to_string()
-    }
+    crate::panics::message(payload).unwrap_or_else(|| "non-string panic payload".to_string())
 }

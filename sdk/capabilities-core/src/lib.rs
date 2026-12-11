@@ -31,6 +31,7 @@ mod plugin_skill_roots;
 pub mod plugin_wire;
 pub use plugin_wire::{SessionEndReason, SessionSource};
 mod hook_status;
+mod poisoned_lock;
 pub mod process;
 mod profile;
 mod registry;
@@ -105,6 +106,7 @@ pub use plugin_mcp_servers::{
     SandboxedSpawn, SpawnGuard, SpawnSandbox, WithheldReason, WithheldTool,
 };
 pub use plugin_skill_roots::{PluginSkillRoot, PluginSkillRoots};
+pub use poisoned_lock::RecoverPoisonedLock;
 pub use profile::{profile_setting, PROFILE_SETTING};
 pub use registry::{
     capability_statuses, capability_statuses_from, discover_external, discover_external_cached,
