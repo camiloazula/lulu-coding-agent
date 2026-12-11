@@ -24,6 +24,7 @@ pub(crate) fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
 /// `src`, or the repository), so the folders the checkout itself sits in
 /// never count, and a crate's own `tests` folder counts when the scan walks
 /// from above it.
+///
 /// A production file placed in such a folder would escape every scan, so
 /// none is.
 pub(crate) fn is_test_file(path: &Path) -> bool {
