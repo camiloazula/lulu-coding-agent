@@ -1,7 +1,6 @@
 use super::*;
 use tempfile::TempDir;
 
-#[cfg(unix)]
 #[tokio::test]
 async fn symlinked_cache_component_is_rejected() {
     use std::os::unix::fs::symlink;
@@ -23,7 +22,6 @@ async fn symlinked_cache_component_is_rejected() {
     assert!(!outside.path().join("tool-cache").exists());
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn symlinked_spill_and_manifest_targets_are_not_followed() {
     use std::os::unix::fs::symlink;
@@ -75,7 +73,6 @@ async fn symlinked_spill_and_manifest_targets_are_not_followed() {
     assert_eq!(std::fs::read_to_string(&manifest_victim).unwrap(), original);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn symlinked_artifacts_component_is_rejected() {
     use std::os::unix::fs::symlink;
@@ -95,7 +92,6 @@ async fn symlinked_artifacts_component_is_rejected() {
     assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn symlinked_manifest_lock_is_not_followed() {
     use std::os::unix::fs::symlink;
