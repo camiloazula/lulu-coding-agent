@@ -495,11 +495,14 @@ window, that each icon is 14 px wide and high.
   and the draw after it; a frame of the line costs about 0.6 ms and a tick's
   about 1 ms, which draws the session too; the critter's frame is one more view
   of that size (`only_the_line_asks_for_frames`, `-- line` in the screenshot
-  tests). The line hangs in the shell, as the last child of the column under the
-  strip, and not in a view of its own beside a cached shell: a cached view drawn
-  again draws every cached view inside it again, so the session in front would
-  be drawn for every step of the light on a running title in the sidebar, which
-  the sidebar's rule (§13) forbids. Its cost is therefore the shell's draw at
+  tests). The line asks for frames rather than running a 16 ms timer of its
+  own: any notification draws every view on the way from the window's root to
+  the one notified, so what a frame costs is decided by where the line hangs,
+  not by what wakes it. It hangs in the shell, as the last child of the column
+  under the strip, and not in a view of its own beside a cached shell: a cached
+  view drawn again draws every cached view inside it again, so the session in
+  front would be drawn for every step of the light on a running title in the
+  sidebar, which the sidebar's rule (§13) forbids. Its cost is therefore the shell's draw at
   the display's rate while a turn runs in front; a cached sidebar would take it
   down to the line's own ([backlog](../backlog.md)).
 - **The light** (`glint`) is a window of three letters in the `glint` colour
@@ -4141,12 +4144,13 @@ How the transcript differs from the first design, and what it adds:
 The session as a plane of what ran: every turn a frame, every request, call
 and wait a typed node, joined by curved edges, time running top to bottom,
 the way the conversation scrolls. The trace's model is
-[frontends.md](frontends.md), "The trace of a conversation"; this section is
-what the window draws, and, at its end, why it is drawn so. The trace is the turn reducer's
-(`agent::turn::trace`, `Transcript::trace_at` on the window's clock, so a held
-clock gives fixed times): its nodes, their cells and edges, the words a card
-says (`TraceTurn::words`, `TraceTurn::title`) are the SDK's, and the window
-only places and draws them (`views/trace/`).
+[frontends.md](frontends.md#the-trace-of-a-conversation), "The trace of a
+conversation"; this section is what the window draws, and, at its end, why it
+is drawn so. The trace is the turn reducer's (`agent::turn::trace`,
+`Transcript::trace_at` on the window's clock, so a held clock gives fixed
+times): its nodes, their cells and edges, the words a card says
+(`TraceTurn::words`, `TraceTurn::title`) are the SDK's, and the window only
+places and draws them (`views/trace/`).
 
 - **A view of the centre column.** The strip's switch (§7), `⇧⌘T`, the View
   menu's Trace view and the palette's `Sessions › Trace view` put the plane in
@@ -4714,7 +4718,7 @@ only places and draws them (`views/trace/`).
     and is no sense of the session as a place; an outline with a time band is
     too near what the transcript already is to be worth a switch.
   - *The trace is a typed read of the reducer*, not of the telemetry spans
-    (frontends.md says why).
+    ([frontends.md](frontends.md#the-trace-of-a-conversation) says why).
   - *Not built, on purpose*: a trace in the TUI or ACP (the read is in the SDK,
     neither is asked for), a cost in money (lulu's models are mostly local;
     tokens and time are the units), a comparison of two turns or sessions and

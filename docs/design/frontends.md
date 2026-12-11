@@ -364,7 +364,7 @@ from a string:
 | `You` | `Block::UserBar` | The first line of your message |
 | `Prompt` | what `RequestStart` says the request was sent with | `Initial system prompt`, or what changed since the request before (`System prompt and tools updated`); only where something did |
 | `Request` | `RequestStart`, `RequestEnd` | Model name, `in → out` tokens, cache read %, time to first token, stop reason |
-| `Thinking` | `Block::Thinking` | How long, first line; rides in its request, never a node of its own |
+| `Thinking` | `Block::Thinking` | How long, first line; rides in its request (`inside`), never a card of its own |
 | `Text` | `Block::Text` | First line; the last one of a turn is the answer |
 | `Draft` | `Block::RejectedDraft` | Which capability sent it back, and why |
 | `Tool` | `Block::ToolCall` | The tool's label (verb and target, never its name), size and time (`present::meta`); your own `!cmd` and the window's own runs are `Tool` nodes with `yours` set |
@@ -375,12 +375,12 @@ from a string:
 | `Nudge` | `Nudged` (a guard's own message to the model, by its `NudgeKind`) | `Lulu asked again` and why: `Announced an action, made no call`; what lulu sent, as the model was sent it |
 | `Setting` | `ModelChanged`, `ToolsChanged`, `SessionSettingChanged`, `SessionSettingKept` | `Model changed`, `Mode changed`, `Tool removed`, `Tools added`, `Mode kept`; was and is |
 | `Unplaced` | what the reducer could not place, counted by kind | `2 events could not be placed`, the kinds on its page |
-| `End` | `Stats`, `Cancelled`, `Incomplete`, `Failed` | How the turn ended |
+| `End` | the turn's last block: `Block::Stats`, `Block::Cancelled`, `Block::Incomplete`, `Block::Failed`, `Block::AgentGone` | How the turn ended (`Outcome`) |
 
 What the trace holds that the transcript alone does not:
 
-- **Request boundaries.** `RequestStart { n }` and `RequestEnd { n, usage,
-  first_token_ms, stop }` are sent where the run opens and closes
+- **Request boundaries.** `RequestStart { n, .. }` and `RequestEnd { n,
+  usage, first_token_ms, stop, .. }` are sent where the run opens and closes
   `agent.iteration` and `gen_ai.call`. `usage` carries the cache read and
   creation counts. Every block between the two belongs to request `n`.
 - **What a request was sent.** `RequestStart` carries it after redaction

@@ -1,9 +1,8 @@
 //! What a stream that broke held, for the trace
 //! (`docs/design/sessions.md`, "What a turn did is kept beside the
-//! transcript"): the calls the server
-//! delivered before it broke, and its own words about the error. A reply the
-//! run sends again is never recorded in the conversation, so this is the only
-//! place it stays.
+//! transcript"): the calls the server delivered before it broke, and its own
+//! words about the error. A reply the run sends again is never recorded in the
+//! conversation, so this is the only place it stays.
 
 use std::collections::HashMap;
 

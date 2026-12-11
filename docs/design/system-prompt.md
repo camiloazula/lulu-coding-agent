@@ -116,9 +116,9 @@ parts:
 | Tool-search note | the hidden tools by name, a capability's tools on one line (`browser_navigate, browser_snapshot, …: control Chrome`) | `NOTE_BYTES`, inside the system message |
 | Tool schemas | the advertised tools as the chat template renders them, `deferred` tools left out | `TOOLS_BYTES`, as compact JSON |
 
-`just request-size` prints the same four rows with their tokens, as an engine's
-`count_tokens` counts them (the empty request's tokens taken away, each row
-what it adds to the one above), and their sum, the static floor.
+`just request-size` prints the same four rows with their bytes and tokens, as
+an engine's `count_tokens` counts them (the empty request's tokens taken away,
+each row what it adds to the one above), and their sum, the static floor.
 
 ## The tail says nothing the request already says
 

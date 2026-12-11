@@ -1,7 +1,7 @@
 //! What the trace says of one node beyond its card: the caption, the facts
 //! over a step, a request's and a turn's facts, where the time went, and
-//! what a search finds (`docs/design/app.md` §16, "Reading a node"
-//! and "The caption").
+//! what a search finds (`docs/design/app.md` §16, "Reading a node" and "The
+//! caption").
 
 use chrono::FixedOffset;
 

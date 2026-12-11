@@ -57,7 +57,7 @@ on their own.
 - **A part of a file reads as its whole length on its row.** A `read` that
   returned the first 100 and last 50 lines of a 423-line file, or a line range
   of it, shows `423 lines` on its step row, the same as a whole read
-  (`present::meta`, `Kind::Read`, from `data.lines`, the file's total). The
+  (`present::size` for `Kind::Read`, from `data.lines`, the file's total). The
   row should say what the model got (`150 of 423 lines`), as the task state
   does for the files it names (`excerpt_ranges`,
   [tool-metadata.md](design/tool-metadata.md)). *From:* a session whose turn
@@ -213,10 +213,9 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   the sidebar with it; the session comes from its cache. Hanging the line
   beside a cached shell does not help: a cached view drawn again draws every
   cached view inside it, so the session would be drawn for each step of a
-  sidebar light ([app.md](design/app.md) §5). Making the sidebar
-  a cached view of its own inside the shell would let a frame of the line
-  reuse it, so the shell's cost per frame while a turn runs would fall to the
-  line's own. *Where:* `clients/app/src/views/shell.rs`,
+  sidebar light ([app.md](design/app.md) §5). Making the sidebar a cached
+  view of its own inside the shell would let a frame of the line reuse it, so
+  the shell's cost per frame while a turn runs would fall to the line's own. *Where:* `clients/app/src/views/shell.rs`,
   `clients/app/src/views/sidebar.rs`. *Done when:* a frame of the line draws
   neither the sidebar nor the session, measured by the line's cost test
   (`only_the_line_asks_for_frames`), and the sidebar's light still does not
