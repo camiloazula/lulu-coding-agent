@@ -26,6 +26,7 @@ use tracing::Instrument as _;
 /// gates the connection's calls, and what each entry held is what tells a
 /// key changed since. `record` makes it the server's status too
 /// ([`ServerKeys::for_spawn`]).
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) async fn connect_client(
     id: &str,
     cfg: &ServerConfig,

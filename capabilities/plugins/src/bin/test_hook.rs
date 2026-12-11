@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let behaviour = args

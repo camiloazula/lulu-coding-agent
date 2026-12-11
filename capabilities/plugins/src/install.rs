@@ -222,6 +222,7 @@ fn make_root(roots: &Roots, scope: Scope) -> Result<PathBuf, String> {
 /// or would overwrite one without the right to; in words to show. A plugin
 /// that installed and fails its check is an [`AddReport`] that
 /// [`failed`](AddReport::failed), not an error.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub async fn add(
     source: &Source,
     registry: &str,

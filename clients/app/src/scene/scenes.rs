@@ -483,6 +483,7 @@ fn tool_shapes(tool: Tool) -> &'static [Shape] {
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn calling(p: f32, tool: Tool) -> Vec<Layer> {
     let lean = kf(
         p,
@@ -658,6 +659,7 @@ const SPARK_NAMES: [&str; 3] = ["spark:1", "spark:2", "spark:3"];
     clippy::many_single_char_names,
     reason = "the design's own names: p, n, u, v, d for the loop, the hit, the stage of it"
 )]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn running(p: f32) -> Vec<Layer> {
     // Two hits a loop.
     let n = usize::from(p >= 0.5);
@@ -799,6 +801,7 @@ static TAPE: [Shape; 2] = [
 static PUFF_LEFT: [Shape; 3] = [disc(0., 0., 18.), disc(-22., 6., 13.), disc(-8., -14., 12.)];
 static PUFF_RIGHT: [Shape; 3] = [disc(0., 0., 18.), disc(22., 6., 13.), disc(8., -14., 12.)];
 
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn compacting(p: f32) -> Vec<Layer> {
     let drop = kf(p, &[k(0., -520.), ki(0.14, 0.), k(1., 0.)]);
     let land = if p < 0.3 { bump(p, 0.14, 0.26) } else { 0. };

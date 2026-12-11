@@ -110,6 +110,7 @@ pub async fn serve(
 /// [`serve`] over any transport: stdio in production, an in-memory channel
 /// in the protocol tests, which speak the same JSON-RPC to the same
 /// handlers.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) async fn serve_on(
     transport: impl agent_client_protocol::ConnectTo<Agent> + 'static,
     state: Arc<AcpState>,

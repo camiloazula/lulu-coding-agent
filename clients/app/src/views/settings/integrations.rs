@@ -340,6 +340,7 @@ impl SettingsSheet {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(super) fn capabilities_page(
         &mut self,
         t: &Tokens,
@@ -725,6 +726,7 @@ impl SettingsSheet {
         )
     }
 
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(super) fn mcp_page(
         &mut self,
         t: &Tokens,
@@ -1097,6 +1099,7 @@ impl SettingsSheet {
             .into_any_element()
     }
 
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     fn mcp_form(
         &mut self,
         form: mcp_config::ServerForm,

@@ -69,6 +69,7 @@ pub(crate) fn can_dispatch_queued_turn(app: &App) -> bool {
         && app.pending_reply.pending.is_none()
 }
 
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) async fn run_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,

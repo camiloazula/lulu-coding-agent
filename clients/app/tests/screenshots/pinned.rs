@@ -214,7 +214,7 @@ fn selected(
 /// session that comes to the front; the keyboard goes over what is drawn; By
 /// time leaves the pins out of its day groups; and an unpinned session goes
 /// back to its workspace.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessAppContext) {
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
     let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
@@ -442,7 +442,6 @@ fn stored_pin(memory: &Memory, id: &'static str) -> Option<bool> {
 /// Pin and Unpin over real memory: from a row's menu (the section shows it at
 /// once, the store keeps it, the SDK's words), from a pinned row's own menu,
 /// and from the palette for the session in front; archiving takes the pin off.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 pub(crate) fn pinning_from_the_menu_and_the_palette(mut cx: HeadlessAppContext) {
     let memory = memory();
     let rig = real_rig_at(&mut cx, &memory, 1440.);

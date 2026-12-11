@@ -2362,6 +2362,7 @@ fn go_to(
 /// The search finds every row a page draws (`app.md` §10), and `enter` takes
 /// the sheet to it: a switch row scrolled into view and marked, a text box
 /// given the keyboard, a provider's form, a capability and its settings.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();
@@ -2971,6 +2972,7 @@ fn family(id: &gpui_kit::ElementId) -> Option<String> {
 /// under the label it shows; every row the index names must be drawn, and a
 /// row with a text box must have that box. What is left out on purpose is
 /// named here, with why.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
     use agent::capabilities_core::CapabilityGroup;
     use lulu_app::views::settings::index::{self, Place};
@@ -3677,6 +3679,7 @@ pub(crate) fn choosing_a_provider_saves_nothing_until_a_model_is_chosen(
 /// behind it only when they are asked for, as an MCP server does; one with
 /// nothing behind its words is a pill that does not open. A default whose
 /// provider is down still shows its model.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn a_provider_that_fails_shows_a_pill_and_its_details_when_asked(
     mut cx: HeadlessAppContext,
 ) {

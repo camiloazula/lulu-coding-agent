@@ -264,6 +264,7 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 /// Each row's action, `⌘U`, the submenu by the keys and by the pointer, a
 /// plugin switched off and on in the window's config, and the ways the menu
 /// closes, the keyboard back in the text each time.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn rows_keys_and_closing(mut cx: HeadlessAppContext) {
     let (handle, ws, choosers) = setup(&mut cx, true);
     let folder = tempfile::tempdir().unwrap();

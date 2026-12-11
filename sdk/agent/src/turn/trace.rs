@@ -467,6 +467,7 @@ impl TraceTurn {
 
     /// What the card of `node`, one of this turn's, says.
     #[must_use]
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub fn words(&self, node: &TraceNode) -> NodeWords {
         let took = Some(present::duration(node.elapsed_ms));
         let (word, title, meta, took) = match &node.kind {
@@ -1276,6 +1277,7 @@ fn step_refs(turn: usize, log: &TraceLog, view: &TurnView<'_>) -> Vec<(NodeId, S
 }
 
 /// A turn this launch ran, from its record.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn live(
     built: &mut TraceTurn,
     turn: usize,

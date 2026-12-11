@@ -17,6 +17,7 @@ use crate::turn::Running;
 impl AcpState {
     /// Execute an advertised slash command headlessly (via `AgentOp::Slash`)
     /// and stream its text back as agent output. Ends the turn.
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(crate) async fn run_command(
         &self,
         running: &Running,

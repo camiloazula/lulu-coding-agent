@@ -156,6 +156,7 @@ where
     /// there instead ([`StreamOutcome::thinking_repeat`]). How the run goes on
     /// is [`super::iteration::ThinkingRecovery`]'s. With no `think_limit` only
     /// the watch ends a thought.
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(super) async fn consume_stream(
         &self,
         req: CompletionRequest,

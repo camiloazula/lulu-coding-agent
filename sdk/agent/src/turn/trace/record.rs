@@ -275,6 +275,7 @@ impl<T: Copy> TraceLog<T> {
     /// The same record with every time read through `at`: from the
     /// reducer's clock to milliseconds from the turn's start, as a saved
     /// record keeps it, and back.
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(in crate::turn) fn timed<U: Copy>(&self, at: impl Fn(T) -> U) -> TraceLog<U> {
         let at = &at;
         let opt = |time: Option<T>| time.map(at);
@@ -857,6 +858,7 @@ impl Transcript {
     /// nudge, a change to the session. The calls, thoughts and text are
     /// recorded where their blocks are made, so a call settled already is
     /// passed over as it is there.
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(in crate::turn) fn trace_event(&mut self, event: &AgentEvent) {
         let now = self.now();
         // The session this conversation follows: a setting of another one

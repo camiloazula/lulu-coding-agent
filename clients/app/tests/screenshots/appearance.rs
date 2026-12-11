@@ -2095,6 +2095,7 @@ pub(crate) fn the_arrows_move_the_picker_and_save_on_key_up(mut cx: HeadlessAppC
 /// would get. The place the pointer asked for is kept while it is down, so a
 /// hue that serves it again gives it back; when it is let go the colour is the
 /// one shown, and saved. Light mode moves up and then left instead of down.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn a_background_stops_where_its_mode_stops(mut cx: HeadlessAppContext) {
     use lulu_app::theme::picker::Hsv;
 

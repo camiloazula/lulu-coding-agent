@@ -132,6 +132,7 @@ pub(super) fn render(
 /// its tooltip says why; otherwise its tooltip is its name, and the model's
 /// its whole id, which the fact may cut. Only the model and the provider
 /// give way in a row too narrow for every fact.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn facts_row(
     ws: &Workspace,
     t: &Tokens,

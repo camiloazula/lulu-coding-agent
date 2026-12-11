@@ -61,6 +61,7 @@ fn checkout() -> Result<PathBuf, String> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded() {
     let registry = match checkout() {
         Ok(path) => path,

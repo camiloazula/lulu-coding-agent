@@ -91,6 +91,7 @@ impl Capability for GroundingCapability {
     }
 
     /// Record the call's effective args + outcome into the ledger.
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     async fn after_tool(
         &self,
         ctx: &CapabilityContext,

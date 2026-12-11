@@ -921,6 +921,7 @@ fn switch_look(on: bool, t: &Tokens) -> impl IntoElement {
 /// on the right, their key or the submenu's chevron, and its one highlight
 /// is its focus, which the pointer moves (`add_pointer`); the submenu's rows
 /// a switch, its link the gear.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn menu_item(
     list: List,
     row: &Row,

@@ -283,6 +283,7 @@ impl Screen {
 
     /// The cells whose colours say what the mockup's classes say: the first
     /// cell showing each text, and the token it is painted in.
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     fn marks(self) -> &'static [(&'static str, Paint)] {
         use Paint::{Bg, Bold, Fg};
         use Token::{
@@ -588,6 +589,7 @@ impl Screen {
     }
 
     /// The screen as the terminal shows it, and where it leaves the cursor.
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     fn draw(self) -> (Buffer, Option<Position>) {
         let size = self.size();
         match self {

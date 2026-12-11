@@ -231,6 +231,7 @@ fn proxy_row(bridge: &Bridge, started: &Started) -> String {
         .map_or_else(|| panic!("no egress proxy row"), |row| row.value)
 }
 
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn rebuilding_one_session_leaves_the_others_plugin_server_and_proxy_alone() {
     let here = tempfile::tempdir_in(std::env::current_exe().unwrap().parent().unwrap()).unwrap();
     let home = here.path().join("home");

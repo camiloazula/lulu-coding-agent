@@ -457,6 +457,7 @@ fn other_folders(workspace: &[std::path::PathBuf]) -> Option<String> {
     (!rows.is_empty()).then(|| rows.join("\n"))
 }
 
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub fn run_repo_map(
     workspace: &[std::path::PathBuf],
     path_arg: Option<&str>,

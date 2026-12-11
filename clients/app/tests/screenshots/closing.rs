@@ -89,6 +89,7 @@ pub(crate) fn ask_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 
 /// A session closes from `⌘W` and its row; a turn running or a question
 /// waiting asks first, `esc` and Keep open leave it, and the others go on.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
     let rig = rig(&mut cx, 1440., 1, true, None, |window, cx| {
@@ -385,11 +386,8 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
 /// its sessions, a third workspace with a `.lulu/config.yaml` of its own that
 /// chooses the model and sets what a project may not, a turn that closes
 /// mid-turn and asks, and the first session still answering.
-#[allow(
-    clippy::too_many_arguments,
-    clippy::too_many_lines,
-    reason = "one flow"
-)]
+#[allow(clippy::too_many_arguments, reason = "one flow")]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn then_close_and_own_config(
     cx: &mut HeadlessAppContext,
     handle: gpui_kit::AnyWindowHandle,

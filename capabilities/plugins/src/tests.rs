@@ -273,6 +273,7 @@ fn the_name_rule_equals_the_schemas_pattern_on_every_short_string() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn a_table_of_manifests_is_judged_as_the_schema_judges_it() {
     #[derive(Debug)]
     enum Want {
@@ -537,6 +538,7 @@ fn symlink(target: &Path, link: &Path) {
     let _ = (target, link);
 }
 
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn cases() -> Vec<Case> {
     let none = Keeps {
         skills: false,

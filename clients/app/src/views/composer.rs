@@ -1501,6 +1501,7 @@ fn rows_for(text: &str, columns: usize) -> usize {
     rows.clamp(1, MAX_ROWS)
 }
 
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn render(
     ws: &mut Workspace,
     window: &mut Window,

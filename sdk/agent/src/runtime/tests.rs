@@ -453,6 +453,7 @@ impl Model for ScriptedModel {
             false,
         ))
     }
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     fn stream(&self, req: CompletionRequest) -> model::BoxStream {
         let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let reported =

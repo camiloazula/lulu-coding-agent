@@ -549,6 +549,7 @@ impl Transcript {
     // Events.
 
     /// Apply one event of the turn.
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub fn apply(&mut self, event: &AgentEvent) -> Applied {
         let mut applied = Applied::default();
         // When the event happened, for the trace. A question about a call

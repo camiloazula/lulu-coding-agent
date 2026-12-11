@@ -312,6 +312,7 @@ fn output_rows(p: &Paint, ix: usize, block: &Block) -> Option<AnyElement> {
 
 /// A single step's row, the call `call`, with its diff and its output under
 /// it. `nested`: it sits inside an unfolded run of reads, one level in.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn step_row(
     p: &Paint,
     ix: usize,

@@ -329,6 +329,7 @@ fn ok_result(summary: &str, data: serde_json::Value) -> String {
 
 /// The tour: one session from an empty prompt to the `/model` panel. Returns
 /// the frames in order; the callers pick the stills out of the same run.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn record_tour() -> Vec<Shot> {
     let mut s = Session::new(session_config());
 

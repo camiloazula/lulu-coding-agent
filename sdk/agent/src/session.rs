@@ -575,6 +575,7 @@ impl Agent {
         self.bundle.shutdown(ShutdownBoundary::AgentShutdown).await;
     }
 
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     async fn run_reactor(&mut self, mut op_rx: mpsc::Receiver<AgentOp>, event_tx: EventSink) {
         // Establish the initial boundary here: every public `start` and direct
         // run path must reset stable externally-held capability instances

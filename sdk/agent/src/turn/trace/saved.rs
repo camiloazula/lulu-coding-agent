@@ -853,6 +853,7 @@ impl Transcript {
     /// its spill (the session layout's). `None` for a turn that has not
     /// ended. A turn whose line would be past [`TURN_MAX_BYTES`] keeps less
     /// ([`TurnBody::shrink`]), and its pages say what was not kept.
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(crate) fn record_turn(
         &self,
         turn: usize,
@@ -1173,6 +1174,7 @@ impl Transcript {
     /// `false`, and nothing put, when the record holds no readable turn of
     /// `run`: the caller replays it as your message and the answer
     /// ([`Self::replay_saved`]).
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub fn replay_recorded(
         &mut self,
         message: String,

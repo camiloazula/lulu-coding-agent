@@ -23,3 +23,9 @@ disallowed-methods = [
     { path = "gpui::HeadlessAppContext::run_until_parked", reason = "a test settles the window with lulu_app::bridge::settle", allow-invalid = true },
     { path = "gpui::BackgroundExecutor::run_until_parked", reason = "a test settles the window with lulu_app::bridge::settle", allow-invalid = true },
 ]
+
+# A function fits on two screens: past this, clippy::too_many_lines warns
+# (GUIDELINES.md, Code standard). A function still over it carries
+# `#[expect(clippy::too_many_lines, reason = "...")]`, which fails once the
+# function fits.
+too-many-lines-threshold = 120

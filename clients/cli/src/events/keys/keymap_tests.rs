@@ -725,6 +725,7 @@ fn detail_app(typed: Option<&str>) -> App {
 }
 
 /// Every context the TUI has today, in the states that change its keys.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn states() -> Vec<Setup> {
     vec![
         ("detail view", || detail_app(None)),

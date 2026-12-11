@@ -680,6 +680,7 @@ type Tokenized = (Vec<Token>, bool, Vec<String>, Vec<(usize, String)>);
 
 /// [`tokenize`], and the spelling of each word token as the line has it, quotes
 /// and escapes kept: one entry for each [`Token::Word`], in order.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn tokenize_raw(command: &str) -> Tokenized {
     let chars: Vec<char> = command.chars().collect();
     let mut tokens: Vec<Token> = Vec::new();

@@ -27,6 +27,7 @@ pub(crate) async fn handle_pending_reply(
     super::start::start_queued_reload(app, op_tx, pending_tx).await;
 }
 
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn complete(
     app: &mut App,
     event: PendingReplyEvent,

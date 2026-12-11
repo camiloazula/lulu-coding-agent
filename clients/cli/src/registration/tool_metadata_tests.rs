@@ -300,6 +300,7 @@ fn shape_problem(tool: &str, argument: &str, schema: &Value) -> Option<String> {
 /// Every rule over `seen`, one line a problem naming the tool, the rule and the
 /// text. `allowed` is rule 4's allow-list; an entry that no text uses is a
 /// problem too.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn problems(seen: &[Seen], allowed: &[Allowed]) -> Vec<String> {
     let mut found = Vec::new();
     let tool_names: BTreeSet<&str> = seen.iter().map(|seen| seen.def.name.as_str()).collect();
@@ -559,6 +560,7 @@ fn problems_of(seen: Seen) -> String {
 /// Each rule fails on a tool that breaks it, with a message that names the
 /// tool, the rule and the text.
 #[test]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn each_rule_fails_with_a_message_that_names_the_tool_and_the_text() {
     assert_eq!(problems_of(sound("probe")), "");
 

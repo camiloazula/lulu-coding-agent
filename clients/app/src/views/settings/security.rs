@@ -215,6 +215,7 @@ impl SettingsSheet {
         self.say(Tone::Ok, security::key_store_saved(store), cx);
     }
 
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(super) fn security_page(
         &mut self,
         t: &Tokens,

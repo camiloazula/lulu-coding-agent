@@ -707,6 +707,7 @@ fn gap(at: usize) -> impl IntoElement {
 /// folder, Close workspace), in the same place, so nothing is drawn over
 /// anything. Dragged, it moves the workspace. `first` is the topmost thing in
 /// the column.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn header(
     at: usize,
     group: &crate::directory::Group,
@@ -1463,6 +1464,7 @@ fn select_key(
 /// light where the shell last put it. The row's tooltip is its meta, and while
 /// it is renamed the title is a field. A mirrored row (in Needs you) is not renamed: the title is
 /// edited in the row of its workspace.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn session(
     place: Place,
     entry: Entry,

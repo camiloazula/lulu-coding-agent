@@ -459,6 +459,7 @@ async fn a_healthy_thought_late_in_a_turn_is_left_alone_where_the_engine_has_no_
 /// run adds no cut of its own, and its allowance is a fallback for a request
 /// nothing controls; the person's `reasoning_budget` is held on any engine.
 #[test]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn the_guard_picks_a_limit_and_a_recovery_for_each_request() {
     use super::super::iteration::{thinking_guard, ThinkingFacts};
     use capabilities_core::budget::WindowPlan;

@@ -196,6 +196,7 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 /// A click on the answer's link and on the step's target opens the file in
 /// the pane, never the editor; the head's button opens it in the editor;
 /// what cannot be shown says why on one line.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
     let (handle, ws, folder) = open(&mut cx, 1440.);
     let launched = cx.update(|cx| cx.global::<Launched>().clone());

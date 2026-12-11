@@ -420,6 +420,7 @@ impl SettingsSheet {
             .into_any_element()
     }
 
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     fn provider_form(
         &mut self,
         config: &agent::Config,

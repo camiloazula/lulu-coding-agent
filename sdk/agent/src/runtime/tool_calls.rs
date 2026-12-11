@@ -230,6 +230,7 @@ where
         clippy::too_many_arguments,
         reason = "per-turn dispatch state threaded explicitly; run_loop is the sole caller"
     )]
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(super) async fn run_tool_calls(
         &self,
         deps: &D,

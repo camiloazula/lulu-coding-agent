@@ -191,6 +191,7 @@ fn home_for(home: &Path, base_url: &str) {
     std::fs::write(home.join("config.yaml"), config).unwrap();
 }
 
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     let server = tokio::runtime::Runtime::new().unwrap();
     let (base_url, requests) = fake_openai_recording(&server);

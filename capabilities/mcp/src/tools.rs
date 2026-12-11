@@ -697,6 +697,7 @@ impl McpCapability {
         read_only
     )]
     #[tracing::instrument(name = "tool.mcp_list_tools", skip_all)]
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     async fn list_tools(
         &self,
         ctx: CapabilityContext,

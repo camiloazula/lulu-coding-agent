@@ -277,6 +277,7 @@ pub(crate) struct Inputs<'a> {
 /// untrusted string through [`shown`]; no secret is ever read. Returns the exit
 /// status: `0` done or nothing to do, `1` something could not be removed or the
 /// answer was not yes.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn forget(inputs: &Inputs<'_>, input: &mut dyn BufRead, out: &mut dyn Write) -> u8 {
     say(out, &format!("Keyring service: {}", shown(inputs.service)));
     let listing = match inputs.store.accounts() {

@@ -117,15 +117,18 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Code standard
 
-- **Decompose by responsibility, not line count.** The smell is a giant
-  *method*; about 500 production lines is a soft review trigger.
+- **Decompose by responsibility.** The smell is a giant *method*: a
+  function that does several jobs, which the 120-line limit below catches.
 - **`dbg!`, `unimplemented!` and `mem::forget` are `deny`**;
   `unwrap`/`expect`/`panic` are `warn` in production (idiomatic in tests).
   Prefer `Result` and `?`; gate a deliberate panic behind
   `#[allow(clippy::expect_used, reason = "...")]`.
-- **Do not re-enable the disabled clippy lints.** The per-lint opt-outs in
-  `Cargo.toml` (such as `too_many_lines`) are deliberate; change one only with
-  a reason.
+- **A function is at most 120 lines** (`clippy::too_many_lines`, limit in
+  `clippy.toml`). A longer one carries
+  `#[expect(clippy::too_many_lines, reason = "...")]`, which fails once the
+  function fits.
+- **The clippy opt-outs in `Cargo.toml` are deliberate**; change one only
+  with a reason.
 - **tokio features are enumerated, not `full`**: add a new module's feature to
   `[workspace.dependencies].tokio`.
 

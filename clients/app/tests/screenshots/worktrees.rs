@@ -66,6 +66,7 @@ fn rows(cx: &mut HeadlessAppContext, rig: &Rig, count: usize) -> Vec<(String, St
 /// a running one does not) and its whole branch after the state or the time in
 /// its tooltip, not as a workspace of its own; the strip shows its branch while
 /// the workspace's header keeps the folder's.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessAppContext) {
     let lulu = super::boards::repo();
     let _ = folder("coco-mcp-inspector");
@@ -331,7 +332,6 @@ fn asked(cx: &mut HeadlessAppContext, rig: &Rig) -> Option<(String, String)> {
 /// the strip and on its row), listed under the one workspace; a second one
 /// beside it, and the two edit the same file apart; the title renames the
 /// branch while it has no commit of its own.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessAppContext) {
     let fx = fixture("lulu-worktree-repo");
     let rig = fx.window(&mut cx);
@@ -480,7 +480,7 @@ pub(crate) fn outside_a_repository_the_ask_is_refused(mut cx: HeadlessAppContext
 /// without a word, the branch kept; one with files not committed asks once on
 /// the Close ask's card, Keep the files or Remove, and the session leaves
 /// either way; deleting asks the TUI's question first.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: HeadlessAppContext) {
     let fx = fixture("lulu-worktree-leaving");
     let mut made = Vec::new();
@@ -737,7 +737,6 @@ fn every_notice(cx: &mut HeadlessAppContext, rig: &Rig) -> Vec<String> {
 /// not saved yet (the case after `/clear`), and says so; nothing is asked of a
 /// worktree another session may have written in. Once the last one leaves, it
 /// goes (or asks) as ever.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
 pub(crate) fn a_worktree_another_session_is_in_is_never_removed(mut cx: HeadlessAppContext) {
     let fx = fixture("lulu-worktree-shared");
     let clean = agent::worktree::add(&fx.repo, "shared00").unwrap();

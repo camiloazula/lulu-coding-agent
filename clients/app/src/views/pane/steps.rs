@@ -140,6 +140,7 @@ pub(super) fn tab(
 /// The content of what the tab shows (`pane.drawn`): a diff through the
 /// transcript's diff block, else its lines in their tones, the search's
 /// matches marked in either, in a scrolled box.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
     let Some(drawn) = pane.drawn.as_ref() else {
         return div().into_any_element();

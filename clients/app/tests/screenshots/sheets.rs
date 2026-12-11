@@ -727,6 +727,7 @@ fn the_corner_opens_settings_and_help(mut cx: HeadlessAppContext) {
 /// another agent's skill has no Remove, `enter` in Add a skill's Name field
 /// writes a project skill trusted to its content, and `/skills reload`
 /// searches the sheet for Reload.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn skills_are_managed_in_settings(mut cx: HeadlessAppContext) {
     let rig = rig(&mut cx);
     let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
@@ -1172,6 +1173,7 @@ fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
 /// with long descriptions, hooks, a refused entry and findings. Every plugin's
 /// row and the labelled lines of its card follow each other down the page
 /// without overlapping, whatever the window's width.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppContext) {
     use super::sidebar::bounds_of;
 
@@ -1348,7 +1350,7 @@ fn an_empty_plugins_page_points_at_the_registry(mut cx: HeadlessAppContext) {
 /// The registry failing says why in one line and Refresh asks again; a
 /// plugin added from the Add panel (a folder here: nothing touches the
 /// network) lands in the Global folder, is reported, and moves into the list.
-#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn plugins_are_added_from_the_page(mut cx: HeadlessAppContext) {
     use lulu_sdk::capabilities::plugins::sheet;
 
@@ -2124,6 +2126,7 @@ pub(crate) fn skills_crowded_board(mut cx: HeadlessAppContext, out: &Path, dark:
 /// already, in the capability's words; a folder the user added has a Remove,
 /// which asks nothing and touches no file; and `/skills folder …` typed in
 /// the composer does the same on the page.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn skill_folders_are_managed_in_settings(mut cx: HeadlessAppContext) {
     use capability_skills::SkillsConfigExt as _;
 

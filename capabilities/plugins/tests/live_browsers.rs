@@ -113,6 +113,7 @@ fn proxy_values(lines: &[String], marker: &str) -> BTreeSet<String> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
     let registry = match checkout() {
         Ok(path) => path,

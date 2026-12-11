@@ -267,6 +267,7 @@ impl SettingsSheet {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(super) fn defaults_page(
         &mut self,
         t: &Tokens,

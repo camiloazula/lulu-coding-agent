@@ -260,6 +260,7 @@ fn is_ident_continue(ch: char) -> bool {
     ch == '_' || ch == '-' || ch.is_ascii_alphanumeric()
 }
 
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn is_keyword(word: &str, lang: Lang) -> bool {
     match lang {
         Lang::Bash => matches!(

@@ -25,6 +25,9 @@ pedantic = { level = "warn", priority = -1 }
 # mostly-stylistic hits like `redundant_pub_crate`/`missing_const_for_fn`).
 # We cherry-pick the one nursery lint with clear value instead.
 redundant_clone = "warn"
+# A function is at most `too-many-lines-threshold` (clippy.toml) lines; one
+# still over it carries `#[expect(clippy::too_many_lines, reason = "...")]`.
+too_many_lines = "warn"
 module_name_repetitions = "allow"   # `model::Model` / `agent::Agent` style is fine
 missing_errors_doc = "allow"         # we don't doc internal error variants
 missing_panics_doc = "allow"         # we don't doc internal panic conditions
@@ -34,7 +37,6 @@ cast_possible_truncation = "allow"   # we use `as u16` casts pervasively for rat
 cast_sign_loss = "allow"             # ditto
 cast_precision_loss = "allow"        # usize → f64 in proportional sizing math
 similar_names = "allow"              # `req` / `res`, `cfg` / `ctx`, etc.
-too_many_lines = "allow"             # large render/handler fns are clearer in one place
 unused_self = "allow"                # often intentional for trait-shaped methods
 match_same_arms = "allow"            # explicit arms aid readability over fall-through
 cast_possible_wrap = "allow"         # we target 64-bit; usize→u32 wrap is moot
