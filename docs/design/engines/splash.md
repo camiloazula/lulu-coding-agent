@@ -35,7 +35,7 @@ Release read: 1.8.0 (tag `1.8.0`)  ·  Repo: https://github.com/incoai/splash
 ## Token counting
 - `POST /v1/chat/completions/count_tokens` takes the Chat body and `POST /v1/messages/count_tokens` the Messages body (which needs `model`, not `max_tokens`); both answer `{"input_tokens": N}` (`server/dialects/openai.py:20-23`, `dialects/anthropic.py:33-38`), images included (`docs/api.md:23-24`, `194-201`). The count is the prompt's tokens as the engine would serve it, template applied, without inference. `docs/api.md:403` says a final assistant message is still counted there though a real request refuses it.
 - The count endpoints are admitted apart from generation (`prompt_only=True`, `server.py:1027-1038`), so a count does not take a generation's slot.
-- *Live*: the prompt "hello there" counted 24 on `/v1/chat/completions/count_tokens` and 25 on `/v1/messages/count_tokens`. Not yet compared with a reply's `usage.prompt_tokens` (see Open for the live check).
+- *Live*: the prompt "hello there" counted 24 on `/v1/chat/completions/count_tokens` and 25 on `/v1/messages/count_tokens`. Not compared with a reply's `usage.prompt_tokens`.
 
 ## Error bodies
 OpenAI paths (`ErrorDialect.payload`, `server/errors.py:166-183`):
@@ -60,15 +60,6 @@ The memory refusal has the same shapes with the `does not fit` wording above (`e
 - **Effort levels**: `data[].reasoning.efforts` lists the levels the model's template tells apart. It is empty where a request's level decides nothing: a model that does not think, a model that thinks whatever the level (Flint, whose levels all render alike), and any model under a server-fixed `--reasoning-effort` (`server/frontend.py:333-347`, `server/chat_templates.py:720-756`). lulu keeps it per model, for the protocol the provider speaks (`effort_levels.rs`): the levels of Chat's or of Messages' own scale it contains (Chat has no `minimal` or `max`; Messages has no `none` or `minimal`). A model with `efforts: []` is offered none.
 - **Assistant prefill on Messages is a 400**: a final assistant message is refused, `a final assistant message (prefill) is not supported; end messages with a user turn` (`server/dialects/anthropic.py:125-132`).
 - **Auth**: `--api-key` or `SPLASH_API_KEY` requires the key as a bearer token or `x-api-key` on every route but the chat page, `/health` and `/ready` (`docs/server.md:205`, `318-320`); a request that sends both needs the key in both. lulu sends the key its own way per protocol (bearer over Chat Completions, `x-api-key` over Messages), so either is accepted. Not run live (see Open).
-
-## Open for the live check
-Settled on 2026-12-09: the `Server` header, the real `/v1/models` values for the served model, a count on each protocol, the window read from the engine, an over-window refusal. Still open:
-- An alias's real `/v1/models` item (the live server listed none).
-- A count against a reply's `usage.prompt_tokens`, on both protocols, with and without tools and thinking.
-- Both cost facts (`cached_tokens` reported; the prompt count including the cached prefix): the profile's `cost` is unknown.
-- The thinking rows (`off`, `cap`, `effort`, `toggle`) on two chat templates, on both protocols, including that a Messages request with the cap reasons at the chosen level.
-- Flint and Inkling 2, which have no off switch: what `reasoning_effort: "none"` and `thinking: disabled` do on them.
-- Auth with a bearer key and with `x-api-key`.
 
 ## Fixtures
 Under `fixtures/splash/`, each with a `.provenance` file:

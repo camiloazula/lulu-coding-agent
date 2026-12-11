@@ -742,7 +742,7 @@ fn a_rescan_keeps_a_guarded_server_and_a_new_pin_replaces_it() {
     assert_eq!(guard.check(), Ok(()), "the new guard holds the new pin");
 }
 
-// Lulu's egress proxy for a plugin's server (milestone 22, decision 15).
+// Lulu's egress proxy for a plugin's server.
 
 /// A plugin `name` bundling the test "browser" server, which asks for the
 /// egress proxy with `stanza` (or does not, with `None`).
@@ -1132,7 +1132,7 @@ fn a_stanza_that_guards_nothing_or_cannot_be_read_is_reported_on_the_row() {
     );
 }
 
-// A server's credential from the credential store (milestone 23, decision 4).
+// A server's credential from the credential store.
 
 const KEY_ACCOUNT: &str = "mcp:keyed/local:KEYED_API_KEY";
 const KEY_VALUE: &str = "kd-live-0123456789abcdef";

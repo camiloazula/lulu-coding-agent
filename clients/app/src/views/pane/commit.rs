@@ -5,8 +5,7 @@
 //! beside the platform's own (§12).
 //!
 //! The message is a plain field. A draft from the aside agent would cost a
-//! model call with the diff in it for every dialog opened; it stays a
-//! suggestion for later (`docs/backlog.md`).
+//! model call with the diff in it for every dialog opened, so there is none.
 
 use gpui_kit::component::input::{Escape, Textarea, TextareaState};
 use gpui_kit::component::{h_flex, v_flex};

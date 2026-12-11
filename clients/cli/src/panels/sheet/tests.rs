@@ -960,8 +960,8 @@ fn plain_rows(count: usize) -> Vec<Row> {
 
 /// A scrolled page says what it hides (§9.12): `… N above` takes its first
 /// row and `… N more` its last, each counting rows, so a twelve-row page
-/// holds eleven rows at either end of the list and ten in the middle (the
-/// roadmap's "eleven rows": the page less the one cue an end needs). The
+/// holds eleven rows at either end of the list (the page less the one cue an
+/// end needs) and ten in the middle. The
 /// focused row stays on it; a list that fits has no cues.
 #[test]
 fn a_scrolled_page_gives_a_row_to_each_cue_it_needs() {

@@ -1,5 +1,5 @@
 //! A cloned repository cannot choose a program, an address, a credential or a
-//! permission for a capability (#278, in the epic #249).
+//! permission for a capability (#278).
 //!
 //! The real `lulu` runs one-shot against a loopback fake model, in a workspace
 //! whose `.lulu/config.yaml` sets the settings the loader keeps for the user's

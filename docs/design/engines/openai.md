@@ -57,13 +57,6 @@ Envelope (OpenAI): `{"error": {"message", "type", "param", "code"}}` (shape as i
 - `stream_options` only with `stream: true`; `include_usage` adds a final chunk with `choices: []`; `include_obfuscation` defaults on (chat reference).
 - `finish_reason`: `stop | length | tool_calls | content_filter | function_call` (chat reference).
 
-## Open for the live check
-- Exact Chat Completions 400 body for an over-window request on a current model (`message` wording, `param`).
-- Does Chat Completions reject prompt + `max_completion_tokens` > window, or only prompt > "Maximum input tokens"?
-- Default output cap when `max_completion_tokens` is omitted (model max? remaining window?).
-- `owned_by` values on current models (`"system"`, `"openai"`?) — docs example shows only a placeholder.
-- Rate limit / cost of `/v1/responses/input_tokens`.
-
 ## Draft fixtures
 - `fixtures/openai/models.json` — docs: https://developers.openai.com/api/reference/resources/models/methods/list (shape; ids from the models catalog; `owned_by` and `created` illustrative)
 - `fixtures/openai/count.json` — docs: https://developers.openai.com/api/reference/resources/responses/subresources/input_tokens (example response)

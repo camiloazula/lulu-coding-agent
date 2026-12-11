@@ -2,7 +2,7 @@
 
 Release read: mlx-lm 0.32.0 (tag `v0.32.0`, on PyPI since 2026-10-01; the tag has no GitHub Release object, and the newest GitHub "Latest" release is v0.31.3)  ·  Repo: https://github.com/ml-explore/mlx-lm  ·  Docs: https://github.com/ml-explore/mlx-lm/blob/v0.32.0/mlx_lm/SERVER.md
 
-All paths are `mlx_lm/<file>@v0.32.0`, read from `raw.githubusercontent.com/ml-explore/mlx-lm/v0.32.0/...`. The sections below were written from that source; "Measured, 2026-10-10 (#226)" holds what a live run found, and where it differs the measurement wins.
+All paths are `mlx_lm/<file>@v0.32.0`, read from `raw.githubusercontent.com/ml-explore/mlx-lm/v0.32.0/...`. The sections below were written from that source; "Measured, 2026-10-10" holds what a live run found, and where it differs the measurement wins.
 
 ## Protocols served
 - OpenAI Chat Completions: `POST /v1/chat/completions`, also `POST /chat/completions`. OpenAI text completions: `POST /v1/completions` (`server.py` `APIHandler.do_POST`, lines 1099-1113). Any other POST path → 404 with the plain-text body `Not Found`.
@@ -55,7 +55,7 @@ Other statuses, all from `do_POST`: 411 `{"error": "Content-Length header is req
 - The default temperature is `--temp` 0.0 (lines 1839-1844; SERVER.md). The default is greedy decoding unless lulu sends a temperature.
 - `Content-Length` is mandatory (411 without it). Chunked request bodies are refused.
 
-## Measured, 2026-10-10 (#226)
+## Measured, 2026-10-10
 
 Live against `mlx_lm.server` 0.32.0 (Homebrew, `mlx` 0.32.3, Python 3.14.8, the version from every reply's `system_fingerprint`; the server has no version endpoint) on an Apple Silicon Mac with 48 GiB, launched as `mlx_lm.server --model <dir>` with no other flag, so the chat template is the one in the model directory (`chat_template.jinja`) and the server's `--chat-template-args` is empty (thinking is on by default; a launch with `--chat-template-args '{"enable_thinking":false}'` would turn it off by default and move the baseline of the thinking rows, not the effort result), in a throwaway `--home` and workspace. One model was installed: `NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit` (`nemotron_h`, a hybrid with Mamba layers; `max_position_embeddings` 262,144 in its `config.json`). No second model was installed, so every model-dependent row below is one template; the rows that rest on the server's own code say so. Each probe had the 5-minute limit. One reached it (the prompt over the window, below) and was not retried. **A † marks a number that rests on the day's runs and has no recorded fixture.** The others are backed by the fixtures they name in `fixtures/mlx-lm/`.
 
@@ -80,16 +80,9 @@ Live against `mlx_lm.server` 0.32.0 (Homebrew, `mlx` 0.32.3, Python 3.14.8, the 
 | `model` | `"default_model"` is echoed back in the reply; the configured model id (the directory path) was accepted and echoed too. Another string would load, or download, that model, and was not tried | `chat-tool-choice-required.json`, `chat-effort-high.json`; `lulu engine check`; the end-to-end run below |
 | lulu end to end | A one-shot turn that needed a `read` tool call, run with `lulu -m mlx:<dir> -1 "Read notes.txt and tell me its second line."` in the throwaway home, answered correctly (`beta`) | the run (†) |
 
-**What a person should do about effort.** Nothing: lulu offers no effort control for `mlx_lm`: `/effort <level>` sends nothing and says why, and the settings tab shows the levels as a locked row (`effort_unavailable` is `Unsupported`). The profile's effort fact is now *measured* `false`, which is what `effort_levels_of` reads before anything else (#356, line 1: an engine that ignores the hint wins over a published list and over a declaration), so declaring `effort_levels` under an `mlx_lm` provider does nothing. This is the right answer for every model, not only Nemotron's: the server drops the field before any template sees it. A model whose chat template reads a kwarg of its own can be steered only by the person's own `--chat-template-args` at launch or `chat_template_kwargs` in a request; lulu's `/thinking` sends the off switch (`enable_thinking: false`) and nothing else. Which levels a template takes was not tested, because no such model was installed.
+**What a person should do about effort.** Nothing: lulu offers no effort control for `mlx_lm`: `/effort <level>` sends nothing and says why, and the settings tab shows the levels as a locked row (`effort_unavailable` is `Unsupported`). The profile's effort fact is *measured* `false`, which is what `effort_levels_of` reads before anything else (its first rule: an engine that ignores the hint wins over a published list and over a declaration), so declaring `effort_levels` under an `mlx_lm` provider does nothing. This is the right answer for every model, not only Nemotron's: the server drops the field before any template sees it. A model whose chat template reads a kwarg of its own can be steered only by the person's own `--chat-template-args` at launch or `chat_template_kwargs` in a request; lulu's `/thinking` sends the off switch (`enable_thinking: false`) and nothing else. Which levels a template takes was not tested, because no such model was installed.
 
 **What the sweep's reading said.** `lulu engine check --efforts` printed "the reasoning did not change with the level: the engine may ignore the hint", which is the right reading here.
-
-## Open for the live check
-- Does an MLX/Metal out-of-memory during prefill raise a Python exception (which kills the generation thread, as above) or abort the whole process? No safe request provokes it: the 279,715-token prompt ran on a 48 GiB machine, and filling the memory would risk the machine, not only the server. `error-generation-dead.json` stays `source`.
-- Does `max_tokens: 0` really kill the generation thread on a batchable model? Not run: if the source is right it leaves the person's server dead until it is restarted. lulu never sends 0.
-- Do models whose `make_cache` builds rotating caches for sliding-window layers (Gemma or Mistral variants) silently drop old context on a long prompt, and do they reuse a cached prefix after an edit? Nemotron-H has no such cache; no second model was installed.
-- Does a second chat template agree on effort and on thinking off? The effort answer rests on the server never reading the field, so it should; the off switch is the template's (Nemotron's reads `enable_thinking`).
-- Why an exact repeat sent after two edited long prompts reported 0 cached tokens (a cache of 10, hybrid entries not trimmable, or something else).
 
 ## Fixtures
 Under `fixtures/mlx-lm/`, each with a `.provenance` file. All were recorded on 2026-10-10 with `mlx-lm 0.32.0` and Nemotron 3.5 Lightning 30B-A3B 4-bit, except those marked `source`. The version line of every sidecar was set by hand: `lulu engine check` writes `unknown`, because the server has no version endpoint. The prompts of the large requests (23k to 279k tokens of log lines) are not kept; each sidecar says how it was built.

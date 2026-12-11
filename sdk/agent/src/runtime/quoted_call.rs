@@ -1,4 +1,5 @@
-//! Code quoted in an answer (`docs/design/session-errors-plan.md`, fix 2).
+//! Code quoted in an answer (`docs/design/weak-model-guards.md`, "Code quoted
+//! in an answer").
 //!
 //! A model that writes `<function=NAME>` in a markdown answer makes some
 //! servers (oMLX) read the quote as a tool call: the tags leave the text, a

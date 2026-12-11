@@ -1,6 +1,5 @@
-//! The engine's own way to write a reasoning instruction (D4 and D13 of
-//! epic #218; `docs/design/engines.md`, "The engine writes the thinking
-//! setting").
+//! The engine's own way to write a reasoning instruction
+//! (`docs/design/engines.md`, "The engine writes the thinking setting").
 //!
 //! A request says what it means ([`model::Reasoning`]); the engine's adapter
 //! writes it the way that engine honours, **only from a fact the engine's
@@ -165,7 +164,7 @@ pub fn profile_on(protocol: BackendProtocol, engine: Engine) -> EngineProfile {
 /// `model`, where the engine's control is per model (Anthropic and
 /// `OpenRouter` from their model lists, Ollama from `/api/show`). The answer
 /// is read in the background when the model is loaded; until then, and for a model whose entry lists nothing, the model
-/// is unknown and sends today's request (D1 of epic #218).
+/// is unknown and sends today's request.
 pub fn profile_for(
     protocol: BackendProtocol,
     base_url: &str,
@@ -656,8 +655,8 @@ fn splash(
 /// endpoint's adapter was wrong. `attempt` makes one full send (with the
 /// transport's own retries) of the body it is given. The words are matched
 /// against the engine's message, so an unrelated 400 that happens to say
-/// `thinking` costs one wasted request and a misleading line, which D13
-/// accepts.
+/// `thinking` costs one wasted request and a misleading line, which the
+/// fail-soft rule accepts.
 pub(crate) async fn send_failing_soft<T, F, Fut>(
     protocol: BackendProtocol,
     endpoint: &str,

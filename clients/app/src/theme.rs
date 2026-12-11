@@ -223,7 +223,7 @@ pub struct Tokens {
     /// A folder that is clean with commits not yet pushed: the git icon in a
     /// session's row.
     pub ahead: Hsla,
-    /// The `default` permission mode's icon and word.
+    /// The `manual` permission mode's icon and word.
     pub mode_manual: Hsla,
     /// The `auto` permission mode's icon and word.
     pub mode_auto: Hsla,
@@ -925,8 +925,7 @@ fn heading_size(level: u8, size: TextSize) -> Pixels {
 /// between blocks, inline code on `raised` in `text`, fenced code in `surface`
 /// with a `line` border and the syntax colours of the tokens, tables with
 /// `line` borders under a `hint` header. Links, rules, quote bars and the
-/// colour of the body come from the theme (`theme_config`); what the library
-/// does not style is listed in `docs/backlog.md`.
+/// colour of the body come from the theme (`theme_config`).
 pub fn text_view_style(cx: &App) -> TextViewStyle {
     let t = tokens(cx);
     let code_block = StyleRefinement::default()

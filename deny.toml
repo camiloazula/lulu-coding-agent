@@ -69,7 +69,7 @@ wildcards = "deny"
 allow-wildcard-paths = true   # internal path deps in [workspace.dependencies]
 highlight = "all"
 deny = [
-    # The desktop app is drawn by GPUI, never by a web engine (epic #449).
+    # The desktop app is drawn by GPUI, never by a web engine.
     { crate = "wry", reason = "no web view" },
     { crate = "tao", reason = "no web view" },
     { crate = "webview2-com", reason = "no web view" },
@@ -128,9 +128,7 @@ ignore = [
     # `chrono` was declared unmaintained (first seen by `just deny` on
     # 2026-11-22); every version is named and there is no release to move to.
     # An "unmaintained" notice, not a vulnerability. lulu's own crates use it
-    # for session, log and journal times, so it leaves only when they move to
-    # `jiff` or `time` (docs/backlog.md, "Move off chrono"). Re-check on
-    # 2026-12-20 with the zbus notices, or when that move lands: drop this
-    # line then.
-    { id = "RUSTSEC-2026-0543", reason = "chrono: unmaintained, no release to move to; used by lulu's own crates until they move to jiff or time" },
+    # for session, log and journal times. Re-check on 2026-12-20 with the zbus
+    # notices.
+    { id = "RUSTSEC-2026-0543", reason = "chrono: unmaintained, no release to move to; used by lulu's own crates for session, log and journal times" },
 ]

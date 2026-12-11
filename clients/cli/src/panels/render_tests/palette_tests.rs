@@ -1,4 +1,4 @@
-//! The palette and the file picker (roadmap PR 10, design spec §9.13,
+//! The palette and the file picker (design spec §9.13,
 //! §9.14) drawn into a buffer at 120 and 50 columns, against the `palette`
 //! and `files` mockups. The welcome block is `welcome_tests`.
 

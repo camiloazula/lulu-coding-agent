@@ -1,6 +1,6 @@
 //! What a frontend says of one node of the trace beyond its card
-//! (`docs/design/app-trace-proposal.md` §4, "Reading a node"): the caption a
-//! node shows when the pointer rests on it (its type, its title whole and a
+//! (`docs/design/app.md` §16, "Reading a node" and "The caption"): the caption
+//! a node shows when the pointer rests on it (its type, its title whole and a
 //! few facts, never a payload), the facts over a step in the detail view, a
 //! request's and a turn's own facts, where a turn's time went, and which
 //! nodes a search finds. Every word of them is here, so any frontend that

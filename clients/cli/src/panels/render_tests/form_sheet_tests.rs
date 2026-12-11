@@ -1,4 +1,4 @@
-//! The form sheets (roadmap PR 8, design spec §9.12) drawn into a buffer:
+//! The form sheets (design spec §9.12) drawn into a buffer:
 //! the model tab with its providers as groups, an MCP server's form, and every
 //! form on a 24-row terminal, scrolled, with the cursor on the edited field.
 

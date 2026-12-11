@@ -498,7 +498,7 @@ fn user_bar_is_marked_as_your_message() {
 }
 
 /// Every line of your message shows, each behind `▌`: a multi-line prompt is
-/// never cut to one row (roadmap PR 11's *Accept* line).
+/// never cut to one row.
 #[test]
 fn a_multi_line_message_is_shown_in_full() {
     let text = "Add a --json flag to the status command.\n\nKeep the table as the default.";

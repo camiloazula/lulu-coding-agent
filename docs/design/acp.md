@@ -1,8 +1,6 @@
 # ACP: how a turn reaches an editor
 
-Status: describes `clients/acp` as the ACP parity roadmap left it
-(finished 2026-10-02, PRs #123–#131). A change to what ACP sends changes
-this file with it.
+A change to what ACP sends changes this file with it.
 
 The TUI is the source of truth for what a terminal or an editor shows (`tui.md`,
 "the spec"); the app has its own spec, [app.md](app.md).
@@ -35,7 +33,7 @@ chunk is a message of its own, `lulu-message-<n>`. A thought streams in
 pieces: the pieces of one thinking block share the id it began with, until
 anything else the thread shows (another chunk, a tool call) is sent. A
 replayed session names its messages by turn (§9.4). Whether an editor (Zed)
-honours the id is not checked yet.
+honours the id is not checked.
 
 ## §9.4 Your message
 
@@ -203,14 +201,14 @@ nothing, `exit 7` or `exit 7: <output>` for a non-zero exit, `command timed
 out after 120s` for a timeout, and `The folder of this session is gone
 (<folder>); the command was not run.` for a missing folder, which runs
 nothing anywhere else. The timeout is `agent::shell::TIMEOUT`, 2 minutes,
-the one the TUI and the app use; ACP's own constant had the same value and
-is gone, and the wait on the editor's terminal uses it too. A thread the
+the one the TUI and the app use, and the wait on the editor's terminal uses
+it too. A thread the
 server has no record of runs in the folder the server runs in, on both paths;
 a relative folder is dropped on both (the fallback then runs where the
 server runs). The folder goes to `agent::shell::run`, so a folder the server lost reads as
 gone like any other. The server's own tools
 still work in the folder it was started in, so the two differ when the
-editor opens a thread elsewhere (`backlog.md`).
+editor opens a thread elsewhere.
 
 `session/new` and `session/load` carry one folder, as the protocol has them;
 the folder the server starts in finds its project ([projects.md](projects.md)),
@@ -379,7 +377,7 @@ back to where the loop began, and the notice waits behind it, so a gate that
 rejects the text still finds it to reject. `ContextUsage` (the context
 gauge) is not sent: ACP has a message for it, `usage_update` (tokens in the
 context and the window's size, stable in ACP v1 and in the pinned schema
-crate), but lulu does not send it yet ([backlog](../backlog.md)). A `/compact` between
+crate), but lulu does not send it. A `/compact` between
 turns says the same words in its own reply (`present::compacted`), so its
 event, which reaches the next prompt before that turn's `Done` and is not
 `in_turn`, is dropped. A command's error takes the problem shape
@@ -465,13 +463,13 @@ every row but the terminal's own (`CommandScope::Tui`) and the one the terminal
 and the app share (`/project`, `CommandScope::TuiAndApp`: an editor names the folders it works in itself), then the agent's
 and the skills' commands, each name and alias once
 (`merge_command_lists`). It runs them by variant (`commands/handlers.rs`),
-under the canonical names with the old ones as aliases, as the TUI does:
+under the canonical names with the aliases, as the TUI does:
 
 | Command | What ACP does |
 |---|---|
 | `/mode [mode]` (`/permissions`) | Shows the thread's mode, or sets it for the thread and saves it as the default (`Saved as default: permission mode auto`), handing the agent the new config: a thread opened after starts in it, and an open thread that never chose keeps what it runs at (below) |
 | `/thinking [on\|off]` | Whether the thread thinks, for the model's provider, by its configured name (`Saved as default: thinking off for Groq`); the effort level is kept while it is off. Only where the engine has an independent switch: elsewhere it says so (`present::THINKING_UNSUPPORTED`). |
-| `/effort [level]` | The same for the reasoning effort of the model's provider, by its configured name (`Saved as default: effort high for Groq`); the levels are its protocol's, and a provider whose protocol is unresolved, or whose engine ignores an effort hint (`agent::effort_ignored`: oMLX, `mlx_lm`), has none (the `effort` config option is then not offered, and the command says `present::EFFORT_IGNORED`) |
+| `/effort [level]` | The same for the reasoning effort of the model's provider, by its configured name (`Saved as default: effort high for Groq`); the levels are its protocol's, and a provider whose protocol is unresolved, or whose engine ignores an effort hint (`agent::EffortUnavailable::Unsupported`: oMLX, `mlx_lm`), has none (the `effort` config option is then not offered, and the command says `present::EFFORT_IGNORED`) |
 | `/profile [name]` | The same for the convention profile |
 | `/archive` | Puts the thread's saved conversation away and continues the thread in a new one, the editor's session id unchanged (`Archived <title>. This thread continues in a new session: ``<id>``.`); the archived conversation is kept, so the next prompt does not write over it. Its words are the TUI's (`agent::sessions::archive_current`): `Nothing is saved yet to archive; send a message first, then archive the session.` before the first turn is saved ([sessions.md](sessions.md)) |
 | `/resume` (`/session`, `/sessions`) | `list` (or nothing) lists the saved sessions, archived ones left out, the pinned ones first in the order they were pinned (a `State` column marks them `pinned`; it appears when one is pinned), and `session/list` does too, pinned sessions first (an editor reopening the thread of a conversation archived under that id, `session/load`, restores it and is told), and to an editor that names its folder it sends that workspace's sessions, those of its worktrees (`<folder>/.lulu/worktrees/<name>`) with them, its own pins first, however many newer sessions other folders have (`agent::sessions::pinned_first_in`, as the app's sidebar lists a workspace); `--archived` (or `list --archived`) lists the archived ones alone, marked `archived`; editors show the pins but have no pin command: sessions are pinned in the desktop app (the sidebar's row menu and the palette); `load <id>` (or the id alone) loads one (``Session loaded: `<id>`. The steps of earlier turns are not shown here.``, then `Restored <title>` for an archived one); `delete <id>` asks first (below), then leaves the worktree the session ran in (if it ran in one of its own) by `agent::worktree`'s one rule, as the terminal does: a clean worktree is removed without a word and its branch kept; one with uncommitted files asks the editor `Delete the worktree of <id>?` (`present::worktree_delete_question`, a `Delete` permission request whose content is the uncommitted files, `present::worktree_uncommitted`, with `Remove` and `Keep`), `Remove` removes it (`Removed the worktree; <branch> is kept.`), `Keep` or a cancel leaves it and says nothing; a worktree another saved session, an open thread or the agent's workspace folders work in stays and says so; what is said follows `Session deleted: …` as its own paragraph. `/archive` leaves a worktree alone |
@@ -546,7 +544,7 @@ with `present::THINKING_UNSUPPORTED`. An engine that is detected in the
 background has no switch until detection lands. The agent then reports it (a
 gauge refresh, `ContextUsage`, which the event router sees outside a turn
 too), and the router sends the active thread a `config_option_update` with the
-new list (#325). It compares the ids of the options with those last sent
+new list. It compares the ids of the options with those last sent
 (`AcpState::options_for_client` keeps them for every list the editor gets) and
 sends nothing when they are the same, so a refresh that changes nothing is
 silent.

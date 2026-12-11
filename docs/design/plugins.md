@@ -5,10 +5,7 @@ folder. lulu reads the folder, runs its hooks as separate programs, and never
 loads the plugin's code into its own process. A plugin that crashes, hangs or
 lies cannot take lulu down, and cannot loosen a gate.
 
-This page is the spec. The decisions behind it, and the alternatives set aside,
-are on the epic, camiloazula/lulu-coding-agent#713 (milestone 21). Nothing
-here is built when this page lands: each ticket of the milestone builds the
-part it names, to this page. The crate is `capability-plugins`
+This page is the spec. The crate is `capability-plugins`
 (`capabilities/plugins`), a capability registered **last** in
 `sdk/lulu-sdk/src/capabilities.rs` ([architecture.md](architecture.md)).
 
@@ -241,8 +238,7 @@ both is rejected. The programs the hooks run live under `dev.lulu/`.
 
 The hooks are lulu's own, and nothing in the contract is lulu-specific. The
 points are the `Capability` trait's hooks, the payloads are JSON, the framing
-is JSON-RPC 2.0, and the fail-safe rule is a plain rule. That is on purpose:
-the contract can be proposed to the Agent Plugins spec once it has shipped.
+is JSON-RPC 2.0, and the fail-safe rule is a plain rule.
 
 ## The egress proxy
 
@@ -318,8 +314,8 @@ What it does not do:
   rule and refuses every other local address, but in Manual and Auto the
   permission gate still asks about a navigation tool's `url` on `localhost`
   each time, since no session rule covers an address
-  ([approvals.md](approvals.md#fetches)). A hook reply that carries findings,
-  so a rule could serve plugin tools, is a follow-up.
+  ([approvals.md](approvals.md#fetches)). A hook reply carries no findings, so
+  no rule serves plugin tools.
 - Other clients ignore `dev.lulu/`, so the same plugin runs without a proxy
   there.
 - It guards the servers that ask. A server that ignores the argument it is
@@ -514,7 +510,7 @@ plugin. A plugin's `tools` stanza exposes one of its servers' tools under a
 canonical name, and lulu publishes it with the canonical contract.
 
 - **The contract.** The names are a closed list in `capabilities-core`
-  (`CanonicalTool`), `web_search` only for now, each with its contract
+  (`CanonicalTool`), `web_search` only, each with its contract
   (`capabilities_core::WEB_SEARCH`): the description `Search the web for
   information. Use it for what the workspace cannot tell you.`, the arguments
   `query` (required, a string) and `max_results` (an integer, described as
@@ -594,9 +590,9 @@ canonical name, and lulu publishes it with the canonical contract.
   withholds any tool of a canonical name no plugin owns, so an alias left from
   before a plugin was turned off (MCP reads its servers only after the tools
   are collected) is withheld until MCP has read its servers again, and is
-  never a name collision in the rebuild. The ticket placed this in
-  `before_request`; a name has one handler in the registry, so it is decided
-  where the tools are collected instead.
+  never a name collision in the rebuild. It is decided where the tools are
+  collected, not in `before_request`, because a name has one handler in the
+  registry.
 - **Switched off, served by nobody.** A config that switches the name off
   serves it from nowhere: a project's `.lulu/config.yaml` with `tools: {
   web_search: { enabled: false } }` (the user's own file may say it too).
@@ -613,14 +609,14 @@ canonical name, and lulu publishes it with the canonical contract.
   normalise a name; lulu cannot know how). The
   start of a session says so once (`<file> switches off web_search for this
   project, so no plugin serves it here; …`), and `/websearch`
-  says it instead of choosing. The spelling of before `tools:` (#310) still
-  counts as a deny: a project file that switches off one of the search
-  backends lulu once shipped (`capabilities: { web-search-ddg: { enabled:
-  false } }`, or `-exa`, `-tavily`, `-langsearch`) switches `web_search` off
-  the same way and gets the same notice, because a project that forbade web
-  search must not get a plugin's search once the backends are gone; a deny
-  only makes lulu stricter, so reading it is no shim. Nothing else of the
-  old settings does anything.
+  says it instead of choosing. Switching off a search backend's name under
+  `capabilities` also counts as a deny, though the name is no capability of
+  lulu's: a project file with `capabilities: {
+  web-search-ddg: { enabled: false } }`, or `-exa`, `-tavily`, `-langsearch`,
+  switches `web_search` off the same way and gets the same notice, because a
+  project that forbade web search must not get a plugin's search; a deny only
+  makes lulu stricter, so reading it is no shim. No other setting of those
+  backends does anything.
 - **`/websearch` chooses.** Settings › Integrations › Web search, in every
   frontend, lists every installed plugin that declares a `web_search` alias, each with where its
   claim stands (`plugin`, `plugin · off`, `plugin · shadowed by <plugin>`,
@@ -634,11 +630,11 @@ canonical name, and lulu publishes it with the canonical contract.
   web search is switched off here first, when it is). The app's
   `/websearch <name>` chooses through the same `web_search_ask`.
   There is no `web-search` slot and no `capability_slots.web-search` setting:
-  an old one in a config file is read like any key lulu does not know (a
+  one in a config file is read like any key lulu does not know (a
   project's is named in the ignored-settings notice), except the switch-off
-  of an old backend, which forbids web search (above).
-- **Parity.** What lulu offered with its own search backends, a registry
-  search plugin offers: with no search plugin the request carries no
+  of a search backend's capability entry, which forbids web search (above).
+- **Parity.** A registry search plugin offers the tool the contract names:
+  with no search plugin the request carries no
   `web_search`, and with one installed it carries the contract's tool.
   `capabilities/plugins/tests/parity_search_plugin.rs` installs `lulu-tavily`
   by name from a checkout of the registry (`LULU_LIVE_PLUGINS`, skipped when
@@ -1357,12 +1353,10 @@ servers and no hooks. A plugin written for them loads in lulu the same way, as
 a hook-less plugin. Other clients' namespaces in a plugin lulu loads are
 counted on its row and ignored.
 
-## What is not built
+## What a plugin cannot do
 
-`mode: server`, per-hook switches, model-backed hook types, hooks for events
-the `Capability` trait does not have, hot reload beyond `/plugins reload`, and
-loading code into lulu's process in any form (a dynamic library, WASM). A
-plugin cannot replace the loop, the provider or a mandatory capability.
+A plugin cannot load code into lulu's process in any form (a dynamic library,
+WASM), and it cannot replace the loop, the provider or a mandatory capability.
 
 ## The live browser checks
 
@@ -1385,15 +1379,7 @@ LULU_LIVE_PLUGINS=/path/to/lulu-coding-agents-plugins \
   cargo test -p capability-plugins --test live_chrome --test live_browsers -- --nocapture
 ```
 
-The parity run that retired the in-tree browser played one scripted story
-through the real run loop twice, once with that browser's tools and once
-with `lulu-chrome`, and both ended the same way. It was green by hand on
-2026-11-08 and needed the in-tree browser, so it left with it. It lives in
-the git history: the commit "Browser parity run: the in-tree browser and
-lulu-chrome give the same outcomes" added
-`capabilities/plugins/tests/parity_browser.rs` and the registry rev it
-pinned, `capabilities/plugins/tests/live/plugins.lock`.
-`live_chrome` and `live_browsers` are the live checks that remain.
+`live_chrome` and `live_browsers` are the live checks.
 
 ### Where a person sets a key
 

@@ -775,7 +775,8 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
         );
         // The shell is on the way from the window's root to the line, so it is
         // drawn on each of the line's frames, the sidebar and the strip with it
-        // (`app-trace-proposal.md` §10 says why it stays there).
+        // (`app.md` §5, "The ring turns with the window's tick", says why it
+        // stays there).
         assert!(
             (u64::from(hz)..=u64::from(hz) + 14).contains(&moving.shell),
             "the shell is drawn once with each of the line's frames and the tick's: {}",

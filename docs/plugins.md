@@ -187,7 +187,7 @@ You declare hooks in `dev.lulu/hooks.json`:
 | `timeout_ms` | How long the hook may run. lulu never waits more than 30 s |
 | `async` | `true` only for `after_tool`, `after_turn`, `session_start` and `session_end`: lulu starts the program and does not read its answer. At most 8 of a plugin's run at once; a further event is dropped. Each is killed after 60 s. lulu waits only for an `async` `session_end`, up to its timeout |
 | `status_message` | A short phrase, 60 characters at most, that the screen shows while the hook runs past 300 ms |
-| `mode` | `command` (the default). `server` is reserved and not built yet: such a hook does not run, and a gate in this mode denies every call in its phase |
+| `mode` | `command` (the default). `server` is reserved: such a hook does not run, and a gate in this mode denies every call in its phase |
 
 You can put the same declaration inline in `plugin.json`, under
 `extensions["dev.lulu"].hooks`. Use one place or the other: a plugin with both
@@ -225,8 +225,7 @@ lulu starts your program for each event it declares. The start is the price:
   Made `async`, they cost the turn nothing.
 
 When an interpreter's start is too much for a hook on every call, build the
-hook as a program. `mode: server`, one long-lived process per plugin, is
-reserved for this. It is not built yet.
+hook as a program.
 
 ### How lulu checks the answer
 
@@ -545,7 +544,7 @@ server's `search` and its arguments onto lulu's one `web_search(query,
 max_results)` ([the spec](design/plugins.md#canonical-tools)), and `secrets`
 ([below](#keys-for-a-search-plugin)). The plugins are `MIT OR Apache-2.0`.
 
-The repository is private for now. lulu fetches it with your own git
+The repository is private. lulu fetches it with your own git
 credentials, the way `git clone` would, so you need access to it.
 
 ### Install a search plugin
@@ -579,8 +578,7 @@ The model reaches the search through `web_search`, and only so: the server's
 call. A search plugin's server has no other tool. When several search plugins
 are on, only the one that serves `web_search` has a search tool the model can
 reach; the others' are withheld, and their rows say who serves the name.
-`instant_answer` and `find_similar`, which lulu once had, have no
-replacement.
+No plugin serves `instant_answer` or `find_similar`.
 
 The account of a key is `mcp:<plugin>/<server>:<VARIABLE>`, and a first-party
 plugin's server is named like the plugin: `mcp:lulu-exa/lulu-exa:EXA_API_KEY`.
@@ -769,10 +767,3 @@ also refuses a command that only mentions `rm -rf`. A hook is no substitute for
 the sandbox.
 
 lulu's own tests install the example into a temporary home and run it.
-
-## Not built yet
-
-`mode: server`, switching one hook off (the switch is per plugin), hooks that
-are themselves model calls, hooks for events lulu's capabilities do not have,
-and reloading beyond `/plugins reload`. The list with the reasons is in
-[backlog.md](backlog.md).

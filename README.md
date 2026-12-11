@@ -7,481 +7,67 @@
 <h1 align="center">LULU - Local Coding Agent</h1>
 <p align="center">A coding agent for your terminal that keeps its hands on your machine.</p>
 
-LULU (`lulu`) is a local, offline-first coding agent written in Rust. It is
-a terminal UI you run inside a workspace: one flat model loop drives a set
-of explicit capabilities for reading code, editing files, running commands,
-searching, fetching, MCP tools, skills, plugins, context management
-and safety checks. The model can be a cloud provider or a server on your
-own machine; everything else happens locally, under a permission gate you
-can see.
+LULU (`lulu`) is a local, offline-first coding agent written in Rust. One flat
+model loop drives a set of explicit capabilities for reading code, editing
+files, running commands, searching, fetching, MCP tools, skills, plugins,
+context management and safety checks. The model can be a cloud provider or a
+server on your own machine; everything else happens locally, under a
+permission gate you can see.
+
+It comes as two programs on the same core:
+
+- **`lulu`**, a terminal UI you run inside a workspace. The same binary runs one
+  request and exits (`lulu -1`), and serves editors over the Agent Client
+  Protocol (`lulu acp`).
+- **The desktop app** (`Lulu.app`, macOS), a native window with several
+  sessions at once grouped by project, a review pane with per-file diffs, revert
+  and commit, and system notifications for a question waiting in a session.
 
 ![A tour of a session: a prompt, the answer streaming in, a read step, an edit waiting on its question card and then its diff, the command palette, and the settings sheet](docs/tour.gif)
 
 ## Why
 
 I wrote LULU because the agents I used kept deciding things for me that I
-wanted to decide myself. I needed the agent to work with whatever model I
-had, including a small one running on my laptop, and to work the same when
-the network was gone. I needed to see every command before it ran and to
-switch the approval mode without leaving the conversation. I needed to know
-exactly what left the machine, and to keep my provider keys out of files. And
-I needed features to be things I could switch off, not things baked into the
-loop. So LULU does those things first:
+wanted to decide myself. So it does these first:
 
-- **Any model, two protocols.** Any number of providers you name, each over
-  the Anthropic or the OpenAI wire protocol with its own `base_url`. A server
-  that speaks either protocol, cloud or local, is a provider you add in the
-  settings, not a new integration.
-- **Offline is the default path.** The loop, the tools, the sessions and
-  the logs need no network. Fetch and MCP are capabilities (search is a plugin)
-  that degrade to "not loaded" and never block the rest.
-- **A gate you can read.** File edits, shell commands and MCP calls (a
-  browser plugin's included) pass an approval gate that fails closed. The
-  mode (ask, auto, bypass) is one command away, and an empty result is
-  never taken as proof that something is safe.
-- **Nothing leaves quietly.** Telemetry is inert until an endpoint is
-  configured, and payloads are exported only when you say so. A redaction
-  pass scrubs credential patterns from every request before it is
-  serialised, and every file the agent writes under your home directory
-  or the workspace is owner-only.
-- **Features are capabilities.** Permission, compaction, redaction, fetch,
-  MCP, skills: each is a crate under `capabilities/` that
-  plugs into the loop in `sdk/` and shows up in `/capabilities`, where it can
-  be inspected or switched. The programs you run live in `clients/`; an
-  agent of your own is built on `sdk/lulu-sdk` alone (see
-  `examples/sdk-agent`).
+- **Any model, two protocols.** Any number of providers you name, each over the
+  Anthropic or the OpenAI wire protocol with its own `base_url`. A server that
+  speaks either protocol, cloud or local, is a provider you add in the settings,
+  not a new integration.
+- **Offline is the default path.** The loop, the tools, the sessions and the
+  logs need no network. Fetch and MCP are capabilities (search is a plugin) that
+  degrade to "not loaded" and never block the rest.
+- **A gate you can read.** File edits, shell commands and MCP calls pass an
+  approval gate in a mode you choose (`manual`, `auto` or `bypass`), and the
+  model's shell commands run in an OS sandbox. What each guarantees, and what it
+  does not, is in [SECURITY.md](SECURITY.md).
+- **Features are capabilities.** Permission, compaction, redaction, fetch, MCP,
+  skills: each is a crate under `capabilities/` that plugs into the loop in
+  `sdk/` and shows up in `/capabilities`, where it can be inspected or switched.
+  An agent of your own is built on `sdk/lulu-sdk` alone (see
+  [`examples/sdk-agent`](examples/sdk-agent)).
 
-## Built in Rust
-
-- **One binary, no runtime.** A native executable built with Cargo; no
-  interpreter, no package tree, nothing to keep up to date beside the binary
-  itself.
-- **No `unsafe`.** The workspace forbids it and contains none.
-- **Bounded by construction.** Tool output, fetched bodies, streamed
-  responses, search hits and shell output all have caps; timeouts have
-  ceilings; a misbehaving server or model cannot grow memory without limit.
-- **Permissive all the way down.** Every dependency is under a permissive
-  licence and comes from crates.io, enforced by `cargo deny` locally and in
-  CI, together with the RustSec advisory database.
-- **Tested at the seams.** The ACP server is driven over the wire, the
-  fetch gate against a loopback fixture server, and every screen of the
-  terminal UI by drawing it into a buffer and comparing it with a golden,
-  in dark and light. The tour above and the stills below are generated by
-  those same headless tests, not recorded.
-
-## What it does
-
-### Capabilities
-
-Capabilities are the main extension point. Slot capabilities are mutually
-exclusive backends for a role; open capabilities can be enabled together.
-
-| Capability | What it does | Notes |
-| --- | --- | --- |
-| `permission` | Approval gate for file edits, shell commands and sensitive tools. | Locked approval slot; configure with `/mode`. |
-| `io-local` | Reads, writes, edits files, runs shell commands and searches text. | Workspace-aware local IO slot. |
-| `code` | Builds repo maps, performs AST search and detects languages. | Structural code understanding on top of local files. |
-| `grounding` | Tracks tool observations and rejects unverified final claims. | Prevents "I did X" answers when X was not observed. |
-| `sanitizer` | Strips colour codes, collapses progress bars and folds repeated lines in tool output before the model sees it; `bash` also folds a test run's passing tests into a count. Tidies the final answer's prose (blank-line runs, trailing spaces, invisible characters, leftover tool markup), never its code blocks. | Never touches file text (`read`, edits, searches, `cat`) or tool call arguments. |
-| `redaction` | Scrubs common secrets from tool results and model-bound requests. | Mandatory serialization-boundary pass. |
-| `workspace-context` | Injects the date, working directory, git branch, project languages, a project config's `instructions` and the name of the session profile's project guide (and, with a project's `guides: all`, of each source's) into each request (the project text framed as untrusted workspace content). | Rebuilt every request, so the values stay current. |
-| `memory` | Owns each session: its id, its saved transcript, and its workspace files (spills, artifacts, events journal). Recalls spilled outputs and task state on every request and offers `history_lookup`. | Mandatory. Deleting a session removes its transcript and its workspace directory. |
-| `compaction` | Summarises long conversations when context grows. | Available through `/compact`. |
-| `tool-search` | Keeps deferred tools hidden until the model asks for them. | Reduces the active tool surface. |
-| `web-fetch-direct` | Fetches HTTP and HTTPS URLs behind an SSRF gate. | Separate `web-fetch` slot. |
-| `skills` | Discovers Agent Skills in lulu's own folders (`~/.lulu/skills`, the workspace's `.lulu/skills`, under every profile) and the folders you choose (every convention's folder, `.agents/skills`, `.codex/skills` and `.claude/skills`, in the home and in the workspace, is listed under every profile and on for the session profile's own, and you add folders of your own), turns each skill on or off, and enforces trust when they are used. | Manage with `/skills`: `new <name> [--project]`, `remove`, `trust`, `untrust`, `on`, `off <name>`, `folder add`, `remove`, `on`, `off <path>`. |
-| `mcp` | Connects configured Model Context Protocol servers. | Manage with `/mcp`; untrusted tools still require approval. |
-| `plugins` | Discovers plugin folders (`~/.lulu/plugins`, the workspace's `.lulu/plugins`): an Agent Plugins 1.0.0 `plugin.json` with skills, MCP servers and hooks. A project plugin asks before it loads. Browsing is two plugins, `lulu-chrome` and `lulu-playwright`, wrapping a browser vendor's MCP server: `lulu plugin add lulu-chrome`. Lulu ships no search provider: web search is a plugin too, `lulu plugin add lulu-tavily`, or `lulu-brave`, `lulu-exa` (each runs a small server of its own on Node 20 or newer and needs its vendor's key, set with `lulu keys set`). | Registered last; manage with `/plugins` and `lulu plugin`. An opt-in feature of `lulu-sdk`, on in `lulu` and the app. A hook is any program that reads one JSON-RPC line and writes one, and can change a turn but never allow a call: [writing a plugin](docs/plugins.md). |
-| `vision` | Sends an image file to the model and returns a description or an answer about it. | `describe_image`; needs a model that accepts images. |
-
-### MCP servers
-
-`/mcp` (the terminal UI) and Settings › MCP servers (the desktop app) add
-servers of the Model Context Protocol and edit them in one form; the servers
-live in `capabilities.mcp.configurations.servers` of `~/.lulu/config.yaml`, and
-a project's config cannot add one. A server's name is its key under `servers`:
-letters, digits, `-` and `_`, starting and ending with a letter or digit, and
-never `__` (it becomes a part of its tools' names, `mcp__<name>__<tool>`); a
-server named otherwise is not used, and its row says why. A stdio server is a
-command lulu starts. An HTTP server is a URL, and what it needs to let lulu in:
-
-```yaml
-capabilities:
-  mcp:
-    configurations:
-      servers:
-        gateway:
-          transport: http
-          url: http://127.0.0.1:7341
-          bearer_token: coco_...           # the token itself
-          # bearer_token_env: COCO_TOKEN   # or the NAME of a variable that holds it
-          headers: { X-Client: lulu }      # more headers
-          headers_from: { X-Api-Key: GATEWAY_KEY }   # NAME: variable
-```
-
-- **Bearer token** is the token itself, sent as `Authorization: Bearer <token>`.
-  The forms show it as `••••••••` and never read it back; it is saved in
-  `config.yaml` in your Lulu home, so keep that folder private (lulu creates it
-  owner-only). Paste the token without `Bearer `.
-- **Bearer token from env** is the *name* of an environment variable, read each
-  time lulu connects. A terminal launch sees your shell's variables; the
-  desktop app started from the Dock has no shell, so use Bearer token there.
-  Bearer token wins when both are set.
-- A variable named in `bearer_token_env` or `headers_from` that is not set
-  fails the connect, and the server's status says which (``error: bearer token
-  env `COCO_TOKEN` is not set``) instead of a bare "Auth required". Lulu's
-  keyring answers `bearer_token_env` first: a token kept with
-  `lulu keys set "mcp:gateway:COCO_TOKEN"` wins over the environment.
-- **Secrets from the keyring.** A stdio server that reads a key from its
-  environment can get it from the OS keyring instead of a file or your shell:
-  `secrets: [{ env: GITHUB_TOKEN, label: GitHub token }]` under the server,
-  and `lulu keys set "mcp:<server>:GITHUB_TOKEN"` (the value is read from
-  stdin, never the command line). Lulu sets the variable when it starts the
-  server and nowhere else, and scrubs the value from what the model reads.
-  Until a value is kept, `/status` says `key missing: GitHub token` and the
-  server's tool calls are refused with a line saying where to set it; add
-  `optional: true` for a server that works without one. Under `key_store: env`
-  (see Keys; `LULU_KEYRING=memory` reads the environment too) the value comes
-  from lulu's own environment instead. A server you configured reads the
-  variable of the same name (`GITHUB_TOKEN`), or the one your own config file
-  maps it to, by the server's id and then the variable. A **plugin's** server
-  reads nothing until you say so: the plugin names its variable, and your
-  environment holds keys that are not its to ask for (`ANTHROPIC_API_KEY`,
-  `GITHUB_TOKEN`), so lulu reads only a variable you map for that one server, and
-  the row says `Not read until you allow it: Use $BRAVE_API_KEY` until you
-  choose that action (Settings › Plugins or MCP servers, `/plugins` in the
-  terminal, the key's option in an editor), which writes the mapping below to
-  your own config; `Stop using $BRAVE_API_KEY` takes it back.
-
-  ```yaml
-  capabilities:
-    mcp:
-      configurations:
-        secret_env:
-          lulu-brave/lulu-brave:
-            BRAVE_API_KEY: BRAVE_API_KEY    # read from $BRAVE_API_KEY
-          lulu-exa/lulu-exa:
-            EXA_API_KEY: WORK_EXA_KEY       # read from $WORK_EXA_KEY
-  ```
-
-  It is read once, when the server starts (export it before you start lulu), and
-  only that variable is set in that one server's environment. A project's
-  `secret_env` is ignored, and a plugin update that declares one more key gets
-  no entry, so the new key waits for you too. The variables a plugin
-  asks for are listed when you install it (`lulu plugin add`) and in its row,
-  before you choose anything. The macOS app started from the Finder or the Dock
-  does not inherit your shell's exports: start it from a terminal (`open -a
-  Lulu` there, or `lulu-app`), or set the variable for the login session with
-  `launchctl setenv NAME value`, and start the app again.
-- **Images.** A tool that answers with a picture (a png, jpeg, gif or webp
-  block) has it saved in the session's folder, as
-  `.lulu/sessions/<id>/images/<tool>-<n>.<ext>`, and the result names the path;
-  the model passes it to `describe_image`. A picture over 8 MiB is refused with
-  a line and no file. Change the limit, in bytes, with
-  `capabilities.mcp.configurations.max_image_bytes` (up to 64 MiB).
-
-### Modes
-
-One binary, three ways to run it:
-
-| Mode | Invocation | Purpose |
-| --- | --- | --- |
-| TUI | `lulu` | The interactive terminal interface. |
-| One-shot | `lulu --one-shot <PROMPT>` (`-1`) | Run one request without the TUI, print the answer, exit. |
-| ACP | `lulu acp` | Serve an editor that speaks the Agent Client Protocol over stdio. |
-
-`--model <MODEL>` (`-m`) selects a model as `provider:model` in any mode (a
-provider name may contain spaces, so quote it: `-m "Local Ollama:qwen3"`); it
-is a global option, so `lulu --model <MODEL> acp` and `lulu acp --model
-<MODEL>` are both valid. `--session <ID>` (`-s`) resumes a saved
-conversation in the TUI or one-shot mode, in the folder it was saved in,
-whatever folder `lulu` is started from (one whose folder is gone is refused);
-ACP clients manage their own sessions, so it cannot be combined with `acp`. With `--session`, the one-shot
-prompt `/retry` runs that conversation's last question again.
-`--permission-mode <MODE>` (`manual`, `auto` or `bypass`) sets the permission
-mode for one one-shot run without changing the configured default. One-shot
-denies every approval, so `--permission-mode manual` keeps a run read-only
-even when the configuration says `bypass`. `--worktree` runs the TUI or a
-one-shot in a git worktree of its own (`.lulu/worktrees/<name>` on a new branch
-`lulu/<name>`, made from the folder `lulu` starts in), so two sessions in one
-repository do not edit the same files. `--home <PATH>` (or `LULU_HOME`),
-also global, moves the config, sessions and logs out of `~/.lulu` (see
-[Running an agent in a sandbox](#running-an-agent-in-a-sandbox)).
-
-### The terminal UI
-
-Start `lulu` in a repository and type. Slash commands open a sheet or act on
-the conversation; every setting lives in `/settings`, one tab each, and the
-commands below open their tab. Old names (`/permissions`,
-`/session`, `/help`) still work as aliases:
-
-| Command | Purpose |
-| --- | --- |
-| `/keys`, `/status`, `/context` | List every key and command; inspect project, model, configuration and context usage. |
-| `/clear`, `/compact`, `/copy`, `/retry` | Manage conversation history, copy the latest response, or run the last question again from scratch. |
-| `/aside <question>`, `/expand` | Ask a side question on a card, answered once without touching the conversation (not saved); open the last step in full (output, diff, reasoning), as `ctrl+o` does. |
-| `/settings`, `/provider`, `/model`, `/mode`, `/effort`, `/thinking`, `/profile` | Add, edit and delete providers (`/provider`), and configure the model, approval mode, reasoning effort (`/effort`), thinking on or off (`/thinking`, where the engine has a switch) and agent conventions. The mode, the effort, thinking and the profile (`AGENTS.md` or `CLAUDE.md` conventions, or `off` for neither) apply to the session at once and are saved as the default, so a new session starts with them. |
-| `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
-| `/capabilities`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
-| `/security`, `/sandbox` | Settings › Security: the sandbox's switches, the permission mode, what the guards watch, the protected places and where keys are kept. |
-| `/plugins` | List plugins, turn one on or off, trust or untrust a project plugin, remove one or reload them all. |
-| `/websearch` | Choose which search plugin serves `web_search` and set its key (lulu ships no search of its own: add one with `lulu plugin add lulu-tavily`, or `lulu-brave`, `lulu-exa`). |
-| `/resume`, `/archive`, `/exit` | Browse saved sessions (`enter` loads one, `ctrl+d` deletes it after asking), put the current one away (`/archive`; `/resume --archived` lists the archived ones and loading one restores it) or leave. |
-
-A line starting with `!` runs as your own shell command, without the
-approval gate, and its output joins the conversation. `ctrl+k` opens the
-palette (commands, settings, skills, recent sessions) and `ctrl+o` (`expand`)
-opens the last step in full. `/keys` (or `?` on an empty input) lists every
-key by where it works, then the commands with their descriptions, argument
-hints and aliases, including the commands contributed by loaded capabilities
-and discovered skills.
-
-Colours follow the terminal. `ui.theme` is `auto` (ask the terminal for its
-background), `dark` or `light`; `ui.diff_palette: colour-blind-safe` draws
-diffs in blue and orange. 24-bit colour is used when `COLORTERM` says so,
-256 colours otherwise, and none at all with `NO_COLOR` set.
-
-In a terminal that draws one (Ghostty, iTerm2 and Windows Terminal among
-them), the progress bar on the tab or taskbar shows a running turn, a
-question waiting for you and a failed one.
-
-<p align="center">
-  <img src="docs/screenshots/session.png" width="720" alt="A session: a prompt, the folded reasoning, a read step, and an edit with its diff">
-</p>
-
-### Editors
-
-Configure an editor that speaks the Agent Client Protocol to launch
-`lulu acp`. The editor reads a turn as the terminal does, in the same
-words: each step titled with what it did and its size and time (`Read
-src/main.rs · 112 lines · 12ms`), an edit or a new file as a diff, a
-failed run with its last lines of output, the turn's footer as its last
-thought, and a turn that stops early or fails as the same `▲` or `✗`
-notice, with the commands that fix it. A rejected permission request stops the turn,
-as the TUI's `Deny, and tell Lulu why` does. LULU advertises the TUI's
-commands, but `/expand`, under the same names (`/mode`, `/effort`,
-`/resume`, `/aside`, …; the old names stay aliases), with descriptions and
-argument hints; a setting changed there is saved as the default, and deleting a
-session asks first. It
-exposes the permission mode, model, reasoning effort and profile as
-session settings and reopens saved sessions from the editor's thread
-list. Commands that open a sheet in the TUI report their state in the
-editor instead. `docs/design/acp.md` maps each part of a turn to what the
-editor receives.
-
-### Providers and local models
-
-Two wire protocols, over HTTP, and any number of providers you name on top
-of them. A provider has a `protocol` (`anthropic-compatible` or
-`openai-compatible`), its own `base_url`, and a model is written
-`<provider>:<model>` (`Local Ollama:qwen3:latest`; a name may contain
-spaces, so quote it for `-m`). Nothing is configured at the first start, not
-even the clouds: you add the providers you use. A local server (Ollama,
-llama.cpp, vLLM, oMLX and the like) gets a name of its own, the protocol it
-speaks and its `base_url`. The names `anthropic` and `openai` are the clouds:
-added with no `protocol` and no `base_url`, they reach Anthropic's and
-OpenAI's own endpoints.
-
-The setup path is the TUI: `/provider` lists the providers; `Add provider`
-opens a form for the name, protocol, base URL, API key, API key variable,
-strict tool calls and engine, and `enter` on a provider edits the same fields
-(renaming one moves its key, its model and its saved effort with it; `ctrl+d`
-deletes one). Then `/model` and choose a model; `ctrl+e` on a model in
-`/model` opens its provider's form too. A local server that needs no key needs
-none here. `Test connection` on the form asks the server for its models with
-the key and address typed there and says what came back (`reachable · 12
-models`, `401: the key was refused`, a timeout after 10 s); it saves nothing
-and sends the key to no address but the one it was typed or saved for.
-
-**Keys**
-
-- A key goes to the OS keyring (macOS Keychain, Linux Secret Service, Windows
-  Credential Manager), never to a file: `config.yaml` only records that the
-  provider has one (`has_keyring_secret`). The entry also records the protocol
-  and address the key was entered for, and lulu sends the key only there. If a
-  provider's `base_url` or protocol is changed outside `/provider` (editing the
-  file, another lulu process), the saved key is not used and lulu says once at
-  start to enter it again; `/provider` moves the key along when you change the
-  address.
-- An `api_key:` line under a provider, in the global file or in a project's
-  `.lulu/config.yaml`, is not a key: it is ignored, with one notice at every
-  start, and never read, moved or copied. lulu never writes a project file
-  (remove the line yourself); it saves the global file, and the line goes with
-  the next save (the start that announces it saves nothing), so enter the key
-  in `/provider` first.
-- From the environment: `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` serve the
-  providers named `anthropic` and `openai`, and any provider can name a variable
-  of its own with `api_key_env: GROQ_KEY` (the form's `API key variable` row):
-  a set, non-empty variable is that provider's key and wins over the keyring,
-  an unset one falls back to it (or, with `key_store: env`, to nothing), and the
-  config records only the name. That is
-  the headless path for a custom provider: `GROQ_KEY=… lulu -1 "…"`. A name is
-  letters, digits and `_`, not starting with a digit, and not a variable every
-  process needs (`PATH`, `HOME`, `SHELL`, `LANG`, `LC_*` and the like); another
-  is ignored, with a notice. A key from the environment is never sent to another
-  provider's endpoint, and credential variables (these, and the search
-  plugins' own) are kept out of the environment of every shell command the
-  agent runs and of Chrome (a `!` command is your own and keeps your
-  environment).
-- With no OS keyring (a headless Linux box with no Secret Service, a CI runner,
-  a container, a locked Keychain with nobody to unlock it), lulu never falls
-  back to a file. Once it has found out (a failed read or write, or a selected
-  model that cannot run without a key; a setup that needs no key never opens
-  the keyring), `/provider` and `/model` show `keyring unavailable` and take
-  no key, `/status` has a `keyring` row, and a provider's key must come from the
-  environment (a custom provider needs an `api_key_env`). `lulu -1`, `lulu acp`
-  and `lulu engine check` wait 15 seconds at most for a keyring that neither
-  answers nor refuses, then go on with the environment's keys and say so.
-  `LULU_KEYRING=unavailable` behaves as such a machine, for trying it out;
-  `LULU_KEYRING=memory` keeps keys in memory only (a key typed in `/provider` is
-  refused), for tests and machines where the keyring must not be touched.
-- To keep the keyring out of it on purpose, set `key_store: env` (Settings ›
-  Security, or `/security keys env`; `keyring` is the default). Saved to your own
-  config (a project's is ignored), it applies at the next start: lulu then never
-  touches the OS keyring, takes no key in `/provider` (a key typed after
-  choosing it, before the restart, is refused too), and every provider key comes
-  from its `api_key_env`. The keys of MCP servers and plugins (`secrets`) are
-  read from the environment too, when the server starts: a server you configured
-  from the variable of the same name as the secret or the one your config maps it
-  to (`secret_env`, below), a plugin's from the variable you map for it and from
-  none before (choose `Use $BRAVE_API_KEY` on its key); there is nothing to
-  type: Settings shows `From $BRAVE_API_KEY · set` or `not set — export it before
-  starting lulu` (or `Not read until you allow it: Use $BRAVE_API_KEY`), `lulu
-  keys set` refuses and names the variable, and a refused call says which
-  variable to export or to allow. A config
-  file that cannot be read as YAML keeps lulu on the environment (with a notice)
-  rather than the keyring, and a `key_store` that is neither `keyring` nor `env`
-  is reported and read as `keyring`. `LULU_KEYRING` wins for one run (`keyring`,
-  `memory` or `unavailable`, in any case), and the page shows what is in force
-  when it differs from what is saved.
-- Each Lulu home keeps its keys in a keyring service of its own (see
-  [Running an agent in a sandbox](#running-an-agent-in-a-sandbox)).
-- What a project's config can do to a provider or its key is in
-  [What a project's config may set](#what-a-projects-config-may-set).
-
-<p align="center">
-  <img src="docs/screenshots/providers.png" width="720" alt="The settings sheet on its Providers tab: each provider you named with its protocol, its address and whether it has an API key">
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/provider-form.png" width="720" alt="A provider's form in the settings sheet, scrolled to show the API key variable, Strict tool calls and Engine rows and the Test connection action">
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/panel.png" width="720" alt="The settings sheet on its Model tab: each provider's models, the one in use, and the provider's base URL">
-</p>
-
-When a reply announces an action ("Let me read the file:") but makes no
-tool call, LULU sends one short nudge and asks the server to require a
-tool call on the retry. Some local servers ignore that request: oMLX
-(0.6.4) ignores `tool_choice` `required` and `any` on both protocols, so
-on oMLX the nudge alone recovers the stall.
-
-A turn that still stops before finishing (or fails, or is cancelled) says
-so instead of passing its last words off as the answer, and your next
-message resumes it, whatever it says: the model gets a short note on what
-that turn did, the question again, and must make a tool call. If the
-resumed turn stops too, LULU stops retrying on its own and suggests
-`/retry`, rephrasing, or a stronger model.
-
-### Local engines
-
-A `base_url` can point at any server that speaks one of the two protocols.
-LULU works out which engine is behind it and reads that engine's own limits.
-It knows these engines:
-
-- **Local servers:** oMLX, Ollama, LM Studio, llama.cpp's server (and llamafile), mlx_lm.server, vLLM, SGLang and Splash.
-- **Gateway:** OpenRouter.
-- **The two clouds:** Anthropic and OpenAI.
-
-Any other server is read generically: its model list, the window it names in its answers, and the window an overflow error names.
-
-With the provider's `engine` left at `auto` (the default), LULU detects the
-engine from the server's own answers when a model loads: its model list, and
-on a local or private network a few distinctive requests. Never from a port
-or a model name. It then asks the engine for the window it enforces: oMLX's,
-vLLM's, SGLang's and Splash's `max_model_len`, Ollama's loaded `num_ctx`, LM Studio's
-loaded length, llama.cpp's slot `n_ctx`. That is often far below the model's training
-maximum, and it is what LULU budgets against.
-
-`/provider` › the provider › `Engine` (or `ctrl+e` on one of its models in
-`/model`) names the engine instead, which skips detection. Naming one that has a usual address fills an empty base URL
-with it.
-`/model` › `Engine and limits` (and `/status`) shows the engine, the window,
-input limit and output cap, each with where it came from, and the engine's
-own setting for its window, with the model's training maximum on a row of its
-own where the engine names one (LM Studio, llama.cpp and Ollama).
-
-To cap the window by hand, for a machine that runs out of memory before the
-window does, set `context_window` in `/model` › `Model settings`. A
-configured value wins over anything the engine reports (an implausible one,
-0 or above 100 million, is ignored).
-
-**Reasoning effort.** LULU offers `/effort` and sends a reasoning effort only
-for levels it can back. It finds them, in order: the engine takes none (oMLX,
-mlx_lm.server read no effort hint); the model's own list publishes them
-(Anthropic, OpenRouter and LM Studio list levels per model); you declare them
-under the provider. Otherwise it offers none and sends none, and `/effort`
-says so. That includes OpenAI's own cloud, which publishes no levels in its
-model list: it gets an effort only once you declare levels for it. Servers differ here: a model's chat template decides which levels it
-takes (a vLLM Qwen build takes `low`, `medium` and `xhigh` and answers `high`
-with a 400), so a list typed into LULU would be wrong for some of them. To
-turn effort on for a provider whose levels LULU cannot find, say what its
-models take in your own config (a project's config cannot):
-
-```yaml
-providers:
-  Local vLLM:
-    effort_levels: [low, medium, xhigh]
-```
-
-Names the provider's protocol does not have are ignored, and a level you did
-not declare is moved to the nearest one you did. `lulu engine check --efforts`
-finds out what a server does with each level.
-
-
-`lulu engine check` points LULU at one server and reports the following:
-
-- what it found: the engine, each limit with its source;
-- whether its count endpoint answers;
-- how it answers one request over its window. That request goes only to a
-  local server that is not a gateway, over a window the server enforces
-  itself.
-
-```bash
-lulu -m "Local Ollama:qwen3-coder" engine check
-```
-
-`--base-url URL` checks that server instead of the provider's own; the
-provider's key goes only to the address it was saved for, so the same address
-in another spelling keeps it, any other gets none, and a notice on stderr says
-so. `--record DIR` saves every answer in the layout the adapters' tests read.
-
-`--efforts` also sends one fixed prompt at every reasoning-effort level
-(`none` to `max`), straight to the server, and prints what it did with each:
-accepted, with how much it reasoned, or refused, in the server's own words,
-and whether the reasoning changed with the level. That is seven requests of up
-to 4,096 tokens, each allowed five minutes, so it costs tokens on a paid
-endpoint and runs only when asked. With `--record` the answers are saved too.
-It measures one model with one prompt: it is how the verification of an engine
-(#230) finds out which levels it takes, not a setting.
+Built in Rust: one native binary with no runtime to keep up to date; `unsafe` is
+forbidden workspace-wide; tool output, fetched bodies, streamed responses,
+search hits and shell output all have caps; every dependency is under a
+permissive licence, checked by `cargo deny`; and every screen of the terminal UI
+is tested by drawing it into a buffer and comparing it with a golden, in dark
+and light (the tour above and the stills below are generated by those tests, not
+recorded).
 
 ## Install
 
-LULU is built from source on your machine; there are no prebuilt
-binaries, installers or store listings. With Cargo (Rust 1.99 or newer):
+LULU is built from source on your machine; there are no prebuilt binaries,
+installers or store listings. With Cargo (Rust 1.99 or newer):
 
 ```bash
 cargo install --locked --git https://github.com/camiloazula/lulu-coding-agent lulu
 ```
 
-The guards ([milo-guards](https://github.com/camiloazula/milo-guards))
-come from crates.io like every other dependency.
-
-This puts one binary, `lulu`, in your path. `--locked` builds with
-the exact dependency versions in the committed `Cargo.lock`, the set the
-tests and the licence and advisory audits ran against. To update a Cargo
-install, run the install command again; `cargo uninstall lulu` removes it.
+This puts one binary, `lulu`, in your path. `--locked` builds with the exact
+dependency versions in the committed `Cargo.lock`, the set the tests and the
+licence and advisory audits ran against. To update a Cargo install, run the
+install command again; `cargo uninstall lulu` removes it.
 
 ### The desktop app (macOS)
 
@@ -498,189 +84,118 @@ Xcode's command line tools; GPUI takes a few minutes to compile. It builds with
 its own `dist` profile, so the `lulu` that `cargo install` makes is unchanged.
 Drag `Lulu.app` to `/Applications` to keep it. The bundle is sealed ad hoc, with
 no developer behind it: one built on your machine opens as it is. A bundle is
-also what lets macOS deliver the app's notifications (a question waiting in a
-session while the window is behind, answered from the banner), which
-`cargo run -p lulu-app` cannot; CONTRIBUTING's "The app bundle" says what has
-been checked of that and what not yet.
+also what lets macOS deliver the app's notifications, which `cargo run -p
+lulu-app` cannot; [CONTRIBUTING.md](CONTRIBUTING.md#the-app-bundle) says what has
+been checked of that and what not.
 
-## Quickstart
+## First run
 
 ```bash
 lulu
 ```
 
-Inside the TUI:
+Nothing is configured at the first start, not even the clouds. Inside the
+terminal UI:
 
 1. `/provider` to add a provider (its name, protocol, base URL and key), then
-   `/model` to pick a model.
-2. `/status` to check the local configuration.
-3. `/mode` to choose how much to ask.
-4. `/capabilities` to inspect or tune the active set.
+   `/model` to pick a model. A local server such as Ollama needs a name, the
+   protocol it speaks and its address, and no key.
+2. `/status` to check the configuration.
+3. `/mode` to choose how much to ask. The mode starts at `auto`.
+4. Type a request.
 
-### Running an agent in a sandbox
+`?` on an empty input, or `/keys`, lists every key and command; `ctrl+k` opens
+the palette of commands, settings, skills and recent sessions.
+
+## Using it
+
+### The terminal UI
+
+Start `lulu` in a repository and type. Slash commands open a sheet or act on the
+conversation; every setting lives in `/settings`, one tab each. `ctrl+o` (or
+`/expand`) opens the last step in full: output, diff, reasoning. A line starting
+with `!` runs as your own shell command, without the approval gate, and its
+output joins the conversation. `/aside <question>` asks a side question,
+answered once on a card without touching the conversation. `/resume` browses
+saved sessions, `/clear` starts over, `/compact` frees context, and `/retry`
+runs the last question again from scratch.
+
+A turn that stops before finishing says so instead of passing its last words off
+as the answer, and your next message resumes it.
+
+<p align="center">
+  <img src="docs/screenshots/session.png" width="720" alt="A session: a prompt, the folded reasoning, a read step, and an edit with its diff">
+</p>
+
+### One request
 
 ```bash
-LULU_HOME=/tmp/agent-1 lulu -1 "summarise the open TODOs"
-lulu --home ./sandbox acp
+lulu -1 "summarise the open TODOs"
+lulu -m "Local Ollama:qwen3" -1 "explain src/main.rs"
 ```
 
-Everything that lives in `~/.lulu` (the `config.yaml`, the `sessions/`, the
-`logs/` and lulu's own global `skills/`) lives in that folder instead, created owner-only if it is missing; the
-first start there writes its own default config. The flag wins over the
-variable, a relative path starts at the working directory, and a path that is a
-file or cannot be created exits with status 2 before anything runs. `/status`
-shows the home (a `home` row), and the title of every sheet that saves names it
-(`saved to /tmp/agent-1/config.yaml`). What does **not** move: the workspace's
-own `.lulu/` (project config, project skills, spilled output) and the other
-agents' global skill roots in your real home (`~/.claude`, `~/.agents`, `~/.codex`, still readable by the sandbox).
+`-1` (`--one-shot`) runs one request without the UI, prints the answer and
+exits. One-shot denies every approval, so a run never waits for a question;
+`--permission-mode manual` keeps a run read-only whatever the configuration
+says. `--session <ID>` resumes a saved conversation and `--worktree` runs in a
+git worktree of its own. The options are in
+[docs/configuration.md](docs/configuration.md#command-line).
 
-**Provider keys** do not leak either way. Every home, the default one included,
-keeps its keys in the OS keyring service `lulu-coding-agent:<its canonical
-path>` (a symlink and its target are one home), so a lulu started with `--home`,
-`LULU_HOME` or only another `HOME` starts with none of your keyring's keys,
-never reads them, and the keys it stores belong to it. That separates lulu's homes; it is not a wall:
-the keyring belongs to your OS user, so other programs you run as that user can
-read any entry. Moving or renaming a home (your own home folder included)
-changes its service: enter its keys again. For a key without a keyring, export
-`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, or name a variable with a provider's
-`api_key_env`.
+### Editors
 
-Deleting a sandbox folder leaves its keyring entries behind, and so does moving
-a home. `lulu keys forget` removes them:
+An editor that speaks the Agent Client Protocol launches `lulu acp`. The editor
+reads a turn as the terminal does, in the same words: each step titled with what
+it did and its size and time, an edit as a diff, a failed run with its last lines
+of output. It offers most of the TUI's commands under the same names,
+exposes the permission mode, model, reasoning effort and profile as session
+settings, and reopens saved sessions from the editor's thread list. A rejected
+permission request stops the turn. [acp.md](docs/design/acp.md) maps each part of
+a turn to what the editor receives.
 
-```sh
-lulu keys forget --home ./sandbox            # a home that still exists, or whose path you remember
-lulu keys forget --service 'lulu-coding-agent:/tmp/agent-1' Groq   # the folder is gone: the service `/status` showed; name the providers (needed where the keyring cannot list)
-lulu keys forget Groq 'Local Ollama'         # only these providers, of the home in force
-```
+### Providers and local models
 
-It lists the entries, asks before it removes them (`--yes` skips the question
-and is the only way through without a terminal), never reads or prints a key,
-and never creates a home. With no providers named it removes those the home's
-`config.yaml` marks as holding a key and every `provider:<name>` entry the
-keyring lists under the service (the macOS Keychain and the Linux Secret Service
-can list; where the platform cannot, it says so and works from the marks and the
-names you give). `--service` is refused (exit 2) unless it starts with
-`lulu-coding-agent:`, so it cannot be aimed at another program's entries.
-`lulu keys forget --help` has the exit codes.
+A provider is a name, a wire protocol (`anthropic-compatible` or
+`openai-compatible`) and a `base_url`; a model is written `<provider>:<model>`.
+Ollama, llama.cpp, vLLM, oMLX, LM Studio, SGLang, Splash, OpenRouter and the two
+clouds are recognised, each with its own limits read from the server; any other
+server is read generically. Keys go to the OS keyring, never to a file, or come
+from an environment variable for a headless run. Everything about providers,
+keys, engines and reasoning effort is in
+[docs/configuration.md](docs/configuration.md#providers-and-models).
 
-## What to know before pointing it at a workspace
+<p align="center">
+  <img src="docs/screenshots/providers.png" width="720" alt="The settings sheet on its Providers tab: each provider you named with its protocol, its address and whether it has an API key">
+</p>
 
-- **It edits files and runs commands.** The mode starts at `auto`: the shell
-  and file guards let a safe command or edit run and ask about a risky one,
-  and a separate model screens what no guard reads, asking whenever it cannot
-  tell. In `manual` mode every write, every file read beyond the workspace
-  (`read /etc/hosts`) and every command that changes the machine or reads
-  beyond the workspace (`cat /etc/passwd`, `cat ~/.ssh/id_ed25519`) is shown
-  before it runs, and a command or a read that stays inside the workspace
-  (`ls`, `git status`) runs without a question; `bypass` never asks. The file
-  tools reach wherever the mode lets them, as the shell does: in `auto` a
-  write beyond the workspace asks, and allowing it for the session allows
-  that folder. Choose the mode for the workspace you are in: the one you pick
-  is kept for new sessions.
-- **Its commands run in an OS sandbox** on macOS (Seatbelt) and Linux
-  (Landlock): a command may read the disk and write the workspace, the temp
-  folders and the build caches, nothing else, whatever the mode; a sandbox
-  that cannot be applied runs nothing. The sandbox itself, the network, the
-  credential files, signals to other processes and more writable folders are
-  each a setting on Settings › Security, or `/sandbox`:
+### Skills, MCP servers and plugins
 
-  ```yaml
-  capabilities:
-    io-local:
-      configurations:
-        sandbox: false                    # commands run without it
-        sandbox_network: false            # no connection from a command
-        sandbox_writable: ~/scratch       # more folders it may write
-  ```
+Skills are folders of instructions the model loads when they fit (`/skills`).
+MCP servers add tools (`/mcp`). Plugins bundle skills, MCP servers and hooks
+without a rebuild: web search is a plugin (`lulu plugin add lulu-tavily`, or
+`lulu-brave`, `lulu-exa`), and so is browsing (`lulu-chrome`,
+`lulu-playwright`). A plugin can make lulu stricter and never looser. Settings
+for each are in [docs/configuration.md](docs/configuration.md#capabilities), and
+how to write and install a plugin is in [docs/plugins.md](docs/plugins.md).
 
-  `sandbox: false` is the way through on a machine that cannot apply it (a
-  Linux kernel without Landlock, a container under emulation) for a one-shot
-  run, which takes no `/sandbox` command.
+## Before pointing it at a workspace
 
-  A project's config cannot change them, and a `!` command is your own and
-  runs outside it. Windows has no sandbox yet. Details:
-  [docs/design/sandbox.md](docs/design/sandbox.md).
-- **What leaves the machine.** Requests go to the model endpoint you
-  configured, search queries to the plugin you installed, fetched URLs to
-  their hosts, and MCP calls to the servers you added. Nothing else does.
-  Telemetry is off until you set an OTLP endpoint, and prompts and tool
-  data are exported only with `capture_payloads` on. An exporter that cannot
-  start (a machine without a system certificate store, say) never stops a
-  run: lulu says export is off for that run and still writes its log.
-- **What stays on it.** Sessions, spilled tool output and logs live under
-  `~/.lulu` and the workspace's `.lulu/`, owner-only. `lulu --home <path>`
-  (or `LULU_HOME=<path>`) moves what lives in `~/.lulu` (see the sandbox
-  section; prefer an absolute path, an existing folder you name has its mode
-  tightened to owner-only). Logs record tool names and sizes, not contents,
-  unless payload capture is on. For debugging a model server,
-  `logger.capture_raw_streams: true` also saves each model reply's raw stream
-  to `logs/lulu.raw.<date>` under the home, pruned with the logs; it is off by
-  default because replies can contain code.
-- **Keys.** Provider keys live in the OS keyring, bound to the address they were
-  entered for, never in `config.yaml` (see Keys above). A search plugin's key lives in
-  the keyring too (`mcp:<server>:<VARIABLE>`), read when its server starts; under
-  `key_store: env`, from lulu's environment instead.
-  Credential variables are kept out of the
-  environment of the agent's shell commands and of Chrome (a `!` command is
-  your own and keeps your environment). The redaction pass
-  scrubs credential patterns from requests; it is pattern based and not a
-  substitute for keeping secrets out of the files you ask it to read.
-- **A project's config is a cloned repository's file.** See the next section.
-- **Fetch.** `web_fetch` allows `http` and `https` only, checks
-  every address it resolves and every redirect hop, and blocks private,
-  loopback, link-local and cloud-metadata ranges. A browser plugin
-  (`lulu-chrome`, `lulu-playwright`) reaches the web through a proxy lulu
-  runs, which judges every connection its browser makes (a redirect, a click,
-  a frame) by the same rules, but lets loopback through, since developing
-  against a local server is the point. An MCP tool's `url`, `uri` and `href`
-  arguments are checked like a fetch's. An `http` provider `base_url` is accepted
-  for loopback and private addresses; elsewhere it needs an explicit
-  opt-in.
-- **Workspace content is untrusted.** Project instruction files, skills
-  and MCP tool descriptions are text the model reads; they are framed as
-  such and project skills need approval before use. The gate exists
-  because a file in a cloned repository can try to talk the model into
-  something.
-- **Terminal output is sanitised.** Model text and tool output are
-  stripped of control and escape sequences before they reach your
-  terminal or your clipboard.
+lulu edits files and runs commands. Choose the permission mode for the workspace
+you are in (`/mode`), and read [SECURITY.md](SECURITY.md) for what the gate, the
+sandbox, the fetch gate and redaction do and do not cover, what leaves the
+machine, and why a cloned repository's own `.lulu/config.yaml` may set only part
+of the configuration.
 
-### What a project's config may set
+## Documentation
 
-The workspace's `.lulu/config.yaml` is a file from whoever wrote the
-repository, so it cannot move your secrets, your queries or your logs. It may
-set:
-
-- the model pick (`model:`), `instructions` (added after lulu's built-in
-  prompt, framed as untrusted workspace content like `AGENTS.md`), and the
-  profile and UI settings;
-- a provider's `protocol`, `base_url` and `allow_insecure_http`, and a model's
-  sampling (`temperature`, `top_p`, `top_k`, `seed`, the two penalties);
-- a short list of harmless capability settings (memory backend,
-  extra redaction passes, a provider's default thinking
-  and effort), and it may switch a capability off, never on (the sanitizer
-  and the master switch are yours alone, below).
-
-Everything else is read from your own config file only; a project's value is
-ignored, and lulu says so at start in a notice that names the file and the
-settings, never a value. That covers `telemetry.*`, the `logger`, which backend
-a slot uses (`capability_slots`), whether the sanitizer or
-the master capabilities switch is on, the
-`system_prompt`, any other capability setting (Chrome's path, MCP servers, the
-permission mode, skill trust), a provider's `extra_body`,
-`engine`, `effort_levels`, `stream_watchdog` and `constrain_tools`, a model's output cap, thinking budget, stop
-sequences, context window and `stream_watchdog`, and `api_key_env`.
-
-A project can point a provider at another address, but never with your key: a
-project that changes a provider's `base_url` or `protocol`, turns
-`allow_insecure_http` on, or names an `api_key_env` your config does not, leaves
-that provider with no key from the keyring or the environment in that project,
-and lulu says so at start. Its requests, and your prompt, still go to the
-project's address, so read a repository's config before you trust it near a
-private prompt. A key typed in `/provider` for a provider whose address only a
-project's config gives is refused until you set the address in your own config.
-[SECURITY.md](SECURITY.md) has the full statement.
+| Read | For |
+| --- | --- |
+| [docs/configuration.md](docs/configuration.md) | Settings and config files, providers and keys, permission modes, the sandbox, profiles, MCP servers, environment variables, a project's config. |
+| [SECURITY.md](SECURITY.md) | How to report a vulnerability, what counts as one, and what lulu guarantees. |
+| [docs/plugins.md](docs/plugins.md) | Writing and installing plugins. |
+| [docs/design/](docs/design/) | The specs: [architecture](docs/design/architecture.md), the [terminal UI](docs/design/tui.md), [ACP](docs/design/acp.md), the [app](docs/design/app.md). |
+| [docs/glossary.md](docs/glossary.md) | What each word means in the docs and the code. |
+| [sdk/lulu-sdk](sdk/lulu-sdk/README.md) | Building an agent of your own on the SDK. |
+| [GUIDELINES.md](GUIDELINES.md), [CONTRIBUTING.md](CONTRIBUTING.md) | The rules the code follows; how to build, test and submit. |
 
 ## Development
 
@@ -692,10 +207,6 @@ just screenshots # regenerate docs/tour.gif and the stills from the headless UI 
 
 What `just verify` runs and the tools it needs are in
 [CONTRIBUTING.md](CONTRIBUTING.md#the-gates).
-
-Architecture and conventions are in [GUIDELINES.md](GUIDELINES.md); how to
-contribute is in [CONTRIBUTING.md](CONTRIBUTING.md); how to report a
-vulnerability is in [SECURITY.md](SECURITY.md).
 
 ## Licence
 
@@ -709,25 +220,20 @@ intentionally submitted for inclusion in the work by you, as defined in the
 Apache-2.0 license, shall be dual licensed as above, without any additional
 terms or conditions.
 
-The whole stack is open source. Every dependency is under a permissive
-licence on the allow-list in `deny.toml`: MIT, Apache-2.0, BSD-2-Clause,
-BSD-3-Clause, ISC, Zlib, BSL-1.0 and a few public-domain-style dedications
-(Unicode-3.0, 0BSD, MIT-0, CC0-1.0, Unlicense, CDLA-Permissive-2.0). No
-GPL, LGPL, AGPL or source-available licence is in the build, and the one
-weak copyleft licence allowed, MPL-2.0 (file-level; `option-ext`, in the desktop
-app, is linked unmodified), is credited in the notices below;
-`cargo deny check licenses` enforces this locally and in CI, and a crate
-offered under a choice of licences is taken under the permissive one. The
-font used to render the tour and the stills is under the SIL Open Font
-License 1.1; its licence text sits next to it in `docs/assets/fonts/`. The
-logo in `docs/` is part of this project and carries the same licence as
-the code. Portions of the inline terminal viewport are adapted from an
-Apache-2.0 project, as [NOTICE](NOTICE) records.
+Every dependency is under a permissive licence on the allow-list in `deny.toml`,
+which `cargo deny check licenses` enforces locally and in CI; the one weak
+copyleft licence allowed, MPL-2.0 (file-level; `option-ext`, in the desktop app,
+is linked unmodified), is credited in the notices below. The font used to render
+the tour and the stills is under the SIL Open Font License 1.1; its licence text
+sits next to it in `docs/assets/fonts/`. The logo in `docs/` is part of this
+project and carries the same licence as the code. Portions of the inline
+terminal viewport are adapted from an Apache-2.0 project, as [NOTICE](NOTICE)
+records.
 
 Third-party notices: the licences of the crates each binary is built from are in
 [THIRD-PARTY-NOTICES-lulu.md](THIRD-PARTY-NOTICES-lulu.md) and
-[THIRD-PARTY-NOTICES-lulu-app.md](THIRD-PARTY-NOTICES-lulu-app.md), which
-releases ship next to the licence files.
+[THIRD-PARTY-NOTICES-lulu-app.md](THIRD-PARTY-NOTICES-lulu-app.md), at the root
+of the source next to the licence files.
 
 ## Notice
 

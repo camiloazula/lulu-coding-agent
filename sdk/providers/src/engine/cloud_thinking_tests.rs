@@ -244,7 +244,7 @@ async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability()
     );
 }
 
-/// A rejection of the field naming it is retried once without it (D13), so
+/// A rejection of the field naming it is retried once without it, so
 /// a model list that was wrong costs one extra request, not the turn.
 #[tokio::test]
 async fn a_rejected_cloud_thinking_field_is_retried_once_without_it() {

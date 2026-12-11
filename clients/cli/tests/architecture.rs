@@ -411,7 +411,7 @@ fn members_reaching_gpui() -> Vec<String> {
 /// What the in-tree browser capability was called, and its surfaces: the
 /// browser is the `lulu-chrome` and `lulu-playwright` plugins now, and nothing
 /// in `sdk/`, `clients/` or `capabilities/` may name the crate, its client, its
-/// settings page, its command or its tools again (milestone 22). The words
+/// settings page, its command or its tools again. The words
 /// "web browser" and the app's open-in-browser helper do not match any of
 /// these.
 const REMOVED_BROWSER_NAMES: &[&str] = &[

@@ -46,9 +46,9 @@ enforces it.
   number of the job they are about, and `bash` declares `again`, that its
   result is the status of a job's command sent again, for the frontends'
   [link to the step that started it](#what-a-wait-and-a-stop-show)), so the model never reads a file twice
-  because it changed it: an edit of a 10 KB file cost the model about 5,500
-  tokens and costs about 80 (Nemotron 3.5 Lightning's tokenizer,
-  2026-11-06). The bad-model suite pins it
+  because it changed it: an edit of a 10 KB file costs the model about 80
+  tokens, where reading the file again to see the edit costs about 5,500
+  (Nemotron 3.5 Lightning's tokenizer, measured 2026-11-06). The bad-model suite pins it
   (`an_edits_diff_copies_reach_the_frontend_and_not_the_model`). What the
   model does read of an edit of a prose file (`.md`, `.markdown`, `.txt`,
   `.rst`) is `elsewhere`: up to 6 other lines of the file (`N: text`) that
@@ -190,7 +190,7 @@ the file by, and a formatter writes each path it shows through `ResultPaths`.
 A place under the root counts in either spelling of it (`/var/…` and
 `/private/var/…` on macOS), and a first component of `~` is written `./~` so
 the tools do not read it as the home folder. The echoes of the directory
-searched (`scanned_root`, `root`) are the resolved path, as before. A summary is
+searched (`scanned_root`, `root`) are the resolved path. A summary is
 cut at `MAX_SUMMARY_BYTES` (200, `capabilities_core`), and a location cut in two is a path a model may copy, so
 `detect_languages`'s summary names as many ecosystems as fit, each with its
 whole location, then `and N more`; `data.ecosystems` keeps all of them.
@@ -211,9 +211,10 @@ rarely starts from (`text_search` finds one). A TypeScript or JavaScript
 `export const` stays, since that is how those languages export a function.
 
 Measured on Nemotron 3.5 Lightning's tokenizer through oMLX's
-`count_tokens` (2026-11-06), what the model reads:
+`count_tokens` (2026-11-06), what the model reads in each shape; lulu sends
+the second:
 
-| Result | Before: pretty JSON, items as objects | After: compact JSON, items as lines |
+| Result | Pretty JSON, items as objects | Compact JSON, items as lines |
 | --- | --- | --- |
 | `repo_map` of `sdk/agent/src` | folded to 23 directories: 808 (the 820-symbol file list it folded, `impl` rows and constants in it, 31,836) | the whole map, 435 symbols in 88 files: 3,575 |
 | `text_search`, 60 hits | 3,315 | 1,985 |
@@ -222,7 +223,7 @@ Measured on Nemotron 3.5 Lightning's tokenizer through oMLX's
 | `read`, 267 lines | 4,109 | 4,078 |
 
 Most of the saving is the item lines: the same 60 hits as objects cost 2,530
-compact.
+in compact JSON.
 
 ## Where the model-facing text lives
 
@@ -766,7 +767,7 @@ status, and a shell line hides three things the result therefore says in
   missing file). A `| wc -l` that printed `0` stays an error. An exit of 0 whose
   stderr says `command not found`, `no matches found` or `No such file or
   directory` gets a note too: part of the line failed behind the status.
-- **Why a search failed (#889).** The error of a failed search stage (and the
+- **Why a search failed.** The error of a failed search stage (and the
   note of one that printed matches first) says why, from what is known and
   never from stderr that was thrown away (`grep -E 'eval(' -rn .
   2>/dev/null | head` once said "stderr says which" of an stderr the line had
@@ -842,20 +843,20 @@ kept whole in history.
 A command is not killed because it is slow. A `bash` call that is still running
 after its foreground budget, or that the model started with `background: true`,
 carries on as the session's job; the call returns what the command has written
-and says so, and the model reads the rest with `wait`. This replaces the old
-`timeout` argument, the kill that threw the output away, and the guard that
-redirected a retry through `| tail`: a slow `cargo test | tail -n 20` loses
-nothing now, since it is not killed, and `tail` prints at the end, when `wait`
+and says so, and the model reads the rest with `wait`. There is no
+`timeout` argument, no kill that throws the output away and no guard that
+redirects a retry through `| tail`: a slow `cargo test | tail -n 20` loses
+nothing, since it is not killed, and `tail` prints at the end, when `wait`
 returns it.
 
 `bash`'s arguments are `command` and `background` (optional boolean). `timeout`
-is gone from the model's schema; `Shell::run`'s `timeout_secs` stays for the
+is not in the model's schema; `Shell::run`'s `timeout_secs` stays for the
 user's own `!` shell and the app's commit, which are synchronous and killed at
 their limit, never a job.
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `bash` | `command`, `background` | Runs the line. Still running after the foreground limit (60 s by default, `bash_foreground_secs`), or after a 2 s grace with `background: true`: returns `still running as job N after Ns`, the output so far, and a note saying `wait` and `stop`. A command that ends before then returns as it always did, with `exit`. |
+| `bash` | `command`, `background` | Runs the line. Still running after the foreground limit (60 s by default, `bash_foreground_secs`), or after a 2 s grace with `background: true`: returns `still running as job N after Ns`, the output so far, and a note saying `wait` and `stop`. A command that ends before then returns with `exit`. |
 | `wait` | none | Blocks for up to the foreground limit. Returns the job's final output and exit code when it ends (summary `job N ended after Ns, exit=C`), or, at the cap, only the output written since the model last saw some, with `still running` and a note; the job is not stopped. It gives the result of the job it waited on, never another job's that ended unwaited (that one is given by the next `wait`, or told in the next request). With no job running, the result of the newest job that ended and was not given yet (the one the model last started, not an older one it was told of; the older is given by the next `wait`); with none: `error`, `no job is running`. |
 | `stop` | none | Kills the job and the processes in its process group, and returns the output it wrote (summary `stopped job N after Ns`). With no job: `error`. A process that left the group (`setsid`, `setpgid`; GNU `timeout` does) is not reached, and the result says so. |
 
@@ -922,7 +923,7 @@ stays the starter's, and only a stop of that run ends it.
 
 **The same command again is the job.** A `bash` call whose command, as
 `bash_guard::is_the_jobs` compares it (`2>&1` and trailing filter stages like
-`| tail -n 20` taken off, as the old retry guard compared), is the running
+`| tail -n 20` taken off), is the running
 job's returns that job's status (as `wait` would, without blocking) and starts
 nothing: a model that re-sends the build it started never runs it twice.
 
@@ -970,7 +971,7 @@ all.
   and escapes `stop` and these kills; `stop`'s result says so. A rebuild of
   the agent for a model or a config switch keeps the session's state, and so
   its job. A cancelled call kills the whole process group of a command that is
-  not yet a job, as it did.
+  not yet a job.
 - Stop means stop. A job outlives the call that started it and a turn that
   ends or **fails** (the next message resumes the turn and can `wait` for
   it), but not a turn the user stops: a stop is `AgentOp::Cancel`, which
@@ -1016,7 +1017,7 @@ all.
   `AgentOp::CancelDenied`, not `AgentOp::Cancel`. The agent tells the board
   (`JobBoard::note_denied`) before it aborts the turn on that op, and `end_run`
   of that run ends nothing, in the guard and in the session layer's late call
-  alike; the turn is recorded cancelled and resumed as before, only its job
+  alike; the turn is recorded cancelled and resumed, and only its job
   stays, like a failed turn's. Every `Cancel` (Esc, the stop button) is a stop
   and ends the jobs, whatever was answered before it: nothing is remembered
   between ops, so a deny answered with no stop after it, in a turn that goes

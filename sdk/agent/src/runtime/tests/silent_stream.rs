@@ -1,4 +1,4 @@
-//! The silent-stream watchdog (#889): a request whose stream delivers no output
+//! The silent-stream watchdog: a request whose stream delivers no output
 //! for too long is stopped, and a slow one that is working is not.
 //!
 //! Every stream here is scripted events with pauses between them, on a paused

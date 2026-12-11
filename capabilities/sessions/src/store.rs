@@ -573,7 +573,7 @@ fn write_conversation(
         .iter()
         .map(|message| message.len() as u64 + 1)
         .sum();
-    // Only on unix for now: elsewhere a log is not compacted yet.
+    // Only on unix: elsewhere a log is not compacted.
     if cfg!(unix) && grown > REWRITE_FLOOR && grown > 2 * (conversation + 1024) {
         let compact = compact_log(id, &log.read()?, &at, model, cwd, messages)?;
         if grown > 2 * compact.len() as u64 {

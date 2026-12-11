@@ -63,7 +63,7 @@ lulu's rule bans using the `openrouter.ai` host as a signal. The signals below c
   - "If context compression is disabled and your total tokens exceed the model's context length, the request will fail with an error message suggesting you either reduce the length or enable context compression" (https://openrouter.ai/docs/guides/features/message-transforms). The test is prompt + completion (`max_tokens`) against the window.
   - The typed error is `context_length_exceeded` → HTTP **400** (not 413; 413 `payload_too_large` is body size) (https://openrouter.ai/docs/api_reference/errors-and-debugging#token-and-length-limits).
   - Before commit it is a normal JSON error with that status. That covers failures raised before the request reaches a provider and "a non-2xx upstream status" at connection time (https://openrouter.ai/docs/api_reference/streaming#errors-before-the-response-is-committed).
-  - The docs do not say whether OpenRouter counts the tokens itself and rejects up front, or forwards the request and relays the provider's 400. See open questions.
+  - The docs do not say whether OpenRouter counts the tokens itself and rejects up front, or forwards the request and relays the provider's 400.
 - **Fallback.** "Context length validation errors" can trigger fallback to the next model in `models`/`fallbacks` (https://openrouter.ai/docs/guides/routing/model-fallbacks#fallback-behavior). Provider-level fallback also runs before any token is sent (https://openrouter.ai/docs/api_reference/errors-and-debugging#pre-stream-errors).
 - **Routing by `max_tokens`.** "If you set a `max_tokens`, then OpenRouter will only route to providers that support a response of that length" (https://openrouter.ai/docs/guides/routing/provider-selection). A large `max_tokens` narrows the endpoint set; one larger than every endpoint's cap presumably leaves no endpoint (404/503, unverified).
 - **Window fills during generation.** `finish_reason: "length"` (normalized set `tool_calls, stop, length, content_filter, error`; https://openrouter.ai/docs/api_reference/overview#finish-reason). The mid-stream list also names "the context window fills up while producing output" as an error cause (https://openrouter.ai/docs/api_reference/errors-and-debugging#mid-stream-errors).
@@ -130,19 +130,6 @@ It "can be the first and only event in the stream" (https://openrouter.ai/docs/a
 - **`/models` list.** Defaults to text-output models only. Without `offset`/`limit` it returns the full list (https://openrouter.ai/docs/guides/overview/models#query-parameters). `GET /api/v1/models/user` (bearer) filters by the account's provider, privacy and guardrail settings, which is closer to what can actually serve lulu's key.
 - **Sticky routing.** `session_id` routes all requests of a session to the same provider "to maximize prompt cache hits" (`#/components/schemas/ChatRequest/properties/session_id`). As a side effect it keeps the enforced window stable across turns.
 - **Retry-After** on 429/503 (and 402 in-flight) (https://openrouter.ai/docs/api_reference/errors-and-debugging#retry-after-header).
-
-## Open for the live check
-1. Does OpenRouter tokenize and pre-filter endpoints by prompt length (so a long prompt is routed only to endpoints whose `context_length` fits), or does it forward and relay the provider's 400? This decides whether the enforced window is min(endpoint) or max(endpoint).
-2. What is the exact `error.message` for an over-window request with compression disabled? Does it carry `metadata.error_type: "context_length_exceeded"`, and does `provider_code` appear?
-3. Is top-level `context_length` always ≥ every endpoint's `context_length`, or does it equal `top_provider.context_length`? Is `top_provider` the endpoint routing picks first?
-4. What is the default output cap when `max_tokens` is omitted: the endpoint's `max_completion_tokens`, the provider default, or OpenRouter's "fixed per-request cap"?
-5. Does Chat Completions ever turn `context_length_exceeded` into a 200 with `finish_reason: "length"`, as the Responses API does?
-6. Is `per_request_limits` ever non-null today, and is it enforced (and with what error)?
-7. Does every chat response carry `id` = `gen-…`, a top-level `provider`, and the `X-Generation-Id` header? The spec example shows `chatcmpl-123` and no `provider` field.
-8. Is mid-stream `error.code` a number (Errors page) or a string like `"server_error"` (Streaming page example)?
-9. What does a request with `max_tokens` above every endpoint's `max_completion_tokens` return: 404 "No allowed providers…", 503, or 400?
-10. Does `/api/v1/messages` behave like Anthropic for overflow (400 `invalid_request_error` + `error_type`) and accept omitted `max_tokens`?
-11. Does `GET /api/v1/models` answer without an `Authorization` header? The spec's global security is `apiKey`; the docs' curl examples send none.
 
 ## Draft fixtures
 In `fixtures/openrouter/`, each with a `.provenance` sidecar (`provenance: docs`):

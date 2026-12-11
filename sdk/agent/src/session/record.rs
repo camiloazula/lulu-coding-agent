@@ -13,7 +13,7 @@
 //!
 //! What the session layer never sees is not recorded: a frontend's own
 //! `!cmd`, and the window's own runs (a revert, a commit), which reach the
-//! frontend's reducer alone (`docs/backlog.md`).
+//! frontend's reducer alone.
 
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};

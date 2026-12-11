@@ -266,7 +266,7 @@ fn a_quiet_stream_is_a_phase_that_output_ends() {
 }
 
 /// Before the request's first output the engine is reading it: that is no
-/// silence to report, whatever the run says (#889, D2).
+/// silence to report, whatever the run says (#889).
 #[test]
 fn a_quiet_notice_never_moves_the_read() {
     let phase = Phase::Reading.after(&quiet(Some(30_000)), false);

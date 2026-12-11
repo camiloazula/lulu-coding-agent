@@ -1,5 +1,5 @@
-//! A key a project config took away never reaches the wire (#253, decision D5
-//! of #249): a loopback server sees the requests of a provider whose key is
+//! A key a project config took away never reaches the wire (#253): a
+//! loopback server sees the requests of a provider whose key is
 //! withheld, and none carries a credential header, for either protocol and on
 //! every path the resolver opens (a turn, a model list). The control gives the
 //! same provider its key and sees it arrive, so the silence is the withholding's

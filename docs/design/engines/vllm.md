@@ -4,7 +4,7 @@ Release read: v0.30.0 (published 2026-09-22, latest non-prerelease per `api.gith
 
 All source paths below are at tag `v0.30.0` (`raw.githubusercontent.com/vllm-project/vllm/v0.30.0/<path>`).
 
-**Live check, 2026-10-08 (#223), against vLLM 0.31.0** (`GET /version`; `system_fingerprint: vllm-0.31.0-d894e556`): see "Measured" below. Where the live server and the v0.30.0 reading below disagree, the section says so and the live answer wins. Source paths cited in "Measured" are from the installed 0.31.0 package.
+**Live check, 2026-10-08, against vLLM 0.31.0** (`GET /version`; `system_fingerprint: vllm-0.31.0-d894e556`): see "Measured" below. Where the live server and the v0.30.0 reading below disagree, the section says so and the live answer wins. Source paths cited in "Measured" are from the installed 0.31.0 package.
 
 ## Protocols served
 - **OpenAI Chat Completions** `POST /v1/chat/completions` — `vllm/entrypoints/openai/chat_completion/api_router.py:41-80` (`create_chat_completion`). Also `/v1/completions`, `/v1/responses`.
@@ -71,7 +71,7 @@ Variants:
 
 ## Request quirks
 - `tool_choice`: `"none" | "auto" | "required" | {"type":"function","function":{"name"}}` (`chat_completion/protocol.py:238-244`). Default is `"none"`, but becomes `"auto"` when `tools` is present and `tool_choice` is absent (`:927-930`). `"auto"` without `--enable-auto-tool-choice --tool-call-parser` → 400 `"\"auto\" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set"`; `"required"`/named without a parser → `tool_choice=… requires --tool-call-parser to be set` (`vllm/renderers/online_renderer.py:198-226`). So tools that work at all require server flags; lulu should surface that 400 clearly.
-- `strict` on tools: `FunctionDefinition` not read here; unknown fields are accepted and ignored (`OpenAIBaseModel` `extra="allow"`, `engine/protocol.py:37-39`). Open for the live check.
+- `strict` on tools: `FunctionDefinition` not read here; unknown fields are accepted and ignored (`OpenAIBaseModel` `extra="allow"`, `engine/protocol.py:37-39`). Measured: accepted ("Measured").
 - `stream_options` only with `stream: true`, else 400 `"Stream options can only be defined when \`stream=True\`."` (`chat_completion/protocol.py:797-808`). `include_usage` is honoured; `--enable-force-include-usage` forces it on (`api_utils.py:289-301`).
 - `max_completion_tokens` preferred; `max_tokens` accepted (deprecated).
 - Reasoning: response field `reasoning` (request messages may send `reasoning_content`, renamed to `reasoning`) (`chat_completion/protocol.py:72, 534-556`); `reasoning_effort` ∈ none…max and `include_reasoning` (`:245-259`); setting `reasoning_effort` also sets `chat_template_kwargs.enable_thinking` (`:597-598`).
@@ -95,7 +95,7 @@ Prompts: *bat* = "A bat and a ball cost 1.10 in total. The bat costs 1.00 more t
 | Over the window, no `max_tokens` | 400 `BadRequestError`, `param: "input_tokens"`: "…you requested 0 output tokens and your prompt contains at least 32769 input tokens, for a total of at least 32769 tokens…". | 40,000-word prompt (really 40,052 tokens). |
 | Over the window, `max_tokens: 1` | The same wording with 1 output token and "at least 32768 input tokens … at least 32769 tokens" (`value=32768`). The count is cut at `max_input_tokens + 1`, as the source says: the true size (40,052) is not in the message. | Same prompt; the check's own request is the recorded `error-overflow.json`. |
 | `max_tokens` above the window | 400, `param: "max_tokens"`: "max_tokens=50000 cannot be greater than max_model_len=32768. Please request fewer output tokens. (parameter=max_tokens, value=50000)". **The v0.30.0 text read above, `max_model_len=max_total_tokens=…`, is not what 0.31.0 says.** | 10-word prompt, `max_tokens` 50000. |
-| A prompt of exactly the window, no `max_tokens` (an open question) | 400, `param: "max_tokens"`: "max_tokens must be at least 1, got 0." It does not return an empty reply, and its words do not contain "maximum context length", so it is an invalid request to lulu, not an overflow. Lulu always sends `max_tokens`, so it cannot meet this one. | A prompt of exactly 32,768 tokens by `/tokenize`. |
+| A prompt of exactly the window, no `max_tokens` | 400, `param: "max_tokens"`: "max_tokens must be at least 1, got 0." It does not return an empty reply, and its words do not contain "maximum context length", so it is an invalid request to lulu, not an overflow. Lulu always sends `max_tokens`, so it cannot meet this one. | A prompt of exactly 32,768 tokens by `/tokenize`. |
 | Messages route over the window | 400 `{"type":"error","error":{"type":"BadRequestError","message":…}}`, the same message. `error.type` is vLLM's, not Anthropic's. | `POST /v1/messages`. |
 | Silent truncation | None: every oversized prompt was refused (no `truncate_prompt_tokens` was sent). | The requests above. |
 | Out of memory | **Not measured.** A crash of the engine (HTTP 500) would end the run, and the server's KV cache holds 211,171 tokens, more than 6 full windows, so a request cannot exhaust it. `error-oom.json` stays from the source. | Reasoned from `kv_cache_size_tokens`. |
@@ -139,15 +139,6 @@ Requests as sent, Chat Completions unless stated; the model is the one above.
 
 ### Not checked
 The experimental Rust frontend; a server launched without a reasoning parser (the answer to `thinking_token_budget`, and so the real wording the fail-soft retry matches, is vLLM's source text, not a recording); `--enable-prompt-tokens-details`; the OOM (500) and queue-full (503) bodies; a model other than this one (its template's effort list, and whether it thinks by default); and the exact `strict` behaviour.
-
-## Open for the live check
-Answered on 2026-10-08 (see "Measured"): the "at least N" form is what the chat path answers; a prompt of exactly `max_model_len` with no `max_tokens` is a 400 ("max_tokens must be at least 1, got 0"); `/v1/messages/count_tokens` answers the overflow 400 for a prompt over the window while `/tokenize` counts it; `strict` in a tool definition is accepted; the `Server` header is `uvicorn`.
-
-Still open:
-- Rust frontend (`VLLM_USE_RUST_FRONTEND=1`): error envelope and whether `/v1/models` still carries `max_model_len`.
-- The out-of-memory (500, engine dead) and queue-full (503) bodies: no safe way to provoke them on this server.
-- A server launched without `--reasoning-parser`: the real answer to `thinking_token_budget` (the fail-soft retry's wording is the source's), and with `--enable-prompt-tokens-details`: the real `cached_tokens`.
-- A second model: whether its template lists effort levels, and which.
 
 ## Fixtures
 `sdk/providers/tests/fixtures/engines/vllm/` (paths in older sections of this file, `fixtures/vllm/…`, are relative to `sdk/providers/tests/fixtures/engines/`). Each has a `.provenance` sidecar.

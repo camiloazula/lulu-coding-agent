@@ -1103,7 +1103,7 @@ fn a_picker_states_its_trail_and_esc_goes_back_one_level() {
     assert_eq!(setup.sheet.sheet().title(), "Providers");
 }
 
-// --- Review follow-ups --------------------------------------------------------
+// --- Renames, creations and the keyring --------------------------------------
 
 /// A legacy section has no protocol of its own (its name says it): renamed, it
 /// takes the protocol along, or the file would no longer load.
@@ -2165,7 +2165,7 @@ fn a_variable_after_another_edit_is_still_withheld_for_a_project_defined_provide
 }
 
 /// A key typed for a provider whose address only a project file gives is NOT
-/// stored (D9): the keyring would bind it to the user's own file, which has no
+/// stored: the keyring would bind it to the user's own file, which has no
 /// address for it, and outside this project it would go to the protocol's
 /// cloud. The person is told to set the address in their own config first;
 /// nothing is written and nothing is sent.

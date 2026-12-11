@@ -285,7 +285,7 @@ impl Workspace {
     }
 
     /// Show `words` in the tray for a moment: what the tray's facts cannot
-    /// say (a refusal, a saved default, a command the app does not have yet).
+    /// say (a refusal, a saved default, a command the app does not have).
     pub fn say(&mut self, words: impl Into<String>, cx: &mut Context<Self>) {
         self.composer.said += 1;
         let at = self.composer.said;

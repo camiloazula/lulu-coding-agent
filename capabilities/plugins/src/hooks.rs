@@ -102,7 +102,7 @@ pub enum HookMode {
     /// One process per event.
     Command,
     /// One long-lived process per plugin: reserved. It loads, is listed as
-    /// not supported yet, and does not run.
+    /// not supported, and does not run.
     Server,
 }
 

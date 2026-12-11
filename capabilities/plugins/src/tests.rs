@@ -1211,7 +1211,7 @@ fn hooks_declared_inline_load_as_hooks_declared_in_the_file() {
     );
     let found = fx.discover();
     let plugin = loaded(&found, Scope::Global, "inline");
-    // The one finding: the `mode: server` hook is listed as not supported yet.
+    // The one finding: the `mode: server` hook is listed as not supported.
     assert_eq!(plugin.findings.len(), 1, "{:?}", plugin.findings);
     assert_eq!(plugin.findings[0].rung, Rung::Skipped);
     assert!(plugin.findings[0].message.contains("not supported yet"));
@@ -1907,7 +1907,7 @@ async fn shutdown_without_hooks_changes_nothing() {
 }
 
 // ---------------------------------------------------------------------------
-// Review follow-ups: every way a gate could go quiet fails closed.
+// Every way a gate could go quiet fails closed.
 // ---------------------------------------------------------------------------
 
 #[test]

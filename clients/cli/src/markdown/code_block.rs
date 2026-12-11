@@ -2,8 +2,7 @@
 //!
 //! The frame is two dim horizontal rules with the language label tucked
 //! into the top rule (`─── lang ─────`), and the code body indented and
-//! dim-styled between them. We do not yet do syntax highlighting; that's
-//! a follow-up if it becomes worth the dep.
+//! dim-styled between them, with no syntax highlighting.
 
 use ratatui::{
     style::{Modifier, Style},

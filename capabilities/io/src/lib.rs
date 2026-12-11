@@ -13,8 +13,9 @@
 //! The bundled `search` module (ast-grep + ripgrep over the gitignore-aware walker)
 //! also backs the structural code-intelligence tools — `repo_map`/`ast_search` —
 //! but those are *advertised* by the sibling `capability-code` crate, which
-//! depends on this one and calls [`run_repo_map`]/[`run_ast_search`]. The search
-//! module lives here (the backend) so a non-local backend would supply its own.
+//! reaches this backend through `CodeIntelligence` (it depends on this crate
+//! only in its tests). The search module lives here (the backend) so a
+//! non-local backend would supply its own.
 //!
 //! Internally the capability owns its workspace roots behind an `Arc<Inner>`
 //! (see the `state` module), while per-session bash cwd tracking lives in the

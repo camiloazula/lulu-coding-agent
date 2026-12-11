@@ -109,8 +109,8 @@ impl Instruction {
 /// picks via `/capabilities`). `Open` capabilities coexist freely, while
 /// `Mandatory` capabilities are loaded regardless of user toggles.
 ///
-/// Slot identifiers are `&'static str` for now — all slots are known at
-/// compile time. Widen to `String` if a plugin system arrives.
+/// Slot identifiers are `&'static str`: all slots are known at compile
+/// time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CapabilityKind {
     /// Always loaded; not affected by `capabilities_active` or per-capability

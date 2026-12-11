@@ -5,7 +5,7 @@
 //! measurements record it (oMLX's, vLLM's, `mlx_lm`'s and `SGLang`'s rows); **documented**
 //! where the engine's file in `docs/design/engines/` states it from docs or source; **unknown**
 //! otherwise, and unknown means today's behaviour: nothing here changes a
-//! request. Turning documented into measured is epic #230.
+//! request.
 
 use model::{Enforcement, Engine, EngineProfile, Fact, SilentCut, ThinkingControl, TokenCost};
 
@@ -131,8 +131,8 @@ const fn llamacpp() -> EngineProfile {
 /// It enforces no window: a 279,715-token prompt, 17,571 over the model's
 /// 262,144, was taken whole, recalled from its first line, and a reply ran on
 /// past the window until `max_tokens`. "Never cuts" is measured on Nemotron-H
-/// only: a model with rotating caches (Gemma, Mistral variants) is untested
-/// (`engines/mlx-lm.md`, "Open for the live check"). It has no count endpoint (404) and
+/// only: a model with rotating caches (Gemma, Mistral variants) is untested.
+/// It has no count endpoint (404) and
 /// reports `cached_tokens` over a prompt count that includes the cached prefix.
 /// Thinking: `chat_template_kwargs.enable_thinking: false` turns it off,
 /// `reasoning_effort` (every level) and the budget fields tried are ignored.
@@ -383,7 +383,7 @@ mod tests {
     /// is launched with `--enable-prompt-tokens-details`, and a prompt count
     /// that includes the cached prefix) and `mlx_lm` (2026-10-10: `cached_tokens`
     /// over a whole-prompt count) and llama.cpp (2026-10-29: the same, over both
-    /// APIs); the rest wait for epic #230.
+    /// APIs); on the rest they are unknown.
     #[test]
     fn cost_is_known_only_for_the_checked_engines() {
         for engine in Engine::ALL {
@@ -515,9 +515,9 @@ mod tests {
         }
     }
 
-    /// Only oMLX, vLLM, `mlx_lm`, `SGLang` and llama.cpp have a measured fact: the live
-    /// checks done so far (epic #230). Ollama's run (#220) is recorded in its
-    /// doc only: its facts were checked over Chat Completions alone, so the profile row stays documented (the promotion rule in docs/design/engines.md, "Engine profiles (#199)").
+    /// Only oMLX, vLLM, `mlx_lm`, `SGLang` and llama.cpp have a measured fact: the
+    /// engines checked live. Ollama's run (#220) is recorded in its
+    /// doc only: its facts were checked over Chat Completions alone, so the profile row stays documented (the promotion rule in docs/design/engines.md, "Engine profiles").
     #[test]
     fn only_the_checked_engines_have_measured_facts() {
         for engine in Engine::ALL {

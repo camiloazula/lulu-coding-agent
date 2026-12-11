@@ -69,8 +69,8 @@ frontend:
    the first was made from). Skipped entries are never found, and the folder is
    absolute.
 2. Else an **implicit** project: named after the folder, with that one folder.
-   Nothing is written for it. This is the whole of what a session was before
-   projects existed, so a frontend with no `projects:` entry changes nothing.
+   Nothing is written for it. A frontend with no `projects:` entry changes
+   nothing: this is the whole of what a session is without projects.
 
 Only the primary finds a project. Being another project's source does not: lulu
 started in a library folder that project `lulu` lists works in the library
@@ -91,7 +91,7 @@ shell start from; a project is what fills it with more than one.
 - **Permission** judges a path inside any source as inside the workspace: the
   sources widen what the agent may write, which is why the record is the
   user's.
-- **Workspace context** names the working directory and its branch as before
+- **Workspace context** names the working directory and its branch
   (and the main checkout, when it is a linked worktree, and the other checkouts of the repository below it, [system prompt](system-prompt.md)), then each other source with its branch (`- Other source folder: <path>
   (branch <name>)`), so the model knows they exist and reaches them by
   absolute path, and one line more that says so: relative paths and commands
@@ -142,10 +142,9 @@ shell start from; a project is what fills it with more than one.
   and the project's `.lulu/config.yaml` (the guide files are the primary's by
   default, [above](#guide-files)). Each is one voice or one
   fact about the folder lulu started in, and a source's would be a second author.
-- **Sessions** record the folder they ran in, as before (`SessionMeta::cwd`);
+- **Sessions** record the folder they ran in (`SessionMeta::cwd`);
   the memory capability knows no project. A frontend that groups sessions by
-  folder groups them by primary, and a worktree's under its primary, as it
-  did.
+  folder groups them by primary, and a worktree's under its primary.
 - **`/status`** (every frontend, through `agent::status_report`) has a
   `project` row and a `sources` row when the project is defined, and the
   workspace-context capability adds a `guide` row naming the root guides the

@@ -161,9 +161,8 @@ fn language_patterns(lang: Language) -> &'static [(&'static str, &'static str)] 
             ("fn", "$RET $NAME($$$) { $$$ }"),
             ("struct", "struct $NAME { $$$ };"),
         ],
-        // For languages we don't have curated patterns yet, repo_map
-        // returns nothing for them — the agent can use ast_search
-        // directly.
+        // For a language with no curated patterns, repo_map returns
+        // nothing — the agent can use ast_search directly.
         _ => &[],
     }
 }

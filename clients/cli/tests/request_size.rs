@@ -1,6 +1,7 @@
 //! The static floor of a request: what `lulu` sends on every request of every
 //! turn before the conversation adds anything, pinned so that a change that
-//! grows it shows in review (ROADMAP.md, ticket 8).
+//! grows it shows in review (`docs/design/system-prompt.md`, "A request keeps
+//! its start").
 //!
 //! The real binary runs one-shot against the loopback fake
 //! (`common/fake_openai.rs`) in a workspace holding a `CLAUDE.md`, with the
@@ -20,7 +21,8 @@
 //! Bytes are a proxy. Tokens are what a model pays for, and only an engine can
 //! count them through its chat template, so the same file holds a manual check
 //! (`#[ignore]`d): `just request-size` sends each part to a live engine's
-//! `count_tokens` endpoint and prints the table ROADMAP.md shows.
+//! `count_tokens` endpoint and prints each part's bytes and tokens, the four
+//! parts that section names.
 //!
 //! ```text
 //! just request-size
@@ -375,7 +377,7 @@ fn anthropic_tool(tool: &Value) -> Value {
     })
 }
 
-/// Thousands with a comma, as the ROADMAP's tables write them.
+/// Thousands with a comma, as the printed table writes them.
 fn thousands(n: impl std::fmt::Display) -> String {
     let digits = n.to_string();
     let mut out = String::new();

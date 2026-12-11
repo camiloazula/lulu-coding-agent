@@ -378,7 +378,7 @@ pub const MCP_GET_PROMPT: &str = "mcp_get_prompt";
 /// in an MCP tool call's arguments is judged as an address: `url`, `uri` and
 /// `href`, when the value has a scheme of [`MCP_ADDRESS_SCHEMES`]. lulu has no
 /// metadata on a discovered tool that says which argument is an address, so the
-/// key and the scheme are what tell; tool metadata will replace them.
+/// key and the scheme are what tell.
 pub const MCP_ADDRESS_KEYS: [&str; 3] = ["url", "uri", "href"];
 
 /// The schemes, compared as ASCII text without regard to case, that make a value

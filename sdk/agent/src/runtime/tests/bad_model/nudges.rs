@@ -1,4 +1,4 @@
-//! Each guard's nudge is said by the site that sends it (trace PR 3): the
+//! Each guard's nudge is said by the site that sends it: the
 //! real run, driven by a scripted model into each guard, sends
 //! `RunEvent::Nudged` with the kind the guard is and the text the model is
 //! sent, once, after the request it answered and before the next. The

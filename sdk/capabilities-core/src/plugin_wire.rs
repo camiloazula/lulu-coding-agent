@@ -8,8 +8,7 @@
 //! [`ToolGate`] and [`OutputVerdict`] can. `allow` and `defer` are not
 //! representable, so a plugin can make a call stricter and never grant it.
 //!
-//! Every input and every reply carries `protocol` ([`Protocol`], this
-//! milestone `1`). Replies refuse unknown fields and their enums are closed.
+//! Every input and every reply carries `protocol` ([`Protocol`], `1`). Replies refuse unknown fields and their enums are closed.
 //!
 //! Nothing here runs a process or reads a file: the runner is
 //! `capability-plugins`. This module is the vocabulary.

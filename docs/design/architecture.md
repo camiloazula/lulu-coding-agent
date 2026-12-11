@@ -1,7 +1,8 @@
 # Architecture: layers and crates
 
-How the workspace is laid out and what each crate owns. `GUIDELINES.md` has
-the one-line rules; this page is the mechanics behind them.
+How the workspace is laid out, what each crate owns and why the pieces are
+shaped as they are. The rules are in [GUIDELINES.md](../../GUIDELINES.md),
+which links here for their detail.
 
 ## The layers
 
@@ -18,15 +19,15 @@ The Cargo workspace has three folders:
 
 - A client uses only `agent` (it re-exports the rest) and `lulu-sdk` from
   `sdk/`, and may use `capabilities/` for the instances it holds itself (the
-  app holds memory, mcp and permission); an example agent that builds
-  on `lulu-sdk` uses nothing else.
+  app holds memory, mcp and permission) and for what it shows of one (its
+  Skills sheet reads skills); an example agent that builds on `lulu-sdk` uses
+  nothing else.
 - `sdk/` uses only `sdk/`, bar `lulu-sdk`.
 - Capabilities never use `agent` or `providers`.
 - Only `lulu` uses a client (`acp`); the app uses none.
 - Nothing in `sdk/` implements `Capability`.
-- The gates never build the app (see "Gates and the app" below): only
-  `lulu-app` reaches GPUI, the `justfile` names packages with `-p` and never
-  `--workspace`, and no gate recipe runs an app recipe.
+- Only `lulu-app` reaches a GPUI crate, directly or through another member,
+  anywhere in the resolved graph.
 
 The seam to understand first is **agent -> capabilities**.
 
@@ -98,11 +99,13 @@ The seam to understand first is **agent -> capabilities**.
     label helpers they share.
 - `sessions` - `capability-memory`'s file backend: each session's append-only
   log and writer lock, and the SQLite index of the logs that lists read
-  (rebuilt from the logs, never the truth); nothing else may use it.
+  (rebuilt from the logs, never the truth); no other crate uses it.
 - `capabilities-core` - the `Capability` trait, lifecycle hooks, `Slot`
   exclusivity, `CapabilityContext`, `LiveSetting`, and the `Registry` (per
-  agent, never global). It must not depend on `agent`. A frontend reaches a
-  capability's own state through traits here, never through the capability:
+  agent, never global). It also holds the context budget (`WindowPlan`) and
+  the shedding of old tool output. It does not depend on `agent`. A frontend
+  reaches a capability's own state through traits here, never through the
+  capability:
   `Shell` (a command through the shell backend, gated as `bash`) and the
   working set (what `io` records, below). It also holds the canonical tool
   contracts (`CanonicalTool`, `WEB_SEARCH`): the one source of what the model
@@ -129,6 +132,26 @@ The seam to understand first is **agent -> capabilities**.
     to (`bind_resources`), the same folder it lists as its roots; a capability
     bound to none starts it in the process's folder, and a bound folder that is
     gone fails the start with a message that says so.
+  - `skills` reads a skill (a folder holding a `SKILL.md`) from lulu's own
+    folders, `<lulu home>/skills` (global, always trusted) and the workspace's
+    `.lulu/skills` (project, asks before it loads until trusted), under every
+    profile, `off` included; from the `skills` folder of a plugin that is on
+    (global); and from the convention folders (`.claude/skills`,
+    `.agents/skills`, `.codex/skills`, in the home and in the workspace) and
+    the folders the user adds, each as the config switches it, a convention
+    folder on by default when it is the profile's own (`off` has none). A
+    global skill wins over a project one of its name, the first root wins among
+    roots of one kind, lulu's roots come first in their kind, and a root holds
+    at most 50 skills. A skill switched off
+    (`capabilities.skills.configurations.off`, by the skill's folder, so two
+    skills of one name are switched apart) is in no index and no `/name`, and
+    `use_skill` refuses it by name. Lulu writes its own skill folders and never
+    another agent's: `capability_skills::ops::run` is the one flow every client
+    drives to create (a name the parser accepts, that the session does not
+    list and no folder of its kind holds, through no link, into a folder that
+    is not full; a project skill lulu wrote is pinned trusted to that content),
+    remove (asked first), trust and switch, so the TUI, ACP and the app say the
+    same words.
   - `compaction`.
   - `sanitizer` (tidies tool output and, last, answer prose; never file text,
     call args or code blocks).
@@ -145,12 +168,12 @@ The seam to understand first is **agent -> capabilities**.
     It also runs the egress proxy a plugin's server can ask for. The two Agent
     Plugins schemas are vendored in
     `sdk/capabilities-core/golden/agent_plugins/1.0.0/`.
-    The rule for what leaves the tree: a capability that is only tools becomes a
-    first-party plugin serving it through an MCP server, behind lulu's egress proxy
-    (browsing is `lulu-chrome` and `lulu-playwright`, web search is
-    `lulu-tavily`, `lulu-brave` and `lulu-exa`, all in
+    The capabilities that are only tools are not in the tree: each is a
+    first-party plugin that serves its tools through an MCP server, behind
+    lulu's egress proxy (browsing is `lulu-chrome` and `lulu-playwright`, web
+    search is `lulu-tavily`, `lulu-brave` and `lulu-exa`, all in
     `camiloazula/lulu-coding-agents-plugins`); a capability with hooks or
-    resources stays in-tree. The test is the `Capability` methods it overrides,
+    resources is in-tree. The test is the `Capability` methods it overrides,
     not its name, and passing it is not enough on its own: `code` binds `io`'s
     code-intelligence resource, while `web-fetch` and `vision` are only tools
     and stay all the same, `web-fetch` for its URL policy and `vision` for the
@@ -161,8 +184,9 @@ The seam to understand first is **agent -> capabilities**.
   for editors. Both drive `agent::Agent`.
 - `app` - the `lulu-app` desktop window, on GPUI through `gpui-kit` (pinned
   exactly in the workspace manifest, used by no other crate). It builds on
-  `agent`, `lulu-sdk`'s registry and the four capability crates whose
-  instances it holds, as the TUI does, never on `cli`. What it owns is the
+  `agent`, `lulu-sdk`'s registry and four capability crates (memory, mcp and
+  permission, whose instances it holds, and skills, whose rows its sheet shows),
+  as the TUI does, never on `cli`. What it owns is the
   window and nothing a rule decides:
   - `bridge.rs` runs agents on a tokio runtime of its own and hands calls and
     events across, in its own `channel`: what reaches the window from another
@@ -184,7 +208,7 @@ The seam to understand first is **agent -> capabilities**.
     palette and Help.
   - Tests: unit tests, and the screenshot tests of `tests/screenshots/` whose
     references are `docs/design/app-screens/` ([app.md](app.md) §11).
-  Only its own `just` recipes build it.
+  Its own `just` recipes (`run-app`, `bundle`) run and package it.
 - `examples/http-host` - a stateless host (a turn per `POST /turn` in a fresh
   `AgentBundle::stateless_context`).
 - `examples/plugins/redact-paths` - the example plugin ([plugins.md](plugins.md)).
@@ -220,38 +244,23 @@ The seam to understand first is **agent -> capabilities**.
   pick the config holds that no capability fills is warned once a process,
   however many registries find it.
 
-## Gates and the app
-
-`just verify` is the one gate, and it builds the whole workspace, the app
-included, with the one Rust `rust-toolchain.toml` pins (also `rust-version`,
-the minimum supported version, and CI's): clippy's check pass and one
-instrumented build every test runs from, then the dependency gates and the
-notices. GPUI stays inside the app: `clients/cli/tests/architecture.rs` fails
-when any other member reaches a GPUI crate in the resolved graph, when
-`verify` does not run every gate or clippy or coverage leaves a package out,
-when a recipe picks another compiler, and when the pinned Rust,
-`rust-version` and CI's disagree. [CONTRIBUTING.md](../../CONTRIBUTING.md)
-lists the gates.
-
 ## Dependencies and licences
 
-`deny.toml` is the policy, and `just deny` enforces it over the whole graph,
-the app's included: crates come from crates.io only, bar the guards'
-own repository (below); the licence must be on the
-allow list in `deny.toml` (permissive ones such as MIT, Apache-2.0, BSD, ISC and
-Zlib, and MPL-2.0); no GPL, AGPL, LGPL or source-available licence; no web view (the app is drawn by GPUI,
-never a web engine) and no OpenSSL; every RustSec advisory fails, bar the ones
-`deny.toml` ignores, each with a reason and a re-check date or the event that
-reopens it (the three zbus notices: 2026-12-20, or a release of the keyring store on
-`secret-service` 6). MPL-2.0 is allowed
-because its larger-work clause lets lulu keep its own licence for a program that
-links an MPL crate unmodified (the app's GPUI tree has cbindgen, a build tool,
-and `option-ext`); what it asks is attribution. That is the notices files:
+`deny.toml` is the policy, and `cargo deny check` runs it over the whole graph,
+the app's included, for each target it lists (a platform's own dependencies are
+pulled in only for it). Crates come from crates.io, with no git dependency (the
+guards included, below). The allow list is the permissive licences (MIT,
+Apache-2.0, BSD, ISC, Zlib and the like) and MPL-2.0. There is no web view (the
+app is drawn by GPUI, never a web engine) and no OpenSSL (TLS is rustls). A
+yanked crate fails, and so does every RustSec advisory bar the ones `deny.toml`
+ignores, each with its reason there. MPL-2.0 is allowed because its
+larger-work clause lets lulu keep its own licence for a program that links an
+MPL crate unmodified (the app's GPUI tree has cbindgen, a build tool, and
+`option-ext`); what it asks is attribution. That is the notices files:
 `THIRD-PARTY-NOTICES-lulu.md` and `THIRD-PARTY-NOTICES-lulu-app.md`, one per
 shipped binary, generated by `just notices` (cargo-about, `about.toml`,
-`about.hbs`) from `Cargo.lock`, and checked by `just notices-check`. A change to
-`Cargo.lock` that adds, removes or bumps a crate runs `just notices` in the same
-PR. The app shows its file in Help › About.
+`about.hbs`) from `Cargo.lock`, and checked by `just notices-check`. The app
+shows its file in Help › About.
 
 The guards live in their own repository,
 [milo-guards](https://github.com/camiloazula/milo-guards), and are
@@ -276,77 +285,54 @@ gate judges the one the model named. A change
 to a guard reaches lulu by a release of the crate (a new rule is a minor
 version there) and a pull request here that bumps the version, and a
 rule the guard adds does not compile in `policy.rs` until that PR says what
-Bypass does with it. To try a guard checkout before it is released, point
-cargo at it for one command, with the path to your checkout (absolute, or
-relative to the directory you run in):
-`cargo test --config 'patch.crates-io.milo-guards.path="/path/to/milo-guards/crates/guards"'`.
-It rewrites `Cargo.lock` (the guards lose their registry source), so run
-`git checkout Cargo.lock` before the gates, which are `--locked`.
-Its crates are `MIT OR Apache-2.0` on crates.io, so the notices list them
+Bypass does with it. Its crates are `MIT OR Apache-2.0` on crates.io, so the notices list them
 like any other dependency, with their own (tree-sitter and its grammars, the
 `url` crate and its ICU tables, `Unicode-3.0`). tree-sitter is
 held at 0.26 by the guards too (their workspace manifest), so moving it is a
 guard release first, then a version bump here.
 
-## Rules that shape the layout
+## Capabilities and the SDK
 
-- **Add features as capabilities, not as agent edits.** A feature is a
-  `capability-*` crate implementing `Capability`, its tools written with
-  `#[tool]` + `Tool::typed`, registered in `sdk/lulu-sdk/src/capabilities.rs`.
+- **A feature** is a `capability-*` crate implementing `Capability`, its tools
+  written with `#[tool]` + `Tool::typed`, registered in
+  `sdk/lulu-sdk/src/capabilities.rs`. The macro expands to `serde_json` calls
+  in the crate that uses it, so that crate needs `serde_json` as a real
+  dependency. An agent gets the macro's paths from
+  `lulu_sdk::prelude`.
 - **The SDK picks no location.** `Agent::builder()` reads no config file and
   stores only under the `StorageDirs` it is given (a default `MemoryCapability`
   follows them). `~/.lulu`, or the `--home`/`LULU_HOME` override
   (`StorageDirs::lulu_home`), is a client's choice.
-- **`#[tool]` crates need `serde_json` as a real dependency**, never a
-  dev-dependency, whatever `machete` says. An agent gets the macro's paths from
-  `lulu_sdk::prelude`.
 - **Typed singleton resources are exclusive.** At most one loaded capability
   may contribute workspace roots, code intelligence, a history maintainer, or
-  session memory. Put alternative providers in the same `Slot`; bundle assembly
-  rejects ambiguous contributors. A slot with alternatives gets one command and
-  one settings section, its providers' rows listed from the registry; no
-  command names one.
-- **Capabilities own their config defaults** (`Capability::default_config`).
-  Boot materializes the **global** doc only; never write project-scoped keys
+  session memory; bundle assembly rejects ambiguous contributors. Alternative
+  providers share a `Slot`. A slot with alternatives gets one command and one
+  settings section, its providers' rows listed from the registry; no command
+  names one.
+- **A capability owns its config defaults** (`Capability::default_config`).
+  Boot materializes the **global** doc only, and writes no project-scoped key
   back.
-- **The structured-output path is foundation, not dead code.** `Runner<D, O>`,
-  `_return_output` and the repair ladder have only tests using them today; keep
-  them.
-- **Decompose by responsibility, not line count.** The smell is a giant
-  *method*; about 500 production lines is a soft review trigger.
+- **The structured-output path** (`Runner<D, O>`, `_return_output` and the
+  repair ladder) has only tests using it today. It is foundation, not dead
+  code.
 
 ## Types and providers
 
-- **An enum is the single source of truth for its variants.** No parallel
-  `const` arrays of an enum's values: make the enum authoritative (`ALL`,
-  `as_str`) and key tables by the variant, not by magic strings.
-- **Protocol and tool identity variants are canonical; a provider name is user
-  data.** Key logic on `model::BackendProtocol` and
-  `capabilities_core::ToolIdentity` variants, never on raw strings or a
-  provider name (use `Config::protocol_of`; only
+- A protocol is a `model::BackendProtocol` variant and a canonical tool a
+  `capabilities_core::ToolIdentity` variant; a provider name is user data,
+  which `Config::protocol_of` resolves to its protocol (only
   `ProviderName::legacy_protocol` maps `anthropic`/`openai`). A tool declares
   its display verb and target with its definition.
-- **Two transports, any number of named providers.** Only the `anthropic` and
-  `openai` backends exist (add one for a new transport only). Any server
-  speaking either is a named provider with a `protocol` and `base_url`. Engine
-  knowledge (`model::Engine`) lives only in `providers::engine`, detected from
-  the server's answers, never from a port or a model name.
-- **tokio features are enumerated, not `full`.** Add a new module's feature to
-  `[workspace.dependencies].tokio`.
-- **`dbg!`, `unimplemented!` and `mem::forget` are `deny`.**
-  `unwrap`/`expect`/`panic` are `warn` in production (idiomatic in tests).
-  Prefer `Result` and `?`; gate a deliberate panic behind
-  `#[allow(clippy::expect_used, reason = "...")]`.
-- **Do not re-enable the disabled clippy lints.** The per-lint opt-outs in
-  `Cargo.toml` (such as `too_many_lines`) are deliberate; change one only with
-  a reason.
-- **No `unsafe`.** `unsafe_code = "forbid"` workspace-wide.
+- Only the `anthropic` and `openai` backends exist, one per transport. Any
+  server speaking either is a named provider with a `protocol` and `base_url`. Engine knowledge (`model::Engine`) lives only in
+  `providers::engine`, detected from the server's answers, never from a port
+  or a model name.
 
 ## Redaction and file traversal
 
-- **Redaction is mandatory and final.** `sdk/redaction` scrubs each assembled
-  request at the serialization boundary, not in a `before_request` hook;
-  `agent` -> `redaction` is deliberate. `capability-redaction` is only config
+- **Redaction** is `sdk/redaction`, which scrubs each assembled request at the
+  serialization boundary, not in a `before_request` hook; `agent` ->
+  `redaction` is deliberate. `capability-redaction` is only config
   and `after_tool`. What is a secret is the guard's to say: `sdk/redaction`
   keeps no table of shapes of its own and replaces each span of
   `milo_guards::secrets::find_spans` (and, when switched on, of
@@ -365,8 +351,7 @@ guard release first, then a version bump here.
   scrubbed, since code in Ruby, Swift, Dart and Elixir ends lines with
   `password: password`. The gate reads the same table for what
   a `write` puts in a file ([approvals](approvals.md#secrets-in-what-a-write-puts-in-a-file)).
-- **All workspace file traversal goes through
-  `capabilities_core::workspace_fs`.** Never hand-roll symlink handling. The
+- **File traversal** is `capabilities_core::workspace_fs`. The
   walker never enters a linked worktree of the repository the walk is in below
   its root (another checkout of the same files, so every match would show
   twice). A folder counts as one only when git's own record agrees: its `.git`

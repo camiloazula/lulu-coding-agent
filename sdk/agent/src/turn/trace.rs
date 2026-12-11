@@ -1,6 +1,7 @@
-//! The trace of a conversation (`docs/design/app-trace-proposal.md` §3): each
-//! turn as typed nodes and the edges between them, with when each began and
-//! how long it took, laid out in cells a frontend turns into points.
+//! The trace of a conversation (`docs/design/frontends.md`, "The trace of a
+//! conversation"): each turn as typed nodes and the edges between them, with
+//! when each began and how long it took, laid out in cells a frontend turns
+//! into points.
 //!
 //! It is a second read of the reducer, beside [`Transcript::turns`], and
 //! keeps its rules here once, so any frontend could draw it:

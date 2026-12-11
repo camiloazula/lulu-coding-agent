@@ -463,8 +463,8 @@ impl Page {
     }
 }
 
-/// The type of a node of the Trace view (`app-trace-proposal.md`, "The
-/// icons"): the shape in its tile, painted in the kind's colour. Where the
+/// The type of a node of the Trace view (`app.md` §5, "A node of the Trace
+/// view"): the shape in its tile, painted in the kind's colour. Where the
 /// window already has a shape for the same meaning, the kind takes that one
 /// from the glyph or the section that owns it ([`Kind::owner`]); the rest
 /// are shapes no other family uses.

@@ -107,7 +107,7 @@ impl Phase {
                 (None, Self::Quiet { resume, .. }) => *resume,
                 (None, other) => other,
                 // Before the first output of a request the engine reads it,
-                // which `Reading` says (#889, D2).
+                // which `Reading` says (#889).
                 (Some(_), Self::Reading) => Self::Reading,
                 (Some(ms), Self::Quiet { resume, .. }) => Self::quiet(*ms, *resume),
                 (Some(ms), other) => Self::quiet(*ms, other),

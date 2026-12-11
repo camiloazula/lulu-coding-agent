@@ -2,7 +2,7 @@
 
 Release read: LM Studio 0.4.25, Build 1 (2026-09-19, per https://lmstudio.ai/changelog/lmstudio)  ·  Repo: closed source (docs source: https://github.com/lmstudio-ai/docs; SDK: https://github.com/lmstudio-ai/lmstudio-js tag `release-247dabc`)  ·  Docs: https://lmstudio.ai/docs/developer
 
-**Evidence grades.** The server is closed source. "Docs" below means lmstudio.ai documentation. "SDK" means the open lmstudio-js types at `release-247dabc` (they describe the app's prediction config but are not the HTTP server). "Bug report" means a user report in the official tracker https://github.com/lmstudio-ai/lmstudio-bug-tracker: real observed bodies, but **not** first-party and from earlier 0.4.x builds. Everything resting only on a bug report is repeated under "Open for the live check".
+**Evidence grades.** The server is closed source. "Docs" below means lmstudio.ai documentation. "SDK" means the open lmstudio-js types at `release-247dabc` (they describe the app's prediction config but are not the HTTP server). "Bug report" means a user report in the official tracker https://github.com/lmstudio-ai/lmstudio-bug-tracker: real observed bodies, but **not** first-party and from earlier 0.4.x builds.
 
 ## Protocols served
 - **OpenAI**: `GET /v1/models`, `POST /v1/chat/completions`, `/v1/responses`, `/v1/embeddings`, `/v1/completions` (docs: https://lmstudio.ai/docs/developer/openai-compat, "Supported endpoints").
@@ -62,19 +62,6 @@ Non-streaming body and status: unknown.
 - `strict` on tools: undocumented.
 - Auth: when "Require Authentication" is on, `Authorization: Bearer <token>` or `x-api-key` (docs anthropic-compat).
 - JIT loading means a typo'd `model` may trigger a load rather than a 404 (docs server settings, "Just in Time Model Loading"); not confirmed.
-
-## Open for the live check
-1. Does `GET /api/v0/models` include `loaded_context_length` for a loaded model on 0.4.25? Does it equal `/api/v1/models` `loaded_instances[].config.context_length`?
-2. Default Context Overflow policy on 0.4.25 for a freshly downloaded GGUF model and for MLX.
-3. Over-window on `/v1/chat/completions` non-streaming: status code and exact body. Streaming: still 200 + `event: error`? Is the GGUF empty-stream case (#2339) still present?
-4. Same for `/v1/messages`: error shape (Anthropic or OpenAI style)?
-5. `finish_reason` / `stop_reason` when generation stops with `contextLengthReached`.
-6. Default output cap when `max_tokens` is omitted.
-7. Does `/v1/models` still report `owned_by: "organization_owner"`, and is `X-Powered-By: Express` still sent?
-8. Does `max_completion_tokens` work or is it ignored?
-9. With `parallel` > 1 and unified KV, is `loaded_instances[].config.context_length` the whole shared pool or per request?
-10. OOM at load through the API: status and body.
-11. What does `POST /v1/chat/completions` do with `reasoning_effort` for a model whose `/api/v1/models` `capabilities.reasoning.allowed_options` are only `off` and `on` (and for one that lists `low`, `medium`, `high`): is it ignored, an error, or mapped (`none` to off)? lulu keeps such a model's request unchanged until this is measured (#356, #222).
 
 ## Draft fixtures
 In `fixtures/lmstudio/`:

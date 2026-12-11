@@ -1,4 +1,4 @@
-//! The client-side thinking cut-off (#206, D8): a stream that thinks past its
+//! The client-side thinking cut-off: a stream that thinks past its
 //! limit is stopped and the half-reply is dropped (nothing of it is recorded,
 //! no tool call it had begun is left in the history). On an engine whose
 //! thinking can be turned off the plan's allowance is the limit and the run

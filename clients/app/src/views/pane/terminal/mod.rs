@@ -410,7 +410,7 @@ impl Terminal {
             cx.stop_propagation();
             return;
         }
-        // Copying is for a selection, which the terminal does not have yet:
+        // Copying is for a selection, which the terminal does not have:
         // the key is not a `^C`.
         if is_copy(keystroke) {
             cx.stop_propagation();

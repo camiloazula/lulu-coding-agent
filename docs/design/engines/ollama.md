@@ -61,7 +61,7 @@ The `message` is llama-server's JSON body as a string. Lulu must parse it a seco
 
 (b) Out of memory:
 - Load failure: HTTP 500 via `handleScheduleError` default branch (`server/routes.go` 3218-3231) with message from `WaitUntilRunning` (`llm/llama_server.go` 1293-1340), e.g. `llama-server process has terminated: exit status 1: <last llama-server error line>`; Ollama first retries the load (evict others, lower auto context) when the text matches an OOM substring (`llm/status.go` `outOfMemorySubstrings` 85-100; `server/sched.go` 640-676). Through OpenAI: `type: "api_error"`.
-- Model too large even after eviction: `unable to load full model on GPU` (`llm/server.go` line 19, `ErrLoadRequiredFull`) is handled inside the scheduler; whether it reaches the client unchanged is not certain (see open questions).
+- Model too large even after eviction: `unable to load full model on GPU` (`llm/server.go` line 19, `ErrLoadRequiredFull`) is handled inside the scheduler; whether it reaches the client unchanged is not certain.
 - Runner crash mid-request: 500 `model runner has unexpectedly stopped, this may be due to resource limitations or an internal error, check ollama server logs for details` (`llm/llama_server.go` 2042-2044, also 1748-1750 for the completion path).
 - Queue full: 503 `server busy, please try again.  maximum pending requests exceeded` (`server/sched.go` line 89, `handleScheduleError`).
 - In a stream: an error before any output gets a real status and JSON body; after output starts it is an NDJSON line `{"error":"..."}` with status 200 already sent (`server/routes.go` `streamResponse` 2248-2278; `docs/api/errors.mdx`).
@@ -198,9 +198,9 @@ is not a loop:
 - With the switch, a reasoning request on such a model whose list publishes no
   effort level is cut at the reasoning allowance and asked again with thinking
   off, for the rest of the turn, as on every engine that has an off switch
-  (#206, "The client-side thinking cut-off" in `engines.md`). A model whose
+  ("The client-side thinking cut-off" in `engines.md`). A model whose
   list does publish levels (`thinking.values` with `low`, `medium`, ...) has
-  its level sent and is no longer cut at the allowance: the level is the
+  its level sent and is not cut at the allowance: the level is the
   engine's control, and the length backstop and the repeat watch bound it. A
   model that ignores `none` costs one wasted request: the re-ask thinks again
   and goes on the told path (the stop is named to the model) and, past that,
@@ -212,9 +212,8 @@ is not a loop:
   `effort_levels` are unaffected.
 
 `default` is not stored: nothing reads it. A model whose default is off while
-lulu's thinking is on would think less than asked; acting on that (writing
-`reasoning_effort` for a boolean model's `On`) is a follow-up, not part of this
-reading.
+lulu's thinking is on would think less than asked: lulu does not write
+`reasoning_effort` for a boolean model's `On`.
 
 Not measured: this is the documented shape and the source's, written from
 `api/types.go`, `types/model/thinking.go` and the docs; no live `/api/show` body
@@ -224,9 +223,9 @@ is kept (it carries the chat template and local paths). The local Ollama 0.40.18
 with neither, and an Ollama older than v0.34.3 (which has no `thinking` object
 for any model), stay unknown. Level
 names outside the protocol's vocabulary are dropped; an Ollama that answers 400
-naming `reasoning_effort` costs one retry without it (fail soft, D13).
+naming `reasoning_effort` costs one retry without it (fail soft).
 
-## Measured (live, 2026-10-13, #220)
+## Measured (live, 2026-10-13)
 
 Run on one local Ollama 0.35.0 server (`localhost:11434`), model `ornith-1.5:35b`
 (`qwen35moe`, Q4_K_M, 35.5B, 22.6 GB), through `lulu engine check` (window, overflow and the effort sweep) and one curl probe (`history-cut.json`), in a throwaway `--home` for lulu.
@@ -234,7 +233,7 @@ Run on one local Ollama 0.35.0 server (`localhost:11434`), model `ornith-1.5:35b
 (`chat-effort-*`, `api-ps-live.json`, `error-overflow.json`, `history-cut.json`,
 `api-version.json`). **One model only.** The profile is one row for every model the
 engine serves, so no Ollama fact in `engine_profile` changed in this run: each
-result below is recorded here, and it becomes a profile fact once it is checked over Messages too and, for a template-dependent fact, a second model confirms it (the rule in engines.md, "Engine profiles (#199)").
+result below is recorded here, and it becomes a profile fact once it is checked over Messages too and, for a template-dependent fact, a second model confirms it (the rule in engines.md, "Engine profiles").
 
 | Fact | Result | How it was measured |
 |---|---|---|
@@ -269,7 +268,7 @@ result below is recorded here, and it becomes a profile fact once it is checked 
 - `stops_at_window`.
 - The thinking cap.
 - Off and toggle on any model: measured on this one only (above).
-- Open questions 1–5 and 7 below.
+- How `/api/ps` `context_length` relates to the slot's `n_ctx`, the out-of-memory fallback and its wording, whether `ErrLoadRequiredFull` reaches a client, a mid-stream error on `/v1/chat/completions`, and whether the prompt count includes a cached prefix over Messages or on another model.
 
 ## Measured (live, 2026-12-10): a levels model cut at the allowance
 
@@ -285,19 +284,7 @@ thinking off and answered in 147 to 203 tokens, the next step asked for the
 level again, and the turn never finished. The model's uncut thoughts ran 185 to
 1,599 tokens. The cause was the client's cut, not the model: a model whose list
 publishes levels takes its level, so the run now leaves such a request to the
-engine, and a cut elsewhere sticks for the turn (#206, `engines.md`).
-
-## Open for the live check
-
-The ticket's questions, with the answers from this run:
-
-1. Does `/api/ps` `context_length` equal the slot `n_ctx`? Not checked. The loaded window was 32,768, a multiple of 256, so this run cannot show the padding rule.
-2. Does the OOM fallback show in `/api/ps` after a load with 2+ parallel? Not checked.
-3. Is `ErrLoadRequiredFull` returned to a client, and with what status? Not checked.
-4. Mid-stream error on `/v1/chat/completions`: what the client sees. Not checked.
-5. The exact OOM text from a real load failure on Metal. Not checked (no OOM was triggered).
-6. Is `usage.prompt_tokens` < lulu's own count a reliable sign of a silent cut? The cut showed as `usage.prompt_tokens` 32,172 against about 40,500 sent (25 times the 1,622-token count of one message; not a sum of counts). Whether lulu's own count would fall under its threshold (a report under half of what was sent, `engines.md`, "Silent truncation") was not compared, so this stays open.
-7. Does `prompt_eval_count` count the whole prompt when the cache is reused? Yes, over Chat Completions on this model: 53 prompt tokens with 51 cached (see Measured). Messages and other models were not checked.
+engine, and a cut elsewhere sticks for the turn (`engines.md`, "The client-side thinking cut-off").
 
 ## Fixtures
 

@@ -1,8 +1,7 @@
 //! The window plan's golden numbers: for every engine and a spread of
 //! windows and limits, the plan equals what the scattered constants gave
-//! before `WindowPlan` (#200). No engine fact changes it yet (D9 of epic
-//! #218), so a row here changes only when a measurement says the plan
-//! should. The one exception is the input-limit rows: their shares are of the
+//! before `WindowPlan` (#200). No engine fact changes it, so a row here
+//! changes only when a measurement says the plan should. The one exception is the input-limit rows: their shares are of the
 //! limit (#304).
 
 use capabilities_core::budget::WindowPlan;

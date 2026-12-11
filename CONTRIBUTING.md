@@ -1,8 +1,9 @@
 # Contributing to LULU - Local Coding Agent
 
 Thanks for your interest in contributing. This page is how to build, test and
-submit a change. How the code is organised, and the rules it follows, are in
-[GUIDELINES.md](GUIDELINES.md).
+submit a change. The rules the code follows are in
+[GUIDELINES.md](GUIDELINES.md), and how it is organised in
+[docs/design/architecture.md](docs/design/architecture.md).
 
 ## Building
 
@@ -10,7 +11,12 @@ Requires [`just`](https://github.com/casey/just) and rustup; plain `just`
 lists the recipes. The guards,
 [milo-guards](https://github.com/camiloazula/milo-guards), come from
 crates.io like every other dependency; a bump is one line in `Cargo.toml`
-and `cargo update -p milo-guards`.
+and `cargo update -p milo-guards`. To try a guard checkout before its release,
+point cargo at it for one command, with the path to your checkout (absolute,
+or relative to the directory you run in):
+`cargo test --config 'patch.crates-io.milo-guards.path="/path/to/milo-guards/crates/guards"'`.
+It rewrites `Cargo.lock` (the guards lose their registry source), so run
+`git checkout Cargo.lock` before the gates, which are `--locked`.
 
 One Rust builds everything: `rust-toolchain.toml` pins it (rustup installs it,
 with clippy, rustfmt and `llvm-tools-preview`, the first time `cargo` runs
@@ -36,9 +42,9 @@ included:
 |---|---|
 | `just format-check` | `cargo fmt --all --check` |
 | `just lint` | clippy, `--all-targets --all-features`, zero warnings (`cargo lint` runs the same) |
-| `just coverage` | every test, `--all-features --locked`, run once in an instrumented build, and line coverage against the floor in the `justfile` (`--fail-under-lines`; the app's files are not counted); raise it as coverage lands, never lower it to pass |
-| `just no-sandbox` | the platform-without-an-OS-sandbox path (Windows'), built on this machine with `--cfg lulu_no_sandbox` in `target/no-sandbox` and the tests of `capabilities-core`, `capability-io` and `agent` run on it, warnings denied: commands run without a sandbox and `/sandbox` says it is unavailable |
-| `just deny` | the dependency gates in `deny.toml`: permissive licences only, crates.io only, no RustSec advisories |
+| `just coverage` | every test, `--all-features --locked`, run once in an instrumented build, and line coverage against the floor in the `justfile` (`--fail-under-lines`; the app's files are not counted) |
+| `just no-sandbox` | the platform-without-an-OS-sandbox path (Windows'), built on this machine with `--cfg lulu_no_sandbox` in `target/no-sandbox` and the lib tests of `capabilities-core`, `capability-io` and `agent` run on it, warnings denied |
+| `just deny` | `cargo deny check`: the dependency gates in `deny.toml` (licences, bans, sources, RustSec advisories) |
 | `just notices-check` | both notices files match `Cargo.lock`: fails when a dependency was added, removed or bumped without `just notices` |
 
 It compiles twice: clippy's check pass, and the one instrumented build every
@@ -52,6 +58,13 @@ quicker while working.
 
 Clippy reads `rust-version` and its `incompatible_msrv` lint fails on an API
 newer than it, so no gate needs a second compiler.
+`clients/cli/tests/architecture.rs` also fails when `verify` skips a gate, when
+clippy or coverage leaves a package out, or when a recipe picks another
+compiler.
+`clients/cli/tests/doc_links.rs` fails when a relative Markdown link or
+`#anchor` lands nowhere, when an `app.md` §N citation names a section that
+is not in `docs/design/app/`, or when a page under `docs/` carries a status
+line.
 
 `just verify` needs three tools beyond Rust. Install them once:
 
@@ -60,6 +73,15 @@ cargo install cargo-deny                            # for just deny
 cargo install cargo-about --locked --version 0.9.2  # for just notices and notices-check
 cargo install cargo-llvm-cov                        # for just coverage
 ```
+
+## The app bundle
+
+`just bundle` builds the desktop app as `target/bundle/Lulu.app`, sealed ad
+hoc; a release goes on with `just bundle-sign <identity>` (the hardened
+runtime and a secure timestamp), `just bundle-notarize <profile>` (Apple's
+notarization, its ticket stapled) and `just bundle-archive` (the zip, below).
+No Developer ID identity exists, so only the ad hoc seal and the archive
+have run. macOS only: the recipes need Xcode's command line tools.
 
 gpui delivers a system notification only to a process that has a bundle id, so
 a build run with `cargo run` shows the in-window card and nothing else. From
@@ -84,13 +106,9 @@ What is checked without a person is in the app's tests (`just verify` runs them)
   the rest of the announcing through a recording poster.
 
 What no test can do is macOS's: the permission prompt, the banner and its
-buttons. As of 2026-10-18 the bundle was seen as far as this: from a sealed bundle
-the system showed its permission prompt and took the question's notification,
-with the category that carries Allow once and Deny, into delivery
-(`usernoted`'s log says `Delivering`); nobody pressed a button on it. So **the
-buttons have not yet answered a question from the bundle.** By hand, with a model
-configured and `/mode` on `manual` (the app asks before a command that changes the machine or reads beyond the
-workspace, and runs one that only reads inside it):
+buttons. A person checks those by hand, with a model configured and `/mode`
+on `manual` (the app asks before a command that changes the machine or reads
+beyond the workspace, and runs one that only reads inside it):
 
 1. `just bundle`, then `open -n target/bundle/Lulu.app`. `lsappinfo list | grep
    -A2 '"Lulu"'` shows the bundle id.
@@ -129,11 +147,10 @@ lulu's own log when `logger.enabled` is on in the config
 | Linux (`x86_64-unknown-linux-gnu`) | nothing (neither the app nor `lulu`) | nothing run | yes |
 | Windows (`x86_64-pc-windows-msvc`) | nothing (neither the app nor `lulu`) | nothing run | yes |
 
-`just verify` runs on a Mac and CI's `verify` job is a macOS runner (CI is out
-of budget for now, so the local gate is the evidence). Linux and Windows have
+`just verify` runs on a Mac, and CI's `verify` job
+(`.github/workflows/ci.yml`) runs it on a macOS runner. Linux and Windows have
 been audited only: their dependencies are licence- and advisory-checked and
-their crates are in `THIRD-PARTY-NOTICES-lulu-app.md`, so adding a build later
-meets no surprise there. What the app asks of the system (opening an address,
+their crates are in `THIRD-PARTY-NOTICES-lulu-app.md`. What the app asks of the system (opening an address,
 a folder or a file, the alert sound, the icon's count) has an answer for each
 of the three platforms in `clients/app/src/platform.rs`, and its unit tests
 read all three on any host, but nothing on Linux or Windows has been run. A
@@ -144,8 +161,7 @@ before the app's own code. The OS sandbox's Windows path is the one piece of
 Windows lulu does build and test here, as Rust: `just no-sandbox` compiles it
 with `--cfg lulu_no_sandbox` on the Mac ([docs/design/sandbox.md](docs/design/sandbox.md)),
 since a `cargo check` for the Windows target stops in the same C build
-scripts. What the Linux and Windows machines still have to show is in
-[docs/backlog.md](docs/backlog.md), "Linux and Windows builds".
+scripts.
 
 ## Submitting a change
 
@@ -153,7 +169,7 @@ scripts. What the Linux and Windows machines still have to show is in
 - Commit messages describe the change and why. No tool trailers (no
   `Co-Authored-By` or "Generated with" lines) on commits or pull request
   descriptions.
-- Nothing is released yet. When there is a release, it is a version bump pull
+- Nothing is released. When there is a release, it is a version bump pull
   request, a tag that is never moved, release notes on GitHub, and a Homebrew
   formula bump. Each release archive holds the binary it ships with
   `LICENSE-MIT`, `LICENSE-APACHE` and that binary's notices file

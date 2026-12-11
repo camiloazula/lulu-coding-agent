@@ -44,15 +44,15 @@ pub const GLOBAL_ENABLED: &[&str] = &["plugins", "sanitizer"];
 /// cannot name; a test there keeps the two equal.
 pub const SWITCHABLE_TOOLS: &[&str] = &["web_search"];
 
-/// The web search backends lulu shipped in-tree until #770. Before `tools:`
-/// existed a project forbade web search by switching these off in its
-/// `capabilities:` (#310). A project file that still switches any of them off
-/// meant less web search, and lulu cannot tell which plugin stands for which
-/// backend, so the file switches `web_search` off as a whole: no plugin serves
-/// it in that project. Ignoring the old spelling would quietly hand the
-/// queries of a project that forbade search to whatever plugin the user
-/// installed. This is no shim (nothing is switched on, and no old setting
-/// does anything else): a deny only makes lulu stricter.
+/// Names of web search backends that are no capability of lulu's: plugins
+/// serve web search. A project file that switches any of them off in its
+/// `capabilities:` means less web search, and
+/// lulu cannot tell which plugin stands for which backend, so the file
+/// switches `web_search` off as a whole: no plugin serves it in that project.
+/// Ignoring this spelling would quietly hand the queries of a project that
+/// forbade search to whatever plugin the user installed. This is no shim
+/// (nothing is switched on, and no other setting of these backends does
+/// anything): a deny only makes lulu stricter.
 const RETIRED_SEARCH_BACKENDS: &[(&str, &str)] = &[
     ("web-search-ddg", "web_search"),
     ("web-search-exa", "web_search"),
@@ -137,7 +137,7 @@ pub const GLOBAL_ONLY: &[(&str, &str)] = &[
 ///   `projects` is dropped by the merge.)
 /// - `thinking.*`, `thinking-switch.*`: a provider's default effort and
 ///   thinking state, a word each (the effort is bounded by the global-only
-///   `max_tokens`, `reasoning_budget` and `context_window` since #284).
+///   `max_tokens`, `reasoning_budget` and `context_window`).
 pub const PROJECT_MAY_SET: &[(&str, &str)] = &[
     ("io-local", "bash_foreground_secs"),
     ("memory", "backend"),

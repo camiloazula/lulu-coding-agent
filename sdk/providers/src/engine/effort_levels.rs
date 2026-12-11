@@ -125,8 +125,7 @@ pub(crate) fn openrouter_effort_levels(item: &Value) -> Option<Vec<&'static str>
 /// when the entry lists no reasoning options. `off` and `on` are never levels.
 /// Those options belong to the native `/api/v1/chat` `reasoning` field, and
 /// what the OpenAI-compatible endpoint lulu sends `reasoning_effort` to does
-/// with it for a model that lists only them is not recorded (an open question
-/// in `docs/design/engines/lmstudio.md`), so such a model is unknown and its
+/// with it for a model that lists only them is not recorded, so such a model is unknown and its
 /// request is not changed.
 pub(crate) fn lm_studio_effort_levels(item: &Value) -> Option<Vec<&'static str>> {
     let options = item

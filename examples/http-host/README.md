@@ -35,7 +35,7 @@ reads no configuration file and writes nothing to `~/.lulu`.
 - **Storage:** what the agent stores goes under `--storage`, or a temporary
   directory removed when the host exits.
 - **Workspace:** the tools work in the directory you start the host from.
-- **Approvals:** each turn runs in the `default` permission mode: a call
+- **Approvals:** each turn runs in the `manual` permission mode: a call
   that reads runs straight away and a call that writes ends the run as
   `deferred`.
 

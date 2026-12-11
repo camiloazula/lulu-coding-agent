@@ -1,7 +1,7 @@
 # The one Rust this repo builds with, everywhere: every `cargo` and `just`
 # here, the gates, and CI (which sets `RUSTUP_TOOLCHAIN` to the same version in
-# .github/workflows/{ci,coverage}.yml, because the install action's `rustup
-# default` would otherwise outrank this file). It is also the minimum
+# .github/workflows/ci.yml, because the install action's `rustup default`
+# would otherwise outrank this file). It is also the minimum
 # supported version (`rust-version` in Cargo.toml), so no gate needs a second
 # compiler. Bump all of them together, to the newest stable.
 #

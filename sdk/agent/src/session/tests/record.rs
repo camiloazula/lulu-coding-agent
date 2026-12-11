@@ -1,4 +1,4 @@
-//! What a turn did is kept with its session (trace PR 4): the session layer
+//! What a turn did is kept with its session: the session layer
 //! writes each saved turn's record as its `TurnIdle` goes out, under the run
 //! its messages carry, and a frontend that opens the session reads it back
 //! into the trace its own reducer drew.

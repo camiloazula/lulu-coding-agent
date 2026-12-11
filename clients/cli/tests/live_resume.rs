@@ -10,7 +10,7 @@
 //!
 //! The question invites changes, so each replay runs in a throwaway copy of
 //! the crates the question is about, never in this repository, and with
-//! `--permission-mode default`: one-shot denies every approval, so the model
+//! `--permission-mode manual`: one-shot denies every approval, so the model
 //! can read and search but not write or run `bash`, whatever mode is
 //! configured.
 //!

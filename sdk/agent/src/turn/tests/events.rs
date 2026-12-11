@@ -1,4 +1,4 @@
-//! The nodes the trace draws beside the model's chain (trace PR 3): lulu's
+//! The nodes the trace draws beside the model's chain: lulu's
 //! own messages to the model, changes to the session (in a turn, after it,
 //! before the first), a request shed to fit, a compaction's summary call,
 //! your own `!cmd`, a call a hook rewrote, what could not be placed, and a

@@ -119,7 +119,7 @@ run waits.
   letter by letter in any case, a `?` or a class picks any entry, a name that
   is not text may match anything, and a leading dot is matched too. So a link
   that leaves the workspace can ask although the shell would not have matched
-  its name, and a plain workspace with no such link runs `cat *.rs` as before.
+  its name, and a plain workspace with no such link runs `cat *.rs`.
   `**` is read both ways a shell can: as `*`, one level and through a link
   (bash and `sh` without `globstar`), and as every folder at any depth below,
   never through a link (`globstar`, zsh). A folder a pattern expands in that
@@ -141,14 +141,12 @@ run waits.
 
   **A line that reads a key** (`cat ~/.ssh/id_ed25519`,
   `head -c 100 ~/.aws/credentials`, `base64 < ~/.ssh/id_rsa`) has the
-  guard's `read_secret` finding. It asks in Manual, as it did as a read
-  beyond the workspace, and now in Auto too, with the finding on the
-  question; Bypass runs it. The guard's keys are the same places under the
+  guard's `read_secret` finding. It asks in Manual and in Auto, with the
+  finding on the question; Bypass runs it. The guard's keys are the same places under the
   home folder and the system as above, so the workspace's own `.env` is no
-  finding and runs in Auto as before.
+  finding and runs in Auto.
 
-  **Manual's promise** (decided 2026-11-01, epic #618, decision 4, ticket
-  #622, narrowed after review): it asks before anything that changes the
+  **Manual's promise**: it asks before anything that changes the
   machine or reads beyond the workspace, and runs what only reads inside it.
   Every other agent runs a read-only line without a question, and for a weak
   local model that reads a lot before it writes, a question on `ls` and `git
@@ -190,7 +188,7 @@ run waits.
   `psql -c "DROP TABLE users"`) or a deployed resource (`DestroyResources`:
   containers, cluster objects, cloud resources or a stack, such as
   `terraform destroy`), none of which can be taken back. The user's own `!cmd` stays ungated, the escape hatch. A tool no
-  guard reads (not `bash`, not a fetch) is decided as before (in Auto, by the
+  guard reads (not `bash`, not a fetch) is decided without the guards (in Auto, by the
   classifier).
 - A `read`, `write` or `edit` call is judged by the file guard before the
   read-only shortcut (see [Files](#files)), with the findings and its own
@@ -218,7 +216,7 @@ run waits.
   and the text a tool declares as text that leaves the machine.
   A credential in any of them asks in Manual and Auto with the findings and
   no classifier request, beside whatever the other guards found in the same
-  call, and runs in Bypass; a line or a text with none is decided as before
+  call, and runs in Bypass; a line or a text with none is decided by the rest of the gate
   (a `bash` line that only reads inside the workspace still runs unasked).
   See [Secrets in what a write puts in a file](#secrets-in-what-a-write-puts-in-a-file).
 
@@ -379,15 +377,14 @@ is the user typing a command and runs ungated.
 With no provider, the context's default channel defers. The run ends
 `RunEnd::Deferred`, listing the calls. `Runner::resume` takes the caller's
 `CallDecision`s (approve, approve with edited arguments, deny with a reason)
-plus the unchanged history.
+plus the history.
 
 - The deferred call carries what made the gate ask: `DeferredCall::risks` is
   the same findings an inline question shows (empty for a safe line, and for
   every call listed behind the deferred one, which no gate has seen), so a
   caller shows the question without judging the line itself. The findings
   travel with the deferral through the gate (`ToolGate::Defer`), never beside
-  it. The gate itself is unchanged: a risky line still defers, and Bypass
-  still denies.
+  it. A risky line defers, and Bypass denies.
 - A resume runs the unanswered calls (original ids, same gates) with the
   decision on `CapabilityContext::call_decision`, which permission honours
   before modes or rules.
@@ -443,8 +440,8 @@ plus the unchanged history.
   permission gate included) that panics is caught and counts as a `Deny` whose
   reason says the gate failed (the tool result reads `denied: the permission
   gate failed (before_tool_interactive panicked) and did not clear this call,
-  so it was not run`). It used to count
-  as an abstention, which let a read-only call, a `web_fetch` among them, run
+  so it was not run`). It does not count
+  as an abstention, which would let a read-only call, a `web_fetch` among them, run
   although the gate never judged it. The guards forbid panics in their lints,
   so this is defence in depth. A hook that is not a gate keeps its own
   fail-safe value (a `before_finish` that panics accepts, an `after_tool` is a
@@ -484,7 +481,7 @@ The guard trusts a workspace's own scripts, as it trusts `python3
 scripts/gen.py`, and it reads no file. But a project script is a shell line
 in a file the agent may just have edited: with `"clean": "rm -rf ~"` in
 `package.json`, `npm run clean` would run unseen. So the gate reads the two
-formats whose scripts are plain shell lines (decided 2026-11-07, lulu#608),
+formats whose scripts are plain shell lines,
 in `policy::scripts`, and judges each script a `bash` line would run as a
 line of its own, with the same guard, from the folder it runs in. Its
 findings join the line's, with the script named (`the script "clean" deletes
@@ -511,7 +508,7 @@ it.
   read as one, Python or JavaScript read by the guard as inline code. Aliases,
   literal imports and `[unix]`-style system attributes are followed;
   `--dry-run`, `--list` and the like run nothing.
-- **Not read**, and trusted as before: Makefiles (make's own language, with
+- **Not read**, and trusted: Makefiles (make's own language, with
   its variables and includes), `cargo run`, `xtask`, `deno task`, a module's
   recipes (`mod`), an interpreter with a language of its own (`ruby`, `nu`),
   and a workspace filter (`npm -w`, `pnpm --filter`, `--recursive`), which
@@ -529,7 +526,7 @@ it.
   `bundle-archive` and `bundle-notarize` delete under a `target` that a
   backtick fills (`cargo metadata`), so they ask in Manual and Auto and
   Bypass denies them; `just verify`, `just test` and the other recipes have
-  no finding and run as before.
+  no finding and run.
 
 Reading costs a parse of the line per `bash` call, and the files only when it
 runs a runner: on an M-series Mac, a release build, about 30 µs for a line
@@ -590,21 +587,19 @@ in `policy`, exhaustive over the file guard's `Rule`
 - A finding's rule on the wire is the guard's (`read_secret`, `write_outside`,
   `write_sensitive`, `write_protected`, `network_share`, `unreadable`), bar
   lulu's own `read_outside` below. The
-  shell guard has a `read_secret` of its own (milo-guards#46), which runs in
+  shell guard has a `read_secret` of its own, which runs in
   Bypass like the file guard's.
 
 #### Beyond the workspace
 
-Where a file call may reach is the gate's to decide, never the tool's
-(decided 2026-11-05). The io tools used to refuse every path outside the
-workspace after the gate had judged it, so a call the gate allowed, in Bypass
-or after an explicit allow, still failed with `outside the workspace`, and
-the model learnt to write `/tmp/x.json` through `bash` instead, where the
-working set never saw it. Now the tools touch the place the gate judged, and
-the gate's per-mode table is the whole decision, parallel to the shell's:
+Where a file call may reach is the gate's to decide, never the tool's. The io tools touch the place the gate judged: a call the gate allows, in
+Bypass or after an explicit allow, does not fail with `outside the
+workspace`, and the model has no reason to write `/tmp/x.json` through `bash`,
+where the working set never sees it. The gate's per-mode table is the whole
+decision, parallel to the shell's:
 
 - **A write or an edit beyond the workspace** is the guard's `write_outside`.
-  It asks in Manual and Auto and runs in Bypass, as before; the tool now
+  It asks in Manual and Auto and runs in Bypass; the tool
   writes it. The finding's target is the place the tool writes, absolute and
   with its links followed (`/private/tmp/…` for `/tmp/…` on macOS), and its
   reason is what that place is as the disk resolves it, so a plain folder
@@ -642,7 +637,7 @@ the gate's per-mode table is the whole decision, parallel to the shell's:
 sandbox's: [sandbox.md](sandbox.md), "Credentials".)
 
 A path is not the only thing a `write` or an `edit` carries: its text can
-carry a key into a source file, and nothing used to ask about that. The
+carry a key into a source file. The
 secrets guard (the `secrets` module of the same crate, behind its `secrets`
 feature, which the workspace turns on; its own design is that repository's
 `docs/design/secrets.md`) reads the text and answers `Safe` or `Risky` with a
@@ -667,7 +662,7 @@ and is not read), before anything else decides:
   Two variants would have meant two questions or a merge in the question; one
   variant with two lists keeps the per-guard tables exhaustive over each rule
   enum and makes "safe" one test: both lists empty. A risky call has no session
-  rule, as before.
+  rule.
 - **Text that leaves the machine is read the same way.** A credential the
   model carries into a `bash` line (`curl -H "Authorization: Bearer …"`,
   `export AWS_SECRET_ACCESS_KEY=…`), into any string argument of an MCP tool
@@ -730,7 +725,7 @@ file guard `write_protected` (`writes to lulu's settings`). No new rule and no
 new table row: Manual and Auto ask. Bypass runs a write (the shell's
 `Overwrite`, the file guard's `write_protected`) or a change of permissions, as
 it runs any risky write, but refuses a delete, which is the shell's `Delete` and
-one of the seven rules Bypass denies (epic #618, decision 5). The Security page
+one of the seven rules Bypass denies. The Security page
 states what the mode in force does with each from the policy itself
 (`capability_permission::facts`, `protected`). Reading them is quiet: a path the caller
 protects inside the workspace counts as a workspace read. The guard's own pin
@@ -742,10 +737,10 @@ Known limits of lulu's own files:
 - **Indirect writers.** Lines that change `.lulu` with no finding, so Auto runs
   them: `find . -name config.yaml -delete`, `git apply p.diff`,
   `patch -p1 < p.diff`, `cp -r tmpl/. .`, `rsync -a tmpl/ .` and `tar -xf`.
-  This is a gap in the guard (follow-up: milo #58).
+  This is a gap in the guard.
 - **Shell writes through a symlink.** `echo > cfg/config.yaml` with
   `cfg -> .lulu` is judged by its spelling and is not a finding. The disk check
-  of Manual (lulu #631) covers reads only, never a write.
+  of Manual covers reads only, never a write.
   The file tools resolve the path on disk and so are covered.
 - **The worktree case.** A session whose folders include both a repository and
   one of its own `.lulu/worktrees/…` folders is asked about edits in the
@@ -755,7 +750,7 @@ Known limits of lulu's own files:
   as lulu's settings. Writing to it asks in Manual and Auto as any write
   beyond the workspace does, runs in Bypass, and since the file tools write
   where the gate lets them, an allow for the session of a write in that
-  `.lulu` covers the folder (follow-up in [docs/backlog.md](../backlog.md)).
+  `.lulu` covers the folder.
 
 ### Fetches
 
@@ -769,7 +764,7 @@ argument **before** the read-only shortcut, for these tools: `web_fetch`
 (below), and, by a key match, an MCP
 tool's address arguments (below). Each tool declares that the guard reads
 its `url` (`#[tool(guards(address = "url"))]`, see
-[Declared arguments](#declared-arguments)); `capabilities_core::fetches_url`
+the **Declared arguments** item below); `capabilities_core::fetches_url`
 stays for the canonical `web_fetch` alone, as the name match for a call the
 gate reads with no declaration. The address is judged with the same `Paths` as the shell
 guard (they place a `file:` URL), built in one place for every guard and
@@ -778,8 +773,8 @@ exhaustive over the URL guard's `Rule`:
 
 | Mode | An address with no finding | An address with a finding |
 |---|---|---|
-| Manual | as before: `web_fetch` runs | asks, with the findings |
-| Auto | as before: `web_fetch` runs | asks, with the findings; the classifier is not consulted |
+| Manual | `web_fetch` runs | asks, with the findings |
+| Auto | `web_fetch` runs | asks, with the findings; the classifier is not consulted |
 | Bypass | runs | runs: no URL rule is denied in Bypass |
 
 A call with no URL to read (no `url`, or one that is not text) is
@@ -800,7 +795,7 @@ rule (see
 [The egress proxy](plugins.md#the-egress-proxy)). A rule kept for a safe page
 never covers a risky address.
 
-**Beyond the first address** (epic #618, #629). The gate reads the address a
+**Beyond the first address.** The gate reads the address a
 call names. These are the other ways an address is reached, and each is
 judged by the same URL guard.
 
@@ -819,9 +814,9 @@ judged by the same URL guard.
   spelling and then by every address it resolves to, and the proxy connects
   only to the addresses it judged.
 - **Every hop of a `web_fetch`.** `web_fetch` follows redirects by hand and
-  keeps its own SSRF rules at each hop (unchanged: loopback, private and
+  keeps its own SSRF rules at each hop (loopback, private and
   link-local addresses, local names, and DNS answers). Each redirect target
-  now also goes through the URL guard, before any lookup or connection, and a
+  also goes through the URL guard, before any lookup or connection, and a
   finding refuses the hop (a hop cannot ask): the error is `blocked: the
   redirect to <address> was refused: <reason>`. That is what stops a redirect
   to `http://192.0.0.192/` (Oracle's metadata service) or
@@ -848,8 +843,7 @@ judged by the same URL guard.
   a key nested in another value, and a value that is no string are not read;
   `mcp_read_resource` is not read either (a resource URI names the server's own
   thing in its own scheme, and a question on each would teach answering
-  without reading). The tool metadata of milestone 10 will replace the key
-  match when it can mark an argument as an address.
+  without reading).
 - **An MCP tool's path and command arguments.** Read where the address
   arguments are, by the same key match. A string under `path`, `file`,
   `filename`, `dir` or `directory` (without regard to ASCII case) that carries
@@ -871,7 +865,7 @@ judged by the same URL guard.
 - **A search's root.** `text_search`, `ast_search`, `repo_map` and
   `detect_languages` search where the gate lets them, so their `path` is
   judged as a `read` of it is: inside a project the file guard finds nothing
-  and they run as before, unasked; under a key (`~/.ssh`) `read_secret` asks
+  and they run unasked; under a key (`~/.ssh`) `read_secret` asks
   in Manual and Auto; beyond the workspace `read_outside` asks in Manual
   ([Beyond the workspace](#beyond-the-workspace)). A search with no `path` is
   rooted at the workspace and not judged.

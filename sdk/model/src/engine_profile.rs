@@ -113,7 +113,7 @@ pub enum SilentCut {
 
 /// How a request can control an engine's thinking. Each field is a fact
 /// about what the engine honours, not a promise that lulu sends it: an
-/// adapter writes a setting only from a fact it holds (D13).
+/// adapter writes a setting only from a fact it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ThinkingControl {
     /// A request can turn thinking off.

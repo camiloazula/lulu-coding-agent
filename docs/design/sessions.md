@@ -26,8 +26,8 @@ names the path, which the model gives to `describe_image`
 (`capability-mcp`, `max_image_bytes`). The block in the result carries the
 same `path` and `bytes` a screenshot tool returns, and no more: the
 screenshot has no display-only fields, and no frontend draws a picture from a
-tool result yet, so both show as an ordinary tool row. A picture card for a
-tool's image is not built (decided on #727).
+tool result, so both show as an ordinary tool row. There is no picture card for
+a tool's image.
 
 - The session layer goes through the bundle: `reserve_session_id`,
   `open_session`, `clear_session`, and the turn methods.
@@ -55,10 +55,7 @@ tool's image is not built (decided on #727).
 ## How a session is stored
 
 A session is one append-only log, `<id>.jsonl` in the home store: a JSON
-object a line, never changed in place. Decided 2026-12-02 after reading how
-Claude Code (one append-only JSONL per session, no database) and Codex
-(append-only JSONL rollouts as the truth, a SQLite index rebuilt from them,
-a writer lock per thread) keep theirs.
+object a line, never changed in place.
 
 - **The records.** The first line is `session` (the log's `version`, the id,
   when it was made, its `cwd` and `model`). After it, in the order they
@@ -94,8 +91,8 @@ a writer lock per thread) keep theirs.
   lock from its read of the log through the rename: the compact log is written
   to a temporary file, flushed to disk, renamed over the log and the directory
   flushed (a file system that cannot flush a directory is let be: the rename
-  is done), so a crash leaves the old log or the new one, whole. Only on unix
-  for now: elsewhere a log is not compacted yet.
+  is done), so a crash leaves the old log or the new one, whole. Only on unix:
+  elsewhere a log is not compacted.
 - **The list's order is the last `messages` or `history` record's time**, not
   the file's modified time: naming, archiving and pinning append a line but
   move nothing in the list. Listing, the pinned list, a session's meta and the
@@ -121,9 +118,8 @@ a writer lock per thread) keep theirs.
   the writer lock does. The sidecar is unlinked only by one holding it, and
   only while the log is still absent: with its session, by an append that
   found the log removed, and by the prune for one with no log.
-- **Sessions saved as `<id>.json` are not read.** Nothing is released, so the
-  old store is not imported: its files are left where they are and can be
-  deleted by hand.
+- **Sessions saved as `<id>.json` are not read.** Nothing imports them: their
+  files are left where they are and can be deleted by hand.
 
 ### The index
 
@@ -147,8 +143,7 @@ way). SQLite is compiled into lulu (`rusqlite`, `bundled`).
   offset after the last whole line read (`indexed_to`), the at most 64 bytes
   before that offset (the tail fence) and the log's first 64 bytes, its
   `session` record's id and time (the head fence). `PRAGMA user_version` is
-  the schema's version, 1. There is no full-text search yet
-  ([backlog](../backlog.md), "Search over what sessions said").
+  the schema's version, 1. There is no full-text search.
 - **One fold.** A row is the log folded line by line by the same code a
   replay runs (`log::Fold`, `store/summary.rs`), stopped at the last whole
   line and taken up from the row's state when the log grows; a last line with
@@ -411,7 +406,7 @@ off. `SessionMemory::set_pinned(id, bool)` pins it or takes the pin off
 (`MemoryError::NotFound` for an id with no transcript), and
 `SessionMemory::pinned_sessions()` lists the pinned sessions of every workspace
 in pin order, however long ago each was saved. The memory capability owns it as
-it owns the title and the archive mark. Decided on #539 (pin: yes); in the
+it owns the title and the archive mark. In the
 app's sidebar a pinned session moves to a Pinned section that names its
 workspace (`app.md` §7).
 
@@ -444,7 +439,7 @@ workspace (`app.md` §7).
   list` keep them first. `pinned_first_in(memory, workspace, limit)` is the
   same list for one workspace (its own pins, then its newest others, its
   worktrees' sessions with them): what `session/list` sends an editor that
-  names its folder. The terminal and an editor have no pin command yet.
+  names its folder. The terminal and an editor have no pin command.
 
 ## The agent is a pure appender of turn history
 
@@ -468,11 +463,8 @@ The transcript holds each turn as your message and its final answer, and
 nothing else. Beside it the memory capability keeps a record of what each turn
 did, so a saved session shows its turns' steps and not only the words.
 
-Decided on #488 (epic #483, decision 3) not to keep one: a frontend showed a
-saved turn as your message and the answer, and said so. Reversed once the
-Trace view ([app-trace-proposal.md](app-trace-proposal.md) §6) made yesterday's
-session the one most worth looking at: that changed the record's value, and
-its cost is paid as below.
+The record is kept for the Trace view ([app.md](app.md) §16), which makes
+yesterday's session the one most worth looking at; its cost is paid as below.
 
 **Where it is.** `<id>.trace` in the home store, beside the session's log
 `<id>.jsonl`, with the same owner-only mode. Never in the workspace: a window draws
@@ -605,8 +597,7 @@ record's place is not followed.
 
 **Not recorded.** Your own `!cmd`, and the window's own runs (a revert or a
 commit from the Changes tab, `Transcript::window_run`), reach only the app's
-reducer, never the session layer, so a recorded turn has no node for them
-(`docs/backlog.md`).
+reducer, never the session layer, so a recorded turn has no node for them.
 
 **How a saved turn is read back.** A turn is matched to its line by the
 `run_id` its messages carry (the user message's, else the answer's), never by
@@ -620,7 +611,7 @@ keep something, the step's page says so (`Transcript::not_kept(step)`, drawn by
 a recorded request reads what it was sent back from the record's versions. A
 turn with no readable record (saved before the record was kept, let go past
 the bound, a line that does not read or is of another version, a body of
-another schema) is replayed as before: your message and the answer
+another schema) is replayed as the transcript holds it: your message and the answer
 (`Transcript::replay_saved`, `TurnView::saved`). A record missing, cut short
 or garbage never stops a session from opening.
 
@@ -818,7 +809,7 @@ made in an editor is not claimed.
 - The working-set provider is a singleton resource (a second one fails
   assembly, as a second session memory does).
 - `/status` shows a `changed files` row in the TUI, over ACP and in one-shot
-  (the app has no `/status` yet; it shows the count in a turn's footer and the
+  (the app has no `/status`; it shows the count in a turn's footer and the
   files in the review pane): `none`, or the
   count with its kinds (`3 (2 modified, 1 added)`). It is counted from the
   record alone, with no file read, because `/status` is answered mid-turn: a
