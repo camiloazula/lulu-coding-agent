@@ -27,7 +27,7 @@ char-boundary	capabilities/tool-search/src/lib.rs	1
 char-boundary	clients/app/src/views/composer.rs	1
 char-boundary	clients/app/src/views/transcript/frame.rs	1
 char-boundary	clients/cli/src/turn/render.rs	1
-char-boundary	sdk/agent/src/present.rs	1
+char-boundary	sdk/agent/src/present/notices.rs	1
 char-boundary	sdk/agent/src/runtime/quoted_call.rs	1
 char-boundary	sdk/agent/src/runtime/repetition.rs	4
 char-boundary	sdk/agent/src/runtime/sent.rs	2
@@ -511,7 +511,8 @@ expect-min_ident_chars	sdk/agent/src/mcp_config.rs	1
 expect-min_ident_chars	sdk/agent/src/mcp_config/tests.rs	1
 expect-min_ident_chars	sdk/agent/src/model_ops.rs	1
 expect-min_ident_chars	sdk/agent/src/model_ops/settings.rs	4
-expect-min_ident_chars	sdk/agent/src/present.rs	3
+expect-min_ident_chars	sdk/agent/src/present.rs	1
+expect-min_ident_chars	sdk/agent/src/present/notices.rs	2
 expect-min_ident_chars	sdk/agent/src/present/trace_words.rs	1
 expect-min_ident_chars	sdk/agent/src/question/tests.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/api.rs	1
