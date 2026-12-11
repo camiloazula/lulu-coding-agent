@@ -1,6 +1,5 @@
 //! What the screen shows of a reply against what the sanitizer leaves of the
 //! final answer: for the cases the filter follows they are the same text.
-//! (`docs/backlog.md` lists the cases it does not follow yet.)
 
 use super::*;
 

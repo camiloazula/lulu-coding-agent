@@ -1,8 +1,5 @@
 # Structured model selection (`ModelRef`) and named providers
 
-Status: implemented. Epic #172 (named providers) rewrote the provider half of
-this design; the structured-selection half is unchanged in spirit.
-
 ## Two words that used to be one
 
 lulu has two **wire protocols** and any number of **providers** on top of them:

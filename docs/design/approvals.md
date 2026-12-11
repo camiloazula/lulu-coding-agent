@@ -742,7 +742,7 @@ Known limits of lulu's own files:
 - **Indirect writers.** Lines that change `.lulu` with no finding, so Auto runs
   them: `find . -name config.yaml -delete`, `git apply p.diff`,
   `patch -p1 < p.diff`, `cp -r tmpl/. .`, `rsync -a tmpl/ .` and `tar -xf`.
-  This is a gap in the guard (follow-up: milo #58).
+  This is a gap in the guard.
 - **Shell writes through a symlink.** `echo > cfg/config.yaml` with
   `cfg -> .lulu` is judged by its spelling and is not a finding. The disk check
   of Manual (lulu #631) covers reads only, never a write.
@@ -755,7 +755,7 @@ Known limits of lulu's own files:
   as lulu's settings. Writing to it asks in Manual and Auto as any write
   beyond the workspace does, runs in Bypass, and since the file tools write
   where the gate lets them, an allow for the session of a write in that
-  `.lulu` covers the folder (follow-up in [docs/backlog.md](../backlog.md)).
+  `.lulu` covers the folder.
 
 ### Fetches
 

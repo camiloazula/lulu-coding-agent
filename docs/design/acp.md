@@ -1,8 +1,6 @@
 # ACP: how a turn reaches an editor
 
-Status: describes `clients/acp` as the ACP parity roadmap left it
-(finished 2026-10-02, PRs #123–#131). A change to what ACP sends changes
-this file with it.
+A change to what ACP sends changes this file with it.
 
 The TUI is the source of truth for what a terminal or an editor shows (`tui.md`,
 "the spec"); the app has its own spec, [app.md](app.md).
@@ -35,7 +33,7 @@ chunk is a message of its own, `lulu-message-<n>`. A thought streams in
 pieces: the pieces of one thinking block share the id it began with, until
 anything else the thread shows (another chunk, a tool call) is sent. A
 replayed session names its messages by turn (§9.4). Whether an editor (Zed)
-honours the id is not checked yet.
+honours the id is not checked.
 
 ## §9.4 Your message
 
@@ -210,7 +208,7 @@ a relative folder is dropped on both (the fallback then runs where the
 server runs). The folder goes to `agent::shell::run`, so a folder the server lost reads as
 gone like any other. The server's own tools
 still work in the folder it was started in, so the two differ when the
-editor opens a thread elsewhere (`backlog.md`).
+editor opens a thread elsewhere.
 
 `session/new` and `session/load` carry one folder, as the protocol has them;
 the folder the server starts in finds its project ([projects.md](projects.md)),
@@ -379,7 +377,7 @@ back to where the loop began, and the notice waits behind it, so a gate that
 rejects the text still finds it to reject. `ContextUsage` (the context
 gauge) is not sent: ACP has a message for it, `usage_update` (tokens in the
 context and the window's size, stable in ACP v1 and in the pinned schema
-crate), but lulu does not send it yet ([backlog](../backlog.md)). A `/compact` between
+crate), but lulu does not send it. A `/compact` between
 turns says the same words in its own reply (`present::compacted`), so its
 event, which reaches the next prompt before that turn's `Done` and is not
 `in_turn`, is dropped. A command's error takes the problem shape

@@ -80,7 +80,7 @@
 //! One shape of a real looping reply is deliberately not read: a numbered list
 //! restarted from 1 again and again, with different prose between the restarts,
 //! and two lines taking turns under a rising number
-//! (see `tests/looping_replies/README.md` and the backlog). Widening the rule
+//! (see `tests/looping_replies/README.md`). Widening the rule
 //! to it cut legitimate replies (rotas, answer keys, a checklist said under
 //! several headings), so the recording is kept as a fixture and the blind spot
 //! is pinned by a test (`tests/recorded_loop.rs`).

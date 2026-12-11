@@ -26,8 +26,8 @@ names the path, which the model gives to `describe_image`
 (`capability-mcp`, `max_image_bytes`). The block in the result carries the
 same `path` and `bytes` a screenshot tool returns, and no more: the
 screenshot has no display-only fields, and no frontend draws a picture from a
-tool result yet, so both show as an ordinary tool row. A picture card for a
-tool's image is not built (decided on #727).
+tool result, so both show as an ordinary tool row. There is no picture card for
+a tool's image (decided on #727).
 
 - The session layer goes through the bundle: `reserve_session_id`,
   `open_session`, `clear_session`, and the turn methods.
@@ -94,8 +94,8 @@ a writer lock per thread) keep theirs.
   lock from its read of the log through the rename: the compact log is written
   to a temporary file, flushed to disk, renamed over the log and the directory
   flushed (a file system that cannot flush a directory is let be: the rename
-  is done), so a crash leaves the old log or the new one, whole. Only on unix
-  for now: elsewhere a log is not compacted yet.
+  is done), so a crash leaves the old log or the new one, whole. Only on unix:
+  elsewhere a log is not compacted.
 - **The list's order is the last `messages` or `history` record's time**, not
   the file's modified time: naming, archiving and pinning append a line but
   move nothing in the list. Listing, the pinned list, a session's meta and the
@@ -147,8 +147,7 @@ way). SQLite is compiled into lulu (`rusqlite`, `bundled`).
   offset after the last whole line read (`indexed_to`), the at most 64 bytes
   before that offset (the tail fence) and the log's first 64 bytes, its
   `session` record's id and time (the head fence). `PRAGMA user_version` is
-  the schema's version, 1. There is no full-text search yet
-  ([backlog](../backlog.md), "Search over what sessions said").
+  the schema's version, 1. There is no full-text search.
 - **One fold.** A row is the log folded line by line by the same code a
   replay runs (`log::Fold`, `store/summary.rs`), stopped at the last whole
   line and taken up from the row's state when the log grows; a last line with
@@ -444,7 +443,7 @@ workspace (`app.md` §7).
   list` keep them first. `pinned_first_in(memory, workspace, limit)` is the
   same list for one workspace (its own pins, then its newest others, its
   worktrees' sessions with them): what `session/list` sends an editor that
-  names its folder. The terminal and an editor have no pin command yet.
+  names its folder. The terminal and an editor have no pin command.
 
 ## The agent is a pure appender of turn history
 
@@ -604,8 +603,7 @@ record's place is not followed.
 
 **Not recorded.** Your own `!cmd`, and the window's own runs (a revert or a
 commit from the Changes tab, `Transcript::window_run`), reach only the app's
-reducer, never the session layer, so a recorded turn has no node for them
-(`docs/backlog.md`).
+reducer, never the session layer, so a recorded turn has no node for them.
 
 **How a saved turn is read back.** A turn is matched to its line by the
 `run_id` its messages carry (the user message's, else the answer's), never by
@@ -817,7 +815,7 @@ made in an editor is not claimed.
 - The working-set provider is a singleton resource (a second one fails
   assembly, as a second session memory does).
 - `/status` shows a `changed files` row in the TUI, over ACP and in one-shot
-  (the app has no `/status` yet; it shows the count in a turn's footer and the
+  (the app has no `/status`; it shows the count in a turn's footer and the
   files in the review pane): `none`, or the
   count with its kinds (`3 (2 modified, 1 added)`). It is counted from the
   record alone, with no file read, because `/status` is answered mid-turn: a

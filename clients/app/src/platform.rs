@@ -11,8 +11,7 @@
 //! tile and the permission request, which are Objective-C).
 //!
 //! Only macOS has been run. The Linux and Windows rows are written from the
-//! tools' own documentation and read by the tests; the backlog entry "Linux
-//! and Windows builds" says what is left to run on those machines.
+//! tools' own documentation and read by the tests.
 
 use std::ffi::OsString;
 use std::path::Path;

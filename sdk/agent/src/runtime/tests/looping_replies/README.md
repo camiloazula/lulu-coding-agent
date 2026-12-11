@@ -37,8 +37,7 @@ The watch cuts neither, and `recorded_loop.rs` pins that as a known blind spot:
 the restarts are separated by prose that differs each time (with the same
 prose each time the watch cuts), so no block of lines comes round three times, and the alternating lines
 carry a rising number, so no line is said twice. A rule that read them was tried
-and dropped for false cuts (see `docs/backlog.md`, "Left by stopping a repeating
-reply (#207)"). The words and definitions are the only content (nothing to
+and dropped for false cuts. The words and definitions are the only content (nothing to
 redact); the files are as received, with no trailing newline.
 
 `thinking_paragraph_loop.txt` is written by hand, to the shape of a thought a

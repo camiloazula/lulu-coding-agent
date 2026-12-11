@@ -1,4 +1,4 @@
-//! The golden screens (roadmap PR 17, design spec §11): every screen of the
+//! The golden screens (design spec §11): every screen of the
 //! design drawn whole, at its size, in dark and light, and compared row for
 //! row with its golden text in `screens/<name>.txt`.
 //!

@@ -1,5 +1,5 @@
-//! The keys sheet lists every key of the keymap and every catalog command
-//! (roadmap PR 7's *Accept* line), from the keymap and the catalog.
+//! The keys sheet lists every key of the keymap and every catalog command,
+//! read from the keymap and the catalog.
 
 use crossterm::event::{KeyCode, KeyEvent};
 

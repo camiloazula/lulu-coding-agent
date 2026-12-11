@@ -1,4 +1,4 @@
-//! Narrow and short terminals (roadmap PR 16, design spec §7): the main
+//! Narrow and short terminals (design spec §7): the main
 //! screen, a sheet and a form drawn as the run loop sizes them on 80×24 (the
 //! `narrow` mockup), 60×20 and 50×16. Nothing is cut off and the cursor is
 //! always on screen; a sheet takes 60% of the screen, or the whole live area
@@ -16,7 +16,7 @@ use crate::panels::sheet::RowKind;
 use crate::panels::ActivePanel;
 use crate::turn::{ToolStatus, TurnBlock};
 
-/// The sizes the roadmap's row names: the narrow mockup's 80×24, then
+/// The sizes: the narrow mockup's 80×24, then
 /// 60×20 and 50×16 (one per width tier below the full one).
 const SIZES: [(u16, u16); 3] = [(80, 24), (60, 20), (50, 16)];
 

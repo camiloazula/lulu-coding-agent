@@ -5,7 +5,7 @@ their MCP stdio servers, [Plugins](#plugins)), run in an OS sandbox: Seatbelt
 on macOS, Landlock on Linux, through the [`nono`](https://crates.io/crates/nono) crate. The kernel
 refuses a file a command may not write, whatever the command line said, and
 with the network off, any connection. What it does not stop is listed under
-[Limits](#limits). Windows has no sandbox yet ([Platforms](#platforms)).
+[Limits](#limits). Windows has no sandbox ([Platforms](#platforms)).
 
 The guards and the sandbox do two different jobs. The guards
 (`milo-guards`, through `capability-permission`) read a command line before it
@@ -562,21 +562,3 @@ the gate, compiles that path and runs the tests of `capabilities-core`,
 answers that it is unavailable). A real Windows target is not built here: a
 `cargo check` for it stops in tree-sitter's C build scripts, which need
 Windows' headers.
-
-## Left for later
-
-- Network through a proxy that allows a domain once the user approves it, with
-  credentials injected outside the sandbox (nono-proxy; needs nono's
-  supervised mode). It must not grant the plugins' egress proxy's port
-  ([Limits](#limits)).
-- Memory and process ceilings (`ResourceLimits`: Linux cgroups, supervised
-  mode).
-- A plugin server that asked for the egress proxy with no other network
-  (`NetworkMode::ProxyOnly`), so the proxy is a boundary and not a filter the
-  server opts into. It needs the server's own fetches (`npx` downloading it)
-  and a browser's DevTools port on loopback to go through or around it first.
-- A browser plugin's server in the sandbox, with Chrome's own sandbox kept:
-  macOS refuses a second Seatbelt profile, so it waits on a way to run Chrome
-  beside the sandbox rather than inside it.
-- An MCP stdio server the user's config names, which runs as the user's own
-  command: a way for that config to ask for the sandbox.

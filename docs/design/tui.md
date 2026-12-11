@@ -1,8 +1,5 @@
 # The TUI design ("calm terminal")
 
-Status: implemented (the TUI redesign, PRs #84–#113, 2026-09/10, and the
-review fixes, PRs #115–#121, 2026-10).
-
 This is the design the `lulu` terminal UI follows: the rules every screen
 keeps. Code comments cite it by section ("design spec §9.12"). Where the
 code is the authority it is named: colours in `clients/cli/src/theme/`,
@@ -1116,8 +1113,7 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   The rename assumes neither answer: it writes the new account and reads it back,
   deletes the old one, reads the new one again and writes it a second time if the
   delete took it too (a keyring that holds one entry for both spellings); both
-  kinds of store are tested with doubles. `docs/backlog.md` keeps the one check
-  by hand on a throwaway service.
+  kinds of store are tested with doubles.
   Changing the protocol resets an engine that does not serve the new one to
   `auto`. Pickers state their trail (`Settings › Providers › Groq › Engine`).
 - A key is saved WITH the address it is entered for (the provider's `base_url` and

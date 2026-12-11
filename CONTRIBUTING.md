@@ -68,8 +68,7 @@ hoc; a release goes on with `just bundle-sign <identity>` (the hardened
 runtime and a secure timestamp), `just bundle-notarize <profile>` (Apple's
 notarization, its ticket stapled) and `just bundle-archive` (the zip, below).
 No Developer ID identity exists yet, so only the ad hoc seal and the archive
-have run ([docs/backlog.md](docs/backlog.md), "Signing and notarizing the
-desktop app"). macOS only: the recipes need Xcode's command line tools.
+have run. macOS only: the recipes need Xcode's command line tools.
 
 gpui delivers a system notification only to a process that has a bundle id, so
 a build run with `cargo run` shows the in-window card and nothing else. From
@@ -98,7 +97,7 @@ buttons. As of 2026-10-18 the bundle was seen as far as this: from a sealed bund
 the system showed its permission prompt and took the question's notification,
 with the category that carries Allow once and Deny, into delivery
 (`usernoted`'s log says `Delivering`); nobody pressed a button on it. So **the
-buttons have not yet answered a question from the bundle.** By hand, with a model
+buttons have not answered a question from the bundle.** By hand, with a model
 configured and `/mode` on `manual` (the app asks before a command that changes the machine or reads beyond the
 workspace, and runs one that only reads inside it):
 
@@ -140,7 +139,7 @@ lulu's own log when `logger.enabled` is on in the config
 | Windows (`x86_64-pc-windows-msvc`) | nothing (neither the app nor `lulu`) | nothing run | yes |
 
 `just verify` runs on a Mac and CI's `verify` job is a macOS runner (CI is out
-of budget for now, so the local gate is the evidence). Linux and Windows have
+of budget, so the local gate is the evidence). Linux and Windows have
 been audited only: their dependencies are licence- and advisory-checked and
 their crates are in `THIRD-PARTY-NOTICES-lulu-app.md`, so adding a build later
 meets no surprise there. What the app asks of the system (opening an address,
@@ -154,8 +153,7 @@ before the app's own code. The OS sandbox's Windows path is the one piece of
 Windows lulu does build and test here, as Rust: `just no-sandbox` compiles it
 with `--cfg lulu_no_sandbox` on the Mac ([docs/design/sandbox.md](docs/design/sandbox.md)),
 since a `cargo check` for the Windows target stops in the same C build
-scripts. What the Linux and Windows machines still have to show is in
-[docs/backlog.md](docs/backlog.md), "Linux and Windows builds".
+scripts.
 
 ## Submitting a change
 

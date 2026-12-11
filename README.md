@@ -501,7 +501,7 @@ no developer behind it: one built on your machine opens as it is. A bundle is
 also what lets macOS deliver the app's notifications (a question waiting in a
 session while the window is behind, answered from the banner), which
 `cargo run -p lulu-app` cannot; CONTRIBUTING's "The app bundle" says what has
-been checked of that and what not yet.
+been checked of that and what not.
 
 ## Quickstart
 
@@ -599,7 +599,7 @@ names you give). `--service` is refused (exit 2) unless it starts with
   run, which takes no `/sandbox` command.
 
   A project's config cannot change them, and a `!` command is your own and
-  runs outside it. Windows has no sandbox yet. Details:
+  runs outside it. Windows has no sandbox. Details:
   [docs/design/sandbox.md](docs/design/sandbox.md).
 - **What leaves the machine.** Requests go to the model endpoint you
   configured, search queries to the plugin you installed, fetched URLs to

@@ -1,27 +1,7 @@
 # The app design ("calm desktop")
 
-Status: implemented. The app is epic #449 (milestone "Lulu app"): sixteen
-tickets, fifteen pull requests of code and this one of docs. Where the build
-departs from the first design, the section that describes it says how and why.
-
-| Ticket | PR | What it built | Sections |
-|---|---|---|---|
-| #451 | #468 | `clients/app` on gpui-kit, the bridge, the theme, one window, the `-p` gates | §4, §7 |
-| #452 | #467 | one turn reducer in the SDK for every frontend | [frontends.md](frontends.md) |
-| #453 | #466 | registration, provider, model and key operations and the slash decisions moved from `clients/cli` into `sdk/agent` | [architecture.md](architecture.md) |
-| #454 | #471 | the transcript: folded work, steps, diffs, Markdown, the live line, the queue | §9.4 to §9.9, §15 |
-| #455 | #472 | the composer, attachments, the tray and the four popovers | §9.1, §9.12 |
-| #456 | #473 | the context inspector, now the meter's card | §9.19 |
-| #457 | #475 | the question card, problem buttons, the shell and aside cards | §9.10, §9.11, §9.17, §9.18 |
-| #458 | #477 | several sessions and projects, search, notifications, the dock badge, the empty session | §9.16, §13 |
-| #459 | #465 | the io capability's record of a session's writes, with revert | [sessions.md](sessions.md) |
-| #460 | #474 | the review pane: Steps and Changes | §14 |
-| #461 | #470 | the keymap, the menu bar, the palette, the Help window (a sheet now) | §6, §9.13, §10 |
-| #462 | #476 | the Settings window (a sheet now) | §10 |
-| #463 | #481 | the icon set, the light theme, a reference for every board | §4, §5, §11 |
-| #469 | #480 | a generated third-party notices file for each shipped binary | §10 (About) |
-| #478 | #479 | `just deny`: the zbus advisories ignored until 2026-11-18 | `deny.toml` |
-| #464 | this | the docs: this file, `frontends.md`, `architecture.md`, the backlog | |
+Where the build departs from the first design, the section that describes it
+says how and why.
 
 The first design was a canvas of eleven mockup boards, dark and light; the
 screenshot tests replaced them (§11). A change to what the app draws changes
@@ -309,7 +289,7 @@ cyan, a keyword and a string would be one colour in fenced code.
 
   Sizes are in pixels, the line after the slash. The config key is not part
   of the copied theme line (Theme, below). Sizes above 17 are not offered,
-  and some fixed widths do not follow the size yet (`docs/backlog.md`).
+  and some fixed widths do not follow the size.
 - **Focus**: the one box that has the keyboard draws its border in `hint`;
   every other box `line`. Accent never borders a box. The question card's
   `warn` border and a notification's asks for attention and is not focus.
@@ -484,7 +464,7 @@ window, that each icon is 14 px wide and high.
   only while the session in front runs a turn in the active window on a moving
   clock, and never on a held clock or when GPUI reports that less motion is
   asked for (`App::reduce_motion`; gpui-pre 0.3.9 does not read that from the
-  system, [backlog](../backlog.md)). Measured headless on a debug build, with
+  system). Measured headless on a debug build, with
   sixty sessions in the sidebar, a second of a running turn draws the line, the
   critter and the shell at the display's rate and the session only at the tick:
   in a 1440 px window, with the line still (the tick alone) the line, the shell
@@ -504,7 +484,7 @@ window, that each icon is 14 px wide and high.
   front would be drawn for every step of the light on a running title in the
   sidebar, which the sidebar's rule (§13) forbids. Its cost is therefore the shell's draw at
   the display's rate while a turn runs in front; a cached sidebar would take it
-  down to the line's own ([backlog](../backlog.md)).
+  down to the line's own.
 - **The light** (`glint`) is a window of three letters in the `glint` colour
   that moves from the first letter of a text to past the last, then comes round
   again (`glint::head`, `glint::lit`: one pure rule for both users). On the live
@@ -822,8 +802,7 @@ by default.
   move them). A button with nowhere to go is `line`, with no
   pointer, no hover and no click, and keeps its tooltip (`Back`, `Forward`,
   never their keys) and its label; a press on it is no drag of the window
-  either. The native title bar's drag area may take their clicks on macOS: a
-  live check, [backlog](../backlog.md). The buttons press what their keys press.
+  either. The native title bar's drag area may take their clicks on macOS. The buttons press what their keys press.
 - **The running line.** Along the strip's bottom rule, over the centre column
   only, runs a line 2 px tall that says what the session in front is doing, for
   a reader who has scrolled up, or is far from the live node in Trace. It is
@@ -1240,7 +1219,7 @@ by default.
     needs a git repository; this folder is not in one.`) and nothing is made or
     asked of a model. The worktree is a checkout of the whole repository: for a
     project that is a folder inside one the session starts at the
-    repository's root (`docs/backlog.md`). The session is **listed under its
+    repository's root. The session is **listed under its
     project**, never as a project of its own (`agent::sessions::same_directory`
     folds a `cwd` under `<workspace>/.lulu/worktrees/`; `⌘O` stays a folder you
     chose), with the git icon of its own folder in its slot and its branch in
@@ -1607,7 +1586,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.17 | Aside | A card in the live area, `line` border, `Aside` and `not saved`, the answer, then Keep in the conversation / Dismiss as buttons | own card |
 | 9.18 | Shell card | The same card: the run's row with `open in the pane`, the output's tail, then Save into the conversation (primary) / Skip | own card |
 | 9.19 | Context meter card | A press on the meter or `/context` opens it over the meter, its right edge on the meter's, 300 px: a `surface` card with a `line` border, 10 px radius and the menus' shadow. `14% of context used` (the percent strong, the words `muted`) with `~39.1K / 262K` on the right; a 4 px bar on the `raised` track, each part its share of the window in its colour; a row for each part, a 10 px swatch, its name and its count on the right: System prompt (`muted`), Tool definitions (`ahead`), Messages (`tag_path`). Under the parts, a rule and one row, `Context details…` behind the gear (`agent::present::CONTEXT_DETAILS`), `hint` with `raised` under the pointer, the shape of the provider menu's `Providers…` row (§9.12), inset 5 px from the card's sides and foot as a menu item is, its gear in line with the swatches: a press closes the card and opens Settings on the Context page (§10). No title or keys; it never has the keyboard. `esc`, `⌘W`, a press outside it or a second press on the meter closes it | `views::meter`, what it says `meter::Card` |
-| 9.20 | Project dialog | An overlay of §9.12, centred, 480 px, that writes the user's record of a project ([projects.md](projects.md)). **Open project** (`⌘O`, the File menu, the sidebar's button, the welcome's `Open project…`, the project chip's Switch project) is the same dialog in its Open mode, titled `Open project` with Open for its button, and it is all that opens: no platform chooser comes up over it, so the way to a project of a main folder and others is in view. Its form is **Main folder** (the folder in mono with `~` for the home, or `No folder chosen` in `hint`, and its **Choose…** button, which says `Change…` once a folder is chosen and replaces the main folder, the project of the new one with it), **Other folders** (one row each with a remove `×`, and **Add folder…**, off until a main folder is chosen) and then **Name**; only the main folder is required, and Open is dimmed and does nothing until it is chosen (`Draft::can_confirm`; `enter` in the name with none says `Choose a folder to open.`). With no folder chosen the keyboard is on Choose…, ringed in `accent`, and `enter` or space asks for the platform's folder chooser; the folder chosen gives the keyboard to the Name, which holds the folder's name selected, where `enter` opens. So the quick path is `⌘O`, `enter`, a folder picked, `enter`. With the dialog already up `⌘O` is Choose…, asking for the main folder's chooser (one at a time). Pick a folder and press Open with nothing else changed and the folder is opened as the implicit project it is, with no write to the config; naming the project or adding a folder writes the record (`Draft::writes_record`) and then opens the main folder. A main folder that already has a record fills the dialog in with it (Edit project's, Open for its button): opened as it is, nothing is written. Otherwise it is titled `Create project` (from the File menu or the palette's `Sessions › Create project`, empty, or from a header whose folder no project has) or `Edit project` (a header's Edit project…, or `Sessions › Edit project` for the project in front, when the record exists). Opening it closes what else is up, a sheet included, as a sheet opening does. A **Name** field (the record's name, or the folder's for a new one; it has the keyboard, `enter` saves; in Open project it comes last, after the folders); then **Folders**, one 30 px row each in mono with `~` for the home, the first marked `primary` in `hint` and each other with a remove `×`; **Add folder…** opens the platform's folder chooser, and with no folder yet it picks the primary (the dialog then becomes that folder's record if it has one); a chooser that answers after its dialog closed adds nothing. Cancel, and Create or Save (primary). A save runs off the window's thread (`Saver::save_project`): it reads the file's `projects:` again through the SDK's loader, since the window does not watch the file and an entry removed by hand must stay removed, applies `agent::project::set` to that list, and writes it through the saver's config writer, as a provider is saved. A refusal is said under the name in `err`, in the SDK's words (`The project is not saved: it has no name.`; a folder not on this machine adds that such an entry can be kept in `config.yaml`), as is a file that could not be written (`agent::present::config_not_saved`), and nothing is written. After a save the projects are named again from the file, a primary not in the sidebar is opened as a project, and, when the folders changed, the session in front says `Saved project "lulu". Its folders apply to new sessions.` (`agent::present`: a running session's folders were fixed when it started; a rename alone says nothing). `esc`, `⌘W`, Cancel and the scrim cancel. No Delete: a record is removed in `config.yaml` ([backlog](../backlog.md)) | `views/shell/project.rs` over `project_dialog::Draft`, which holds the name, the folders and the refusal, with its own tests |
+| 9.20 | Project dialog | An overlay of §9.12, centred, 480 px, that writes the user's record of a project ([projects.md](projects.md)). **Open project** (`⌘O`, the File menu, the sidebar's button, the welcome's `Open project…`, the project chip's Switch project) is the same dialog in its Open mode, titled `Open project` with Open for its button, and it is all that opens: no platform chooser comes up over it, so the way to a project of a main folder and others is in view. Its form is **Main folder** (the folder in mono with `~` for the home, or `No folder chosen` in `hint`, and its **Choose…** button, which says `Change…` once a folder is chosen and replaces the main folder, the project of the new one with it), **Other folders** (one row each with a remove `×`, and **Add folder…**, off until a main folder is chosen) and then **Name**; only the main folder is required, and Open is dimmed and does nothing until it is chosen (`Draft::can_confirm`; `enter` in the name with none says `Choose a folder to open.`). With no folder chosen the keyboard is on Choose…, ringed in `accent`, and `enter` or space asks for the platform's folder chooser; the folder chosen gives the keyboard to the Name, which holds the folder's name selected, where `enter` opens. So the quick path is `⌘O`, `enter`, a folder picked, `enter`. With the dialog already up `⌘O` is Choose…, asking for the main folder's chooser (one at a time). Pick a folder and press Open with nothing else changed and the folder is opened as the implicit project it is, with no write to the config; naming the project or adding a folder writes the record (`Draft::writes_record`) and then opens the main folder. A main folder that already has a record fills the dialog in with it (Edit project's, Open for its button): opened as it is, nothing is written. Otherwise it is titled `Create project` (from the File menu or the palette's `Sessions › Create project`, empty, or from a header whose folder no project has) or `Edit project` (a header's Edit project…, or `Sessions › Edit project` for the project in front, when the record exists). Opening it closes what else is up, a sheet included, as a sheet opening does. A **Name** field (the record's name, or the folder's for a new one; it has the keyboard, `enter` saves; in Open project it comes last, after the folders); then **Folders**, one 30 px row each in mono with `~` for the home, the first marked `primary` in `hint` and each other with a remove `×`; **Add folder…** opens the platform's folder chooser, and with no folder yet it picks the primary (the dialog then becomes that folder's record if it has one); a chooser that answers after its dialog closed adds nothing. Cancel, and Create or Save (primary). A save runs off the window's thread (`Saver::save_project`): it reads the file's `projects:` again through the SDK's loader, since the window does not watch the file and an entry removed by hand must stay removed, applies `agent::project::set` to that list, and writes it through the saver's config writer, as a provider is saved. A refusal is said under the name in `err`, in the SDK's words (`The project is not saved: it has no name.`; a folder not on this machine adds that such an entry can be kept in `config.yaml`), as is a file that could not be written (`agent::present::config_not_saved`), and nothing is written. After a save the projects are named again from the file, a primary not in the sidebar is opened as a project, and, when the folders changed, the session in front says `Saved project "lulu". Its folders apply to new sessions.` (`agent::present`: a running session's folders were fixed when it started; a rename alone says nothing). `esc`, `⌘W`, Cancel and the scrim cancel. No Delete: a record is removed in `config.yaml` | `views/shell/project.rs` over `project_dialog::Draft`, which holds the name, the folders and the refusal, with its own tests |
 
 Steps' words, the problem titles, footers and notices are `agent::present`'s;
 the app says nothing of its own except its chrome.
@@ -2256,8 +2235,7 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   dot is that dot's, and a press in the box of the colour the picker is open on is
   the box's: the picker stays open and the box has the keyboard. The panel covers
   the rows next to it (below it, or above it where it hangs over the pill), so a
-  dot under it cannot be pressed until the picker is closed
-  ([backlog](../backlog.md)).
+  dot under it cannot be pressed until the picker is closed.
 
   A press on a surface jumps the colour to that place, and a drag follows the
   pointer, outside the surface too, until the button is let go. Each change is put
@@ -3336,8 +3314,7 @@ waiting, logging a refusal and never panicking. The unit tests read all three
 platforms' answers on any host. `cfg` attributes stay only where the code does
 not compile elsewhere: the dock tile and the permission request (Objective-C).
 Nothing on Linux or Windows has been run; the rows are written from the tools'
-documentation, and the backlog entry "Linux and Windows builds" says what the
-machines still have to show.
+documentation.
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
@@ -3379,11 +3356,12 @@ machines still have to show.
   D-Bus call; the count stays in the sidebar, the notifications and the cards,
   which every platform has. `Platform::has_badge` says so, and the dock tile
   call is the macOS build's alone.
-- **Left to the machines** (backlog): what the Settings row named `macOS` says
-  off macOS (it reads `Notifications need the Lulu app` today and means the
+- **Not run on the other machines**: what the Settings row named `macOS` says
+  off macOS (it reads `Notifications need the Lulu app` and means the
   bundle), whether gpui's notifications arrive on Linux and Windows with the
   same buttons, the Windows build's console window (no `windows_subsystem`
-  attribute), and a set of screenshot references for each.
+  attribute), and screenshot references for each; the references are macOS's
+  alone.
 
 ## 14. Review
 
@@ -3585,7 +3563,7 @@ Where the pane differs from the first design, and why:
 - **Commit N files…** is a dialog over a scrim (the one the design allows): a
   message field, every changed file checked, Cancel and Commit (`⌘⏎`). The
   message is a plain field: a draft from the aside agent would be a model call
-  with the diff in it each time the dialog opens, and is left for later. It
+  with the diff in it each time the dialog opens, so there is none. It
   runs `git -C <project> --literal-pathspecs add -A -- <files> && git -C
   <project> --literal-pathspecs commit -m <message> -- <files>` through
   `AgentOp::RunShell` (`-C`, because the shell keeps the directory a model's own
@@ -3612,7 +3590,7 @@ The pane's fourth tab is a terminal: the person's own shell, in a window of
 the pane's body, for the things you would otherwise leave the app to type. It
 is a simple one by intent: it runs a shell, draws it in the theme, takes keys,
 a paste and the wheel, and nothing else of what a terminal application does
-(Left for later, below).
+(What the terminal does not do, below).
 
 - **Opening.** Pressing the tab, or `⌃`` (the View menu's Terminal, Help's
   Composer group): the pane opens on the tab and the keyboard goes to the
@@ -3645,8 +3623,8 @@ a paste and the wheel, and nothing else of what a terminal application does
   could any terminal of the person's, because the sandbox lets commands read
   everywhere and write under `/dev` (macOS) and `/dev/pts` (Linux), and
   Windows has no sandbox. So the line is that the app gives the model no
-  way to it, not that the model's commands cannot reach it. (Left for later: deny
-  the pty devices, `/dev/pts*` and `/dev/ttys*`, in the sandbox.)
+  way to it, not that the model's commands cannot reach it. (The sandbox does
+  not deny the pty devices, `/dev/pts*` and `/dev/ttys*`.)
 - **Built on `alacritty_terminal`** (Apache-2.0; the emulator, the PTY and the
   event loop, with no other PTY crate): `tty::new` is a Unix pty and, on
   Windows, ConPTY, `EventLoop` moves the bytes on a thread of its own, and the
@@ -3662,8 +3640,8 @@ a paste and the wheel, and nothing else of what a terminal application does
   to the clipboard (OSC 52, copy only, which is Alacritty's default). That is
   an exposure to name: a program in the shell, or text it prints (a `cat` of a
   hostile file), can replace the clipboard without a key from the person, as in
-  any terminal that has OSC 52 on. It is kept as it is for now, and the
-  clipboard is never read by the program.
+  any terminal that has OSC 52 on. The clipboard is never read by the
+  program.
 - **Theme.** The colours are `theme::terminal::Ansi`, a function of the
   tokens in force (`Ansi::of(&Tokens)`), so they follow the preset, the mode
   and the person's adjustments; the grid reads them as it paints and a change
@@ -3736,8 +3714,8 @@ a paste and the wheel, and nothing else of what a terminal application does
   character is the one typed); on a US layout `⌥B` is `∫`, which is typed, so
   that a Mac with a German or Nordic layout can type `@ [ ] { } | \ ~`. Word
   movement on a Mac is `⌥←` and `⌥→` (`CSI 1;3 D` and `C`), which a shell can
-  bind, and the Meta of `⌥B` or `⌥F` waits for a setting that turns the
-  composing off (left for later). A key with `⌘` held is never the shell's: it is the app's (`⌘K`,
+  bind, and the Meta of `⌥B` or `⌥F` is not sent: there is no setting that turns the
+  composing off. A key with `⌘` held is never the shell's: it is the app's (`⌘K`,
   `⌘W`, `⌘B`, `⌘1…9`, the text size and the rest still work with the shell
   holding the keyboard), and so are the chords of the keymap that use `⌃`
   (`⌃⇥`, `⌃⇧⇥`, `⌃``). In the shell's key context the window's `⇥`, `⇧⇥` (Cycle
@@ -3778,17 +3756,18 @@ a paste and the wheel, and nothing else of what a terminal application does
   and the cols and rows a box fits. `terminal/session.rs`: a session fed
   bytes holds them, and has no shell to end. The board `app-terminal` draws a
   fixture of the same kind (§11). No live shell is in the gates.
-- **Left for later.** Selection and copy (with `⌘C`, `⌃⇧C` and the mouse); the
-  mouse reported to the program (modes 1000 to 1006, so that an editor in the
-  terminal takes clicks and the wheel); the composition of an input method or
-  a dead key drawn at the cursor (the text is held and not drawn: the commit
-  is typed, and the candidate window is put at the cursor); `Option` as Meta on
-  a Mac where it composes, as a setting; the sandbox denying the pty devices
-  to the model's commands; search in the scrollback; links; more than one
-  terminal for a session, and a terminal beside a conversation that is not the
-  pane's tab (a bottom panel); the title the program sets; the bell; focus
-  reports (`CSI I`, `CSI O`); the kitty keyboard protocol; the shell's title
-  and exit in the sidebar.
+- **What the terminal does not do.** It has no selection or copy (`⌘C`,
+  `⌃⇧C` and the mouse); it does not report the mouse to the program (modes
+  1000 to 1006), so an editor in the terminal gets no clicks or wheel; it does
+  not draw the composition of an input method or a dead key at the cursor (the
+  text is held and not drawn: the commit is typed, and the candidate window is
+  put at the cursor); `Option` is not Meta on a Mac where it composes; the
+  sandbox does not deny the pty devices to the model's commands; it has no
+  search in the scrollback, no links, one terminal for a session and none
+  beside a conversation that is not the pane's tab (a bottom panel); it takes
+  neither the title the program sets nor the bell nor focus reports (`CSI I`,
+  `CSI O`) nor the kitty keyboard protocol; and the shell's title and exit do
+  not show in the sidebar.
 
 ## 15. The transcript
 
@@ -4038,9 +4017,8 @@ How the transcript differs from the first design, and what it adds:
   chip in `accent`, underlined by the library at 0.4 opacity, which no style
   turns off), a block quote's 2 px `line` bar and its `muted` text and the
   rule's 1 px `line` as the library draws them. What the library cannot style is
-  in [the backlog](../backlog.md) (inline code's size, the link underline, a
-  list marker's colour, a list's indent and item gap, a heading's gaps and the
-  muted h6).
+  inline code's size, the link underline, a list marker's colour, a list's
+  indent and item gap, a heading's gaps and the muted h6.
 - **Footer.** `24.8s · 6.1k in · 412 out` on every turn that ended, and on the
   last turn
   ` · N files changed` from the io capability's record (`AgentOp::WorkingSet`,
@@ -4088,9 +4066,7 @@ How the transcript differs from the first design, and what it adds:
   (the new paragraph on the Done board at 1100 px, and the turn still at 1280
   px, both drew correctly there), so the Done board's paragraph with two spans
   that wraps is a reference for how it looks on 0.7.3, not a proof that it
-  fails on 0.6.1; the symptom was seen in the real window only. It stays on
-  the list of what a person has to check in `just run-app`
-  ([backlog](../backlog.md)).
+  fails on 0.6.1; the symptom was seen in the real window only.
 - **ast-grep.** `capability-io` moved from 0.44 to the exact `=0.45.2`, the
   last release asking for tree-sitter ^0.26.3 (0.45.3 and later ask for
   ^0.27.0). `deny.toml` lost the `bzip2-1.0.6` allowance, whose crate

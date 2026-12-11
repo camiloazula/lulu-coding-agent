@@ -1,4 +1,4 @@
-//! `/settings` (roadmap PR 9, design spec §10) drawn into a buffer: the
+//! `/settings` (design spec §10) drawn into a buffer: the
 //! settings mockup (the Capabilities tab), the form mockup's trail
 //! (`Settings › Integrations › MCP server github`), in dark and light.
 

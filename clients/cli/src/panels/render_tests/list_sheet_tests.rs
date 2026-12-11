@@ -1,4 +1,4 @@
-//! The list sheets (roadmap PR 7, design spec §9.12, §10) drawn into a
+//! The list sheets (design spec §9.12, §10) drawn into a
 //! buffer: sessions, skills, capabilities, context, status and keys.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};

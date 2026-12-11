@@ -124,7 +124,7 @@ async fn complete(
                         // agent has the config this reload read until then). It
                         // waits for the watcher, which does not run while a turn
                         // streams (a reload mid-turn is not this handler's to
-                        // start); `docs/backlog.md` lists it.
+                        // start).
                         app.settings.config_reload_wanted = true;
                         // Its own words ("Config reloaded from disk.") are not
                         // true; the notice a skipped reload owed still is.

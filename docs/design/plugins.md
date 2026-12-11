@@ -318,8 +318,8 @@ What it does not do:
   rule and refuses every other local address, but in Manual and Auto the
   permission gate still asks about a navigation tool's `url` on `localhost`
   each time, since no session rule covers an address
-  ([approvals.md](approvals.md#fetches)). A hook reply that carries findings,
-  so a rule could serve plugin tools, is a follow-up.
+  ([approvals.md](approvals.md#fetches)). A hook reply carries no findings, so
+  no rule serves plugin tools.
 - Other clients ignore `dev.lulu/`, so the same plugin runs without a proxy
   there.
 - It guards the servers that ask. A server that ignores the argument it is
@@ -514,7 +514,7 @@ plugin. A plugin's `tools` stanza exposes one of its servers' tools under a
 canonical name, and lulu publishes it with the canonical contract.
 
 - **The contract.** The names are a closed list in `capabilities-core`
-  (`CanonicalTool`), `web_search` only for now, each with its contract
+  (`CanonicalTool`), `web_search` only, each with its contract
   (`capabilities_core::WEB_SEARCH`): the description `Search the web for
   information. Use it for what the workspace cannot tell you.`, the arguments
   `query` (required, a string) and `max_results` (an integer, described as
@@ -1357,12 +1357,10 @@ servers and no hooks. A plugin written for them loads in lulu the same way, as
 a hook-less plugin. Other clients' namespaces in a plugin lulu loads are
 counted on its row and ignored.
 
-## What is not built
+## What a plugin cannot do
 
-`mode: server`, per-hook switches, model-backed hook types, hooks for events
-the `Capability` trait does not have, hot reload beyond `/plugins reload`, and
-loading code into lulu's process in any form (a dynamic library, WASM). A
-plugin cannot replace the loop, the provider or a mandatory capability.
+A plugin cannot load code into lulu's process in any form (a dynamic library,
+WASM), and it cannot replace the loop, the provider or a mandatory capability.
 
 ## The live browser checks
 

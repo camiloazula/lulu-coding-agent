@@ -1,9 +1,7 @@
 # Engines, limits and token counts
 
 The spec for how lulu learns the size of the server behind a `base_url`,
-holds back room for the reply, and counts tokens. The engines roadmap
-("Roadmap: engines, limits and token counts", in git history) built it row
-by row; each row updated the sections it changed.
+holds back room for the reply, and counts tokens.
 
 One file per engine, under `docs/design/engines/`, holds the research: what
 the engine serves, how to recognise it, where each limit lives, how it
@@ -12,16 +10,12 @@ the questions only a live server can settle. Every claim there cites a docs
 URL or a source path at the release named at its top. This file is the
 summary and the design built on it.
 
-**As built by the "Context window per engine" epic (#218, finished
-2026-10-08).** The sections "Engine profiles (#199)" to "The plan is shown
+**As built by the "Context window per engine" epic (#218).** The sections "Engine profiles (#199)" to "The plan is shown
 (#210)" are that epic: one `EngineProfile` per engine with the source of every
 fact, one `WindowPlan` for how a window is split, a request that says what it
 means (off, effort, capped) and an adapter per engine that writes it, thinking
 and effort as two settings, a thinking allowance with a client-side cut-off,
 an early stop for a repeating reply, and the plan shown in every frontend.
-What it left is in `docs/backlog.md`; what needs a live server is epic #230
-(the cost facts, the per-engine thresholds that were ticket #209, and every
-documented thinking row).
 
 Researched 2026-10-02 from docs and source. Nothing was installed; the oMLX
 already running here was queried read-only for a few recordings. Each engine
@@ -101,8 +95,7 @@ Anthropic, OpenAI and OpenRouter. Every other server is `Generic`, and no new
 engine is named until one has been measured, with one exception: Splash is
 named from its source and docs (`engines/splash.md`), by decision, with every
 fact in its profile *documented*; one live check (2026-12-09) saw its model
-list, counts, window and `Server` header, and what is still open is in
-`docs/backlog.md`, "Left by the Splash adapter". LiteLLM, TGI, KoboldCpp, LocalAI
+list, counts, window and `Server` header. LiteLLM, TGI, KoboldCpp, LocalAI
 and Jan were once named here; they are removed (#219), their research files
 with them, and `engine: litellm` (or any of the other four) no longer parses:
 the error lists the engines that are valid. Nothing is migrated.
@@ -341,8 +334,7 @@ true over Chat Completions and false over Messages, per protocol since #366), it
 thinking row (2026-10-05) and the rest on 2026-10-10 (#225, "Measured" in
 `engines/omlx.md`). vLLM, every field, on 2026-10-08 (#223, "Measured" in
 `engines/vllm.md`). `mlx_lm`, every field, on 2026-10-10 (#226, "Measured" in
-`engines/mlx-lm.md`). Cost is unknown on every other engine until the live
-checks of epic #230 fill it. Splash's row is documented in every field but
+`engines/mlx-lm.md`). Cost is unknown on every other engine. Splash's row is documented in every field but
 cost (unknown), from its source (`engines/splash.md`); the live check of
 2026-12-09 measured none of its thinking rows. Thinking is documented for
 `SGLang` and Splash, the effort hint only for Ollama's engine row (its `none` turned thinking off on one model, #220; the per-model control it publishes is read per model, see "The clouds' per-model thinking (#323)" below),
@@ -575,9 +567,8 @@ Nemotron-class template, the model sometimes writes a draft answer ahead of the
 real one that a stream shows as answer text (10% to 20% of streams across
 three samples at lulu's default temperature, 17 of 110 pooled, about 15%; #375):
 the flag is right on every other model measured, and a
-stream's draft cannot be cut without guessing (the server hides the stray tag;
-`docs/backlog.md`, "Left by stopping a repeating reply (#207)", records what a
-guessed cut costs). The clean way to bound thinking there is the cap (a
+stream's draft cannot be cut without guessing (the server hides the stray tag,
+and a guessed cut cuts legitimate replies). The clean way to bound thinking there is the cap (a
 `reasoning_budget` of about 256 and up: a budget of 64 cost two of four models
 some answers), which the adapter now writes (`engines/omlx.md`, "Thinking cap
 on Chat Completions"). The cap is sent once the engine is known (named in
@@ -609,8 +600,7 @@ specs, with no live run: each fact was tagged *documented* in
 where a spec says nothing the field stays *unknown* and the request is
 today's. Where a spec states a control only indirectly, the row follows the
 literal statement and no more. vLLM's row (#223, below) and `mlx_lm`'s (#226, "Measured" in
-`engines/mlx-lm.md`) have since been measured; epic #230 does the rest and
-promotes a row to *measured* or corrects it.
+`engines/mlx-lm.md`) have been measured.
 
 | Engine | off | effort | toggle | cap | Written for `Off` (Chat Completions only) |
 |---|---|---|---|---|---|
@@ -650,8 +640,8 @@ the template's `xhigh` default on a long think. **The levels a model takes are
 its chat template's:** this model's lists `none`, `low`, `medium` and `xhigh`
 and answers 400 to `high` and `max`, and lulu's default level (`low`) is fine
 while a person's `/effort high` on it is a 400 that is not retried (an effort
-level is the person's own, not a field the adapter wrote). Reading the list
-from the server is left in `docs/backlog.md`.
+level is the person's own, not a field the adapter wrote). lulu does not
+read the list from the server.
 
 #### llama.cpp, measured (#221)
 
@@ -1181,7 +1171,7 @@ block of lines comes round three times; and its continuation is two lines
 taking turns under a rising number, so no line is said twice. A rule that
 read it (numbered items compared without their numbers) was tried and dropped: it cut a rota, an answer key, a checklist said
 under several headings, the same tickets in four orders; its fixes met a new
-class of legitimate reply each review round (see `docs/backlog.md`). The
+class of legitimate reply each review round. The
 recording stays if someone revisits.
 
 A loop whose copies straddle a length-limit continuation is seen: the stream
@@ -1414,7 +1404,7 @@ generic engines too:
   else: from the 31st request on, every honest report sat under half the
   estimate, was named a cut, and every iteration shed all the tool output.
 
-### Limits during a session (session limits roadmap, #146–#149)
+### Limits during a session (#146–#149)
 
 The limits read at load can be wrong later in a session: the conversation
 outgrows the window inside one turn, the server names the window only once
@@ -1554,7 +1544,7 @@ for an injected guide, which is prose, uses the prose rate
 
 ### A reasoning model at a small window (2026-10-08)
 
-The prompts roadmap recorded a 9B reasoning model cut off at the reply limit:
+A bench run recorded a 9B reasoning model cut off at the reply limit:
 on Ornith 1.5 9B at `context_window` 24,576, 8 of its 9 failed bench runs ended
 "the reply was cut off at the length limit twice". Measured again with the
 prompt bench (`just promptbench`, `MODEL=openai:Ornith-1.5-9B-MLX-4bit`,
@@ -1586,7 +1576,7 @@ that ran or were denied and came back an error; a call with unparseable
 arguments and a repeat the run refused never reach the journal and are not
 counted, and a denial such as "read it before editing it" is. On Nemotron 3.5
 Lightning at 24,576 (all four tasks, 2 runs) it was 1 failed call in 8 runs.
-The worked `edit` example that PR 6 of the prompts roadmap (#171) tried
+The worked `edit` example that #171 tried
 (`old_str` copied from a `read`'s numbered line, number left off) was tried
 again on `edit`, `fix` and `rename`, 2 runs a task: 1 failed call in 6 runs
 against 1 in 6 for the same three tasks without it, and 5/6 passed in both
@@ -1867,58 +1857,41 @@ doc.
 Paths named in an engine's file (`fixtures/<engine>/…`) are relative to that
 folder.
 
-## Open for the live check
+## What the engines report of a cached prompt
 
-Each engine file ends with the questions its docs and source could not
-settle. One question applies to every engine: whether its reported prompt
-count includes a cached prefix. The cut rules (`RequestCount`, "Silent
-truncation") assume it does; an engine that reports only the tokens it
-evaluated would have every cached turn named a cut. Anthropic adds cache
-tokens in, and llama.cpp, oMLX and mlx_lm count the whole tokenized prompt
-(oMLX confirmed live on 2026-10-03: a repeated request reported
-`prompt_tokens` 3,024 with `prompt_tokens_details.cached_tokens` 3,018; `mlx_lm`
-on 2026-10-10: 23,414 with 23,413 cached; Ollama on one model over Chat Completions, 2026-10-13: 53 with 51 cached; SGLang on its launch config, 2026-10-14: none reported, the radix cache is off; llama.cpp on 2026-10-29, over both APIs and two models: 46,439 with 46,435 cached, #221); the
-rest are to confirm. lulu reads that cached count into
-`Usage::cache_read_tokens` and writes it to the daily log, one line per
-request. The questions are the checklist for the live checks (epic #230); an
-engine is done when its list is empty and its fixtures are `live`.
+One question applies to every engine: whether its reported prompt count
+includes a cached prefix. The cut rules (`RequestCount`, "Silent truncation")
+assume it does; an engine that reports only the tokens it evaluated would have
+every cached turn named a cut. Anthropic adds cache tokens in, and llama.cpp,
+oMLX and mlx_lm count the whole tokenized prompt (oMLX on 2026-10-03: a
+repeated request reported `prompt_tokens` 3,024 with
+`prompt_tokens_details.cached_tokens` 3,018; `mlx_lm` on 2026-10-10: 23,414
+with 23,413 cached; Ollama on one model over Chat Completions, 2026-10-13: 53
+with 51 cached; SGLang on its launch config, 2026-10-14: none reported, the
+radix cache is off; llama.cpp on 2026-10-29, over both APIs and two models:
+46,439 with 46,435 cached, #221); the other engines' counts are not confirmed.
+lulu reads that cached count into `Usage::cache_read_tokens` and writes it to
+the daily log, one line per request.
 
-The "Context window per engine" epic (#218) added these, for the same checks:
-
-- Each documented thinking row (`SGLang`'s `"none"`; llama.cpp's was measured
-  on 2026-10-29 and holds only on a template that reads `enable_thinking`, so
-  its budget of 0 is written beside it, #221; `mlx_lm`'s `chat_template_kwargs` was measured on
-  2026-10-10 and does) turns thinking off on a loaded model; Ollama's `none` does on one model (#220; a second model is needed), vLLM's does (#223), and SGLang's does on one model (#224); whether any of them
-  honours a thinking field on Messages (vLLM's does, #223; llama.cpp's `{type: enabled, budget_tokens}` does and `{type: disabled}` does not, #221); whether any has a cap; and the real error
-  wording of a rejected field, which the fail-soft retry matches on.
-- The prose rate (four bytes a token) the cut-off counts thinking at, against
-  a few real models, and whether the half-again slack on a capped request is
-  right.
-- A real looping reply of the shapes the watch reads (an unbroken line, short
-  lines, a fenced block, a paragraph), to check the repeat rule against it; the
-  one recorded so far (#321) is a shape it does not read.
-- The cost facts (`cached_tokens`, prefill speed) and the per-engine thresholds
-  that need them (D9; ticket #209 moved to epic #230). Measured on oMLX
-  (#225): `cached_tokens` and a whole-prompt count are reported on Chat
-  Completions (over Messages `cache_read_input_tokens` stays 0 though the
-  cache is hit, so the cost facts are per protocol, #366), and the
-  reported `prompt_tokens_per_second` counts only the tokens evaluated, so it
-  is no prefill speed on a cached prompt; the real cold rate moved from about
-  620 to 1,880 tokens a second on one machine with its load, so a threshold
-  built on it needs a measured rate per run, not a constant.
-  Measured on llama.cpp (#221): `cached_tokens` beside `timings.cache_n` over
-  a whole-prompt count on Chat Completions, and `cache_read_input_tokens` beside
-  an `input_tokens` of only the uncached part on Messages, which lulu adds back;
-  the cold prefill rate (`timings.prompt_per_second`) was about 656 tokens a
-  second at 46k on a 35B-A3B model and 870 at 34k on gpt-oss-20b, and on a cached
-  prompt it counts only the tokens evaluated.
-  Ollama (#220, one model over Chat Completions) also counts the cached prefix in
-  its prompt (53 with 51 cached); its cost facts stay unknown in the profile until
-  the Messages path is probed.
-  Measured on `mlx_lm` (#226): `cached_tokens` and a whole-prompt count are
-  reported (23,413 of 23,414 on an exact repeat; a conversation that grows by
-  appending is reused, one that is edited inside the cached part is not, on a
-  hybrid model), and the reply carries no timing at all, so the prefill rate
-  (1,830 tokens a second at 23k, 1,075 at 104k, about 680 at 280k) comes from
-  lulu's own clock.
-- The clouds' per-model thinking (#323): that a model whose list entry takes `enabled` (Anthropic) or whose reasoning is not mandatory (OpenRouter) really honours `disabled` / `{enabled: false}` and the budget; whether OpenRouter's catalog should list a cap; whether OpenAI should be read from a model page table. Ollama's per-model control (documented, not run): that a model listing `false` in `/api/show` `thinking.values`, or listing the `thinking` capability with no `thinking` object, really stops thinking for `reasoning_effort: "none"` (the run on record is one model family), and whether to act on `default`.
+The cost facts (`cached_tokens`, prefill speed), as measured on oMLX
+(#225): `cached_tokens` and a whole-prompt count are reported on Chat
+Completions (over Messages `cache_read_input_tokens` stays 0 though the
+cache is hit, so the cost facts are per protocol, #366), and the
+reported `prompt_tokens_per_second` counts only the tokens evaluated, so it
+is no prefill speed on a cached prompt; the real cold rate moved from about
+620 to 1,880 tokens a second on one machine with its load, so a threshold
+built on it needs a measured rate per run, not a constant.
+Measured on llama.cpp (#221): `cached_tokens` beside `timings.cache_n` over
+a whole-prompt count on Chat Completions, and `cache_read_input_tokens` beside
+an `input_tokens` of only the uncached part on Messages, which lulu adds back;
+the cold prefill rate (`timings.prompt_per_second`) was about 656 tokens a
+second at 46k on a 35B-A3B model and 870 at 34k on gpt-oss-20b, and on a cached
+prompt it counts only the tokens evaluated.
+Ollama (#220, one model over Chat Completions) also counts the cached prefix in
+its prompt (53 with 51 cached); its cost facts are unknown in the profile.
+Measured on `mlx_lm` (#226): `cached_tokens` and a whole-prompt count are
+reported (23,413 of 23,414 on an exact repeat; a conversation that grows by
+appending is reused, one that is edited inside the cached part is not, on a
+hybrid model), and the reply carries no timing at all, so the prefill rate
+(1,830 tokens a second at 23k, 1,075 at 104k, about 680 at 280k) comes from
+lulu's own clock.

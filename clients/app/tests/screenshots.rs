@@ -229,7 +229,7 @@ mod macos {
             text("```rust\nlet sent = link.bridge.run(async move { op_tx.send(op).await });\n```\n\n"),
             // Inline code in a wrapped paragraph: the shape in which #451 saw
             // gpui-base 0.6.1 draw the word before a span on a line of its own
-            // (fixed by longbridge/gpui-kit#3046; see docs/backlog.md, #495).
+            // (fixed by longbridge/gpui-kit#3046).
             text("Events come back over a `futures` channel and nothing touches an `Entity` here, which keeps the window free of the runtime and the runtime free of the window, so a long line wraps.\n\n"),
             text("- events come back over a `futures` channel\n- nothing touches an `Entity`\n"),
             AgentEvent::Done {
