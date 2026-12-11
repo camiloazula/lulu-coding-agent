@@ -63,6 +63,14 @@ cargo install cargo-llvm-cov                        # for just coverage
 
 ## The app bundle
 
+`just bundle` builds the desktop app as `target/bundle/Lulu.app`, sealed ad
+hoc; a release goes on with `just bundle-sign <identity>` (the hardened
+runtime and a secure timestamp), `just bundle-notarize <profile>` (Apple's
+notarization, its ticket stapled) and `just bundle-archive` (the zip, below).
+No Developer ID identity exists yet, so only the ad hoc seal and the archive
+have run ([docs/backlog.md](docs/backlog.md), "Signing and notarizing the
+desktop app"). macOS only: the recipes need Xcode's command line tools.
+
 gpui delivers a system notification only to a process that has a bundle id, so
 a build run with `cargo run` shows the in-window card and nothing else. From
 the bundle, a question in a session while the window is **behind** (another

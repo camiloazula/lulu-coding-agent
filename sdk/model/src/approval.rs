@@ -5,11 +5,10 @@
 //! consults an `ApprovalProvider` (if one is configured). The provider returns
 //! `Allow`, `AllowForSession`, `Deny(reason)`, or `Defer`. A `Deny`
 //! short-circuits dispatch — the denied tool's "result" becomes a JSON error
-//! string that flows back
-//! through the model, so the model sees the rejection and can adapt
-//! (e.g. switch strategies, ask the user, or stop). A `Defer` ends the run:
-//! the result lists the call as a [`DeferredCall`], and a follow-up run
-//! answers it with a [`CallDecision`].
+//! string that flows back through the model, so the model sees the rejection
+//! and can adapt (e.g. switch strategies, ask the user, or stop). A `Defer`
+//! ends the run: the result lists the call as a [`DeferredCall`], and a
+//! follow-up run answers it with a [`CallDecision`].
 //!
 //! There are therefore two routes to one decision, and both go through the
 //! same permission gate:

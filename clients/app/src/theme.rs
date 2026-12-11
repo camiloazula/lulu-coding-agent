@@ -223,7 +223,7 @@ pub struct Tokens {
     /// A folder that is clean with commits not yet pushed: the git icon in a
     /// session's row.
     pub ahead: Hsla,
-    /// The `default` permission mode's icon and word.
+    /// The `manual` permission mode's icon and word.
     pub mode_manual: Hsla,
     /// The `auto` permission mode's icon and word.
     pub mode_auto: Hsla,

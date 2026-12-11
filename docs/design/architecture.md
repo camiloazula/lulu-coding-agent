@@ -18,15 +18,16 @@ The Cargo workspace has three folders:
 
 - A client uses only `agent` (it re-exports the rest) and `lulu-sdk` from
   `sdk/`, and may use `capabilities/` for the instances it holds itself (the
-  app holds memory, mcp, permission and skills); an example agent that builds
-  on `lulu-sdk` uses nothing else.
+  app holds memory, mcp and permission) and for what it shows of one (its
+  Skills sheet reads skills); an example agent that builds on `lulu-sdk` uses
+  nothing else.
 - `sdk/` uses only `sdk/`, bar `lulu-sdk`.
 - Capabilities never use `agent` or `providers`.
 - Only `lulu` uses a client (`acp`); the app uses none.
 - Nothing in `sdk/` implements `Capability`.
 - The gates build and test the app with everything else (see "Gates and the
-  app" below): only `lulu-app` reaches GPUI, and the gate recipes run over
-  the whole workspace.
+  app" below): only `lulu-app` reaches GPUI, and clippy and coverage leave
+  no package out.
 
 The seam to understand first is **agent -> capabilities**.
 

@@ -41,11 +41,11 @@ outside it. What it does not stop is listed in
 
 Reading is not confined to the workspace, sandbox or not, and writing is
 not where the sandbox is off. The permission gate is what stands between
-the model and the shell. The mode starts as `auto`; in `manual` mode a
-command runs without a question only when the shell guard reads it in full,
-finds nothing risky in it, and finds
-that it only reads and everything it reads is inside the workspace or in a
-temporary file (`ls`, `git status`, `rg TODO src`, `cat src/main.rs`); any other
+the model and the shell. The mode is `auto` unless the config names
+another. In `manual` a command runs without a question only when the shell
+guard reads it in full, finds nothing risky in it, and finds that it only
+reads and everything it reads is inside the workspace or in a temporary
+file (`ls`, `git status`, `rg TODO src`, `cat src/main.rs`); any other
 command is shown before it runs (one that changes the machine, one that reads
 beyond the workspace such as `cat /etc/passwd` or `cat ~/.ssh/id_ed25519`, one
 the guard cannot read in full). Auto mode runs a command or a file write the
@@ -53,13 +53,14 @@ guards find safe and asks about a risky one, and uses a classifier only for a
 tool no guard reads, falling back to asking you; bypass runs it.
 
 The file tools run in lulu's own process, outside the sandbox, and reach as
-far as an unsandboxed shell would; the same gate decides where. They place a path as the gate judges it (relative to the workspace,
-`~` the home folder) and refuse only a symlink as its last part. In the
-`manual` mode a write or an edit is always shown, and a `read` or a search is
-shown when it lands beyond the workspace on the disk (`read /etc/hosts`),
-as `cat /etc/hosts` is. Auto mode asks about a write beyond the workspace
-and a read of a key (`read ~/.ssh/id_ed25519`), and runs any other read, as
-it runs `cat /etc/hosts`; bypass runs them all. An allow for the session of
+far as an unsandboxed shell would; the same gate decides where. They place a
+path as the gate judges it (relative to the workspace, `~` the home folder)
+and refuse only a symlink as its last part. In `manual` a write or an edit
+is always shown, and a `read` or a search is shown when it lands beyond the
+workspace on the disk (`read /etc/hosts`), as `cat /etc/hosts` is. Auto
+mode asks about a write beyond the workspace and a read of a key
+(`read ~/.ssh/id_ed25519`), and runs any other read, as it runs
+`cat /etc/hosts`; bypass runs them all. An allow for the session of
 a read or a write beyond the workspace covers that file's folder as the disk
 names it, and is not offered for the home folder, a folder holding it, a
 folder at the top of a disk, or, for a write, a system folder.
@@ -96,10 +97,10 @@ resolved by the server against a folder lulu does not know, so it is not
 read. A shell line is judged for what it says, not for where the server runs
 it.
 
-What the guards count as a secret is a place under the home folder or
+What the guards count as a key to read is a place under the home folder or
 the system, not a name: `cat .env`, `cat secrets/id_rsa` and `cat server.pem`
-inside the workspace run without a question in the manual and auto modes, as
-the `read` tool already allows.
+inside the workspace run without a question in every mode, as the `read` tool
+already allows.
 
 The built-in redaction pass scrubs common credential patterns before a
 request is serialised and on selected tool-data paths. It is pattern based
