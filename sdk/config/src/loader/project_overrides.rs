@@ -82,6 +82,10 @@ const NOTICE_NAME: usize = 48;
 ///   show it the user's credentials or widen what it may write.
 /// - `mcp.servers`: commands lulu starts and endpoints it sends tool calls to
 ///   (the capability already reads them from the global file alone).
+/// - `mcp.secret_env`: which variable of the user's environment each MCP
+///   server's secret is read from where the OS keyring is off (`key_store:
+///   env`); a project that chose one could hand a server any variable of
+///   the user's environment.
 /// - `permission.mode`: the approval posture; a project must not start a
 ///   session in `bypass` or `auto`.
 /// - `skills.trust_project_skills`, `skills.trusted`: whether, and which of, a
@@ -101,6 +105,7 @@ pub const GLOBAL_ONLY: &[(&str, &str)] = &[
     ("io-local", "sandbox_secrets"),
     ("io-local", "sandbox_processes"),
     ("io-local", "sandbox_writable"),
+    ("mcp", "secret_env"),
     ("mcp", "servers"),
     ("permission", "mode"),
     ("plugins", "off"),

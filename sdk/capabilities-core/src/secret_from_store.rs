@@ -115,6 +115,27 @@ impl ServerSecrets {
         )
     }
 
+    /// What the server asks for, said once whatever the frontend: `server:
+    /// BRAVE_API_KEY (Brave API key), GITHUB_TOKEN (Token, optional)`. Where a
+    /// plugin is installed or trusted, the person sees which variables it will
+    /// name before anything reads one. Never a value.
+    #[must_use]
+    pub fn asks_for(&self) -> String {
+        let secrets: Vec<String> = self
+            .secrets
+            .iter()
+            .map(|secret| {
+                format!(
+                    "{} ({}{})",
+                    secret.env,
+                    secret.label,
+                    if secret.optional { ", optional" } else { "" }
+                )
+            })
+            .collect();
+        format!("{}: {}", self.server, secrets.join(", "))
+    }
+
     fn collect(
         server: String,
         plugin: Option<String>,
@@ -145,6 +166,17 @@ impl SecretDeclaration {
     }
 }
 
+/// Why `name` may not be the variable of a secret, whoever names it (a
+/// declaration, or the user's own mapping): lulu sets it, or a process needs it
+/// to run. `None` for any other name.
+pub(crate) fn reserved_problem(name: &str) -> Option<String> {
+    if name == "PLUGIN_ROOT" || name == "PLUGIN_DATA" {
+        return Some("lulu sets it, and a secret may not".to_owned());
+    }
+    (!config::is_key_variable_name(name))
+        .then(|| "a variable a process needs to run, never a secret".to_owned())
+}
+
 impl SecretFromStore {
     /// Whether the declaration can be used: the variable, the label and the
     /// address by the rules on the fields.
@@ -167,15 +199,8 @@ impl SecretFromStore {
                     .to_owned(),
             );
         }
-        if env == "PLUGIN_ROOT" || env == "PLUGIN_DATA" {
-            return Err(format!(
-                "env names {env}: lulu sets it, and a secret may not"
-            ));
-        }
-        if !config::is_key_variable_name(env) {
-            return Err(format!(
-                "env names {env}, a variable a process needs to run, never a secret"
-            ));
+        if let Some(why) = reserved_problem(env) {
+            return Err(format!("env names {env}: {why}"));
         }
         let label = self.label.trim();
         if label.is_empty() {
@@ -238,6 +263,36 @@ impl SecretFromStore {
     }
 }
 
+impl SecretFromStore {
+    /// [`Self::note`] where the secret is read from lulu's environment (the OS
+    /// keyring is off by choice): which variable it comes from, and what to do
+    /// when it is not set. `source` says where the user's config has it read
+    /// from ([`crate::SecretEnv`]). Never the value.
+    #[must_use]
+    pub fn env_note(&self, source: &crate::EnvSource, set: bool) -> String {
+        let label = &self.label;
+        let state = if set && source.variable().is_some() {
+            "key set"
+        } else if self.optional {
+            "no key (optional)"
+        } else {
+            "key missing"
+        };
+        match source {
+            crate::EnvSource::Variable(variable) if set || self.optional => {
+                format!("{state}: {label} (from ${variable})")
+            }
+            crate::EnvSource::Variable(variable) => {
+                format!("{state}: {label} (export ${variable} before starting lulu)")
+            }
+            crate::EnvSource::NotAllowed(variable) => {
+                format!("{state}: {label} (not read until you allow it: use ${variable})")
+            }
+            crate::EnvSource::Unusable(why) => format!("{state}: {label} ({why})"),
+        }
+    }
+}
+
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,
@@ -247,6 +302,7 @@ mod tests {
     use std::path::Path;
 
     use super::{SecretDeclaration, SecretFromStore};
+    use crate::EnvSource;
     use crate::{check_golden, render_golden};
 
     fn secret(env: &str, label: &str, url: Option<&str>) -> SecretFromStore {
@@ -315,6 +371,42 @@ mod tests {
         assert_eq!(
             optional.account("lulu-tavily/lulu-tavily"),
             "mcp:lulu-tavily/lulu-tavily:KEY"
+        );
+    }
+
+    #[test]
+    fn the_env_note_says_where_the_key_comes_from_and_never_a_value() {
+        let required = secret("KEY", "Brave key", None);
+        let ok = EnvSource::Variable("WORK_KEY".to_owned());
+        assert_eq!(
+            required.env_note(&ok, true),
+            "key set: Brave key (from $WORK_KEY)"
+        );
+        assert_eq!(
+            required.env_note(&ok, false),
+            "key missing: Brave key (export $WORK_KEY before starting lulu)"
+        );
+        let optional = SecretFromStore {
+            optional: true,
+            ..required.clone()
+        };
+        assert_eq!(
+            optional.env_note(&ok, false),
+            "no key (optional): Brave key (from $WORK_KEY)"
+        );
+        let bad = EnvSource::Unusable("secret_env maps KEY to \"PATH\"".to_owned());
+        let waiting = EnvSource::NotAllowed("KEY".to_owned());
+        assert_eq!(
+            required.env_note(&waiting, false),
+            "key missing: Brave key (not read until you allow it: use $KEY)"
+        );
+        assert_eq!(
+            optional.env_note(&waiting, false),
+            "no key (optional): Brave key (not read until you allow it: use $KEY)"
+        );
+        assert_eq!(
+            required.env_note(&bad, true),
+            "key missing: Brave key (secret_env maps KEY to \"PATH\")"
         );
     }
 

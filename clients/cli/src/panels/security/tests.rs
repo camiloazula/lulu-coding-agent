@@ -1,10 +1,12 @@
-use agent::capabilities_core::sandbox::{CAPABILITY, NETWORK, WRITABLE};
+use agent::capabilities_core::sandbox::{
+    CAPABILITY, NETWORK, PROCESSES, SANDBOX, SECRETS, WRITABLE,
+};
 use crossterm::event::{KeyCode, KeyEvent};
 
 use agent::config::KeyStore;
 
 use super::*;
-use crate::panels::sheet::RowKind;
+use crate::panels::sheet::{Row, RowKind};
 
 fn registry() -> Arc<Registry> {
     Arc::new(crate::registration::capability_registry(
@@ -272,6 +274,100 @@ mod with_a_sandbox {
             cfg.capability_config_value(CAPABILITY, WRITABLE),
             Some(&serde_json::json!("/tmp"))
         );
+    }
+
+    fn config_off() -> Config {
+        let mut cfg = Config::default();
+        agent::commands::sandbox::apply(&mut cfg, SANDBOX, false);
+        cfg
+    }
+
+    fn row<'a>(sheet: &'a SecuritySheet, id: &str) -> &'a Row {
+        sheet
+            .sheet()
+            .rows()
+            .iter()
+            .find(|row| row.id == id)
+            .unwrap()
+    }
+
+    /// With the sandbox off, the four settings under the switch are dimmed
+    /// rows and a sentence closes the group; the switch itself is not.
+    #[test]
+    fn with_the_sandbox_off_the_four_settings_are_dormant_and_a_line_says_when_they_apply() {
+        let sheet = sheet(&config_off(), Mode::Auto);
+        for key in [NETWORK, SECRETS, PROCESSES, WRITABLE] {
+            assert!(
+                row(&sheet, &format!("set:{CAPABILITY}/{key}")).dormant,
+                "{key}"
+            );
+        }
+        assert!(!row(&sheet, &format!("set:{CAPABILITY}/{SANDBOX}")).dormant);
+        let footnote = row(&sheet, "footnote:Sandbox");
+        assert_eq!(footnote.label, "Applies when Sandbox is on.");
+        assert!(footnote.inert);
+        assert!(sheet
+            .sheet()
+            .rows()
+            .iter()
+            .all(|row| row.group.as_deref() == Some("Sandbox") || !row.dormant));
+        // With the sandbox on there is none of it.
+        let sheet = super::sheet(&Config::default(), Mode::Auto);
+        assert!(sheet.sheet().rows().iter().all(|row| !row.dormant));
+        assert!(sheet
+            .sheet()
+            .rows()
+            .iter()
+            .all(|row| row.id != "footnote:Sandbox"));
+    }
+
+    /// `enter` on a dormant switch changes nothing and says to turn the
+    /// sandbox on first; the saved value is kept, and `enter` on the
+    /// sandbox's own switch still works and wakes the rows.
+    #[test]
+    fn a_toggle_while_the_sandbox_is_off_does_nothing_and_says_so() {
+        let mut cfg = Arc::new(config_off());
+        let mut sheet = sheet(&cfg, Mode::Auto);
+        let network = format!("set:{CAPABILITY}/{NETWORK}");
+        sheet.sheet_mut().set_focus(&network);
+        let action = drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]);
+        let PanelAction::Message(words) = action else {
+            panic!("{action:?}");
+        };
+        assert_eq!(words, "Turn Sandbox on first.");
+        assert_eq!(cfg.capability_config_value(CAPABILITY, NETWORK), None);
+        assert_eq!(row(&sheet, &network).kind, RowKind::Toggle { on: true });
+
+        // The sandbox switch is not dormant: it turns on, and the rows wake.
+        sheet
+            .sheet_mut()
+            .set_focus(&format!("set:{CAPABILITY}/{SANDBOX}"));
+        let action = drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]);
+        assert!(matches!(action, PanelAction::ReloadConfig), "{action:?}");
+        assert!(sheet.sheet().rows().iter().all(|row| !row.dormant));
+        sheet.sheet_mut().set_focus(&network);
+        let action = drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]);
+        assert!(matches!(action, PanelAction::ReloadConfig), "{action:?}");
+        assert_eq!(
+            cfg.capability_config_value(CAPABILITY, NETWORK),
+            Some(&serde_json::json!(false))
+        );
+    }
+
+    /// The writable list does not open its field while the sandbox is off.
+    #[test]
+    fn the_writable_field_does_not_open_while_the_sandbox_is_off() {
+        let mut cfg = Arc::new(config_off());
+        let mut sheet = sheet(&cfg, Mode::Auto);
+        sheet
+            .sheet_mut()
+            .set_focus(&format!("set:{CAPABILITY}/{WRITABLE}"));
+        let action = drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]);
+        assert!(matches!(action, PanelAction::Message(_)), "{action:?}");
+        assert_eq!(cfg.capability_config_value(CAPABILITY, WRITABLE), None);
+        // No field is open: `esc` closes the sheet.
+        let closed = drive(&mut sheet, &mut cfg, &[key(KeyCode::Esc)]);
+        assert!(matches!(closed, PanelAction::Close), "{closed:?}");
     }
 
     #[test]

@@ -2597,7 +2597,7 @@ mod cli_tests {
         assert_eq!(String::from_utf8(out).unwrap(), "answer\n");
         assert_eq!(
             String::from_utf8(err).unwrap(),
-            "→ The model thought for 2.5k tokens, past its 2k limit; asked again without thinking\n"
+            "→ The model thought for 2.5k tokens, past its 2k limit; turned thinking off for the rest of this turn\n"
         );
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
     }

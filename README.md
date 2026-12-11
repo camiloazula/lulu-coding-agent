@@ -140,7 +140,39 @@ capabilities:
   server and nowhere else, and scrubs the value from what the model reads.
   Until a value is kept, `/status` says `key missing: GitHub token` and the
   server's tool calls are refused with a line saying where to set it; add
-  `optional: true` for a server that works without one.
+  `optional: true` for a server that works without one. Under `key_store: env`
+  (see Keys; `LULU_KEYRING=memory` reads the environment too) the value comes
+  from lulu's own environment instead. A server you configured reads the
+  variable of the same name (`GITHUB_TOKEN`), or the one your own config file
+  maps it to, by the server's id and then the variable. A **plugin's** server
+  reads nothing until you say so: the plugin names its variable, and your
+  environment holds keys that are not its to ask for (`ANTHROPIC_API_KEY`,
+  `GITHUB_TOKEN`), so lulu reads only a variable you map for that one server, and
+  the row says `Not read until you allow it: Use $BRAVE_API_KEY` until you
+  choose that action (Settings › Plugins or MCP servers, `/plugins` in the
+  terminal, the key's option in an editor), which writes the mapping below to
+  your own config; `Stop using $BRAVE_API_KEY` takes it back.
+
+  ```yaml
+  capabilities:
+    mcp:
+      configurations:
+        secret_env:
+          lulu-brave/lulu-brave:
+            BRAVE_API_KEY: BRAVE_API_KEY    # read from $BRAVE_API_KEY
+          lulu-exa/lulu-exa:
+            EXA_API_KEY: WORK_EXA_KEY       # read from $WORK_EXA_KEY
+  ```
+
+  It is read once, when the server starts (export it before you start lulu), and
+  only that variable is set in that one server's environment. A project's
+  `secret_env` is ignored, and a plugin update that declares one more key gets
+  no entry, so the new key waits for you too. The variables a plugin
+  asks for are listed when you install it (`lulu plugin add`) and in its row,
+  before you choose anything. The macOS app started from the Finder or the Dock
+  does not inherit your shell's exports: start it from a terminal (`open -a
+  Lulu` there, or `lulu-app`), or set the variable for the login session with
+  `launchctl setenv NAME value`, and start the app again.
 - **Images.** A tool that answers with a picture (a png, jpeg, gif or webp
   block) has it saved in the session's folder, as
   `.lulu/sessions/<id>/images/<tool>-<n>.<ext>`, and the result names the path;
@@ -308,10 +340,15 @@ and sends the key to no address but the one it was typed or saved for.
   config (a project's is ignored), it applies at the next start: lulu then never
   touches the OS keyring, takes no key in `/provider` (a key typed after
   choosing it, before the restart, is refused too), and every provider key comes
-  from its `api_key_env`. The keys of MCP servers and plugins (`secrets`,
-  `lulu keys set`) are kept in the keyring only, so under `env` they cannot be
-  kept: `lulu keys set` refuses before it asks for the secret, and the server's
-  rows and refused calls say the keyring is off by `key_store: env`. A config
+  from its `api_key_env`. The keys of MCP servers and plugins (`secrets`) are
+  read from the environment too, when the server starts: a server you configured
+  from the variable of the same name as the secret or the one your config maps it
+  to (`secret_env`, below), a plugin's from the variable you map for it and from
+  none before (choose `Use $BRAVE_API_KEY` on its key); there is nothing to
+  type: Settings shows `From $BRAVE_API_KEY · set` or `not set — export it before
+  starting lulu` (or `Not read until you allow it: Use $BRAVE_API_KEY`), `lulu
+  keys set` refuses and names the variable, and a refused call says which
+  variable to export or to allow. A config
   file that cannot be read as YAML keeps lulu on the environment (with a notice)
   rather than the keyring, and a `key_store` that is neither `keyring` nor `env`
   is reported and read as `keyring`. `LULU_KEYRING` wins for one run (`keyring`,
@@ -582,7 +619,8 @@ names you give). `--service` is refused (exit 2) unless it starts with
   default because replies can contain code.
 - **Keys.** Provider keys live in the OS keyring, bound to the address they were
   entered for, never in `config.yaml` (see Keys above). A search plugin's key lives in
-  the keyring too (`mcp:<server>:<VARIABLE>`), read when its server starts.
+  the keyring too (`mcp:<server>:<VARIABLE>`), read when its server starts; under
+  `key_store: env`, from lulu's environment instead.
   Credential variables are kept out of the
   environment of the agent's shell commands and of Chrome (a `!` command is
   your own and keeps your environment). The redaction pass

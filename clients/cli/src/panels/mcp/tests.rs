@@ -311,6 +311,66 @@ fn a_plugin_server_is_listed_and_its_form_is_its_key_row() {
     );
 }
 
+/// Where the keyring is off by choice, a plugin server's form says its key is
+/// not read until the person allows it, and the action under it writes the
+/// mapping (the server then starts again: the panel reloads MCP).
+#[test]
+fn a_plugin_servers_key_under_env_is_allowed_from_its_form() {
+    use agent::credentials::{CredentialError, CredentialStore, SecretString};
+    struct KeyringOff;
+    impl CredentialStore for KeyringOff {
+        fn get(&self, _: &str) -> Result<Option<SecretString>, CredentialError> {
+            Err(CredentialError::Off("off".to_string()))
+        }
+        fn set(&self, _: &str, _: &SecretString) -> Result<(), CredentialError> {
+            Err(CredentialError::Off("off".to_string()))
+        }
+        fn delete(&self, _: &str) -> Result<(), CredentialError> {
+            Err(CredentialError::Off("off".to_string()))
+        }
+        fn is_available(&self) -> bool {
+            false
+        }
+        fn off_because(&self) -> Option<&str> {
+            Some("key_store: env")
+        }
+    }
+    let cfg = keyed_config();
+    let book = KeyBook::inline(Arc::new(KeyringOff));
+    let mut sheet = McpSheet::new(capability_mcp::register(), &cfg).with_keys(
+        book,
+        vec![tavily_secrets()],
+        &cfg,
+    );
+    let (mut session, mut global) = (Arc::new(cfg.clone()), Arc::new(cfg));
+    sheet
+        .sheet_mut()
+        .set_focus("server:lulu-tavily/lulu-tavily");
+    key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    let key_id = format!("key:{ACCOUNT}");
+    let use_id = format!("use:{ACCOUNT}");
+    assert_eq!(
+        value_of(&sheet, &key_id),
+        "Not read until you allow it: Use $TAVILY_API_KEY"
+    );
+    sheet.sheet_mut().set_focus(&use_id);
+    let action = key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    assert!(
+        matches!(action, PanelAction::McpReloadWithMessage(_)),
+        "{action:?}"
+    );
+    assert_eq!(
+        global.capability_config_value("mcp", "secret_env"),
+        Some(&serde_json::json!({
+            "lulu-tavily/lulu-tavily": {"TAVILY_API_KEY": "TAVILY_API_KEY"}
+        }))
+    );
+    assert_eq!(
+        value_of(&sheet, &key_id),
+        "From $TAVILY_API_KEY · not set — export it before starting lulu"
+    );
+}
+
 /// Save, replace, clear and `esc` on a plugin server's key row: `enter` opens
 /// the masked editor empty, `enter` saves what was typed in the store (and
 /// the row says `key set`), `esc` leaves with nothing written, and an empty

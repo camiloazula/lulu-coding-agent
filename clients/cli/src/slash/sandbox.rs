@@ -20,7 +20,7 @@ pub(crate) async fn sandbox(
     pending_tx: &PendingReplySender,
     arg: &str,
 ) {
-    match sandbox::parse(arg) {
+    match sandbox::parse(arg, &app.settings.config) {
         Ask::Open => super::info::open_security(app),
         Ask::Set { key, on, said } => {
             let settings = &mut app.settings;

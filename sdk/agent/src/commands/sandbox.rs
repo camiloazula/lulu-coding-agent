@@ -13,6 +13,8 @@ use std::path::PathBuf;
 use capabilities_core::sandbox::{self as keys, Refusal, Settings, PLATFORM_HAS_SANDBOX};
 use config::Config;
 
+use crate::commands::security::DORMANT_NOTE;
+
 /// What `/sandbox <arg>` asks of a frontend.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
@@ -52,9 +54,11 @@ const SWITCHES: &[(&str, &str, &str)] = &[
     ("signals", keys::PROCESSES, "Signals to other processes"),
 ];
 
-/// `/sandbox` with whatever followed it.
+/// `/sandbox` with whatever followed it, in `cfg`, the config in force: a
+/// switch saved while `sandbox` is off says it applies when Sandbox is on
+/// ([`DORMANT_NOTE`]).
 #[must_use]
-pub fn parse(arg: &str) -> Ask {
+pub fn parse(arg: &str, cfg: &Config) -> Ask {
     if !PLATFORM_HAS_SANDBOX {
         return Ask::Say(UNAVAILABLE.to_string());
     }
@@ -68,13 +72,13 @@ pub fn parse(arg: &str) -> Ask {
     match words.as_slice() {
         [] => Ask::Open,
         [word] => match on_off(word) {
-            Some(on) => set(keys::SANDBOX, on, "Sandbox"),
+            Some(on) => set(keys::SANDBOX, on, "Sandbox", cfg),
             None => Ask::Error(USAGE.to_string()),
         },
         [name, word] => {
             let switch = SWITCHES.iter().find(|(switch, _, _)| switch == name);
             match (switch, on_off(word)) {
-                (Some((_, key, label)), Some(on)) => set(key, on, label),
+                (Some((_, key, label)), Some(on)) => set(key, on, label, cfg),
                 _ => Ask::Error(USAGE.to_string()),
             }
         }
@@ -82,12 +86,14 @@ pub fn parse(arg: &str) -> Ask {
     }
 }
 
-fn set(key: &'static str, on: bool, label: &str) -> Ask {
-    Ask::Set {
-        key,
-        on,
-        said: saved(label, on),
-    }
+fn set(key: &'static str, on: bool, label: &str, cfg: &Config) -> Ask {
+    let said = if key != keys::SANDBOX && !Settings::from_config(cfg).enabled {
+        // Saved all the same, and kept for when the sandbox is on again.
+        format!("{label} {}. {DORMANT_NOTE}", if on { "on" } else { "off" })
+    } else {
+        saved(label, on)
+    };
+    Ask::Set { key, on, said }
 }
 
 /// What a saved switch says: global, from each session's next turn (the
@@ -165,8 +171,8 @@ mod tests {
     #[cfg(all(unix, not(lulu_no_sandbox)))]
     #[test]
     fn each_form_names_the_key_it_saves() {
-        assert_eq!(parse(""), Ask::Open);
-        assert_eq!(parse("  "), Ask::Open);
+        assert_eq!(parse("", &Config::default()), Ask::Open);
+        assert_eq!(parse("  ", &Config::default()), Ask::Open);
         let cases = [
             ("off", keys::SANDBOX, false),
             ("ON", keys::SANDBOX, true),
@@ -177,7 +183,7 @@ mod tests {
             ("signals on", keys::PROCESSES, true),
         ];
         for (arg, key, on) in cases {
-            match parse(arg) {
+            match parse(arg, &Config::default()) {
                 Ask::Set {
                     key: got, on: was, ..
                 } => assert_eq!((got, was), (key, on), "{arg}"),
@@ -191,18 +197,61 @@ mod tests {
             "disk off",
             "off now please",
         ] {
-            assert_eq!(parse(bad), Ask::Error(USAGE.to_string()), "{bad}");
+            assert_eq!(
+                parse(bad, &Config::default()),
+                Ask::Error(USAGE.to_string()),
+                "{bad}"
+            );
         }
     }
 
     #[cfg(all(unix, not(lulu_no_sandbox)))]
     #[test]
     fn a_saved_switch_says_it_applies_to_every_session() {
-        let Ask::Set { said, .. } = parse("network off") else {
+        let Ask::Set { said, .. } = parse("network off", &Config::default()) else {
             panic!("a set");
         };
         assert_eq!(
             said,
+            "Sandbox network off. Applies from each session's next turn."
+        );
+    }
+
+    /// While the sandbox is off a saved switch changes nothing yet: the reply
+    /// says it applies when Sandbox is on. The switch itself, and any switch
+    /// with the sandbox on, say what they always said.
+    #[cfg(all(unix, not(lulu_no_sandbox)))]
+    #[test]
+    fn a_switch_saved_while_the_sandbox_is_off_says_it_applies_when_it_is_on() {
+        let mut cfg = Config::default();
+        apply(&mut cfg, keys::SANDBOX, false);
+        let said = |arg: &str, cfg: &Config| match parse(arg, cfg) {
+            Ask::Set { said, .. } => said,
+            other => panic!("{arg}: {other:?}"),
+        };
+        assert_eq!(
+            said("network off", &cfg),
+            "Sandbox network off. Applies when Sandbox is on."
+        );
+        assert_eq!(
+            said("secrets on", &cfg),
+            "Hiding credentials from commands on. Applies when Sandbox is on."
+        );
+        assert_eq!(
+            said("processes off", &cfg),
+            "Signals to other processes off. Applies when Sandbox is on."
+        );
+        assert_eq!(
+            said("on", &cfg),
+            "Sandbox on. Applies from each session's next turn."
+        );
+        assert_eq!(
+            said("off", &cfg),
+            "Sandbox off. Applies from each session's next turn."
+        );
+        apply(&mut cfg, keys::SANDBOX, true);
+        assert_eq!(
+            said("network off", &cfg),
             "Sandbox network off. Applies from each session's next turn."
         );
     }
@@ -222,7 +271,11 @@ mod tests {
     #[test]
     fn every_form_says_the_sandbox_is_unavailable_on_windows() {
         for arg in ["", "off", "network off", "nonsense"] {
-            assert_eq!(parse(arg), Ask::Say(UNAVAILABLE.to_string()), "{arg}");
+            assert_eq!(
+                parse(arg, &Config::default()),
+                Ask::Say(UNAVAILABLE.to_string()),
+                "{arg}"
+            );
         }
     }
 }

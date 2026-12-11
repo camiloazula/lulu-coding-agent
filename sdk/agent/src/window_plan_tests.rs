@@ -418,6 +418,12 @@ fn a_reasoning_request_asks_for_the_answers_room_plus_the_allowance() {
                 plan.reply,
                 "{engine}: {name}: the allowance is what the reply has beyond the answer's room"
             );
+            assert_eq!(
+                plan.reasoning_budget_set,
+                budget.is_some(),
+                "{engine}: {name}: the plan says whether the person set the budget, \
+                 even where the caps clamp the allowance"
+            );
             // The request asks for it while the prompt leaves room.
             let room = if plan.window == 0 {
                 usize::MAX

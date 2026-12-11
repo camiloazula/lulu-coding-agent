@@ -2049,7 +2049,14 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   refuses every command (the app run from a binary inside its own workspace,
   such as `target/debug/lulu-app`), the note says so in a few words and a first
   fact row, `Commands cannot run`, gives the reason with the fix on its detail
-  line; the settings below stay. **Permission
+  line; the settings below stay. While `sandbox`
+  is off the four under its switch have no effect, and the page's model marks
+  them (`Row::dormant`): each is drawn dimmed (`theme::dimmed`) with its saved
+  value, its switch disabled (`kit::switch_disabled`) and the writable field not
+  editable (`kit::input_box_disabled`), and the group's line `Applies when
+  Sandbox is on.` stands under them (`security-footnote`); turning Sandbox on
+  gives the rows back as saved. Where the platform has no sandbox these rows are
+  not listed, and nothing is dimmed. **Permission
   mode**: the Permissions page's choose-one list again (`security-mode`),
   saved as the same default. **Guards** and **Protected places** only state
   facts (what each guard reads and what the mode in force does on its finding,
@@ -2067,12 +2074,13 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   this run differs from the saved choice (a change not yet started, or
   `LULU_KEYRING`, which wins), then the keyring and its service as facts (the
   keyring row says `off (key_store: env; …)` where it is off by choice, not that
-  the machine has none). The choice is read from the file's YAML alone, once at
+  the machine has none). Under `Environment` a plugin's or MCP server's declared secrets are read from lulu's own environment too (see the plugin keys under Plugins). The choice is read from the file's YAML alone, once at
   start (`boot` hands the one read of the user's config on), so a file that does
   not load as a whole keeps it, and one that cannot be read keeps keys on the
   environment, with a notice at start. `/security` and a bare `/sandbox` open the page;
   `/sandbox <on|off>` as before. Boards: `app-settings-security` (the top) and
-  `app-settings-security-guards` (scrolled to its end).
+  `app-settings-security-guards` (scrolled to its end); the top again with Sandbox
+  off, `app-settings-security-sandbox-off`.
 - **Capabilities** are switches, in the capability's own groups (`Core`,
   `Context`, `Tools`, `Search and web`), each with its own name and
   description; a capability that cannot be turned off says `locked`; one with
@@ -2622,7 +2630,7 @@ palette:
   (`a_crowded_plugins_page_keeps_its_lines_apart`), and the boards
   `app-plugins` (three project plugins in three states, a global one,
   `redact-paths` opened, and the registry's rows) and `app-plugins-empty` (no
-  plugin, the registry's rows) show it in both themes. A plugin whose server is owed a key (`agent::server_keys`) shows it in its opened row, on a **Key** line: a masked box that names the key while it is empty, under it the key's state in a word (`KeyRow::state_words`: `Set`, `Missing`, `Optional: none set`) and the address to get it at, in `err` when the server cannot be called without it or the keyring cannot be read, and **Forget** beside a kept key. A missing one is the row's `Needs key` pill (`warn`; quiet while the plugin is off, since it calls nothing, and behind `Asks before it loads` for a plugin not yet trusted). The board `app-plugins-keys` has one plugin with a key set and one without. The same boxes are on the MCP servers page (a plugin's server is listed after the configured ones, by the name the model is shown and `/status` prints, `agent::mcp_config::server_name`: the name MCP gave a server that is loaded, else a plugin's main server by the plugin's name, another by `plugin/server`, the main server by `plugin/plugin` when a configured server that MCP runs has the plugin's name; the row and its accessible label say the name, while what the row opens and the keys it holds stay the server's id; its form its keys) and under a plugin on Web search, each under a label that names the key, so the empty box says what to do with it (`Paste the key`, `Paste a new key`). The words `/status` and the terminal print (`key missing: <label>`) are for where nothing names the key beside them. `Chrome::Refresh`
+  plugin, the registry's rows) show it in both themes. A plugin whose server is owed a key (`agent::server_keys`) shows it in its opened row, on a **Key** line: a masked box that names the key while it is empty, under it the key's state in a word (`KeyRow::state_words`: `Set`, `Missing`, `Optional: none set`) and the address to get it at, in `err` when the server cannot be called without it or the keyring cannot be read, and **Forget** beside a kept key. Where the keyring is off by choice (`key_store: env`) the Key line is one read-only line instead, `KeyRow::state_words` (`From $BRAVE_API_KEY · set`, `From $BRAVE_API_KEY · not set — export it before starting lulu`, in `err` while the server cannot be called without it), with the address to get it at under it, and no box, no eye and no Forget: the variable is the key's own name (for a server the user configured), or the one `capabilities.mcp.configurations.secret_env` maps it to in the user's own config, and a server reads it once, when it starts. A **plugin's** key is read from no variable until the user allows it: the line says `Not read until you allow it: Use $BRAVE_API_KEY` and the button of that name beside it (`KeyRow::use_label`) writes the mapping to the user's own config and rebuilds the agent; once allowed the button reads `Stop using $BRAVE_API_KEY` and takes it back. The plugin's opened row also has an **Asks for** line (`ServerSecrets::asks_for`: `lulu-exa/local: EXA_API_KEY (Exa API key)`) naming the variables its servers declare, before anything reads one. The flow is checked by `a_plugins_key_under_env_waits_for_use` (no board). A missing one is the row's `Needs key` pill (`warn`; quiet while the plugin is off, since it calls nothing, and behind `Asks before it loads` for a plugin not yet trusted). The board `app-plugins-keys` has one plugin with a key set and one without. The same boxes are on the MCP servers page (a plugin's server is listed after the configured ones, by the name the model is shown and `/status` prints, `agent::mcp_config::server_name`: the name MCP gave a server that is loaded, else a plugin's main server by the plugin's name, another by `plugin/server`, the main server by `plugin/plugin` when a configured server that MCP runs has the plugin's name; the row and its accessible label say the name, while what the row opens and the keys it holds stay the server's id; its form its keys) and under a plugin on Web search, each under a label that names the key, so the empty box says what to do with it (`Paste the key`, `Paste a new key`). The words `/status` and the terminal print (`key missing: <label>`) are for where nothing names the key beside them. `Chrome::Refresh`
   (Lucide's `refresh-cw`) is the Refresh button's icon; the plus is
   `Chrome::Add`'s and the chevron `Glyph::Unfolded`'s.
 - **`/clear`** sends `AgentOp::NewSession`, as the terminal does (it stops a
@@ -2671,7 +2679,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the ninety-four boards again and writes the references that no longer match
+renders the ninety-five boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. `-- job` renders only the two
 boards of a wait on a background job (`-- job bless` writes their references),
@@ -2699,7 +2707,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Ninety-two boards, a hundred and eighty-four references (each board is `app-<name>-dark.png` and
+Ninety-five boards, a hundred and ninety references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -2734,6 +2742,7 @@ Ninety-two boards, a hundred and eighty-four references (each board is `app-<nam
 | Settings sheet, Context | `app-settings-context-dark.png`, `app-settings-context-light.png` | 1280 × 820 | The sheet on the Context page of a session at 14% of a 262K window: the headline, the window's source, the bar, the three parts with the project's share and the turns, the plan's rows, where it compacts, what compacting now frees with its button, the three limits with their automatic values, and the compaction switch (§10) |
 | Settings sheet, Editor and notifications | `app-settings-editor-dark.png`, `app-settings-editor-light.png` | 1280 × 820 | The sheet, with the Editor box, the Notifications switch and, under it, the macOS row in its outside-a-bundle state (the headless boards run outside one): notifications need the Lulu app, no button; the other states are asserted, not drawn |
 | Settings sheet, Security | `app-settings-security-dark.png`, `app-settings-security-light.png` | 1280 × 820 | The sheet on the Security page: the sandbox's switches with the note on what is in force, and the permission mode's three choices (§10) |
+| Settings sheet, Security, Sandbox off | `app-settings-security-sandbox-off-dark.png`, `app-settings-security-sandbox-off-light.png` | 1280 × 820 | The Security page with Sandbox switched off: the switch off, the four settings under it dimmed with their saved values and their switches and field not usable, and `Applies when Sandbox is on.` under them (§10) |
 | Settings sheet, Security, Guards to Keys | `app-settings-security-guards-dark.png`, `app-settings-security-guards-light.png` | 1280 × 820 | The same page scrolled to its end: what each guard reads and does in the mode, the protected places, and the keyring and its service (§10) |
 | Settings sheet, Appearance | `app-settings-appearance-dark.png`, `app-settings-appearance-light.png` | 1280 × 820 | The sheet on Lulu's Appearance page with the Theme menu open: the four presets, each with its `Aa` chip |
 | Appearance, Tokyo Night | `app-appearance-tokyo-night-dark.png`, `app-appearance-tokyo-night-light.png` | 1280 × 820 | The Appearance page under Tokyo Night, with the accent typed as `#3d59a1` and drawn stepped (its dot shows the colour drawn), over the Done session behind the sheet's scrim |
@@ -2743,7 +2752,7 @@ Ninety-two boards, a hundred and eighty-four references (each board is `app-<nam
 | Appearance, colour picker | `app-appearance-picker-dark.png`, `app-appearance-picker-light.png` | 1280 × 820 | The Accent picker opened from its dot over Tokyo Night, with `#3d59a1` given (drawn stepped in dark mode): the square at its hue with the ring on the colour given, the hue strip below. The picture is read as well as compared: 2.5 points in from each of the square's corners (white, its pure hue, and black twice) the colour is the model's at that place, and the ring's centre is the colour given, each within 3 of 255 |
 | Settings sheet, Plugins | `app-plugins-dark.png`, `app-plugins-light.png` | 1280 × 820 | The header with Refresh and the Add plugin split button; under Project three plugins in three states (`redact-paths` opened as a card: Trust with Untrust, its hooks with their last check, what it runs, what it contains, its folder, and Uninstall beside its switch), under Global one, and under From the registry the plugins to install, from a fixed index |
 | Settings sheet, Plugins, none installed | `app-plugins-empty-dark.png`, `app-plugins-empty-light.png` | 1280 × 820 | The empty line, the registry's plugins, each with Install, and the Add plugin menu open under its chevron (right edges aligned): New plugin…, Open plugins folder |
-| Settings sheet, Plugins, keys | `app-plugins-keys-dark.png`, `app-plugins-keys-light.png` | 1280 × 820 | Two global plugins opened, each with a server owed a key: `lulu-exa` with its key set (`Set` under its box, Forget beside it), `lulu-tavily` with none (the `Needs key` pill on its row, and `Missing` in `err` under its box with where to get one) |
+| Settings sheet, Plugins, keys | `app-plugins-keys-dark.png`, `app-plugins-keys-light.png` | 1280 × 820 | Two global plugins opened, each with a server owed a key: `lulu-exa` with its key set (`Set` under its box, Forget beside it), `lulu-tavily` with none (the `Needs key` pill on its row, and `Missing` in `err` under its box with where to get one); each opened row also has its **Asks for** line (`lulu-exa/local: EXA_API_KEY (Exa API key)`) |
 | Settings sheet, Skills | `app-skills-dark.png`, `app-skills-light.png` | 1280 × 820 | The page scrolled to its Folders, the heading whole at the top, from a fixed home and project: lulu's own `~/.lulu/skills` (`missing`), `~/.claude/skills` with its switch off (`off` under its name), `~/shared-skills` (global) with `2 skills`, `.lulu/skills`, `.agents/skills` and `.codex/skills` (the profile's), `.claude/skills` (off) and `.github/skills` (project, `1 skill`), the two the user added with Remove beside their switches, then the Add folder row with its plain `Add folder…` button, and Reload |
 | Settings sheet, Skills, crowded | `app-skills-crowded-dark.png`, `app-skills-crowded-light.png` | 1280 × 820 | The same with a dozen more folders added, global and project, with long paths: a path wraps at its slashes inside its row, which stays under the one before it, with its switch and Remove inside it; the page is scrolled to Reload at its foot, the first row shown whole at the top edge and the Add folder row above Reload |
 | Help sheet | `app-help-dark.png`, `app-help-light.png` | 1280 × 820 | The sheet, with the search field over the sections, Keys by context with the key first on each row |

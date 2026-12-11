@@ -282,6 +282,10 @@ impl<M: Model> Model for InstrumentedModel<M> {
         self.inner.effort_levels()
     }
 
+    fn effort_step(&self, level: &str) -> Option<model::EffortStep> {
+        self.inner.effort_step(level)
+    }
+
     async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
         self.inner.count_tokens(req).await
     }
@@ -611,5 +615,44 @@ mod tests {
         assert_eq!(erased.protocol(), Some(BackendProtocol::OpenAi));
         assert_eq!(erased.provider(), Some(&name));
         assert_eq!(erased.engine_profile(), test_profile());
+    }
+
+    /// `effort_step` has a `None` default, so a decorator that forgot to forward
+    /// it would tell the agent that no level reaches the wire, and the agent
+    /// would cut thinking at its own allowance on an engine that takes the level.
+    #[test]
+    fn instrumentation_forwards_the_effort_step() {
+        struct Inner;
+        #[async_trait]
+        impl Model for Inner {
+            fn name(&self) -> &'static str {
+                "inner"
+            }
+            fn effort_step(&self, level: &str) -> Option<model::EffortStep> {
+                (level == "xhigh").then_some(model::EffortStep {
+                    sent: "xhigh",
+                    below: Some("high"),
+                })
+            }
+            async fn complete(
+                &self,
+                _req: CompletionRequest,
+            ) -> Result<CompletionResponse, ModelError> {
+                unreachable!("metadata-only test")
+            }
+            fn stream(&self, _req: CompletionRequest) -> BoxStream {
+                unreachable!("metadata-only test")
+            }
+        }
+
+        let step = Some(model::EffortStep {
+            sent: "xhigh",
+            below: Some("high"),
+        });
+        let wrapped = InstrumentedModel::new(Inner);
+        assert_eq!(wrapped.effort_step("xhigh"), step);
+        assert_eq!(wrapped.effort_step("low"), None);
+        let erased: std::sync::Arc<dyn Model> = std::sync::Arc::new(wrapped);
+        assert_eq!(erased.effort_step("xhigh"), step);
     }
 }

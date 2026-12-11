@@ -72,8 +72,10 @@ pub fn key_store_saved(store: KeyStore) -> String {
             "Provider keys will be kept in the OS keyring from the next start.".to_string()
         }
         KeyStore::Env => "Provider keys will come from the environment only (`api_key_env`) \
-             from the next start; the OS keyring will not be touched. Keys already in it stay \
-             there until `lulu keys forget`."
+             from the next start, and so will an MCP server's key (from the variable of its \
+             own name; `secret_env` in your config renames it). A plugin's key is read only \
+             from a variable you allow (`Use $VAR` on its key row, or `secret_env`). The OS \
+             keyring will not be touched. Keys already in it stay there until `lulu keys forget`."
             .to_string(),
     }
 }
@@ -121,6 +123,21 @@ pub const KEYS_ROW: &str = "keys:";
 pub const KEYS_NOTE: &str = "Where provider keys are kept; saved to your own config, it applies \
      at the next start. LULU_KEYRING, when set to keyring, memory or unavailable, wins for \
      that run.";
+
+/// What the sandbox group says under its rows while `sandbox` is off: the four
+/// settings below the switch are saved and kept, and change nothing until it
+/// is on ([`Row::dormant`]).
+pub const DORMANT_NOTE: &str = "Applies when Sandbox is on.";
+
+/// What a row that is [dormant](Row::dormant) says after its value where there
+/// is no dimming to say it (an editor's Markdown, `/sandbox network off`'s
+/// reply).
+pub const DORMANT_SUFFIX: &str = "(applies when Sandbox is on)";
+
+/// What a frontend says when a dormant row is changed: it is not, because the
+/// value would have no effect to see. Turning Sandbox on restores the rows as
+/// saved.
+pub const TURN_ON_FIRST: &str = "Turn Sandbox on first.";
 
 /// What the sandbox group says when no agent is running to ask.
 pub const NO_AGENT: &str = "No agent is running.";
@@ -209,6 +226,9 @@ pub struct Group {
     pub title: &'static str,
     pub note: Option<String>,
     pub rows: Vec<Row>,
+    /// A sentence after the rows, where some of them are
+    /// [dormant](Row::dormant) ([`DORMANT_NOTE`]).
+    pub footnote: Option<&'static str>,
 }
 
 /// One row. `id` is what a frontend saves through: a setting's is the
@@ -219,6 +239,13 @@ pub struct Row {
     pub label: String,
     pub description: String,
     pub kind: Kind,
+    /// The row's value is saved and kept, and has no effect now: the sandbox's
+    /// network, credentials, signals and writable settings while `sandbox`
+    /// is off, on a platform that has a sandbox. A frontend draws it dimmed and
+    /// does not change it ([`TURN_ON_FIRST`]); turning Sandbox on gives its
+    /// saved value back. Never set on a platform without a sandbox, where
+    /// the rows are not listed.
+    pub dormant: bool,
 }
 
 /// What a row is.
@@ -240,6 +267,7 @@ impl Row {
             label: mark_hostile(label).into_owned(),
             description: description.to_string(),
             kind: Kind::Fact(mark_hostile(value).into_owned()),
+            dormant: false,
         }
     }
 }
@@ -305,6 +333,9 @@ fn sandbox_group_with(
             settings.status_words(&support, signals_scoped)
         )
     };
+    // With the switch off no sandbox is applied, so the other four settings
+    // change nothing; their saved values are kept for when it is on again.
+    let off = PLATFORM_HAS_SANDBOX && !settings.enabled;
     let mut rows: Vec<Row> = nodes
         .and_then(|nodes| capability_rows::find_capability(nodes, keys::CAPABILITY))
         .map(capability_rows::setting_fields)
@@ -313,11 +344,13 @@ fn sandbox_group_with(
         .filter(|field| SANDBOX_KEYS.contains(&field.key))
         .map(|field| Row {
             description: keys::description(field.key).to_string(),
+            dormant: off && field.key != keys::SANDBOX,
             id: field.id,
             label: field.label,
             kind: Kind::Setting(field.kind),
         })
         .collect();
+    let footnote = rows.iter().any(|row| row.dormant).then_some(DORMANT_NOTE);
     // First: the settings below cannot help while this holds.
     if let Some(refusal) = refusal.filter(|_| PLATFORM_HAS_SANDBOX) {
         rows.insert(
@@ -345,6 +378,7 @@ fn sandbox_group_with(
         title: SANDBOX_GROUP,
         note: Some(note),
         rows,
+        footnote,
     }
 }
 
@@ -352,6 +386,7 @@ fn mode_group(permission: &PermissionFacts) -> Group {
     Group {
         title: MODE_GROUP,
         note: None,
+        footnote: None,
         rows: permission
             .modes
             .iter()
@@ -362,6 +397,7 @@ fn mode_group(permission: &PermissionFacts) -> Group {
                 kind: Kind::Choice {
                     chosen: mode.id == permission.mode,
                 },
+                dormant: false,
             })
             .collect(),
     }
@@ -395,6 +431,7 @@ fn guards_group(permission: &PermissionFacts) -> Group {
         title: GUARDS_GROUP,
         note: Some(GUARDS_NOTE.to_string()),
         rows,
+        footnote: None,
     }
 }
 
@@ -426,6 +463,7 @@ fn protected_group(place: &Place<'_>) -> Group {
         title: PROTECTED_GROUP,
         note: Some(protected_note(place.permission)),
         rows,
+        footnote: None,
     }
 }
 
@@ -440,6 +478,7 @@ fn keys_group(cfg: &Config) -> Group {
             kind: Kind::Choice {
                 chosen: store == saved,
             },
+            dormant: false,
         })
         .collect();
     // What this run does, when it is not what is saved: a change not yet
@@ -474,6 +513,7 @@ fn keys_group(cfg: &Config) -> Group {
         title: KEYS_GROUP,
         note: Some(KEYS_NOTE.to_string()),
         rows,
+        footnote: None,
     }
 }
 
@@ -498,6 +538,10 @@ impl Page {
             ]);
             for row in &group.rows {
                 let (label, value) = match &row.kind {
+                    Kind::Setting(field) if row.dormant => (
+                        row.label.clone(),
+                        format!("{} {DORMANT_SUFFIX}", setting_words(field)),
+                    ),
                     Kind::Setting(field) => (row.label.clone(), setting_words(field)),
                     Kind::Choice { chosen } => (
                         match (*chosen, row.id.starts_with(KEYS_ROW)) {

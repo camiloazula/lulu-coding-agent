@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use agent::capability_rows::{self, build_rows, SettingFieldKind, SETTING};
-use agent::commands::security::{self, Kind, Place, KEYS_ROW, MODE_ROW};
+use agent::commands::security::{self, Kind, Place, KEYS_ROW, MODE_ROW, TURN_ON_FIRST};
 use agent::config::KeyStore;
 use agent::config_writer::{apply_config_change, ConfigWriter};
 use agent::{Config, Registry};
@@ -112,8 +112,17 @@ impl SecuritySheet {
                         .describe(&row.description)
                         .fixed(),
                 };
-                Some(drawn.in_group(group.title))
+                Some(drawn.dormant(row.dormant).in_group(group.title))
             }));
+            // A sentence after the rows (the sandbox's settings that do
+            // nothing while it is off): nothing to stop on.
+            if let Some(footnote) = group.footnote {
+                rows.push(
+                    Row::fact(&format!("footnote:{}", group.title), footnote, None)
+                        .inert()
+                        .in_group(group.title),
+                );
+            }
         }
         rows
     }
@@ -190,6 +199,7 @@ impl SheetOwner for SecuritySheet {
     ) -> PanelAction {
         match event {
             SheetEvent::Close => PanelAction::Close,
+            SheetEvent::Dormant(_) => PanelAction::Message(TURN_ON_FIRST.to_string()),
             SheetEvent::Toggle(row) if row.starts_with(SETTING) => {
                 let change =
                     capability_rows::set_setting(&self.nodes, &row, None, cfg, global_cfg, writer);

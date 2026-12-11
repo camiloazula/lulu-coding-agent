@@ -31,7 +31,7 @@ use image::RgbaImage;
 /// File viewer and the same expanded (`app-file-viewer`, `app-file-viewer-expanded`, §14), the Working board with its first turn unfolded, and the image lightbox of the
 /// composer's first attachment (`app-composer-image`, §9.1, §9.12): a panel
 /// that fits its image, the project dialog (`app-project-dialog`, §9.20) and Open project's before a folder is chosen (`app-project-open`), and
-/// Settings › Context (`app-settings-context`, §10), Settings › Security's two (`app-settings-security`, `app-settings-security-guards`, §10), and Settings › Appearance's four (`app-settings-appearance` with the Theme
+/// Settings › Context (`app-settings-context`, §10), Settings › Security's three (`app-settings-security`, `app-settings-security-guards`, §10, and the page with Sandbox off, `app-settings-security-sandbox-off`), and Settings › Appearance's four (`app-settings-appearance` with the Theme
 /// menu open, and the page under Tokyo Night, Catppuccin and Flexoki), the
 /// two boards at the largest text size: the Appearance page
 /// (`app-appearance-large`) and the Done board (`app-done-large`), and the
@@ -55,7 +55,7 @@ use image::RgbaImage;
 /// Settings › Skills at its Folders (`app-skills`, `app-skills-crowded`, §10):
 /// folders on and off, two the user added, and the same in a crowd of long
 /// paths.
-pub(crate) const BOARDS: [&str; 94] = [
+pub(crate) const BOARDS: [&str; 95] = [
     "app-empty",
     "app-workspace-menu",
     "app-working",
@@ -90,6 +90,7 @@ pub(crate) const BOARDS: [&str; 94] = [
     "app-settings-appearance",
     "app-settings-security",
     "app-settings-security-guards",
+    "app-settings-security-sandbox-off",
     "app-appearance-tokyo-night",
     "app-appearance-catppuccin",
     "app-appearance-flexoki",

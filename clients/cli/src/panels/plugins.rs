@@ -11,6 +11,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use agent::capabilities_core::SecretEnv;
 use agent::config_writer::ConfigWriter;
 use agent::server_keys::{KeyBook, KeyRow};
 use agent::Config;
@@ -35,6 +36,9 @@ pub(crate) struct PluginsSheet {
     /// Where the keys the plugins' servers are owed are kept; none for a sheet
     /// built bare, which then shows no key rows.
     keys: Option<KeyBook>,
+    /// Which variable each key is read from where the keyring is off
+    /// (`secret_env` of the user's config), as the config said last.
+    secret_env: SecretEnv,
 }
 
 impl PluginsSheet {
@@ -53,6 +57,7 @@ impl PluginsSheet {
             profile,
             sheet,
             keys: None,
+            secret_env: SecretEnv::of_config(cfg),
         }
     }
 
@@ -74,7 +79,7 @@ impl PluginsSheet {
             .iter()
             .flat_map(|entry| entry.secrets.iter().cloned())
             .collect();
-        super::server_keys::rows(&declared, keys)
+        super::server_keys::rows(&declared, keys, &self.secret_env)
     }
 
     /// The sheet with `text` typed into its filter, as `/plugins <text>`
@@ -86,6 +91,7 @@ impl PluginsSheet {
 
     /// Read the plugins again, keeping the focus on its row.
     fn rebuild(&mut self, cfg: &Config) {
+        self.secret_env = SecretEnv::of_config(cfg);
         self.found = sheet::entries(cfg, &self.workspace_dirs);
         self.sheet.set_rows(rows(&self.found, &self.key_rows()));
     }
@@ -194,6 +200,9 @@ fn rows(found: &[Entry], keys: &[KeyRow]) -> Vec<Row> {
                 .in_group(entry.group());
             row.label = format!("  {}", row.label);
             rows.push(row);
+            for action in super::server_keys::actions(key) {
+                rows.push(action.keyed(&entry.name).in_group(entry.group()));
+            }
         }
         let beneath = |rows: &mut Vec<Row>, key: usize, label: &str, words: &str, failed: bool| {
             let row = Row::fact(&format!("{id}:{key}"), label, Some(words))
@@ -226,6 +235,12 @@ fn rows(found: &[Entry], keys: &[KeyRow]) -> Vec<Row> {
         }
         for server in &entry.server_rows {
             beneath(&mut rows, key, "  runs", &server.words(), false);
+            key += 1;
+        }
+        // The variables its servers name, said before anything reads one (and
+        // where a project plugin asks to be trusted).
+        for secrets in &entry.secrets {
+            beneath(&mut rows, key, "  asks for", &secrets.asks_for(), false);
             key += 1;
         }
         let parts = entry.parts_words();
@@ -294,6 +309,32 @@ impl SheetOwner for PluginsSheet {
             SheetEvent::Run(id) if id == sheet::RELOAD_ID => {
                 self.carry_out(Command::Reload, cfg, global_cfg, writer)
             }
+            SheetEvent::Run(id) if super::server_keys::is_action(&id) => {
+                let (Some(keys), declared) = (
+                    &self.keys,
+                    self.found
+                        .iter()
+                        .flat_map(|entry| entry.secrets.iter().cloned())
+                        .collect::<Vec<_>>(),
+                ) else {
+                    return PanelAction::None;
+                };
+                match super::server_keys::run_action(
+                    &declared,
+                    keys,
+                    &self.secret_env,
+                    &id,
+                    cfg,
+                    global_cfg,
+                    writer,
+                ) {
+                    Some(said) => {
+                        self.rebuild(cfg);
+                        PanelAction::PluginsRefresh(said)
+                    }
+                    None => PanelAction::None,
+                }
+            }
             SheetEvent::Run(id) => {
                 let Some(command) = self
                     .found
@@ -312,7 +353,9 @@ impl SheetOwner for PluginsSheet {
                     .flat_map(|entry| entry.secrets.iter().cloned())
                     .collect();
                 match &self.keys {
-                    Some(keys) => super::server_keys::edit(&declared, keys, &row, &value),
+                    Some(keys) => {
+                        super::server_keys::edit(&declared, keys, &self.secret_env, &row, &value)
+                    }
                     None => PanelAction::None,
                 }
             }

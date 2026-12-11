@@ -5,6 +5,8 @@ use tokio::sync::mpsc;
 use capabilities_core::{history, RequestEdit, ToolIdentity};
 use model::{CompletionRequest, Part, Role, ToolChoice, ToolDef, Usage};
 
+use crate::effort::Ceiling;
+
 use super::call_memory::CallMemory;
 use super::request::{
     append_transient_user_context, fold_system_suffix, post_hook_request_tokens,
@@ -36,18 +38,20 @@ where
         &self,
         plan: &capabilities_core::budget::WindowPlan,
         state: &capabilities_core::SessionState,
-        answer_without_reasoning: bool,
+        ceiling: Ceiling,
         max_tokens: Option<u32>,
     ) -> Option<model::Reasoning> {
         let profile = self.model.engine_profile();
         // The thinking allowance goes through the engine's cap where the
         // profile records one, and is nothing to send where the plan leaves
-        // none; elsewhere `max_tokens` bounds it, and so does the
-        // client-side cut-off (`thinking_guard`): the allowance where the
-        // engine can turn thinking off, `max_tokens` itself otherwise. With `max_tokens` known (near the window's end
-        // it shrinks) the cap stays under it, and gives way to the effort
-        // where no room is left. An engine that honours the effort hint
-        // as well gets the level beside the cap.
+        // none; elsewhere the effort level is what the engine is asked for,
+        // `max_tokens` bounds the thinking, and the client-side cut-off
+        // (`thinking_guard`) is only a fallback where nothing on the request
+        // controls it. With `max_tokens` known (near the window's end it
+        // shrinks) the cap stays under it, and gives way to the effort where
+        // no room is left. An engine that honours the effort hint as well
+        // gets the level beside the cap. The `ceiling` is how far this turn
+        // has lowered the reasoning (a stop for thinking too long).
         let allowance = match max_tokens {
             Some(max) => plan.reasoning_allowance.min(plan.thinking_room(max)),
             None => plan.reasoning_allowance,
@@ -64,7 +68,7 @@ where
             profile.thinking.has_off_switch(),
             cap,
             state,
-            answer_without_reasoning,
+            ceiling,
         )
     }
 
@@ -83,7 +87,7 @@ where
         tool_defs_tokens: usize,
         memory: &mut CallMemory,
         next_tool_choice: &mut ToolChoice,
-        answer_without_reasoning: bool,
+        ceiling: Ceiling,
         gathering_stopped: bool,
         request_count: &capabilities_core::budget::RequestCount,
         in_turn_pass: InTurnPass,
@@ -181,7 +185,7 @@ where
                             self.reasoning_for(
                                 &window_plan,
                                 session_state.unwrap_or(&fresh),
-                                answer_without_reasoning,
+                                ceiling,
                                 None,
                             )
                         },
@@ -240,12 +244,7 @@ where
         let reasoning_state = request_context
             .as_ref()
             .map_or(&fresh_state, |ctx| &ctx.session_state);
-        let req_reasoning = self.reasoning_for(
-            &window_plan,
-            reasoning_state,
-            answer_without_reasoning,
-            None,
-        );
+        let req_reasoning = self.reasoning_for(&window_plan, reasoning_state, ceiling, None);
         // A revert since the last answer goes at the end of this request; it
         // is forgotten once the model has answered (`process_iteration`).
         let mut system_suffix = String::new();
@@ -429,12 +428,8 @@ where
         // end (`WindowPlan::max_tokens_for`).
         let max_tokens = window_plan.max_tokens_for(needed, reasoning);
         // A thinking cap is held under it.
-        let req_reasoning = self.reasoning_for(
-            &window_plan,
-            reasoning_state,
-            answer_without_reasoning,
-            Some(max_tokens),
-        );
+        let req_reasoning =
+            self.reasoning_for(&window_plan, reasoning_state, ceiling, Some(max_tokens));
         let parts = Parts::of(&base, added, &unscrubbed, &req_messages);
         let request = CompletionRequest {
             messages: req_messages,

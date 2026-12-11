@@ -509,6 +509,90 @@ mod with_a_sandbox {
         assert!(group.note.as_deref().unwrap().contains("network off"));
     }
 
+    fn off() -> Config {
+        let mut cfg = Config::default();
+        crate::commands::sandbox::apply(&mut cfg, SANDBOX, false);
+        cfg
+    }
+
+    /// With the switch on every row applies, and the page has no footnote.
+    #[test]
+    fn with_the_sandbox_on_no_row_is_dormant() {
+        let page = page_for(&Config::default(), Some(&registry()), Mode::Auto, &[]);
+        let group = page.group(SANDBOX_GROUP).unwrap();
+        assert!(group.rows.iter().all(|row| !row.dormant));
+        assert_eq!(group.footnote, None);
+        assert!(!page.to_markdown().contains(DORMANT_SUFFIX));
+    }
+
+    /// With the switch off the four settings under it are saved and change
+    /// nothing: they are marked, the switch itself is not, and the group says
+    /// so once.
+    #[test]
+    fn with_the_sandbox_off_the_four_settings_under_it_are_dormant() {
+        let page = page_for(&off(), Some(&registry()), Mode::Auto, &[]);
+        let group = page.group(SANDBOX_GROUP).unwrap();
+        let dormant: Vec<&str> = group
+            .rows
+            .iter()
+            .filter(|row| row.dormant)
+            .map(|row| setting_of(&row.id).unwrap().1)
+            .collect();
+        assert_eq!(dormant, [NETWORK, SECRETS, PROCESSES, WRITABLE]);
+        let switch = page.row("set:io-local/sandbox").unwrap();
+        assert!(!switch.dormant);
+        assert_eq!(group.footnote, Some(DORMANT_NOTE));
+        assert_eq!(DORMANT_NOTE, "Applies when Sandbox is on.");
+        // The other groups have none.
+        assert!(page
+            .groups
+            .iter()
+            .filter(|group| group.title != SANDBOX_GROUP)
+            .all(|group| group.footnote.is_none() && group.rows.iter().all(|row| !row.dormant)));
+    }
+
+    /// The saved value stays in the row, and turning the switch on gives the
+    /// rows back as saved.
+    #[test]
+    fn a_dormant_row_keeps_its_saved_value_and_wakes_with_the_switch() {
+        let mut cfg = off();
+        crate::commands::sandbox::apply(&mut cfg, NETWORK, false);
+        let page = page_for(&cfg, Some(&registry()), Mode::Auto, &[]);
+        let network = page.row("set:io-local/sandbox_network").unwrap();
+        assert!(network.dormant);
+        assert_eq!(
+            network.kind,
+            Kind::Setting(SettingFieldKind::Boolean { on: false })
+        );
+        crate::commands::sandbox::apply(&mut cfg, SANDBOX, true);
+        let page = page_for(&cfg, Some(&registry()), Mode::Auto, &[]);
+        let network = page.row("set:io-local/sandbox_network").unwrap();
+        assert!(!network.dormant);
+        assert_eq!(
+            network.kind,
+            Kind::Setting(SettingFieldKind::Boolean { on: false })
+        );
+        assert_eq!(page.group(SANDBOX_GROUP).unwrap().footnote, None);
+    }
+
+    /// An editor's table says it after each of the four values.
+    #[test]
+    fn the_markdown_says_each_dormant_value_applies_when_sandbox_is_on() {
+        let markdown = page_for(&off(), Some(&registry()), Mode::Auto, &[]).to_markdown();
+        assert!(markdown.contains("| Sandbox | off |"), "{markdown}");
+        for label in ["Network", "Hide credentials", "Signal other processes"] {
+            assert!(
+                markdown.contains(&format!("| {label} | on (applies when Sandbox is on) |")),
+                "{label}: {markdown}"
+            );
+        }
+        assert!(
+            markdown.contains("| Also writable | none (applies when Sandbox is on) |"),
+            "{markdown}"
+        );
+        assert_eq!(markdown.matches(DORMANT_SUFFIX).count(), 4, "{markdown}");
+    }
+
     #[test]
     fn an_entry_the_sandbox_leaves_out_is_a_fact_with_its_reason() {
         let mut cfg = Config::default();
@@ -560,6 +644,18 @@ mod with_a_sandbox {
 #[cfg(any(not(unix), lulu_no_sandbox))]
 mod without_a_sandbox {
     use super::*;
+
+    /// Where there is no sandbox its settings are not listed, so a saved
+    /// `sandbox: false` marks nothing.
+    #[test]
+    fn a_saved_switch_off_marks_nothing_where_there_is_no_sandbox() {
+        let mut cfg = Config::default();
+        crate::commands::sandbox::apply(&mut cfg, capabilities_core::sandbox::SANDBOX, false);
+        let page = page_for(&cfg, Some(&registry()), Mode::Auto, &[]);
+        let group = page.group(SANDBOX_GROUP).unwrap();
+        assert!(group.rows.iter().all(|row| !row.dormant));
+        assert_eq!(group.footnote, None);
+    }
 
     #[test]
     fn the_sandbox_group_says_it_is_unavailable_and_has_no_rows() {

@@ -493,6 +493,7 @@ impl Sheet {
         }
         let label_colour = match row.kind {
             RowKind::Action { destructive: true } => t.err,
+            _ if row.dormant => t.muted,
             _ => t.text,
         };
         let mut label_style = Style::default().fg(label_colour);
@@ -571,6 +572,11 @@ impl Sheet {
                 right = right
                     .into_iter()
                     .map(|span| span.style(Style::default().fg(t.err)))
+                    .collect();
+            } else if row.dormant {
+                right = right
+                    .into_iter()
+                    .map(|span| span.style(Style::default().fg(t.hint)))
                     .collect();
             }
             if !right.is_empty() {

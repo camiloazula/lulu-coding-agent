@@ -6,6 +6,8 @@ use capabilities_core::budget::RequestCount;
 use capabilities_core::history;
 use model::{ToolChoice, ToolDef, Usage};
 
+use crate::effort::Ceiling;
+
 use super::call_memory::CallMemory;
 use super::gathering::Gathering;
 use super::incomplete::IncompleteReason;
@@ -145,17 +147,26 @@ pub(super) struct RunState {
     /// The tool choice the last request was sent with, so a request re-sent
     /// after a broken stream asks for the same thing.
     pub(super) last_tool_choice: ToolChoice,
-    /// Whether the request just sent asked for an answer without reasoning:
-    /// a re-send of it (after an overflow or a broken stream) asks the same.
-    pub(super) last_answer_without_reasoning: bool,
+    /// The one-request ceiling the request just sent was built under
+    /// ([`Self::once_ceiling`]): a re-send of it (after an overflow or a
+    /// broken stream) asks the same.
+    pub(super) last_once_ceiling: Ceiling,
     /// What the run does if the request just sent has its thinking stopped
     /// (`thinking_guard`): ask again without reasoning, or tell the model.
     pub(super) last_thinking_recovery: super::iteration::ThinkingRecovery,
-    /// The next request asks without reasoning. Set when a reply was cut off
-    /// at the length limit with nothing but reasoning in it: asking again at
-    /// the same effort spends the same budget on the same reasoning. Taken by
-    /// the next request, so it never persists.
-    pub(super) answer_without_reasoning: bool,
+    /// How far the next request alone lowers its reasoning: `Off` after a
+    /// reply was cut off at the length limit with nothing but reasoning in it
+    /// (asking again at the same effort spends the same budget on the same
+    /// reasoning), and the step a loop-guard stop lowered it to. Taken by the
+    /// next request, so it never persists; what lasts the turn is
+    /// [`Self::thinking_ceiling`].
+    pub(super) once_ceiling: Ceiling,
+    /// How far this turn has lowered the reasoning of every request, after a
+    /// stream was stopped for thinking past its limit and the engine could go
+    /// on with less (`recover_thinking_stop`). It sticks for the rest of the
+    /// turn, so the next request does not ask for what was just stopped; a
+    /// new turn starts unlowered.
+    pub(super) thinking_ceiling: Ceiling,
     /// The text of a reply cut off at the length limit, which the model was
     /// asked to continue: the answer is this followed by the continuation.
     /// Used once, by the next free-text reply, and cleared when the model
@@ -224,9 +235,10 @@ impl RunState {
             advertised: Advertised::default(),
             next_tool_choice: ToolChoice::Auto,
             last_tool_choice: ToolChoice::Auto,
-            last_answer_without_reasoning: false,
+            last_once_ceiling: Ceiling::Unlowered,
             last_thinking_recovery: super::iteration::ThinkingRecovery::ReasoningOff,
-            answer_without_reasoning: false,
+            once_ceiling: Ceiling::Unlowered,
+            thinking_ceiling: Ceiling::Unlowered,
             continued_text: String::new(),
             in_turn_pass: InTurnPass::Open,
             recovering: false,
@@ -291,6 +303,13 @@ pub(super) struct RetryBudgets {
     /// Replies in a row cut while a call was being written and gone on from
     /// ([`super::cut_reply`]); reset by a request that ended uncut.
     pub(super) cuts_in_a_row: u32,
+    /// Streams stopped for their thinking whose recovery lowered the reasoning
+    /// (a level down, or off): never reset in a turn, since each one was
+    /// followed by a request that may have gone well and the next one stopped
+    /// again. At [`super::THINKING_STOP_LIMIT`] the turn ends incomplete. A
+    /// stop that only tells the model is counted by `cuts_in_a_row`, and a
+    /// stop while the final report is asked for by neither.
+    pub(super) thinking_stops: u32,
     /// What those cuts add up to if the turn ends on them: the one reason
     /// they all share, or [`IncompleteReason::CutOff`] when they differ.
     cut_reason: Option<IncompleteReason>,

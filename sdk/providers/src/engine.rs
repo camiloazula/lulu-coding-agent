@@ -38,7 +38,8 @@ pub(crate) mod tier2_tests;
 
 pub use adapter::Exchange;
 pub use effort_levels::{
-    clamp, effort_levels_of, listed_effort_levels, seed_listed_effort_levels, EffortLevels,
+    clamp, effort_levels_of, listed_effort_levels, seed_listed_effort_levels, seed_ollama_show,
+    EffortLevels,
 };
 pub use profile::engine_profile;
 pub use settings::{preset_base_url, serves, window_knob};
@@ -94,6 +95,26 @@ pub(crate) fn effort_for_wire(
     level: &str,
 ) -> Option<String> {
     effort_levels::level_for_wire(
+        provider,
+        endpoint,
+        model,
+        known_engine(provider, endpoint),
+        declared,
+        level,
+    )
+}
+
+/// What a request for `level` puts on the wire for `model` at `endpoint`, and
+/// the level below it, from the same answer as [`effort_for_wire`]
+/// ([`effort_levels::step_for_wire`]): `None` where no level is sent.
+pub(crate) fn effort_step(
+    provider: BackendProtocol,
+    endpoint: &str,
+    model: &str,
+    declared: &[String],
+    level: &str,
+) -> Option<model::EffortStep> {
+    effort_levels::step_for_wire(
         provider,
         endpoint,
         model,

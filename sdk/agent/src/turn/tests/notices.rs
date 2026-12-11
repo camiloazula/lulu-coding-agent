@@ -117,7 +117,7 @@ fn a_thinking_cut_off_is_a_notice() {
         matches!(
             app.pending_blocks.as_slice(),
             [Block::System { text }] if text
-                == "The model thought for 2.5k tokens, past its 2k limit; asked again without thinking"
+                == "The model thought for 2.5k tokens, past its 2k limit; turned thinking off for the rest of this turn"
         ),
         "{:?}",
         app.pending_blocks

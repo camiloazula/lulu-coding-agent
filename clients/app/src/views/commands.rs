@@ -356,7 +356,7 @@ impl Workspace {
     /// every session's next command runs under.
     fn sandbox_command(&mut self, arg: &str, cx: &mut Context<Self>) {
         use agent::commands::sandbox::{self, Ask};
-        match sandbox::parse(arg) {
+        match sandbox::parse(arg, self.facts.config()) {
             Ask::Open => self.open_security(cx),
             Ask::Set { key, on, said } => {
                 self.save_default(move |cfg| sandbox::apply(cfg, key, on), cx);

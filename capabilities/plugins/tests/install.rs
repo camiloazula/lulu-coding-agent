@@ -500,3 +500,40 @@ async fn an_install_says_which_server_runs_outside_the_sandbox() {
         report.lines()
     );
 }
+
+/// A plugin whose servers declare keys says which variables it names as it is
+/// installed (an optional one marked), before anything reads one.
+#[tokio::test]
+async fn an_install_says_which_keys_the_plugin_asks_for() {
+    let fx = Fx::new();
+    let dir = fx.source("search", "1.0.0", &json!({}));
+    std::fs::write(
+        dir.join("mcp.json"),
+        json!({
+            "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+            "mcpServers": {"web": {"type": "stdio", "command": "npx", "args": ["web"]}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("dev.lulu/hooks.json"),
+        json!({"protocol": 1, "hooks": {}, "secrets": [
+            {"server": "web", "env": "BRAVE_API_KEY", "label": "Brave API key"},
+            {"server": "web", "env": "GITHUB_TOKEN", "label": "Token", "optional": true}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    let report = fx.add(&dir, Scope::Global, false).await.unwrap();
+    assert_eq!(
+        report.secrets,
+        ["search/web: BRAVE_API_KEY (Brave API key), GITHUB_TOKEN (Token, optional)"]
+    );
+    assert!(
+        report.lines().iter().any(|line| line
+            == "Asks for a key: search/web: BRAVE_API_KEY (Brave API key), GITHUB_TOKEN (Token, optional)"),
+        "{:?}",
+        report.lines()
+    );
+}

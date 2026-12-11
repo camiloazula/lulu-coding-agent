@@ -310,6 +310,22 @@ row on Capabilities keeps `bash_foreground_secs` and points there, and ACP's
 | `sandbox_processes` | Signal other processes | on | on is `SignalMode::AllowAll` and `ProcessInfoMode::AllowAll`: `kill` of a dev server started earlier; off is `Isolated`: a command signals only its own processes. Listing other processes (`pgrep`) is not limited on macOS; on Linux signal scoping needs Landlock 6 (kernel 6.12), and on an older kernel `/status` says off signals any process all the same |
 | `sandbox_writable` | Also writable | empty | more folders a command may write, absolute, one per line, comma-separated or a YAML list (`~/` is the home folder). A relative path, a missing folder, the disk's root, the home folder or a folder that holds it or the Lulu home is left out (a sandbox that may write it protects nothing), and `/status` says so (`sandbox skips`) |
 
+**With `sandbox` off the four settings under it change nothing.** No sandbox is
+applied to a command or to a plugin's program, so the network, credentials,
+signals and writable folders have nothing to limit: `/status` says just `off`
+(`Settings::status_words`). Their values stay saved, and turning `sandbox` on
+gives them back as saved. Every frontend says so from one place, the Security
+page's model (`agent::commands::security`): each of the four rows is
+`dormant` while `sandbox` is off, and the Sandbox group carries one line,
+`Applies when Sandbox is on.` (`DORMANT_NOTE`). The app draws the four dimmed
+and cannot be changed (switches disabled, the writable field not editable) with
+the line under the group; the TUI draws them dimmed, `enter` on one changes
+nothing and says `Turn Sandbox on first.` (`TURN_ON_FIRST`), and the line closes
+the group; ACP's table ends each of the four values with `(applies when Sandbox
+is on)`. Only where the platform has a sandbox: where it has none (Windows,
+`--cfg lulu_no_sandbox`) the settings are not listed at all, so nothing is
+marked.
+
 The io capability's page has one more row beside these, which is no sandbox
 switch and is not read by the sandbox: `bash_foreground_secs` (default 60, from
 1 to 300; a project's config may set it, as it grants nothing), the seconds a
@@ -387,7 +403,9 @@ the frontends only map it):
 A form waits for a turn in flight (a turn runs under the settings it started
 with), then saves its switch as the default and the agent is rebuilt from it;
 another lulu running takes it when it starts again. The
-notice is `Sandbox network off. Applies from each session's next turn.` A
+notice is `Sandbox network off. Applies from each session's next turn.` While
+`sandbox` is off, a form for another switch still saves it, and says
+`Sandbox network off. Applies when Sandbox is on.` instead. A
 form it does not know answers its usage. On Windows every form answers
 `The sandbox is unavailable on Windows: commands run without it.` and writes
 nothing. `sandbox_writable` is a path list, set in Settings or the config.

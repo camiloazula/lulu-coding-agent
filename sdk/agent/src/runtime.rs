@@ -489,6 +489,15 @@ const TRUNCATED_RESEND_LIMIT: u32 = 1;
 /// calls that arrived whole kept.
 const CUT_REPLY_LIMIT: u32 = 2;
 
+/// How many streams a turn may have stopped for their thinking and gone on
+/// from by asking for less (a level down, or no thinking: `thinking_guard`)
+/// before it ends [`RunEnd::Incomplete`]. The third ends it: a model that
+/// thinks past its limit at every level it is stepped down to is not helped by
+/// a lower one. A stop that only tells the model is bounded by
+/// [`CUT_REPLY_LIMIT`] instead, and none is counted while the final report is
+/// asked for.
+const THINKING_STOP_LIMIT: u32 = 3;
+
 /// How long an open stream may deliver no output before the run says so
 /// ([`RunEvent::StreamQuiet`]).
 pub const QUIET_NOTICE_AFTER: std::time::Duration = std::time::Duration::from_secs(10);

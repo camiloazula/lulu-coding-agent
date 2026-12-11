@@ -1517,7 +1517,28 @@ async fn run_in<R: Send + 'static>(
 
 /// [`run_in`] over `cfg`, the configuration the server starts with.
 async fn run_with<R: Send + 'static>(
+    cfg: Config,
+    default_mode: &'static str,
+    decision: &'static str,
+    model: Option<&str>,
+    scenario: impl AsyncFnOnce(ConnectionTo<Agent>, &Harness) -> Result<R> + Send + 'static,
+) -> (R, Harness) {
+    run_registered(
+        cfg,
+        Arc::new(agent::Registry::new()),
+        default_mode,
+        decision,
+        model,
+        scenario,
+    )
+    .await
+}
+
+/// [`run_with`] over `registry`, the capabilities the server reads settings
+/// from (the page of `/security` lists io's sandbox switches from it).
+async fn run_registered<R: Send + 'static>(
     mut cfg: Config,
+    registry: Arc<agent::Registry>,
     default_mode: &'static str,
     decision: &'static str,
     model: Option<&str>,
@@ -1542,7 +1563,7 @@ async fn run_with<R: Send + 'static>(
         // A saved default lands in the scenario's own folder.
         GlobalConfig::new(cfg, dir.0.join("config.yaml")),
         store.clone(),
-        Arc::new(agent::Registry::new()),
+        registry,
     );
     let (agent_side, client_side) = Channel::duplex();
     let server = tokio::spawn(serve_on(agent_side, state.clone()));
@@ -5107,6 +5128,104 @@ async fn sandbox_says_its_state_and_saves_a_switch() {
     assert!(saved.contains("sandbox_network: false"), "{saved}");
 }
 
+/// With the sandbox off, the switches under it are saved and change nothing:
+/// `/sandbox network off` says it applies when Sandbox is on, and the page's
+/// table says so after each of the four values; turning the sandbox back on
+/// takes the words away and keeps the saved value.
+#[cfg(all(unix, not(lulu_no_sandbox)))]
+#[tokio::test]
+async fn sandbox_off_says_the_other_switches_apply_when_it_is_on() {
+    use agent::capabilities_core::{
+        sandbox, Capability, CapabilityGroup, CapabilityKind, CapabilitySetting,
+    };
+    /// The io capability as the page reads it: its name and its settings.
+    struct FakeIo;
+    impl Capability for FakeIo {
+        fn name(&self) -> &'static str {
+            sandbox::CAPABILITY
+        }
+        fn kind(&self) -> CapabilityKind {
+            CapabilityKind::Slot("io")
+        }
+        fn group(&self) -> CapabilityGroup {
+            CapabilityGroup::Core
+        }
+        fn settings(&self) -> &'static [CapabilitySetting] {
+            sandbox::SETTINGS
+        }
+    }
+    let registry = agent::Registry::new();
+    registry.register(|_| Arc::new(FakeIo));
+    let mut cfg = Config::default();
+    let mut provider = agent::ProviderConfig {
+        effort_levels: Some(openai_levels()),
+        ..Default::default()
+    };
+    provider
+        .models
+        .insert("alpha".to_string(), agent::config::ModelSettings::default());
+    cfg.providers.insert(ProviderName::openai(), provider);
+    let (config_file, harness) = run_registered(
+        cfg,
+        Arc::new(registry),
+        "manual",
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/sandbox off").await?;
+            prompt(&cx, &sid, "/sandbox network off").await?;
+            prompt(&cx, &sid, "/security").await?;
+            prompt(&cx, &sid, "/sandbox on").await?;
+            prompt(&cx, &sid, "/security").await?;
+            Ok(harness.dir.0.join("config.yaml"))
+        },
+    )
+    .await;
+    let client = harness.client.lock().unwrap();
+    let messages = agent_messages(&client);
+    assert!(
+        messages
+            .iter()
+            .any(|message| message == "Sandbox off. Applies from each session's next turn."),
+        "{messages:#?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|message| message == "Sandbox network off. Applies when Sandbox is on."),
+        "{messages:#?}"
+    );
+    let pages: Vec<&String> = messages
+        .iter()
+        .filter(|message| message.starts_with("# Security"))
+        .collect();
+    assert_eq!(pages.len(), 2, "{pages:#?}");
+    let (off, on) = (pages[0], pages[1]);
+    assert!(off.contains("| Sandbox | off |"), "{off}");
+    assert!(
+        off.contains("| Network | off (applies when Sandbox is on) |"),
+        "{off}"
+    );
+    assert!(
+        off.contains("| Hide credentials | on (applies when Sandbox is on) |"),
+        "{off}"
+    );
+    assert!(
+        off.contains("| Also writable | none (applies when Sandbox is on) |"),
+        "{off}"
+    );
+    assert_eq!(
+        off.matches("(applies when Sandbox is on)").count(),
+        4,
+        "{off}"
+    );
+    assert!(on.contains("| Network | off |"), "{on}");
+    assert!(!on.contains("applies when Sandbox is on"), "{on}");
+    let saved = std::fs::read_to_string(&config_file).expect("the default is saved");
+    assert!(saved.contains("sandbox_network: false"), "{saved}");
+}
+
 /// `/security` prints the Security page, five headings in the SDK's order,
 /// from the thread's own mode, and takes no other argument than `keys`.
 #[tokio::test]
@@ -6078,7 +6197,7 @@ async fn a_thinking_cut_off_reaches_the_editor_as_its_notice() {
     assert_eq!(
         agent_messages(&client),
         [
-            "→ The model thought for 2.5k tokens, past its 2k limit; asked again without thinking",
+            "→ The model thought for 2.5k tokens, past its 2k limit; turned thinking off for the rest of this turn",
             "Answered."
         ]
     );
@@ -6174,7 +6293,7 @@ fn message_texts(updates: &[SessionUpdate]) -> Vec<String> {
 }
 
 const CUT_NOTICE: &str =
-    "\n\n→ The model thought for 2.5k tokens, past its 2k limit; asked again without thinking\n\n";
+    "\n\n→ The model thought for 2.5k tokens, past its 2k limit; turned thinking off for the rest of this turn\n\n";
 
 /// A reply cut at the length limit and continued keeps its first part when the
 /// continuation is stopped for thinking too long (#319): only the stream that
@@ -7456,6 +7575,230 @@ async fn a_servers_key_is_a_config_option_that_takes_no_key_and_forgets() {
         assert!(!everything.contains(VALUE) && !everything.contains("0123456789abcdef"));
     }
     assert!(kept.get(ACCOUNT).unwrap().is_none(), "forget cleared it");
+}
+
+/// A store that leaves the OS keyring alone by the person's choice
+/// (`key_store: env`), and holds nothing.
+struct KeyringOff;
+
+impl agent::credentials::CredentialStore for KeyringOff {
+    fn get(
+        &self,
+        _account: &str,
+    ) -> Result<Option<agent::credentials::SecretString>, agent::credentials::CredentialError> {
+        Err(agent::credentials::CredentialError::Off("off".to_string()))
+    }
+
+    fn set(
+        &self,
+        account: &str,
+        _secret: &agent::credentials::SecretString,
+    ) -> Result<(), agent::credentials::CredentialError> {
+        self.get(account).map(|_| ())
+    }
+
+    fn delete(&self, account: &str) -> Result<(), agent::credentials::CredentialError> {
+        self.get(account).map(|_| ())
+    }
+
+    fn is_available(&self) -> bool {
+        false
+    }
+
+    fn off_because(&self) -> Option<&str> {
+        Some("key_store: env")
+    }
+}
+
+/// Where the keyring is off by choice a server's key is read from lulu's
+/// environment (here the variable the user's config maps it to): its option
+/// has one choice, where it comes from and whether it is set, offers no
+/// keyring to check nor key to forget, and says to export the variable; a key
+/// sent as the value, and `forget`, are refused with the variable named.
+#[tokio::test]
+async fn a_servers_key_under_env_is_one_read_only_choice_that_names_its_variable() {
+    use agent::server_keys::KeyBook;
+    const VALUE: &str = "srch-0123456789abcdef-THE-KEY";
+    const OPTION: &str = "key:mcp:mine:MINE_KEY";
+    const SOURCE: &str = "LULU_ACP_ENVTEST_MINE_KEY";
+    std::env::remove_var(SOURCE);
+    let mut cfg = config_with_a_keyed_server();
+    cfg.set_capability_config_value(
+        "mcp",
+        "secret_env",
+        serde_json::json!({"mine": {"MINE_KEY": SOURCE}}),
+    );
+    let ((opened, sent, forgotten, checked), _) = run_with(
+        cfg,
+        "manual",
+        "allow",
+        Some("openai:alpha"),
+        async move |cx, harness| {
+            harness
+                .state
+                .set_server_keys(KeyBook::new(Arc::new(KeyringOff)));
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            let session = cx
+                .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                .block_task()
+                .await?;
+            let sid = session.session_id;
+            let opened = session.config_options.unwrap_or_default();
+            let ask = async |value: &'static str| {
+                cx.send_request(SetSessionConfigOptionRequest::new(
+                    sid.clone(),
+                    OPTION,
+                    value,
+                ))
+                .block_task()
+                .await
+                .map(|answered| answered.config_options)
+                .map_err(|error| format!("{error:?}"))
+            };
+            let sent = ask(VALUE).await;
+            let forgotten = ask("forget").await;
+            let checked = ask("check").await;
+            Ok((opened, sent, forgotten, checked))
+        },
+    )
+    .await;
+
+    let words = format!("From ${SOURCE} · not set — export it before starting lulu");
+    assert_eq!(
+        select_choices(&opened, OPTION),
+        [("missing".to_string(), words)],
+        "nothing to check or forget"
+    );
+    let option = opened
+        .iter()
+        .find(|option| option.id.0.as_ref() == OPTION)
+        .unwrap();
+    let wire = serde_json::to_value(option).unwrap();
+    assert_eq!(wire["name"], "Mine key (mine)");
+    assert_eq!(
+        wire["description"],
+        format!(
+            "Get a key at example.com. Export {SOURCE} before you start lulu: a server's key is \
+             read from lulu's environment when the server starts."
+        )
+    );
+    let sent = sent.expect_err("a key sent as the value is refused");
+    assert!(
+        sent.contains(&format!("Export {SOURCE} before you start lulu")),
+        "{sent}"
+    );
+    assert!(
+        !sent.contains("lulu keys set") && !sent.contains(VALUE),
+        "{sent}"
+    );
+    let forgotten = forgotten.expect_err("nothing to forget is a refusal");
+    assert!(forgotten.contains(&format!("${SOURCE}")), "{forgotten}");
+    assert!(
+        checked.is_ok(),
+        "a check of an environment that cannot change is no error"
+    );
+}
+
+/// Where the keyring is off by choice a plugin's key is read from nothing
+/// until the person allows it: its option says so and has the choice `use`
+/// (`Use $VAR`), the one act that writes the mapping to the user's config, after
+/// which the option says where it is read from and offers `stop` to take it
+/// back. The editor sending `use` for a key that waits for nothing is refused.
+#[tokio::test]
+async fn a_plugins_key_under_env_waits_for_use_and_stop_takes_it_back() {
+    use agent::server_keys::KeyBook;
+    const OPTION: &str = "key:mcp:acp-env/acp-env:ENV_KEY";
+    let ((opened, used, stopped, config_after_use, config_after_stop), _) = run_with(
+        Config::default(),
+        "manual",
+        "allow",
+        Some("openai:alpha"),
+        async move |cx, harness| {
+            harness
+                .state
+                .set_server_keys(KeyBook::new(Arc::new(KeyringOff)));
+            harness
+                .state
+                .set_workspace_dirs(vec![harness.dir.0.clone()]);
+            let dir = write_project_plugin(&harness.dir.0, "acp-env");
+            std::fs::write(
+                dir.join("mcp.json"),
+                r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+                    "mcpServers":{"acp-env":{"type":"stdio","command":"server"}}}"#,
+            )
+            .unwrap();
+            std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
+            std::fs::write(
+                dir.join("dev.lulu/hooks.json"),
+                r#"{"protocol":1,"secrets":[{"server":"acp-env","env":"ENV_KEY","label":"Env key"}]}"#,
+            )
+            .unwrap();
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            let session = cx
+                .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                .block_task()
+                .await?;
+            let sid = session.session_id;
+            let opened = session.config_options.unwrap_or_default();
+            let ask = async |value: &'static str| {
+                cx.send_request(SetSessionConfigOptionRequest::new(
+                    sid.clone(),
+                    OPTION,
+                    value,
+                ))
+                .block_task()
+                .await
+                .map(|answered| answered.config_options)
+                .map_err(|error| format!("{error:?}"))
+            };
+            let used = ask("use").await;
+            let config_after_use = harness
+                .state
+                .current_config()
+                .capability_config_value("mcp", "secret_env")
+                .cloned();
+            let stopped = ask("stop").await;
+            let config_after_stop = harness
+                .state
+                .current_config()
+                .capability_config_value("mcp", "secret_env")
+                .cloned();
+            Ok((opened, used, stopped, config_after_use, config_after_stop))
+        },
+    )
+    .await;
+
+    assert_eq!(
+        select_choices(&opened, OPTION),
+        [
+            (
+                "missing".to_string(),
+                "Not read until you allow it: Use $ENV_KEY".to_string()
+            ),
+            ("use".to_string(), "Use $ENV_KEY".to_string()),
+        ]
+    );
+    let used = used.expect("allowing is accepted");
+    assert_eq!(
+        select_choices(&used, OPTION),
+        [
+            (
+                "missing".to_string(),
+                "From $ENV_KEY · not set — export it before starting lulu".to_string()
+            ),
+            ("stop".to_string(), "Stop using $ENV_KEY".to_string()),
+        ]
+    );
+    assert_eq!(
+        config_after_use,
+        Some(serde_json::json!({"acp-env/acp-env": {"ENV_KEY": "ENV_KEY"}}))
+    );
+    stopped.expect("taking it back is accepted");
+    assert_eq!(config_after_stop, None);
 }
 
 /// `/plugins` lists, under a plugin whose server is owed a key, the key's

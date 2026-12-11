@@ -194,6 +194,11 @@ struct ScriptedModel {
     timing_out_calls: Vec<u32>,
     /// How many frames the run has pulled from any stream of this model.
     pulled: Arc<std::sync::atomic::AtomicUsize>,
+    /// The effort levels the engine takes (weakest first), as the model's own
+    /// fact ([`Model::effort_step`]); none for a model no level reaches.
+    effort_levels: Vec<&'static str>,
+    /// The `reasoning_budget` the person configured, in tokens.
+    reasoning_budget: Option<usize>,
 }
 
 impl ScriptedModel {
@@ -223,7 +228,22 @@ impl ScriptedModel {
             settings: model::ModelSettings::default(),
             timing_out_calls: Vec::new(),
             pulled: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            effort_levels: Vec::new(),
+            reasoning_budget: None,
         }
+    }
+
+    /// The engine takes these effort levels (weakest first): a request for
+    /// one is sent as it is, and the step below it is the level before it.
+    fn with_effort_levels(mut self, levels: Vec<&'static str>) -> Self {
+        self.effort_levels = levels;
+        self
+    }
+
+    /// The person configured a `reasoning_budget` of `tokens`.
+    fn with_reasoning_budget(mut self, tokens: usize) -> Self {
+        self.reasoning_budget = Some(tokens);
+        self
     }
 
     /// Call `call` (0-based) ends, after its frames, in the transport's idle
@@ -371,6 +391,9 @@ impl Model for ScriptedModel {
         limits.output_cap = self
             .output_cap
             .map(|tokens| model::Limit::new(tokens, model::LimitSource::Engine));
+        limits.reasoning_budget = self
+            .reasoning_budget
+            .map(|tokens| model::Limit::new(tokens, model::LimitSource::Configured));
         #[allow(
             clippy::expect_used,
             reason = "test-only mock; lock can't be poisoned here"
@@ -382,6 +405,16 @@ impl Model for ScriptedModel {
     }
     fn settings(&self) -> model::ModelSettings {
         self.settings.clone()
+    }
+    fn effort_step(&self, level: &str) -> Option<model::EffortStep> {
+        let at = self
+            .effort_levels
+            .iter()
+            .position(|known| *known == level)?;
+        Some(model::EffortStep {
+            sent: self.effort_levels[at],
+            below: at.checked_sub(1).map(|below| self.effort_levels[below]),
+        })
     }
     fn memory_limit(&self, tokens: Option<usize>) {
         #[allow(
@@ -768,6 +801,7 @@ mod auxiliary_model;
 mod bad_model;
 mod deferred_approvals;
 mod dispatch_order;
+mod engine_controls_thinking;
 mod engine_off_switch;
 mod external_content;
 mod finish_and_abort;

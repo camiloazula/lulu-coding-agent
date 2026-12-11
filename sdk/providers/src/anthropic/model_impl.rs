@@ -78,6 +78,16 @@ impl model::Model for AnthropicModel {
         ANTHROPIC_EFFORTS
     }
 
+    fn effort_step(&self, level: &str) -> Option<model::EffortStep> {
+        crate::engine::effort_step(
+            BackendProtocol::Anthropic,
+            &self.base_url,
+            &self.model_name,
+            &self.declared_effort_levels,
+            level,
+        )
+    }
+
     async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
         // The prompt as it would be sent: system, messages and tools.
         let (system, messages) = self.build_messages(&req.messages);

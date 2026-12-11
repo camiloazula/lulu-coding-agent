@@ -31,7 +31,7 @@ use gpui_kit::{
 
 use super::kit::{self, Tone};
 use super::SettingsSheet;
-use crate::theme::{Slot, Tokens, Type as _};
+use crate::theme::{dimmed, Slot, Tokens, Type as _};
 
 /// A fact the page states: its name and what it is on the left, its value on
 /// the right. Plain, not a row the search names: it has no switch to find.
@@ -243,6 +243,27 @@ impl SettingsSheet {
             let mut listed = Vec::new();
             for row in &group.rows {
                 match &row.kind {
+                    // A setting that has no effect while the sandbox is off:
+                    // dimmed, and nothing to press or type in. It keeps its
+                    // saved value, and the page says when it applies.
+                    RowKind::Setting(SettingFieldKind::Boolean { on }) if row.dormant => {
+                        listed.push(
+                            dimmed(div())
+                                .child(kit::row(
+                                    ElementId::from(row.id.clone()),
+                                    &row.label,
+                                    kit::switch_disabled(
+                                        (ElementId::from("setting-switch"), row.id.clone()),
+                                        *on,
+                                        &row.label,
+                                        t,
+                                    ),
+                                    Some(&row.description),
+                                    t,
+                                ))
+                                .into_any_element(),
+                        );
+                    }
                     RowKind::Setting(SettingFieldKind::Boolean { on }) => {
                         let id = row.id.clone();
                         listed.push(kit::row(
@@ -272,11 +293,31 @@ impl SettingsSheet {
                             window,
                             cx,
                         );
+                        let hint = Some((row.description.clone(), Tone::Hint));
+                        if row.dormant {
+                            listed.push(
+                                dimmed(div())
+                                    .child(kit::field(
+                                        ElementId::from(row.id.clone()),
+                                        &row.label,
+                                        kit::input_box_disabled(
+                                            &state,
+                                            input_id,
+                                            row.label.clone(),
+                                            t,
+                                        ),
+                                        hint,
+                                        t,
+                                    ))
+                                    .into_any_element(),
+                            );
+                            continue;
+                        }
                         listed.push(kit::field(
                             ElementId::from(row.id.clone()),
                             &row.label,
                             kit::input_box_keyed(&state, input_id, row.label.clone(), t),
-                            Some((row.description.clone(), Tone::Hint)),
+                            hint,
                             t,
                         ));
                     }
@@ -327,6 +368,15 @@ impl SettingsSheet {
             }
             if !listed.is_empty() {
                 body.push(kit::rows(listed, t));
+            }
+            // What the dimmed rows above wait for (`DORMANT_NOTE`).
+            if let Some(footnote) = group.footnote {
+                body.push(kit::note(
+                    ("security-footnote", at),
+                    footnote,
+                    Tone::Muted,
+                    t,
+                ));
             }
         }
         kit::page(&self.scroll, "security", "Security", body, t)

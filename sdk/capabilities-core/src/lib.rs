@@ -35,6 +35,7 @@ pub mod process;
 mod profile;
 mod registry;
 pub mod sandbox;
+mod secret_env;
 mod secret_from_store;
 mod session_rule;
 mod session_state;
@@ -108,6 +109,10 @@ pub use profile::{profile_setting, PROFILE_SETTING};
 pub use registry::{
     capability_statuses, capability_statuses_from, discover_external, discover_external_cached,
     instantiate_all, register_capability, CapabilityStatus, Registry,
+};
+pub use secret_env::{
+    allow_words, export_words, from_env_words, is_plugin_server, not_allowed_words, use_words,
+    EnvSource, SecretEnv, ServerEnv, CONFIG_SECRET_ENV,
 };
 pub use secret_from_store::{SecretDeclaration, SecretFromStore, ServerSecrets, MAX_SECRET_LABEL};
 pub use session_rule::{SessionRule, OUTSIDE_WRITE_REASON, READ_OUTSIDE_RULE, WRITE_OUTSIDE_RULE};
