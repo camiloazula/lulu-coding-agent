@@ -1,6 +1,7 @@
-//! Throwaway workspaces for the manual live checks (`dogfood.rs`,
-//! `live_resume.rs`). A live run lets the configured model use its tools, so
-//! it runs in a temporary copy, never in this repository.
+//! Throwaway homes for the tests that spawn `lulu`, and throwaway workspaces
+//! for the manual live checks (`dogfood.rs`, `live_resume.rs`). A live run
+//! lets the configured model use its tools, so it runs in a temporary copy,
+//! never in this repository.
 
 #![allow(
     dead_code,
@@ -15,6 +16,14 @@ pub(crate) mod fake_openai;
 
 use std::path::Path;
 use std::process::Command;
+
+/// A throwaway `HOME`, under the build's `target` rather than the system's
+/// temp folder: every sandboxed command may write the temp folder, and on
+/// Linux, where Landlock cannot keep a path read-only inside a grant, lulu
+/// refuses its sandbox while the Lulu home is there.
+pub(crate) fn home_dir() -> tempfile::TempDir {
+    tempfile::TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).expect("a home under target")
+}
 
 /// Copy `from` (a file or a directory, without build output) to `to`.
 pub(crate) fn copy_tree(from: &Path, to: &Path) {

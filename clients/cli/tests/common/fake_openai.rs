@@ -224,7 +224,7 @@ fn completion(request: &Value, call: &Call) -> (&'static str, String) {
 /// A throwaway `HOME` whose config sends the `openai` provider to `base_url`,
 /// with the permission capability in `mode`.
 pub(crate) fn home_for(base_url: &str, mode: &str) -> tempfile::TempDir {
-    let home = tempfile::TempDir::new().expect("temp home");
+    let home = super::home_dir();
     std::fs::create_dir_all(home.path().join(".lulu")).expect("config dir");
     let config = format!(
         "model: {{provider: openai, id: fake}}\n\
@@ -243,7 +243,7 @@ pub(crate) fn home_for(base_url: &str, mode: &str) -> tempfile::TempDir {
 /// In that mode a custom provider has no key source at all, and a local
 /// `base_url` needs none; the `openai` provider alone takes `OPENAI_API_KEY`.
 pub(crate) fn home_with(config: &str) -> tempfile::TempDir {
-    let home = tempfile::TempDir::new().expect("temp home");
+    let home = super::home_dir();
     std::fs::create_dir_all(home.path().join(".lulu")).expect("config dir");
     std::fs::write(home.path().join(".lulu/config.yaml"), config).expect("write config");
     home
