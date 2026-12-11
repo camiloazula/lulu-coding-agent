@@ -74,7 +74,7 @@ Also used for: `RunEvent` (`sdk/agent/src/runtime.rs`); `StreamEvent`
 the app (`docs/design/frontends.md` "Every frontend shows a turn the same
 way"), all four reading one reducer, `agent::turn::Transcript`.
 Also used for: the enum `Frontend`, `Tui` or `App`, which leaves out ACP and
-one-shot (`sdk/agent/src/present.rs`).
+one-shot (`sdk/agent/src/present/provider.rs`).
 
 **gate**: the check a tool call passes before it runs: `ToolGate`
 (`sdk/capabilities-core/src/hooks.rs`).
