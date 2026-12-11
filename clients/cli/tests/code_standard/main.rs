@@ -1,0 +1,454 @@
+//! The code standard's rules that clippy cannot check (GUIDELINES.md, "Code
+//! standard"), as ratchets: every Rust file under `clients/`, `sdk/`,
+//! `capabilities/` and `examples/` (without build output, fixture data and
+//! `node_modules`) is counted, and the counts must equal `baseline.tsv` beside
+//! this file, one `rule<TAB>key<TAB>count` row per key. A count that grows
+//! fails, so new code keeps the rules; a count that shrinks fails too, until
+//! its row is lowered, so the baseline only goes down and keeps no stale row.
+//!
+//! | Rule | Key | Count |
+//! |---|---|---|
+//! | `long-file`: a file over 800 lines, tests included | file | 1 |
+//! | `wide-struct`: a struct with more than 20 named fields | `file:Type` | fields |
+//! | `foreign-impl`: an inherent `impl` outside the file declaring the type | `package::Type` | files |
+//! | `duplicate-file-name`: a file name used twice in a package, but [`SHARED_FILE_NAMES`] | `package::name.rs` | files |
+//! | `duplicate-type-name`: a struct, enum, union or trait name declared in two files of a package | `package::Name` | files |
+//! | `audit-tag`: an audit tag, `C`, `H`, `M` or `L` and a number in brackets | file | tags |
+//! | `rule-number`: a rule number in a name (`r11_feedback`, `mod r12`, `r11.rs`) | file | names |
+//! | `string-error`: a function visible beyond its module (or a method of a visible trait) with `Result<_, String>` in its signature | file | functions |
+//! | `raw-key`: a key matched outside `clients/app/src/keymap.rs` | file | reads |
+//! | `poison-recovery`: a poisoned lock taken back by hand | file | sites |
+//! | `char-boundary`: an `is_char_boundary` call | file | calls |
+//! | `inner-allow`: an inner `#![allow(…)]` | file | attributes |
+//! | `expect-<lint>`: a limit silenced with an `expect` or `allow` (also inside `cfg_attr`) | file | lints |
+//!
+//! `foreign-impl`, `duplicate-*`, `string-error` and `raw-key` read production
+//! code only: not a test file and not a `#[cfg(test)]` item. A test file is
+//! `tests.rs`, `*_tests.rs`, under a `tests` or `*_tests` folder, `#![cfg(test)]`,
+//! the file of an out-of-line `#[cfg(test)] mod`, or in the folder of one.
+//! The other rules count test code too.
+//!
+//! `UPDATE_CODE_STANDARD=1 cargo test -p lulu --test code_standard` rewrites
+//! the baseline from the code.
+
+#![expect(
+    clippy::expect_used,
+    reason = "test harness: an unreadable file or a broken baseline should fail the test loudly"
+)]
+
+mod items;
+mod planted;
+mod ratchet;
+mod tokens;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::thread;
+
+use items::TestModule;
+use ratchet::{Files, Rows, BLESS};
+
+/// The folders scanned, from the repository root.
+const ROOTS: &[&str] = &["clients", "sdk", "capabilities", "examples"];
+
+/// Folders never scanned: build output, fixture data and JavaScript
+/// packages.
+const SKIPPED_FOLDERS: &[&str] = &["target", "fixtures", "node_modules"];
+
+/// The baseline, from the repository root.
+const BASELINE: &str = "clients/cli/tests/code_standard/baseline.tsv";
+
+/// A file may have at most this many lines.
+const MAX_LINES: usize = 800;
+
+/// File names a package may use more than once: each names its folder's role,
+/// not its subject.
+const SHARED_FILE_NAMES: &[&str] = &["mod.rs", "lib.rs", "main.rs", "tests.rs", "build.rs"];
+
+/// The one file that may match raw keys.
+const KEYMAP: &str = "clients/app/src/keymap.rs";
+
+/// A Rust file, its path and package folder relative to the repository root,
+/// with `/` between folders.
+pub(crate) struct SourceFile {
+    pub(crate) path: String,
+    pub(crate) package: String,
+    pub(crate) text: String,
+}
+
+/// The rules that read production code only, each a row per file.
+const PRODUCTION_RULES: &[&str] = &["string-error", "raw-key"];
+
+/// What one file counts: its own rows, and what the package-wide rules and
+/// the test-file marking need from it.
+#[derive(Default)]
+struct FileReport {
+    rows: Vec<(String, String, usize)>,
+    production: bool,
+    test_only: bool,
+    test_modules: Vec<TestModule>,
+    declared: Vec<String>,
+    inherent_impls: Vec<String>,
+}
+
+/// What the scan found: the rows, and the files behind each package-wide row.
+pub(crate) struct Observed {
+    pub(crate) rows: Rows,
+    pub(crate) files: Files,
+}
+
+/// A test file by its path: `tests.rs`, `*_tests.rs`, or under a `tests` or
+/// `*_tests` folder. [`mark_test_files`] adds the ones only their code names.
+pub(crate) fn is_test_file(path: &str) -> bool {
+    let mut parts: Vec<&str> = path.split('/').collect();
+    let name = parts.pop().unwrap_or_default();
+    name == "tests.rs"
+        || name.ends_with("_tests.rs")
+        || parts
+            .iter()
+            .any(|folder| *folder == "tests" || folder.ends_with("_tests"))
+}
+
+fn repository_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("the repository root")
+        .to_path_buf()
+}
+
+/// Every Rust file under [`ROOTS`].
+fn workspace_sources(root: &Path) -> Vec<SourceFile> {
+    let mut found = Vec::new();
+    for top in ROOTS {
+        collect(root, &root.join(top), "", &mut found);
+    }
+    found
+}
+
+fn collect(root: &Path, dir: &Path, package: &str, found: &mut Vec<SourceFile>) {
+    let relative = |path: &Path| {
+        let relative = path.strip_prefix(root).expect("under the root");
+        relative
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/")
+    };
+    let package = if dir.join("Cargo.toml").is_file() {
+        relative(dir)
+    } else {
+        package.to_string()
+    };
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
+        .expect("a source folder")
+        .map(|entry| entry.expect("a folder entry").path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned());
+        let name = name.unwrap_or_default();
+        if path.is_dir() {
+            if !name.starts_with('.') && !SKIPPED_FOLDERS.contains(&name.as_str()) {
+                collect(root, &path, &package, found);
+            }
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            found.push(SourceFile {
+                path: relative(&path),
+                package: package.clone(),
+                text: fs::read_to_string(&path).expect("a source file"),
+            });
+        }
+    }
+}
+
+/// The rows of every rule over `files`, or the files `syn` cannot parse.
+pub(crate) fn observe(files: &[SourceFile]) -> Result<Observed, Vec<String>> {
+    let workers = thread::available_parallelism().map_or(4, usize::from);
+    let chunk = files.len().div_ceil(workers).max(1);
+    let reports: Vec<Result<FileReport, String>> = thread::scope(|scope| {
+        let handles: Vec<_> = files
+            .chunks(chunk)
+            .map(|part| scope.spawn(move || part.iter().map(file_report).collect::<Vec<_>>()))
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|handle| handle.join().expect("a scanning thread"))
+            .collect()
+    });
+    let (reports, failures): (Vec<_>, Vec<_>) = reports.into_iter().partition(Result::is_ok);
+    if !failures.is_empty() {
+        return Err(failures.into_iter().filter_map(Result::err).collect());
+    }
+    let mut reports: Vec<FileReport> = reports.into_iter().filter_map(Result::ok).collect();
+    mark_test_files(files, &mut reports);
+    let parsed: Vec<(&SourceFile, FileReport)> = files.iter().zip(reports).collect();
+    let mut observed = Observed {
+        rows: Rows::new(),
+        files: Files::new(),
+    };
+    for (_, report) in &parsed {
+        for (rule, key, count) in &report.rows {
+            observed.rows.insert((rule.clone(), key.clone()), *count);
+        }
+    }
+    for (rule, key, involved) in package_rows(&parsed) {
+        observed
+            .rows
+            .insert((rule.clone(), key.clone()), involved.len());
+        observed.files.insert((rule, key), involved);
+    }
+    Ok(observed)
+}
+
+/// Marks as test code the files only their code names so: a `#![cfg(test)]`
+/// file, the file of an out-of-line test module, and every file in the folder
+/// of a test file's modules. Their production-only rows are dropped.
+fn mark_test_files(files: &[SourceFile], reports: &mut [FileReport]) {
+    let mut test_paths: BTreeSet<String> = BTreeSet::new();
+    let mut test_folders: BTreeSet<String> = BTreeSet::new();
+    loop {
+        let mut changed = false;
+        for (file, report) in files.iter().zip(reports.iter_mut()) {
+            for module in &report.test_modules {
+                let Some((paths, folder)) = module_files(&file.path, module) else {
+                    continue;
+                };
+                for path in paths {
+                    changed |= test_paths.insert(path);
+                }
+                changed |= test_folders.insert(folder);
+            }
+            let test = !report.production
+                || report.test_only
+                || test_paths.contains(&file.path)
+                || test_folders
+                    .iter()
+                    .any(|folder| file.path.starts_with(folder.as_str()));
+            if !test {
+                continue;
+            }
+            if report.production {
+                report.production = false;
+                report
+                    .rows
+                    .retain(|(rule, _, _)| !PRODUCTION_RULES.contains(&rule.as_str()));
+                changed = true;
+            }
+            changed |= test_folders.insert(format!("{}/", module_folder(&file.path)));
+        }
+        if !changed {
+            break;
+        }
+    }
+}
+
+/// The folder a file's out-of-line modules live in: its own folder for
+/// `mod.rs`, `lib.rs` and `main.rs`, else a folder named after it.
+fn module_folder(path: &str) -> String {
+    let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+    match name {
+        "mod.rs" | "lib.rs" | "main.rs" => parent.to_string(),
+        _ => format!("{parent}/{}", name.trim_end_matches(".rs")),
+    }
+}
+
+/// The files a module declared in `path` may be (`name.rs`, `name/mod.rs`, or
+/// its `#[path]`), and its folder, ending in `/`. A `#[path]` that climbs out
+/// with `..` names a file that belongs to another module tree: `None`.
+fn module_files(path: &str, module: &TestModule) -> Option<(Vec<String>, String)> {
+    let mut folder = module_folder(path);
+    for inline in &module.within {
+        folder = format!("{folder}/{inline}");
+    }
+    if let Some(written) = &module.path {
+        if written.split('/').any(|part| part == "..") {
+            return None;
+        }
+        let base = if module.within.is_empty() {
+            path.rsplit_once('/')
+                .map_or("", |(parent, _)| parent)
+                .to_string()
+        } else {
+            folder
+        };
+        let file = format!("{base}/{written}");
+        let tree = format!("{}/", module_folder(&file));
+        return Some((vec![file], tree));
+    }
+    let named = format!("{folder}/{}", module.name);
+    Some((
+        vec![format!("{named}.rs"), format!("{named}/mod.rs")],
+        format!("{named}/"),
+    ))
+}
+
+/// The rows one file has on its own.
+fn file_report(file: &SourceFile) -> Result<FileReport, String> {
+    let stream: proc_macro2::TokenStream = file
+        .text
+        .parse()
+        .map_err(|error| format!("{}: {error}", file.path))?;
+    let syntax: syn::File =
+        syn::parse2(stream.clone()).map_err(|error| format!("{}: {error}", file.path))?;
+    let test_file = is_test_file(&file.path);
+    let facts = items::facts(&syntax, test_file);
+    let app_production = file.package == "clients/app" && !test_file && file.path != KEYMAP;
+    let counts = tokens::count(&stream, app_production);
+    let mut report = FileReport {
+        production: !test_file,
+        test_only: facts.test_only,
+        test_modules: facts.test_modules,
+        declared: facts.declared,
+        inherent_impls: facts.inherent_impls,
+        ..FileReport::default()
+    };
+    let mut row = |rule: &str, count: usize| {
+        if count > 0 {
+            report
+                .rows
+                .push((rule.to_string(), file.path.clone(), count));
+        }
+    };
+    let lines = file.text.lines().count();
+    // Whether a file is over, not by how much: an edit to a long file that
+    // keeps it long changes no row.
+    row("long-file", usize::from(lines > MAX_LINES));
+    row("audit-tag", audit_tags(&file.text));
+    let name = file.path.rsplit('/').next().unwrap_or_default();
+    let named_by_number = name.strip_suffix(".rs").is_some_and(tokens::is_rule_number);
+    row(
+        "rule-number",
+        counts.rule_numbers + usize::from(named_by_number),
+    );
+    row("string-error", facts.string_errors);
+    row("raw-key", counts.raw_keys);
+    row("poison-recovery", counts.poison_recoveries);
+    row("char-boundary", counts.char_boundaries);
+    row("inner-allow", counts.inner_allows);
+    for (lint, count) in counts.expects {
+        row(&format!("expect-{lint}"), count);
+    }
+    // A struct declared twice in one file (one per `cfg`) is one row.
+    let mut wide: BTreeMap<String, usize> = BTreeMap::new();
+    for (name, fields) in facts.wide_structs {
+        *wide.entry(format!("{}:{name}", file.path)).or_default() += fields;
+    }
+    for (key, fields) in wide {
+        report.rows.push(("wide-struct".into(), key, fields));
+    }
+    Ok(report)
+}
+
+/// Audit tags, a severity (`C`, `H`, `M` or `L`) and one or two digits
+/// in round brackets, anywhere in the text: a finding's number means nothing
+/// to a reader without the audit.
+pub(crate) fn audit_tags(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    (0..bytes.len())
+        .filter(|&at| {
+            bytes[at] == b'('
+                && bytes
+                    .get(at + 1)
+                    .is_some_and(|level| b"CHML".contains(level))
+                && {
+                    let digits = bytes[at + 2..]
+                        .iter()
+                        .take_while(|byte| byte.is_ascii_digit())
+                        .count();
+                    (1..=2).contains(&digits) && bytes.get(at + 2 + digits) == Some(&b')')
+                }
+        })
+        .count()
+}
+
+/// The package-wide rows over production files, each `(rule, key, files)`:
+/// `foreign-impl`, `duplicate-file-name` and `duplicate-type-name`.
+fn package_rows(parsed: &[(&SourceFile, FileReport)]) -> Vec<(String, String, Vec<String>)> {
+    let mut by_package: BTreeMap<&str, Vec<(&SourceFile, &FileReport)>> = BTreeMap::new();
+    for (file, report) in parsed {
+        if report.production {
+            by_package
+                .entry(&file.package)
+                .or_default()
+                .push((file, report));
+        }
+    }
+    let mut rows = Vec::new();
+    for (package, files) in by_package {
+        let mut names: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        let mut homes: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for (file, report) in &files {
+            let name = file.path.rsplit('/').next().unwrap_or_default();
+            if !SHARED_FILE_NAMES.contains(&name) {
+                names.entry(name).or_default().insert(&file.path);
+            }
+            for declared in &report.declared {
+                homes.entry(declared).or_default().insert(&file.path);
+            }
+        }
+        let mut foreign: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for (file, report) in &files {
+            for target in &report.inherent_impls {
+                if homes
+                    .get(target.as_str())
+                    .is_some_and(|home| !home.contains(file.path.as_str()))
+                {
+                    foreign.entry(target).or_default().insert(&file.path);
+                }
+            }
+        }
+        let mut push = |rule: &str, name: &str, involved: &BTreeSet<&str>| {
+            let involved = involved.iter().map(ToString::to_string).collect();
+            rows.push((rule.to_string(), format!("{package}::{name}"), involved));
+        };
+        for (name, involved) in names.iter().filter(|(_, involved)| involved.len() > 1) {
+            push("duplicate-file-name", name, involved);
+        }
+        for (name, involved) in homes.iter().filter(|(_, involved)| involved.len() > 1) {
+            push("duplicate-type-name", name, involved);
+        }
+        for (name, involved) in &foreign {
+            push("foreign-impl", name, involved);
+        }
+    }
+    rows
+}
+
+#[test]
+fn the_code_keeps_to_its_ratchet() {
+    let root = repository_root();
+    let files = workspace_sources(&root);
+    assert!(
+        files.iter().any(|file| file.path == KEYMAP) && files.len() > 500,
+        "the scan finds the workspace's files ({} found)",
+        files.len()
+    );
+    let observed = observe(&files).unwrap_or_else(|failures| {
+        panic!(
+            "syn cannot parse these files (the scan reads every .rs file on disk, \
+             untracked ones too):\n{}",
+            failures.join("\n")
+        )
+    });
+    let path = root.join(BASELINE);
+    if std::env::var(BLESS).is_ok_and(|value| value == "1") {
+        fs::write(&path, ratchet::render(&observed.rows)).expect("the baseline is written");
+        return;
+    }
+    let text = fs::read_to_string(&path).expect("the baseline");
+    let baseline = ratchet::parse(&text).unwrap_or_else(|why| panic!("{BASELINE}: {why}"));
+    assert_eq!(
+        ratchet::render(&baseline),
+        text,
+        "{BASELINE} is sorted, one row per key, each line ending in a newline"
+    );
+    if let Some(message) = ratchet::mismatch(&baseline, &observed.rows, &observed.files) {
+        panic!(
+            "the code no longer matches {BASELINE} (GUIDELINES.md, \"Code standard\"):\n{message}"
+        );
+    }
+}

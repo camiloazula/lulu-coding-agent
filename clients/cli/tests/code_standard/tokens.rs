@@ -1,6 +1,6 @@
 //! The rules read from a file's tokens, so comments and string literals never
-//! count: rule numbers in names (N3), raw key matching in the app (E5), lock
-//! poison recovery and char-boundary checks (E3), inner `#![allow]`, and the
+//! count: rule numbers in names, raw key matching in the app, poisoned locks
+//! taken back by hand, char-boundary checks, inner `#![allow]`, and the
 //! `#[expect]`s that silence a limit of the code standard.
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
@@ -120,8 +120,8 @@ fn is_ident(tree: &TokenTree, name: &str) -> bool {
     matches!(tree, TokenTree::Ident(ident) if ident == name)
 }
 
-fn is_punct(tree: &TokenTree, ch: char) -> bool {
-    matches!(tree, TokenTree::Punct(punct) if punct.as_char() == ch)
+fn is_punct(tree: &TokenTree, expected: char) -> bool {
+    matches!(tree, TokenTree::Punct(punct) if punct.as_char() == expected)
 }
 
 fn ident_name(tree: &TokenTree) -> Option<String> {
@@ -136,10 +136,10 @@ pub(crate) fn is_rule_number(word: &str) -> bool {
     let mut chars = word.chars();
     matches!(chars.next(), Some('r' | 'R'))
         && (1..=2).contains(&chars.as_str().len())
-        && chars.all(|ch| ch.is_ascii_digit())
+        && chars.all(|digit| digit.is_ascii_digit())
 }
 
-/// N3: a name that carries a rule number as one of its `_` words beside
+/// A name that carries a rule number as one of its `_` words beside
 /// others (`r11_feedback`, `R11_MAX_SPANS`), or a bare rule number right
 /// after a declaring keyword (`mod r12`, `const R12`). A bare `r1` bound by
 /// `let` is a local name, not a reference to a rule.
@@ -165,7 +165,7 @@ fn rule_numbers(level: &[TokenTree]) -> usize {
         .count()
 }
 
-/// E5: a key read raw, outside the keymap: `.key.as_str()`, `.key == "…"`
+/// A key read raw, outside the keymap: `.key.as_str()`, `.key == "…"`
 /// (or `!=`), and any `.key_char`.
 fn raw_keys(level: &[TokenTree]) -> usize {
     (0..level.len())
@@ -192,9 +192,9 @@ fn raw_keys(level: &[TokenTree]) -> usize {
         .count()
 }
 
-/// E3: a poisoned lock's guard taken back by hand:
-/// `PoisonError::into_inner`, `unwrap_or_else(|e| e.into_inner())`, and
-/// `Poisoned(p) => p.into_inner()`.
+/// A poisoned lock's guard taken back by hand: `PoisonError::into_inner`,
+/// `unwrap_or_else(|e| e.into_inner())` (or `|e| { e.into_inner() }`), and
+/// `Poisoned(p) => p.into_inner()` or `Err(p) => p.into_inner()`.
 fn poison_recoveries(level: &[TokenTree]) -> usize {
     (0..level.len())
         .filter(|&at| {
@@ -216,8 +216,8 @@ fn poison_recoveries(level: &[TokenTree]) -> usize {
         .count()
 }
 
-/// `Poisoned(p) => p.into_inner()`, with the `=>` at `at`, whether the
-/// pattern is bare or nested (`Err(TryLockError::Poisoned(p))`).
+/// `Poisoned(p) => p.into_inner()` or `Err(p) => p.into_inner()`, with the
+/// `=>` at `at`, the pattern bare or nested (`Err(TryLockError::Poisoned(p))`).
 fn recovers_in_arm(level: &[TokenTree], at: usize) -> bool {
     let Some(rest) = level.get(at..at + 5) else {
         return false;
@@ -225,33 +225,41 @@ fn recovers_in_arm(level: &[TokenTree], at: usize) -> bool {
     let Some(bound) = ident_name(&rest[2]) else {
         return false;
     };
+    let takes_back =
+        is_punct(&rest[1], '>') && is_punct(&rest[3], '.') && is_ident(&rest[4], "into_inner");
     let Some(TokenTree::Group(pattern)) = at.checked_sub(1).map(|before| &level[before]) else {
         return false;
     };
-    let mut written = pattern.stream().to_string();
-    if at
+    let inside = pattern.stream().to_string().replace(' ', "");
+    let variant = at
         .checked_sub(2)
-        .is_some_and(|before| is_ident(&level[before], "Poisoned"))
-    {
-        written = format!("Poisoned({written})");
-    }
-    is_punct(&rest[1], '>')
-        && is_punct(&rest[3], '.')
-        && is_ident(&rest[4], "into_inner")
-        && written
-            .replace(' ', "")
-            .ends_with(&format!("Poisoned({bound})"))
+        .and_then(|before| ident_name(&level[before]));
+    let binds_directly = matches!(variant.as_deref(), Some("Poisoned" | "Err")) && inside == bound;
+    takes_back && (binds_directly || inside.ends_with(&format!("Poisoned({bound})")))
 }
 
-/// `|e| e.into_inner()`, the whole argument.
+/// `|e| e.into_inner()` or `|e| { e.into_inner() }`, the whole argument.
 fn is_recovering_closure(stream: TokenStream) -> bool {
     let trees: Vec<TokenTree> = stream.into_iter().collect();
-    trees.len() == 7
-        && is_punct(&trees[0], '|')
+    let Some(TokenTree::Ident(bound)) = trees.get(1) else {
+        return false;
+    };
+    let Some(rest) = trees.get(3..) else {
+        return false;
+    };
+    let body: Vec<TokenTree> = match rest {
+        [TokenTree::Group(block)] if block.delimiter() == Delimiter::Brace => {
+            block.stream().into_iter().collect()
+        }
+        body => body.to_vec(),
+    };
+    is_punct(&trees[0], '|')
         && is_punct(&trees[2], '|')
-        && ident_name(&trees[1]).is_some_and(|name| ident_name(&trees[3]) == Some(name))
-        && is_punct(&trees[4], '.')
-        && is_ident(&trees[5], "into_inner")
+        && body.len() == 4
+        && is_ident(&body[0], &bound.to_string())
+        && is_punct(&body[1], '.')
+        && is_ident(&body[2], "into_inner")
+        && matches!(&body[3], TokenTree::Group(call) if call.stream().is_empty())
 }
 
 /// Inner `#![allow(…)]`s, and the [`STANDARD_LINTS`] that an `expect` or

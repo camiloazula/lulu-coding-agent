@@ -7,6 +7,12 @@ use std::fmt::Write as _;
 /// The ratchet's rows: `(rule, key)` to the count today.
 pub(crate) type Rows = BTreeMap<(String, String), usize>;
 
+/// The files behind a package-wide row (`foreign-impl`, `duplicate-*`).
+pub(crate) type Files = BTreeMap<(String, String), Vec<String>>;
+
+/// The environment variable that, set to `1`, rewrites the baseline.
+pub(crate) const BLESS: &str = "UPDATE_CODE_STANDARD";
+
 /// The rows of a baseline file, or the line that is not a row.
 pub(crate) fn parse(text: &str) -> Result<Rows, String> {
     let mut rows = Rows::new();
@@ -33,26 +39,24 @@ pub(crate) fn render(rows: &Rows) -> String {
 }
 
 /// What changed between `baseline` and `observed`, per rule, or `None` when
-/// they are the same.
-pub(crate) fn mismatch(baseline: &Rows, observed: &Rows) -> Option<String> {
+/// they are the same. A grown row lists its `files`, where the rule has them.
+pub(crate) fn mismatch(baseline: &Rows, observed: &Rows, files: &Files) -> Option<String> {
     let mut grew: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     let mut shrank: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for (row, &now) in observed {
-        match baseline.get(row) {
-            None => grew
-                .entry(&row.0)
-                .or_default()
-                .push(format!("{}\t{now}\t(new)", row.1)),
-            Some(&was) if now > was => grew
-                .entry(&row.0)
-                .or_default()
-                .push(format!("{}\t{now}\t(baseline {was})", row.1)),
-            Some(&was) if now < was => shrank
-                .entry(&row.0)
-                .or_default()
-                .push(format!("{}\t{now}\t(baseline {was})", row.1)),
-            Some(_) => {}
+        let line = match baseline.get(row) {
+            None => format!("{}\t{now}\t(new)", row.1),
+            Some(&was) if now != was => format!("{}\t{now}\t(baseline {was})", row.1),
+            Some(_) => continue,
+        };
+        if baseline.get(row).is_some_and(|&was| now < was) {
+            shrank.entry(&row.0).or_default().push(line);
+            continue;
         }
+        let involved = files.get(row).into_iter().flatten();
+        let lines = grew.entry(&row.0).or_default();
+        lines.push(line);
+        lines.extend(involved.map(|file| format!("  {file}")));
     }
     for (row, &was) in baseline {
         if !observed.contains_key(row) {
@@ -68,13 +72,16 @@ pub(crate) fn mismatch(baseline: &Rows, observed: &Rows) -> Option<String> {
     let mut message = String::new();
     section(
         &mut message,
-        "New or grown: fix the code; only if truly unavoidable add or raise the row, \
-         with the reason in the pull request.",
+        "New or grown: fix the code. Only if that is truly unavoidable, add or raise \
+         the row by hand, with the reason in the pull request.",
         &grew,
     );
     section(
         &mut message,
-        "Shrunk or gone: well done; lower or remove the row in the baseline.",
+        &format!(
+            "Shrunk or gone: well done; lower or remove the row in the baseline \
+             (`{BLESS}=1 cargo test -p lulu --test code_standard` writes today's counts)."
+        ),
         &shrank,
     );
     Some(message)

@@ -117,8 +117,9 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Code standard
 
-- **What clippy cannot check is a ratchet**: `clients/cli/tests/code_standard.rs`
-  counts each rule marked *(ratchet)* below, per file or per type, and fails
+- **What clippy cannot check is a ratchet**: the `code_standard` test
+  (`clients/cli/tests/code_standard/`) counts each rule marked *(ratchet)*
+  below, per file, type or package, and fails
   when a count differs from `clients/cli/tests/code_standard/baseline.tsv`.
   New code keeps the rule; old code is fixed over time, and its row lowered.
 - **Decompose by responsibility.** The smell is a giant *method*: a
@@ -133,9 +134,10 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   stays only for a lint that fires on some builds and not under clippy
   (`linker_messages`), or in some of the crates that share a module and not
   others (`dead_code` in `clients/cli/tests/common`) *(ratchet:
-  `inner-allow`)*. An `#[expect]` of one of the limits below (lines,
-  parameters, `bool`s, one-letter names, glob imports) is counted per file and
-  lint, so no new one silences a limit *(ratchet: `expect-<lint>`)*.
+  `inner-allow`)*. An `expect` or `allow` (also inside `cfg_attr`) of one of
+  the limits below (lines, parameters, `bool`s, one-letter names, glob
+  imports) is counted per file and lint, so no new one silences a limit
+  *(ratchet: `expect-<lint>`)*.
 - **A function is at most 120 lines** (`clippy::too_many_lines`, limit in
   `clippy.toml`). A longer one carries
   `#[expect(clippy::too_many_lines, reason = "...")]`, which fails once the
@@ -152,26 +154,28 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   (`clippy::many_single_char_names`).
 - **Imports are named, not globbed** (`clippy::wildcard_imports`);
   `use super::*` in a test module is fine.
-- **A file is at most 800 lines, tests included** *(ratchet: `T5-lines`,
+- **A file is at most 800 lines, tests included** *(ratchet: `long-file`,
   the set of files over it)*.
-- **A struct has at most 20 named fields** *(ratchet: `T2-fields`)*.
+- **A struct has at most 20 named fields** *(ratchet: `wide-struct`)*.
 - **A type's inherent `impl` lives in the file that declares it**: a file
   that wants behaviour on another type declares a smaller type of its own
-  *(ratchet: `T1-foreign-impl`, production code)*.
-- **File names and type names are unique within a crate**, apart from
-  `mod.rs`, `lib.rs`, `main.rs`, `tests.rs` and `build.rs`
-  *(ratchet: `N2-file`, `N2-type`, production code)*.
+  *(ratchet: `foreign-impl`, production code)*.
+- **File names and type names are unique within a package**, apart from
+  `mod.rs`, `lib.rs`, `main.rs`, `tests.rs` and `build.rs` *(ratchet:
+  `duplicate-file-name`, `duplicate-type-name`, production code)*.
 - **No audit or rule numbers in the code**: no audit tag (a severity letter
   and a number in brackets) and no rule number in a name (`r11_feedback`,
-  `mod r12`, `r12.rs`) *(ratchet: `N3-audit-tag`, `N3-rule-number`)*.
-- **No `pub fn` returns `Result<_, String>`**: callers match an error's
-  variants, not its prose *(ratchet: `E1-string-error`, production code)*.
+  `mod r12`, `r12.rs`) *(ratchet: `audit-tag`, `rule-number`)*.
+- **No `Result<_, String>` in a signature visible beyond its module** (`pub`,
+  `pub(crate)`, `pub(super)`, a visible trait's methods), whether returned or
+  in a parameter: callers match an error's variants, not its prose
+  *(ratchet: `string-error`, production code)*.
 - **The app matches keys only in its keymap** (`clients/app/src/keymap.rs`):
   no `.key.as_str()`, `.key == "…"` or `.key_char` elsewhere *(ratchet:
-  `E5-raw-key`, production code)*.
+  `raw-key`, production code)*.
 - **One helper per decision**: a poisoned lock taken back by hand and an
   `is_char_boundary` call are counted, to be routed through one helper each
-  *(ratchet: `E3-poison`, `E3-char-boundary`)*.
+  *(ratchet: `poison-recovery`, `char-boundary`)*.
 - **The clippy opt-outs in `Cargo.toml` are deliberate**; change one only
   with a reason.
 - **tokio features are enumerated, not `full`**: add a new module's feature to
