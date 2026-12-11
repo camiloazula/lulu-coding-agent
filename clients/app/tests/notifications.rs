@@ -8,11 +8,8 @@
 //! buttons, and whether a bundle is let post at all (CONTRIBUTING.md, "The app
 //! bundle", has the script a person runs for those).
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "a test fails by panicking"
-)]
+#![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};

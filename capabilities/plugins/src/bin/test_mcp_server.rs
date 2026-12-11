@@ -20,10 +20,6 @@
 //! `web_search` alias names it: its answer carries a colour code and a
 //! token-shaped string, so a test can see the result go through the
 //! sanitizer and the redaction engine.
-#![allow(
-    clippy::print_stdout,
-    reason = "a stdio MCP server answers on stdout on purpose"
-)]
 
 use std::io::{BufRead, Write};
 

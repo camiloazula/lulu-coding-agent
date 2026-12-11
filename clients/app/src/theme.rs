@@ -7,6 +7,7 @@
 //! when another module makes one. [`presets`] holds the colour sets,
 //! [`derive`] the measures of contrast they are held to, and [`Look`] is
 //! what Settings › Appearance chooses among them.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 pub mod brand;
 pub mod derive;
@@ -875,10 +876,13 @@ pub mod space {
     /// Between an icon and its word, under a heading.
     pub const XS: f32 = 4.;
     /// Between a row's parts; a tab's padding; a menu's inner inset.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub const S: f32 = 8.;
     /// A row's side padding; a heading's room above its rows.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub const M: f32 = 12.;
     /// A panel's inset: the sidebar's, the pane's, a popover's, a sheet's.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub const L: f32 = 16.;
     /// Between sections; a page's padding.
     pub const XL: f32 = 24.;
@@ -1611,10 +1615,11 @@ pub fn set_dark(dark: bool, window: Option<&mut Window>, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    #![allow(
+    #![expect(
         clippy::unreadable_literal,
         reason = "each colour reads as `app.md` §4 writes it, `#rrggbb`"
     )]
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
     use std::path::{Path, PathBuf};
 

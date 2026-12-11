@@ -3,6 +3,7 @@
 //! finding, a safe `write` or `edit` runs in `Auto` with no classifier
 //! request, a risky one asks (never covered by a session rule), and `Bypass`
 //! runs all of them.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 use capabilities_core::DeferredApproval;

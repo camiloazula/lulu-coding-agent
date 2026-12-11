@@ -140,6 +140,7 @@ impl SessionStore {
             session.message_count = messages.len(),
         ),
     )]
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     pub async fn save(
         &self,
         lock: &SessionLock,
@@ -339,6 +340,7 @@ impl SessionStore {
 
     /// The pinned sessions, in pin order (a tie by id), however long ago each
     /// was saved: from the index, else by replaying the logs.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub async fn pinned(&self) -> Vec<SessionMeta> {
         let store = self.clone();
         tokio::task::spawn_blocking(move || {
@@ -689,6 +691,7 @@ fn log_path(session_id: &str) -> Result<PathBuf, SessionError> {
     log_path_in(Path::new("sessions"), session_id)
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_valid_session_id(session_id: &str) -> bool {
     !session_id.is_empty()
         && session_id
@@ -707,6 +710,7 @@ async fn prepare_session_dir(dir: &Path) -> Result<(), SessionError> {
 /// The list without the index: every log replayed (a modified time says
 /// nothing sure about a log's last save, and this path is rare), in the
 /// index's order ([`summary::list_order`]).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn list_replaying(dir: &Path, limit: usize) -> Vec<SessionMeta> {
     if limit == 0 {
         return Vec::new();
@@ -746,6 +750,7 @@ async fn load_session_in(dir: &Path, session_id: &str) -> Result<Vec<Message>, S
     Ok(messages)
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn decode_session_messages(session_id: &str, values: Vec<serde_json::Value>) -> Vec<Message> {
     let total = values.len();
     let messages: Vec<Message> = values

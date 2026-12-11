@@ -251,6 +251,7 @@ pub fn belongs_to(cwd: &Path, workspace: &Path) -> bool {
 /// Whether `a` and `b` are one folder: compared as the file system names them
 /// where both can be resolved (`/var/...` and `/private/var/...` on macOS are
 /// one), as written where either cannot (a folder that is gone).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn same_folder(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(a), Ok(b)) => a == b,

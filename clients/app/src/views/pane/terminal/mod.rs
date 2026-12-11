@@ -16,6 +16,7 @@
 //! as the grid paints), not through `keys`: that is what makes `AltGr` and
 //! `Option` characters, dead keys and an input method's commits come out as
 //! the person typed them.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 mod frame;
 mod keys;

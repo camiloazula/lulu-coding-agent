@@ -12,6 +12,7 @@
 //! far or middle cell's place and shape come from its own cell of the grid,
 //! so a window that grows keeps those cells (the five near ones sit at shares
 //! of the size).
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 /// One depth of the field: the far cells are small, faint and slow, the near
 /// ones large, with a membrane, and quick.
@@ -500,7 +501,7 @@ impl Field {
 
     /// One dendrite of cell `owner`, and its branches: their indexes go on
     /// the cell's list, and the dendrite's is returned.
-    #[allow(clippy::too_many_arguments, reason = "the parts of one branch")]
+    #[expect(clippy::too_many_arguments, reason = "the parts of one branch")]
     fn grow(
         &mut self,
         owner: usize,
@@ -815,6 +816,7 @@ impl Field {
 /// The cells of one depth, one to a cell of a grid `size` px square, some
 /// cells left empty: each from its own cell's numbers, so a larger field has
 /// the same cells where it had them.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn scatter(
     neurons: &mut Vec<Neuron>,
     depth: usize,
@@ -874,6 +876,7 @@ fn measure(fibre: &mut Fibre) {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn field() -> Field {

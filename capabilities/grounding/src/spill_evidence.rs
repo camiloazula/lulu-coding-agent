@@ -6,6 +6,7 @@ use super::r11::{R11_MAX_SPANS, R11_MIN_SPAN_CHARS};
 /// matters when the char clamp starts its tail in the middle of a huge line)
 /// plus a line-number-free reconstruction for matching normal multi-line code.
 /// An empty vector means the read returned metadata only.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn read_excerpt_evidence(result: &str) -> Option<Vec<String>> {
     let value: Value = serde_json::from_str(result).ok()?;
     let excerpt = value.get("data")?.get("excerpt")?.as_str()?;
@@ -73,6 +74,7 @@ fn strip_line_number(line: &str) -> &str {
 /// [`R11_MIN_SPAN_CHARS`] chars, first [`R11_MAX_SPANS`] in order of
 /// appearance. Only quote-shaped text is checked — plain prose is never
 /// treated as a verbatim citation.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn verbatim_spans(text: &str) -> Vec<&str> {
     let mut spans = Vec::new();
     let mut outside_fences = Vec::new();

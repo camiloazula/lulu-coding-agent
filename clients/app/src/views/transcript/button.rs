@@ -19,6 +19,7 @@ use crate::views::Workspace;
 
 /// A 22 px icon-only button: `raised` under the pointer, a tooltip and an
 /// accessible label that say what it does.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn icon_button(
     id: impl Into<ElementId>,
     icon: impl Into<Icon>,
@@ -57,6 +58,7 @@ const COPIED_FOR: std::time::Duration = std::time::Duration::from_millis(1500);
 /// cross threads, so a code block's corner (the Markdown library's) can draw
 /// one too.
 #[derive(Clone)]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) struct Copier {
     pub t: Tokens,
     pub view: WeakEntity<Workspace>,
@@ -69,6 +71,7 @@ impl Copier {
     /// pointer is over `group` (the part), then `ok`'s tick for
     /// [`COPIED_FOR`] once it copied `text`. It fits a 20 px line, so showing
     /// it never moves a row; its room is kept while it is hidden.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn control(
         &self,
         group: SharedString,

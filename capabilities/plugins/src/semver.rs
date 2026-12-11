@@ -16,6 +16,7 @@ enum Identifier {
 }
 
 impl Ord for Identifier {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn cmp(&self, other: &Self) -> Ordering {
         match (self, other) {
             (Self::Number(a), Self::Number(b)) => a.cmp(b),

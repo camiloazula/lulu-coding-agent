@@ -3,7 +3,7 @@
 //! came from, so a fixture built from an engine's docs or source can later be
 //! swapped for a live recording (`docs/design/engines.md`, "Fixtures").
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test harness: an unreadable fixture should fail the test loudly"
 )]

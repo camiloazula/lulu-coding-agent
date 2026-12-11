@@ -6,7 +6,7 @@
 //!
 //! This is a child of the tests, not a program built on the SDK: it reads no
 //! config and runs no tool, so it does not enter the OS sandbox.
-#![allow(
+#![expect(
     clippy::print_stderr,
     reason = "a test hook writes its stderr line on purpose"
 )]

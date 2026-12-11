@@ -573,6 +573,7 @@ const MAX_ALTERNATIVES: usize = 64;
 /// `word` with its first brace list written out: the text before it, one of
 /// its alternatives, and the text after. `None` when it has none (`{}` and
 /// `{x}` are no list).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn first_braces(word: &str) -> Option<(&str, Vec<&str>, &str)> {
     let mut from = 0;
     while let Some(open) = word[from..].find('{').map(|at| at + from) {
@@ -715,6 +716,7 @@ fn glob_matches(pattern: &str, text: &str) -> bool {
 
 /// A name a note can quote: nothing that would break out of a code span or a
 /// shell quote.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn quotable(name: &str) -> bool {
     !name
         .chars()

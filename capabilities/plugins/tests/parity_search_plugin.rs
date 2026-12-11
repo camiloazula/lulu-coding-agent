@@ -30,14 +30,14 @@
 //! Nothing here touches the developer's own folders: the Lulu home and the
 //! workspace are temporary.
 #![cfg(unix)]
-#![allow(
-    clippy::unwrap_used,
+#![expect(
     clippy::expect_used,
     clippy::panic,
     clippy::print_stderr,
     reason = "tests: a failed step should fail the test loudly, and a skip says why"
 )]
 
+#[expect(dead_code, reason = "this test uses only some of the live helpers")]
 mod live_support;
 
 use std::path::PathBuf;

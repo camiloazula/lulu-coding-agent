@@ -127,6 +127,7 @@ fn capture(name: &str, status: ToolStatus, result: &str) -> Option<FileChange> {
 
 /// A step's plan (`agent::turn::diff`) drawn in cells: the rows with their
 /// syntax colours, the fold's row last.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn draw(path: &str, before: Option<&str>, after: &str, width: usize, extent: Extent) -> Diff {
     let plan = plan::plan(before, after, extent);
     let p = Path::new(path);

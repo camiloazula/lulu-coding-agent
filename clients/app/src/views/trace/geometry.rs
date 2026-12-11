@@ -7,6 +7,7 @@
 //! from [`Metrics::at`], so a step is an arm there (and a node's design for
 //! it), never a size elsewhere. At [`Zoom::Far`] a turn is a block of lanes
 //! and holds no node, so its layout is its frame alone.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -1552,6 +1553,7 @@ pub fn caption_at(node: Rect, w: f32, h: f32, view: View, safe: Safe) -> Pt {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     use agent::turn::trace::{

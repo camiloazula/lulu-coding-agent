@@ -249,6 +249,7 @@ impl McpSheet {
     }
 
     /// Enter in the field editor: the field's new text, saved.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn save(
         &mut self,
         id: &str,

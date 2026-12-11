@@ -19,10 +19,11 @@ where
     /// `call_decision` so the approval gate can honour it. Without a
     /// capability context no gate can run, so a writable call is denied
     /// (fail-safe) and a read-only one is allowed.
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "gate context is a single tool call with explicit security inputs"
     )]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) async fn authorize_tool_call(
         &self,
         deps: &D,

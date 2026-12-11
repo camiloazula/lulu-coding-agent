@@ -240,6 +240,7 @@ type Read = std::io::Result<(String, Option<secure_storage::FileStamp>)>;
 
 /// The save, with the way it reads the file a parameter (a test gives it a file
 /// that changes under the read).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn save_reading(
     path: &Path,
     cfg: &Config,
@@ -439,6 +440,7 @@ fn keep_other_writers_changes(
 
 /// [`keep_other_writers_changes`] with the deletions by other processes applied
 /// or not (`apply_deletions`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn merge_over(out: &mut Config, disk: &Config, disk_exists: bool, apply_deletions: bool) -> Merged {
     let changes = out.changed_this_session.clone();
     let mut deleted = if apply_deletions {

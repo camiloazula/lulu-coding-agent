@@ -9,6 +9,7 @@ use crate::changes::{ChangeRecord, Content, Seen};
 use crate::response::{capture_for_diff, ToolResponse, WriteData};
 use crate::state::{err_summary, Inner, ReadOutput, MAX_FILE_BYTES};
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn run_write(
     inner: &Arc<Inner>,
     record: &ChangeRecord,

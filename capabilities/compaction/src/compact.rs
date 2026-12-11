@@ -30,6 +30,7 @@ const MECHANICAL_SUMMARY_MAX_CHARS: usize = 4_000;
 /// in their own `Role::User` message immediately after the assistant's
 /// `Part::ToolCall`, so such a message at the head of the tail is an
 /// orphaned result unless its call message is also kept.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_tool_result_message(msg: &Message) -> bool {
     msg.parts
         .iter()
@@ -102,6 +103,7 @@ pub(crate) fn render_transcript(
 
 /// Truncate `s` to at most `n` chars, appending `…` when cut. Char-boundary
 /// safe. Shared by both transcript renderers.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn truncate_chars(s: &str, n: usize) -> String {
     if s.chars().count() <= n {
         s.to_string()
@@ -179,6 +181,7 @@ pub(crate) fn coalesce_consecutive_roles(messages: Vec<Message>) -> Vec<Message>
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn tool_call_msg(id: &str) -> Message {

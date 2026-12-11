@@ -9,6 +9,7 @@ use crate::changes::{ChangeRecord, Content, Seen};
 use crate::response::{capture_for_diff, EditData, ToolResponse};
 use crate::state::{err_summary, plan_edit, Inner, ReadOutput, SandboxError, MAX_FILE_BYTES};
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn run_edit(
     inner: &Arc<Inner>,
     record: &ChangeRecord,
@@ -213,6 +214,7 @@ fn lines_naming_the_block(after: &str, old_str: &str, new_str: &str) -> Vec<Stri
 
 /// Lines of the file that contain the first non-blank line of `old_str`,
 /// so a model whose pattern was almost right sees where the real text is.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn nearest_lines_hint(text: &str, old_str: &str) -> String {
     let Some(probe) = old_str.lines().map(str::trim).find(|line| line.len() >= 4) else {
         return String::new();

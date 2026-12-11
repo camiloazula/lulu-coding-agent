@@ -349,6 +349,7 @@ impl SettingsSheet {
         }
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn skills_page(
         &mut self,
         t: &Tokens,
@@ -474,6 +475,7 @@ impl SettingsSheet {
     /// when the user added it: nothing is asked, no file is touched and the
     /// folder can be added back. Lulu's own folders and a plugin's have their
     /// words alone.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn folder_entry(
         &self,
         row: usize,
@@ -537,6 +539,7 @@ impl SettingsSheet {
     /// A skill's row, its note with what can be done to it, and the removal's
     /// question under it while one is asked.
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn skill_entry(
         &self,
         at: usize,

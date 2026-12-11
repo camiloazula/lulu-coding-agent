@@ -258,12 +258,12 @@ pub async fn output_capped(
     // `take()` cannot be `None`: stdout/stderr were both just set to
     // `piped()`, and tokio populates the matching `Child` field for every
     // successful spawn with that Stdio kind.
-    #[allow(
+    #[expect(
         clippy::expect_used,
         reason = "stdout/stderr are unconditionally piped() above, so Child always has both for a successful spawn"
     )]
     let stdout_pipe = child.stdout.take().expect("stdout is piped");
-    #[allow(
+    #[expect(
         clippy::expect_used,
         reason = "stdout/stderr are unconditionally piped() above, so Child always has both for a successful spawn"
     )]
@@ -290,6 +290,7 @@ pub async fn output_capped(
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     #[tokio::test]

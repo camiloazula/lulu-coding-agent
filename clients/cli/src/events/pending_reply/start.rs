@@ -89,6 +89,7 @@ pub(crate) async fn start_model_change(
 /// the TUI made itself is kept, and goes out with the next reload that starts
 /// (its renames and its message joining that one's), so the agent hears of
 /// renames in the order they happened.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(crate) async fn start_config_reload(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,

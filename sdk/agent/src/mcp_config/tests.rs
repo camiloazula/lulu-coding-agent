@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 fn temp_writer(tag: &str) -> (ConfigWriter, std::path::PathBuf) {

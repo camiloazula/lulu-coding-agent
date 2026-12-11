@@ -3,6 +3,7 @@
 //! session with nothing else redrawing, Needs you and the fold, the drag that arranges
 //! workspaces and what the window keeps of it, the branch of a worktree, and
 //! the words of a search marked in their quote.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use crate::Settle as _;
 use std::cell::Cell;

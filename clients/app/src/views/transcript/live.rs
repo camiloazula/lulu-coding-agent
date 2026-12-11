@@ -45,6 +45,7 @@ pub(super) struct LiveLine<'a> {
 ///
 /// A question is the one place for the eye while it waits: the line gives
 /// way to its card (the step it is about says `waiting on you`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn area(
     ws: &Workspace,
     t: &Tokens,
@@ -103,6 +104,7 @@ const GLINT_GAP: usize = 6;
 /// The highlights of the line's word: where the light is `word_ms` after the
 /// word appeared. It enters from the left, crosses and leaves, so a new word
 /// always begins its own sweep. Nothing while a question waits.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn sweep(line: &LiveLine<'_>, t: &Tokens) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
     if line.waiting {
         return Vec::new();
@@ -148,6 +150,7 @@ fn mark_slot(slot: &Rc<MarkSlot>) -> impl gpui_kit::IntoElement {
         )
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn live_line(line: &LiveLine<'_>, t: &Tokens, still: bool, slot: &Rc<MarkSlot>) -> AnyElement {
     let t = *t;
     let marks = if still { Vec::new() } else { sweep(line, &t) };
@@ -186,6 +189,7 @@ fn facts(line: &LiveLine<'_>) -> String {
 
 /// `↳ then update @docs/design/tui.md`, and the icons that edit it or take
 /// it out.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn queued(at: usize, text: &str, t: &Tokens, view: gpui_kit::WeakEntity<Workspace>) -> AnyElement {
     let t = *t;
     let marks: Vec<_> = at_paths(text)

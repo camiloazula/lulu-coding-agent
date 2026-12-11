@@ -110,6 +110,7 @@ impl VisionCapability {
 /// Core `describe_image` logic, factored out of the tool method so it is
 /// testable against a scripted model without building a `Tool`. Returns the
 /// shared typed envelope directly (the framework serializes it).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn run_describe_image(
     ctx: &CapabilityContext,
     args: &DescribeImageArgs,
@@ -201,6 +202,7 @@ pub fn register() -> Arc<dyn Capability> {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::analyze::test_support::Scripted;
     use super::*;
     use capabilities_core::attach::IMAGE_EXTS;

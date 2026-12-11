@@ -7,7 +7,7 @@
 //! nowhere else, the session is saved with the worktree as its folder, and
 //! outside a repository nothing runs and the SDK's words say why.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]

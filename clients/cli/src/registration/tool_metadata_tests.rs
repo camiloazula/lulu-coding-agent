@@ -27,6 +27,7 @@
 //! registers (a plugin serves it), from its contract. An MCP server's own
 //! tools (`mcp__server__tool`) take their schema from the server and are
 //! exempt. The size of the whole advertised set is `tests/request_size.rs`'s.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::BTreeSet;
 

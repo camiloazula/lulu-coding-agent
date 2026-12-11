@@ -12,6 +12,7 @@
 //! Abstains where it cannot tell: a path that names no file this session
 //! showed and the workspace walk could not finish, a quote with more than one
 //! candidate file, a range too wide to say where a call is.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -492,6 +493,7 @@ pub(super) fn claims_non_test(sentence: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn cited(text: &str) -> Vec<(String, Vec<(usize, usize)>)> {

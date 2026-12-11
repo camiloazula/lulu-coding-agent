@@ -9,6 +9,7 @@
 //! endpoint and the experiment id (sent as the `x-mlflow-experiment-id`
 //! header; `MLflow`'s OTLP endpoint replies 403 without it). Unlike the
 //! logger there is no level: span export is all or nothing.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::sync::Arc;
 

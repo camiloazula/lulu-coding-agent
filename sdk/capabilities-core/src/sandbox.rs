@@ -512,6 +512,7 @@ const GRANTS_KEY: &str = "grants";
 /// command's shell reads them: `~` is the home folder and a relative path
 /// starts at `cwd`. Only the targets of [`GRANTING_RULES`].
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn approved_paths(
     risks: &[model::RiskFinding],
     cwd: &std::path::Path,
@@ -593,6 +594,7 @@ pub fn foreground_secs(cfg: &config::Config) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     #[test]

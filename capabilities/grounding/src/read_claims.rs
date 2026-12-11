@@ -33,6 +33,7 @@
 //! accepted all the same, and then the coverage footer says under it, in
 //! lulu's own words, which files were read only in part (the `finish_note`
 //! hook, [`r13_stands`]).
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::ledger::ReadSpan;
 

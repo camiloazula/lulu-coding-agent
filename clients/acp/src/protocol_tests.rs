@@ -7,6 +7,7 @@
 //! needs the client's permission, a mention, a reopened session, and the
 //! `/clear` that must keep a thread's id. The unit tests in `tests.rs` cover
 //! the pieces; these cover the seams between them, where the bugs were.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use agent::ProviderName;
 use std::collections::HashMap;

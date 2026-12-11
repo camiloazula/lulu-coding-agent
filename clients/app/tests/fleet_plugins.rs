@@ -12,14 +12,14 @@
 //! `bin/server`), and otherwise it runs the test. Nothing here reads or
 //! writes the developer's own folders: the Lulu home, the storage and the
 //! workspace are temporary folders.
-#![allow(
+#![expect(
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
     clippy::print_stdout,
-    clippy::print_stderr,
     reason = "a test: a failed step fails it loudly; as the plugin's server it answers on stdout"
 )]
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::io::{BufRead, Write};
 use std::path::Path;

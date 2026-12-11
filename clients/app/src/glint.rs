@@ -34,6 +34,7 @@ pub const fn on_text(head: usize, letters: usize) -> bool {
 /// is lit from the step its head reaches it until the light has crossed
 /// [`WIDTH`] letters of it.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn lit(text: &str, head: usize) -> Vec<Range<usize>> {
     text.char_indices()
         .enumerate()
@@ -44,6 +45,7 @@ pub fn lit(text: &str, head: usize) -> Vec<Range<usize>> {
 
 /// [`lit`] as the highlights `StyledText` takes, in `glint`.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn marks(text: &str, head: usize, t: &Tokens) -> Vec<(Range<usize>, HighlightStyle)> {
     lit(text, head)
         .into_iter()

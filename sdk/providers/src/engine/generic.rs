@@ -233,6 +233,7 @@ pub(crate) fn window_from_value(value: &Value) -> Option<Limit> {
 /// "context length (N tokens)" and "maximum context length of N", LM Studio
 /// "context length of only N" and "context length only supports N", TGI
 /// "must be <= N").
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn overflow_window(body: &str) -> Option<usize> {
     if let Ok(value) = serde_json::from_str::<Value>(body) {
         let error = value.get("error").unwrap_or(&value);

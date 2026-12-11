@@ -9,10 +9,11 @@
 //! wire tests cover the handlers with a scripted agent behind them; this
 //! covers the whole chain behind the binary.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 mod common;
 

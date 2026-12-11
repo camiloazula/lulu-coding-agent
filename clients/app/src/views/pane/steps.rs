@@ -7,6 +7,7 @@
 //! (`AgentEvent::ToolProgress`, which the reducer puts on the step), and
 //! follows them while the tab is at its end; the result takes over when the
 //! command ends.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -331,6 +332,7 @@ const COPY_ROOM: f32 = 20.;
 /// name in its marks, and while folded what it holds in a line (the first
 /// line of its description); a press opens it or folds it, and the pane
 /// keeps that for the tool on the next Prompt node.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn fold_head(
     ix: usize,
     row: &detail::Row,
@@ -576,6 +578,7 @@ fn printed(block: &Block) -> Option<(bool, usize, bool)> {
 /// Draw `block` again if it is not what the pane drew last: another step, a
 /// step that settled or printed more, a theme that changed. Says whether it
 /// did.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn refresh(
     pane: &mut Pane,
     key: &StepKey,
@@ -821,6 +824,7 @@ fn kept_lines(
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// A match in a diff is marked on its row of the block, after the sign

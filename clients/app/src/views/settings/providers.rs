@@ -308,6 +308,7 @@ impl SettingsSheet {
 
     // -- drawing --------------------------------------------------------
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn providers_page(
         &mut self,
         t: &Tokens,
@@ -421,6 +422,7 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn provider_form(
         &mut self,
         config: &agent::Config,

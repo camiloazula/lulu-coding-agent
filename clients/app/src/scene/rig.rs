@@ -5,6 +5,7 @@
 //! where the soma's edge went. A limb's root hides behind the soma, so a limb
 //! may slide along its own axis as well as turn: its end lands exactly on a
 //! target, and a small orange disc, the hand, is drawn over what it holds.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::motion::{cos_d, sin_d, Affine};
 use super::shape::{Seg, Shape};
@@ -417,6 +418,7 @@ pub(super) fn rig(body: &Body) -> Rigged {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn close(a: [f32; 2], b: [f32; 2]) -> bool {

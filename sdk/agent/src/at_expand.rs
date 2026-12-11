@@ -70,6 +70,7 @@ fn list_dir(full_path: &Path) -> String {
 /// caller leaves the mention untouched, matching the old `read_to_string`
 /// behavior; a UTF-8 file cut mid-character at the cap is trimmed back to
 /// the last valid boundary rather than dropped.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn read_capped(path: &Path) -> Option<(String, bool)> {
     use std::io::Read;
 
@@ -121,7 +122,7 @@ fn image_marker(path: &Path) -> String {
 fn at_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        #[allow(clippy::unwrap_used, reason = "regex is a constant literal")]
+        #[expect(clippy::unwrap_used, reason = "regex is a constant literal")]
         Regex::new(r"@((?:[^\s\\]|\\.)+)").unwrap()
     })
 }
@@ -134,7 +135,7 @@ fn at_re() -> &'static Regex {
 fn bare_img_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        #[allow(clippy::unwrap_used, reason = "regex is a constant literal")]
+        #[expect(clippy::unwrap_used, reason = "regex is a constant literal")]
         Regex::new(r#"(^|\s)((?:file://)?(~?/(?:\\ |[^\s'"])+\.(?:png|jpg|jpeg|gif|webp)))(\s|$)"#)
             .unwrap()
     })
@@ -147,7 +148,7 @@ fn bare_img_re() -> &'static Regex {
 fn quoted_img_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        #[allow(clippy::unwrap_used, reason = "regex is a constant literal")]
+        #[expect(clippy::unwrap_used, reason = "regex is a constant literal")]
         Regex::new(r#"['"]((?:file://)?~?/[^'"]+\.(?:png|jpg|jpeg|gif|webp))['"]"#).unwrap()
     })
 }
@@ -165,6 +166,7 @@ pub async fn expand_input(text: &str, cwd: &Path) -> (String, Vec<Part>) {
         .unwrap_or((fallback, Vec::new()))
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn expand_at_refs(text: &str, cwd: &Path) -> (String, Vec<Part>) {
     // Interior mutability so the replace_all closures (run sequentially) can
     // collect into one image list without threading a &mut through `Replacer`.

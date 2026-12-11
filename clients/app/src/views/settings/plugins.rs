@@ -38,6 +38,7 @@
 //! them, the session in front changes, or the page is opened again: discovery
 //! reads every manifest, too much for each draw. The registry's index is kept
 //! for the page's life.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -1187,6 +1188,7 @@ impl SettingsSheet {
     /// it contains, its folder), what can be done with it beside the line it
     /// is about, and the removal's question while one is asked.
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn plugin_detail(
         &mut self,
         at: usize,
@@ -1678,7 +1680,7 @@ fn report_lines(report: &Report, t: &Tokens) -> AnyElement {
 
 /// An inline panel under the header: a title, a field, the choice of where,
 /// its buttons and, when there is one, a report.
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     reason = "a panel is its parts; two callers"
 )]

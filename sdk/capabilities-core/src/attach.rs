@@ -7,6 +7,7 @@
 //! already depend on (beside [`crate::spill`] / [`crate::workspace_fs`]) —
 //! rather than in the orchestrator, so a frontend never reaches into the
 //! `agent` crate for what is a pure path → [`Part::Image`] conversion.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::{Path, PathBuf};
 
@@ -306,6 +307,7 @@ pub fn dropped_file(s: &str, cwd: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// A file the loader accepts as a PNG: the real signature, then filler.

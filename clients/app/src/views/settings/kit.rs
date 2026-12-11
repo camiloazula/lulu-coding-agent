@@ -5,6 +5,7 @@
 //! A heading, a field, a row and a choice are also what the search takes you
 //! to (`index`): the one a search aimed at ([`Aim`]) is marked and reports
 //! where it was laid out, so the page can bring it into view.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -687,6 +688,7 @@ pub struct Dot {
 /// typed), then the text box `state` with no border of its own. `id` names
 /// the box (`{id}-box`). `popover` is placed by its owner against the pill's
 /// bounds, which [`Dot::pill`] holds.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub fn hex_field(
     state: &Entity<InputState>,
     id: impl Into<SharedString>,

@@ -8,6 +8,7 @@ use serde_json::Value;
 /// Saturating narrow of a token count to the `u32` the `Usage` type uses.
 /// Token counts never approach `u32::MAX` in practice; this just makes the
 /// boundary explicit instead of a silently-wrapping `as u32` cast (L4).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn u64_to_u32(v: u64) -> u32 {
     u32::try_from(v).unwrap_or(u32::MAX)
 }
@@ -40,6 +41,7 @@ pub(crate) struct StreamAccumulator {
 }
 
 impl StreamAccumulator {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn push(&mut self, event: StreamEvent) {
         match event {
             StreamEvent::TextDelta(d) => self.text.push_str(&d),
@@ -83,6 +85,7 @@ impl StreamAccumulator {
             || !self.tool_order.is_empty()
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn parts(&self) -> Result<Vec<Part>, ModelError> {
         let mut parts = Vec::new();
         for (content, signature) in &self.think_blocks {

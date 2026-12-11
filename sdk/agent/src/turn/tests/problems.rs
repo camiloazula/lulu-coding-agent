@@ -1,4 +1,5 @@
 //! How a turn ends: the footer, and the problem that stands in its place.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::time::{Duration, Instant};
 

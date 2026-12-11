@@ -320,6 +320,7 @@ fn end_of(text: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use agent::AgentEvent;
 
     use super::*;

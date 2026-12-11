@@ -53,6 +53,7 @@ pub(crate) const RIGHT_MARGIN: u16 = format::GUTTER.len() as u16;
 const HORIZ_MARGIN: u16 = LEFT_GUTTER + RIGHT_MARGIN;
 
 /// Truncate `s` to a terminal-cell budget and mark overflow with `…`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn truncate_with_ellipsis(s: &str, max_width: usize) -> String {
     crate::ui_text::truncate_to_width(s, max_width)
 }
@@ -458,6 +459,7 @@ pub(crate) const REASONING_TAIL_ROWS: usize = 3;
 /// `hint`, under the `Thinking…` word. Blank lines are not rows. Only the
 /// end of the text is wrapped, so a long thought costs a frame no more than
 /// a short one. Too narrow for a readable row, there is none.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn reasoning_tail(text: &str, width: usize) -> Vec<Line<'static>> {
     // `  ✻ ` comes off the row's width, and the right margin.
     let indent = LEFT_GUTTER as usize + crate::ui_text::display_width(&Glyph::Reasoning.marker());

@@ -1,5 +1,6 @@
 //! A loaded session printed (§9.4, Resume): what a flush prints of it, row
 //! for row, and what a reflow prints again.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};

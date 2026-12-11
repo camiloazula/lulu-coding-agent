@@ -2,7 +2,7 @@
 //! the colour-blind-safe diff pairs. This is where they are written down;
 //! `docs/design/tui.md` §4 gives each token's role.
 
-#![allow(clippy::unreadable_literal, reason = "colours read as #RRGGBB")]
+#![expect(clippy::unreadable_literal, reason = "colours read as #RRGGBB")]
 
 use agent::config::DiffPalette;
 use ratatui::style::Color;
@@ -22,6 +22,7 @@ impl Swatch {
         Self::unpainted_in_256(rgb).with_index(ansi256)
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     const fn unpainted_in_256(rgb: u32) -> Self {
         let [_, r, g, b] = rgb.to_be_bytes();
         Self {
@@ -36,6 +37,7 @@ impl Swatch {
     }
 
     /// The colour to paint at `depth`; `Color::Reset` paints nothing.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) const fn resolve(self, depth: Depth) -> Color {
         let [r, g, b] = self.rgb;
         match (depth, self.ansi256) {

@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::sync::Arc;
 
 use super::{can_dispatch_queued_turn, session_user_prompts};

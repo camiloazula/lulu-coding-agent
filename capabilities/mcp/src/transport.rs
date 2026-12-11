@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::path::Path;

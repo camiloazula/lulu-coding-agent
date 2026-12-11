@@ -404,6 +404,7 @@ impl State {
 /// strip in `sunk` with two `line` bars, the room in `bg` with a `muted` and
 /// two `line` bars, and a `surface` box with a `line` border and an `accent`
 /// dot.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn room(t: &Tokens) -> Div {
     let bar = |colour: Colour, width: f32| {
         div()
@@ -497,6 +498,7 @@ impl State {
 impl SettingsSheet {
     /// The Theme select, made the first time and moved to the look's preset
     /// after, its items redrawn when the mode or the page's `line` changed.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn preset_select(
         &mut self,
         look: &Look,
@@ -544,6 +546,7 @@ impl SettingsSheet {
     }
 
     /// The Accent select: the preset's accents and `Custom`.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn accent_select(
         &mut self,
         look: &Look,
@@ -732,6 +735,7 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn appearance_page(
         &mut self,
         t: &Tokens,

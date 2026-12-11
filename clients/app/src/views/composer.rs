@@ -9,6 +9,7 @@
 //! and `↓` walk what was sent; an image or a file dropped or pasted is
 //! attached, and a long paste becomes an attachment with its size, both
 //! reaching the model as the TUI's chips do ([`crate::composer::Held`]).
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};

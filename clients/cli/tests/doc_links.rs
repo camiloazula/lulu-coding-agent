@@ -24,10 +24,11 @@
 //!
 //! Every offender is listed as `file:line`, so one run shows all of them.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test harness: a missing file or folder should fail the test loudly"
 )]
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;

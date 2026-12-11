@@ -46,6 +46,7 @@ impl RunOutcome {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(crate) async fn run(
     op_tx: mpsc::Sender<AgentOp>,
     mut event_rx: mpsc::Receiver<AgentEvent>,

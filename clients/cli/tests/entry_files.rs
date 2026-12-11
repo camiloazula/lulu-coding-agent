@@ -3,7 +3,7 @@
 //! The guide holds no rule: it points at `GUIDELINES.md`, the one rules file.
 //! Whether its links land is `doc_links.rs`'s check.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test harness: a missing file should fail the test loudly"
 )]

@@ -384,6 +384,7 @@ pub const INITIAL_PROMPT: &str = "Initial system prompt";
 /// prompt updated`, `Tools updated`, `Context updated` (the blocks added to
 /// the system prompt), or a combination, `System prompt and tools updated`.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn prompt_updated(system: bool, tools: bool, context: bool) -> String {
     let parts: Vec<&str> = [
         (system, "system prompt"),
@@ -1500,6 +1501,7 @@ pub fn drop_tail(text: &mut String, bytes: usize) {
 /// the blank lines between its blocks) and a count that includes it would
 /// land short.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn solid_bytes(text: &str) -> usize {
     text.chars()
         .filter(|c| !c.is_whitespace())
@@ -1514,6 +1516,7 @@ pub fn solid_bytes(text: &str) -> usize {
 /// [`solid_bytes`] back from the end, so the whitespace between the two parts
 /// stays with the earlier one. A count the text cannot meet takes all of it,
 /// and none takes none.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn take_draft(text: &mut String, solid: usize) -> String {
     if solid == 0 {
         return String::new();
@@ -2107,6 +2110,7 @@ pub const PROJECT_EDIT_IN_FILE: &str =
 /// words; control characters a path may hold are left out): `Could not save
 /// the config: …`.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn config_not_saved(why: &str) -> String {
     let why: String = why.chars().filter(|c| !c.is_control()).collect();
     format!("Could not save the config: {why}")

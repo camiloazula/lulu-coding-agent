@@ -3,11 +3,7 @@
 //! time it might have moved (`app.md` §14). A stand-in agent counts the ops
 //! the window sends it.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "a test fails by panicking"
-)]
+#![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};

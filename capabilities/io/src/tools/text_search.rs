@@ -2,6 +2,7 @@
 //! powered by ripgrep's engine (`grep-searcher` + `grep-regex`) over
 //! [`crate::search`], respecting .gitignore. The schema and wiring live with
 //! the `#[tool] text_search` method in `lib.rs`.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use serde::{Deserialize, Serialize};
 use tool_macro::ToolResult;
@@ -627,6 +628,7 @@ fn zero_hit_scope(root: &Path, opts: &TextSearchOptions, sub_path: bool) -> Text
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use serde_json::{json, Value};
     use std::path::Path;

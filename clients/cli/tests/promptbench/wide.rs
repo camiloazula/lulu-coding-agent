@@ -258,6 +258,7 @@ pub(crate) fn tasks() -> Vec<Task> {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn fresh() -> tempfile::TempDir {

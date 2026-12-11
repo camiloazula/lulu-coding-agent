@@ -436,6 +436,7 @@ fn export_off_notice(error: &str) -> String {
 /// Live-swap the file logger layer to match `settings`. Called by the
 /// `/logger` slash command after it writes the config. No-op if [`init`]
 /// hasn't run.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn apply_logger(settings: &LoggerSettings) {
     if let Some(retention) = LOG_RETENTION_DAYS.get() {
         retention.store(settings.retention_days(), Ordering::Relaxed);
@@ -452,6 +453,7 @@ pub fn apply_logger(settings: &LoggerSettings) {
 /// when enabled (so an endpoint change takes effect), and shuts the previous
 /// provider down so its queued spans are flushed. No-op if [`init`] hasn't
 /// run.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn apply_telemetry(settings: &TelemetrySettings) {
     let Some(handle) = OTEL_RELOAD.get() else {
         return;
@@ -612,6 +614,7 @@ fn build_tracer_provider(endpoint: &str, experiment_id: &str) -> Result<SdkTrace
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use config::{LoggerSettings, TelemetrySettings};
 

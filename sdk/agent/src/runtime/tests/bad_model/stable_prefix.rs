@@ -4,6 +4,7 @@
 //! test runs the real `io` and grounding capabilities (and, where it says so,
 //! workspace-context) behind a scripted model and compares the requests it was
 //! sent.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 

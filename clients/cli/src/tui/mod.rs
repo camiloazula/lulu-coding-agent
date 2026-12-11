@@ -2,6 +2,7 @@
 //! active region, the live line, and the input box with its rule and its
 //! status row, or the open panel, palette or file picker in that row's
 //! place.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
@@ -745,6 +746,7 @@ fn activity_spans(spinner: &str, label: &str, glint: std::ops::Range<usize>) -> 
 /// else to do first). The count is the tokens the model has written this
 /// turn (`out_tok`); what it reads is the status row's meter. When the row
 /// is too narrow the count goes first, then the time.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn working_line(
     spinner: &str,
     label: &str,

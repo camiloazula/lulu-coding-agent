@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::collections::HashSet;
 
 use capabilities_core::CommandScope;

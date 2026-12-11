@@ -20,11 +20,6 @@
 //! example a local server behind the `openai` provider's `base_url`. Each run
 //! is saved as a session like any other one-shot.
 
-#![allow(
-    clippy::expect_used,
-    reason = "a manual gate: a failed step should fail it loudly"
-)]
-
 mod common;
 
 use std::path::PathBuf;

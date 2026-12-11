@@ -244,6 +244,7 @@ fn named(name: NamedColor, ansi: &Ansi) -> Colour {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use alacritty_terminal::event::VoidListener;
     use alacritty_terminal::term::Config;
     use alacritty_terminal::vte::ansi::Processor;

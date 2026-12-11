@@ -42,6 +42,8 @@ pub(super) struct Scroll {
 
 /// The list `id` over the composer, holding `rows`, scrolled to `focus`
 /// when it moved; none before the composer was drawn.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(super) fn over_composer(
     ws: &Workspace,
     id: &'static str,
@@ -109,6 +111,7 @@ pub(super) fn over_composer(
 }
 
 /// A row of a list, `id`: inset, rounded, `raised` when focused or hovered.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn row(
     id: SharedString,
     focused: bool,

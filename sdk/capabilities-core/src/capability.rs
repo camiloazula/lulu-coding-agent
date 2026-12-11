@@ -854,6 +854,7 @@ pub trait Capability: Send + Sync + 'static {
 /// remain because they point the failure at the owning capability before a full
 /// bundle is assembled. Returns the first problem found, or `Ok(())` when all
 /// tool + parameter descriptions are present.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn check_tool_metadata(tools: &[Tool<CapabilityContext>]) -> Result<(), String> {
     for t in tools {
         if t.def.description.trim().is_empty() {
@@ -890,6 +891,7 @@ pub fn check_tool_metadata(tools: &[Tool<CapabilityContext>]) -> Result<(), Stri
 /// it over its tools, and the `lulu` binary over every tool it registers;
 /// agent assembly does not, so a tool built by hand without a display still
 /// loads (its name made readable stands in). Returns the first problem.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn check_tool_display(tools: &[Tool<CapabilityContext>]) -> Result<(), String> {
     for t in tools {
         let name = &t.def.name;

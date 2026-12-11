@@ -70,6 +70,7 @@ fn text_width(width: usize) -> usize {
 
 /// The card's rows between its borders: the question, a blank, then the
 /// answer (or what stands in for it).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn body(app: &App, width: usize) -> Vec<Line<'static>> {
     let Some(aside) = app.aside.card() else {
         return Vec::new();
@@ -153,6 +154,7 @@ fn answer_rows(answer: &str, width: usize) -> Vec<Line<'static>> {
 }
 
 /// Draw the open aside into `area` (its section).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
     let t = theme();
     let card = Rect::new(
@@ -227,6 +229,7 @@ pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use std::sync::Arc;
 
     use ratatui::buffer::Buffer;

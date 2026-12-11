@@ -15,6 +15,7 @@
 //!   a framed unit at end.
 //! * **Tables** buffer headers + body rows via `table::TableBuilder` and
 //!   emit a column-aligned block at end.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd};
 use ratatui::{
@@ -102,7 +103,7 @@ impl Renderer {
             match event {
                 Event::Text(t) => frame.push_text(&t),
                 Event::End(TagEnd::CodeBlock) => {
-                    #[allow(
+                    #[expect(
                         clippy::unwrap_used,
                         reason = "guarded by the enclosing `if let Some` on the same field"
                     )]

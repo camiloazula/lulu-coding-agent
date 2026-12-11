@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 fn entry(path: &str, is_dir: bool) -> FileEntry {

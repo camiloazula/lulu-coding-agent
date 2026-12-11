@@ -3,6 +3,7 @@
 //! programs behind it. Every name, description and group is the capability's
 //! own (`agent::capability_rows`); the MCP form's fields and words are
 //! `agent::mcp_config`'s.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use agent::capabilities_core::{CapabilityGroup, McpServerStatus};
 use agent::capability_rows::{
@@ -1065,6 +1066,7 @@ impl SettingsSheet {
     /// that a plugin bundles: the plugin owns its command, so the form is its
     /// status and the keys it is owed. Where to change
     /// the rest is said under them.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn plugin_server_form(
         &mut self,
         name: &str,
@@ -1100,6 +1102,7 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn mcp_form(
         &mut self,
         form: mcp_config::ServerForm,

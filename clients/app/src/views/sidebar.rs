@@ -37,6 +37,7 @@
 //! strip over the transcript (`views/strip.rs`) with the toggle, Back and
 //! Forward beside them and the current session's title and workspace in muted
 //! after it, so the folder is never out of sight.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::component::input::{Escape, IndentInline, Input, MoveDown};
@@ -536,6 +537,7 @@ fn pinned_section(
 /// at its right. A click on it, or `⏎`, space, `←` and `→` with the keyboard
 /// on it, collapses the section to it or opens it, as a workspace's header
 /// does; it has no menu. `first` is the topmost thing in the column.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn pinned_heading(
     count: usize,
     collapsed: bool,
@@ -708,6 +710,7 @@ fn gap(at: usize) -> impl IntoElement {
 /// anything. Dragged, it moves the workspace. `first` is the topmost thing in
 /// the column.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn header(
     at: usize,
     group: &crate::directory::Group,
@@ -1975,6 +1978,7 @@ enum Corner {
 /// A corner button that may have nowhere to go: then it is `line`, with no
 /// pointer cursor, no hover and no click, and keeps its tooltip and its label.
 /// Its press still never starts a drag of the window.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn corner_control(
     id: &'static str,
     icon: Icon,

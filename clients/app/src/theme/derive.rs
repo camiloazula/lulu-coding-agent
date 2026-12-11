@@ -38,6 +38,7 @@ pub fn luminance(colour: Colour) -> f32 {
 /// WCAG 2's contrast ratio of two colours, from 1 (the same) to 21 (black on
 /// white), the same whichever is the ground.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn contrast(a: Colour, b: Colour) -> f32 {
     let (a, b) = (luminance(a), luminance(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
@@ -55,6 +56,7 @@ pub fn serves(background: Hex, dark: bool) -> bool {
 /// `a` mixed towards `b` by `share` (0 is `a`, 1 is `b`), channel by channel
 /// in sRGB, as the nearest `#rrggbb`.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn mix(a: Colour, b: Colour, share: f32) -> Colour {
     let (a, b) = (a.to_rgb(), b.to_rgb());
     let at = |from: f32, to: f32| from + (to - from) * share;
@@ -217,10 +219,11 @@ fn line_between(ground: Colour, text: Colour, hint: Colour, dark: bool) -> Colou
 
 #[cfg(test)]
 mod tests {
-    #![allow(
+    #![expect(
         clippy::unreadable_literal,
         reason = "each colour reads as `app.md` §4 writes it, `#rrggbb`"
     )]
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
     use agent::config::ThemePreset;
 

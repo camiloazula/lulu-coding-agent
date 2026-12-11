@@ -8,6 +8,7 @@
 //! nudged once a run, and lists of tools named tools the request did not
 //! offer. Each test below plays the habit through the real run loop and the
 //! real io tools.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 

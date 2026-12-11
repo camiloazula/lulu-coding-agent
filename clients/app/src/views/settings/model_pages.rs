@@ -3,6 +3,7 @@
 //! tray's popovers choose for the session in front of you (`⌘S` there saves);
 //! these choose the saved default, with the choices and the words the TUI's
 //! sheets use (`agent::choices`, `agent::commands::plan`, `agent::present`).
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::time::Duration;
 
@@ -430,6 +431,7 @@ impl SettingsSheet {
     /// its items are made again when the providers, which of them fail, or the
     /// colour they fail in changed, and it shows `want` (the provider browsed)
     /// whatever it showed.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn provider_select(
         &mut self,
         names: &[ProviderName],

@@ -8,11 +8,12 @@
 //! macOS only: `sips`, `iconutil`, `plutil` and `codesign` are the platform's.
 
 #![cfg(target_os = "macos")]
-#![allow(
+#![expect(
     clippy::expect_used,
     clippy::panic,
     reason = "a test fails by panicking, and the helpers here say what failed"
 )]
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

@@ -85,7 +85,7 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
 /// token, a header's value, an `env` value), as [`McpUserServer`] does; a
 /// token placed in `args` or a URL's query is not hidden.
 #[derive(Clone, PartialEq, Eq)]
-#[allow(
+#[expect(
     clippy::large_enum_variant,
     reason = "one per configured server, kept in a small map and cloned only into a connection"
 )]
@@ -253,6 +253,7 @@ impl std::fmt::Debug for ServerConfig {
 /// digits, `_`, `-`, `.` and `/`, lowercased. Every other character is dropped
 /// (whitespace of any kind, control and format characters such as U+200B and
 /// U+FEFF, anything non-ASCII). [`ServerConfig::withheld`] and [`ServerConfig::reserved`] compare keys.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn name_key(name: &str) -> String {
     name.chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/'))

@@ -342,6 +342,7 @@ impl SheetOwner for PaletteSheet {
         self.narrow();
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn answer(
         &mut self,
         event: SheetEvent,

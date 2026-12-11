@@ -51,7 +51,7 @@ pub enum ModelError {
     /// HTTP 429 (or a provider's explicit rate-limit signal). Carries the
     /// server-advertised back-off when present (parsed from `Retry-After`)
     /// so callers can wait the right amount before retrying.
-    #[error("rate limited{}", match .retry_after_secs { Some(s) => format!(" (retry after {s}s)"), None => String::new() })]
+    #[error("rate limited{}", match .retry_after_secs { Some(secs) => format!(" (retry after {secs}s)"), None => String::new() })]
     RateLimited { retry_after_secs: Option<u64> },
     /// A transport failed before a provider response could be classified.
     ///

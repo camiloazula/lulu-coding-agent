@@ -86,6 +86,7 @@ pub(super) fn a_stage_failed(result: &str) -> bool {
 /// Pull `(exit, diagnostic)` from a `bash` result envelope's `data` payload
 /// (`{exit, output, …}`). The diagnostic is the end of the output, where a
 /// build or a test run prints its failure and its summary.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn parse_bash(result: &str) -> (Option<i32>, Option<String>) {
     let Some(envelope) = parse_tool_response(result) else {
         return (None, None);
@@ -114,6 +115,7 @@ pub(super) fn parse_bash(result: &str) -> (Option<i32>, Option<String>) {
 
 /// The last `max` bytes of `s` or fewer, cut at a char boundary, marked when
 /// something was cut.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn tail(s: &str, max: usize) -> String {
     if s.len() <= max {
         return s.to_string();

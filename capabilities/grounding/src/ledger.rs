@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::claims_pass::ProseFile;
 use super::prose::Before;
 use super::r11::norm_at;

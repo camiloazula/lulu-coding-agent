@@ -19,6 +19,7 @@
 //! closed is released minus its opening tag, and what is in it is read again,
 //! so a block that does close inside it is still hidden. The output does not
 //! depend on how the stream was cut into pieces.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::mem;
 

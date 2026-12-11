@@ -155,6 +155,7 @@ impl SettingsSheet {
     /// The fields of `rows`, one after the other: each key's label over its
     /// masked box, the key's state and the address to get it at under the
     /// box, and, for a key that is kept, **Forget** beside it.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn key_fields(
         &mut self,
         rows: &[KeyRow],
@@ -170,6 +171,7 @@ impl SettingsSheet {
     /// [`Self::key_fields`] with no label over each box, for a place that
     /// labels them itself (a plugin's opened row): the empty box names its
     /// key instead.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn key_boxes(
         &mut self,
         rows: &[KeyRow],
@@ -182,6 +184,7 @@ impl SettingsSheet {
             .collect()
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn key_field(
         &mut self,
         row: &KeyRow,
@@ -263,6 +266,7 @@ impl SettingsSheet {
     /// from and whether it is set, in `err` while the server cannot be called
     /// for want of it, and the address to get it at under the line. Nothing to
     /// type, show or forget.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn key_line(
         &self,
         row: &KeyRow,

@@ -23,6 +23,7 @@
 //!
 //! The words are `agent::present`'s. The plan's thresholds are the plan's:
 //! nothing here edits them.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use agent::capability_rows::{build_rows, Row};
 use agent::model_ops::settings::{self as model_settings, Field, Saved};
@@ -447,6 +448,7 @@ impl SettingsSheet {
     }
 
     /// The second block: the three limits of `model` as boxes.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn limits(
         &mut self,
         model: Option<&ModelRef>,

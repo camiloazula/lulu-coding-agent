@@ -24,6 +24,7 @@
 //! │ ...    │ ...       │ ...       │
 //! └────────┴───────────┴───────────┘
 //! ```
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use ratatui::{
     style::Style,

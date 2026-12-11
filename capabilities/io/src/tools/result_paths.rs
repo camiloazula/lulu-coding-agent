@@ -633,6 +633,7 @@ mod round_trip {
     /// root's top, from its `tests` folder and from a folder above both roots,
     /// and a folder named `tests` above the root marks nothing of it.
     #[test]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn a_second_roots_files_are_marked_by_their_path_from_that_root() {
         let holder = tempfile::tempdir().unwrap();
         let primary = holder.path().join("project");

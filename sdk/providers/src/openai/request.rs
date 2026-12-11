@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use model::{Message, ModelSettings, Part, Role, StreamEvent, ToolChoice};
 use serde_json::{json, Value};
 

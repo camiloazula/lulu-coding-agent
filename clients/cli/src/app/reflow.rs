@@ -50,6 +50,7 @@ impl ReflowState {
     /// Record the latest observed width and report what changed about it.
     /// First observation initializes `last_reflow_width` too, so it
     /// doesn't trigger a redundant rebuild on the very first draw.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn note_width(&mut self, width: u16) -> WidthObservation {
         let previous = self.last_observed_width.replace(width);
         if previous.is_none() {
@@ -91,6 +92,7 @@ impl ReflowState {
     /// True when there's a pending rebuild whose deadline has passed.
     /// The run-loop tick calls this to decide whether to invoke the
     /// reflow function.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn is_due(&self, now: Instant) -> bool {
         self.pending_until.is_some_and(|d| d <= now)
     }

@@ -2,6 +2,7 @@
 //! own outcome beside `Denied`: not a failure, and its words for a person
 //! are lulu's, never the guard's text for the model. The marker is typed, on
 //! the call's end; no text is ever read for it.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::support::{request_end, request_start, start_read, turn, Held as Harness};
 use crate::turn::trace::{NodeKind, NodeStatus, Tone, ToolFacts};

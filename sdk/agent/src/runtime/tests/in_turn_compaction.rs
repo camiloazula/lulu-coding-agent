@@ -1,6 +1,7 @@
 //! Compaction inside a turn: a request that would be
 //! refused "context full", whose carried conversation is the larger part,
 //! has the saved conversation compacted once and is sent.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::sync::Arc;
 

@@ -4,6 +4,7 @@
 //! The `…` menu holds what is done to one file (Open in editor, Revert file…,
 //! Copy path); the toolbar over the list holds what is done to them all
 //! (Revert all…, Commit N files…). A revert asks first, at the top.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::rc::Rc;
 

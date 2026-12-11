@@ -24,6 +24,7 @@ where
         )
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn all_tool_defs(&self, include_return: bool) -> Vec<ToolDef> {
         let mut defs: Vec<ToolDef> = self.tools.iter().map(|t| t.def.clone()).collect();
         if include_return {
@@ -200,6 +201,7 @@ where
     /// capability's finish-time verdict can't silently vanish depending on
     /// whether the run emits free text or a typed output. A panicking validator
     /// falls back to Accept (the turn completes).
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     pub(super) async fn run_before_finish(
         &self,
         deps: &D,
@@ -235,6 +237,7 @@ where
     /// the tool `from` would miss a tool hook the call as made would meet
     /// ([`Capability::tool_hooks_skip`](capabilities_core::Capability::tool_hooks_skip)).
     /// With no capabilities there is no hook to miss.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     pub(super) async fn tool_hooks_skip(
         &self,
         deps: &D,

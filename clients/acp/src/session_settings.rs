@@ -89,6 +89,7 @@ pub(crate) struct SessionSettings {
 }
 
 impl SessionSettings {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn with<R>(&self, conversation: &str, f: impl FnOnce(&mut Entry) -> R) -> R {
         let mut map = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         f(map.entry(conversation.to_string()).or_default())

@@ -138,6 +138,7 @@ fn is_index_flag(word: &str) -> bool {
 /// `name==1.0`) whose name holds `INDEX`, `REGISTRY` or `FIND_LINKS` in any
 /// letter case (`PIP_INDEX_URL=…`, `npm_config_registry=…`, as a command's
 /// prefix or after `export`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn assigns_an_index(word: &str) -> bool {
     let Some((name, value)) = word.split_once('=') else {
         return false;
@@ -234,6 +235,7 @@ pub(super) fn parse_install_packages(command: &str) -> Vec<(Ecosystem, String)> 
 /// program (after `-m pip` for `python -m pip`, after `pip` for `uv pip`), so
 /// `uv run git add main.py`, `cargo run --bin cli add thing`, `git add
 /// install.py`, `npm run install-hooks` and `pip show add` are no install.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn detect_install(tokens: &[&str]) -> Option<(Ecosystem, usize)> {
     let prog = tokens.first()?;
     let base = prog.rsplit('/').next().unwrap_or(prog); // strip any path prefix
@@ -298,6 +300,7 @@ const MARKER_NAMES: [&str; 12] = [
 /// Whether `tok` names somewhere to install from rather than a registry
 /// package: a path (relative, absolute or home), a wheel or an archive, a URL
 /// or a version-control reference.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_location(tok: &str) -> bool {
     let lower = tok.to_ascii_lowercase();
     tok.starts_with(['.', '/', '~'])
@@ -310,6 +313,7 @@ fn is_location(tok: &str) -> bool {
 /// Whether `name` can be a package name: letters, digits, `.`, `_` and `-`,
 /// starting with a letter or a digit, and not only digits and dots (`2`, a
 /// version, a number a flag took).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_plain_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_alphanumeric())
         && name

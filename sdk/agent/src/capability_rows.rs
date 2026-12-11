@@ -10,6 +10,7 @@
 //! [`set_setting`]) go through
 //! [`apply_config_change`](crate::config_writer::apply_config_change), and
 //! the frontend reloads the agent after one that reports a change.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::sync::Arc;
 

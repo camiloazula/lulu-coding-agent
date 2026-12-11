@@ -16,6 +16,7 @@
 //! always, and a file in a source is listed under the source's name and
 //! written into the text by its absolute path, which the loader and the read
 //! tools resolve from anywhere.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};

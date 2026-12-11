@@ -85,7 +85,6 @@ pub async fn offload_if_large_in(request: ToolOffloadRequest<'_>, result: String
 
 /// The session layout the test-facing helpers write under.
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "test sessions use fixed, valid ids")]
 fn test_layout(session_id: &str) -> SessionLayout {
     SessionLayout::under(Path::new(".lulu/sessions"), session_id).expect("valid test session id")
 }
@@ -122,6 +121,7 @@ pub(crate) async fn offload_if_large_to(
 }
 
 #[cfg(test)]
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 async fn offload_if_large_to_for_run(
     workspace: &Path,
     call_id: &str,
@@ -152,6 +152,7 @@ async fn offload_if_large_to_for_run(
     .await
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn offload_if_large_to_for_run_with_basis(
     request: ToolOffloadRequest<'_>,
     workspace: &Path,
@@ -291,6 +292,7 @@ pub(crate) async fn spill_deliverable_to(
     .await
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn spill_deliverable_to_for_run(
     request: DeliverableOffloadRequest<'_>,
     workspace: &Path,
@@ -456,6 +458,7 @@ fn mark_partial_json(excerpt: &str, json_chars: usize, has_next: bool) -> String
 /// providers are usually short alphanumeric / hyphenated strings, but
 /// we defensively strip anything unusual. Filename never includes
 /// path separators, leading dots, or whitespace.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn sanitize_call_id(id: &str) -> String {
     let mut out: String = id
         .chars()

@@ -184,6 +184,7 @@ impl SecretFromStore {
     /// # Errors
     ///
     /// Why it cannot, in words for the row that shows it.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn check(&self) -> Result<(), String> {
         let env = self.env.as_str();
         let shaped = env
@@ -294,10 +295,6 @@ impl SecretFromStore {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    reason = "tests: a failed step should fail the test loudly"
-)]
 mod tests {
     use std::path::Path;
 
@@ -433,7 +430,7 @@ mod tests {
         /// The `secrets` stanza: a list of secrets the plugin's servers are owed.
         #[derive(schemars::JsonSchema)]
         #[schemars(rename = "secrets")]
-        #[allow(dead_code, reason = "only its schema is read")]
+        #[expect(dead_code, reason = "only its schema is read")]
         struct Secrets(Vec<SecretDeclaration>);
         let schema = serde_json::to_value(schemars::schema_for!(Secrets)).unwrap();
         check_golden(&path, &render_golden(schema)).unwrap();

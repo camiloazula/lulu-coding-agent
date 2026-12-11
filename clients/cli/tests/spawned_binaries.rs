@@ -6,10 +6,11 @@
 //! (and a key typed in a sheet would overwrite one). Every test file that spawns the
 //! binary must say so.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup: a failed step should fail the test loudly"
 )]
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::Path;
 

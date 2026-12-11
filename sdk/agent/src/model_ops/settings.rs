@@ -63,6 +63,7 @@ impl Field {
     }
 
     /// The field's stored value as text; `None` when it is unset.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn stored(self, settings: &ModelSettings) -> Option<String> {
         fn text<T: ToString>(value: Option<T>) -> Option<String> {
             value.map(|value| value.to_string())
@@ -88,6 +89,7 @@ impl Field {
 
     /// Set the field from `text`. Whether the settings changed: empty clears
     /// the field, an unparseable value leaves it as it was.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn commit(self, settings: &mut ModelSettings, text: &str) -> bool {
         let text = text.trim();
         let s = settings;
@@ -219,6 +221,8 @@ pub fn project_settings(folder: &std::path::Path, model: &ModelRef) -> ModelSett
 /// session's folder sets for the model ([`project_settings`]): when it sets
 /// this field to something other than what is now saved, it still wins in the
 /// session's config, and on the next start ([`Saved::Overridden`]).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub fn save(
     model: &ModelRef,
     label: &str,
@@ -323,6 +327,7 @@ fn set_stops(slot: &mut Option<Vec<String>>, text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     #[test]

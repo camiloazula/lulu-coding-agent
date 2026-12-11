@@ -128,6 +128,7 @@ impl HistoryEvent {
     /// Whether this is a `read` that returned no line of the file: one too
     /// large to open whole, sent back with a range to ask for.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn read_nothing(&self) -> bool {
         self.status.as_deref() == Some("truncated")
             && self
@@ -258,6 +259,7 @@ fn ranges_text(ranges: &[(usize, usize)], max: usize) -> String {
 }
 
 /// `ranges` sorted, with those that overlap or touch joined.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn merge_ranges(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
     let mut sorted: Vec<(usize, usize)> = ranges.iter().copied().filter(|(f, t)| f <= t).collect();
     sorted.sort_unstable();
@@ -513,6 +515,7 @@ fn read_coverage(data: &Value) -> Option<ReadCoverage> {
     Some(ReadCoverage { ranges, total })
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn target_from_args(tool: &str, args: &Value) -> Option<String> {
     match ToolIdentity::parse(tool)? {
         ToolIdentity::Read | ToolIdentity::Write | ToolIdentity::Edit | ToolIdentity::RepoMap => {
@@ -597,6 +600,7 @@ pub fn journal_findings(mut findings: Vec<model::RiskFinding>) -> Vec<model::Ris
     findings
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn truncate(mut s: String, max: usize) -> String {
     if s.chars().count() <= max {
         return s;

@@ -14,6 +14,7 @@ use agent_client_protocol::schema::v1::{ContentBlock, EmbeddedResourceResource, 
 /// knows which file it is reading. Audio is dropped (lulu has no audio path
 /// and does not advertise the `audio` prompt capability).
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn prompt_to_input(blocks: &[ContentBlock]) -> (String, Vec<Part>) {
     let mut text = String::new();
     let mut images = Vec::new();
@@ -53,6 +54,7 @@ pub(crate) fn prompt_to_input(blocks: &[ContentBlock]) -> (String, Vec<Part>) {
 
 /// The local path a `file://` URI names, percent-decoded; `None` for any
 /// other scheme.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn file_path_of(uri: &str) -> Option<String> {
     let rest = uri.strip_prefix("file://")?;
     // `file:///abs/path` and `file://localhost/abs/path` both name a local
@@ -89,6 +91,7 @@ fn mention(path: &str) -> String {
     format!("@{}", path.replace(' ', "\\ "))
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn push_line(buf: &mut String, s: &str) {
     if s.is_empty() {
         return;
@@ -127,6 +130,7 @@ pub(crate) fn tool_kind(name: &str) -> ToolKind {
 /// bounded prefix of the raw body. The raw-body fallback is capped, with a trailing `…`
 /// when cut so the editor shows the text was truncated rather than a silent wall.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn tool_result_summary(result: &str) -> String {
     if let Ok(v) = serde_json::from_str::<serde_json::Value>(result) {
         if let Some(e) = v.get("error").and_then(serde_json::Value::as_str) {

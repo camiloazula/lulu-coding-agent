@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 /// The options are process-wide: a test that scrubs holds this, here and in

@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use crate::schema::Config;
 use model::ProviderName;
 use std::path::{Path, PathBuf};

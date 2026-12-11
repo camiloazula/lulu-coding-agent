@@ -11,6 +11,7 @@
 //! turn's name brings the turn into view. Where the plane is and where the
 //! strip is are joined by [`Map`]: the rows of the plane down, the time of
 //! their nodes across.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -1125,6 +1126,7 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// Each turn is its share of the time lulu worked, a short one no

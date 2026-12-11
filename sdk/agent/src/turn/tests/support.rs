@@ -1,6 +1,7 @@
 //! What the reducer's tests share: a transcript that remembers whether an
 //! event made its consumer draw again, the events a turn is made of, and a
 //! stand-in for a consumer that takes what settles (the TUI prints it).
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::ops::{Deref, DerefMut};
 use std::time::{Duration, Instant, SystemTime};

@@ -7,6 +7,7 @@
 //! `▀`, `▄` and `█` (the welcome's logo): exact half and whole cell
 //! rectangles, as a terminal draws them, so vertically adjacent cells meet
 //! without a gap whatever the font's line height.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -173,6 +174,7 @@ impl Rasterizer {
         )
     }
 
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn draw_char(&self, img: &mut RgbImage, ch: char, px: u32, py: u32, fg: Rgb<u8>, bold: bool) {
         if let Some((dy, height)) = block_rows(ch, self.cell_h) {
             fill_rect(img, px, py + dy, self.cell_w, height, fg);
@@ -470,6 +472,7 @@ fn fill_right_half(img: &mut RgbImage, cx: f32, cy: f32, r: f32, color: Rgb<u8>)
 }
 
 /// An anti-aliased stroke of `thickness` pixels from (x0, y0) to (x1, y1).
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn line(img: &mut RgbImage, x0: f32, y0: f32, x1: f32, y1: f32, thickness: f32, color: Rgb<u8>) {
     let (dx, dy) = (x1 - x0, y1 - y0);
     let len = (dx * dx + dy * dy).sqrt().max(0.001);
@@ -514,6 +517,7 @@ fn triangle(img: &mut RgbImage, a: (f32, f32), b: (f32, f32), c: (f32, f32), col
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use ratatui::layout::Rect;
 
     use super::super::rasterizer;

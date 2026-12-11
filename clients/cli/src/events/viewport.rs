@@ -61,6 +61,7 @@ pub(super) fn schedule_reflow_if_needed(
 /// viewport changes go through `set_viewport_area`, which invalidates
 /// the previous buffer on every actual rect change so leftover chrome
 /// rules from a prior position can't survive as ghosts.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn resize_viewport<B>(terminal: &mut Terminal<B>, app: &mut App) -> io::Result<()>
 where
     B: Backend<Error = io::Error> + Write,

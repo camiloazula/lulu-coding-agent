@@ -7,6 +7,7 @@
 /// Handled:
 ///   - Keycap digits: `0️⃣`–`9️⃣` (digit + U+FE0F + U+20E3) → ASCII digit + `.`
 ///   - Enclosed numerics: `①`–`⑳` (U+2460..) and `⑴`–`⒇` (U+2474..) → digit + `.`
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn normalize_decorative_digits(text: &str) -> String {
     use std::fmt::Write as _;
     let mut out = String::with_capacity(text.len());

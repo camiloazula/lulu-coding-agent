@@ -8,6 +8,7 @@
 //! takes the keyboard: `esc`, `⌘W`, a press outside it or a second press on
 //! the meter closes it. What it says is `meter::Card`. `/compact` is here
 //! too: it is the meter's command.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::future::Future;
 

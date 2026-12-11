@@ -2,6 +2,7 @@
 //! popover over the composer, the tray with a long model id, and the
 //! composer with two attachments and a long paste, in bypass. Each renders
 //! to `target/screenshots/` and asserts what the board shows is there.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use crate::Settle as _;
 use std::path::{Path, PathBuf};

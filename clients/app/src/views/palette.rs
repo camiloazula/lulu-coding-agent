@@ -9,6 +9,7 @@
 //! or skill into the composer, `esc` clears the filter and then closes. The
 //! view does none of that itself: it says what happened as a
 //! [`PaletteEvent`] and the window acts.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::HashMap;
 use std::ops::Range;

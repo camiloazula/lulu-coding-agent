@@ -176,6 +176,7 @@ pub(crate) fn read_line(input: &mut dyn BufRead) -> Result<SecretString, String>
 /// Ask with `prompt` and read one line at the terminal with echo off: the
 /// keys typed (or pasted) are not shown. `enter` ends it, `esc` or `ctrl+c`
 /// gives up.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn read_hidden(prompt: &str) -> Result<SecretString, String> {
     use crossterm::event::{read, Event, KeyCode, KeyEventKind, KeyModifiers};
 
@@ -224,10 +225,6 @@ fn read_hidden(prompt: &str) -> Result<SecretString, String> {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    reason = "tests: a failed step should fail the test loudly"
-)]
 mod tests {
     use std::io::Cursor;
 

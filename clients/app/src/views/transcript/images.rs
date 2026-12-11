@@ -19,6 +19,7 @@ use crate::theme::{self, Type as _};
 pub(super) const BOX: (f32, f32) = (144., 96.);
 
 /// The thumbnails of turn `turn`'s message, drawn in row `ix`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn row(
     p: &Paint,
     ix: usize,

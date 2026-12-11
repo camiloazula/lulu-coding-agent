@@ -856,6 +856,7 @@ fn last_assistant_text(messages: &[Message]) -> String {
 /// leaked reasoning/tool meta-tags before the answer is recorded. Removing
 /// text is logged, never silent: markup stripped here leaves only its
 /// surrounding blank lines in the saved answer (#38).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn filter_text(s: &str) -> String {
     let mut filter = StreamFilter::new();
     let mut out = filter.push(s);

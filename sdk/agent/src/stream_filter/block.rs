@@ -17,6 +17,7 @@ impl StreamFilter {
     /// A block that does not close is a mention: its opening tag is hidden
     /// alone, and the text after it is read again as prose, so a block that
     /// closes inside it is still hidden.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn release_block(&mut self, c: &mut Cursor, why: Release) {
         let Some(mut held) = self.held.take() else {
             return;
@@ -34,6 +35,7 @@ impl StreamFilter {
 
     /// The block ended at the closing tag met inside a span that never
     /// closed: it was no code. What follows the tag is read again as prose.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn end_block_at_closer(&mut self, c: &mut Cursor) {
         let Some(mut held) = self.held.take() else {
             return;
@@ -45,6 +47,7 @@ impl StreamFilter {
     }
 
     /// The text is over, or a fence line cut the prose the block is in short.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn settle_block(&mut self, c: &mut Cursor) {
         if self.held.as_ref().is_some_and(|held| held.closer.is_some()) {
             self.end_block_at_closer(c);
@@ -53,6 +56,7 @@ impl StreamFilter {
         }
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn suppress(&mut self, c: &mut Cursor, tag: &'static Tag) -> Step {
         match self.opens_fence(c) {
             Err(step) => return step,

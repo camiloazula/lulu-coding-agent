@@ -6,6 +6,7 @@
 //! third the model was still writing when the server stopped it at the length
 //! limit. Nothing here names a server: a length cut is a `Done` with
 //! `MaxTokens`, a dropped connection a `Truncated` stream error.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 

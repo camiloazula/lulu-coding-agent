@@ -13,6 +13,7 @@
 //! The facts block never breaks a word: its name column is as wide as its
 //! longest name, a value's box never narrower than its widest word, two facts
 //! share a row only when both fit whole, and a lone fact takes the row.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::rc::Rc;
 
@@ -457,6 +458,7 @@ impl FactsLayout {
 /// The sections over a step or a page (`sections`): its Details, the facts
 /// two to a row where they fit whole ([`facts_block`]), then a section for
 /// each fact that is a long list, which the details leave out.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(super) fn fact_sections(
     ws: &Workspace,
     word: &str,

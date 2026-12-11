@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use capabilities_core::ToolIdentity;
 
 /// Recover a tool call a weak model emitted as TEXT instead of via the tool-call

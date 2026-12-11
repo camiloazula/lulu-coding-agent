@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 fn lines(dir: &Path, id: &str) -> Vec<serde_json::Value> {

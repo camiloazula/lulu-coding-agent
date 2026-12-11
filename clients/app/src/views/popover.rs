@@ -4,6 +4,7 @@
 //! window on a scrim, a title row with its scope, rows in groups, a detail
 //! line for the focused row and a keys row. What it shows is a
 //! `popover::Sheet`; this draws it and turns its keys into answers.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -690,6 +691,7 @@ fn panel(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::Stateful<gpui_ki
 
 /// The rows of a menu's list: a rule between groups, a group's name over
 /// its rows where every row has one, the focused row kept in view.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn rows(
     list: List,
     sheet: &Sheet,
@@ -922,6 +924,7 @@ fn switch_look(on: bool, t: &Tokens) -> impl IntoElement {
 /// is its focus, which the pointer moves (`add_pointer`); the submenu's rows
 /// a switch, its link the gear.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn menu_item(
     list: List,
     row: &Row,

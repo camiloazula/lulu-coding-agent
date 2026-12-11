@@ -6,7 +6,7 @@
 //! so this runs as a program of its own: it makes a temporary folder the Lulu
 //! home before anything reads one, writes the server there, and never reads
 //! the developer's own `~/.lulu`.
-#![allow(
+#![expect(
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::print_stdout,

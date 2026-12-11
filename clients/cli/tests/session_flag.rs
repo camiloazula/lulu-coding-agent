@@ -8,7 +8,7 @@
 //! refused before any model call, and a session that recorded no folder runs
 //! where `lulu` started, with a notice.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]

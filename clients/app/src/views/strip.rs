@@ -14,6 +14,7 @@
 //! the window's corner, Expand and the pane's toggle. Apart from
 //! its buttons it is the window's handle: a press and a move drag the window
 //! and a double click zooms it, as the sidebar's row does.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use gpui_kit::component::input::{Escape, Input};
 use gpui_kit::component::{h_flex, TITLE_BAR_HEIGHT};

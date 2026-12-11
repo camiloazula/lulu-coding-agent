@@ -267,6 +267,7 @@ pub(super) struct Change {
 /// A row measured again keeps the reader's place in it; a row replaced does
 /// not, so the answer of a turn that finishes, its work folding above it and
 /// its footer coming in below it in the same frame, is kept.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn change(old: &[Row], new: &[Row]) -> Change {
     let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     let suffix = old[prefix..]
@@ -308,6 +309,7 @@ pub(super) fn change(old: &[Row], new: &[Row]) -> Change {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use agent::AgentEvent;
 
     use super::*;

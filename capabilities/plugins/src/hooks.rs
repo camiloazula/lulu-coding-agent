@@ -49,6 +49,7 @@ impl Matcher {
     /// # Errors
     ///
     /// The pattern does not compile.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn compile(source: &str) -> Result<Self, String> {
         let trimmed = source.trim();
         let kind = if trimmed.is_empty() || trimmed == "*" {
@@ -658,6 +659,7 @@ fn parse_entry(point: HookPoint, entry: &Value) -> Result<(HookSpec, Vec<String>
 /// Check `command`: a non-empty list whose first token is a bare name or a
 /// `./`-relative path, never a shell string. Returns whether a `./` path
 /// climbs out of the plugin folder.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn check_command(command: &[String]) -> Result<bool, String> {
     let Some(program) = command.first() else {
         return Err("command is empty".to_owned());
@@ -698,11 +700,6 @@ fn check_command(command: &[String]) -> Result<bool, String> {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests: a failed step should fail the test loudly"
-)]
 mod secrets_tests {
     use super::*;
     use serde_json::json;
@@ -768,11 +765,6 @@ mod secrets_tests {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "tests: a failed step should fail the test loudly"
-)]
 mod egress_tests {
     use super::*;
     use capabilities_core::EgressHow;
@@ -830,10 +822,6 @@ mod egress_tests {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    reason = "tests: a failed step should fail the test loudly"
-)]
 mod tools_tests {
     use super::*;
     use serde_json::json;
@@ -904,12 +892,6 @@ mod tools_tests {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "tests: a failed step should fail the test loudly"
-)]
 mod outside_sandbox_tests {
     use serde_json::{json, Value};
 
@@ -965,11 +947,6 @@ mod outside_sandbox_tests {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests: a failed step should fail the test loudly"
-)]
 mod launcher_variable_tests {
     use serde_json::json;
 

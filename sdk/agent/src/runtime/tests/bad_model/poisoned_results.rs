@@ -3,6 +3,7 @@
 //! body on every request, and retries a failing edit with small variations
 //! instead of reading the file again. Each is held by the run loop, not by a
 //! prompt rule.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 

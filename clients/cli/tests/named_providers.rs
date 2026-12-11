@@ -6,7 +6,7 @@
 //! environment's `OPENAI_API_KEY` is only ever the provider NAMED `openai`'s
 //! fallback, never a custom provider's.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]

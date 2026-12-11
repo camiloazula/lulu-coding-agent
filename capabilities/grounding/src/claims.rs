@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use capabilities_core::ShellLine;
 
 /// Whether a shell command looks like a build/test verifier (best-effort, used

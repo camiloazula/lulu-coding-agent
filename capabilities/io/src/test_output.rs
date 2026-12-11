@@ -72,6 +72,7 @@ pub(crate) fn fold_passing_tests(
 /// Whether `command` runs a test suite: a test runner's own command, or the
 /// `test` target of a package manager or task runner. Judged per word, so a
 /// runner behind `cd dir &&`, an environment assignment or a pipe still counts.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn runs_tests(command: &str) -> bool {
     let words: Vec<&str> = command
         .split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')'))
@@ -93,7 +94,7 @@ pub(crate) fn runs_tests(command: &str) -> bool {
 /// `pytest -v`, and jest/vitest/mocha print it.
 fn is_pass(line: &str) -> bool {
     static PASS: OnceLock<Regex> = OnceLock::new();
-    #[allow(clippy::unwrap_used, reason = "the regex is a constant literal")]
+    #[expect(clippy::unwrap_used, reason = "the regex is a constant literal")]
     let pass = PASS.get_or_init(|| {
         Regex::new(concat!(
             r"^(?:",
@@ -112,7 +113,7 @@ fn is_pass(line: &str) -> bool {
 /// A failing test or a panic, in the same runners' shapes.
 fn is_failure(line: &str) -> bool {
     static FAILURE: OnceLock<Regex> = OnceLock::new();
-    #[allow(clippy::unwrap_used, reason = "the regex is a constant literal")]
+    #[expect(clippy::unwrap_used, reason = "the regex is a constant literal")]
     let failure = FAILURE.get_or_init(|| {
         Regex::new(concat!(
             r"(?:",
@@ -135,7 +136,7 @@ fn is_failure(line: &str) -> bool {
 /// line is the original; the sanitizer strips its colour codes later.
 fn strip_escapes(line: &str) -> String {
     static ESCAPE: OnceLock<Regex> = OnceLock::new();
-    #[allow(clippy::unwrap_used, reason = "the regex is a constant literal")]
+    #[expect(clippy::unwrap_used, reason = "the regex is a constant literal")]
     let escape = ESCAPE.get_or_init(|| Regex::new(r"\x1b\[[0-?]*[ -/]*[@-~]").unwrap());
     escape
         .replace_all(line, "")

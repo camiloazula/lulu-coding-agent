@@ -339,6 +339,7 @@ fn spawn_startup_build(
 
 #[tokio::main]
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn main() -> Result<std::process::ExitCode> {
     // First, before anything reads an argument or a file: in launcher mode
     // this process is a sandboxed command's (`capability_io::sandbox`) and
@@ -1055,7 +1056,7 @@ fn clean_notices(notices: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-#[allow(
+#[expect(
     clippy::exit,
     reason = "a repeated signal or expired hard shutdown deadline must bypass Tokio runtime Drop"
 )]

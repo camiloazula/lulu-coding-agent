@@ -436,6 +436,7 @@ pub(in crate::turn) struct TakenPrompt {
 }
 
 /// Which of `a`'s names are not `b`'s.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn missing(a: &[ToolRef], b: &[ToolRef]) -> Vec<String> {
     a.iter()
         .filter(|tool| !b.iter().any(|other| other.name == tool.name))

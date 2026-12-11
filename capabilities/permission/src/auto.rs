@@ -128,6 +128,7 @@ fn prompt(tool_name: &str, args: &str) -> String {
 /// ALLOW (that would flip the verdict in the unsafe direction), and "tasks"
 /// must not read as ASK. No verdict word at all — truncated analysis, refusal,
 /// filler — asks.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn parse_verdict(reply: &str) -> Verdict {
     let mut says_allow = false;
     for token in reply.split(|c: char| !c.is_ascii_alphanumeric()) {

@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::{
     classify_http_error, classify_sse_error_event, complete_from_stream, is_context_overflow,
     is_out_of_memory, is_permanent_request_error, is_transient_overload, retry_wait,

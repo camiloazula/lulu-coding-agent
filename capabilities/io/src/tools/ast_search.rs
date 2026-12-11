@@ -94,6 +94,7 @@ pub struct AstSearchData {
 pub(crate) const MAX_HITS: usize = capabilities_core::AST_SEARCH_MAX_LIMIT;
 const DEFAULT_HITS: usize = capabilities_core::AST_SEARCH_DEFAULT_LIMIT;
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn run_ast_search(
     workspace: &[std::path::PathBuf],
     pattern: &str,
@@ -293,6 +294,7 @@ fn capped_next(limit: usize) -> String {
 }
 
 /// The lines of `outcome`'s hits, each as the result writes it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn hit_lines(
     outcome: &SearchOutcome,
     paths: &ResultPaths,
@@ -375,6 +377,7 @@ fn format_hits_json(
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use serde_json::{json, Value};
     use std::path::{Path, PathBuf};

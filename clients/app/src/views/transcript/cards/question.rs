@@ -4,6 +4,7 @@
 //! the three choices as buttons with their letters. It has the keyboard
 //! while it is up: `y`, `a`, `n`, `↑↓` and `enter`, and `esc` is the safe
 //! choice.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::rc::Rc;
 
@@ -76,7 +77,7 @@ fn why_words(reason: &str) -> String {
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(super) fn card(
     prompt: &Prompt,
     focus: &FocusHandle,

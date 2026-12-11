@@ -118,6 +118,7 @@ impl PluginsSheet {
         self.follow(step, cfg, global_cfg, writer)
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn follow(
         &mut self,
         step: Step,
@@ -265,6 +266,7 @@ fn rows(found: &[Entry], keys: &[KeyRow]) -> Vec<Row> {
     rows
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn first_chars(s: &str, max: usize) -> String {
     crate::ui_text::truncate_to_width(s.trim_end(), max)
 }

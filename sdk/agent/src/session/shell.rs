@@ -12,6 +12,7 @@ impl Agent {
     /// asking over the session's approval route. Multiplexed against
     /// `op_rx`, so the answer to the question (`ApprovalResponse`) reaches
     /// the route while the run waits, and a `Cancel` stops waiting for it.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     pub(super) async fn run_shell(
         &mut self,
         session_id: &str,

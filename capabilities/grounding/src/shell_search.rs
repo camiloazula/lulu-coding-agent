@@ -13,6 +13,7 @@
 //! `cut`, `awk`), context lines (`-A`), an inverted or file-name search (`-v`,
 //! `-l`), a pattern that is a regex rather than literal words. An unread line
 //! is never a contradicted one.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use capabilities_core::ShellLine;
 

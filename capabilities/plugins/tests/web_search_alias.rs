@@ -10,10 +10,9 @@
 //! a temporary folder, the plugins live in another, and every config uses the
 //! `off` profile.
 #![cfg(unix)]
-#![allow(
+#![expect(
     clippy::unwrap_used,
     clippy::expect_used,
-    clippy::panic,
     reason = "tests: a failed step should fail the test loudly"
 )]
 
@@ -70,7 +69,10 @@ impl ScriptedModel {
 
 #[async_trait::async_trait]
 impl Model for ScriptedModel {
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
     fn name(&self) -> &str {
         "scripted"
     }

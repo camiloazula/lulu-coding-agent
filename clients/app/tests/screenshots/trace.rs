@@ -2,6 +2,7 @@
 //! from scripted turns on a held clock, dark and light, and its flows: the
 //! switch and its key, a click on a node, the ground's click and drag, and what a frame of a long turn
 //! costs.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::Path;
 use std::sync::Arc;

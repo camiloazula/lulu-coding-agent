@@ -330,6 +330,7 @@ fn ok_result(summary: &str, data: serde_json::Value) -> String {
 /// The tour: one session from an empty prompt to the `/model` panel. Returns
 /// the frames in order; the callers pick the stills out of the same run.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn record_tour() -> Vec<Shot> {
     let mut s = Session::new(session_config());
 
@@ -527,11 +528,13 @@ fn rasterizer() -> Rasterizer {
     Rasterizer::load(&docs_dir().join("assets/fonts")).expect("vendored font loads")
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn write_png(img: &image::RgbImage, path: &Path) {
     img.save(path)
         .unwrap_or_else(|e| panic!("write {}: {e}", path.display()));
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn write_gif(frames: &[image::RgbImage], path: &Path) {
     use image::codecs::gif::{GifEncoder, Repeat};
     use image::{Delay, DynamicImage, Frame};
@@ -558,6 +561,7 @@ fn write_gif(frames: &[image::RgbImage], path: &Path) {
 /// `just screenshots`: renders the tour and writes the GIF and the four stills.
 #[tokio::test]
 #[ignore = "writes docs/; run via `just screenshots`"]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn screenshots_tour_and_stills() {
     let shots = record_tour().await;
     let raster = rasterizer();
@@ -618,6 +622,7 @@ async fn screenshots_tour_and_stills() {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// Every symbol the TUI draws has a glyph or a primitive fallback, so a

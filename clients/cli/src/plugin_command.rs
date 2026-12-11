@@ -348,6 +348,7 @@ fn new(name: &str, project: bool, env: &Env, out: &mut dyn Write, err: &mut dyn 
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn remove(
     name: &str,
     yes: bool,

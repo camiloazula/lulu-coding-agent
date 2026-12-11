@@ -125,6 +125,7 @@ fn press_control(
 
 /// One button of the zoom control: `−` or `+`, inert at its end of the
 /// steps, its tooltip its name.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn step_button(
     (id, glyph, name, toward): (&'static str, &'static str, &'static str, Toward),
     zoom: Zoom,
@@ -165,6 +166,7 @@ fn step_button(
 /// The zoom control and Fit, one row at the top right of the plane: `Fit
 /// turn`, then `−`, the step's name and `+`. A press on them is
 /// never a press on the plane.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn control(
     zoom: Zoom,
     m: &Metrics,
@@ -250,6 +252,7 @@ pub(super) fn control(
 /// The `Follow` chip at the plane's foot, while a turn runs and the plane
 /// does not follow it with its newest out of view: a press brings the newest
 /// into view and the plane follows again.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn follow_chip(m: &Metrics, t: &Tokens, view: &WeakEntity<Workspace>) -> AnyElement {
     let (text, raised) = (t.text, t.raised);
     let view = view.clone();

@@ -28,6 +28,7 @@
 //!
 //! `Pane` is the state; this module draws it and turns its keys into the
 //! window's changes. What the pane asks of the agent lives in `actions`.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 mod actions;
 mod changes;

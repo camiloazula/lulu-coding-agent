@@ -160,7 +160,6 @@ impl<B> Drop for Terminal<B>
 where
     B: Backend<Error = io::Error> + Write,
 {
-    #[allow(clippy::print_stderr)]
     fn drop(&mut self) {
         // The shell is left no bar.
         let _ = self.clear_progress_bar();
@@ -523,6 +522,7 @@ where
 
     /// Diff the previous buffer against the current and queue the changes;
     /// whether any (and so the terminal's cursor will have moved).
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn paint(&mut self) -> io::Result<bool> {
         let updates = diff_buffers(self.previous_buffer(), self.current_buffer());
         if updates.is_empty() {
@@ -720,6 +720,7 @@ where
     /// viewport / cursor / cached screen size. The caller emits its own
     /// distinct escape sequence (ED2, or ED3+ED2) and flushes *before*
     /// calling this — `screen` is the size queried after that flush.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn anchor_top_to(&mut self, screen: Size) {
         let h = self.viewport_area.height.max(1).min(screen.height.max(1));
         let new_area = Rect::new(0, 0, screen.width, h);

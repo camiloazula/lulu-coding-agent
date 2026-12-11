@@ -129,6 +129,7 @@ pub struct Row {
 impl Entry {
     /// A command's row.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn command(builtin: Builtin) -> Self {
         Self {
             group: Group::Commands,
@@ -223,6 +224,7 @@ impl Entry {
                 .any(|name| bare(name) == query)
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn row(&self, hits: Vec<usize>, quote: Option<String>) -> Row {
         let mut description = self.description.clone();
         if !self.aliases.is_empty() && matches!(self.target, Target::Command(_)) {
@@ -527,7 +529,7 @@ pub fn entries(
 /// `when` gives a session's right-hand value (how long ago it was last
 /// used), so this stays free of the clock.
 #[must_use]
-#[allow(
+#[expect(
     clippy::implicit_hasher,
     reason = "the app's own maps, built with the default hasher"
 )]
@@ -588,6 +590,7 @@ pub fn matching(
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use crate::catalog::SkillRow;
     use crate::views::settings::index;

@@ -1,10 +1,9 @@
 //! Lulu's egress proxy for plugins, spoken to as a client speaks to it: raw
 //! bytes on a loopback socket. Every address here is on the loopback
 //! interface or is refused by spelling alone, so no test needs the network.
-#![allow(
+#![expect(
     clippy::unwrap_used,
     clippy::expect_used,
-    clippy::panic,
     reason = "tests: a failed step should fail the test loudly"
 )]
 

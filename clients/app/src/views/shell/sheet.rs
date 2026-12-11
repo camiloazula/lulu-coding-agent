@@ -53,6 +53,7 @@ const SEARCH_HEIGHT: f32 = 38.;
 /// The search field at the head of a sheet's section list (`app.md` §10),
 /// Settings' and Help's alike: the palette's filter, a search icon in `hint`
 /// and the text at 13 px over a `line` rule. `Search` is its placeholder.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn search_field(
     id: &'static str,
     input: &Entity<InputState>,
@@ -418,6 +419,7 @@ fn fit(window: (f32, f32)) -> Fit {
 }
 
 /// The sheet over the window, if one is up.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     shell: &Shell,
     window: &Window,

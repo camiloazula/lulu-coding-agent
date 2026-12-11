@@ -1516,7 +1516,7 @@ fn plugins_are_added_from_the_page(mut cx: HeadlessAppContext) {
 /// one, `redact-paths` opened (its hooks with the matcher, the timeout or the
 /// `async` mark and the result of its last check, its server and what can be
 /// done with it), and under them the registry's plugins to install.
-#[allow(
+#[expect(
     clippy::panic,
     reason = "a board's setup step that fails should fail loudly"
 )]
@@ -1884,7 +1884,7 @@ fn skills_folders(
 }
 
 /// The row of the folder `label` among the page's Folders rows.
-#[allow(
+#[expect(
     clippy::panic,
     reason = "a board's setup step that fails should fail loudly"
 )]
@@ -1983,7 +1983,7 @@ fn shown_at(
 /// the heading at the top when the rows, Add folder and Reload fit under it;
 /// else Reload at the foot with the first row that is whole flush at the top
 /// edge, so that no row is cut there.
-#[allow(
+#[expect(
     clippy::panic,
     reason = "a board's setup step that fails should fail loudly"
 )]
@@ -2029,7 +2029,7 @@ fn show_folders(cx: &mut HeadlessAppContext, rig: &Rig) {
 /// pixels below the top of the view (48 leaves its group's heading above it);
 /// one it had to scroll to is left where it came into view, a step clear of
 /// the foot.
-#[allow(
+#[expect(
     clippy::panic,
     reason = "a board's setup step that fails should fail loudly"
 )]

@@ -1,6 +1,7 @@
 //! The global file saved by two processes: what a stale writer keeps of the
 //! other's changes (see `save_config_to_path`, "Another process's writes").
 //! Each "process" is a document loaded from the same file at its own time.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::writer::{lock_path, save_reading, save_waiting_for_the_lock};
 use super::*;

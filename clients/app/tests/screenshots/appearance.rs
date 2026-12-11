@@ -1,6 +1,7 @@
 //! Settings › Appearance (`app.md` §10): the colour mode as three pictures,
 //! a preset with its adjustments, a colour typed for the mode on show, the
 //! theme copied and imported, the font; and the page's boards.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use crate::Settle as _;
 use std::path::Path;

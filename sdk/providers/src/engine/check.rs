@@ -415,6 +415,7 @@ pub fn recording_files(report: &EngineReport, date: &str) -> Vec<(String, String
 /// The files a set of `recorded` answers is saved as (see [`recording_files`]):
 /// each under `<engine>/` with its `.provenance` sidecar, which names the
 /// `command` that made it.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(crate) fn recorded_files(
     recorded: &[Recorded],
     engine: Engine,

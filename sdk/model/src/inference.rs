@@ -192,7 +192,10 @@ pub trait Model: Send + Sync + 'static {
     // The `&str` return is deliberately tied to `&self`: the default body
     // is a literal, but real implementors return `&self.base_url`, so a
     // `&'static str` signature (what clippy suggests) would not compile.
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the default is a literal, but real implementors return a field, so a `&'static str` signature would not compile"
+    )]
     fn endpoint(&self) -> &str {
         ""
     }

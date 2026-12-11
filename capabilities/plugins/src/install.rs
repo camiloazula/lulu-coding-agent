@@ -223,6 +223,7 @@ fn make_root(roots: &Roots, scope: Scope) -> Result<PathBuf, String> {
 /// that installed and fails its check is an [`AddReport`] that
 /// [`failed`](AddReport::failed), not an error.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub async fn add(
     source: &Source,
     registry: &str,

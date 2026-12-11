@@ -827,6 +827,7 @@ impl AcpState {
     /// Send what the transcript released, in the words the editor reads: the
     /// answer as messages, the thoughts and a rejected draft as thoughts, the
     /// settled steps as updates and the footer or the problem last.
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     async fn send_blocks(
         &self,
         cx: &ConnectionTo<Client>,

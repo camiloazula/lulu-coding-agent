@@ -443,6 +443,7 @@ impl Conversation {
     }
 
     /// Apply one event of the agent's.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn apply(&mut self, event: &AgentEvent) -> Effect {
         match event {
             AgentEvent::SessionSaved { session_id } => {
@@ -583,6 +584,7 @@ pub fn target_words(target: &agent::model::LabelTarget) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use agent::turn::ToolStatus;
     use agent::AgentErrorSource;
 

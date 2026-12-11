@@ -2,6 +2,7 @@
 //! (a chip at Mid), a wait on its edge, a hook or a cut aside its row, and
 //! the quiet row over the saved turns. Each is placed where
 //! [`super::geometry`] put it, moved by the pan, under the plane's middle.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use agent::turn::trace::{NodeId, NodeKind, NodeStatus, TraceNode, TraceTurn};
 use gpui_kit::component::h_flex;
@@ -564,6 +565,7 @@ pub(super) fn saved_notice(look: &Look, rect: Rect) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// A call lulu held back is a notice: no edge down its card, where a

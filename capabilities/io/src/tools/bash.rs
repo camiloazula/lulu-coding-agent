@@ -42,6 +42,7 @@ fn shell_limit(timeout_secs: u32) -> Duration {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn run_bash(
     inner: &Arc<Inner>,
     ctx: &CapabilityContext,
@@ -583,6 +584,7 @@ pub(crate) fn clamp_output(combined: &str) -> (String, bool) {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use std::collections::BTreeMap;
     use std::fmt::Debug;
     use std::sync::{Mutex, PoisonError};

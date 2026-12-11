@@ -59,6 +59,7 @@ pub struct Ansi {
 impl Ansi {
     /// The colours of the set `t` is.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn of(t: &Tokens) -> Self {
         let ground = t.sunk;
         let reads = |colour: Colour| legible_on(colour, &[ground], READS);
@@ -150,6 +151,7 @@ impl Ansi {
 
     /// A colour a program gave in full, as `38;2;r;g;b`.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn truecolor(r: u8, g: u8, b: u8) -> Colour {
         Hex::new(u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)).colour()
     }
@@ -208,6 +210,7 @@ pub fn face(bold: bool, italic: bool, cx: &App) -> Font {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use agent::config::ThemePreset;
 
     use super::*;

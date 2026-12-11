@@ -33,6 +33,7 @@ pub(crate) async fn run_read(
 
 /// [`run_read`], reading a missing module's twin in its place when
 /// `follow_twin` (and never the twin's own twin: that is the path asked).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn read_at(
     inner: &Arc<Inner>,
     record: &ChangeRecord,
@@ -329,6 +330,7 @@ fn through_the_shell(path: &str) -> String {
 }
 
 /// The `read` result's `N: ` prefix of an excerpt line: its line number.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn line_number(line: &str) -> Option<usize> {
     let (digits, _) = line.split_once(": ")?;
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
@@ -374,6 +376,7 @@ fn shown_ranges(excerpt: &str) -> Vec<(usize, usize)> {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn format_file(
     path: String,
     on_disk: &str,
@@ -576,6 +579,7 @@ fn fitting_count(numbered: &[String]) -> usize {
 /// The last line of `start..=end` (1-based, of `lines`) a range from `start`
 /// can end at and still fit one excerpt; `start` itself when even it does not
 /// fit (its own remedy says how to get it), and `end` when all of it fits.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fitting_end(lines: &[&str], start: usize, end: usize) -> usize {
     let end = end.min(lines.len());
     if start > end {
@@ -606,6 +610,7 @@ fn ranges_text(ranges: &[(usize, usize)]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use capabilities_core::ToolCode;
     use std::path::PathBuf;

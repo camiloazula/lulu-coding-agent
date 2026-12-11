@@ -4,6 +4,7 @@
 //! so they live in the capability layer rather than in the trait or
 //! `LocalIo` impl. Any sandbox backend's tool wrappers can reuse
 //! these helpers.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -160,6 +161,7 @@ pub(crate) fn is_test_context(
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     #[test]

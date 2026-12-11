@@ -167,6 +167,7 @@ impl ConfigWriter {
     /// a client passes it to [`Self::new`]. Tests that assert on written
     /// output replace this one via `ConfigWriter::new(path)`.
     #[cfg(any(test, feature = "test-support"))]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn test_sink() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static CTR: AtomicU64 = AtomicU64::new(0);
@@ -510,6 +511,7 @@ fn serve_saves(path: &Path, rx: &mpsc::Receiver<Cmd>) {
     }
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn write_config(
     path: &Path,
     cfg: &Config,
@@ -576,6 +578,7 @@ pub fn apply_config_change_with(
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use capability_permission::PermissionConfigExt;
 

@@ -5,7 +5,7 @@
 //! glyph of its own. A copy would drift, and an editor and the terminal
 //! would read a turn in different words.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test harness: an unreadable source file should fail the test loudly"
 )]

@@ -12,6 +12,7 @@
 //! composer's side margin (`COLUMN_MARGIN`) in a narrow column, and ends at
 //! the turn rail's gutter (`rail::Metrics::gutter`) at the most, so no dot of
 //! the rail lands on a row's words, at every window width.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 mod button;
 mod cards;

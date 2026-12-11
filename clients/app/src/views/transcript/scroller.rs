@@ -155,6 +155,7 @@ type DrawRow = Box<dyn FnMut(usize, &mut Window, &mut App) -> AnyElement>;
 /// `gutter` px from its right, the list `top` and `foot` px in from its
 /// ends.
 #[derive(IntoElement)]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) struct Scroller {
     id: ElementId,
     state: Entity<ScrollerState>,
@@ -167,6 +168,7 @@ pub(super) struct Scroller {
 }
 
 impl Scroller {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn new(
         id: impl Into<ElementId>,
         state: Entity<ScrollerState>,
@@ -201,6 +203,7 @@ impl Scroller {
 }
 
 impl RenderOnce for Scroller {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id;
         let t = self.t;

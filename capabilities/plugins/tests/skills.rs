@@ -10,7 +10,7 @@
 //! Nothing here reads or writes the developer's own folders: the Lulu home is
 //! a temporary folder, and every config uses the `off` profile, which reads no
 //! other agent's folder (`~/.claude/skills` and the like).
-#![allow(
+#![expect(
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
@@ -59,7 +59,10 @@ struct NoModel;
 
 #[async_trait::async_trait]
 impl Model for NoModel {
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
     fn name(&self) -> &str {
         "none"
     }

@@ -58,10 +58,6 @@ impl CredentialStore for PanickingStore {
         Ok(None)
     }
 
-    #[allow(
-        clippy::panic,
-        reason = "a backend that panics is what this store is for"
-    )]
     fn set(&self, _account: &str, _secret: &SecretString) -> Result<(), CredentialError> {
         panic!("the backend blew up");
     }
@@ -624,10 +620,6 @@ impl CredentialStore for PanicsOnSet {
         self.inner.get(account)
     }
 
-    #[allow(
-        clippy::panic,
-        reason = "a backend that panics is what this store is for"
-    )]
     fn set(&self, _account: &str, _secret: &SecretString) -> Result<(), CredentialError> {
         self.handled.store(
             agent::panics::is_handled(),
@@ -653,10 +645,6 @@ struct PanicsAfter {
 }
 
 impl PanicsAfter {
-    #[allow(
-        clippy::panic,
-        reason = "a backend that panics is what this store is for"
-    )]
     fn blow_up() -> ! {
         panic!("the backend blew up after the call")
     }

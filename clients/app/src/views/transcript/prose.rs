@@ -2,6 +2,7 @@
 //! answer as Markdown in the app's own scale (`theme::text_view_style`),
 //! inline code on `raised`, fenced code in `surface` with syntax colours, the
 //! paths in it links; the footer; a notice; a problem.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::HashSet;
 use std::fmt::Write as _;

@@ -42,10 +42,6 @@ fn default_tool_timeout_secs() -> u64 {
 /// is part of the text those fields hold.
 #[derive(Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case", tag = "transport")]
-#[allow(
-    clippy::large_enum_variant,
-    reason = "one per configured server, kept in a small map and cloned only into a connection"
-)]
 pub enum McpUserServer {
     /// A program lulu starts and speaks to over its standard streams.
     Stdio {

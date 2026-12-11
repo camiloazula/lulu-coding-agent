@@ -10,7 +10,7 @@
 //! pinned beside it (`project_providers`) and on the wire for both protocols in
 //! `providers`.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]

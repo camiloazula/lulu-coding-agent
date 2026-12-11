@@ -1,5 +1,6 @@
 //! The probe against loopback servers: what it sends, to whom, and the words
 //! it answers with.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::sync::Arc;
 use std::time::Duration;

@@ -556,6 +556,7 @@ impl RepeatWatch {
     /// copies are the lines between its second and third. The cut is at the
     /// block's second copy, taken back over the non-blank lines just before it
     /// that the first copy also has (a heading), so no heading is left over.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn loop_start(&self, first: usize, second: usize, third: usize) -> Option<usize> {
         let words = |range: std::ops::Range<usize>| self.lines[range].iter().map(|l| &l.words);
         if second - first != third - second || !words(first..second).eq(words(second..third)) {

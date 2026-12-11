@@ -67,6 +67,7 @@ impl ActivePanel {
         matches!(self, ActivePanel::Settings(settings) if settings.edits_mcp())
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn owner(&self) -> Option<&dyn SheetOwner> {
         match self {
             ActivePanel::None => None,
@@ -81,6 +82,7 @@ impl ActivePanel {
         }
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn owner_mut(&mut self) -> Option<&mut dyn SheetOwner> {
         match self {
             ActivePanel::None => None,
@@ -192,6 +194,7 @@ impl ActivePanel {
     /// through to the chat composer hidden behind the sheet. The caller
     /// forwards a paste here whenever a sheet is open, so it is also the
     /// swallow point.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn paste(&mut self, s: &str) {
         if let Some(owner) = self.owner_mut() {
             owner.sheet_mut().paste(s);

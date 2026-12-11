@@ -518,6 +518,7 @@ fn carries_its_place(path: &str) -> bool {
 /// a URL parser reads it: the leading and trailing control characters and
 /// spaces it strips, and the tabs and line breaks it drops anywhere, are ignored,
 /// so ` http://x` and `ht\ntp://x` are addresses as they are to the server.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn has_address_scheme(value: &str) -> bool {
     let cleaned: String = value
         .trim_matches(|c: char| c.is_ascii_control() || c == ' ')
@@ -751,6 +752,7 @@ fn without_prelude(command: &str) -> &str {
 /// the line (nothing can be piped into it) or with a path, `grep` with a
 /// recursive flag or with files after its pattern. A `grep` or `rg` that only
 /// filters what is piped into it is no search.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_search_segment(program: &str, args: &[&str], first: bool) -> bool {
     if has_writing_form(program, args) {
         return false;

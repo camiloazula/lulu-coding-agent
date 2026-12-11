@@ -4,6 +4,7 @@
 //! `lulu` gets. The next message resumes an unfinished turn whatever its
 //! words; a second stall gives up; errored and cancelled turns resume the
 //! same way; `/retry` starts the question over.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 use crate::{AgentBundle, TurnEnd, TurnError, TurnRequest};

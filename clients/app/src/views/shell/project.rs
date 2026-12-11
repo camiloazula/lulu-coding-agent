@@ -15,6 +15,7 @@
 //! with Add folder…, then the name, and Open off until a main folder is
 //! chosen. Choose… has the keyboard until then, so `⌘O`, `enter`, a folder
 //! picked and `enter` is the quick path.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::PathBuf;
 
@@ -407,6 +408,7 @@ impl Shell {
     /// when they `changed`, and a primary not in the sidebar is opened (the
     /// dialog of Open project, `opens`, brings its primary to the front
     /// whether it was in the sidebar or not).
+    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn project_saved(
         &mut self,
         generation: u64,

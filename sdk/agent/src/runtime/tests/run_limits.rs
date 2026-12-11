@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 /// A model that emits the exact same tool call on every turn — the
@@ -6,7 +7,10 @@ struct RepeatingToolModel;
 
 #[async_trait::async_trait]
 impl Model for RepeatingToolModel {
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
     fn name(&self) -> &str {
         "repeating-mock"
     }
@@ -48,7 +52,10 @@ struct TinyWindowModel(Arc<std::sync::atomic::AtomicBool>);
 
 #[async_trait::async_trait]
 impl Model for TinyWindowModel {
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
     fn name(&self) -> &str {
         "tiny-window-mock"
     }
@@ -80,7 +87,10 @@ struct EmptyThenTextModel(Arc<std::sync::atomic::AtomicU32>);
 
 #[async_trait::async_trait]
 impl Model for EmptyThenTextModel {
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
     fn name(&self) -> &str {
         "empty-then-text-mock"
     }

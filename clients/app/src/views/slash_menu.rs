@@ -238,6 +238,7 @@ impl Workspace {
 }
 
 /// The list over the composer, while it is up.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     ws: &Workspace,
     window: &Window,
@@ -260,6 +261,7 @@ pub(super) fn render(
 
 /// One row: the name with the typed letters marked, what it does in `muted`
 /// cut to one line, and on the right `Skill` for a skill or a command's key.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn row_of(
     row: &Row,
     at: usize,

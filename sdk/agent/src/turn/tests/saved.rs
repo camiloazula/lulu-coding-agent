@@ -3,6 +3,7 @@
 //! written and read as the record's lines, and replayed into a fresh
 //! reducer, gives the same turns, trace and walk; what the record does not
 //! keep by design is said not kept.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::sync::Arc;
 

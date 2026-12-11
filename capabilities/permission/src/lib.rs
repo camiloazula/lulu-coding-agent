@@ -184,6 +184,7 @@ impl Capability for PermissionCapability {
 
     /// Default config: the starting permission mode. Materialized into
     /// `capabilities.permission.configurations.mode` at boot.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn default_config(&self) -> serde_json::Map<String, Value> {
         let mut m = serde_json::Map::new();
         m.insert(
@@ -421,6 +422,7 @@ pub fn register() -> Arc<dyn Capability> {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use capabilities_core::DeniedApproval;
     use model::ApprovalProvider;

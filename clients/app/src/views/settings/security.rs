@@ -35,6 +35,7 @@ use crate::theme::{dimmed, Slot, Tokens, Type as _};
 
 /// A fact the page states: its name and what it is on the left, its value on
 /// the right. Plain, not a row the search names: it has no switch to find.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fact(
     id: impl Into<ElementId>,
     label: &str,
@@ -131,6 +132,7 @@ impl SettingsSheet {
     /// changed (the config, the registry, the session's mode or folder, or a
     /// save forgot it) and kept until then: building it reads the disk (the
     /// protected places are resolved through the file system).
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn security_built(&mut self, cx: &gpui_kit::App) -> Rc<Page> {
         let shared = self.backend.saver.config_shared();
         let registry = self
@@ -216,6 +218,7 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn security_page(
         &mut self,
         t: &Tokens,

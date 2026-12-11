@@ -31,6 +31,7 @@
 //! dispatchable. Deferral controls only *advertisement*; activation lives in the
 //! per-session state the bundle keys by session id, so loading tools in one
 //! conversation cannot leak into another.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::HashSet;
 use std::sync::{Arc, PoisonError, RwLock};

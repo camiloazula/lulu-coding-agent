@@ -5,6 +5,7 @@
 //! other. Strokes are worked out here (a capsule for each piece of a line,
 //! a band for an arc), so the window needs no stroker, and a stroke turns and
 //! scales as the geometry it is.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::motion::{cos_d, sin_d};
 
@@ -131,7 +132,7 @@ fn ellipse(cx: f32, cy: f32, rx: f32, ry: f32) -> Poly {
         .collect()
 }
 
-#[allow(
+#[expect(
     clippy::many_single_char_names,
     reason = "a box's x, y, w, h and radius"
 )]
@@ -320,6 +321,7 @@ impl Shape {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn bounds(polys: &[Poly]) -> (f32, f32, f32, f32) {

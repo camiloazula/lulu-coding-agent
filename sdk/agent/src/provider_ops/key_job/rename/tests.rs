@@ -17,10 +17,6 @@ impl CredentialStore for BlowsUpOnDelete {
         self.inner.set(account, secret)
     }
 
-    #[allow(
-        clippy::panic,
-        reason = "a backend that panics is what this store is for"
-    )]
     fn delete(&self, account: &str) -> Result<(), CredentialError> {
         if self.removes_first {
             self.inner.delete(account)?;
@@ -76,10 +72,6 @@ impl CredentialStore for FoldingStore {
         self.0.set(&account.to_lowercase(), secret)
     }
 
-    #[allow(
-        clippy::panic,
-        reason = "a backend that panics is what this store is for"
-    )]
     fn delete(&self, account: &str) -> Result<(), CredentialError> {
         self.0.delete(&account.to_lowercase())?;
         panic!("the backend blew up in delete");

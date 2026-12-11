@@ -188,6 +188,7 @@ fn clean_chars(piece: &str) -> (String, AnswerCleaned) {
 /// up to the next run of the same length, as Markdown reads them. A span
 /// never crosses a blank line (a paragraph's end); a run with no match
 /// before one is a literal backtick.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn code_spans(prose: &str) -> Vec<Range<usize>> {
     let bytes = prose.as_bytes();
     let run_at = |at: usize| bytes[at..].iter().take_while(|b| **b == b'`').count();
@@ -261,7 +262,7 @@ fn close_blank_run(lines: &mut Vec<&str>, blank_run: &mut usize, cleaned: &mut A
 /// ([`TURN_MARKER_TAGS`]).
 fn drop_markup_blocks(prose: &str) -> (String, usize) {
     static BLOCKS: OnceLock<Regex> = OnceLock::new();
-    #[allow(
+    #[expect(
         clippy::unwrap_used,
         reason = "the pattern is built from constant tag names"
     )]
@@ -319,7 +320,7 @@ fn drop_markup_blocks(prose: &str) -> (String, usize) {
 /// a type, not markup.
 fn drop_stray_markup(text: &str) -> (String, usize) {
     static MARKUP: OnceLock<Regex> = OnceLock::new();
-    #[allow(clippy::unwrap_used, reason = "the pattern is built from constant tag names")]
+    #[expect(clippy::unwrap_used, reason = "the pattern is built from constant tag names")]
     let markup = MARKUP.get_or_init(|| {
         Regex::new(&format!(
             concat!(
@@ -343,6 +344,7 @@ fn drop_stray_markup(text: &str) -> (String, usize) {
 /// `text` without control characters, and how many were removed. Newlines
 /// and tabs are text; everything else in C0 and C1, `DEL` and a stray
 /// carriage return goes (a `\r\n` ending becomes `\n`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn drop_controls(text: &str) -> (String, usize) {
     let is_control = |c: char| c.is_control() && c != '\n' && c != '\t';
     let count = text.chars().filter(|c| is_control(*c)).count();
@@ -357,6 +359,7 @@ fn drop_controls(text: &str) -> (String, usize) {
 /// A zero-width joiner or non-joiner is part of emoji sequences and of
 /// scripts such as Persian and Devanagari, so it goes only next to ASCII or
 /// at an edge, where it can mean nothing.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn drop_zero_width(text: &str) -> (String, usize) {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());

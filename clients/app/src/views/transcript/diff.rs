@@ -297,6 +297,7 @@ fn make_line(
 }
 
 /// A tab is four spaces; the ranges follow.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn expand_tabs(text: &str, highlights: &mut [(Range<usize>, HighlightStyle)]) -> String {
     // `moved[b]`: where byte `b` of the line lands in the output.
     let mut moved = vec![0; text.len() + 1];
@@ -328,6 +329,7 @@ fn glyph(sign: Sign) -> &'static str {
 
 /// The block as the transcript draws it. `on_more` opens the rows folded
 /// away.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn render(
     id: impl Into<ElementId>,
     block: &DiffBlock,
@@ -412,6 +414,7 @@ pub(in crate::views) fn render(
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn change(before: Option<&str>, after: &str) -> FileChange {

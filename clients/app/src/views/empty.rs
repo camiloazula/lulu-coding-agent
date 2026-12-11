@@ -153,6 +153,7 @@ impl Workspace {
 /// The welcome: the mark, the setup row, the composer and the chips in one block, in
 /// the middle of the centre column and a little above (`views/mod.rs` builds
 /// the column around it).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn welcome(
     ws: &mut Workspace,
     window: &mut Window,
@@ -239,6 +240,7 @@ pub(super) fn welcome(
 /// One starter, a chip: content-wide, on `surface` with a `line` border and
 /// `raised` under the pointer; the one the keyboard is on has a `hint`
 /// border (§4's focus).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn chip(
     id: impl Into<gpui_kit::ElementId>,
     icon: Icon,

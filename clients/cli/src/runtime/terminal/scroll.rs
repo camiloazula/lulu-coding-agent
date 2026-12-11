@@ -205,6 +205,7 @@ where
 
 /// Write a single history line: apply line-level fg/bg, then emit each
 /// styled span. Caller positions the cursor first.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn write_history_line<W: Write>(writer: &mut W, line: &Line, _wrap_width: usize) -> io::Result<()> {
     // Apply line-level colors as the baseline for the row, then clear to
     // the end of the line so any leftover characters from the cell we just

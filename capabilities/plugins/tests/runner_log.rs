@@ -5,11 +5,6 @@
 //! subscriber, so no other test's events can land in it, and no callsite can
 //! cache an interest from a thread that had no subscriber.
 #![cfg(unix)]
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "tests: a failed step should fail the test loudly"
-)]
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};

@@ -180,6 +180,7 @@ const CONTINUE_WORDS: [&str; 8] = [
 /// Whether a message continues the unfinished turn rather than starting
 /// another: it is empty, or it is only one of [`CONTINUE_WORDS`], and carries
 /// no image. Any other message is a new one, whatever it is about.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn continues(text: &str, images: &[Part]) -> bool {
     if !images.is_empty() {
         return false;
@@ -226,6 +227,7 @@ fn split_message(message: &Message) -> (String, Vec<Part>) {
 /// the marker that follows it. The view of the next turn leaves the turn's
 /// messages out, so the note carries the report: the user read it, and the
 /// model must too, or it answers "go on" without knowing what was found.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn report_of(history: &[Message], turn: &LastTurn) -> Option<String> {
     let TurnEnding::Incomplete { summary } = &turn.ending else {
         return None;
@@ -249,6 +251,7 @@ fn report_of(history: &[Message], turn: &LastTurn) -> Option<String> {
 }
 
 /// `history` without the messages any of `runs` saved.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn without_runs(history: &[Message], runs: &[String]) -> Vec<Message> {
     history
         .iter()

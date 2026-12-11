@@ -4,6 +4,7 @@
 //! recognizes common language labels/extensions and colors comments, strings,
 //! numbers, and a compact keyword set. Unknown / unlabeled fences return
 //! `None`, and callers render plain dim text.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::Path;
 

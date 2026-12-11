@@ -153,7 +153,7 @@ pub fn schema_report(found: &Found) -> Report {
 /// Whether probing `found` needs the user's word first: a project plugin that
 /// is not pinned. Its code must not run on sight; `found` must have been
 /// through [`crate::hash_pinned`] with these `pins`.
-#[allow(
+#[expect(
     clippy::implicit_hasher,
     reason = "the config hands the pins over as a std map; no caller has another hasher"
 )]

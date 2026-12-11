@@ -153,6 +153,7 @@ impl Message {
         )
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn text_content(&self) -> String {
         self.parts
             .iter()
@@ -170,6 +171,7 @@ impl Message {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn img() -> Part {

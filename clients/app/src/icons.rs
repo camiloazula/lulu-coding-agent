@@ -9,6 +9,7 @@
 //! a test fails when another module names one.
 //! The ring that turns, the git icon of a session's row, the meter's ring and the
 //! send/stop button are here too, since they are drawn from the same rules.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use agent::turn::trace::{NodeKind, Outcome};
 use agent::worktree::Standing;
@@ -859,6 +860,7 @@ pub fn send_look(running: bool, waiting: bool) -> (Chrome, Role, &'static str) {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use std::path::{Path, PathBuf};
 
     use super::*;

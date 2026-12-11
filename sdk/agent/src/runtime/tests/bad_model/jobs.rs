@@ -9,6 +9,7 @@
 //!
 //! A job here waits for a file the test's model creates (`touch go`), so what
 //! ends it is a step of the script and no clock decides a test.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 use crate::{Held, NudgeKind};

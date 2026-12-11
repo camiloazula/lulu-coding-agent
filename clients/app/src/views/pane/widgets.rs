@@ -1,5 +1,6 @@
 //! The small parts of the pane: a 30 px button (`app.md` §4: 6 px radius),
 //! and the toolbar under a tab with its icon buttons.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use gpui_kit::component::{h_flex, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -92,6 +93,7 @@ pub(super) fn toolbar(controls: Vec<gpui_kit::AnyElement>, t: &Tokens) -> impl I
 /// A 28 px icon button of the toolbar, its words in its tooltip and its
 /// accessible label. `on` draws it held (the search field is open); a
 /// disabled one is `hint` and answers no click.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(super) fn tool(
     id: &'static str,
     chrome: Chrome,

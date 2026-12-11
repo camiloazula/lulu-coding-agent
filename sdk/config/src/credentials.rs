@@ -300,6 +300,7 @@ pub fn hydrate_pair_for(
 }
 
 /// Whether `name` has the same address in `a` and `b`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn same_route(a: &Config, b: &Config, name: &ProviderName) -> bool {
     match (key_address(a, name), key_address(b, name)) {
         (Some(a), Some(b)) => same_key_address(&a, &b),

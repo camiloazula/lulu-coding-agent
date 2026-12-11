@@ -61,6 +61,7 @@ pub(crate) fn least_height(app: &App) -> u16 {
 }
 
 /// A run's row: its glyph, the command in `muted`, its size in `hint`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn run_row(run: &Run, width: usize) -> Line<'static> {
     let t = theme();
     let size = run.size();
@@ -85,6 +86,7 @@ fn run_row(run: &Run, width: usize) -> Line<'static> {
 /// The card's rows between its borders: a row per run, then, for the
 /// latest run not printed yet, a blank and the last rows of its
 /// output, after `… N more lines` when there are more.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn body(app: &App, width: usize) -> Vec<Line<'static>> {
     let t = theme();
     let mut lines: Vec<Line<'static>> = app
@@ -121,6 +123,7 @@ fn body(app: &App, width: usize) -> Vec<Line<'static>> {
 }
 
 /// Draw the card into `area` (its section).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
     let t = theme();
     let card = Rect::new(

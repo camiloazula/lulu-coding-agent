@@ -577,6 +577,7 @@ pub fn find<'a>(entries: &'a [Entry], name: &str) -> Option<&'a Entry> {
         .or_else(|| entries.iter().find(|entry| entry.name == name))
 }
 
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn row(
     found: &Found,
     state: PluginState,

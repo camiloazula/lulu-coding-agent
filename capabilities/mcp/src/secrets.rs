@@ -550,6 +550,7 @@ impl Drop for Rechecking {
 /// line names the variable to export (`mapped`: what the user's config maps
 /// each secret to) and says it is read when the server starts, instead of
 /// sending them to a form and a command that both fail.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(super) fn refusal(
     id: &str,
     name: &str,

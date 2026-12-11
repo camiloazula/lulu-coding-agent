@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -24,6 +24,7 @@ fn test_agent() -> Agent {
 
 /// An agent whose model reports the given context window — set via the
 /// per-model `context_window` config (there's no runtime override anymore).
+#[expect(dead_code, reason = "no test calls it")]
 fn test_agent_with_window(window: usize) -> Agent {
     test_agent_with_window_and_registry(window, None)
 }
@@ -55,7 +56,10 @@ struct PendingModel;
 
 #[async_trait::async_trait]
 impl model::Model for PendingModel {
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
     fn name(&self) -> &str {
         "pending-test-model"
     }
@@ -74,7 +78,10 @@ impl model::Model for PendingModel {
 
 #[async_trait::async_trait]
 impl model::Model for TextModel {
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
     fn name(&self) -> &str {
         "text-test-model"
     }
@@ -1490,7 +1497,10 @@ struct ToolRecordingModel {
 
 #[async_trait::async_trait]
 impl model::Model for ToolRecordingModel {
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
     fn name(&self) -> &str {
         "tool-recording-model"
     }

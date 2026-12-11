@@ -50,6 +50,7 @@ impl Mark {
     /// ground (the icon's brown on its tile); in a light set orange all
     /// through with the eyes in the ink, the logo's orange variant.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn outlined(ground: Colour, t: &Tokens) -> Self {
         Self::outlined_in(ground, t.dark)
     }
@@ -96,6 +97,7 @@ pub struct Cast {
 impl Cast {
     /// The scene's colours on the line's ground in `t`.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn on(t: &Tokens) -> Self {
         Self {
             orange: orange(),
@@ -125,6 +127,7 @@ fn orange() -> Colour {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// A colour as the `0xrrggbb` it is drawn as.

@@ -2,6 +2,7 @@
 //! and where it is at a position (0 to 1) in the scene's loop. A scene lists
 //! its layers in the order they are drawn, back to front: the critter, then
 //! the props, with the hands where a hand holds one.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::f32::consts::TAU;
 
@@ -19,7 +20,7 @@ const R: Limb = Limb::Right;
 const LL: Limb = Limb::LowerLeft;
 const LR: Limb = Limb::LowerRight;
 
-#[allow(
+#[expect(
     clippy::many_single_char_names,
     reason = "a box's x, y, w, h and radius"
 )]
@@ -655,7 +656,7 @@ static HAMMER: [Shape; 2] = [
 ];
 const SPARK_NAMES: [&str; 3] = ["spark:1", "spark:2", "spark:3"];
 
-#[allow(
+#[expect(
     clippy::many_single_char_names,
     reason = "the design's own names: p, n, u, v, d for the loop, the hit, the stage of it"
 )]

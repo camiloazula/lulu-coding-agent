@@ -256,6 +256,7 @@ pub fn start_notices(global: &Config) -> Vec<String> {
 
 /// A notice as the window shows it: it names paths and providers read from
 /// disk, so control characters are dropped before it is drawn.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn shown(notice: &str) -> String {
     notice.chars().filter(|c| !c.is_control()).collect()
 }

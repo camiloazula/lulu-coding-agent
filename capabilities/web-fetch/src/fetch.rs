@@ -59,6 +59,7 @@ pub(super) enum FetchError {
 
 /// Read a response body chunk by chunk, aborting as soon as the running total
 /// passes [`MAX_BYTES`]. What has been read so far is dropped, not returned.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn read_body_capped(mut resp: primp::Response) -> Result<Vec<u8>, FetchError> {
     let mut body: Vec<u8> = Vec::new();
     while let Some(chunk) = resp
@@ -82,9 +83,12 @@ async fn read_body_capped(mut resp: primp::Response) -> Result<Vec<u8>, FetchErr
 /// finding too, in test builds and on that thread only: the fixture servers
 /// are on the loopback interface. Any other local address is judged as ever.
 pub(super) fn judge_hop(address: &str, paths: &Paths) -> Vec<Finding<guard_url::Rule>> {
-    #[allow(
-        unused_mut,
-        reason = "only the test build removes the loopback finding"
+    #[cfg_attr(
+        not(test),
+        expect(
+            unused_mut,
+            reason = "only the test build removes the loopback finding"
+        )
     )]
     let mut findings = judge_address(address, paths);
     #[cfg(test)]
@@ -106,6 +110,7 @@ pub(super) fn judge_hop(address: &str, paths: &Paths) -> Vec<Finding<guard_url::
 /// the same directories, and refused on a finding: a redirect to the cloud
 /// metadata services the SSRF rules below do not know (`192.0.0.192`,
 /// `168.63.129.16`), to a local engine, or to an address carrying a password.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn fetch(raw_url: &str, workspace: &[PathBuf]) -> Result<FetchOk, FetchError> {
     let mut current =
         url::Url::parse(raw_url).map_err(|e| FetchError::InvalidUrl(e.to_string()))?;

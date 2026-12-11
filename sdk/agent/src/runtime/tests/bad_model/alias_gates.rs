@@ -2,6 +2,7 @@
 //! `read_file`, `view`) runs as the real tool, so every gate and the journal
 //! must see the real tool too: an alias is no way around grounding, and what
 //! the journal records is `edit` and `read`, never what the model called them.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 

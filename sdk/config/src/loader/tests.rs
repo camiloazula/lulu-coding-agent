@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use crate::loader::merge::append_instructions;
 use crate::schema::ProviderConfig;

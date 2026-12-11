@@ -313,6 +313,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// An app on an llama.cpp `openai` provider: an independent thinking switch.

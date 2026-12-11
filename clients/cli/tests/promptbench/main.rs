@@ -32,7 +32,7 @@
 //! with that file as the `instructions` override of the config, to try a
 //! wording without a code change.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "a manual gate: a failed step should fail it loudly"
 )]

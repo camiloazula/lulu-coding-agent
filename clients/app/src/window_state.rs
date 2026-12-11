@@ -61,7 +61,7 @@ pub struct WindowState {
     pub group_by: GroupBy,
 }
 
-#[allow(
+#[expect(
     clippy::trivially_copy_pass_by_ref,
     reason = "serde's skip_serializing_if hands the field by reference"
 )]

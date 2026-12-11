@@ -172,7 +172,7 @@ pub fn set_nofollow(options: &mut std::fs::OpenOptions) {
 /// A file this call creates is owner-private (`0600` on Unix): the only
 /// creating callers are the session journal / manifest stores and their
 /// lock files under `.lulu/`.
-#[allow(
+#[expect(
     clippy::fn_params_excessive_bools,
     reason = "small internal wrapper mirrors std::fs::OpenOptions flags at the no-follow choke point"
 )]

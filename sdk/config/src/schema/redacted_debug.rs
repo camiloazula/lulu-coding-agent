@@ -18,6 +18,7 @@ const SECRET_KEYS: &[&str] = &[
 /// True if a config key name looks like it holds a secret. Shared with panels
 /// (e.g. `/mcp`) that redact secret-like values in their own edit surfaces, so
 /// the redaction rule lives in exactly one place.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn is_secret_key(key: &str) -> bool {
     let normalized: String = key
         .chars()
@@ -37,6 +38,7 @@ struct RedactedCapability<'a> {
 }
 
 impl<'a> RedactedCapability<'a> {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn new(entry: &'a CapabilityEntry) -> Self {
         let configurations = entry
             .configurations
@@ -88,6 +90,7 @@ impl<'a> RedactedValue<'a> {
 }
 
 impl std::fmt::Debug for RedactedValue<'_> {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             RedactedValue::Hidden => f.write_str("\"***\""),
@@ -98,6 +101,7 @@ impl std::fmt::Debug for RedactedValue<'_> {
     }
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn fmt_config(config: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     // Capability `configurations` are free-form JSON that can hold secrets
     // (e.g. an `api_key`); redact them. Providers self-redact via

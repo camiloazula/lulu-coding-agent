@@ -4,6 +4,7 @@
 //! not in front announced, and its Allow once and Deny reaching that session's
 //! agent (a stand-in for it, and then the real one: two sessions in two
 //! workspaces running a turn each at once against a loopback fake model).
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use crate::Settle as _;
 use std::cell::RefCell;
@@ -1375,6 +1376,7 @@ pub(crate) fn say(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle
 /// on a new agent at the turn that holds the words, and what the window keeps
 /// between launches is on disk.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(crate) fn then_two_workspaces(
     cx: &mut HeadlessAppContext,
     handle: gpui_kit::AnyWindowHandle,

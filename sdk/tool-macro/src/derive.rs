@@ -65,7 +65,7 @@ pub(crate) fn expand(input: &DeriveInput, kind: Kind) -> syn::Result<TokenStream
         const _: () = {
             #[derive(schemars::JsonSchema)]
             #(#container_attrs)*
-            #[allow(dead_code, reason = "the mirror only describes the fields; it is never built")]
+            #[expect(dead_code, reason = "the mirror only describes the fields; it is never built")]
             struct __ToolSchema {
                 #(#mirror_fields,)*
             }

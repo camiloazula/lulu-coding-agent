@@ -103,6 +103,7 @@ pub(crate) fn validate_effort(
 /// Resolve a completion's stop reason: prefer the provider-reported value (it
 /// alone distinguishes a token-limit truncation from a clean stop) and fall
 /// back to a content-based guess when the stream reported none.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn infer_stop_reason(reported: Option<StopReason>, parts: &[Part]) -> StopReason {
     reported.unwrap_or_else(|| {
         if parts.iter().any(|p| matches!(p, Part::ToolCall { .. })) {

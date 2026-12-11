@@ -7,11 +7,6 @@
 //! This reads the keymap, not what a handler does with the key: a binding
 //! that is first runs first, and the next one runs too when its handler hands
 //! the key on (a single line's `enter`, a box that is not searchable).
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "a test fails by panicking"
-)]
 
 use gpui::{KeyContext, Keystroke, TestAppContext};
 use lulu_app::keymap::{self, Do, BINDINGS};

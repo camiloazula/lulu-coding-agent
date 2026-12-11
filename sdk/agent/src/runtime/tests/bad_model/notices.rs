@@ -5,6 +5,7 @@
 //! is neither the user's own words nor a tool result is one whole
 //! `<lulu_notice kind="…">…</lulu_notice>` block, so the model can tell lulu
 //! from the user (`docs/design/weak-model-guards.md`, "lulu's notes").
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 use crate::NudgeKind;

@@ -20,6 +20,7 @@ use crate::views::Workspace;
 /// `Aside` and, on the right, what it is not.
 const NOT_SAVED: &str = "not saved";
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn card(
     card: &Card,
     t: &Tokens,
@@ -87,6 +88,7 @@ pub(super) fn card(
 }
 
 /// The answer, or `Thinking`, or why there is none.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn body(card: &Card, t: &Tokens, still: bool, cx: &mut Context<Workspace>) -> AnyElement {
     let t = *t;
     match &card.status {

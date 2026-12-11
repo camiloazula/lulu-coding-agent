@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use std::path::PathBuf;
 // `Engine` provides `.encode`; the expand tests verify inlined image bytes.

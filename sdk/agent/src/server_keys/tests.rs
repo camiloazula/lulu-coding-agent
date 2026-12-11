@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 

@@ -5,6 +5,7 @@
 //! the row shows open and copy;
 //! three reads are one row that unfolds; an edit's chevron shows its diff
 //! (§9.7); a failure's reasons sit under it behind a rule.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use agent::capabilities_core::{split_job_label, ToolIdentity};
 use agent::model::LabelTarget;
@@ -224,6 +225,7 @@ fn background_tag(p: &Paint, ix: usize) -> AnyElement {
 /// a path that `opens` (not one of a failed call), and a copy of the target
 /// (the path, or a command, §15). Keys for them arrive with the keymap
 /// (#461); until then they are the pointer's.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn hover_actions(
     p: &Paint,
     ix: usize,

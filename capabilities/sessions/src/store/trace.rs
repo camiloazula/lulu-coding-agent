@@ -315,6 +315,7 @@ fn trimmed(content: &str, runs: Option<&HashSet<String>>) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use serde_json::json;
 

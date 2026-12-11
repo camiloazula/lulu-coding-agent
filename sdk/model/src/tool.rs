@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use serde::de::DeserializeOwned;
@@ -155,7 +156,7 @@ impl GuardedArg {
 
 /// `skip_serializing_if` predicate: omit `deferred` from serialized `ToolDef`s
 /// when it's the `false` default (serde passes the field by reference).
-#[allow(
+#[expect(
     clippy::trivially_copy_pass_by_ref,
     reason = "serde skip_serializing_if requires a fn(&T) -> bool signature"
 )]

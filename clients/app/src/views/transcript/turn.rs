@@ -27,6 +27,7 @@ const MESSAGE_MAX_LINES: usize = 6;
 /// The finished turn's work as one row: `▸`, then `N steps · +A −D · time` in
 /// `muted`, `▾` once opened. A click shows or hides the rows of the work in
 /// place, behind a 1 px `line` rule.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn work_row(
     p: &Paint,
     ix: usize,
@@ -129,7 +130,8 @@ pub(super) fn shown(text: &str, whole: bool) -> (&str, usize) {
 /// control shows under the pointer, left of the bubble, at its foot. A long
 /// message shows its first lines and `… N more lines` (a click shows it
 /// whole); the images it carried are thumbnails under the words (`images`).
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn user_bubble(
     p: &Paint,
     ix: usize,
@@ -230,6 +232,7 @@ pub(super) fn user_bubble(
 
 /// The `@path` words of a message, as byte ranges. This is the TUI's
 /// typed-text rule (`tui/typed.rs`) for paths alone.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn at_paths(text: &str) -> Vec<std::ops::Range<usize>> {
     let mut found = Vec::new();
     let mut start = None;
@@ -254,6 +257,7 @@ pub(super) fn at_paths(text: &str) -> Vec<std::ops::Range<usize>> {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn turn(steps: usize, added: usize, removed: usize, ms: Option<u64>) -> FrameTurn {

@@ -96,6 +96,7 @@ impl WebFetchCapability {
         deferred
     )]
     #[tracing::instrument(name = "tool.web_fetch", skip_all, fields(tool.url = %args.url))]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn web_fetch(
         &self,
         ctx: CapabilityContext,

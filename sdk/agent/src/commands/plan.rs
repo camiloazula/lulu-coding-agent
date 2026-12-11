@@ -65,6 +65,7 @@ fn waiting(label: &str, noun: &str) -> String {
 /// (the next model request carries it, mid-turn included) and it is saved as
 /// the configured default.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn effort(arg: &str, state: &EffortState<'_>) -> Ask<&'static str> {
     let words: Vec<&str> = arg.split_whitespace().collect();
     if words.is_empty() {

@@ -4,10 +4,9 @@
 //! its own sandbox launcher, as lulu's programs are, so `main` calls
 //! `capability_io::sandbox::enter()` before anything else, then runs each
 //! case in turn. A libtest binary cannot be one: its `main` is not ours.
-#![allow(
+#![expect(
     clippy::unwrap_used,
     clippy::expect_used,
-    clippy::panic,
     clippy::print_stdout,
     reason = "a test binary without libtest: its cases are plain functions, so the \
               lints' exemption for `#[test]` does not reach them"

@@ -37,6 +37,7 @@ pub(in crate::views) fn latest(frame: &Frame) -> Option<(usize, usize)> {
 
 /// The row of buttons for `ways`, the first primary, under the problem it
 /// answers; indented to sit under its cause.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn bar(p: &Paint, ix: usize, ways: &'static [Way]) -> AnyElement {
     let t = p.t;
     let view = p.view.clone();

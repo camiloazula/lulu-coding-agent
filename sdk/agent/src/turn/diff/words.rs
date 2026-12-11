@@ -93,6 +93,7 @@ fn push_merged(out: &mut Vec<Range<usize>>, range: Option<Range<usize>>) {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn marked(text: &str, ranges: &[Range<usize>]) -> Vec<String> {

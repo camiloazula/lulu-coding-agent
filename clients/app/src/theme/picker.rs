@@ -21,6 +21,7 @@ const SEARCH: u32 = 24;
 /// turn round the strip (0 and 1 are both red), saturation runs left to right
 /// and value bottom to top on the square.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub struct Hsv {
     pub h: f32,
     pub s: f32,
@@ -130,6 +131,7 @@ impl Hsv {
     /// edge towards white, which always serves. The hue stays. What comes out
     /// serves as the `#rrggbb` it draws as.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn served(self, dark: bool) -> Self {
         let fits = |at: Self| serves(at.hex(), dark);
         if fits(self) {
@@ -255,6 +257,7 @@ pub fn ring(under: Hex) -> Colour {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use agent::config::ThemePreset;
 
     use super::super::presets::palette;

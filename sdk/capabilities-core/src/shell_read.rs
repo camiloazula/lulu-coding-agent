@@ -84,6 +84,7 @@ pub fn plain_read(command: &str) -> Option<PlainRead> {
 }
 
 /// A count or a line number: digits only, at least 1.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn positive(text: &str) -> Option<u64> {
     if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
         return None;

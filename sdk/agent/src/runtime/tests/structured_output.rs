@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 /// A small typed structured output. `O != String`, so the run-loop takes
@@ -228,7 +229,6 @@ async fn invalid_then_valid_output_repairs_and_reinvokes_model() {
 
     // The SECOND request carried an injected repair user-message naming the
     // `_return_output` schema requirement.
-    #[allow(clippy::expect_used, reason = "test-only mock lock")]
     let reqs = requests.lock().expect("requests");
     assert_eq!(reqs.len(), 2, "expected exactly two model requests");
     let second = &reqs[1];
@@ -354,7 +354,6 @@ async fn missing_return_output_call_repairs_then_aborts_by_budget() {
         2,
         "one repair attempt → two model calls"
     );
-    #[allow(clippy::expect_used, reason = "test-only mock lock")]
     let reqs = requests.lock().expect("requests");
     let nudged = reqs[1]
         .messages

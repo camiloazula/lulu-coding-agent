@@ -547,6 +547,7 @@ fn trim_value(value: &mut Value) -> bool {
 
 /// The path a spilled result names, when it does: a word of it the session
 /// layout says is one of its spills (`is_spill`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn spill_of(result: &str, is_spill: &dyn Fn(&str) -> bool) -> Option<String> {
     result
         .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '(' | ')' | ','))
@@ -854,6 +855,7 @@ impl Transcript {
     /// ended. A turn whose line would be past [`TURN_MAX_BYTES`] keeps less
     /// ([`TurnBody::shrink`]), and its pages say what was not kept.
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn record_turn(
         &self,
         turn: usize,
@@ -1175,6 +1177,7 @@ impl Transcript {
     /// `run`: the caller replays it as your message and the answer
     /// ([`Self::replay_saved`]).
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn replay_recorded(
         &mut self,
         message: String,
@@ -1645,6 +1648,7 @@ impl RecordWriter {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn lines(range: std::ops::Range<usize>) -> String {

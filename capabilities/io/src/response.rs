@@ -248,8 +248,11 @@ pub(crate) struct EditData {
     pub truncated: bool,
 }
 
-// serde's `skip_serializing_if` requires a `fn(&T) -> bool` signature.
-#[allow(clippy::trivially_copy_pass_by_ref)]
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if requires a `fn(&T) -> bool` signature"
+)]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_false(b: &bool) -> bool {
     !*b
 }
@@ -262,6 +265,7 @@ pub(crate) const MAX_CAPTURE_CHARS: usize = 200_000;
 /// Capture `s` for the diff fields. Returns the captured slice and a
 /// flag indicating whether truncation kicked in. We cap on chars (not
 /// bytes) so the field length stays predictable across UTF-8.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn capture_for_diff(s: &str) -> (String, bool) {
     if s.chars().count() <= MAX_CAPTURE_CHARS {
         (s.to_string(), false)

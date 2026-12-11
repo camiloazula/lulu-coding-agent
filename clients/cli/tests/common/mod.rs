@@ -2,11 +2,11 @@
 //! `live_resume.rs`). A live run lets the configured model use its tools, so
 //! it runs in a temporary copy, never in this repository.
 
-#![allow(
+#![expect(
     dead_code,
     reason = "each integration test compiles this module on its own and uses only its part"
 )]
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup: a failed step should fail the check loudly"
 )]

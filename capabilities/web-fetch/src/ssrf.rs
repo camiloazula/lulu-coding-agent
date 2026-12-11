@@ -13,6 +13,7 @@ const DNS_TIMEOUT_SECS: u64 = 10;
 /// validated addresses so the caller can pin the connection to them (so a
 /// second, racing DNS answer can't redirect the socket). Works uniformly
 /// for domain and IP-literal hosts.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn resolve_and_validate(
     u: &url::Url,
 ) -> Result<Vec<std::net::SocketAddr>, FetchError> {
@@ -43,6 +44,7 @@ pub(super) async fn resolve_and_validate(
     Ok(addrs)
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn validate_url(u: &url::Url) -> Result<(), FetchError> {
     let scheme = u.scheme();
     if scheme != "http" && scheme != "https" {
@@ -57,8 +59,10 @@ pub(super) fn validate_url(u: &url::Url) -> Result<(), FetchError> {
             // possible but defending against it costs more than it's
             // worth here.
             let h = d.to_ascii_lowercase();
-            // `h` is already lowercased; these are hostname suffixes, not file extensions.
-            #[allow(clippy::case_sensitive_file_extension_comparisons)]
+            #[expect(
+                clippy::case_sensitive_file_extension_comparisons,
+                reason = "the value is already lowercased, and these are hostname suffixes, not file extensions"
+            )]
             if h == "localhost"
                 || h.ends_with(".local")
                 || h.ends_with(".internal")

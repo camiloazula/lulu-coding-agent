@@ -1,11 +1,6 @@
 //! `lulu engine check` announces an `api_key:` line like every other start
 //! (#265): on stderr, once per file, and it saves nothing.
 
-#![allow(
-    clippy::expect_used,
-    reason = "test setup and I/O helpers: a failed step should fail the test loudly"
-)]
-
 use std::time::Duration;
 
 /// Longest one run may take before it counts as hung.

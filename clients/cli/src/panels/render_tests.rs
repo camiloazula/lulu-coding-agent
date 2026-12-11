@@ -1,6 +1,7 @@
 //! The panels, the live area and the transcript drawn into a buffer and read
 //! back as text: the rows, labels and states a user sees, at the size the
 //! panel asks for.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use agent::config::DiffPalette;
 use agent::field::Edit;

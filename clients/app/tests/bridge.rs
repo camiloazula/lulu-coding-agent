@@ -7,12 +7,6 @@
 //! reports "Your test is not deterministic" as the test ends), not now and then
 //! in a board.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "a test fails by panicking"
-)]
-
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};

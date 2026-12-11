@@ -5,7 +5,7 @@
 //! A preset is a [`ThemePreset`] variant (the config's enum) and one [`Entry`]
 //! here; adding one is a variant, an entry and its row in [`entry`], and
 //! nothing else: every list and every test goes over [`ThemePreset::ALL`].
-#![allow(
+#![expect(
     clippy::unreadable_literal,
     reason = "each colour reads as `app.md` §4 writes it, `#rrggbb`"
 )]
@@ -50,6 +50,7 @@ pub struct Swatch {
 }
 
 /// `value` as `#rrggbb`, so a table reads as `app.md` §4 writes it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 const fn h(value: u32) -> Hex {
     Hex::new(value)
 }
@@ -412,6 +413,7 @@ pub fn swatch(preset: ThemePreset, dark: bool) -> Swatch {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::super::hex;
     use super::*;
 

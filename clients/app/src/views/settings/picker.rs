@@ -401,6 +401,7 @@ impl SettingsSheet {
     }
 
     /// The panel for `which`, when the picker is open on it.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn picker_panel(
         &self,
         which: Which,
@@ -432,6 +433,7 @@ fn hangs_below(pill: Bounds<Pixels>, view: f32) -> bool {
 /// The panel: a raised, rounded surface with the square, then the strip. Its
 /// right edge is on the pill's, and it hangs 4 px under it, or 4 px over it
 /// where the window has no room under (it never covers the pill).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn panel(
     open: &Open,
     pill: Bounds<Pixels>,
@@ -501,6 +503,7 @@ fn panel(
 
 /// The saturation and value square at the picker's hue, its handle where the
 /// colour is.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn square(
     open: &Open,
     window: &Window,
@@ -559,6 +562,7 @@ fn square(
 }
 
 /// The hue strip, its handle at the picker's hue, filled with that hue.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn strip(
     open: &Open,
     window: &Window,

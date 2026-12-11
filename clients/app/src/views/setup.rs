@@ -158,6 +158,7 @@ impl Workspace {
 /// The row, with its controls; none when the window has told the session
 /// nothing of where it is (a window of one scripted session).
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     ws: &Workspace,
     t: &Tokens,
@@ -317,6 +318,7 @@ pub(super) fn render(
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn folder(name: &str, branch: Option<&str>) -> Folder {

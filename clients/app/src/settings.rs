@@ -367,6 +367,7 @@ impl Saver {
     /// Run `f` with both documents and the writer: what the SDK's provider
     /// operations take (`agent::provider_ops`). The documents are the ones every
     /// other save builds on, so what `f` changes is saved with the next flush.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn with_docs<R>(
         &self,
         f: impl FnOnce(&mut Arc<Config>, &mut Arc<Config>, &ConfigWriter) -> R,
@@ -416,6 +417,7 @@ impl Saver {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn saver(path: &std::path::Path) -> Saver {

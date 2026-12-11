@@ -30,6 +30,7 @@ struct OptionalModelRef;
 impl<'de> Visitor<'de> for OptionalModelRef {
     type Value = Option<ModelRef>;
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("a model as `provider:` + `id:` keys")
     }

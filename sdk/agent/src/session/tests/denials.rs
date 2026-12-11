@@ -2,6 +2,7 @@
 //! through the real op loop, the run loop and the real permission capability:
 //! the words depend on who could be asked, and a call that was denied never
 //! runs, however often the model sends it again.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::sync::atomic::Ordering;
 

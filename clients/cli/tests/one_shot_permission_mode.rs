@@ -7,7 +7,7 @@
 //! write; with `--permission-mode manual` one-shot denies the call, the
 //! file never appears and the model is told the call was denied.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]

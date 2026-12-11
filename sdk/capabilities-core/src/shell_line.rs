@@ -11,6 +11,7 @@
 //! word (`>(…)`), a function definition. A caller that must not call a write a
 //! read treats such a line as unknown. A line it cannot read to the end (an
 //! unclosed quote) is read as far as it goes.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::{Path, PathBuf};
 

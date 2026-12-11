@@ -183,6 +183,7 @@ impl ToolLabel {
 /// spaces, in sentence case. `search_issues` and `searchIssues` both read
 /// `Search issues`.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn humanize(name: &str) -> String {
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
@@ -335,6 +336,7 @@ fn template_keys(template: &'static str) -> Result<Vec<&'static str>, String> {
 /// Whether `verb` is one word in sentence case: an upper-case letter, then
 /// lower-case ones (`Read`, `Map`), with no `_`, `-` or space.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn is_one_word_verb(verb: &str) -> bool {
     let mut chars = verb.chars();
     chars.next().is_some_and(|first| first.is_ascii_uppercase())

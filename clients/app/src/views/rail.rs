@@ -25,6 +25,7 @@
 //! Everything it places is a pure function of a few numbers ([`Layout`],
 //! [`Seen::of`], [`ink`], [`caption_at`]); the rest draws them. Nothing here
 //! animates: hover snaps, and the fade is stepped.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::cell::Cell;
 use std::ops::Range;
@@ -292,7 +293,7 @@ impl Layout {
             (even.min(m.pitch), count)
         } else {
             // Truncation: whole dots that fit.
-            #[allow(
+            #[expect(
                 clippy::cast_possible_truncation,
                 clippy::cast_sign_loss,
                 reason = "a small count of dots, from a positive room"
@@ -345,7 +346,7 @@ impl Layout {
     pub fn turn_at(&self, y: f32) -> usize {
         let last = self.shown.len() - 1;
         let steps = ((y - self.top - self.thick / 2.) / self.pitch).round();
-        #[allow(
+        #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
             reason = "clamped to the dots shown first"
@@ -914,7 +915,7 @@ fn measure(ws: &Workspace, drawn: Seen, spot: Spot, recheck: Option<Recheck>) ->
 /// the pointer is on the rail, else the rest zone. A dot a turn shown, all
 /// one size, each its turn's ink, faded near an open end; the one under the
 /// pointer (`under`) in `text` unless its turn has a colour of its own.
-#[allow(clippy::too_many_arguments, reason = "the rail's one drawing")]
+#[expect(clippy::too_many_arguments, reason = "the rail's one drawing")]
 fn dots(
     summaries: &[TurnSummary],
     layout: &Layout,
@@ -1010,6 +1011,7 @@ fn dots(
 /// failed or waits on you in its colour, else the facts of its title after
 /// `Turn N` (`1.2s · 19k → 140`). It takes no press and no hover; a column
 /// too narrow for it shows none.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn caption(
     summary: &TurnSummary,
     count: usize,
@@ -1141,6 +1143,7 @@ pub const fn said_of(standing: Standing) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn m() -> Metrics {

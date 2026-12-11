@@ -13,6 +13,7 @@
 //! (`target := "dist"`); anything else (a function, a backtick, a
 //! concatenation) is a value only known when it runs. Aliases and literal
 //! `import`s are followed; a module's recipes (`mod`) are not read.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

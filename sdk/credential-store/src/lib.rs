@@ -177,6 +177,7 @@ pub fn mcp_server_account(full_name: &str, env: &str) -> String {
 /// or a variable that is not a name of ASCII letters, digits and `_` that does
 /// not start with a digit.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn parse_mcp_server_account(account: &str) -> Option<(&str, &str)> {
     let rest = account.strip_prefix(MCP_ACCOUNT_PREFIX)?;
     let (server, env) = rest.rsplit_once(':')?;
@@ -613,6 +614,7 @@ fn delete_all(entries: &[keyring_core::Entry]) -> Result<(), CredentialError> {
 /// falls back to its words, in English. The text of a platform error never
 /// holds the secret, and the bytes a store hands back with `BadEncoding` or
 /// `BadDataFormat` are wiped.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn classify(error: keyring_core::Error) -> CredentialError {
     use keyring_core::Error as E;
     match error {
@@ -740,7 +742,7 @@ mod platform {
 
     /// Local persistence: the store's default (`Enterprise`) copies the entry
     /// to the user's roaming profile on other domain machines.
-    #[allow(
+    #[expect(
         clippy::unnecessary_wraps,
         reason = "the signature every platform module shares"
     )]

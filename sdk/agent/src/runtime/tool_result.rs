@@ -18,7 +18,7 @@ where
     /// Apply post-tool hooks, journal and emit the display envelope, then
     /// enforce the history offload policy. The returned hash always describes
     /// the raw pre-offload result.
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "finalization receives the explicit context for one tool result"
     )]

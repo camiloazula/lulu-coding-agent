@@ -134,6 +134,7 @@ impl ModelSheet {
     /// `provider`'s list came in with `models`, as a fetch writes it: the
     /// rows are not read again here, only on the next refresh.
     #[cfg(test)]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn arrive(&self, provider: &ProviderName, models: &[&str]) {
         if let Some(entry) = self.providers.iter().find(|e| e.provider == *provider) {
             *entry.state.lock().unwrap_or_else(PoisonError::into_inner) =
@@ -143,6 +144,7 @@ impl ModelSheet {
 
     /// `provider`'s list failed with `message`, as a fetch reports it.
     #[cfg(test)]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn fail(&mut self, provider: &ProviderName, message: &str, cfg: &Config) {
         if let Some(entry) = self.providers.iter().find(|e| e.provider == *provider) {
             *entry.state.lock().unwrap_or_else(PoisonError::into_inner) =
@@ -168,6 +170,7 @@ impl ModelSheet {
     }
 
     /// Every provider's group as its fetch and `cfg` stand now.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn refresh_list(&mut self, cfg: &Config) {
         let mut rows = Vec::new();
         for entry in &self.providers {

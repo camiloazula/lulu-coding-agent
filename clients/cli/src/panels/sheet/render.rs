@@ -6,6 +6,7 @@
 //! when it scrolls), the detail line and the hint row, one blank row
 //! between each part and the next. A short sheet gives up its blank rows
 //! and the rule before any row of its list (§7).
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use ratatui::{
     layout::Rect,

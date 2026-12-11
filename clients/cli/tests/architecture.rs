@@ -35,11 +35,12 @@
 //! desktop app included. Only [`APP`] reaches a GPUI crate anywhere in the
 //! resolved graph, so the SDK and the other clients stay free of it.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     clippy::panic,
     reason = "test harness: a failed step (cargo metadata, a missing module file) should fail the test loudly"
 )]
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

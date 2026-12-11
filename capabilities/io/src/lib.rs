@@ -569,6 +569,7 @@ impl LocalIo {
         read_only
     )]
     #[tracing::instrument(name = "tool.text_search", skip_all, fields(tool.pattern = %args.pattern))]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn text_search(
         &self,
         args: TextSearchArgs,
@@ -618,6 +619,7 @@ mod two_folder_tests {
     }
 
     #[tokio::test]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn every_folder_is_reachable_and_the_first_is_where_paths_start() {
         let (a, b, outside) = (
             tempfile::tempdir().unwrap(),
@@ -673,6 +675,7 @@ mod two_folder_tests {
     /// A source that is not there (a disk not mounted) takes nothing from the
     /// others: the first folder still reads and writes.
     #[tokio::test]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn a_missing_second_folder_leaves_the_first_working() {
         let (a, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         // Beside the first folder, not inside it, so the first grants nothing
@@ -744,6 +747,7 @@ mod cap_metadata_tests {
     /// `text_search` wire schema stays at four arguments, the pattern the only
     /// required one.
     #[test]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn text_search_schema_stays_narrow() {
         let tools = LocalIo::new().tools();
         let def = &tools
@@ -762,6 +766,7 @@ mod cap_metadata_tests {
 
     /// The words the model reads of `text_search` and of `bash`'s `background`.
     #[test]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn the_model_facing_text_of_text_search_and_the_bash_background() {
         let tools = LocalIo::new().tools();
         let def = |name: &str| {
@@ -792,6 +797,7 @@ mod cap_metadata_tests {
     /// used up. The next command that only reads gets it, once, and a line that
     /// writes a file never does. End to end through the tools' own handlers.
     #[tokio::test]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn bash_does_not_hint_at_the_shell_line_a_read_asked_for() {
         let dir = tempfile::tempdir().unwrap();
         let big = dir.path().join("big.log");
@@ -843,6 +849,7 @@ mod cap_metadata_tests {
     /// by these argument names (`capabilities_core`): the tools must still take
     /// them.
     #[test]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn the_gates_argument_names_are_the_tools() {
         let tools = LocalIo::new().tools();
         let args = |name: &str| -> Vec<String> {

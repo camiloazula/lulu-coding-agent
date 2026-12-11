@@ -10,6 +10,7 @@
 //!
 //! What it lists is `crate::help`'s, read from the keymap, the command enum
 //! and the started agent's tools; this draws it.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{h_flex, v_flex};

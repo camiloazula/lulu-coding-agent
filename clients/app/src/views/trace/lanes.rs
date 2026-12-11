@@ -37,6 +37,7 @@ pub fn bar_span(track_w: f32, (from, to): (f32, f32)) -> (f32, f32) {
 /// own message to the model (a nudge) a mark in `accent`, a change to the
 /// session or a shed a mark in `chip_paste`, the machinery's colour.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn tone(tone: Tone, t: &Tokens) -> Colour {
     match tone {
         Tone::Nudge => t.accent,
@@ -57,6 +58,7 @@ pub fn tone(tone: Tone, t: &Tokens) -> Colour {
 /// shorter one that overlaps it (the calls of one reply start together) is
 /// over it and shows; of two as long, a failed or running one last.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn painting_order(bars: &[Bar], track: Track) -> Vec<&Bar> {
     let loud = |bar: &Bar| matches!(bar.tone, Tone::Failed | Tone::Running);
     let mut order: Vec<&Bar> = bars.iter().filter(|bar| bar.track == track).collect();
@@ -65,6 +67,7 @@ pub fn painting_order(bars: &[Bar], track: Track) -> Vec<&Bar> {
 }
 
 /// One lane: its name, then its track with its bars.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn lane(track: Track, lanes: &Lanes, look: &Look) -> AnyElement {
     let (t, m) = (&look.t, &look.m);
     let track_w = m.track_w();
@@ -108,6 +111,7 @@ fn lane(track: Track, lanes: &Lanes, look: &Look) -> AnyElement {
 /// A turn's block at Far: on `surface` in a solid `line` border, `accent`
 /// when its turn is the one marked, its title at its top left and its four
 /// lanes under it. A click chooses the turn; a double click fits it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn frame(
     look: &Look,
     turn: &TraceTurn,
@@ -163,6 +167,7 @@ pub(super) fn frame(
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     use crate::theme::TextSize;

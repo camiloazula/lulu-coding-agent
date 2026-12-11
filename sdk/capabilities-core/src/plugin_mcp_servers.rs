@@ -17,7 +17,7 @@ use crate::SecretFromStore;
 /// How one plugin server is reached. Every path is absolute and every
 /// placeholder is expanded.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(
+#[expect(
     clippy::large_enum_variant,
     reason = "a handful of servers per rebuild, each moved once into the MCP capability: boxing the stdio variant would only move its allocation"
 )]
@@ -119,7 +119,7 @@ impl Eq for SpawnGuard {}
 #[derive(Clone)]
 pub struct SpawnSandbox {
     key: String,
-    #[allow(
+    #[expect(
         clippy::type_complexity,
         reason = "one closure, named once: a trait for it would only move the signature"
     )]
@@ -349,10 +349,6 @@ pub trait PluginMcpServers: Send + Sync {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    reason = "tests: a failed step should fail the test loudly"
-)]
 mod tests {
     use std::collections::BTreeMap;
     use std::sync::Arc;

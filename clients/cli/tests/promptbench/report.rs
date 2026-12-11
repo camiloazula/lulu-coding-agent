@@ -1,4 +1,5 @@
 //! The bench's result: what each run did, and the table that sums it up.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use crate::log::RequestLine;
 

@@ -64,6 +64,7 @@ fn extension_of(mime_type: &str) -> Option<&'static str> {
 /// A tool name as one safe file-name stem: ASCII letters, digits, `-` and
 /// `_`, whatever else the server named it. No `.`, `/` or `\` survives, so the
 /// name can never walk out of the images folder.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn stem_of(tool: &str) -> String {
     let stem: String = tool
         .chars()

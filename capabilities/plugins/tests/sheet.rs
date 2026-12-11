@@ -5,7 +5,7 @@
 //!
 //! Nothing here reads or writes the developer's own folders: the Lulu home is
 //! a temporary folder and every config uses the `off` profile.
-#![allow(
+#![expect(
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,

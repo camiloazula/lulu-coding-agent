@@ -41,6 +41,7 @@ fn map_stop_reason(raw: &str) -> (StopReason, bool) {
 /// cannot parse or does not recognise is skipped with a warning
 /// ([`Skipped`]), never silently.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn decode(
     response: reqwest::Response,
 ) -> impl futures::Stream<Item = Result<StreamEvent, ModelError>> {

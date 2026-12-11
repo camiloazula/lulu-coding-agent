@@ -3,6 +3,7 @@
 //! decisions. Every test goes through the real permission capability with no
 //! interactive `ApprovalProvider` installed; the context's default channel
 //! defers.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 use capability_permission::{Mode, PermissionCapability};

@@ -33,11 +33,12 @@
 //! model (default Nemotron 3.5 Lightning, the test model). The endpoint is
 //! `<base_url>/messages/count_tokens`, Anthropic's shape, which oMLX serves.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     clippy::panic,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 mod common;
 

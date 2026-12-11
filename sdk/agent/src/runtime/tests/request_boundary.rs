@@ -112,7 +112,6 @@ async fn request_boundary_redacts_hook_messages_and_system_suffix() {
         .expect("run should complete");
     assert_eq!(*result.output().expect("the run finished"), "ok");
 
-    #[allow(clippy::expect_used, reason = "test-only mock lock")]
     let reqs = requests.lock().expect("requests");
     assert_eq!(reqs.len(), 1);
     let wire_text = reqs[0]

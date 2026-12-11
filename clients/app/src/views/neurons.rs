@@ -18,6 +18,7 @@
 //!
 //! The pointer wakes the cell it passes over the field, and each key typed in
 //! the composer lights a cell beside it.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::time::{Duration, Instant};
 
@@ -737,6 +738,7 @@ fn paint(op: Op, window: &mut Window) {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use crate::theme::Tokens;
 

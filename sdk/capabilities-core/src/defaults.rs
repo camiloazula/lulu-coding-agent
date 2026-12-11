@@ -11,6 +11,7 @@ use config::Config;
 ///
 /// Returns `true` when it actually added a capability entry or config key — the
 /// caller persists only when dirty, so steady-state boots don't rewrite the file.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn materialize_defaults(cfg: &mut Config, registry: &Registry) -> bool {
     // Instantiate every registered capability to read its defaults, collecting
     // into owned data first so the immutable borrow of `cfg` ends before we

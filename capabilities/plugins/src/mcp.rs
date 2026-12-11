@@ -249,6 +249,7 @@ pub(crate) fn unsafe_variable(name: &str) -> bool {
 /// `./`-relative path becomes the path inside the plugin. Anything else, or a
 /// path that leaves the plugin or goes through a link, is the server's own
 /// failure.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn command_of(command: &str, root: &Path) -> Result<String, String> {
     if command.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("command holds a space: it is one program, never a shell string".to_owned());

@@ -1,6 +1,7 @@
 //! The small functions every scene is made of: where a loop is, an eased
 //! keyframe track, a bump, a wave, and a 2D move. All pure, all in `f32`,
 //! angles in degrees.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::f32::consts::{PI, TAU};
 
@@ -214,6 +215,7 @@ impl Affine {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn close(a: f32, b: f32) -> bool {

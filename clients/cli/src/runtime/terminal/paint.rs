@@ -53,6 +53,7 @@ impl DrawCommand {
 /// implementation so this custom renderer inherits upstream width,
 /// [`CellDiffOption`], and wide-cell fixes. We only add a row-level
 /// `ClearToEnd` compression pass for trailing blank runs.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn diff_buffers(a: &Buffer, b: &Buffer) -> Vec<DrawCommand> {
     let next_buffer = &b.content;
 
@@ -113,6 +114,7 @@ fn needs_explicit_cell(cell: &Cell, row_clear_bg: Color) -> bool {
         || !matches!(cell.diff_option, CellDiffOption::None)
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn draw<I, W>(writer: &mut W, commands: I) -> io::Result<()>
 where
     I: Iterator<Item = DrawCommand>,

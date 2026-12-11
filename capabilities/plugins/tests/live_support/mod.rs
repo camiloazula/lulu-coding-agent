@@ -1,11 +1,9 @@
 //! What the live browser tests (`live_chrome`, `live_browsers`) share: a
 //! model that is never asked, the `npx` check, a local origin that redirects,
 //! and the reading of a tool's reply. Neither test runs in a gate.
-#![allow(
-    dead_code,
+#![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "each live test uses some of these; a failed step should fail the test loudly"
+    reason = "a failed step should fail the test loudly"
 )]
 
 use std::sync::Arc;
@@ -19,7 +17,10 @@ pub(crate) struct NoModel;
 
 #[async_trait::async_trait]
 impl Model for NoModel {
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
     fn name(&self) -> &str {
         "none"
     }

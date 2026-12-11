@@ -3,6 +3,7 @@
 //! told `denied` when nobody answered, never what was wrong. The tool's own
 //! decode error comes back instead, in every mode, with nobody asked, and the
 //! call never runs.
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 use model::{ApprovalDecision, ApprovalProvider, RiskFinding};

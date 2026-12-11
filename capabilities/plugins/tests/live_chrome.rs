@@ -22,9 +22,7 @@
 //! workspace are temporary, and the browser profile lives under the plugin's
 //! data folder in that home.
 #![cfg(unix)]
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
+#![expect(
     clippy::panic,
     clippy::print_stderr,
     reason = "tests: a failed step should fail the test loudly, and a skip says why"

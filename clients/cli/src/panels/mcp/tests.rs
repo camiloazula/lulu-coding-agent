@@ -1,3 +1,4 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use crate::panels::sheet::SheetOwner;
 use crossterm::event::{KeyCode, KeyEvent};

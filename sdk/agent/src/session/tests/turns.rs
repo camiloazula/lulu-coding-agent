@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 use model::ProviderName;
@@ -717,7 +717,10 @@ fn server_went_away() -> model::ModelError {
 
 #[async_trait::async_trait]
 impl model::Model for FailsOnceModel {
-    #[allow(clippy::unnecessary_literal_bound)]
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
     fn name(&self) -> &str {
         "fails-once-model"
     }

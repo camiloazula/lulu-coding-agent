@@ -59,6 +59,7 @@ pub(super) fn save(
 
 /// [`save`], with `project` what the project config of the folder sets for
 /// the model.
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(super) fn save_over(
     model: &ModelRef,
     row: &str,
