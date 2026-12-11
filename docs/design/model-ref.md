@@ -204,7 +204,8 @@ hot-reload path refuses the same transitions.
 
 ## What the selection leaves out
 
-- There is no provider-from-string parser and no Anthropic fallback.
+- No parser guesses a provider from a model id, and there is no Anthropic
+  fallback: `FromStr` takes the provider only from an explicit `name:` prefix.
 - "No model" is `providers::unconfigured_model()`, not an empty string.
 - The provider map is keyed by `ProviderName`, not by an enum: an unknown
   *protocol* string is a serde error naming `openai-compatible` and

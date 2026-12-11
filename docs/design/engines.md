@@ -949,16 +949,16 @@ applied; where the run told the model instead, it ends *; stopped it and told
 the model to act or answer*, and *; stopped it and ended the turn* or *;
 stopped it and asked again* where the stop ended the turn or came during the
 final report): a notice in the TUI, an agent message in ACP, a line on stderr in
-one-shot and a `thinking_cut` frame in the HTTP host. A cut is not per
-step. Were it per step, the next step would ask to think again at full
-effort. The incident was `qwen4:latest` on Ollama (its list
-published `low`..`xhigh`), whose thinking passed the 2,048-token allowance
+one-shot and a `thinking_cut` frame in the HTTP host. A cut holds for the
+rest of the turn, not for one step: cut per step, the next step asks to think
+again at full effort. On `qwen4:latest` on Ollama (its list
+published `low`..`xhigh`), with the cut per step, thinking passed the 2,048-token allowance
 (the quarter of an 8,192-token reply) on five requests in one turn, each cut,
 asked again with thinking off for 150 to 200 tokens, and then the next step
 asked for `xhigh` again: the turn never finished, and a change of `/effort`
 did not matter, because the limit was the allowance and not the level. Its
 uncut thoughts ran 185 to 1,599 tokens, and the level was a control the engine
-had. So that request is left to the engine (its level goes on the wire),
+had. So the level asked for is left to the engine (it goes on the wire),
 and where a cut is made it sticks.
 
 A thought that streams after answer text is not allowed to show that text as

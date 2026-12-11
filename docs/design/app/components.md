@@ -312,8 +312,8 @@ Window tests (`tests/screenshots/add_menu.rs`) pin the menu's lit rows (the
 first on opening, the pointer's beside it, `↓` from the first), the menu's
 place over the `+` and the box's top edge, the pointer's crossing of Slash
 commands on its way to the submenu, an off switch's `line` track on a lit row,
-and the keyboard's passing between the menu and its submenu, so `esc` has an
-effect.
+and the keyboard's passing from a submenu to the menu that replaces it, so
+`esc` always reaches the one open.
 
 ### The context meter's card
 

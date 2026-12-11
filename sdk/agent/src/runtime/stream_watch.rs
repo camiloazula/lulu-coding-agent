@@ -1,4 +1,4 @@
-//! The silent-stream watchdog (#889): a request whose stream delivers no
+//! The silent-stream watchdog: a request whose stream delivers no
 //! output for too long is stopped.
 //!
 //! Output is what [`model::StreamEvent::is_output`] says it is: text, thinking

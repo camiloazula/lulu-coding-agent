@@ -44,8 +44,9 @@ pub const GLOBAL_ENABLED: &[&str] = &["plugins", "sanitizer"];
 /// cannot name; a test there keeps the two equal.
 pub const SWITCHABLE_TOOLS: &[&str] = &["web_search"];
 
-/// The web search backends a project may switch off in its `capabilities:`.
-/// A project file that switches any of them off means less web search, and
+/// Names of web search backends that are no capability of lulu's: plugins
+/// serve web search. A project file that switches any of them off in its
+/// `capabilities:` means less web search, and
 /// lulu cannot tell which plugin stands for which backend, so the file
 /// switches `web_search` off as a whole: no plugin serves it in that project.
 /// Ignoring this spelling would quietly hand the queries of a project that

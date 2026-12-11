@@ -463,9 +463,8 @@ The transcript holds each turn as your message and its final answer, and
 nothing else. Beside it the memory capability keeps a record of what each turn
 did, so a saved session shows its turns' steps and not only the words.
 
-The record is kept for the
-Trace view ([app.md](app.md) §16), which makes yesterday's session the one most
-worth looking at; its cost is paid as below.
+The record is kept for the Trace view ([app.md](app.md) §16), which makes
+yesterday's session the one most worth looking at; its cost is paid as below.
 
 **Where it is.** `<id>.trace` in the home store, beside the session's log
 `<id>.jsonl`, with the same owner-only mode. Never in the workspace: a window draws
@@ -612,7 +611,7 @@ keep something, the step's page says so (`Transcript::not_kept(step)`, drawn by
 a recorded request reads what it was sent back from the record's versions. A
 turn with no readable record (saved before the record was kept, let go past
 the bound, a line that does not read or is of another version, a body of
-another schema) is replayed as before: your message and the answer
+another schema) is replayed as the transcript holds it: your message and the answer
 (`Transcript::replay_saved`, `TurnView::saved`). A record missing, cut short
 or garbage never stops a session from opening.
 

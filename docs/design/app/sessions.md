@@ -257,7 +257,7 @@ What the app adds is running several at once:
   a build run with `cargo run` shows nothing while the window is behind; when it comes back, the questions still waiting
   and the turns that finished unseen are cards again. A question asked while its
   session was in front is announced once the session is left or the window goes
-  behind (nobody had been told before). Allow once and Deny answer the question in that session's agent
+  behind (nobody was told while it was in front). Allow once and Deny answer the question in that session's agent
   through the permission capability's op (a deny stops its turn), and only the
   question the notification was about: a press on a notice whose question has
   moved on answers nothing, nor does a press on one an earlier launch left (its tag

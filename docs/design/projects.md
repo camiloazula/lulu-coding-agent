@@ -144,8 +144,7 @@ shell start from; a project is what fills it with more than one.
   fact about the folder lulu started in, and a source's would be a second author.
 - **Sessions** record the folder they ran in (`SessionMeta::cwd`);
   the memory capability knows no project. A frontend that groups sessions by
-  folder groups them by primary, and a worktree's under its primary, as it
-  did.
+  folder groups them by primary, and a worktree's under its primary.
 - **`/status`** (every frontend, through `agent::status_report`) has a
   `project` row and a `sources` row when the project is defined, and the
   workspace-context capability adds a `guide` row naming the root guides the

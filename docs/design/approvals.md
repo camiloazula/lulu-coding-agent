@@ -216,7 +216,7 @@ run waits.
   and the text a tool declares as text that leaves the machine.
   A credential in any of them asks in Manual and Auto with the findings and
   no classifier request, beside whatever the other guards found in the same
-  call, and runs in Bypass; a line or a text with none is decided without them
+  call, and runs in Bypass; a line or a text with none is decided by the rest of the gate
   (a `bash` line that only reads inside the workspace still runs unasked).
   See [Secrets in what a write puts in a file](#secrets-in-what-a-write-puts-in-a-file).
 

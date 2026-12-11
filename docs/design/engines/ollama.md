@@ -200,7 +200,7 @@ is not a loop:
   off, for the rest of the turn, as on every engine that has an off switch
   ("The client-side thinking cut-off" in `engines.md`). A model whose
   list does publish levels (`thinking.values` with `low`, `medium`, ...) has
-  its level sent and is no longer cut at the allowance: the level is the
+  its level sent and is not cut at the allowance: the level is the
   engine's control, and the length backstop and the repeat watch bound it. A
   model that ignores `none` costs one wasted request: the re-ask thinks again
   and goes on the told path (the stop is named to the model) and, past that,

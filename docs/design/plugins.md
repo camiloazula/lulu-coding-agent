@@ -609,8 +609,9 @@ canonical name, and lulu publishes it with the canonical contract.
   normalise a name; lulu cannot know how). The
   start of a session says so once (`<file> switches off web_search for this
   project, so no plugin serves it here; …`), and `/websearch`
-  says it instead of choosing. A `capabilities` entry that switches off a
-  search backend also counts as a deny: a project file with `capabilities: {
+  says it instead of choosing. Switching off a search backend's name under
+  `capabilities` also counts as a deny, though the name is no capability of
+  lulu's: a project file with `capabilities: {
   web-search-ddg: { enabled: false } }`, or `-exa`, `-tavily`, `-langsearch`,
   switches `web_search` off the same way and gets the same notice, because a
   project that forbade web search must not get a plugin's search; a deny only

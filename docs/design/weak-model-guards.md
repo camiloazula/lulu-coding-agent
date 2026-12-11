@@ -121,7 +121,7 @@ read as a cut reply ([below](#a-reply-cut-while-a-call-was-written)):
 
 Four things end a reply in the middle of a call: the server's length limit
 (`Done` with `MaxTokens`, calls begun and not finished), a connection that
-dropped with no reason (`Truncated`), a silent stream, and a looping call
+dropped with no reason (`Truncated`), a silent stream, and a looping call.
 The run reads them one way:
 
 - **The calls that arrived whole are kept and run.** A call is whole when its

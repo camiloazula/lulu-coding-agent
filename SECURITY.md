@@ -300,8 +300,8 @@ only turn off); and it may switch a capability off, never back on.
   search (the plugins are yours, installed and switched in your own config); a
   project may only forbid web search for itself, by name, `tools: {
   web_search: { enabled: false } }` (or by switching off a search backend's
-  `capabilities` entry, such as `web-search-ddg`), which is kept and said once
-  at start,
+  name under `capabilities`, such as `web-search-ddg`, which names no
+  capability of lulu's), which is kept and said once at start,
   and then no plugin's `web_search` serves it there either;
   `logger` (`capture_raw_streams`, whose replies can hold code and secrets,
   `retention_days`, `enabled`, `level`).

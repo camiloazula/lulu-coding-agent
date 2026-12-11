@@ -47,7 +47,8 @@ enforces it.
   result is the status of a job's command sent again, for the frontends'
   [link to the step that started it](#what-a-wait-and-a-stop-show)), so the model never reads a file twice
   because it changed it: an edit of a 10 KB file costs the model about 80
-  tokens (Nemotron 3.5 Lightning's tokenizer, measured 2026-11-06). The bad-model suite pins it
+  tokens, where reading the file again to see the edit costs about 5,500
+  (Nemotron 3.5 Lightning's tokenizer, measured 2026-11-06). The bad-model suite pins it
   (`an_edits_diff_copies_reach_the_frontend_and_not_the_model`). What the
   model does read of an edit of a prose file (`.md`, `.markdown`, `.txt`,
   `.rst`) is `elsewhere`: up to 6 other lines of the file (`N: text`) that
@@ -189,7 +190,7 @@ the file by, and a formatter writes each path it shows through `ResultPaths`.
 A place under the root counts in either spelling of it (`/var/…` and
 `/private/var/…` on macOS), and a first component of `~` is written `./~` so
 the tools do not read it as the home folder. The echoes of the directory
-searched (`scanned_root`, `root`) are the resolved path, as before. A summary is
+searched (`scanned_root`, `root`) are the resolved path. A summary is
 cut at `MAX_SUMMARY_BYTES` (200, `capabilities_core`), and a location cut in two is a path a model may copy, so
 `detect_languages`'s summary names as many ecosystems as fit, each with its
 whole location, then `and N more`; `data.ecosystems` keeps all of them.
@@ -210,19 +211,19 @@ rarely starts from (`text_search` finds one). A TypeScript or JavaScript
 `export const` stays, since that is how those languages export a function.
 
 Measured on Nemotron 3.5 Lightning's tokenizer through oMLX's
-`count_tokens` (2026-11-06), what the model reads, as compact JSON with items
-as lines:
+`count_tokens` (2026-11-06), what the model reads in each shape; lulu sends
+the second:
 
-| Result | Tokens |
-| --- | --- |
-| `repo_map` of `sdk/agent/src`, the whole map: 435 symbols in 88 files | 3,575 |
-| `text_search`, 60 hits | 1,985 |
-| `ast_search`, 60 hits | 3,903 |
-| `bash`, a failed build of 65 lines | 1,460 |
-| `read`, 267 lines | 4,078 |
+| Result | Pretty JSON, items as objects | Compact JSON, items as lines |
+| --- | --- | --- |
+| `repo_map` of `sdk/agent/src` | folded to 23 directories: 808 (the 820-symbol file list it folded, `impl` rows and constants in it, 31,836) | the whole map, 435 symbols in 88 files: 3,575 |
+| `text_search`, 60 hits | 3,315 | 1,985 |
+| `ast_search`, 60 hits | 7,171 | 3,903 |
+| `bash`, a failed build of 65 lines | 1,514 | 1,460 |
+| `read`, 267 lines | 4,109 | 4,078 |
 
-Items as lines are the cheaper shape: the same 60 hits as objects cost 2,530
-compact.
+Most of the saving is the item lines: the same 60 hits as objects cost 2,530
+in compact JSON.
 
 ## Where the model-facing text lives
 
@@ -766,7 +767,7 @@ status, and a shell line hides three things the result therefore says in
   missing file). A `| wc -l` that printed `0` stays an error. An exit of 0 whose
   stderr says `command not found`, `no matches found` or `No such file or
   directory` gets a note too: part of the line failed behind the status.
-- **Why a search failed (#889).** The error of a failed search stage (and the
+- **Why a search failed.** The error of a failed search stage (and the
   note of one that printed matches first) says why, from what is known and
   never from stderr that was thrown away (`grep -E 'eval(' -rn .
   2>/dev/null | head` once said "stderr says which" of an stderr the line had
@@ -922,7 +923,7 @@ stays the starter's, and only a stop of that run ends it.
 
 **The same command again is the job.** A `bash` call whose command, as
 `bash_guard::is_the_jobs` compares it (`2>&1` and trailing filter stages like
-`| tail -n 20` taken off, as the retry guard compares), is the running
+`| tail -n 20` taken off), is the running
 job's returns that job's status (as `wait` would, without blocking) and starts
 nothing: a model that re-sends the build it started never runs it twice.
 
@@ -1016,7 +1017,7 @@ all.
   `AgentOp::CancelDenied`, not `AgentOp::Cancel`. The agent tells the board
   (`JobBoard::note_denied`) before it aborts the turn on that op, and `end_run`
   of that run ends nothing, in the guard and in the session layer's late call
-  alike; the turn is recorded cancelled and resumed as before, only its job
+  alike; the turn is recorded cancelled and resumed, and only its job
   stays, like a failed turn's. Every `Cancel` (Esc, the stop button) is a stop
   and ends the jobs, whatever was answered before it: nothing is remembered
   between ops, so a deny answered with no stop after it, in a turn that goes

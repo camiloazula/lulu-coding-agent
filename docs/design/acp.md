@@ -544,7 +544,7 @@ with `present::THINKING_UNSUPPORTED`. An engine that is detected in the
 background has no switch until detection lands. The agent then reports it (a
 gauge refresh, `ContextUsage`, which the event router sees outside a turn
 too), and the router sends the active thread a `config_option_update` with the
-new list (#325). It compares the ids of the options with those last sent
+new list. It compares the ids of the options with those last sent
 (`AcpState::options_for_client` keeps them for every list the editor gets) and
 sends nothing when they are the same, so a refresh that changes nothing is
 silent.

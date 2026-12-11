@@ -517,7 +517,7 @@ mod tests {
 
     /// Only oMLX, vLLM, `mlx_lm`, `SGLang` and llama.cpp have a measured fact: the
     /// engines checked live. Ollama's run (#220) is recorded in its
-    /// doc only: its facts were checked over Chat Completions alone, so the profile row stays documented (the promotion rule in docs/design/engines.md, "Engine profiles (#199)").
+    /// doc only: its facts were checked over Chat Completions alone, so the profile row stays documented (the promotion rule in docs/design/engines.md, "Engine profiles").
     #[test]
     fn only_the_checked_engines_have_measured_facts() {
         for engine in Engine::ALL {

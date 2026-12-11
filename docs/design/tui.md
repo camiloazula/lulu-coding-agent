@@ -309,8 +309,9 @@ right edge, right-aligned meta too. The input box's text and the status
 row's facts start in that column, inside the border and one column of
 padding (`input::BOX_SIDE`), and the meter ends at the same padding on the
 right. One blank row between blocks, none inside one. Borders are
-`BorderType::Rounded`; a sheet has one column of inner padding. A half-row
-gap is one blank row; a sheet's rhythm is §9.12's.
+`BorderType::Rounded`; a sheet has one column of inner padding. Where a
+design would leave half a row, the terminal leaves one blank row; a sheet's
+rhythm is §9.12's.
 
 Widths (`tui::WidthTier`): 100 columns and up full; 60–99 compact (the
 status row drops the profile, a step's path is its folder and name,
@@ -809,7 +810,7 @@ A project file that sets a `capability_slots` pick (which backend a slot uses), 
 that notice too (`→ … sets capability_slots.web-fetch, capabilities.io-local.sandbox, logger.capture_raw_streams, which lulu ignores: …`),
 never a value; the user's own config chooses all of these. A project file that switches web search
 off is not ignored but kept (web search is off for that project, whatever the user picked, from every plugin: [plugins.md](plugins.md#canonical-tools)), by its canonical
-name (`tools: { web_search: { enabled: false } }`; a file that switches off a search backend's `capabilities` entry, such as `web-search-ddg`, counts too): one more line says so, from the same place (`→ <file> switches off
+name (`tools: { web_search: { enabled: false } }`; a file that switches off a search backend's name under `capabilities`, such as `web-search-ddg`, counts too): one more line says so, from the same place (`→ <file> switches off
 web_search for this project, so no plugin serves it here; your own config is
 unchanged.`), shown by the TUI, ACP and one-shot mode like the ignored-settings notice.
 An entry of the user's `projects:` that lulu cannot use (no name, no folders, a relative folder, a
@@ -1635,7 +1636,7 @@ the value and the choices.
 The golden screens (`panels/render_tests/screens_tests.rs`, goldens in
 `panels/render_tests/screens/`): each drawn whole, as the terminal shows it,
 at 120 × 32 (the narrow one at 80 × 24; `model`, `settings` and `form` at
-120 × 40, since a half-row gap is a whole row in a terminal), in dark
+120 × 40, since their gaps of half a row are whole rows in a terminal), in dark
 and light, 24-bit and
 256-colour, and `NO_COLOR`. The text must equal its golden (under `NO_COLOR`
 a solid cell's `█` reads as the blank it is with colour); the colours

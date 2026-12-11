@@ -96,8 +96,7 @@ launches (the tab the pane was on is).
   has the keyboard. Closing the pane gives the keyboard back to the
   composer, or on the Trace view to its plane (unless a question waits, whose
   card keeps it). The row open in the pane is marked `raised` in the transcript.
-- **Steps** is `agent::turn::detail`, which the TUI reads too, so both read one
-  rule: which steps exist (a folded run of reads is each of its reads), what
+- **Steps** is `agent::turn::detail`, the one rule the TUI reads too: which steps exist (a folded run of reads is each of its reads), what
   a step opens (an edit's whole diff, a command in full then what it
   returned, a read's excerpt, a search's hit lines or a map's rows, a
   thought, a rejected draft), search (case-insensitive, `enter` for the next, `N of M` at the right
